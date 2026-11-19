@@ -826,6 +826,46 @@ describe("shell", () => {
     expect(hint()).toBe(false);
   });
 
+  test("on a phone the sidebar starts closed and opens over the page until a page opens", async () => {
+    const real = window.matchMedia;
+    // A 390 px touch screen.
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("max-width: 767px") || query.includes("hover: none"),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      const { host, backend } = await setup();
+      const doc = await backend.ops.doc.create({ workspaceId: WS, title: "Phone page" });
+      expect(host.shell.get().sidebarOpen).toBe(true);
+      render(<LydieApp host={host} />);
+      await settle();
+      expect(host.shell.get().sidebarOpen).toBe(false);
+      expect(screen.queryByTestId("sidebar-drawer")).toBeNull();
+      // No edge to hover on a touch screen.
+      expect(document.querySelector("div[data-sidebar-peek-trigger]")).toBeNull();
+
+      await act(async () => host.shell.set((s) => ({ ...s, sidebarOpen: true })));
+      await settle();
+      expect(screen.getByTestId("sidebar-drawer")).toBeTruthy();
+      // A column of its own would squeeze the page.
+      expect(host.shell.get().sidebarOpen).toBe(true);
+      await act(async () => host.app.openDoc(doc.id));
+      await settle();
+      expect(host.shell.get().sidebarOpen).toBe(false);
+      expect(screen.queryByTestId("sidebar-drawer")).toBeNull();
+
+      await act(async () => host.shell.set((s) => ({ ...s, sidebarOpen: true })));
+      await settle();
+      fireEvent.pointerDown(screen.getByTestId("sidebar-drawer-backdrop"));
+      await settle();
+      expect(host.shell.get().sidebarOpen).toBe(false);
+    } finally {
+      window.matchMedia = real;
+    }
+  });
+
   test("a browser tab has no back and forward buttons", async () => {
     const { host } = await setup({ platform: { capabilities: { browserTab: true } } });
     render(<LydieApp host={host} />);

@@ -18,7 +18,10 @@
     if (new URLSearchParams(location.search).get("embed") === "1") {
       shell = { sidebarOpen: true, sidebarWidth: 220 };
     }
-    var left = shell.sidebarOpen ? Math.min(420, Math.max(200, shell.sidebarWidth || 260)) : 6;
+    // A narrow window starts with the sidebar closed (a drawer over the page once opened).
+    var narrow = window.matchMedia && window.matchMedia("(max-width: 767px)").matches;
+    var left =
+      shell.sidebarOpen && !narrow ? Math.min(420, Math.max(200, shell.sidebarWidth || 260)) : 6;
 
     var dark = document.documentElement.classList.contains("dark");
     var background = dark ? "#161616" : "#faf9f6";

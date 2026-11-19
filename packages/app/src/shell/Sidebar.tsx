@@ -48,7 +48,13 @@ function ActionRow({
     >
       {icon}
       <span className="min-w-0 grow truncate text-left">{label}</span>
-      {hotkeys && <KeyCaps hotkeys={hotkeys} className="shrink-0 pr-0.5 text-xs font-normal" />}
+      {/* No keyboard to press them on a touch screen. */}
+      {hotkeys && (
+        <KeyCaps
+          hotkeys={hotkeys}
+          className="shrink-0 pr-0.5 text-xs font-normal pointer-coarse:hidden"
+        />
+      )}
     </button>
   );
 }

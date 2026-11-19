@@ -2,7 +2,7 @@ import { PlatformProvider } from "@lydie/platform/react";
 import { BackendProvider, HostProvider, isBrowserShortcut } from "@lydie/plugin-api";
 import { ElasticHandle, useElasticPanel } from "@lydie/ui";
 import clsx from "clsx";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
 import type { Host } from "../host/host.ts";
@@ -30,12 +30,35 @@ type Props = {
 const SIDEBAR = { min: 200, max: 420, default: 260 };
 const PANEL = { min: 260, max: 560, default: 300 };
 
+// A phone, or a window as narrow: the sidebar is a drawer over the content, not a column beside
+// it, which would leave the page a few words wide.
+const NARROW = "(max-width: 767px)";
+// No pointer that hovers (touch): the window's edge cannot show the sidebar.
+const NO_HOVER = "(hover: none)";
+
+function useMediaQuery(query: string): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      if (typeof matchMedia !== "function") return () => {};
+      const list = matchMedia(query);
+      list.addEventListener("change", onChange);
+      return () => list.removeEventListener("change", onChange);
+    },
+    () => typeof matchMedia === "function" && matchMedia(query).matches,
+    () => false,
+  );
+}
+
 // The whole window: sidebar flush on the window background, then per tab group a tab bar on the
 // background over a content card, and the right panel as a card of its own. Sidebar and right
 // panel resize and collapse elastically (use-elastic-panel.ts). Owns window-wide keyboard handling
 // (commands, global undo).
 export function LydieApp({ host, sidebarFooter, banner }: Props) {
   const shell = useSyncExternalStore(host.shell.subscribe, host.shell.get);
+  const narrow = useMediaQuery(NARROW);
+  const noHover = useMediaQuery(NO_HOVER);
+  // Open on a narrow screen: over the content until a page opens.
+  const drawer = narrow && shell.sidebarOpen;
   const sidebarRef = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -46,7 +69,7 @@ export function LydieApp({ host, sidebarFooter, banner }: Props) {
     ...sidebar
   } = useElasticPanel({
     side: "left",
-    collapsed: !shell.sidebarOpen,
+    collapsed: !shell.sidebarOpen || narrow,
     width: shell.sidebarWidth,
     collapsedWidth: 0,
     minWidth: SIDEBAR.min,
@@ -77,8 +100,44 @@ export function LydieApp({ host, sidebarFooter, banner }: Props) {
   const sidebarHidden = sidebar.collapsed && !sidebar.switching;
   const panelHidden = panel.collapsed && !panel.switching;
   const shellRef = useRef<HTMLDivElement>(null);
-  const peek = useSidebarPeek({ enabled: sidebarHidden, shell: shellRef, card: sidebarRef });
+  const peek = useSidebarPeek({
+    enabled: sidebarHidden && !narrow && !noHover,
+    shell: shellRef,
+    card: sidebarRef,
+  });
   const peeking = peek !== "closed";
+  // Drawn over the content: peeking, or the drawer.
+  const floating = peeking || drawer;
+
+  // A narrow window starts on its page, whatever a wide one left saved; before the first paint,
+  // so the drawer does not flash open.
+  useLayoutEffect(() => {
+    if (typeof matchMedia === "function" && matchMedia(NARROW).matches) {
+      host.shell.set((s) => (s.sidebarOpen ? { ...s, sidebarOpen: false } : s));
+    }
+  }, [host]);
+
+  // The drawer closes once a page opens from it, on Escape, or on a tap beside it.
+  useEffect(() => {
+    if (!drawer) return;
+    const where = () => {
+      const tab = host.app.activeTab();
+      return tab ? (tab.opening ?? tab.path) : null;
+    };
+    const from = where();
+    const close = () => host.shell.set((s) => ({ ...s, sidebarOpen: false }));
+    const off = host.app.subscribeActiveTab(() => {
+      if (where() !== from) close();
+    });
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) close();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      off();
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [drawer, host]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -159,14 +218,14 @@ export function LydieApp({ host, sidebarFooter, banner }: Props) {
                     back instantly with its tree state. It fades while the width animates. */}
                 <div
                   ref={attachSidebarContent}
-                  inert={sidebar.collapsed && !peeking}
+                  inert={sidebar.collapsed && !floating}
                   className={clsx(
                     "h-full transition-opacity duration-150 motion-reduce:transition-none",
-                    peeking && "transition-none",
-                    sidebar.collapsed && !peeking ? "opacity-0" : "opacity-100 delay-75",
+                    floating && "transition-none",
+                    sidebar.collapsed && !floating ? "opacity-0" : "opacity-100 delay-75",
                   )}
                   style={
-                    sidebarHidden && !peeking
+                    sidebarHidden && !floating
                       ? { visibility: "hidden", contentVisibility: "hidden" }
                       : undefined
                   }
@@ -178,11 +237,13 @@ export function LydieApp({ host, sidebarFooter, banner }: Props) {
                   <div
                     ref={sidebarRef}
                     data-peek={peeking ? peek : undefined}
-                    data-testid={peeking ? "sidebar-peek" : undefined}
+                    data-testid={peeking ? "sidebar-peek" : drawer ? "sidebar-drawer" : undefined}
                     className={clsx(
-                      peeking
-                        ? "fixed top-[45px] bottom-[11px] left-[11px] z-40 overflow-hidden rounded-lg rounded-l-[3px] bg-elevated shadow-popover"
-                        : "h-full",
+                      drawer
+                        ? "fixed inset-y-0 left-0 z-50 w-[min(300px,85vw)] animate-in overflow-hidden bg-canvas shadow-popover duration-200 slide-in-from-left motion-reduce:animate-none"
+                        : peeking
+                          ? "fixed top-[45px] bottom-[11px] left-[11px] z-40 overflow-hidden rounded-lg rounded-l-[3px] bg-elevated shadow-popover"
+                          : "h-full",
                       peek === "leaving" && "pointer-events-none",
                     )}
                     style={peeking ? { width: shell.sidebarWidth } : undefined}
@@ -191,15 +252,23 @@ export function LydieApp({ host, sidebarFooter, banner }: Props) {
                   </div>
                 </div>
               </div>
+              {drawer && (
+                <div
+                  aria-hidden
+                  data-testid="sidebar-drawer-backdrop"
+                  className="fixed inset-0 z-40 bg-gray-950/25"
+                  onPointerDown={() => host.shell.set((s) => ({ ...s, sidebarOpen: false }))}
+                />
+              )}
               {/* Collapsed, the window's left edge opens the peek (`useSidebarPeek`). */}
-              {sidebarHidden && (
+              {sidebarHidden && !narrow && !noHover && (
                 <div
                   aria-hidden
                   data-sidebar-peek-trigger=""
                   className="fixed top-10 bottom-0 left-0 z-40 w-2"
                 />
               )}
-              <PeekHint open={shell.sidebarOpen} peeking={peeking} />
+              {!narrow && !noHover && <PeekHint open={shell.sidebarOpen} peeking={peeking} />}
               <ElasticHandle panel={sidebar} controls="app-sidebar" label="Resize sidebar" />
               <main
                 ref={mainRef}

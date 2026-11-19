@@ -276,6 +276,13 @@ useTitleBarInset(platform), titleBarInset
   The first collapse on a device (`shell.peekHintSeen`) shows `PeekHint`: a pulsing mark on the
   edge and "Hover the edge to show the sidebar" beside it, for 6 s or until the peek opens; it
   never takes the pointer. Test: "the first collapse on a device…".
+- **Narrow windows** (phones, under 768 px, `NARROW` in `LydieApp.tsx`): the sidebar is a drawer
+  over the content (`sidebar-drawer`, `min(300px, 85vw)`, a backdrop that closes it), never a
+  column beside it, and the window starts with it closed whatever was saved (a layout effect,
+  before the first paint; `apps/web/public/boot-shell.js` paints the same). It closes when the
+  focused tab goes to another page, on Escape, or on a tap on the backdrop. Without a hovering
+  pointer (`(hover: none)`) there is no peek ledge and no `PeekHint`, and the sidebar's rows hide
+  their shortcuts (`pointer-coarse:hidden`). Test: "on a phone the sidebar…" in `shell.test.tsx`.
 - **Drop indicators** (`shell/LayoutView.tsx`, after Dia): dragging a tab or document over a group
   shows `DropPreview`, a frosted inset card over the half (or whole) it would take, with a pill
   naming the result ("Split right"). It glides between zones (top/right/bottom/left transitions)
