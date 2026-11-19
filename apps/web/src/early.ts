@@ -87,7 +87,12 @@ export function expectedLocalDatabase(options: { benchmark: boolean }): string |
 export function startEarly(options: { benchmark: boolean }): void {
   if (early || getInjectedPlatform()?.services) return;
   preloadDatabaseFiles();
-  const steal = sessionStorage.getItem(STEAL_KEY) === "1";
+  // A tab coming back from a provider sign-in takes the database too: the person is looking at it,
+  // and the token it brings lasts minutes. The tab that left for the provider may still hold the
+  // lock (a phone's back-forward cache, or the return opened in a new tab).
+  const steal =
+    sessionStorage.getItem(STEAL_KEY) === "1" ||
+    readProviderReturn(new URL(window.location.href)) !== null;
   sessionStorage.removeItem(STEAL_KEY);
   const lock = multiTabSupported()
     ? Promise.resolve()

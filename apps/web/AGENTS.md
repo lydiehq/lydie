@@ -33,7 +33,9 @@ composition root.
   workspace; its record names its database (`db`) when the first name is still waiting to be
   deleted. Attachment bytes stay (content-addressed, shared with hosted windows).
 - Browsers without PowerSync multi-tab support (Safari, iOS, Android) hold a Web Lock: a second tab
-  shows "Lydie is open in another tab" with "Use Lydie here" (`src/single-tab.ts`).
+  shows "Lydie is open in another tab" with "Use Lydie here" (`src/single-tab.ts`). A page coming
+  back from a provider sign-in (`?login=`) takes the lock over at once: the tab that left may
+  still hold it, and the token it brings lasts three minutes.
 - When OPFS is missing the store runs in memory: the sidebar says so, and the Getting started page
   is created again on every start.
 - The local database asks for `navigator.storage.persist()` once open (not in embed or benchmark).
