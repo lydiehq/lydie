@@ -17,6 +17,8 @@ import { useMemo, useSyncExternalStore } from "react";
 
 import { ThreadsExtension } from "./extension.ts";
 import { startDraft, startPageDraft, ThreadsLayer } from "./Layer.tsx";
+import { commentsOf } from "./pencil.ts";
+import { PencilBar } from "./Pencil.tsx";
 import { editorOf, resolvedShownIn, setResolvedShown, SHOWN_KEY, subscribe } from "./store.ts";
 
 const SHOW = "show";
@@ -26,7 +28,7 @@ const RESOLVED = "resolved";
 // resolved ones, or hide them all.
 function CommentsButton({ docId, tab }: DocumentSlotProps) {
   const { data } = useQuery("thread.list", { documentId: docId });
-  const threads = useMemo(() => assembleThreads(data), [data]);
+  const threads = useMemo(() => commentsOf(assembleThreads(data)), [data]);
   const open = threads.filter((t) => !t.resolvedAt).length;
   const resolved = threads.length - open;
   const tabId = tab?.id ?? null;
@@ -111,6 +113,12 @@ export const threadsPlugin = definePlugin({
       slot: "actions",
       order: 5,
       component: CommentsButton,
+    });
+    ctx.documents.register({
+      id: "threads.pencil",
+      slot: "header",
+      order: 50,
+      component: PencilBar,
     });
     ctx.commands.register({
       id: "threads.comment",

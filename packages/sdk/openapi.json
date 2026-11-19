@@ -419,7 +419,7 @@
       "delete": {
         "operationId": "attachment.delete",
         "summary": "Delete an attachment",
-        "description": "Moves an attachment to the trash. Restore it with attachment.restore.",
+        "description": "Moves an attachment to the trash, where it can be restored.",
         "tags": ["attachment"],
         "parameters": [
           {
@@ -4654,7 +4654,9 @@
                 "properties": {
                   "kind": {
                     "default": "note",
-                    "$ref": "#/components/schemas/ThreadKind"
+                    "description": "note: context for the next reader, kept quietly beside the text. comment: expects an answer.",
+                    "type": "string",
+                    "enum": ["note", "comment"]
                   },
                   "body": {
                     "type": "string",
@@ -4720,7 +4722,7 @@
       "get": {
         "operationId": "thread.list",
         "summary": "List a document's threads",
-        "description": "The notes and comments left beside a document, oldest first, each with its replies. Open threads only unless `state` says otherwise.",
+        "description": "The notes and comments left beside a document, oldest first, each with its replies. Open threads only unless `state` says otherwise. Edits (passages an agent wrote that nobody has reviewed yet) are listed only with `kind: edit`.",
         "tags": ["thread"],
         "parameters": [
           {
@@ -14481,8 +14483,8 @@
       },
       "ThreadKind": {
         "type": "string",
-        "enum": ["note", "comment"],
-        "description": "note: context for the next reader, kept quietly beside the text. comment: expects an answer."
+        "enum": ["note", "comment", "edit"],
+        "description": "note: context for the next reader, kept quietly beside the text. comment: expects an answer. edit: a passage an agent wrote that no person has reviewed yet; resolving it keeps the text. Edits are recorded by Lydie, never created by callers."
       },
       "ThreadReply": {
         "type": "object",

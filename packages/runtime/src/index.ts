@@ -61,3 +61,7 @@ export type { SnapshotOptions, VersionRecord, VersionStore } from "./versions.ts
 export type * from "./ports.ts";
 export * from "./database/index.ts";
 export { definitionOf, queryView, requireDatabase } from "./handlers/database.ts";
+export { EDIT_MARKS_KEY, recordEditMarks } from "./handlers/thread.ts";
+export type { EditMark } from "./handlers/thread.ts";
+export { insertedPassages, insertedWords, MAX_EDIT_MARKS, MAX_MARK_QUOTE } from "./pencil.ts";
+export type { TextRange } from "./pencil.ts";

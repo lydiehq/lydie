@@ -93,13 +93,21 @@ export type MutationContext = BaseContext & {
   // The schema rewrite this execution belongs to: set while undoing (or redoing) one, from the
   // journal's inverse step. Never set from an operation's input.
   readonly rewrite?: SchemaRewrite;
+  // Set while this runs as an undo or redo step (a recorded inverse), whoever runs it: what it puts
+  // back was written before, so an agent undoing its session does not mark the text it restores
+  // as its own writing. Never set from an operation's input.
+  readonly undoing?: boolean;
   // What the history journal records as this operation's input, when the input itself is large
   // and something smaller says the same (a body edit instead of the whole body). It must be a valid
   // input of the operation. The upload queue still gets the real input.
   journal?(input: Record<string, unknown>): void;
   // Run another mutation inside this transaction (composite operations only). It is logged on its
   // own; the composite is not.
-  exec(op: string, input: unknown, options?: { rewrite?: SchemaRewrite }): Promise<unknown>;
+  exec(
+    op: string,
+    input: unknown,
+    options?: { rewrite?: SchemaRewrite; undo?: boolean },
+  ): Promise<unknown>;
   // Run after the transaction commits (side effects that cannot roll back, e.g. deleting bytes).
   afterCommit(fn: () => void | Promise<void>): void;
 };
@@ -291,7 +299,7 @@ export function createRuntime<R extends Registry = Operations>(
     frame: Frame,
     id: string,
     rawInput: unknown,
-    applyOptions: { rewrite?: SchemaRewrite | undefined } = {},
+    applyOptions: { rewrite?: SchemaRewrite | undefined; undo?: boolean | undefined } = {},
     // Run by a composite, whose own scopes were checked: a narrow scope (inbox:write) authorises
     // the steps its operation takes on the caller's behalf.
     step = false,
@@ -344,6 +352,7 @@ export function createRuntime<R extends Registry = Operations>(
         });
       },
       ...(applyOptions.rewrite ? { rewrite: applyOptions.rewrite } : {}),
+      ...(applyOptions.undo ? { undoing: true } : {}),
       journal(value) {
         journaled = value;
       },
@@ -351,7 +360,8 @@ export function createRuntime<R extends Registry = Operations>(
         if (!op.composite) {
           throw new LydieError("internal", `${op.id} is not composite and cannot run ${subId}`);
         }
-        return apply(frame, subId, subInput, execOptions ?? {}, true);
+        const undo = execOptions?.undo ?? applyOptions.undo;
+        return apply(frame, subId, subInput, { ...execOptions, ...(undo ? { undo } : {}) }, true);
       },
       afterCommit(fn) {
         frame.afterCommit.push(fn);
@@ -472,7 +482,9 @@ export function createRuntime<R extends Registry = Operations>(
     coalesceMs: config.coalesceMs ?? 1500,
     async run(step, scope) {
       const { frame } = await inTransaction({ scope }, async (f) => {
-        for (const s of step.inverse) await apply(f, s.op, s.input, { rewrite: s.rewrite });
+        for (const s of step.inverse) {
+          await apply(f, s.op, s.input, { rewrite: s.rewrite, undo: true });
+        }
         await f.tx.history?.markUndone(step.entryIds, f.now);
       });
       return stepOf(frame, step.label);

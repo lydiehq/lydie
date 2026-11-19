@@ -867,8 +867,8 @@ export type ThreadAnchor = { quote: string; prefix: string; suffix: string };
 
 export type ThreadAnchorInput = { quote: string; prefix?: string; suffix?: string };
 
-// note: context for the next reader, kept quietly beside the text. comment: expects an answer.
-export type ThreadKind = "note" | "comment";
+// note: context for the next reader, kept quietly beside the text. comment: expects an answer. edit: a passage an agent wrote that no person has reviewed yet; resolving it keeps the text. Edits are recorded by Lydie, never created by callers.
+export type ThreadKind = "note" | "comment" | "edit";
 
 export type ThreadReply = {
   id: Uuid;
@@ -1821,7 +1821,7 @@ export type ApiOperations = {
   // POST /documents/{documentId}/threads: Leave a note or a comment
   "thread.create": {
     input: { documentId: Uuid } & {
-      kind?: ThreadKind;
+      kind?: "note" | "comment";
       body: string;
       quote?: string;
       prefix?: string;

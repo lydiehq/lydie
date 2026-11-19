@@ -96,4 +96,16 @@ describe("threads", () => {
     const left = await store.db.getAll<{ document_id: string }>("SELECT document_id FROM threads");
     expect(left).toHaveLength(1);
   });
+
+  it("keeps an agent's edit marks as edits", async () => {
+    const { store } = await openTestStore();
+    const runtime = createRuntime({ ...store.ports, actor: user, ...deterministic() });
+    const doc = await runtime.ops.doc.create({ workspaceId: WS, title: "Plan", markdown: "One." });
+    await runtime
+      .as(agent, "*", { sessionId: "mcp-1" })
+      .doc.updateBody({ id: doc.id, edits: [{ type: "append", newStr: "Two." }] });
+    const { threads } = await runtime.ops.thread.list({ documentId: doc.id, kind: "edit" });
+    expect(threads.map((t) => [t.kind, t.anchor?.quote])).toEqual([["edit", "Two."]]);
+    expect((await runtime.ops.thread.list({ documentId: doc.id })).threads).toEqual([]);
+  });
 });

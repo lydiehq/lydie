@@ -39,18 +39,30 @@ export const threadsKey = new PluginKey<ThreadsState>("lydie-threads");
 // A note (what agents leave) and a comment look the same: to a reader both are a comment.
 const PASSAGE = "cursor-pointer rounded-[2px] border-b border-yellow-400 bg-yellow-100";
 const ACTIVE = "cursor-pointer rounded-[2px] border-b border-yellow-500 bg-yellow-200";
+// An agent's passage nobody has reviewed yet (an edit thread): pencil, not ink. Graphite text on a
+// soft wavy line, which reads as a draft in either theme and never as a highlight.
+export const PENCIL =
+  "cursor-pointer text-gray-500 underline decoration-gray-950/30 decoration-wavy decoration-1 underline-offset-[3px] [text-decoration-skip-ink:none]";
+const PENCIL_ACTIVE = `${PENCIL} rounded-[2px] bg-gray-950/5 decoration-gray-950/50`;
 
 function decorate(doc: ProseMirrorNode, state: Omit<ThreadsState, "decorations" | "missing">) {
   const decorations: Decoration[] = [];
   for (const thread of state.threads) {
     const range = state.ranges.get(thread.id);
     if (!range) continue;
+    const active = thread.id === state.active;
     decorations.push(
-      Decoration.inline(range.from, range.to, {
-        class: thread.id === state.active ? ACTIVE : PASSAGE,
-        "data-thread": thread.id,
-        "data-thread-kind": thread.kind,
-      }),
+      Decoration.inline(
+        range.from,
+        range.to,
+        thread.kind === "edit"
+          ? { class: active ? PENCIL_ACTIVE : PENCIL, "data-pencil": thread.id }
+          : {
+              class: active ? ACTIVE : PASSAGE,
+              "data-thread": thread.id,
+              "data-thread-kind": thread.kind,
+            },
+      ),
     );
   }
   if (state.draft) {

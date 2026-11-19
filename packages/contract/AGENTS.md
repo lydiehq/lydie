@@ -364,9 +364,14 @@ each link as written, with `target` (the live document it resolves to, with its 
 
 Notes and comments beside a document, never in its body and never published.
 
-- Entities (`src/thread.ts`): `Thread` (`kind`: note | comment, `anchor`: `ThreadAnchor` or null for
-  the page, `body`, `replies: ThreadReply[]`, `resolvedAt`/`resolvedBy`, `sessionId`), `ThreadKind`,
-  `ThreadBody`, and `sameAuthor(a, b)` (an agent and the person it acts for are one author).
+- Entities (`src/thread.ts`): `Thread` (`kind`: note | comment | edit, `anchor`: `ThreadAnchor` or
+  null for the page, `body`, `replies: ThreadReply[]`, `resolvedAt`/`resolvedBy`, `sessionId`),
+  `ThreadKind`, `NewThreadKind` (note | comment: what `thread.create` takes), `ThreadBody`, and
+  `sameAuthor(a, b)` (an agent and the person it acts for are one author).
+- `edit` ("pencil" in the app): a passage an agent wrote into a page that no person has reviewed
+  yet, with an empty body. Only @lydie/runtime's `doc.updateBody` records one (it emits
+  `thread.created` for it); callers cannot create one. `thread.resolve` on it is "keep". `thread.list`
+  returns edits only with `kind: "edit"`, and `doc.get`'s `threads` never has them.
 - Operations (`src/operations/thread.ts`): `thread.create` M, `reply` M, `edit` M, `setAnchor` M,
   `resolve` M, `delete` M, `restore` M, `list`. MCP tools: `create_thread`, `reply_to_thread`,
   `resolve_thread` (fetch_doc returns open threads); the rest are not tools. `id` in `edit`, `delete` and

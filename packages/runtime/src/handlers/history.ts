@@ -86,7 +86,10 @@ export const historyHandlers: Handlers<Operations> = {
       try {
         await savepoint(async () => {
           for (const step of entry.inverse!) {
-            await ctx.exec(step.op, step.input, step.rewrite ? { rewrite: step.rewrite } : {});
+            await ctx.exec(step.op, step.input, {
+              ...(step.rewrite ? { rewrite: step.rewrite } : {}),
+              undo: true,
+            });
           }
         });
       } catch (error) {

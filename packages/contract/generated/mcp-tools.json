@@ -1009,7 +1009,12 @@
           },
           "kind": {
             "default": "note",
-            "$ref": "#/$defs/ThreadKind"
+            "description": "note: context for the next reader, kept quietly beside the text. comment: expects an answer.",
+            "type": "string",
+            "enum": [
+              "note",
+              "comment"
+            ]
           },
           "body": {
             "type": "string",
@@ -1048,14 +1053,6 @@
             "type": "string",
             "pattern": "^[0-9a-f-]{36}$",
             "description": "UUID (lowercase, with hyphens)."
-          },
-          "ThreadKind": {
-            "type": "string",
-            "enum": [
-              "note",
-              "comment"
-            ],
-            "description": "note: context for the next reader, kept quietly beside the text. comment: expects an answer."
           }
         }
       },
