@@ -1310,4 +1310,61 @@ describe.skipIf(!up)("hosted MCP over OAuth", () => {
       "the token stops working",
     );
   });
+
+  // Someone who signed up to connect an app (from Claude's or ChatGPT's directory) has no
+  // workspace: approving makes one, and the app gets it.
+  test("an account with no workspace gets one by approving", async () => {
+    const email = uniqueEmail("newcomer");
+    const newcomer = await apiUser(email);
+    const redirectUri = "http://127.0.0.1:43998/callback";
+    const { client_id } = (await (
+      await fetch(`${CORE_URL}/oauth/register`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ client_name: "First agent", redirect_uris: [redirectUri] }),
+      })
+    ).json()) as { client_id: string };
+    const challenge = base64url(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode("v".repeat(43))),
+    );
+    const authorize = new URL(`${CORE_URL}/oauth/authorize`);
+    for (const [k, v] of Object.entries({
+      response_type: "code",
+      client_id,
+      redirect_uri: redirectUri,
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      scope: "docs:read docs:write",
+      resource: `${CORE_URL}/mcp`,
+    })) {
+      authorize.searchParams.set(k, v);
+    }
+    const redirect = await fetch(authorize, { redirect: "manual" });
+    const requestId = new URL(redirect.headers.get("location")!).searchParams.get("request")!;
+
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    contexts.push(context);
+    let callback: URL | null = null;
+    await context.route(`${redirectUri}**`, async (route) => {
+      callback = new URL(route.request().url());
+      await route.fulfill({ status: 200, contentType: "text/html", body: "<p>Back</p>" });
+    });
+    const c = await context.newPage();
+    await c.goto(new URL(`/oauth/consent?request=${requestId}`, server.url).toString());
+    const card = c.getByTestId("oauth-consent");
+    await card.getByRole("heading", { name: "Sign in to Lydie" }).waitFor({ timeout: 30_000 });
+    await resetLimits();
+    await card.getByLabel("Email").fill(email);
+    await card.getByLabel("Password").fill(PASSWORD);
+    await card.getByRole("button", { name: "Sign in", exact: true }).click();
+    await card.getByText(/Approving creates one called “My notes”/).waitFor({ timeout: 15_000 });
+    await card.getByRole("button", { name: "Approve" }).click();
+    await until(async () => callback !== null, 15_000, "the redirect back to the app");
+    expect((callback as unknown as URL).searchParams.get("code")).toBeTruthy();
+    const { workspaces } = await newcomer.call<{ workspaces: Array<{ name: string }> }>(
+      "GET",
+      "/v1/workspaces",
+    );
+    expect(workspaces.map((w) => w.name)).toEqual(["My notes"]);
+  });
 });

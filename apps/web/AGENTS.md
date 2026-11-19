@@ -201,7 +201,9 @@ app (the marketing site's home page, which paints a captured copy of the shell f
 - Pages outside the app, lazy-loaded (`App.tsx`), sharing one session and an inline sign-in form
   (`src/standalone.tsx`): `/invite?token=` (accept an invitation), `/s/<slug>` (a public page) and
   `/oauth/consent?request=` (an app asks to use the hosted MCP server: client, scopes in plain
-  words, workspace picker, Approve / Deny; logic in `src/oauth-consent.ts`, unit-tested).
+  words, workspace picker, Approve / Deny; logic in `src/oauth-consent.ts`, unit-tested). An
+  account with no workspace yet (signed up to connect the app) gets "My notes", with the Getting
+  started page, by approving.
 - "Sign in to Lydie Cloud" in the sidebar footer is a stub dialog (hosted sync wiring: see
   `packages/sync/INTEGRATION.md`).
 
