@@ -13,6 +13,7 @@ import type { ViewRow } from "@lydie/plugin-api/databases";
 import { AddRegular, Button, EmptyState, Skeleton } from "@lydie/plugin-api/ui";
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { FRESH_ROW, useAgentRows, useFreshRow } from "./AgentRun.tsx";
 import { useViewContext } from "./context.tsx";
 import { barWidth, PLACEHOLDERS } from "./skeleton.tsx";
 import { groupLabel, placeholderItems, tableItems, visibleColumns } from "./view-model.ts";
@@ -90,6 +91,7 @@ export function ListView({ maxHeight }: { maxHeight?: number | undefined }) {
     ...params,
     window: windowFor(first, last, shape.total || undefined),
   });
+  useAgentRows(result.rows);
   useLayoutEffect(() => {
     if (result.isLoading) return;
     setShape((s) =>
@@ -185,10 +187,12 @@ const ListRow = memo(function ListRow({
   columns: readonly Column[];
   top: number;
 }) {
+  const fresh = useFreshRow(row);
   return (
     <div
       role="listitem"
-      className="absolute inset-x-0 flex items-center gap-3 border-b border-gray-100 px-3 hover:bg-gray-50"
+      data-fresh={fresh || undefined}
+      className={`absolute inset-x-0 flex items-center gap-3 border-b border-gray-100 px-3 hover:bg-gray-50 ${fresh ? FRESH_ROW : ""}`}
       style={{ top, height: ROW }}
     >
       {marker !== "none" && (

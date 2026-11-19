@@ -8,6 +8,7 @@ import { EmptyState, StatusBanner } from "@lydie/plugin-api/ui";
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
+import { AgentRunBar } from "./AgentRun.tsx";
 import { BoardView } from "./board/BoardView.tsx";
 import { CalendarView } from "./calendar/CalendarView.tsx";
 import { useViewContext, useViewOverlay, ViewProvider } from "./context.tsx";
@@ -90,6 +91,7 @@ export function DatabaseScreen({
           <Screen
             compact={compact}
             fullWidth={fullWidth}
+            stateKey={stateKey}
             search={search}
             onSearch={setSearch}
             onSelect={setChosen}
@@ -128,6 +130,7 @@ function viewInset(type: string, fullWidth: boolean): string {
 function Screen({
   compact,
   fullWidth,
+  stateKey,
   search,
   onSearch,
   onSelect,
@@ -135,6 +138,7 @@ function Screen({
 }: {
   compact: boolean;
   fullWidth: boolean;
+  stateKey: string;
   search: string;
   onSearch: (q: string) => void;
   onSelect: (id: string) => void;
@@ -177,6 +181,7 @@ function Screen({
       </div>
       <div className={inset} {...column}>
         <ViewChips />
+        {!compact && <AgentRunBar stateKey={stateKey} />}
       </div>
       <div
         className={`flex min-h-0 flex-col ${compact ? "" : `grow ${viewInset(ctx.view.type, fullWidth)}`}`}

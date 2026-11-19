@@ -87,8 +87,21 @@
     skeleton-in 200ms ease-out 150ms backwards, skeleton-pulse 2s ease-in-out 350ms infinite;
   /* LoadingState: the same hidden 150 ms, then a fade in (a spinner shown for a few ms flashes). */
   --animate-appear: skeleton-in 200ms ease-out 150ms backwards;
+  /* A page an agent just added to a collection: it fades in on the tint of the agent's pen. */
+  --animate-row-in: row-in 1.4s var(--ease-out-strong) backwards;
   /* Quick start, long settle: dialogs and other pop-ins. */
   --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@keyframes row-in {
+  0% {
+    opacity: 0;
+    background-color: color-mix(in srgb, var(--color-green-500) 22%, transparent);
+  }
+  25% {
+    opacity: 1;
+    background-color: color-mix(in srgb, var(--color-green-500) 22%, transparent);
+  }
 }
 
 @keyframes float-up-down {

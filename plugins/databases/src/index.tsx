@@ -131,6 +131,8 @@ export const databasesPlugin = definePlugin({
   description:
     "Collections: pages whose sub-pages share properties and views (table, board, list, " +
     "calendar), on their own page or shown inside other pages.",
+  // account: a synced window reads an agent's run (to undo it) from the hosted API.
+  permissions: ["account"],
   activate(ctx) {
     ctx.documents.register({ id: "database", slot: "body", component: CollectionBody });
     preloadDatabaseViews();

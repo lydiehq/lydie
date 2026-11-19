@@ -66,6 +66,7 @@ import type {
   RefObject,
 } from "react";
 
+import { useAgentRows } from "../AgentRun.tsx";
 import { useViewContext } from "../context.tsx";
 import { useFilterUi } from "../filter-ui.tsx";
 import { PLACEHOLDERS } from "../skeleton.tsx";
@@ -248,6 +249,7 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
     (a, b) => a.offset === b.offset && a.limit === b.limit,
   );
   const result = useDatabaseView({ ...params, window: win });
+  useAgentRows(result.rows);
   useLayoutEffect(() => {
     if (result.isLoading) return;
     setShape((s) =>

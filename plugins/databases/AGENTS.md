@@ -68,6 +68,18 @@ Licence: AGPL-3.0-only.
 - `databases.openView` (hidden, args `{ databaseId, viewId, mode? }`): opens the collection on a
   view by setting its page's tab state (`COLLECTION_STATE_KEY` + `:view`, `CollectionPage.tsx`); in
   the active tab when it already shows the collection. The sidebar tree's view rows run it.
+- An agent at work (`AgentRun.tsx`, model in `agent-run.ts`): on a collection's own page, a line
+  above the views says "Claude is working here" while an agent's newest stamp on the collection
+  (its pages' `createdBy`/`updatedBy`, reported by each view with `useAgentRows`, and the
+  definition's properties and views) is under 20 s old, then "Claude made 14 changes · Undo all"
+  for 30 minutes or until dismissed (kept in the tab's state). Nothing feeds agent activity to a
+  window, so the stamps are the signal; the run to undo is looked up from them
+  (`history.listSessions`, on the hosted API in a synced window, which is why the plugin has the
+  `account` permission) and only the person the agent worked for gets Undo
+  (`history.undoSession`, after a confirm: it reverts the whole run, also outside the
+  collection). A page an agent made in the last 15 s fades in on a green tint (`useFreshRow`,
+  `--animate-row-in` in @lydie/ui), decided when the row first mounts so scrolling does not
+  replay it. Not shown inline.
 - No sidebar section of its own: collections are found in the tree, where they are pages
   (a "Collections" list beside it was removed as redundant).
 - Document menu: "Turn into collection" / "Turn back into page".

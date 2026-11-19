@@ -11,6 +11,7 @@ import {
 import type { ViewRow } from "@lydie/plugin-api/databases";
 import { memo, useEffect, useState } from "react";
 
+import { FRESH_ROW, useFreshRow } from "./AgentRun.tsx";
 import { useViewContext } from "./context.tsx";
 import type { Column } from "./view-model.ts";
 
@@ -25,8 +26,12 @@ export const Card = memo(function Card({
 }) {
   const { view } = useViewContext();
   const cover = view.config.layout.cover;
+  const fresh = useFreshRow(row);
   return (
-    <div className="flex flex-col overflow-hidden rounded-[inherit]">
+    <div
+      data-fresh={fresh || undefined}
+      className={`flex flex-col overflow-hidden rounded-[inherit] ${fresh ? FRESH_ROW : ""}`}
+    >
       {cover && coverHeight > 0 && (
         <div className="shrink-0 overflow-hidden bg-gray-50" style={{ height: coverHeight }}>
           {cover.type === "property" ? (
