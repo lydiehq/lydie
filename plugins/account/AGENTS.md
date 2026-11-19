@@ -91,8 +91,16 @@ person's own. With pages changed the hand-off dialog opens on a question (`Hando
 "You edited 2 documents in this browser while signed out. Move…?", with Move (plans and runs
 straight away, then opens the workspace; a plan with something to read shows the review step
 first), Not now (opens the workspace; the pages stay in this browser) and "Don't ask again"
-(`bring.never`: later sign-ins just open the workspace). The steps that choose a workspace
-open by themselves only for an account with no cloud workspace yet. A folder window stays as it
+(`bring.never`: later sign-ins just open the workspace). An account with no cloud workspace yet
+is not asked anything in this browser's workspace: the hand-off dialog opens on `move`
+(`HandoffProps.move`, "Setting up Lydie Cloud"), which creates a cloud workspace with this
+workspace's name, moves everything and opens it, stopping only at the review when the plan has
+something to read. The same move fills a cloud workspace of the person's own that has no pages
+(`summary.targetDocuments` 0, on a device that never got to a cloud workspace): a first move that
+created it and stopped. A window that opens signed in on such a device (`how: "start"` from
+`activate`) finishes that move, and does nothing else. The steps that choose a workspace open by
+themselves only for a folder of an account with no cloud workspace. A workspace the steps
+created is chosen from then on, so a retry never makes a second one. A folder window stays as it
 is. The browser copy is forgotten only when the plan left nothing behind, which excludes pages the
 target already had (LYD-423).
 

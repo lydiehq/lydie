@@ -440,6 +440,7 @@ describe.skipIf(down !== null)("hosted sync (live)", () => {
       bodies: 1,
       attachments: 1,
       existingInTarget: [],
+      targetDocuments: 0,
       conflicts: [],
       missingBytes: [],
     });
@@ -488,6 +489,7 @@ describe.skipIf(down !== null)("hosted sync (live)", () => {
     // Running it again changes nothing (resume after a crash); the plan now sees the ids.
     const replan = await planHandoff(source, targetSpec);
     expect(replan.summary.existingInTarget.sort()).toEqual([top.id, idea.id, old.id].sort());
+    expect(replan.summary.targetDocuments).toBeGreaterThanOrEqual(3);
     const again = await runHandoff(replan, {
       bodies: {
         toYjs,

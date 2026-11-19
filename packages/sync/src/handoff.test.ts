@@ -91,6 +91,7 @@ describe("hand-off", () => {
       attachments: 1,
       operations: 5,
       existingInTarget: [],
+      targetDocuments: 0,
       conflicts: [],
       missingBytes: [],
     });

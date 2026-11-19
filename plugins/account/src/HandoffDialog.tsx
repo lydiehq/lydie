@@ -28,10 +28,14 @@ export type HandoffProps = {
   // After signing in with pages changed here meanwhile: ask about moving those to the person's
   // cloud workspace, instead of the steps that choose one.
   ask?: { workspaceId: string; workspaceName: string; count: number };
+  // Move this browser's notes at once, without the steps (a new account's first cloud workspace):
+  // into this cloud workspace, or a new one with this name (`workspaceId` null).
+  move?: { workspaceId: string | null; workspaceName: string };
 };
 
 type Step =
   | { kind: "ask" }
+  | { kind: "moving" }
   | { kind: "choose" }
   | { kind: "planning" }
   | { kind: "review"; plan: HandoffPlanHandle }
@@ -54,7 +58,9 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
   const app = useApp();
   const { api, state } = useAccount();
   const ask = ((props ?? {}) as HandoffProps).ask ?? null;
-  const [step, setStep] = useState<Step>({ kind: ask ? "ask" : "choose" });
+  const move = ((props ?? {}) as HandoffProps).move ?? null;
+  const [step, setStep] = useState<Step>({ kind: ask ? "ask" : move ? "moving" : "choose" });
+  const started = useRef(false);
   const [neverAsk, setNeverAsk] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [workspaces, setWorkspaces] = useState<HostedWorkspaceSummary[] | null>(null);
@@ -71,7 +77,11 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
       .then((list) => {
         if (!live) return;
         const own = list.filter((w) => w.role !== "guest");
-        setWorkspaces(own);
+        // Keeps one made here meanwhile (`created`), which the list may predate.
+        setWorkspaces((made) => [
+          ...own,
+          ...(made ?? []).filter((w) => !own.some((o) => o.id === w.id)),
+        ]);
         // Copied before, or a cloud workspace used on this device: more of the same goes there.
         const before =
           readCopied(app, app.workspace.workspaceId)?.workspaceId ?? readCloud(app)?.workspaceId;
@@ -118,13 +128,21 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
     close();
   };
 
+  // A workspace made here is chosen from then on, so trying again after a failed dry run does
+  // not make a second one.
+  const created = (ws: HostedWorkspaceSummary) => {
+    setWorkspaces((list) => [...(list ?? []).filter((w) => w.id !== ws.id), ws]);
+    setChoice(ws.id);
+    return ws;
+  };
+
   const plan = async () => {
     setError(null);
     setStep({ kind: "planning" });
     const found = workspaces?.find((w) => w.id === choice);
     const target: Promise<{ id: string; name: string }> =
       choice === "new"
-        ? api.createWorkspace({ name: name.trim() || app.workspace.workspaceName })
+        ? api.createWorkspace({ name: name.trim() || app.workspace.workspaceName }).then(created)
         : found
           ? Promise.resolve(found)
           : Promise.reject(new Error("Choose a workspace"));
@@ -140,7 +158,7 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
     }
   };
 
-  const run = async (planned: HandoffPlanHandle) => {
+  const run = async (planned: HandoffPlanHandle, auto = false) => {
     setError(null);
     const { signal } = (abort.current = new AbortController());
     setStep({ kind: "running", plan: planned, progress: null });
@@ -151,8 +169,9 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
     const failed = await failureOf(
       running.then(async (outcome) => {
         if (outcome.ok) rememberCopied(app, app.workspace.workspaceId, planned.target);
-        // Asked and answered: with everything moved there is nothing left to read here.
-        if (ask && complete(planned, outcome)) await openTarget(planned, outcome);
+        // Asked and answered (or not asked at all): with everything moved there is nothing left
+        // to read here.
+        if ((ask || auto) && complete(planned, outcome)) await openTarget(planned, outcome);
         else setStep({ kind: "done", plan: planned, outcome });
       }),
     );
@@ -166,6 +185,32 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
     }
   };
 
+  // A move nobody was asked about: the workspace, the dry run and the run, then the workspace
+  // opens. Anything to read first (a page another workspace has, a missing file) stops at the
+  // review; a failure goes back to the steps, with the workspace made here already chosen.
+  const moveNow = async () => {
+    if (!move || started.current) return;
+    started.current = true;
+    setError(null);
+    setStep({ kind: "moving" });
+    const target =
+      move.workspaceId === null
+        ? api.createWorkspace({ name: move.workspaceName }).then(created)
+        : Promise.resolve({ id: move.workspaceId, name: move.workspaceName });
+    const planning = target.then((ws) =>
+      handoff.plan({ workspaceId: ws.id, workspaceName: ws.name }),
+    );
+    const failed = await failureOf(planning);
+    if (failed) {
+      if (move.workspaceId !== null) setChoice(move.workspaceId);
+      setError(errorMessage(failed.error));
+      setStep({ kind: "choose" });
+      return;
+    }
+    const planned = await planning;
+    if (clean(planned) && planned.summary.warnings.length === 0) await run(planned, true);
+    else setStep({ kind: "review", plan: planned });
+  };
   // "Move" on the question: straight to it, unless the plan has something to read first.
   const moveAsked = async () => {
     if (!ask) return;
@@ -193,7 +238,7 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
     close();
   };
 
-  const busy = step.kind === "planning" || step.kind === "running";
+  const busy = step.kind === "moving" || step.kind === "planning" || step.kind === "running";
   if (step.kind === "ask" && ask) {
     return (
       <Modal isOpen isDismissable onOpenChange={(open) => !open && close()} size="sm">
@@ -236,8 +281,23 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
     >
       <Dialog aria-label={`${verb} to cloud`} className="flex flex-col gap-3 p-5">
         <Heading slot="title" className="text-base font-medium text-gray-900">
-          {verb} “{app.workspace.workspaceName}” to the cloud
+          {move
+            ? "Setting up Lydie Cloud"
+            : `${verb} “${app.workspace.workspaceName}” to the cloud`}
         </Heading>
+
+        {move && (step.kind === "moving" || step.kind === "running") && (
+          <p className="text-sm text-gray-600">
+            Your notes are moving to “{move.workspaceName}” in Lydie Cloud, so they are on every
+            device you sign in on. It takes a few seconds.
+          </p>
+        )}
+        {step.kind === "moving" && (
+          <>
+            <LoadingState label="Getting your workspace ready…" />
+            <OnMount run={() => void moveNow()} />
+          </>
+        )}
 
         {step.kind === "choose" && (
           <>
@@ -322,7 +382,7 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
         )}
 
         <div className="mt-2 flex justify-end gap-2">
-          {step.kind === "running" ? (
+          {step.kind === "moving" ? null : step.kind === "running" ? (
             <Button variant="secondary" size="sm" onPress={() => abort.current?.abort()}>
               Stop
             </Button>
@@ -362,6 +422,12 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
       </Dialog>
     </Modal>
   );
+}
+
+// Runs `run` once it is on screen: the dialog's hooks cannot follow its early return.
+function OnMount({ run }: { run: () => void }) {
+  useEffect(() => run(), [run]);
+  return null;
 }
 
 function Summary({ plan, moves }: { plan: HandoffPlanHandle; moves: boolean }) {

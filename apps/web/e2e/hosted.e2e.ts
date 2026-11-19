@@ -95,18 +95,12 @@ async function signInDialog(page: Page, email: string, mode: "sign-in" | "sign-u
     .click();
 }
 
-// Local notes → sign up → "Move to cloud" → the window reopens on the hosted copy.
+// Local notes → sign up: they move to a new cloud workspace by themselves (no steps to tap
+// through) and the window reopens on it.
 async function signUpAndHandOff(page: Page, email: string) {
   await resetLimits();
   await page.getByRole("button", { name: "Sign in to Lydie Cloud" }).click();
   await signInDialog(page, email, "sign-up");
-  const handoff = page.getByRole("dialog", { name: "Move to cloud" });
-  await handoff.waitFor({ timeout: 15_000 });
-  await handoff.getByRole("button", { name: "Continue" }).click();
-  await page.getByTestId("handoff-summary").waitFor({ timeout: 20_000 });
-  await handoff.getByRole("button", { name: /^Move \d+ page/ }).click();
-  await page.getByTestId("handoff-done").waitFor({ timeout: 60_000 });
-  await handoff.getByRole("button", { name: /^Open/ }).click();
   await waitForHosted(page);
 }
 
@@ -201,6 +195,41 @@ describe.skipIf(!up)("hosted mode", () => {
     await activeEditor(a)
       .getByText("Written offline.", { exact: false })
       .waitFor({ timeout: 45_000 });
+  });
+
+  // A sign-up whose move stopped after making the cloud workspace (the page was closed): on the
+  // next start, signed in, the notes go into that empty workspace instead of a second one.
+  test("an interrupted first move finishes on the next start, into the empty workspace", async () => {
+    const email = uniqueEmail("pedro");
+    await resetLimits();
+    const signUp = await fetch(`${CORE_URL}/dev/users`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email, password: PASSWORD }),
+    });
+    expect(signUp.ok).toBe(true);
+    const { token } = (await signUp.json()) as { token: string };
+    const made = await fetch(`${CORE_URL}/v1/workspaces`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify({ name: "My notes" }),
+    });
+    expect(made.ok).toBe(true);
+    const { id: emptyId } = (await made.json()) as { id: string };
+
+    const a = await newPage();
+    await createPage(a, "Packing list", "Passport, charger.");
+    await a.waitForTimeout(600);
+    await resetLimits();
+    await a.getByRole("button", { name: "Sign in to Lydie Cloud" }).click();
+    await signInDialog(a, email, "sign-in");
+    await waitForHosted(a);
+    await item(a, "Packing list").waitFor({ timeout: 30_000 });
+    await item(a, "Getting started").waitFor({ timeout: 30_000 });
+    const list = (await (
+      await fetch(`${CORE_URL}/v1/workspaces`, { headers: { authorization: `Bearer ${token}` } })
+    ).json()) as { workspaces: Array<{ id: string }> };
+    expect(list.workspaces.map((w) => w.id)).toEqual([emptyId]);
   });
 
   test("a page's URL names its workspace: it survives a reload and opens for someone signed out", async () => {
@@ -956,15 +985,7 @@ describe.skipIf(!up)("publishing", () => {
     const a = await newPage();
     await resetLimits();
     await a.getByRole("button", { name: "Sign in to Lydie Cloud" }).click();
-    await signInDialog(a, uniqueEmail("gh"), "sign-up");
-    const handoff = a.getByRole("dialog", { name: "Move to cloud" });
-    await handoff.waitFor({ timeout: 15_000 });
-    await handoff.getByRole("button", { name: "Continue" }).click();
-    await a.getByTestId("handoff-summary").waitFor({ timeout: 20_000 });
-    await handoff.getByRole("button", { name: /^Move \d+ page/ }).click();
-    await a.getByTestId("handoff-done").waitFor({ timeout: 60_000 });
-    await handoff.getByRole("button", { name: /^Open/ }).click();
-    await waitForHosted(a);
+    await signUpAndHandOff(a, uniqueEmail("gh"));
 
     const settings = await openSettingsPage(a, "Publishing");
     await settings.getByRole("button", { name: "Connect GitHub" }).click();

@@ -71,6 +71,8 @@ export type HandoffSummary = {
   attachmentBytes: number;
   operations: number;
   existingInTarget: readonly string[];
+  // Documents the target already has, trash included: 0 for a new (or never filled) workspace.
+  targetDocuments: number;
   conflicts: readonly { id: string; title: string; workspaceId: string }[];
   missingBytes: readonly string[];
   warnings: readonly string[];

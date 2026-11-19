@@ -12,6 +12,8 @@ const base = {
   remembered: null,
   changed: 0,
   neverAsk: false,
+  moves: false,
+  empty: null,
 } as const;
 
 describe("after signing in from a local window", () => {
@@ -67,6 +69,33 @@ describe("after signing in from a local window", () => {
 
   test("a new account has nothing in the cloud yet: offers what is here", () => {
     expect(afterSignIn({ ...base, workspaces: [] })).toEqual({ kind: "handoff" });
+  });
+
+  test("a new account signed in from this browser: its notes move to a new cloud workspace", () => {
+    expect(afterSignIn({ ...base, moves: true, workspaces: [] })).toEqual({
+      kind: "move",
+      into: null,
+    });
+    // Whatever asked for the sign-in.
+    expect(afterSignIn({ ...base, moves: true, workspaces: [], then: "handoff" }).kind).toBe(
+      "move",
+    );
+  });
+
+  test("an own cloud workspace with nothing in it is filled from here, asked or not", () => {
+    const empty = ws("empty");
+    for (const changed of [0, 3]) {
+      expect(
+        afterSignIn({ ...base, moves: true, workspaces: [empty], empty: "empty", changed }),
+      ).toEqual({ kind: "move", into: empty });
+    }
+    // Not a folder's (a copy, with its own way to the cloud), not one with pages, not a guest's.
+    expect(afterSignIn({ ...base, workspaces: [empty], empty: "empty" }).kind).toBe("open");
+    expect(afterSignIn({ ...base, moves: true, workspaces: [empty] }).kind).toBe("open");
+    const theirs = ws("theirs", "guest");
+    expect(afterSignIn({ ...base, moves: true, workspaces: [theirs], empty: "theirs" }).kind).toBe(
+      "open",
+    );
   });
 
   test("a window that cannot hand off stays as it is", () => {

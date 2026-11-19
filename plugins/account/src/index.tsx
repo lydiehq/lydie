@@ -305,6 +305,20 @@ export const accountPlugin = definePlugin({
         } else void continueAfterSignIn(app, api, { then: returned.then, how: "sign-in" });
       });
     }
+    // Signed in on a device that never got to a cloud workspace: a sign-up whose move to the cloud
+    // was interrupted, or whose page closed before it ran. It finishes now, without asking.
+    const local = api.localWorkspaces().find((w) => w.current);
+    if (
+      !returned &&
+      !api.wanted &&
+      api.scope.kind === "local" &&
+      local?.kind === "browser" &&
+      api.state.get().status === "signed-in" &&
+      !readCloud(app) &&
+      !readCopied(app, local.id)
+    ) {
+      queueMicrotask(() => void continueAfterSignIn(app, api, { then: null, how: "start" }));
+    }
     // The window was meant to open a hosted workspace: ask for the sign-in it needs.
     if (api.wanted && !returned) {
       queueMicrotask(() =>

@@ -94,6 +94,8 @@ export type HandoffSummary = {
   operations: number;
   // Ids already in the target workspace: an earlier, interrupted hand-off. They are skipped.
   existingInTarget: string[];
+  // Documents the target already has, trash included: 0 for a new (or never filled) workspace.
+  targetDocuments: number;
   // Ids used by another workspace you can see. These documents cannot be copied.
   conflicts: Array<{ id: string; title: string; workspaceId: string }>;
   // Attachments whose bytes are not on this device; their records are copied without the file.
@@ -218,6 +220,7 @@ export async function planHandoff(
   const from = gettingStartedId(source.workspaceId);
   const to = gettingStartedId(target.workspaceId);
   let toInTarget = false;
+  let targetDocuments = 0;
   const existingInTarget: string[] = [];
   const conflicts: HandoffSummary["conflicts"] = [];
   const { workspaces } = await target.api.get<{ workspaces: Array<{ id: string }> }>(
@@ -227,6 +230,7 @@ export async function planHandoff(
     const { entries } = await target.api.get<{ entries: Array<{ id: string; title: string }> }>(
       `/v1/workspaces/${encodeURIComponent(workspace.id)}/tree?includeDeleted=true`,
     );
+    if (workspace.id === target.workspaceId) targetDocuments = entries.length;
     for (const entry of entries) {
       if (workspace.id === target.workspaceId && entry.id === to) toInTarget = true;
       if (!ids.has(entry.id)) continue;
@@ -282,6 +286,7 @@ export async function planHandoff(
       attachments.length +
       attachments.filter((a) => a.deletedAt !== null).length,
     existingInTarget,
+    targetDocuments,
     conflicts,
     missingBytes,
     warnings,
