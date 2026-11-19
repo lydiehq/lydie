@@ -7,12 +7,14 @@ import {
   Dialog,
   EmptyState,
   Heading,
+  LeftRegular,
   Modal,
+  RightRegular,
   SearchField,
   SettingsEscapeContext,
   sidebarItemStyles,
 } from "@lydie/plugin-api/ui";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
 import clsx from "./clsx.ts";
@@ -29,6 +31,8 @@ type Page = Contributed<"settings">;
 // contribute, the page, and (inside the page) an optional details panel. The open page is the
 // overlay's props, so the host can keep it in the URL (`settings/<page>/<path>`, see the
 // overlay's `url` in index.tsx); Escape closes the details panel first, then the settings.
+// On a phone (below `md`) the navigation and the page take turns: `/settings` is the list, a
+// page has a back button to it.
 export function SettingsShell({ close, props }: { close: () => void; props: unknown }) {
   const app = useApp();
   const options = (props ?? {}) as SettingsOverlayProps;
@@ -40,21 +44,43 @@ export function SettingsShell({ close, props }: { close: () => void; props: unkn
   const [stack] = useState(createEscapeStack);
   const contentRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
+  const narrow = useNarrow();
 
   // A page reached by deep link may be hidden from the navigation (`when`), but still opens.
   const current = resolvePage(all, pageId);
   const results = searchPages(pages, query);
   const groups = groupPages(query ? results : pages);
+  // The list alone on a phone marks no page: none is open.
+  const currentId = pageId || !narrow ? (current?.id ?? null) : null;
 
-  const show = (id: string, nextPath: string | null) =>
+  const show = (id: string | null, nextPath: string | null) =>
     app.overlays.open("settings", { page: id, path: nextPath } satisfies SettingsOverlayProps);
 
-  // Opened without a page: the first one, by name. A named page that is not there yet (its
-  // plugin is still loading) keeps its name.
-  const firstId = pageId ? null : (current?.id ?? null);
+  // Opened without a page: the first one, by name (on a phone, the list). A named page that is
+  // not there yet (its plugin is still loading) keeps its name.
+  const firstId = pageId || narrow ? null : (current?.id ?? null);
   useEffect(() => {
     if (firstId) app.overlays.open("settings", { page: firstId, path: null });
   }, [app, firstId]);
+
+  // On a phone the view that had focus is gone after a step in or out: focus goes to the new
+  // page's title, or back to the list's entry for the page just left.
+  const focusAfter = useRef<{ page: string } | { nav: string } | null>(null);
+  useEffect(() => {
+    const target = focusAfter.current;
+    focusAfter.current = null;
+    if (!target) return;
+    if ("page" in target) contentRef.current?.querySelector<HTMLElement>("h1")?.focus();
+    else
+      navRef.current
+        ?.querySelector<HTMLElement>(`[data-settings-nav="${CSS.escape(target.nav)}"]`)
+        ?.focus();
+  }, [pageId]);
+
+  const back = () => {
+    if (current) focusAfter.current = { nav: current.id };
+    show(null, null);
+  };
 
   // Closing animates out like the other dialogs: the Modal closes first, and the host is told
   // once react-aria has unmounted the content after its exit transition (`CloseWhenGone`).
@@ -62,6 +88,7 @@ export function SettingsShell({ close, props }: { close: () => void; props: unkn
   const dismiss = () => setOpen(false);
 
   const goTo = (id: string, nextPath: string | null = null) => {
+    if (narrow) focusAfter.current = { page: id };
     show(id, nextPath);
     contentRef.current?.scrollTo({ top: 0 });
   };
@@ -108,7 +135,13 @@ export function SettingsShell({ close, props }: { close: () => void; props: unkn
         if (!open) dismiss();
       }}
     >
-      <Dialog aria-label="Settings" className="h-full">
+      {/* On a phone the settings fill the screen. The Modal takes no class of its own, so the
+          dialog reaches its parent (the modal: corners, shadow) and grandparent (the backdrop's
+          padding) through `:has`. */}
+      <Dialog
+        aria-label="Settings"
+        className="h-full max-md:[*:has(>&)]:rounded-none max-md:[*:has(>&)]:shadow-none max-md:[*:has(>*>&)]:p-0"
+      >
         <CloseWhenGone isOpen={isOpen} close={close} />
         {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Escape for the dialog */}
         <div className="flex h-full flex-col" onKeyDown={onKeyDown}>
@@ -136,9 +169,24 @@ export function SettingsShell({ close, props }: { close: () => void; props: unkn
                     event.continuePropagation();
                   }
                 }}
-                className="absolute left-2 w-56 max-w-[40%]"
+                className={clsx(
+                  "absolute left-2 w-56 max-w-[40%] max-md:right-12 max-md:w-auto max-md:max-w-none",
+                  pageId && "max-md:hidden",
+                )}
               />
-              <Heading slot="title" className="text-sm font-medium text-gray-900">
+              {pageId && (
+                <Button
+                  variant="ghost"
+                  aria-label="Back to settings"
+                  className="absolute left-2 md:hidden"
+                  onPress={back}
+                >
+                  <LeftRegular data-icon="inline-start" />
+                  Settings
+                </Button>
+              )}
+              {/* On a phone the search or the back button says where you are. */}
+              <Heading slot="title" className="text-sm font-medium text-gray-900 max-md:sr-only">
                 Settings
               </Heading>
               <Button
@@ -153,7 +201,12 @@ export function SettingsShell({ close, props }: { close: () => void; props: unkn
             </header>
             <div className="flex min-h-0 flex-1">
               {/* The border sits on a wrapper: the nav's scroll fade would fade it too. */}
-              <div className="flex w-60 shrink-0 flex-col border-r border-gray-950/5">
+              <div
+                className={clsx(
+                  "flex w-60 shrink-0 flex-col border-r border-gray-950/5 max-md:w-full max-md:border-r-0",
+                  pageId && "max-md:hidden",
+                )}
+              >
                 <nav
                   ref={navRef}
                   aria-label="Settings sections"
@@ -170,19 +223,23 @@ export function SettingsShell({ close, props }: { close: () => void; props: unkn
                           <li key={`${p.pluginId}:${p.id}`}>
                             <button
                               type="button"
-                              data-settings-nav
-                              aria-current={p.id === current?.id ? "page" : undefined}
+                              data-settings-nav={p.id}
+                              aria-current={p.id === currentId ? "page" : undefined}
                               onClick={() => goTo(p.id)}
                               className={sidebarItemStyles({
-                                isCurrent: p.id === current?.id,
+                                isCurrent: p.id === currentId,
                                 className: clsx(
-                                  "w-full gap-2 px-2 text-left",
-                                  p.id === current?.id && "text-gray-900",
+                                  "w-full gap-2 px-2 text-left max-md:h-11 max-md:text-base",
+                                  p.id === currentId && "text-gray-900",
                                 ),
                               })}
                             >
                               {p.icon}
                               <span className="truncate">{p.title}</span>
+                              <RightRegular
+                                aria-hidden
+                                className="ml-auto size-4 shrink-0 text-gray-400 md:hidden"
+                              />
                             </button>
                           </li>
                         ))}
@@ -195,9 +252,12 @@ export function SettingsShell({ close, props }: { close: () => void; props: unkn
                 ref={contentRef}
                 tabIndex={-1}
                 data-testid="settings-content"
-                className="relative min-w-0 flex-1 overflow-y-auto outline-none"
+                className={clsx(
+                  "relative min-w-0 flex-1 overflow-y-auto outline-none",
+                  !pageId && "max-md:hidden",
+                )}
               >
-                {current ? (
+                {!pageId && narrow ? null : current ? (
                   <PageFrame key={`${current.pluginId}:${current.id}`} page={current}>
                     <current.component path={path} navigate={(next) => show(current.id, next)} />
                   </PageFrame>
@@ -210,6 +270,24 @@ export function SettingsShell({ close, props }: { close: () => void; props: unkn
         </div>
       </Dialog>
     </Modal>
+  );
+}
+
+// Below Tailwind's `md` (48rem), where the layout's `max-md:` classes apply.
+const NARROW = "(max-width: 47.99rem)";
+
+function subscribeNarrow(onChange: () => void) {
+  if (typeof matchMedia !== "function") return () => {};
+  const query = matchMedia(NARROW);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+function useNarrow() {
+  return useSyncExternalStore(
+    subscribeNarrow,
+    () => typeof matchMedia === "function" && matchMedia(NARROW).matches,
+    () => false,
   );
 }
 
@@ -231,8 +309,14 @@ function CloseWhenGone({ isOpen, close }: { isOpen: boolean; close: () => void }
 
 function PageFrame({ page, children }: { page: Page; children: ReactNode }) {
   return (
-    <div className="mx-auto max-w-2xl px-9 pt-14 pb-10" data-testid={`settings-page-${page.id}`}>
-      <h1 className="text-xl font-medium text-gray-900">{page.title}</h1>
+    <div
+      className="mx-auto max-w-2xl px-9 pt-14 pb-10 max-md:px-7 max-md:pt-6"
+      data-testid={`settings-page-${page.id}`}
+    >
+      {/* Focusable for a phone's step into the page (focusAfter). */}
+      <h1 tabIndex={-1} className="text-xl font-medium text-gray-900 outline-none">
+        {page.title}
+      </h1>
       {page.description && <p className="mt-1 text-sm text-gray-500">{page.description}</p>}
       <div className="mt-8">
         {/* A failing page shows its error in place; the navigation keeps working. */}
