@@ -823,7 +823,7 @@ function PropertyRow({
           </EditorPopover>
         )}
         {action && (
-          <div className="flex h-[30px] shrink-0 items-center opacity-0 transition-opacity duration-75 group-focus-within/row:opacity-100 group-hover/row:opacity-100">
+          <div className="flex h-[30px] shrink-0 items-center opacity-0 transition-opacity duration-75 group-focus-within/row:opacity-100 group-hover/row:opacity-100 pointer-coarse:opacity-100">
             {action}
           </div>
         )}

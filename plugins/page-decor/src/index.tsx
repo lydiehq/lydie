@@ -376,7 +376,9 @@ function Cover({
       <div
         ref={actions}
         className={`absolute right-3 bottom-2 flex gap-1 ${
-          coloring ? "" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"
+          coloring
+            ? ""
+            : "opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"
         }`}
       >
         {dragging === null ? (
@@ -504,14 +506,15 @@ function PageDecor({ docId }: DocumentSlotProps) {
       {/* The icon is 16 px above the title (whose own room above is 48 px), with or without a cover. */}
       <div className={`${column} ${icon ? `-mb-8 ${cover ? "" : "pt-10"}` : ""}`}>
         {/* Hidden until the pointer is on them, the cover or the title (`data-page-title`, the
-            doc view's), as in Notion; they stay while one of their pickers is open. Always
-            rendered: the pickers the page menu asks for open here too. */}
+            doc view's), as in Notion; on a touch screen, while the title has focus. They stay
+            while one of their pickers is open. Always rendered: the pickers the page menu asks
+            for open here too. */}
         <div
           ref={bar}
           className={`relative -mb-7 -ml-1.5 flex h-7 w-fit gap-1 transition-opacity duration-100 ${barPlace} ${
             picking || coloring
               ? "opacity-100"
-              : "opacity-0 group-hover/decor:opacity-100 group-has-[~*_[data-page-title]:hover]/decor:opacity-100 focus-within:opacity-100"
+              : "opacity-0 group-hover/decor:opacity-100 group-has-[~*_[data-page-title]:hover]/decor:opacity-100 focus-within:opacity-100 pointer-coarse:group-has-[~*_[data-page-title]:focus]/decor:opacity-100"
           }`}
         >
           {!icon && (

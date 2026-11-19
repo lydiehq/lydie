@@ -18,6 +18,7 @@ import {
 import { memo, useState } from "react";
 
 import { FRESH_ROW, useFreshRow } from "../AgentRun.tsx";
+import { useCoarsePointer } from "../coarse-pointer.ts";
 import { useViewContext } from "../context.tsx";
 import { barShare, barWidth } from "../skeleton.tsx";
 import type { Column } from "../view-model.ts";
@@ -156,7 +157,7 @@ export const TableRow = memo(function TableRow({
           role="checkbox"
           aria-checked={picked}
           aria-label={name ? `Select ${name}` : "Select page"}
-          className={`absolute inset-y-0 flex items-center ${picked ? "" : "opacity-0 group-hover/row:opacity-100"}`}
+          className={`absolute inset-y-0 flex items-center ${picked ? "" : "opacity-0 group-hover/row:opacity-100 pointer-coarse:opacity-100"}`}
           style={{ left: SELECT_X }}
         >
           <CheckboxMark isSelected={picked} />
@@ -194,8 +195,8 @@ const GridCell = memo(function GridCell({
   const selected = useStoreSelector(store, (s) => isSelected(s, index, col));
   const { property } = column;
   const frozen = left !== null;
-  // The "Open" button is mounted only under the pointer: a Button on every row costs frames while
-  // rows are recycled.
+  // The "Open" button is mounted only under the pointer (on every row on a touch screen): a Button
+  // on every row costs frames while rows are recycled.
   const [hovered, setHovered] = useState(false);
   const hover =
     property.type === "title"
@@ -245,6 +246,8 @@ function TitleContent({
   peeked: boolean;
 }) {
   const name = row.title || "Untitled";
+  // A touch leaves the cell as soon as the finger lifts, so there "Open" is on every row.
+  const coarse = useCoarsePointer();
   return (
     <>
       <span
@@ -253,7 +256,7 @@ function TitleContent({
       >
         {row.title || <span className="text-gray-400">Untitled</span>}
       </span>
-      {(hovered || peeked) && (
+      {(hovered || peeked || coarse) && (
         <span className="ml-auto flex shrink-0 gap-0.5">
           <OpenButton id={row.id} name={name} peeked={peeked} />
         </span>
@@ -262,7 +265,7 @@ function TitleContent({
   );
 }
 
-// Mounted only on the hovered row and the open one, so it can be the real Button and read the
+// Mounted only on the hovered row and the open one (every row on touch), so it can be the real Button and read the
 // view's context. On the open one it closes the panel. Otherwise it is a link to the page: a plain
 // click opens it to the side, a modified one as any link (`linkMode`).
 function OpenButton({ id, name, peeked }: { id: string; name: string; peeked: boolean }) {

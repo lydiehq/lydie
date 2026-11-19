@@ -19,7 +19,7 @@ import {
   Switch,
   UpRegular,
 } from "@lydie/plugin-api/ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DragEvent, ReactNode } from "react";
 
 import { useDraft, useViewContext } from "./context.tsx";
@@ -31,6 +31,11 @@ import { FilterMenu } from "./ViewChips.tsx";
 // Select keys cannot be empty; this one stands for "no property".
 const NONE = "__none";
 
+// Below this width of the bar (a phone, a narrow panel) Filter and Display show only their icons,
+// with their names as tooltips, so the view tabs beside them keep room; and an open search lies
+// over the tabs, since the field and the tabs do not fit side by side.
+const NARROW_BAR = 480;
+
 export function Toolbar({
   search,
   onSearch,
@@ -41,21 +46,25 @@ export function Toolbar({
   onNew: () => void;
 }) {
   const ui = useFilterUi();
+  const { ref, narrow } = useNarrowBar();
+  const [searching, setSearching] = useState(false);
+  const over = narrow && (searching || search !== "");
   return (
     <div
+      ref={ref}
       role="toolbar"
       aria-label="View settings"
-      className="flex shrink-0 items-center gap-0.5 pb-1.5"
+      className={`flex shrink-0 items-center gap-0.5 pb-1.5 ${over ? "absolute inset-0 z-10 bg-surface pt-1" : ""}`}
     >
       <PopoverButton
         label="Filter"
         button={
           <>
             <Filter2Regular aria-hidden />
-            Filter
+            {!narrow && "Filter"}
           </>
         }
-        size="sm"
+        size={narrow ? "icon-sm" : "sm"}
         isOpen={ui.menuOpen}
         onOpenChange={ui.setMenuOpen}
       >
@@ -66,24 +75,59 @@ export function Toolbar({
         button={
           <>
             <Settings6Regular aria-hidden />
-            Display
+            {!narrow && "Display"}
           </>
         }
-        size="sm"
+        size={narrow ? "icon-sm" : "sm"}
         placement="bottom end"
       >
         {() => <DisplayMenu />}
       </PopoverButton>
-      <Search search={search} onSearch={onSearch} />
+      <Search
+        search={search}
+        onSearch={onSearch}
+        open={searching}
+        onOpen={setSearching}
+        fill={over}
+      />
       <NewButton onNew={onNew} />
     </div>
   );
 }
 
+// The bar is the toolbar's parent (tabs and toolbar on one line, `relative` for the open search).
+function useNarrowBar() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const bar = ref.current?.parentElement;
+    if (!bar) return;
+    const measure = () => setNarrow(bar.clientWidth < NARROW_BAR);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, []);
+  return { ref, narrow };
+}
+
 // A magnifier until used: the field shows while it has focus or a query. The field stays mounted
 // and its box grows out of the magnifier (and shrinks back into it), the glyph staying put.
-function Search({ search, onSearch }: { search: string; onSearch: (q: string) => void }) {
-  const [open, setOpen] = useState(false);
+// `fill`: the field takes the toolbar's free width instead of its own.
+function Search({
+  search,
+  onSearch,
+  open,
+  onOpen: setOpen,
+  fill,
+}: {
+  search: string;
+  onSearch: (q: string) => void;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  fill: boolean;
+}) {
   const input = useRef<HTMLInputElement>(null);
   const expanded = open || search !== "";
   useEffect(() => {
@@ -91,7 +135,7 @@ function Search({ search, onSearch }: { search: string; onSearch: (q: string) =>
   }, [open]);
   return (
     <div
-      className={`relative flex h-7.5 flex-none items-center transition-[width] duration-200 ease-out-strong motion-reduce:transition-none ${expanded ? "w-40" : "w-7.5"}`}
+      className={`relative flex h-7.5 items-center transition-[width] duration-200 ease-out-strong motion-reduce:transition-none ${fill ? "min-w-0 flex-1" : `flex-none ${expanded ? "w-40" : "w-7.5"}`}`}
     >
       {/* An sm field among the toolbar's sm buttons, so the toolbar keeps its height while searching. */}
       <Input

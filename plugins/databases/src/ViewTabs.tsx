@@ -41,11 +41,11 @@ const VIEW_MIME = "application/x-lydie-db-view";
 
 // A tab's look, shared by the tabs and their invisible copies that are measured.
 const tabClass =
-  "relative flex h-7 max-w-64 shrink-0 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-solid outline-0 outline-offset-2 outline-blue-600 focus-visible:outline-2";
+  "relative flex h-7 max-w-64 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-solid outline-0 outline-offset-2 outline-blue-600 focus-visible:outline-2";
 const moreClass = buttonStyles({
   variant: "ghost",
   size: "sm",
-  className: "h-7 px-3 text-sm font-medium text-gray-500",
+  className: "h-7 shrink-0 px-3 text-sm font-medium text-gray-500",
 });
 
 export function ViewTabs({
@@ -143,10 +143,12 @@ export function ViewTabs({
               aria-expanded={current ? menu?.id === view.id : undefined}
               data-view-id={view.id}
               data-current={current || undefined}
+              // The open view always shows, so on a bar too narrow even for it alone it is the
+              // one that gives way: its name truncates.
               className={`${tabClass} ${
                 current
-                  ? "text-gray-950 after:absolute after:inset-x-2.5 after:-bottom-2 after:h-0.5 after:rounded-full after:bg-gray-950"
-                  : "text-gray-500 hover:bg-gray-950/5 hover:text-gray-950"
+                  ? "min-w-0 text-gray-950 after:absolute after:inset-x-2.5 after:-bottom-2 after:h-0.5 after:rounded-full after:bg-gray-950"
+                  : "shrink-0 text-gray-500 hover:bg-gray-950/5 hover:text-gray-950"
               } ${dropBefore === view.id ? "shadow-[inset_2px_0_0_var(--color-blue-500)]" : ""}`}
               onClick={(event) =>
                 current ? openMenu(view, event.currentTarget) : onSelect(view.id)
@@ -216,7 +218,7 @@ export function ViewTabs({
       >
         <div ref={measureRef} className="flex w-max">
           {views.map((view) => (
-            <span key={view.id} className={tabClass}>
+            <span key={view.id} className={`${tabClass} shrink-0`}>
               <TabFace view={view} current={false} />
             </span>
           ))}

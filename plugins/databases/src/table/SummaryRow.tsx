@@ -91,7 +91,7 @@ export function SummaryRow({ store, columns, frozen, frozenLefts, spacerFor }: P
                 </span>
               </span>
             ) : (
-              <span className="flex items-center gap-1 opacity-0 group-hover/sum:opacity-100">
+              <span className="flex items-center gap-1 opacity-0 group-hover/sum:opacity-100 pointer-coarse:opacity-100">
                 Summary
                 <DownRegular aria-hidden className="size-3.5" />
               </span>

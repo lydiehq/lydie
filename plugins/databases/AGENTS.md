@@ -133,8 +133,11 @@ Licence: AGPL-3.0-only.
 - Look of the controls: view tabs are text pills with a line under the open one, sitting on the
   bar's bottom border; tabs and toolbar share one line that never wraps (as in Notion, the tabs
   take the bar's width and the ones that do not fit go under "N more…", measured from invisible
-  copies before paint, `tabs-model.ts`; the open view always shows, in its place; "add a view"
-  stays beside them; Filter and Display keep their labels in an embed too);
+  copies before paint, `tabs-model.ts`; the open view always shows, in its place, and is the tab
+  whose name truncates when even it does not fit; "add a view" stays beside them; Filter and
+  Display keep their labels in an embed too, unless the bar is under 480 px (a phone, a narrow
+  panel: `NARROW_BAR` in `Toolbar.tsx`), where they are icons with tooltips and an open search
+  lies over the tabs, Filter, Display, the field and New on one line);
   chips are 24px segmented pills ("icon label | operator | value | ×") in `text-xs`; menus have a
   fixed width.
 - The board's look (its classes are in `skeleton.tsx`, so `BoardSkeleton` has the same sizes):
@@ -204,6 +207,11 @@ Licence: AGPL-3.0-only.
   not in props. The title column is frozen (`FROZEN`); the view config has no setting for more.
   On a collection's own page the wrapper sets `--table-inset` (DatabaseScreen `TABLE_INSET`); the
   table measures it and scrolls it as a leading margin, so the table bleeds left when scrolled.
+  "Open" on the title cell is mounted under the pointer only (a Button per row costs frames while
+  rows are recycled); with a coarse pointer (touch, `useCoarsePointer` in `coarse-pointer.ts`),
+  where there is no hover, it is on every row, and the row checkboxes and the summary row's
+  "Summary" show without hover too (`pointer-coarse:`). Use `pointer-coarse:` for any new
+  hover-only control a touch screen needs.
   Pointer: a plain click edits the cell (the editor opens over the cell, `AnchoredPopover`
   `cover`: non-modal and without animation, so the view still scrolls and takes hover, a click on
   another cell moves the editor there, and scrolling commits and closes it; a checkbox flips; computed cells are only selected), Cmd/Ctrl+click selects without

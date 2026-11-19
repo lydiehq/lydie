@@ -165,7 +165,7 @@ function Screen({
     >
       <div className={inset} {...column}>
         {/* The bar's line: the open view's tab is underlined on it. */}
-        <div className="flex items-center justify-between gap-x-2 border-b border-gray-950/[0.07] pt-1">
+        <div className="relative flex items-center justify-between gap-x-2 border-b border-gray-950/[0.07] pt-1">
           <ViewTabs definition={ctx.definition} activeId={ctx.savedView.id} onSelect={onSelect} />
           <Toolbar
             search={search}

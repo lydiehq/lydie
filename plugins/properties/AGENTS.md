@@ -76,7 +76,8 @@ Rows have the document tree's form, so the two read as one design: 30 px rows in
 `rounded-lg`, names in 13 px medium gray-600 with the type's icon (`TypeIcon`) in the tree's 20 px
 icon box, gray-950/3 on hover and /5 while a row's popover is open, the tree's focus ring. Values
 use the same box; a value's editor opens over it (`EditorPopover`, as the table's cells do),
-spanning the row for typed values and at the picker's own width otherwise. The header is a sidebar section title ("Properties 3", `text-xs font-medium`, sentence case) with
+spanning the row for typed values and at the picker's own width otherwise. A row's action ("Add to
+collection") shows on hover or focus, and always on a touch screen (`pointer-coarse:`). The header is a sidebar section title ("Properties 3", `text-xs font-medium`, sentence case) with
 the tree's caret (`CollapseArrow`). The panel bleeds 8 px into the margin so names line up with the
 title. Menus and the add form: a name field, the types as an icon grid (`TypeGrid`), actions
 with icons. If the tree's rows change, change `ui.tsx` with them.
