@@ -2,7 +2,7 @@
 // view with this device's personal overlay on top), the query params (with the search applied)
 // and the actions that go through operations.
 import { useApp, useBackend, useDeviceSetting, useOps, useQuery, useTab } from "@lydie/plugin-api";
-import type { OpenGesture } from "@lydie/plugin-api";
+import type { OpenGesture, TransactionOps } from "@lydie/plugin-api";
 import type {
   DatabaseDefinition,
   DatabaseView,
@@ -34,6 +34,9 @@ export type CreateRowInput = {
   afterId?: string;
   title?: string;
 };
+
+// What `database.createRow` takes.
+export type CreateRowOp = Parameters<TransactionOps["database"]["createRow"]>[0];
 
 export type MoveRowInput = {
   row: ViewRow;
@@ -68,6 +71,8 @@ export type ViewContextValue = {
   peekedId: string | null;
   closePeek: () => void;
   createRow: (input?: CreateRowInput) => Promise<string>;
+  // The `database.createRow` input `createRow` runs, for a transaction of several steps.
+  rowInput: (input?: CreateRowInput) => CreateRowOp;
   // A manual-order and/or group move that follows the effective grouping (one undo step).
   moveRow: (input: MoveRowInput, options?: { label?: string }) => Promise<void>;
   // The view as everyone sees it, and this device's changes over it.
@@ -165,6 +170,34 @@ export function ViewProvider({
     const writeOverlay = (next: ViewOverlay) =>
       app.storage.set(overlayKey, isEmptyOverlay(next) ? null : next);
     const effective = view.config;
+    const rowInput = (input: CreateRowInput = {}): CreateRowOp => {
+      const common = {
+        databaseId,
+        title: input.title ?? "Untitled",
+        ...(input.afterId ? { afterId: input.afterId } : {}),
+      };
+      // A personal filter or grouping: the page gets what the effective view implies (the
+      // operation would read the saved view's), so it does not vanish from what the user sees.
+      if (changesRows(overlay)) {
+        const values = impliedValues(effective.filter, definition.properties, params.me ?? null);
+        groupedValues(
+          definition.properties,
+          [
+            [effective.groupBy, input.group],
+            [effective.subGroupBy, input.subGroup],
+          ],
+          values,
+        );
+        return { ...common, values: { ...values, ...input.values } };
+      }
+      return {
+        ...common,
+        viewId: savedView.id,
+        values: input.values ?? {},
+        ...(input.group !== undefined ? { group: input.group } : {}),
+        ...(input.subGroup !== undefined ? { subGroup: input.subGroup } : {}),
+      };
+    };
     return {
       definition,
       view,
@@ -192,39 +225,8 @@ export function ViewProvider({
       peekRow: (id) => (peek ? peek.open(id) : app.openDoc(id, { mode: "split" })),
       peekedId: peek?.docId ?? null,
       closePeek: () => peek?.close(),
-      createRow: async (input = {}) => {
-        const common = {
-          databaseId,
-          title: input.title ?? "Untitled",
-          ...(input.afterId ? { afterId: input.afterId } : {}),
-        };
-        // A personal filter or grouping: the page gets what the effective view implies (the
-        // operation would read the saved view's), so it does not vanish from what the user sees.
-        if (changesRows(overlay)) {
-          const values = impliedValues(effective.filter, definition.properties, params.me ?? null);
-          groupedValues(
-            definition.properties,
-            [
-              [effective.groupBy, input.group],
-              [effective.subGroupBy, input.subGroup],
-            ],
-            values,
-          );
-          const row = await ops.database.createRow({
-            ...common,
-            values: { ...values, ...input.values },
-          });
-          return row.id;
-        }
-        const row = await ops.database.createRow({
-          ...common,
-          viewId: savedView.id,
-          values: input.values ?? {},
-          ...(input.group !== undefined ? { group: input.group } : {}),
-          ...(input.subGroup !== undefined ? { subGroup: input.subGroup } : {}),
-        });
-        return row.id;
-      },
+      rowInput,
+      createRow: async (input = {}) => (await ops.database.createRow(rowInput(input))).id,
       moveRow: async (input, options) => {
         const label = options?.label ?? "Move page";
         const order = input.beforeId

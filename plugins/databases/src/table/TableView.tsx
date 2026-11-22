@@ -68,8 +68,11 @@ import type {
 
 import { useAgentRows } from "../AgentRun.tsx";
 import { useViewContext } from "../context.tsx";
+import type { CreateRowOp } from "../context.tsx";
 import { useFilterUi } from "../filter-ui.tsx";
 import { PLACEHOLDERS } from "../skeleton.tsx";
+import { tableFromRows } from "../table-import.ts";
+import { writeTable } from "../table-write.ts";
 import { AnchoredPopover } from "../ui.tsx";
 import {
   allColumns,
@@ -101,6 +104,8 @@ type ViewWindowGroups = ReturnType<typeof useDatabaseView>["groups"];
 type Write = {
   renames: { id: string; title: string }[];
   updates: Map<string, { rowId: string; set: Record<string, PropertyValue> }>;
+  // New pages (a paste longer than the pages below it).
+  creates?: CreateRowOp[];
 };
 
 // The whole page shows the grabbing hand during a row drag. Returns what puts the cursor back.
@@ -384,16 +389,17 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
       .catch(failed);
   };
 
-  const write = (label: string, { renames, updates }: Write) => {
-    if (renames.length === 0 && updates.size === 0) return Promise.resolve();
-    if (updates.size > 10_000) {
+  const write = (label: string, { renames, updates, creates = [] }: Write) => {
+    if (renames.length === 0 && updates.size === 0 && creates.length === 0)
+      return Promise.resolve();
+    if (updates.size + creates.length > 10_000) {
       app.notify({
         title: "Too many pages at once",
         description: "Change at most 10,000 pages in one step.",
       });
       return Promise.resolve();
     }
-    if (renames.length === 0)
+    if (renames.length === 0 && creates.length === 0)
       return ops.database
         .setValues({ databaseId, updates: [...updates.values()] }, { label })
         .then(() => {});
@@ -404,6 +410,7 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
           for (const r of renames) await tx.doc.rename(r);
           if (updates.size)
             await tx.database.setValues({ databaseId, updates: [...updates.values()] });
+          for (const input of creates) await tx.database.createRow(input);
         },
         { scope: scope() },
       )
@@ -557,34 +564,77 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
     );
 
   async function paste(selection: GridSelection, matrix: Matrix) {
-    const targets = pasteTargets(selection, matrix, store.getState().size);
-    if (targets.length === 0) return;
-    const top = targets[0]!.row;
-    const bottom = targets.at(-1)!.row;
-    const rows = await rowsBetween(top, bottom);
+    if (await buildFromPaste(matrix)) return;
+    const size = store.getState().size;
+    const targets = pasteTargets(selection, matrix, size);
+    // Lines past the last page become new pages, as a spreadsheet grows. Not in a grouped view,
+    // where it is not clear which group they would join.
+    const rect = rectOf(selection);
+    const extra = grouped ? [] : matrix.slice(Math.max(0, size.rows - rect.top));
+    if (targets.length === 0 && extra.length === 0) return;
+    const pasted = targets.map((t) => ({ col: t.col, text: t.text }));
+    for (const line of extra) line.forEach((text, c) => pasted.push({ col: rect.left + c, text }));
     const lookups = [
       ...new Set(
-        targets.flatMap((t) => {
+        pasted.flatMap((t) => {
           const p = columns[t.col]?.property;
           return p && needsRelationLookup(p, t.text) ? [p] : [];
         }),
       ),
     ];
     const resolvers = await resolversFor(lookups);
-    const w: Write = { renames: [], updates: new Map() };
-    for (const target of targets) {
-      const row = rows[target.row - top];
-      const property = columns[target.col]?.property;
-      if (!row || !property) continue;
-      if (property.type === "title") {
-        const title = target.text.replace(/\s+/g, " ").trim();
-        if (title && title !== row.title) w.renames.push({ id: row.id, title });
-        continue;
+    const w: Write = { renames: [], updates: new Map(), creates: [] };
+    if (targets.length > 0) {
+      const top = targets[0]!.row;
+      const rows = await rowsBetween(top, targets.at(-1)!.row);
+      for (const target of targets) {
+        const row = rows[target.row - top];
+        const property = columns[target.col]?.property;
+        if (!row || !property) continue;
+        if (property.type === "title") {
+          const title = target.text.replace(/\s+/g, " ").trim();
+          if (title && title !== row.title) w.renames.push({ id: row.id, title });
+          continue;
+        }
+        const parsed = parseCell(property, target.text, resolvers);
+        if (parsed) setIn(w, row, property, parsed.value);
       }
-      const parsed = parseCell(property, target.text, resolvers);
-      if (parsed) setIn(w, row, property, parsed.value);
+    }
+    for (const line of extra) {
+      let title: string | undefined;
+      const values: Record<string, PropertyValue> = {};
+      line.forEach((text, c) => {
+        const property = columns[rect.left + c]?.property;
+        if (!property) return;
+        if (property.type === "title") {
+          title = text.replace(/\s+/g, " ").trim() || undefined;
+          return;
+        }
+        const parsed = parseCell(property, text, resolvers);
+        if (parsed && parsed.value !== null) values[property.id] = parsed.value;
+      });
+      if (title === undefined && Object.keys(values).length === 0) continue;
+      w.creates!.push(ctx.rowInput({ ...(title ? { title } : {}), values }));
     }
     await write("Paste", w);
+  }
+
+  // A table pasted into a collection with no pages and no properties but its title builds it:
+  // the first line names the properties (typed from their values), the rest are pages.
+  async function buildFromPaste(matrix: Matrix): Promise<boolean> {
+    if (matrix.length < 2 || Math.max(...matrix.map((r) => r.length)) < 2) return false;
+    if (definition.properties.some((p) => p.type !== "title")) return false;
+    const any = await backend.query("database.view", {
+      databaseId,
+      view: { config: { filter: null, groupBy: null, subGroupBy: null } },
+      window: { offset: 0, limit: 1 },
+    });
+    if (any.some((item) => item.kind === "row")) return false;
+    const table = tableFromRows(matrix);
+    await backend.transaction("Paste table", (tx) => writeTable(tx, definition, table), {
+      scope: scope(),
+    });
+    return true;
   }
 
   async function fill(source: Rect, target: Rect, label = "Fill") {
@@ -827,14 +877,16 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
 
   const onPaste = (event: ClipboardEvent<HTMLDivElement>) => {
     const state = store.getState();
-    if (state.mode.kind === "editing" || !state.selection || event.target !== scroller.current)
-      return;
+    // A view without pages has no cell to select: a paste there starts at its first cell.
+    const selection =
+      state.selection ?? (!shape.pending && shape.total === 0 ? single({ row: 0, col: 0 }) : null);
+    if (state.mode.kind === "editing" || !selection || event.target !== scroller.current) return;
     event.preventDefault();
     const matrix = clipboardMatrix({
       html: event.clipboardData.getData("text/html"),
       text: event.clipboardData.getData("text/plain"),
     });
-    void paste(state.selection, matrix).catch(failed);
+    void paste(selection, matrix).catch(failed);
   };
 
   // ---- Pointer gestures (positions from the geometry, not from the cells)
