@@ -33,6 +33,16 @@ export function ResizeHandle({
 }: Props) {
   const start = useRef<number | null>(null);
   const frame = useRef<number | null>(null);
+  // The newest pointer delta not yet passed on (one `onDrag` a frame).
+  const pending = useRef<number | null>(null);
+
+  const flush = () => {
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    frame.current = null;
+    const delta = pending.current;
+    pending.current = null;
+    if (delta !== null) onDrag(delta);
+  };
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -43,15 +53,18 @@ export function ResizeHandle({
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     if (start.current === null) return;
-    const delta = (orientation === "vertical" ? event.clientX : event.clientY) - start.current;
-    if (frame.current !== null) cancelAnimationFrame(frame.current);
-    frame.current = requestAnimationFrame(() => {
+    pending.current = (orientation === "vertical" ? event.clientX : event.clientY) - start.current;
+    frame.current ??= requestAnimationFrame(() => {
       frame.current = null;
-      onDrag(delta);
+      flush();
     });
   };
   const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
     if (start.current === null) return;
+    // The last move is applied while the drag is still on. Left to its frame, it would land
+    // after `onDragEnd`, be measured from where the drag ended instead of where it started, and
+    // move the divider by the whole drag a second time.
+    flush();
     start.current = null;
     event.currentTarget.releasePointerCapture(event.pointerId);
     onDragEnd?.();
