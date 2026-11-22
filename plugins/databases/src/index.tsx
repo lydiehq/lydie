@@ -1,7 +1,7 @@
 import { definePlugin, docIdOf, useQuery, useWorkspace } from "@lydie/plugin-api";
 import type { AppApi, OpenOptions } from "@lydie/plugin-api";
 import type { Editor } from "@lydie/plugin-api/editor";
-import { FileRegular, PickerDialog, Table2Regular } from "@lydie/plugin-api/ui";
+import { FileImportRegular, FileRegular, PickerDialog, Table2Regular } from "@lydie/plugin-api/ui";
 import { useState } from "react";
 
 import { COLLECTION_STATE_KEY, CollectionBody } from "./CollectionPage.tsx";
@@ -44,6 +44,44 @@ function selectTitle(tries = 30) {
       field.select();
     else if (tries > 0) selectTitle(tries - 1);
   });
+}
+
+function pickFile(accept: string): Promise<File | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = accept;
+    input.addEventListener("change", () => resolve(input.files?.[0] ?? null));
+    input.addEventListener("cancel", () => resolve(null));
+    input.click();
+  });
+}
+
+// A CSV or TSV file as a new top-level collection, titled after the file: one undo step.
+async function importCsv(app: AppApi) {
+  const file = await pickFile(".csv,.tsv,.txt,text/csv,text/tab-separated-values");
+  if (!file) return;
+  const [{ tableFromText, titleFromFileName }, { writeTable }] = await Promise.all([
+    import("./table-import.ts"),
+    import("./table-write.ts"),
+  ]);
+  const table = tableFromText(await file.text());
+  if (table.rows.length === 0) throw new Error(`${file.name} has no lines under its first one.`);
+  const title = await uniqueTitle(app, titleFromFileName(file.name));
+  const id = await app.backend.transaction(
+    `Import ${file.name}`,
+    async (tx) => {
+      const definition = await tx.database.create({
+        workspaceId: app.workspace.workspaceId,
+        parentId: null,
+        title,
+      });
+      await writeTable(tx, definition, table);
+      return definition.database.id;
+    },
+    { scope: app.historyScope() },
+  );
+  app.openDoc(id);
 }
 
 // Any page with sub-pages can become a collection (its sub-pages become its pages) and back.
@@ -174,6 +212,24 @@ export const databasesPlugin = definePlugin({
           })
           .catch(fail(app, "Could not create the collection"));
       },
+    });
+
+    ctx.commands.register({
+      id: "databases.importCsv",
+      title: "Import CSV as collection…",
+      icon: <FileImportRegular />,
+      group: "Collection",
+      async run({ app }) {
+        await importCsv(app).catch(fail(app, "Could not import the file"));
+      },
+    });
+    ctx.importers.register({
+      id: "csv",
+      name: "CSV",
+      description: "A spreadsheet saved as CSV or TSV: each file becomes a collection.",
+      order: 30,
+      accept: [".csv", ".tsv"],
+      read: async (files) => (await import("./table-plan.ts")).csvImportPlan(files),
     });
 
     const databases = watchDatabases(ctx.app);
