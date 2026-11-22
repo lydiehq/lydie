@@ -67,6 +67,8 @@ useTitleBarInset(platform), titleBarInset
 
 ## Design notes
 
+- **Layers** (`shell/Layers.tsx`): `layer` contributions, each in its own boundary, rendered over
+  the panes and under the overlays, dialogs and toasts (the chats plugin's docked chats).
 - **Plugin scope** (`host/scope.ts`, `host/plugin-storage.ts`, the plugins loop in `host/host.ts`):
   every plugin gets an app of its own (`appFor`, one object per plugin, made once; "core", the
   shell's, is `host.app`). It shares the host's members and has its own `storage` (keys under

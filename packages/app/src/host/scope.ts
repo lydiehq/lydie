@@ -9,6 +9,7 @@ import type {
   Contributions,
   DocumentMenuItemDef,
   EditorContributions,
+  HomeLeadDef,
   HostServices,
   ImporterDef,
   PluginPermission,
@@ -122,6 +123,12 @@ function scoped(kind: ContributionKind, def: unknown, app: AppApi): unknown {
         ...item,
         run: (doc) => reported(app, documentMenuLabel(item, doc), () => item.run(doc, app)),
       } satisfies DocumentMenuItemDef;
+    }
+    case "home": {
+      const lead = def as HomeLeadDef;
+      const { when } = lead;
+      if (!when) return def;
+      return { ...lead, when: () => when(app) } satisfies HomeLeadDef;
     }
     case "importer": {
       const importer = def as ImporterDef;

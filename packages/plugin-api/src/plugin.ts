@@ -520,6 +520,25 @@ export type PluginStorage = {
   subscribe?: (key: string, listener: () => void) => () => void;
 };
 
+// What the home page (the new-tab page) leads with, in place of its box to find or create a
+// page: the first one whose `when` allows it, by `order`. The rest of the page (where the person
+// was) stays under it.
+export type HomeLeadDef = {
+  id: string;
+  order?: number;
+  // Not offered when false (a lead that needs something this window lacks).
+  when?: (app: AppApi) => boolean;
+  component: ComponentType<{ tab: TabInfo }>;
+};
+
+// Something over the whole window that is always there, whatever the tabs show (small chats
+// docked in a corner). It places itself (`fixed`); it should take no room while it has nothing
+// to show.
+export type LayerDef = {
+  id: string;
+  component: ComponentType;
+};
+
 // ---- Plugins
 
 export type PluginContext = {
@@ -544,6 +563,8 @@ export type PluginContext = {
   documentTree: { register(def: DocumentTreeDef): Disposable };
   // Sources Settings → Import and export can import from.
   importers: { register(def: ImporterDef): Disposable };
+  home: { register(def: HomeLeadDef): Disposable };
+  layers: { register(def: LayerDef): Disposable };
 };
 
 // What a plugin's app may reach beyond documents, views and its own storage. A plugin's app lacks
@@ -593,6 +614,8 @@ export type Contributions = {
   workspaceMenu: WorkspaceMenuItemDef;
   documentTree: DocumentTreeDef;
   importer: ImporterDef;
+  home: HomeLeadDef;
+  layer: LayerDef;
 };
 
 export type ContributionKind = keyof Contributions;

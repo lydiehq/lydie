@@ -7,6 +7,7 @@ import type { CSSProperties, ReactNode } from "react";
 
 import type { Host } from "../host/host.ts";
 import { HostInternalContext } from "./context.ts";
+import { Layers } from "./Layers.tsx";
 import { WindowLayout } from "./LayoutView.tsx";
 import { Confirms, Overlays } from "./Overlays.tsx";
 import { PanelToggle } from "./PanelToggle.tsx";
@@ -366,6 +367,7 @@ export function LydieApp({ host, sidebarFooter, banner }: Props) {
                   </div>
                 )}
               </main>
+              <Layers />
               <Overlays />
               <Confirms />
               <Toasts />

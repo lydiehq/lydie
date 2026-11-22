@@ -3,6 +3,7 @@
 // then where you were.
 import {
   atTop,
+  ContributionBoundary,
   DocIcon,
   docPath,
   documentMenuItems,
@@ -48,17 +49,28 @@ export function HomeView({ tab }: ViewProps) {
     if (tab.isFocused) input.current?.focus();
   }, [tab.isFocused]);
   const welcomeId = gettingStartedId(app.workspace.workspaceId);
+  // What another feature leads the page with, in place of the box to find or create a page.
+  const lead =
+    useContributions("home")
+      .toSorted((x, y) => (x.order ?? 100) - (y.order ?? 100))
+      .find((def) => def.when?.(app) ?? true) ?? null;
 
   return (
     <div className="h-full overflow-y-auto" data-testid="home">
       <div className="mx-auto flex w-full max-w-[600px] flex-col gap-8 px-6 pt-[14vh] pb-16">
-        <FindBox
-          ref={input}
-          onFocus={() => setNow(Date.now())}
-          query={query}
-          onQueryChange={setQuery}
-          opened={opened}
-        />
+        {lead ? (
+          <ContributionBoundary pluginId={lead.pluginId} label="Home">
+            <lead.component tab={tab} />
+          </ContributionBoundary>
+        ) : (
+          <FindBox
+            ref={input}
+            onFocus={() => setNow(Date.now())}
+            query={query}
+            onQueryChange={setQuery}
+            opened={opened}
+          />
+        )}
         {!query.trim() && <GettingStarted id={welcomeId} />}
         {!query.trim() && (
           <JumpBackIn
