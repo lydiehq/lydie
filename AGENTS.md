@@ -53,6 +53,10 @@ bun run seed --out <file.sqlite>   # the same seeded database, for manual testin
 bun run seed:demo --out <folder>   # a realistic workspace (someone's notes, journal, projects,
                                    # three databases) as a folder to open in the app; the
                                    # content is scripts/seed/demo.ts, written through operations
+bun e2e/dashboards-shots.ts        # in apps/web, with `bun run dev` running: seeds the four
+                                   # dashboard pages of scripts/seed/dashboards.ts (collections,
+                                   # chart views, widgets) in a fresh browser profile and saves a
+                                   # picture of each to /tmp
 ```
 
 ## CI
