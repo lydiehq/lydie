@@ -31,6 +31,10 @@ Licence: AGPL-3.0-only.
   write to it (Enter sends, Shift+Enter a new line; the draft is tab state). The box's menu picks
   the agent for the next message; "Stop" cancels the turn; "Undo its changes" runs
   `history.undoSession` for the chat's sessions; "Delete chat" asks first.
+- **Save as page** (the chat's tab, a row's context menu, `chats.saveAsPage` in the palette):
+  `doc.create` at the top of the workspace with the chat's title and what was said as Markdown
+  (`chatMarkdown`: the person's messages as block quotes, the agent's as they are), opened in a
+  new tab. A copy: the chat stays, and the page is the person's to edit.
 - **The turn** (`present.ts`): while the agent works and has nothing to say, one line with a light
   running over it names the step it is on (`WorkStatus`, `workingLabel`: "Writing “Trip to
   Lisbon”", "Searching for “rent”"; Lydie's tools in plain words, other tools by the agent's own

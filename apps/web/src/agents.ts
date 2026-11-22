@@ -107,6 +107,7 @@ export async function createAgentsApi(channel: ServiceChannel): Promise<AgentsAp
         client.subscribe("messages", { chatId }, listener, quiet),
       ),
     ),
+    read: (chatId) => plain(client.request("messages", { chatId })),
     send: async (input) => void (await plain(client.request("send", input))),
     cancel: async (chatId) => void (await plain(client.request("cancel", { chatId }))),
     permit: async (chatId, requestId, optionId) =>

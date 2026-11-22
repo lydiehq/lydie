@@ -382,6 +382,7 @@ AgentsApi { list() → AgentInfo[] { id, name, keyName, hasKey, signIn }, setKey
   chats: Observable<ChatSummary[] { id, title, agentId, updatedAt }>, create(agentId) → ChatSummary,
   rename(chatId, title), remove(chatId), chat(chatId) → Observable<ChatState>,
   messages(chatId) → Observable<ChatMessage[] { id, role: user | agent, text, at }>,
+  read(chatId) → Promise<ChatMessage[]>,
   send({ chatId, agentId, text }), cancel(chatId), permit(chatId, requestId, optionId | null) }
   //   chats with coding agents on this computer (desktop folder windows; src/agents.ts). A chat
   //   is not a page. ChatState { chatId, agentId, status: idle | starting | working | waiting |

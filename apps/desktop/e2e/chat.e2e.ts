@@ -11,6 +11,7 @@ import { _electron as electron } from "playwright-core";
 import type { ElectronApplication, Page } from "playwright-core";
 
 import { launchEnv } from "./env.ts";
+import { poll } from "./poll.ts";
 
 const electronBinary = createRequire(import.meta.url)("electron") as string;
 const mainScript = resolve(import.meta.dirname, "../out/main/index.js");
@@ -151,6 +152,16 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
     const view = page.locator("[data-testid=tab-view][data-focused]");
     await view.getByText("answer:yes").waitFor({ timeout: 10_000 });
     await view.getByText("Found it.").waitFor();
+
+    // The chat becomes a page when asked: a copy among the notes, opened in a new tab.
+    await view.getByRole("button", { name: "Save as page" }).click();
+    const saved = await poll(
+      () => readFile(join(folder, "tool use please.md"), "utf8").catch(() => ""),
+      (text) => text.includes("answer:yes"),
+      10_000,
+    );
+    expect(saved).toContain("> tool use please\n\nLooking.\n\nFound it.");
+    await chats.getByRole("link", { name: "tool use please" }).click();
 
     await view.getByRole("button", { name: "Delete chat" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete chat" }).click();

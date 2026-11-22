@@ -79,6 +79,8 @@ export type AgentsApi = {
   chat(chatId: string): Observable<ChatState>;
   // What was said in a chat, live; one object per chat.
   messages(chatId: string): Observable<ChatMessage[]>;
+  // The same, once (a chat that is not on screen).
+  read(chatId: string): Promise<ChatMessage[]>;
   // Adds the message to the chat and starts the agent's turn, which `chat` then follows.
   send(input: { chatId: string; agentId: string; text: string }): Promise<void>;
   cancel(chatId: string): Promise<void>;

@@ -32,7 +32,7 @@ import {
 } from "@lydie/plugin-api/ui";
 import { useEffect, useRef, useState } from "react";
 
-import { chatIdOf, LAST_AGENT_KEY, NEW_CHAT_TITLE } from "./chat.ts";
+import { chatIdOf, LAST_AGENT_KEY, NEW_CHAT_TITLE, saveAsPage } from "./chat.ts";
 import { followChat } from "./follow.ts";
 import { PAGE_CHANGE_LABELS, toolLabel, workedLabel, workingLabel } from "./present.ts";
 import { useSmoothText } from "./smooth.ts";
@@ -321,6 +321,18 @@ function Chat({ chatId, tabId, agents }: { chatId: string; tabId: string; agents
             if (event.key === "Enter") field.current?.focus();
           }}
         />
+        {messages.length > 0 && (
+          <Button
+            size="xs"
+            variant="ghost"
+            className="text-gray-500"
+            onPress={() =>
+              void saveAsPage(app, agents, chatId).catch(fail("Could not save the chat as a page"))
+            }
+          >
+            Save as page
+          </Button>
+        )}
         <Button size="xs" variant="ghost" className="text-gray-500" onPress={() => void remove()}>
           Delete chat
         </Button>

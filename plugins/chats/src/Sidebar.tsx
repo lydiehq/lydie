@@ -4,7 +4,7 @@ import type { AgentsApi, ChatSummary } from "@lydie/plugin-api/hosted";
 import { Chat3Regular, ContextMenu, sidebarItemStyles } from "@lydie/plugin-api/ui";
 import { useState } from "react";
 
-import { chatIdOf, chatPath, newChat } from "./chat.ts";
+import { chatIdOf, chatPath, newChat, saveAsPage } from "./chat.ts";
 
 // More than this many are behind "Show all".
 const SHOWN = 6;
@@ -58,11 +58,21 @@ function ChatRow({
           label={chat.title}
           items={[
             { id: "open-tab", label: "Open in new tab" },
+            { id: "save", label: "Save as page" },
             { type: "separator", id: "separator" },
             { id: "delete", label: "Delete chat", danger: true },
           ]}
           onAction={(id) => {
             if (id === "open-tab") app.open(chatPath(chat.id), { mode: "tab" });
+            if (id === "save") {
+              saveAsPage(app, agents, chat.id).catch((error: unknown) =>
+                app.notify({
+                  title: "Could not save the chat as a page",
+                  description: error instanceof Error ? error.message : String(error),
+                  kind: "error",
+                }),
+              );
+            }
             if (id === "delete") void remove();
           }}
           onClose={() => setMenu(null)}

@@ -6,7 +6,7 @@ import { definePlugin } from "@lydie/plugin-api";
 import type { AppApi } from "@lydie/plugin-api";
 import { AddRegular, Chat3Regular } from "@lydie/plugin-api/ui";
 
-import { newChat } from "./chat.ts";
+import { chatIdOf, newChat, saveAsPage } from "./chat.ts";
 import { ChatTabTitle, ChatView } from "./ChatView.tsx";
 import { RevealOverlay, WritingTabTitle, WritingView } from "./Follow.tsx";
 import { revealExtension } from "./reveal.ts";
@@ -61,6 +61,25 @@ export const chatsPlugin = definePlugin({
       // Only where an agent can be started.
       when: (app) => Boolean(app.services?.agents),
       run: ({ app }) => startChat(app),
+    });
+    ctx.commands.register({
+      id: "chats.saveAsPage",
+      title: "Save chat as page",
+      icon: <Chat3Regular />,
+      group: "General",
+      when: (app) => Boolean(app.services?.agents) && chatIdOf(app.activeTab()?.path) !== null,
+      async run({ app }) {
+        const agents = app.services?.agents;
+        const chatId = chatIdOf(app.activeTab()?.path);
+        if (!agents || !chatId) return;
+        await saveAsPage(app, agents, chatId).catch((error: unknown) =>
+          app.notify({
+            title: "Could not save the chat as a page",
+            description: error instanceof Error ? error.message : String(error),
+            kind: "error",
+          }),
+        );
+      },
     });
     ctx.settings.register({
       id: "chats",
