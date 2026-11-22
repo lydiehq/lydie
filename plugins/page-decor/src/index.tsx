@@ -493,7 +493,14 @@ function PageDecor({ docId }: DocumentSlotProps) {
   };
   // The buttons sit in the room the page already has above the title, or above the icon when
   // there is one (the icon is close to the title), so a page is no taller for them.
-  const barPlace = icon ? "-translate-y-8" : cover ? "translate-y-3" : "translate-y-4";
+  // A collection's page has 28 px above its title (the doc view's), which the buttons fill.
+  const barPlace = icon
+    ? "-translate-y-8"
+    : collection
+      ? ""
+      : cover
+        ? "translate-y-3"
+        : "translate-y-4";
   return (
     <div className="group/decor flex flex-col" data-testid="page-decor">
       {cover && (
@@ -506,7 +513,9 @@ function PageDecor({ docId }: DocumentSlotProps) {
         />
       )}
       {/* The icon is 16 px above the title (whose own room above is 48 px), with or without a cover. */}
-      <div className={`${column} ${icon ? `-mb-8 ${cover ? "" : "pt-10"}` : ""}`}>
+      <div
+        className={`${column} ${icon ? `${collection ? "-mb-3" : "-mb-8"} ${cover ? "" : "pt-10"}` : ""}`}
+      >
         {/* Hidden until the pointer is on them, the cover or the title (`data-page-title`, the
             doc view's), as in Notion; on a touch screen, while the title has focus. They stay
             while one of their pickers is open. Always rendered: the pickers the page menu asks

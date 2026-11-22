@@ -837,7 +837,7 @@ function DocEditor({
       <DocumentSlots slot="top" docId={id} />
       {/* The body's column (editor-content.css: 680px blocks, 1rem padding; full width: 5rem
           padding), so the text lines up. */}
-      <div className={`${pageColumnClass(fullWidth)} pt-12 in-data-collection:pt-3`}>
+      <div className={`${pageColumnClass(fullWidth)} pt-12 in-data-collection:pt-7`}>
         <TitleField
           id={id}
           inputRef={titleRef}

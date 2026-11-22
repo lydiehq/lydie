@@ -40,7 +40,7 @@ Licence: AGPL-3.0-only.
   keep at least 70vh and scroll inside; the page scrolls past the description. A collection's own
   page is laid out as a sheet, not as a page of text: full width unless its frontmatter says
   `full-width: false` (`pageFullWidthOf(properties, true)`), and the doc view gives it a smaller
-  title with less room above and 3rem of padding (`--page-pad`, which the insets below follow). The editor is rendered in the
+  title with 28 px above it (where page-decor's "Add icon" / "Add cover" show) and 3rem of padding (`--page-pad`, which the insets below follow). The editor is rendered in the
   same place for plain pages and collections (wrappers with `contents`), so turning a page into a
   collection or back never remounts it: keep it that way, a remount shows a stale body.
 - On its own page the bar of views (tabs and toolbar) and the chips keep to the title's column
