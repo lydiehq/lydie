@@ -1,0 +1,40 @@
+/* Text that is still arriving (an agent's reply, the step it is on). Plain CSS, loaded with the
+   components that use it. */
+
+/* A soft light running over a label, for "still working" without a spinner. */
+@keyframes lydie-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.lydie-shimmer {
+  background-image: linear-gradient(
+    100deg,
+    var(--color-gray-500) 40%,
+    var(--color-gray-950) 50%,
+    var(--color-gray-500) 60%
+  );
+  background-size: 200% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  animation: lydie-shimmer 1.6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lydie-shimmer {
+    animation: none;
+    background-image: none;
+    color: var(--color-gray-500);
+  }
+}
+
+/* A reply as it streams, set like the page it is about to become part of. The renderer's own
+   block spacing gives way to the editor's (`.editor-content > * + *`). */
+.lydie-streaming-markdown > :first-child {
+  margin-top: 0;
+}
