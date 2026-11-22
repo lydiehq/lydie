@@ -19,6 +19,16 @@ export type TitleBarInset = {
 export const topRowButtonClass =
   "[--button-radius:var(--radius-lg)] supports-[corner-shape:squircle]:[--button-radius:0.875rem] supports-[corner-shape:squircle]:[corner-shape:squircle]";
 
+// The rows along the window's top (tab rows, the right panel's tabs, the sidebar's row for the
+// window buttons) are this tall. A drawn title bar that is taller puts the difference above them
+// (`topRowPad`), so the tabs keep clear of the window's edge; it is part of the row, so it drags
+// the window.
+export const TOP_ROW_HEIGHT = 40;
+
+export function topRowPad(inset: TitleBarInset): number {
+  return Math.max(0, inset.height - TOP_ROW_HEIGHT);
+}
+
 const NONE: TitleBarInset = { custom: false, height: 0, left: 0, right: 0 };
 const cache = new WeakMap<WindowState, TitleBarInset>();
 

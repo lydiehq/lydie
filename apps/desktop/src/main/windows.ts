@@ -74,7 +74,10 @@ export type WindowEnvironment = {
 
 const isMac = process.platform === "darwin";
 const DEFAULT_SIZE = { width: 1200, height: 800 };
-const TRAFFIC_LIGHTS = { x: 16, y: 14 };
+// The title bar is 4 px taller than the app's 40 px tab row, which sits at its bottom, so the
+// tabs keep clear of the window's edge. The 12 px window buttons are centred on that row.
+const TITLE_BAR_HEIGHT = 44;
+const TRAFFIC_LIGHTS = { x: 16, y: 18 };
 
 function scopeKey(scope: WorkspaceScope): string {
   switch (scope.kind) {
@@ -91,7 +94,12 @@ function titleBar(win: BrowserWindow | null): TitleBar {
   if (!isMac) return { style: "native", height: 0, insetLeft: 0, insetRight: 0 };
   const fullscreen = win?.isFullScreen() ?? false;
   // Three 12 px buttons with 8 px gaps after the 16 px offset, plus breathing room.
-  return { style: "hidden-inset", height: 40, insetLeft: fullscreen ? 0 : 80, insetRight: 0 };
+  return {
+    style: "hidden-inset",
+    height: TITLE_BAR_HEIGHT,
+    insetLeft: fullscreen ? 0 : 80,
+    insetRight: 0,
+  };
 }
 
 function windowState(win: BrowserWindow | null): WindowState {

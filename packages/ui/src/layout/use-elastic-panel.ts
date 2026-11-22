@@ -27,6 +27,10 @@ export type ElasticPanelOptions = PanelBounds &
     // collapsed. The panel follows the props afterwards, so a commit the caller declines springs
     // back.
     onCommit: (next: ElasticPanelState) => void;
+    // Called with the panel's width whenever it is written, every frame of a drag or an
+    // animation, for what must move with the edge (padding beside it). Write to the DOM there,
+    // not to React state.
+    onWidth?: (width: number) => void;
   };
 
 export type ElasticPanel = {
@@ -84,6 +88,7 @@ type Engine = {
   drag: Drag | null;
   panel: HTMLElement | null;
   content: HTMLElement | null;
+  onWidth: ((width: number) => void) | null;
 };
 
 type Ctx = {
@@ -102,6 +107,7 @@ const contentWidth = (e: Engine) =>
 function write(e: Engine) {
   if (e.panel) e.panel.style.width = `${visualWidth(e)}px`;
   if (e.content) e.content.style.width = `${contentWidth(e)}px`;
+  e.onWidth?.(visualWidth(e));
 }
 
 function reducedMotion() {
@@ -165,6 +171,7 @@ export function useElasticPanel({
   defaultWidth,
   resizableWhenCollapsed = true,
   onCommit,
+  onWidth,
 }: ElasticPanelOptions): ElasticPanel {
   const restingWidth = collapsed ? collapsedWidth : expandedWidth;
   const direction = side === "left" ? 1 : -1;
@@ -187,6 +194,7 @@ export function useElasticPanel({
         drag: null,
         panel: null,
         content: null,
+        onWidth: null,
       };
     }
     return { e: engine.current, minWidth, setCollapsed, setSwitching };
@@ -239,6 +247,11 @@ export function useElasticPanel({
     }
     commit({ collapsed: nextCollapsed, width: nextExpanded });
   };
+
+  // Before the effect below, whose first frame is written at once.
+  useEffect(() => {
+    ctx().e.onWidth = onWidth ?? null;
+  });
 
   // Follows the props: toggles from elsewhere, and commits that settled differently from what the
   // drag showed.

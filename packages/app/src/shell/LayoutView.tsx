@@ -44,7 +44,14 @@ import { ResizeHandle } from "./ResizeHandle.tsx";
 import { SidebarIcon } from "./SidebarIcon.tsx";
 import { hideDragImage, prepareDragImage, tabDrag } from "./tab-drag.ts";
 import type { ActiveTabDrag } from "./tab-drag.ts";
-import { dragStyle, noDragStyle, topRowButtonClass, useTitleBarInset } from "./title-bar.ts";
+import {
+  dragStyle,
+  noDragStyle,
+  TOP_ROW_HEIGHT,
+  topRowButtonClass,
+  topRowPad,
+  useTitleBarInset,
+} from "./title-bar.ts";
 
 export const TAB_MIME = DRAG_TYPES.tab;
 export const DOC_MIME = DRAG_TYPES.doc;
@@ -68,9 +75,12 @@ export function windowOf(layout: Layout, windowId: string) {
   return layout.windows.find((w) => w.id === windowId) ?? layout.windows[0]!;
 }
 
+type Ends = { topLeft: string; topRight: string; top: string[] };
+
 // The group at the top left (gets the title-bar inset when the sidebar is closed) and at the top
-// right (gets the right-panel toggle).
-function corners(shape: Shape): { topLeft: string; topRight: string } {
+// right (gets the right-panel toggle), and every group along the window's top (their tab rows are
+// as tall as the title bar).
+function corners(shape: Shape): Ends {
   const walk = (s: Shape, side: "left" | "right"): string => {
     if (s.type === "group") return s.id;
     const pick =
@@ -81,7 +91,13 @@ function corners(shape: Shape): { topLeft: string; topRight: string } {
         : s.children[0]!;
     return walk(pick, side);
   };
-  return { topLeft: walk(shape, "left"), topRight: walk(shape, "right") };
+  const top = (s: Shape): string[] =>
+    s.type === "group"
+      ? [s.id]
+      : s.direction === "row"
+        ? s.children.flatMap(top)
+        : top(s.children[0]!);
+  return { topLeft: walk(shape, "left"), topRight: walk(shape, "right"), top: top(shape) };
 }
 
 // A view stays mounted while its tab moves within a page (to a heading).
@@ -101,11 +117,12 @@ export function WindowLayout() {
   return <NodeView shape={shape} ends={ends} />;
 }
 
-function NodeView({ shape, ends }: { shape: Shape; ends: { topLeft: string; topRight: string } }) {
+function NodeView({ shape, ends }: { shape: Shape; ends: Ends }) {
   if (shape.type === "group") {
     return (
       <GroupView
         groupId={shape.id}
+        top={ends.top.includes(shape.id)}
         topLeft={ends.topLeft === shape.id}
         topRight={ends.topRight === shape.id}
       />
@@ -114,13 +131,7 @@ function NodeView({ shape, ends }: { shape: Shape; ends: { topLeft: string; topR
   return <SplitView shape={shape} ends={ends} />;
 }
 
-function SplitView({
-  shape,
-  ends,
-}: {
-  shape: Extract<Shape, { type: "split" }>;
-  ends: { topLeft: string; topRight: string };
-}) {
+function SplitView({ shape, ends }: { shape: Extract<Shape, { type: "split" }>; ends: Ends }) {
   const host = useHostInternal();
   const container = useRef<HTMLDivElement>(null);
   const start = useRef<number[] | null>(null);
@@ -316,10 +327,12 @@ function hasDragData(event: DragEvent) {
 
 const GroupView = memo(function GroupView({
   groupId,
+  top,
   topLeft,
   topRight,
 }: {
   groupId: string;
+  top: boolean;
   topLeft: boolean;
   topRight: boolean;
 }) {
@@ -386,6 +399,7 @@ const GroupView = memo(function GroupView({
         tabIds={tabIds}
         activeTabId={activeTabId}
         focused={focused}
+        top={top}
         topLeft={topLeft}
         topRight={topRight}
       />
@@ -513,6 +527,7 @@ function TabBar({
   tabIds,
   activeTabId,
   focused,
+  top,
   topLeft,
   topRight,
 }: {
@@ -521,6 +536,8 @@ function TabBar({
   activeTabId: string | null;
   // Whether this group has focus (with splits, its active tab is drawn stronger).
   focused: boolean;
+  // Along the window's top, not under another group.
+  top: boolean;
   topLeft: boolean;
   topRight: boolean;
 }) {
@@ -529,6 +546,10 @@ function TabBar({
   const sidebarOpen = useSyncExternalStore(
     host.shell.subscribe,
     () => host.shell.get().sidebarOpen,
+  );
+  const sidebarWidth = useSyncExternalStore(
+    host.shell.subscribe,
+    () => host.shell.get().sidebarWidth,
   );
   const panelOpen = useSyncExternalStore(host.shell.subscribe, () => host.shell.get().panelOpen);
   const sidebarKeys = useShortcut("core.toggleSidebar");
@@ -596,8 +617,16 @@ function TabBar({
       for (const animation of animations) animation.cancel();
     };
   }, [settle]);
-  // With the sidebar collapsed, the window buttons sit in this row.
-  const insetLeft = topLeft && !sidebarOpen ? inset.left : 0;
+  // With the sidebar collapsed, the window buttons sit in this row. The row gives them the room
+  // the sidebar does not cover: `--sidebar-width` is the sidebar's width as drawn, which `LydieApp`
+  // writes on this row every frame it opens or closes, so the row's buttons and tabs slide with
+  // its edge instead of jumping under the window buttons and back. Until it is written (a row
+  // that has just become the top-left one), the width the sidebar rests at.
+  const insetLeft =
+    topLeft && inset.left > 0
+      ? `max(0px, ${inset.left}px - var(--sidebar-width, ${sidebarOpen ? sidebarWidth : 0}px))`
+      : 0;
+  const pad = top ? topRowPad(inset) : 0;
   const openNewTab = () => host.dispatch({ type: "open", path: HOME_PATH, groupId, mode: "tab" });
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -686,9 +715,15 @@ function TabBar({
     // its empty part opens a new tab.
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions
     <div
-      className="group/tab-row flex h-10 min-w-0 shrink-0 items-center gap-1"
-      style={{ paddingLeft: insetLeft, ...(inset.custom ? dragStyle : {}) }}
+      className="group/tab-row flex min-w-0 shrink-0 items-center gap-1"
+      style={{
+        height: TOP_ROW_HEIGHT + pad,
+        paddingTop: pad,
+        paddingLeft: insetLeft,
+        ...(inset.custom ? dragStyle : {}),
+      }}
       data-testid="tab-bar"
+      data-window-inset={topLeft ? "" : undefined}
       onPointerLeave={release}
       onDoubleClick={(event) => {
         if ((event.target as HTMLElement).dataset.tabBarSpace !== undefined) openNewTab();

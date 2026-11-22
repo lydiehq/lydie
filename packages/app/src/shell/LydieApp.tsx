@@ -15,6 +15,7 @@ import { RightPanel } from "./RightPanel.tsx";
 import { useSidebarPeek } from "./sidebar-peek.ts";
 import { Sidebar } from "./Sidebar.tsx";
 import { SwipeNavigation } from "./SwipeNavigation.tsx";
+import { TOP_ROW_HEIGHT, topRowPad, useTitleBarInset } from "./title-bar.ts";
 import { Toasts } from "./Toasts.tsx";
 
 type Props = {
@@ -29,6 +30,9 @@ type Props = {
 // Expanded widths; both collapse to 0.
 const SIDEBAR = { min: 200, max: 420, default: 260 };
 const PANEL = { min: 260, max: 560, default: 300 };
+// Between the content and the window's edge (`main`'s `pr-1.5 pb-1.5`), also on the left while
+// the sidebar is closed.
+const EDGE_GAP = 6;
 
 // A phone, or a window as narrow: the sidebar is a drawer over the content, not a column beside
 // it, which would leave the page a few words wide.
@@ -62,6 +66,25 @@ export function LydieApp({ host, sidebarFooter, banner }: Props) {
   const sidebarRef = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const inset = useTitleBarInset(host.platform);
+  const topRow = TOP_ROW_HEIGHT + topRowPad(inset);
+
+  // What stands in for the sidebar while it is narrower than that follows its width as drawn,
+  // frame by frame, so nothing jumps when it opens or closes: the content's gap to the window's
+  // edge, and the room for the window buttons in the top-left tab row (`TabBar`). On the row
+  // itself, not as an inherited property of `main`, which would restyle every page each frame.
+  const sidebarWidth = useRef(shell.sidebarOpen && !narrow ? shell.sidebarWidth : 0);
+  const followSidebar = (width: number) => {
+    sidebarWidth.current = width;
+    const main = mainRef.current;
+    if (!main) return;
+    main.style.paddingLeft = `${Math.max(0, EDGE_GAP - width)}px`;
+    main
+      .querySelector<HTMLElement>("[data-window-inset]")
+      ?.style.setProperty("--sidebar-width", `${width}px`);
+  };
+  // Also after each render: the first one, and a row React has since replaced.
+  useLayoutEffect(() => followSidebar(sidebarWidth.current));
 
   const {
     attachPanel: attachSidebar,
@@ -79,6 +102,7 @@ export function LydieApp({ host, sidebarFooter, banner }: Props) {
     resizableWhenCollapsed: false,
     onCommit: (next) =>
       host.shell.set((s) => ({ ...s, sidebarOpen: !next.collapsed, sidebarWidth: next.width })),
+    onWidth: followSidebar,
   });
   const {
     attachPanel: attachRightPanel,
@@ -242,11 +266,11 @@ export function LydieApp({ host, sidebarFooter, banner }: Props) {
                       drawer
                         ? "fixed inset-y-0 left-0 z-50 w-[min(300px,85vw)] animate-in overflow-hidden bg-canvas shadow-popover duration-200 slide-in-from-left motion-reduce:animate-none"
                         : peeking
-                          ? "fixed top-[45px] bottom-[11px] left-[11px] z-40 overflow-hidden rounded-lg rounded-l-[3px] bg-elevated shadow-popover"
+                          ? "fixed bottom-[11px] left-[11px] z-40 overflow-hidden rounded-lg rounded-l-[3px] bg-elevated shadow-popover"
                           : "h-full",
                       peek === "leaving" && "pointer-events-none",
                     )}
-                    style={peeking ? { width: shell.sidebarWidth } : undefined}
+                    style={peeking ? { top: topRow + 5, width: shell.sidebarWidth } : undefined}
                   >
                     <Sidebar footer={sidebarFooter} />
                   </div>
@@ -265,19 +289,18 @@ export function LydieApp({ host, sidebarFooter, banner }: Props) {
                 <div
                   aria-hidden
                   data-sidebar-peek-trigger=""
-                  className="fixed top-10 bottom-0 left-0 z-40 w-2"
+                  className="fixed bottom-0 left-0 z-40 w-2"
+                  style={{ top: topRow }}
                 />
               )}
               {!narrow && !noHover && <PeekHint open={shell.sidebarOpen} peeking={peeking} />}
               <ElasticHandle panel={sidebar} controls="app-sidebar" label="Resize sidebar" />
               <main
                 ref={mainRef}
-                className={clsx(
-                  "relative flex min-w-0 grow flex-col pr-1.5 pb-1.5",
-                  // Open, the card meets the sidebar's edge, so its items' 8 px padding is the gap
-                  // on both sides (window edge on the left, card on the right).
-                  sidebar.collapsed && "pl-1.5",
-                )}
+                // Open, the card meets the sidebar's edge, so its items' 8 px padding is the gap on
+                // both sides (window edge on the left, card on the right); closed, the left gap
+                // is `followSidebar`'s.
+                className="relative flex min-w-0 grow flex-col pr-1.5 pb-1.5"
               >
                 <div className="flex min-h-0 grow">
                   <div className="flex min-w-0 grow">

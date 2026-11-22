@@ -6,7 +6,13 @@ import { useSyncExternalStore } from "react";
 import { useHostInternal, useSelector } from "./context.ts";
 import { windowOf } from "./LayoutView.tsx";
 import { panelToggleRoom } from "./PanelToggle.tsx";
-import { dragStyle, noDragStyle, useTitleBarInset } from "./title-bar.ts";
+import {
+  dragStyle,
+  noDragStyle,
+  TOP_ROW_HEIGHT,
+  topRowPad,
+  useTitleBarInset,
+} from "./title-bar.ts";
 
 // The right panel: one plugin panel at a time, chosen by a small tab strip. Panels get the
 // focused tab, so they can follow the active document.
@@ -41,8 +47,13 @@ export function RightPanel() {
       {/* Panel tabs on the window background, in line with the tab bars; the panel in a card.
           The panel's toggle sits over the row's end. */}
       <div
-        className="flex h-10 shrink-0 items-center"
-        style={{ paddingRight: panelToggleRoom(inset), ...(inset.custom ? dragStyle : {}) }}
+        className="flex shrink-0 items-center"
+        style={{
+          height: TOP_ROW_HEIGHT + topRowPad(inset),
+          paddingTop: topRowPad(inset),
+          paddingRight: panelToggleRoom(inset),
+          ...(inset.custom ? dragStyle : {}),
+        }}
       >
         <div
           role="tablist"

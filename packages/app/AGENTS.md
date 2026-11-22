@@ -256,6 +256,19 @@ useTitleBarInset(platform), titleBarInset
   collapsed, being offline shows at the right of the top-right tab row (`OfflineStatus` in
   `LayoutView.tsx`: the status item with `replacesSyncIndicator`, else `SyncIndicator`), since the
   sidebar footer that says it is out of view; there is no offline banner.
+- **Top row height** (`TOP_ROW_HEIGHT`, `topRowPad` in `shell/title-bar.ts`): the rows along the
+  window's top are 40 px. A drawn title bar that is taller (`inset.height`, 44 on macOS) puts the
+  difference above them as padding, so the tabs keep clear of the window's edge: the tab rows of
+  the groups along the top (`corners().top`, not a group under a split), the right panel's row,
+  `PanelToggle`, the sidebar's window-button row, the peek and its ledge.
+  `apps/web/public/boot-shell.js` reads the same height.
+- **What follows the sidebar's edge** (`followSidebar` in `LydieApp.tsx`, `useElasticPanel`'s
+  `onWidth`): closed, the sidebar leaves a 6 px gap left of the content and, with a drawn title
+  bar, the room for the window buttons in the top-left tab row. Both are a function of the
+  sidebar's width as drawn (`max(0, 6 - width)` on `main`; `--sidebar-width` on the row marked
+  `data-window-inset`, whose padding is `max(0px, inset - width)`), written every frame, so the
+  row's buttons and tabs slide with the edge. Deriving them from `sidebarOpen` made them jump
+  under the window buttons when the sidebar started to open.
 - **Elastic panels** (`useElasticPanel` and `ElasticHandle` from `@lydie/ui`, `layout/use-elastic-panel.ts`,
   motion in `layout/elastic.ts`; also used by the collections plugin's page drawer): the sidebar and the right panel
   collapse to 0 and reopen from their toggles in the tab row. Drags rubber-band past the limits, snap past the midpoint with hysteresis

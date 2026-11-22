@@ -19,7 +19,7 @@ import {
 import type { ReactNode } from "react";
 
 import { useHostInternal } from "./context.ts";
-import { dragStyle, useTitleBarInset } from "./title-bar.ts";
+import { dragStyle, TOP_ROW_HEIGHT, topRowPad, useTitleBarInset } from "./title-bar.ts";
 import { WorkspaceMenu } from "./WorkspaceMenu.tsx";
 
 type Props = {
@@ -171,7 +171,12 @@ export function Sidebar({ footer }: Props) {
           one (web, native frame) the workspace row is level with the tab row. The sidebar's
           toggle starts the tab row (`TabBar` in LayoutView.tsx), open or collapsed. Peeking, the
           sidebar starts below the tab row, which holds the window buttons. */}
-      {inset.custom && <div className="h-10 shrink-0 [[data-peek]_&]:hidden" style={dragStyle} />}
+      {inset.custom && (
+        <div
+          className="shrink-0 [[data-peek]_&]:hidden"
+          style={{ ...dragStyle, height: TOP_ROW_HEIGHT + topRowPad(inset) }}
+        />
+      )}
       <div className="flex h-10 shrink-0 items-center gap-1 px-2">
         <WorkspaceMenu />
       </div>
