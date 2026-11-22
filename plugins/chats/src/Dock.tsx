@@ -59,14 +59,16 @@ function Dock({ agents }: { agents: AgentsApi }) {
 
 type Controls = { onToggle: () => void; onClose: () => void; onExpand: () => void };
 
-const SURFACE =
-  "pointer-events-auto border border-gray-950/10 bg-elevated shadow-popover motion-reduce:animate-none";
+// The edge is the shadow's hairline, with no border beside it. The enter animations set
+// `animation-duration`, not `duration-*`: that is a transition on every property, which would
+// make the window trail behind its edges while it is resized.
+const SURFACE = "pointer-events-auto bg-elevated motion-reduce:animate-none";
 
 // A docked chat closed to its bar: its title; a click opens it.
 function DockedBar({ chat, onToggle, onClose }: { chat: ChatSummary } & Controls) {
   return (
     <div
-      className={`${SURFACE} flex h-9 w-52 animate-in items-center rounded-lg pr-1 pl-1 duration-200 fade-in slide-in-from-bottom-2`}
+      className={`${SURFACE} flex h-9 w-52 animate-in items-center rounded-lg pr-1 pl-1 shadow-popover animation-duration-200 fade-in slide-in-from-bottom-2`}
     >
       <button
         type="button"
@@ -129,7 +131,7 @@ function DockedChat({
         width: `min(${size.width}px, calc(100vw - 2rem))`,
         height: `min(${size.height}px, calc(100vh - 6rem))`,
       }}
-      className={`${SURFACE} relative flex animate-in flex-col overflow-hidden rounded-xl duration-200 fade-in slide-in-from-bottom-3 zoom-in-95`}
+      className={`${SURFACE} relative flex animate-in flex-col overflow-hidden rounded-xl shadow-dialog animation-duration-200 fade-in slide-in-from-bottom-3 zoom-in-95`}
     >
       {HANDLES.map((handle) => (
         <div

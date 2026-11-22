@@ -28,7 +28,8 @@ export type Mentioning = {
 // The list "@" opens: where the "@" is, and what it offers.
 type Menu = { start: number; items: MentionItem[]; active: number };
 
-const BOX = "relative rounded-xl border border-gray-950/10 bg-elevated shadow-sm";
+// The fields' raised look: a hairline and a soft layered drop.
+const BOX = "relative rounded-xl surface-depth bg-elevated";
 const ROUND = "shrink-0 rounded-full [--button-radius:9999px]";
 
 // What an agent offers that the box shows a menu for.
@@ -158,7 +159,7 @@ export function Composer({
         <div
           role="listbox"
           aria-label="Mention a page"
-          className="absolute bottom-full left-0 z-20 mb-1.5 flex max-h-72 w-80 max-w-full animate-in flex-col overflow-y-auto rounded-lg border border-gray-950/10 bg-elevated p-1 shadow-popover duration-150 fade-in slide-in-from-bottom-1 motion-reduce:animate-none"
+          className="absolute bottom-full left-0 z-20 mb-1.5 flex max-h-72 w-80 max-w-full animate-in flex-col overflow-y-auto rounded-lg bg-elevated p-1 shadow-popover animation-duration-150 fade-in slide-in-from-bottom-1 motion-reduce:animate-none"
         >
           {menu.items.map((item, index) => (
             <div
