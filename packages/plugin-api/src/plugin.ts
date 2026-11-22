@@ -45,6 +45,9 @@ export type OpenOptions = {
   // A page being created: the open waits for it (then for the page's data, as always) and is
   // dropped if it fails. Meanwhile `TabInfo.opening` already names the page (`createAndOpen`).
   after?: Promise<unknown>;
+  // "split" only. False: the pane the page was opened from stays the focused one (a page shown
+  // beside what the person is doing, not instead of it).
+  focus?: boolean;
 };
 
 // How a pointer or keyboard gesture opens a link: Cmd/Ctrl-click or middle-click → new tab.
@@ -436,6 +439,8 @@ export type AppApi = {
   // Merges into a tab's state bag (`null` deletes a key); no-op for a closed tab. Views usually
   // use `useTabState` instead.
   setTabState(tabId: string, state: Record<string, unknown>): void;
+  // Shows another page in that tab, wherever the tab is (the page it showed goes to its history).
+  navigateTab(tabId: string, path: TabPath): void;
   // The undo scope for operations taken now (the active tab's).
   historyScope(): string;
   runCommand(id: string, args?: unknown): Promise<void>;

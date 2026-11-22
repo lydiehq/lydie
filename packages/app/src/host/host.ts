@@ -353,8 +353,16 @@ export function createHost(options: HostOptions): Host {
               path,
               ...(state ? { state } : {}),
             });
-      if (openOptions.after) void openOptions.after.then(go, () => {});
-      else go();
+      // Shown beside, not instead: the pane it was opened from is the focused one again.
+      const show =
+        openOptions.focus === false
+          ? () => {
+              go();
+              dispatch({ type: "focusGroup", groupId: group.id });
+            }
+          : go;
+      if (openOptions.after) void openOptions.after.then(show, () => {});
+      else show();
       return;
     }
     // Opening what the active tab already shows just focuses it.
@@ -634,6 +642,7 @@ export function createHost(options: HostOptions): Host {
     activeTab: activeTabStable,
     subscribeActiveTab,
     setTabState: (tabId, state) => layout.dispatch({ type: "setTabState", tabId, state }),
+    navigateTab: (tabId, path) => dispatch({ type: "navigate", tabId, path }),
     historyScope,
     runCommand: (id, args) => runCommand(id, args, "api"),
     formatKeybinding: (binding) => formatKeybinding(binding, mac),

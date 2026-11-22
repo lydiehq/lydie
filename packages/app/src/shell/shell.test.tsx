@@ -625,6 +625,36 @@ describe("shell", () => {
     expect(host.app.activeTab()).not.toBeNull();
   });
 
+  test("a page opened beside without focus leaves the first pane focused; a tab can be sent elsewhere", async () => {
+    const { host, backend } = await setup();
+    const [a, b, c] = await Promise.all(
+      ["A", "B", "C"].map((title) => backend.ops.doc.create({ workspaceId: WS, title })),
+    );
+    render(<LydieApp host={host} />);
+    await act(async () => host.app.openDoc(a!.id));
+    await act(async () => host.app.openDoc(b!.id, { mode: "split", focus: false }));
+    await settle();
+    const groups = () => [...groupsOf(host.layout.getState().windows[0]!.root)];
+    expect(groups().map((g) => g.tabs.map((t) => t.path))).toEqual([
+      [docPath(a!.id)],
+      [docPath(b!.id)],
+    ]);
+    // The pane it was opened from is still the one commands and the keyboard act on.
+    expect(host.app.activeTab()?.path).toBe(docPath(a!.id));
+
+    // The tab beside shows another page, without becoming the focused one.
+    const beside = groups()[1]!.tabs[0]!;
+    await act(async () => host.app.navigateTab(beside.id, docPath(c!.id)));
+    expect(groups()[1]!.tabs.map((t) => t.path)).toEqual([docPath(c!.id)]);
+    expect(host.app.activeTab()?.path).toBe(docPath(a!.id));
+
+    // A second page opened beside joins that pane as a tab, focus still unmoved.
+    await act(async () => host.app.openDoc(b!.id, { mode: "split", focus: false }));
+    await settle();
+    expect(groups()[1]!.tabs.map((t) => t.path)).toEqual([docPath(c!.id), docPath(b!.id)]);
+    expect(host.app.activeTab()?.path).toBe(docPath(a!.id));
+  });
+
   test("close all tabs: every pane's unpinned tabs go, and reopen one at a time", async () => {
     const { host, backend } = await setup();
     const [a, b, c] = await Promise.all(
