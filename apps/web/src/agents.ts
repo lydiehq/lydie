@@ -56,7 +56,8 @@ export async function createAgentsApi(channel: ServiceChannel): Promise<AgentsAp
           "chat",
           { docId },
           (next) => {
-            state = next;
+            // A main process older than this bundle sends less: what is missing is empty.
+            state = { ...idle(docId), ...next };
             for (const l of [...listeners]) l();
           },
           () => {},
