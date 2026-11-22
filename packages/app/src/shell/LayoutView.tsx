@@ -127,6 +127,10 @@ export function WindowLayout() {
     (s) => shapeOf(windowOf(s, host.windowId).root),
     jsonEqual,
   );
+  // The panes the window opens with are here already: none of them arrives.
+  useState(() => {
+    for (const id of groupIds(shape)) seenPanes.add(id);
+  });
   const ends = corners(shape);
   return <NodeView shape={shape} ends={ends} />;
 }
@@ -191,13 +195,14 @@ function SplitView({ shape, ends }: { shape: Extract<Shape, { type: "split" }>; 
       );
     }
     children.push(
-      <div
+      <Pane
         key={child.id}
-        className="flex min-h-0 min-w-0"
-        style={{ flex: `${shape.sizes[i] ?? 1} 1 0px` }}
+        id={child.id}
+        arrives={child.type === "group"}
+        size={shape.sizes[i] ?? 1}
       >
         <NodeView shape={child} ends={ends} />
-      </div>,
+      </Pane>,
     );
   });
   return (
@@ -205,6 +210,61 @@ function SplitView({ shape, ends }: { shape: Extract<Shape, { type: "split" }>; 
       ref={container}
       className={clsx("flex min-h-0 min-w-0 grow", row ? "flex-row" : "flex-col")}
     >
+      {children}
+    </div>
+  );
+}
+
+// Panes that have been on screen. One that has not, and is a pane of tabs opened beside another,
+// slides in from its far edge instead of appearing at its full size.
+const seenPanes = new Set<string>();
+const PANE_IN_MS = 340;
+
+function groupIds(shape: Shape): string[] {
+  return shape.type === "group" ? [shape.id] : shape.children.flatMap(groupIds);
+}
+
+function Pane({
+  id,
+  arrives,
+  size,
+  children,
+}: {
+  id: string;
+  // A pane of tabs (not a nested split, whose panes were here before it).
+  arrives: boolean;
+  size: number;
+  children: ReactNode;
+}) {
+  const el = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = el.current;
+    const fresh = arrives && !seenPanes.has(id);
+    seenPanes.add(id);
+    if (!node || !fresh || typeof node.animate !== "function") return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // It grows from nothing while the panes beside it give way, so it comes in from the edge.
+    node.style.overflow = "hidden";
+    const animation = node.animate(
+      [
+        { flexGrow: 0, opacity: 0 },
+        { flexGrow: size, opacity: 1 },
+      ],
+      { duration: PANE_IN_MS, easing: "cubic-bezier(0.23, 1, 0.32, 1)" },
+    );
+    const done = () => {
+      node.style.overflow = "";
+    };
+    // Cut short (the pane closed again) is not an error.
+    animation.finished.catch(() => {});
+    animation.addEventListener("finish", done);
+    animation.addEventListener("cancel", done);
+    return () => animation.cancel();
+    // Once, when the pane first shows.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <div ref={el} className="flex min-h-0 min-w-0" style={{ flex: `${size} 1 0px` }}>
       {children}
     </div>
   );
