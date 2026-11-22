@@ -2,20 +2,33 @@
 // A collection's views: tabs, toolbar, the chips of what filters the pages, and the
 // active view. Used on the collection's page and inline (an embed in another page, `compact`).
 // The view shown is the saved view with this device's personal changes on top (`overlay.ts`).
-import { PAGE_WIDTH_TRANSITION, pageColumnClass, useApp, useTabState } from "@lydie/plugin-api";
-import type { DatabaseDefinition, DatabaseViewParams } from "@lydie/plugin-api/databases";
+import {
+  PAGE_WIDTH_TRANSITION,
+  pageColumnClass,
+  useApp,
+  useTab,
+  useTabState,
+} from "@lydie/plugin-api";
+import type {
+  DatabaseDefinition,
+  DatabaseView,
+  DatabaseViewParams,
+} from "@lydie/plugin-api/databases";
 import { EmptyState, StatusBanner } from "@lydie/plugin-api/ui";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
 import { AgentRunBar } from "./AgentRun.tsx";
 import { BoardView } from "./board/BoardView.tsx";
 import { CalendarView } from "./calendar/CalendarView.tsx";
 import { useViewContext, useViewOverlay, ViewProvider } from "./context.tsx";
+import { setExportTarget } from "./export-target.ts";
 import { withSearch } from "./filter-model.ts";
 import { FilterUiProvider, isFilterKey, useFilterUi } from "./filter-ui.tsx";
 import { ListView } from "./ListView.tsx";
+import { overlayStorageKey, pruneOverlay } from "./overlay.ts";
 import { PageSheetHost } from "./PageSheet.tsx";
+import { saveViewCsv } from "./table-export.ts";
 import { TableView } from "./table/TableView.tsx";
 import { Toolbar } from "./Toolbar.tsx";
 import { titleProperty } from "./view-model.ts";
@@ -71,6 +84,20 @@ export function DatabaseScreen({
     };
   }, [definition.database.id, definition.properties, view, overlay, title?.id, search]);
 
+  // Any view as this device shows it (its personal changes, not the search).
+  const exportView = (target: DatabaseView) =>
+    saveViewCsv(
+      app,
+      definition,
+      target,
+      pruneOverlay(target.config, app.storage.get(overlayStorageKey(target.id, embedKey))),
+    );
+  const tabId = useTab()?.id ?? null;
+  useEffect(() => {
+    if (compact || !tabId || !saved) return;
+    return setExportTarget(tabId, () => exportView(saved));
+  });
+
   if (!saved || !view) {
     return <EmptyState title="This collection has no views" />;
   }
@@ -95,6 +122,7 @@ export function DatabaseScreen({
             search={search}
             onSearch={setSearch}
             onSelect={setChosen}
+            onExport={exportView}
           >
             {app.workspace.persistent === false && !compact && (
               <div className={`${pageColumnClass(fullWidth)} py-2`}>
@@ -134,6 +162,7 @@ function Screen({
   search,
   onSearch,
   onSelect,
+  onExport,
   children,
 }: {
   compact: boolean;
@@ -142,6 +171,7 @@ function Screen({
   search: string;
   onSearch: (q: string) => void;
   onSelect: (id: string) => void;
+  onExport: (view: DatabaseView) => Promise<void>;
   children: ReactNode;
 }) {
   const ctx = useViewContext();
@@ -166,7 +196,12 @@ function Screen({
       <div className={inset} {...column}>
         {/* The bar's line: the open view's tab is underlined on it. */}
         <div className="relative flex items-center justify-between gap-x-2 border-b border-gray-950/[0.07] pt-1">
-          <ViewTabs definition={ctx.definition} activeId={ctx.savedView.id} onSelect={onSelect} />
+          <ViewTabs
+            definition={ctx.definition}
+            activeId={ctx.savedView.id}
+            onSelect={onSelect}
+            onExport={onExport}
+          />
           <Toolbar
             search={search}
             onSearch={onSearch}

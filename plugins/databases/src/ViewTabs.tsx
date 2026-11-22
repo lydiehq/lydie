@@ -1,8 +1,8 @@
-// The view tabs: switch, add (by type), rename, duplicate, change type, delete, and reorder by
-// dragging. Every change is an operation. As in Notion, the tabs take the bar's width and no
-// more: the ones that do not fit go under "N more…". A view's menu has no button of its own
-// (one appearing on the open tab shifted the bar): it opens on right-click, on a click on the
-// open tab, and with Shift+F10 or the menu key.
+// The view tabs: switch, add (by type), rename, duplicate, export as CSV, change type, delete,
+// and reorder by dragging. Every change is an operation. As in Notion, the tabs take the bar's
+// width and no more: the ones that do not fit go under "N more…". A view's menu has no button of
+// its own (one appearing on the open tab shifted the bar): it opens on right-click, on a click on
+// the open tab, and with Shift+F10 or the menu key.
 import { useApp, useOps } from "@lydie/plugin-api";
 import { VIEW_ICONS, VIEW_LABELS, VIEW_TYPES } from "@lydie/plugin-api/databases";
 import type { DatabaseDefinition, DatabaseView, ViewType } from "@lydie/plugin-api/databases";
@@ -52,10 +52,12 @@ export function ViewTabs({
   definition,
   activeId,
   onSelect,
+  onExport,
 }: {
   definition: DatabaseDefinition;
   activeId: string;
   onSelect: (id: string) => void;
+  onExport: (view: DatabaseView) => Promise<void>;
 }) {
   const ops = useOps();
   const app = useApp();
@@ -244,6 +246,10 @@ export function ViewTabs({
                 .then((copy) => onSelect(copy.id))
                 .catch(fail("Could not duplicate"));
             }}
+            onExport={() => {
+              closeMenu();
+              void onExport(menuView);
+            }}
             onType={(type) => {
               closeMenu();
               void ops.database
@@ -308,6 +314,7 @@ function ViewMenu({
   onDone,
   canDelete,
   onDuplicate,
+  onExport,
   onType,
   onDelete,
 }: {
@@ -317,6 +324,7 @@ function ViewMenu({
   onDone: () => void;
   canDelete: boolean;
   onDuplicate: () => void;
+  onExport: () => void;
   onType: (type: ViewType) => void;
   onDelete: () => void;
 }) {
@@ -342,6 +350,7 @@ function ViewMenu({
       </div>
       <PanelSection>
         <MenuButtonItem onPress={onDuplicate}>Duplicate</MenuButtonItem>
+        <MenuButtonItem onPress={onExport}>Export as CSV</MenuButtonItem>
       </PanelSection>
       <PanelSection title="Layout">
         {VIEW_TYPES.map((type) => (

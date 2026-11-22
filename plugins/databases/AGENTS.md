@@ -64,7 +64,14 @@ Licence: AGPL-3.0-only.
 - Commands: "New collection" (`databases.new`, bound to `database.create`: top level, unique title,
   opened with its title selected for naming); "Turn into collection" (`databases.fromPage`, args: the document id or
   `{ documentId }`, default the open page; also run by the properties plugin); "Turn back into page"
-  (`databases.toPage`, `database.delete`).
+  (`databases.toPage`, `database.delete`); "Import CSV as collection…" (`databases.importCsv`: a
+  file picker for .csv/.tsv/.txt, then a top-level collection titled after the file, unique, made
+  by `database.create`, `database.changeSchema` and `database.writeRows` in one
+  `backend.transaction`, one undo step, and opened); "Export view as CSV" (`databases.exportCsv`,
+  only while a tab shows a collection's own page: the view it shows, registered by the screen in
+  `export-target.ts` because the command cannot read tab state).
+- Importer `csv` (Settings → Import and export, `.csv`/`.tsv`, `table-plan.ts`): each file a
+  collection under the import's page "CSV" (`runImport` always writes under a root page).
 - `databases.openView` (hidden, args `{ databaseId, viewId, mode? }`): opens the collection on a
   view by setting its page's tab state (`COLLECTION_STATE_KEY` + `:view`, `CollectionPage.tsx`); in
   the active tab when it already shows the collection. The sidebar tree's view rows run it.
@@ -127,7 +134,8 @@ Licence: AGPL-3.0-only.
 - `DatabaseScreen.tsx`: view tabs, toolbar, chips, the active view; per-tab view choice
   (`useTabState`), the overlay (`useViewOverlay`), the `F` key.
 - `context.tsx`: `ViewContext` (definition, effective view, params with overlay and search,
-  `updateView`, `openRow`, `peekRow` = open to the side, `createRow`, `moveRow`, `savedView`,
+  `updateView`, `openRow`, `peekRow` = open to the side, `createRow`, `rowInput` (the
+  `database.createRow` input `createRow` would run, for a transaction), `moveRow`, `savedView`,
   `overlay`, `edited`, `saveView`, `resetView`, `saveBlockedReason`), `useDraft` for edits faster
   than a re-render.
 - Look of the controls: view tabs are text pills with a line under the open one, sitting on the
@@ -175,7 +183,7 @@ Licence: AGPL-3.0-only.
   by default; dragged shut it closes.
 - View types: table, board, list, calendar. There is no gallery (removed Nov 2026): a stored
   view of a type Lydie no longer has opens as a table (`viewTypeOf` in the contract).
-- `ViewTabs.tsx` (add/rename/duplicate/change type/delete/drag to reorder; a view's menu has no
+- `ViewTabs.tsx` (add/rename/duplicate/export as CSV/change type/delete/drag to reorder; a view's menu has no
   button, so nothing appears on the open tab: it opens on right-click, a click on the open tab, or
   Shift+F10 / the menu key, and starts with the view's name as a field, saved as the menu closes; "New view" lists the
   types with their `xs` drawings from the UI package and a line on each), `Toolbar.tsx` (
@@ -195,7 +203,13 @@ Licence: AGPL-3.0-only.
   operation, or one `backend.transaction` when titles change: one undo step; rows outside the
   loaded window are read first), copy as TSV + HTML table, row drag (`ctx.moveRow`), column move
   and resize (saved once on release through `ctx.updateView`, painted meanwhile via `--c<i>` CSS
-  variables). `TableRow.tsx` (memoised rows; a cell subscribes only to whether it is selected),
+  variables). A paste with more lines than there are pages below its first cell adds pages for the
+  rest (values parsed per column, `ctx.rowInput` so they follow the effective view, created in the
+  paste's transaction; extra columns are clipped); not in a grouped view, where it clips as
+  before. A view without pages pastes from its first cell with nothing selected. A block of 2+
+  lines and 2+ columns pasted into a collection with no pages and only its title property builds
+  it (`table-import.ts`, `table-write.ts`): the first line names the title and new typed
+  properties, the rest are pages, one transaction. `TableRow.tsx` (memoised rows; a cell subscribes only to whether it is selected),
   `Overlay.tsx` (range, rounded active cell, fill handle, drop lines, the editor's anchor; frozen
   part in a sticky layer; its layers are 0 by 0, so every box, drop lines included, takes its
   size from the geometry, never `inset-*`). A row drag fades the row in place and shows a card
@@ -232,6 +246,25 @@ Licence: AGPL-3.0-only.
   tested), not from every card's box, `ListView.tsx`, `calendar/` (month/week, drag to move,
   drag edges for ranges, click a day to create; `calendar-model.ts` pure, tested).
 
+## Tables of text in and out
+
+- `table-import.ts` (pure, tested): RFC 4180 parsing (quotes, `""`, line breaks in quotes, CRLF,
+  BOM; blank lines skipped), the delimiter (comma, semicolon or tab) that splits the first lines
+  evenly, and `tableFromRows`: first line = names ("Column N" when empty, "Name" for the title,
+  a number after a repeat), first column = titles, other columns typed from their non-empty
+  values: number (`parseNumberText`; a currency every value shares sets `numberFormat: currency`,
+  all-percent `percent`, thousands `commas`; leading zeros and "+" stay text), checkbox, date
+  (`parseDateRangeText`, day first for the column when one value has a day over 12; time and
+  range set `includeTime`/`range`), url, email, select (at most 12 short values, each used twice
+  on average; options in order of appearance, colours cycled), else text. Any disagreement is text.
+- `table-write.ts`: writes such a table into a collection that has only its title, inside the
+  caller's transaction (`changeSchema` then `writeRows` in calls of 1,000).
+- `table-export.ts` (pure parts tested): the view as this device shows it (saved view plus overlay,
+  not the search) read in pages of 1,000 with groups off, each page once; the visible columns in
+  order; values as `cellText` copies them; RFC 4180, CRLF, UTF-8 with a BOM; named
+  "<Collection> - <View>.csv"; saved with `app.saveFile`. Import of an export round-trips (test).
+  The view's menu "Export as CSV" exports that view (also another tab's view, right-clicked).
+
 ## Controls
 
 Shared components only (`@lydie/plugin-api/ui`): Button, Checkbox, Switch (on/off settings),
@@ -244,6 +277,6 @@ chip, invisible hit areas) and takes the shared recipes (`buttonStyles`, `Checkb
 
 `bun test` (DOM preload from `@lydie/ui`'s `test/setup.ts`, see `bunfig.toml`): filter model, chips
 model, overlays, implied values, slash items, cell values (paste parsing, fill), calendar arithmetic,
-columns/items/summaries/windowing. End to end:
+columns/items/summaries/windowing, CSV import/export (`table-import`, `table-export`, `table-plan`). End to end:
 `apps/web/e2e/databases.e2e.ts` and `databases-perf.e2e.ts` (`bun run test:e2e:databases` in
 `apps/web`).

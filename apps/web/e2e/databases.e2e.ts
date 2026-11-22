@@ -539,6 +539,112 @@ describe("personal view changes", () => {
   });
 });
 
+async function pasteText(text: string) {
+  await grid().evaluate((el, text) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", text);
+    el.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  }, text);
+}
+
+async function pageCount(databaseId: string) {
+  return api<number>(
+    `async (host, databaseId) => (await host.backend.query("database.view", {
+      databaseId,
+      view: { config: { filter: null, groupBy: null } },
+      window: { limit: 1000 },
+    })).filter((i) => i.kind === "row").length`,
+    databaseId,
+  );
+}
+
+describe("spreadsheet in and out", () => {
+  test("a table pasted into a new collection builds it; a longer paste adds pages; one step each", async () => {
+    await api(`(host) => host.app.runCommand("databases.new")`);
+    await database().waitFor();
+    const id = (await database().getAttribute("data-database-id"))!;
+    await grid().focus();
+    await pasteText(
+      "Name\tPoints\tStatus\tDue\n" +
+        "Ada\t3\tTodo\t2026-11-13\n" +
+        "Grace\t5\tDone\t2026-11-14\n" +
+        "Linus\t2\tTodo\t2026-11-15\n" +
+        "Ken\t1\tDone\t2026-11-16",
+    );
+    await rowNamed("Ken").waitFor();
+    const headers = (await texts(grid().getByRole("columnheader"))).join("|");
+    for (const name of ["Name", "Points", "Status", "Due"]) expect(headers).toContain(name);
+    expect(await value(id, "Ada", "Points")).toBe(3);
+    expect(await value(id, "Grace", "Status")).toBe("Done");
+    expect(await value(id, "Linus", "Due")).toBe("2026-11-15");
+    const types = await api<string[]>(
+      `async (host, id) => (await host.backend.query("database.get", { id }))[0].properties.map((p) => p.type)`,
+      id,
+    );
+    expect(types).toEqual(["title", "number", "select", "date"]);
+    await undo();
+    await until(async () => (await pageCount(id)) === 0, 3000, "undo build");
+    await redo();
+    await until(async () => (await pageCount(id)) === 4, 3000, "redo build");
+
+    // From Ken's title down: Ken stays, two new pages with typed values.
+    await rowNamed("Ken").waitFor();
+    await cell("Ken", 0).click({ modifiers: ["ControlOrMeta"] });
+    await pasteText("Ken\t1\nMaya\t8\tTodo\nOla\t$4\tNew");
+    await rowNamed("Ola").waitFor();
+    expect(await value(id, "Maya", "Points")).toBe(8);
+    expect(await value(id, "Ola", "Points")).toBe(4);
+    expect(await value(id, "Ola", "Status")).toBe("New");
+    expect(await pageCount(id)).toBe(6);
+    await undo();
+    await until(async () => (await pageCount(id)) === 4, 3000, "undo paste");
+    await redo();
+    await until(async () => (await pageCount(id)) === 6, 3000, "redo paste");
+
+    // The view's menu: Export as CSV downloads every page of the view.
+    await database().getByRole("tab", { selected: true }).click();
+    const downloading = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Export as CSV" }).click();
+    const download = await downloading;
+    expect(download.suggestedFilename()).toMatch(/^Untitled collection - .+\.csv$/);
+    const bytes = await Bun.file((await download.path())!).bytes();
+    // A BOM first, so Excel reads it as UTF-8 (`text()` would drop it).
+    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    const csv = new TextDecoder().decode(bytes);
+    expect(csv.startsWith("Name,Points,Status,Due\r\n")).toBe(true);
+    expect(csv).toContain("Ola,4,New,\r\n");
+    expect(csv.trim().split("\r\n")).toHaveLength(7);
+  });
+
+  test("Import CSV as collection… makes a collection from a file and opens it", async () => {
+    await blur();
+    await page.keyboard.press(`${MOD}+k`);
+    const box = page.getByRole("combobox", { name: "Command palette" });
+    await box.fill("import csv");
+    await page.getByRole("option", { name: /Import CSV as collection/ }).waitFor();
+    const choosing = page.waitForEvent("filechooser");
+    await box.press("Enter");
+    const chooser = await choosing;
+    await chooser.setFiles({
+      name: "Book log.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(
+        '﻿Title;Pages;Read;Link\r\n"Dune; the novel";412;yes;https://example.com/dune\r\n' +
+          "Emma;474;no;https://example.com/emma\r\n",
+      ),
+    });
+    await database().waitFor();
+    await rowNamed("Dune; the novel").waitFor();
+    const id = (await database().getAttribute("data-database-id"))!;
+    expect(await focused().getByRole("textbox", { name: "Title" }).inputValue()).toBe("Book log");
+    expect(await value(id, "Emma", "Pages")).toBe(474);
+    expect(await value(id, "Dune; the novel", "Read")).toBe(true);
+    expect(await value(id, "Emma", "Link")).toBe("https://example.com/emma");
+  });
+});
+
 describe("one way in", () => {
   test("New collection, View of a collection… and Collection; open as page", async () => {
     // The palette's "New collection": a top-level collection, opened.

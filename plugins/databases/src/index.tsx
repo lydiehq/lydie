@@ -5,6 +5,7 @@ import { FileImportRegular, FileRegular, PickerDialog, Table2Regular } from "@ly
 import { useState } from "react";
 
 import { COLLECTION_STATE_KEY, CollectionBody } from "./CollectionPage.tsx";
+import { exportOpenView, hasOpenView } from "./export-target.ts";
 import { InlineDatabase, isBaseTarget } from "./InlineDatabase.tsx";
 import { preloadDatabaseViews } from "./lazy.tsx";
 import { collectionSlashItems } from "./slash.ts";
@@ -221,6 +222,17 @@ export const databasesPlugin = definePlugin({
       group: "Collection",
       async run({ app }) {
         await importCsv(app).catch(fail(app, "Could not import the file"));
+      },
+    });
+    ctx.commands.register({
+      id: "databases.exportCsv",
+      title: "Export view as CSV",
+      group: "Collection",
+      bindable: false,
+      scope: "document",
+      when: (app) => hasOpenView(app.activeTab()?.id ?? null),
+      async run({ app }) {
+        await exportOpenView(app.activeTab()?.id ?? null);
       },
     });
     ctx.importers.register({
