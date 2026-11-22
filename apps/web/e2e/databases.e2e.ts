@@ -74,7 +74,7 @@ async function newPage(title: string) {
     .getByRole("button", { name: /^New document/ })
     .first()
     .click();
-  const field = focused().getByLabel("Title");
+  const field = focused().getByLabel("Title", { exact: true });
   await field.waitFor();
   await until(
     async () => await field.evaluate((el) => el === document.activeElement),
@@ -148,7 +148,7 @@ async function createDatabase(): Promise<string> {
   await slash(/^Collection/);
   const inline = focused().getByTestId("inline-database");
   await inline.getByTestId("database").waitFor();
-  await inline.getByRole("button", { name: /^Open as page/ }).click();
+  await inline.getByRole("link", { name: /^Open as page/ }).click();
   await until(
     async () => (await focused().getByTestId("inline-database").count()) === 0,
     3000,
@@ -570,7 +570,7 @@ describe("one way in", () => {
     expect(parentId).toBe(await api<string>(`(host) => host.app.activeTab().path.slice(3)`));
 
     // Open as page: the collection's own page, with room for a description.
-    await inline.getByRole("button", { name: /^Open as page/ }).click();
+    await inline.getByRole("link", { name: /^Open as page/ }).click();
     await until(
       async () => (await database().getAttribute("data-database-id")) === second,
       3000,
