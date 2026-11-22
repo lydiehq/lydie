@@ -6,6 +6,8 @@ import { Chat3Regular } from "@lydie/plugin-api/ui";
 
 import { DEFAULT_AGENT, LAST_AGENT_KEY, newChat } from "./chat.ts";
 import { ChatBody } from "./ChatBody.tsx";
+import { RevealOverlay, WritingTabTitle, WritingView } from "./Follow.tsx";
+import { revealExtension } from "./reveal.ts";
 import { ChatsSettingsPage } from "./SettingsPage.tsx";
 
 export const chatsPlugin = definePlugin({
@@ -16,6 +18,13 @@ export const chatsPlugin = definePlugin({
   permissions: ["agents"],
   activate(ctx) {
     ctx.documents.register({ id: "chat", slot: "body", component: ChatBody });
+    // Following the agent: the tab of a page it is still writing, and the reveal of its text.
+    ctx.views.register({
+      path: "/chats/writing/*",
+      component: WritingView,
+      tabTitle: WritingTabTitle,
+    });
+    ctx.editor.register({ extensions: () => [revealExtension], overlay: RevealOverlay });
     ctx.commands.register({
       id: "chats.new",
       title: "New chat",

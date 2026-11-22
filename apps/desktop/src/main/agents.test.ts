@@ -132,6 +132,27 @@ test("a chat's MCP server answers its own token only, and reports the session", 
   }
 });
 
+test("a chat hears of the pages an agent session changes, not of the person's own", async () => {
+  const { host } = await setup();
+  const seen: unknown[] = [];
+  const off = chatHost(host).changes((change) => seen.push(change));
+  const { workspaceId } = host.vault;
+  await host.backend.execute("doc.create", { workspaceId, title: "Mine" });
+  const agent = host.vault.runtime.as(
+    { type: "agent", app: "fake", id: "s1", onBehalfOf: "local" },
+    "*",
+    { sessionId: "s1" },
+  );
+  const made = await agent.doc.create({ workspaceId, title: "Theirs", markdown: "Hello." });
+  await agent.doc.delete({ id: made.id });
+  off();
+  expect(seen).toEqual([
+    { sessionId: "s1", docId: made.id, change: "created" },
+    { sessionId: "s1", docId: made.id, change: "edited" },
+    { sessionId: "s1", docId: made.id, change: "trashed" },
+  ]);
+});
+
 test("an API key is kept in the secret store and only its presence is reported", async () => {
   const { request, stored } = await setup();
   const before = (await request("agents", null)) as { id: string; hasKey: boolean }[];

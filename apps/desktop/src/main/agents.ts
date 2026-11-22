@@ -6,9 +6,10 @@ import { randomBytes } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 
-import type { AgentDef, AgentManager, ChatHost, ChatMcp } from "@lydie/agents";
+import type { AgentDef, AgentManager, ChatHost, ChatMcp, WorkspaceChange } from "@lydie/agents";
 import { agentsService } from "@lydie/agents/service";
 import type { AgentsServiceContract } from "@lydie/agents/service";
+import type { LydieEvent } from "@lydie/contract";
 import { PlatformError } from "@lydie/platform";
 import { z } from "zod";
 
@@ -60,6 +61,24 @@ export const startChatMcp: StartMcp = async (host, token) => {
   return { url: server.url, sessions: () => server.sessions(), close: () => server.close() };
 };
 
+// What an agent session did to a page, if the event is one: a chat follows its agent with these.
+export function workspaceChange(event: LydieEvent): WorkspaceChange | null {
+  if (!event.sessionId) return null;
+  const { sessionId } = event;
+  switch (event.type) {
+    case "doc.created":
+      return { sessionId, docId: event.data.document.id, change: "created" };
+    case "doc.bodyUpdated":
+    case "doc.renamed":
+    case "doc.propertiesChanged":
+      return { sessionId, docId: event.data.id, change: "edited" };
+    case "doc.deleted":
+      return { sessionId, docId: event.data.id, change: "trashed" };
+    default:
+      return null;
+  }
+}
+
 export function chatHost(host: VaultHost, startMcp: StartMcp = startChatMcp): ChatHost {
   return {
     key: host.folder,
@@ -82,6 +101,14 @@ export function chatHost(host: VaultHost, startMcp: StartMcp = startChatMcp): Ch
     async mcp() {
       const token = randomBytes(32).toString("base64url");
       return { ...(await startMcp(host, token)), token };
+    },
+    changes(listener) {
+      return host.vault.subscribe((events) => {
+        for (const event of events) {
+          const change = workspaceChange(event);
+          if (change) listener(change);
+        }
+      });
     },
   };
 }

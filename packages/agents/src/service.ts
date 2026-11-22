@@ -14,7 +14,19 @@ export type AgentInfo = {
 };
 
 export type ChatToolStatus = "pending" | "in_progress" | "completed" | "failed";
-export type ChatTool = { id: string; title: string; status: ChatToolStatus };
+export type ChatTool = {
+  id: string;
+  // The agent's own words for the call ("lydie: create_doc", "Read file").
+  title: string;
+  status: ChatToolStatus;
+  // The tool's name without its server's prefix ("create_doc"), when the agent names it.
+  name: string | null;
+  // What the call is about, read from its input as it arrives: a page's title, a search's query.
+  subject: string | null;
+};
+
+// A page the agent changed in this turn, in the order it first touched them.
+export type ChatPage = { id: string; change: "created" | "edited" | "trashed" };
 
 export type ChatPermissionKind = "allow_once" | "allow_always" | "reject_once" | "reject_always";
 // The agent asks before it does something; `options` are its own, in its order.
@@ -34,8 +46,12 @@ export type ChatState = {
   status: "idle" | "starting" | "working" | "waiting" | "error";
   // The message the agent is writing now; it moves into the page when it is finished.
   text: string;
-  // The current turn's tool calls, oldest first.
+  // The tool calls of the current turn, or of the last one until the next message; oldest first.
   tools: ChatTool[];
+  // The pages that turn changed.
+  pages: ChatPage[];
+  // When that turn started and ended (ms since the epoch; `endedAt` null while it runs).
+  turn: { startedAt: number; endedAt: number | null } | null;
   permission: ChatPermission | null;
   error: { kind: ChatErrorKind; message: string } | null;
   // The history sessions the agent's changes were recorded under (`history.undoSession`).
@@ -70,6 +86,8 @@ export function idleChat(docId: string): ChatState {
     status: "idle",
     text: "",
     tools: [],
+    pages: [],
+    turn: null,
     permission: null,
     error: null,
     sessionIds: [],

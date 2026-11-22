@@ -131,7 +131,9 @@ DocumentSlotDef { id, slot: "actions" | "top" | "header" | "body", order?, compo
 //   editor and chain (return `fallback` for documents a slot does not handle, e.g. non-databases).
 //   The doc view renders them with <DocumentSlots slot docId tab? fallback? />.
 AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, side?, state?,
-  after? /* a page being created: the open waits for it, dropped if it fails */ }),
+  after? /* a page being created: the open waits for it, dropped if it fails */,
+  focus? /* split only; false: the pane it was opened from stays the focused one */ }),
+  navigateTab(tabId, path) /* shows another page in that tab, wherever it is */,
   openDoc(id, opts), modeFor(gesture { meta, ctrl, shift, alt, button }, "read" | "edit"),
   href(path, title?) /* a page's URL for a link: the address bar's on the web, else the path */,
   linkClicks: "browser" | "app" /* who handles modified clicks on links to pages */,
@@ -380,9 +382,12 @@ AgentsApi { list() → AgentInfo[] { id, name, keyName, hasKey, signIn }, setKey
   chat(docId) → Observable<ChatState>, send({ docId, agentId, text }), cancel(docId),
   permit(docId, requestId, optionId | null) }   // chats with coding agents on this computer
   //   (desktop folder windows; src/agents.ts). ChatState { docId, agentId, status: idle | starting |
-  //   working | waiting | error, text /* the message being written */, tools: ChatTool[],
-  //   permission, error { kind: not-installed | auth | failed, message }, sessionIds /* for
-  //   history.undoSession */ }. The types repeat @lydie/agents' service contract.
+  //   working | waiting | error, text /* the message being written */, tools: ChatTool[] { id,
+  //   title, status, name /* "create_doc" */, subject /* a title, a query */ } /* this turn's, or
+  //   the last one's */, pages: ChatPage[] { id, change: created | edited | trashed }, turn
+  //   { startedAt, endedAt | null }, permission, error { kind: not-installed | auth | failed,
+  //   message }, sessionIds /* for history.undoSession */ }. The types repeat @lydie/agents'
+  //   service contract.
 TEAMSPACES_UI (false: hidden for the alpha; the one switch), teamspacesShown(teamspaces) /* the
   switch, or `workspace.teamspaces` rows other than one default teamspace */,
   useTeamspacesShown(), spaceName(teamspace, shown) /* "Workspace" for the default one while

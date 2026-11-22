@@ -126,7 +126,13 @@ export function connectAcp(
         // Not protocol: some agents print a banner or a warning on stdout.
         continue;
       }
-      if (message && typeof message === "object") receive(message);
+      if (!message || typeof message !== "object") continue;
+      try {
+        receive(message);
+      } catch (error) {
+        // A handler that throws on one message must not stop the ones after it.
+        console.error("[agents] could not handle a message:", error);
+      }
     }
   });
   io.output.on("end", () => {

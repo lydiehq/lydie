@@ -85,6 +85,42 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
     await page.screenshot({ path: join(tmpdir(), "lydie-desktop-chat.png") });
   });
 
+  it("follows the agent: the page it writes opens beside the chat and its text is revealed", async () => {
+    const chat = page.locator("[data-testid=tab-view][data-focused]");
+    const message = chat.getByRole("textbox", { name: "Message" });
+    await message.fill("write Trip to Lisbon");
+    await message.press("Enter");
+
+    // The page has a tab while the agent is still writing it: the title, and no text yet.
+    const writing = page.locator("[aria-busy=true]").filter({ hasText: "Trip to Lisbon" });
+    await writing.waitFor({ timeout: 10_000 });
+    await page.screenshot({ path: join(tmpdir(), "lydie-desktop-chat-writing.png") });
+
+    // Then the tab is the page itself, in a second pane, with what the agent wrote.
+    const written = page
+      .locator("[data-testid=tab-view]:not([data-focused]) [data-doc-content]")
+      .filter({ hasText: "First the old town, then the river." });
+    await written.waitFor({ timeout: 15_000 });
+    await page.screenshot({ path: join(tmpdir(), "lydie-desktop-chat-revealing.png") });
+    const disk = await readFile(join(folder, "Trip to Lisbon.md"), "utf8");
+    expect(disk).toContain("- Tram 28");
+
+    // The chat kept the focus, says what it did and links the page.
+    await chat.locator("[data-doc-content]").getByText("I wrote Trip to Lisbon.").waitFor();
+    await chat
+      .getByRole("list", { name: "Pages it changed" })
+      .getByText("Trip to Lisbon")
+      .waitFor();
+    await chat.getByText(/^Worked for \d+ s · 1 step$/).waitFor();
+    // One tab beside the chat: the placeholder's became the page.
+    const tabs = await page.evaluate(() => {
+      const layout = (window as any).__lydie.host.layout.getState();
+      return layout.windows[0].root.children.map((group: any) => group.tabs.length);
+    });
+    expect(tabs).toEqual([1, 1]);
+    await page.screenshot({ path: join(tmpdir(), "lydie-desktop-chat-followed.png") });
+  });
+
   it("asks before the agent acts, and passes the answer on", async () => {
     const view = page.locator("[data-testid=tab-view][data-focused]");
     const message = view.getByRole("textbox", { name: "Message" });

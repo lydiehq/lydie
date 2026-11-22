@@ -109,6 +109,9 @@ e2e/                          Playwright-on-Electron tests against the built app
 - Each chat gets an MCP server of its own on 127.0.0.1 (`startHttpMcp`, a free port) with a token
   made for it and kept in memory, closed with the agent. The folder's MCP toggle and its token file
   are not touched. The server's sessions are the chat's history sessions.
+- `chatHost.changes` passes on the vault's events that carry a session (`workspaceChange`):
+  pages created, edited and moved to the trash by an agent, which a chat keeps when the session
+  is one of its own.
 - The conversation is appended to the chat's page through the window backend (`doc.updateBody`,
   as the person, `history: false`), after the folder's index.
 - API keys: `secrets.json` under `agent-key:<agent id>` (the OS keychain encrypts it), read when an
@@ -167,7 +170,9 @@ bun run test:e2e          # trackpad addon + electron-vite build, then bun test 
                           #   real window, quick-capture rebinding (LYDIE_WEB_URL)
                           # swipe.e2e.ts: two-finger swipes through the trackpad addon (macOS)
                           # chat.e2e.ts: "New chat", a message to a scripted agent (LYDIE_AGENTS),
-                          #   the conversation in the page and its file, a permission answered
+                          #   the conversation in the page and its file, a page the agent writes
+                          #   opening beside the chat (through the chat's MCP server), a permission
+                          #   answered
 bun run dist:mac          # unsigned (ad-hoc) arm64 Lydie.app in dist/mac-arm64/, no dmg/zip
 bun scripts/check-release.ts [--arch arm64,x64] [--signed]   # checks dist/ after packaging and
                           # copies the release files to dist/release/ (used by the release workflow)

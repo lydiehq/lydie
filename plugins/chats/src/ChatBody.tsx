@@ -4,26 +4,38 @@
 // remounts when the page's properties arrive.
 import {
   appName,
+  docPath,
   pageColumnClass,
+  PageLink,
   useApp,
+  useDeviceSetting,
   useObservable,
   useQuerySelect,
   useTabState,
 } from "@lydie/plugin-api";
 import type { AppApi, DocumentSlotProps } from "@lydie/plugin-api";
-import type { AgentInfo, AgentsApi, ChatState, ChatTool } from "@lydie/plugin-api/hosted";
+import type { AgentInfo, AgentsApi, ChatPage, ChatState } from "@lydie/plugin-api/hosted";
 import {
   Button,
   CheckRegular,
   CloseRegular,
   Loading3Regular,
+  RightRegular,
   Select,
   SelectItem,
   StatusBanner,
+  StreamingMarkdown,
+  WorkStatus,
 } from "@lydie/plugin-api/ui";
 import { useEffect, useRef, useState } from "react";
 
 import { chatAgentOf, chatTitle, LAST_AGENT_KEY, NEW_CHAT_TITLE } from "./chat.ts";
+import { chatOpened, followChat, noteReplyShown } from "./follow.ts";
+import { PAGE_CHANGE_LABELS, toolLabel, workedLabel, workingLabel } from "./present.ts";
+import { useSmoothText } from "./smooth.ts";
+
+// Whether pages the agent writes and edits open beside the chat, on this device.
+export const FOLLOW_KEY = "follow";
 
 export function ChatBody({ docId, fallback }: DocumentSlotProps) {
   const agentId = useQuerySelect("doc.get", { id: docId, includeBody: true }, (s) =>
@@ -55,74 +67,64 @@ function ChatDock({ docId, agentId }: { docId: string; agentId: string }) {
   return <Chat docId={docId} agentId={agentId} agents={agents} />;
 }
 
-const TOOLS_SHOWN = 4;
-
-function ToolRow({ tool }: { tool: ChatTool }) {
+// The steps of a turn, behind one line: "Worked for 14 s · 5 steps".
+function Work({ state }: { state: ChatState }) {
   return (
-    <li className="flex items-center gap-1.5 text-xs text-gray-500">
-      {tool.status === "completed" ? (
-        <CheckRegular className="size-3.5 shrink-0" />
-      ) : tool.status === "failed" ? (
-        <CloseRegular className="size-3.5 shrink-0 text-red-600" />
-      ) : (
-        <Loading3Regular className="size-3.5 shrink-0 motion-safe:animate-spin" />
-      )}
-      <span className="truncate">{tool.title}</span>
-    </li>
+    <details className="group text-[0.8125rem] text-gray-500">
+      <summary className="inline-flex min-h-7 cursor-pointer list-none items-center gap-1 rounded select-none hover:text-gray-900 [&::-webkit-details-marker]:hidden">
+        {workedLabel(state)}
+        <RightRegular className="size-3 transition-transform group-open:rotate-90" />
+      </summary>
+      <ul className="mt-1 mb-1 ml-1 flex flex-col gap-1 border-l-2 border-gray-950/8 pl-3">
+        {state.tools.map((tool) => (
+          <li key={tool.id} className="flex items-center gap-1.5">
+            {tool.status === "completed" ? (
+              <CheckRegular className="size-3.5 shrink-0" />
+            ) : tool.status === "failed" ? (
+              <CloseRegular className="size-3.5 shrink-0 text-red-600" />
+            ) : (
+              <Loading3Regular className="size-3.5 shrink-0 motion-safe:animate-spin" />
+            )}
+            <span className="truncate">{toolLabel(tool)}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
-// What the agent is doing now: its tool calls, the message it is writing, a question to answer.
-function Turn({ state, name, agents }: { state: ChatState; name: string; agents: AgentsApi }) {
-  const earlier = Math.max(0, state.tools.length - TOOLS_SHOWN);
-  const waitingText =
-    state.status === "starting"
-      ? `Starting ${name}… The first start can take a minute.`
-      : state.status === "working" && !state.text
-        ? `${name} is working…`
-        : null;
-  return (
-    <div className="flex flex-col gap-2" aria-live="polite">
-      {state.tools.length > 0 && (
-        <ul className="flex flex-col gap-1" aria-label="What the agent is doing">
-          {earlier > 0 && <li className="text-xs text-gray-400">{earlier} earlier steps</li>}
-          {state.tools.slice(-TOOLS_SHOWN).map((tool) => (
-            <ToolRow key={tool.id} tool={tool} />
-          ))}
-        </ul>
-      )}
-      {state.text && (
-        <div className="text-sm leading-relaxed whitespace-pre-wrap text-gray-900">
-          {state.text}
-        </div>
-      )}
-      {waitingText && <p className="text-xs text-gray-500">{waitingText}</p>}
-      {state.permission && (
-        <section
-          aria-label="The agent asks"
-          className="flex flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3"
-        >
-          <p className="text-sm text-amber-900">
-            {name} asks to: <span className="font-medium">{state.permission.title}</span>
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {state.permission.options.map((option) => (
-              <Button
-                key={option.id}
-                size="sm"
-                variant={option.kind === "allow_once" ? "primary" : "secondary"}
-                onPress={() =>
-                  void agents.permit(state.docId, state.permission!.id, option.id).catch(() => {})
-                }
-              >
-                {option.name}
-              </Button>
-            ))}
-          </div>
-        </section>
-      )}
-    </div>
+// A page the turn changed, as a link to it.
+function PageChip({ page }: { page: ChatPage }) {
+  const title = useQuerySelect(
+    "doc.get",
+    { id: page.id },
+    (s) => s.data[0]?.document.title ?? null,
   );
+  const label = PAGE_CHANGE_LABELS[page.change];
+  if (page.change === "trashed" || title === null) {
+    return (
+      <span className="rounded-md bg-gray-950/4 px-2 py-1 text-xs text-gray-500">
+        {label} {title ? `“${title}”` : "a page"}
+      </span>
+    );
+  }
+  return (
+    <PageLink
+      path={docPath(page.id)}
+      title={title}
+      className="animate-in rounded-md bg-gray-950/4 px-2 py-1 text-xs text-gray-700 duration-300 fade-in slide-in-from-bottom-1 hover:bg-gray-950/8 motion-reduce:animate-none"
+    >
+      <span className="text-gray-500">{label}</span> {title}
+    </PageLink>
+  );
+}
+
+// The message the agent is writing, at an even pace and set like the page it will be part of.
+function Reply({ chatId, text }: { chatId: string; text: string }) {
+  const shown = useSmoothText(text);
+  // The page knows how much of it was seen here, for when it lands there.
+  useEffect(() => noteReplyShown(chatId, shown.length, text.length), [chatId, shown, text]);
+  return <StreamingMarkdown>{shown}</StreamingMarkdown>;
 }
 
 // Reverts what the chat's agent changed, newest session first.
@@ -156,6 +158,7 @@ function Chat({ docId, agentId, agents }: { docId: string; agentId: string; agen
   );
   const [list, setList] = useState<AgentInfo[]>([]);
   const [text, setText] = useTabState<string>("chat:draft", "");
+  const [following, setFollowing] = useDeviceSetting<boolean>(FOLLOW_KEY, true);
   const [sending, setSending] = useState(false);
   // "Undo its changes" was used; shown again once the agent has done more.
   const [undone, setUndone] = useState(false);
@@ -173,10 +176,21 @@ function Chat({ docId, agentId, agents }: { docId: string; agentId: string; agen
     };
   }, [agents]);
 
+  // The page's editor reveals what the agent adds to it while this box is under it.
+  useEffect(() => chatOpened(docId), [docId]);
+
   // A new chat starts in the box, not in the page.
   useEffect(() => {
     if (empty) field.current?.focus();
   }, [empty]);
+
+  // Pages the agent writes and edits open beside the chat, which keeps the focus.
+  useEffect(() => {
+    followChat(state, following, {
+      openBeside: (path) => app.open(path, { mode: "split", focus: false }),
+      docPath,
+    });
+  }, [app, following, state]);
 
   // Keeps the newest of the turn in view, unless the person scrolled up to read.
   useEffect(() => {
@@ -243,14 +257,65 @@ function Chat({ docId, agentId, agents }: { docId: string; agentId: string; agen
 
   const error = state.status === "error" ? state.error : null;
   const keyName = list.find((a) => a.id === agentId)?.keyName ?? null;
-  const live = busy || Boolean(state.text) || state.tools.length > 0;
+  // One line while it works and has nothing to say yet; the steps fold away once it writes.
+  const status = busy && !state.text && !state.permission;
+  const worked = state.tools.length > 0 && !status;
+  const pages = busy ? [] : state.pages;
+  const column = pageColumnClass(false);
 
   return (
     <>
-      {(live || error) && (
-        <div className={`${pageColumnClass(false)} flex flex-col gap-2 pb-4`}>
-          {live && <Turn state={state} name={name} agents={agents} />}
-          {error && (
+      <div className="flex flex-col gap-2 pb-4 empty:hidden" aria-live="polite">
+        {worked && (
+          <div className={column}>
+            <Work state={state} />
+          </div>
+        )}
+        {state.text && <Reply chatId={docId} text={state.text} />}
+        {status && (
+          <div className={column}>
+            <WorkStatus label={workingLabel(state, name)} />
+          </div>
+        )}
+        {state.permission && (
+          <div className={column}>
+            <section
+              aria-label="The agent asks"
+              className="flex animate-in flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 duration-200 fade-in slide-in-from-bottom-1 motion-reduce:animate-none"
+            >
+              <p className="text-sm text-amber-900">
+                {name} asks to: <span className="font-medium">{state.permission.title}</span>
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {state.permission.options.map((option) => (
+                  <Button
+                    key={option.id}
+                    size="sm"
+                    variant={option.kind === "allow_once" ? "primary" : "secondary"}
+                    onPress={() =>
+                      void agents
+                        .permit(state.docId, state.permission!.id, option.id)
+                        .catch(() => {})
+                    }
+                  >
+                    {option.name}
+                  </Button>
+                ))}
+              </div>
+            </section>
+          </div>
+        )}
+        {pages.length > 0 && (
+          <ul aria-label="Pages it changed" className={`${column} flex flex-wrap gap-1.5`}>
+            {pages.map((page) => (
+              <li key={page.id} className="flex">
+                <PageChip page={page} />
+              </li>
+            ))}
+          </ul>
+        )}
+        {error && (
+          <div className={column}>
             <StatusBanner
               kind="error"
               variant="card"
@@ -268,13 +333,13 @@ function Chat({ docId, agentId, agents }: { docId: string; agentId: string; agen
             >
               {error.message}
             </StatusBanner>
-          )}
-        </div>
-      )}
-      <div ref={dock} className={`sticky bottom-0 z-10 bg-surface ${pageColumnClass(false)} pb-4`}>
+          </div>
+        )}
+      </div>
+      <div ref={dock} className={`sticky bottom-0 z-10 bg-surface ${column} pb-4`}>
         <form
           aria-label={`Message ${name}`}
-          className="flex flex-col gap-1 rounded-xl border border-gray-950/10 bg-elevated p-2 shadow-sm focus-within:border-gray-950/20"
+          className="flex flex-col gap-1 rounded-xl border border-gray-950/10 bg-elevated p-2 shadow-sm transition-colors focus-within:border-gray-950/20"
           onSubmit={(event) => {
             event.preventDefault();
             void send();
@@ -295,7 +360,7 @@ function Chat({ docId, agentId, agents }: { docId: string; agentId: string; agen
             placeholder={busy ? `${name} is working…` : `Ask ${name} about your notes…`}
             className="max-h-48 min-h-9 resize-none [field-sizing:content] px-1.5 py-1.5 text-sm text-gray-900 outline-none placeholder:text-gray-400"
           />
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1">
             <Select
               aria-label="Agent"
               variant="ghost"
@@ -312,6 +377,15 @@ function Chat({ docId, agentId, agents }: { docId: string; agentId: string; agen
                 ),
               )}
             </Select>
+            <Button
+              size="xs"
+              variant="ghost"
+              aria-pressed={following}
+              className={following ? "" : "text-gray-400"}
+              onPress={() => setFollowing(!following)}
+            >
+              {following ? "Following" : "Not following"}
+            </Button>
             <span className="grow" />
             {!busy && !undone && state.sessionIds.length > 0 && (
               <Button size="xs" variant="ghost" onPress={() => void undo()}>

@@ -25,7 +25,8 @@ createAgentManager({ client: { name, version }, cwd(docId), agents?, env?, key?(
 AgentManager { agents() → AgentInfo[], state(docId), subscribe(docId, listener) → off,
   send(host, { docId, agentId, text }), cancel(docId), permit(docId, requestId, optionId | null),
   closeWorkspace(key), closeAll() }
-ChatHost { key, workspace, transcript(docId), append(docId, markdown), mcp(docId) → ChatMcp }
+ChatHost { key, workspace, transcript(docId), append(docId, markdown), mcp(docId) → ChatMcp,
+  changes(listener(WorkspaceChange { sessionId, docId, change })) → off }
 //   what a chat needs from the workspace its page is in; the shell builds it from a vault
 ChatMcp { url, token, sessions(), close() }   // the MCP server one chat's agent connects to
 BUILT_IN_AGENTS, AgentDef { id, name, command, args, env?, keyEnv, signIn }
@@ -48,7 +49,15 @@ these types as `AgentsApi` (it cannot import this package); keep the two in step
   the notes through MCP, where its writes are recorded, shown as suggestions and undoable.
 - `session/update`: message chunks collect in `ChatState.text` (listeners hear of it at most every
   40 ms); a tool call first moves the text so far into the page (`append`), as does the end of
-  the turn. Tool calls are `ChatState.tools` for the current turn only.
+  the turn. Claude Code's adapter sends a whole reply's chunks at once, at its end.
+- Tool calls are `ChatState.tools`, kept after the turn until the next message, with
+  `ChatState.turn` (when it started and ended). A call has `name` (`toolName`: Lydie's tool
+  without the server prefix agents add, "mcp__lydie__create_doc" → `create_doc`) and `subject`
+  (`toolSubject`: the `title`, `query` or `name` of its input). Input arrives a field at a time,
+  so a `create_doc` call names its page seconds before the page exists.
+- `ChatState.pages`: the pages the turn changed, from `ChatHost.changes` (the workspace's events),
+  kept when the change's session is one of the chat's MCP sessions. The chat's own page is left
+  out; a page it made stays "created" when it edits it again.
 - `session/request_permission` becomes `ChatState.permission` (one at a time, the agent's own
   options); `permit` answers it. `cancel` answers every open one "cancelled" and sends
   `session/cancel`.
@@ -71,4 +80,4 @@ these types as `AgentsApi` (it cannot import this package); keep the two in step
 
 `bun --filter=@lydie/agents run test`: the manager against `test/fake-agent.ts`, a scripted ACP
 agent run with Bun (streaming, tool calls, permissions, cancelling, a crash, not signed in, not
-installed). The desktop app's `src/main/agents.test.ts` and `e2e/chat.e2e.ts` use the same agent.
+installed, a page written through MCP: `write <title>` makes a real `create_doc` call). The desktop app's `src/main/agents.test.ts` and `e2e/chat.e2e.ts` use the same agent.

@@ -13,6 +13,8 @@ const idle = (docId: string): ChatState => ({
   status: "idle",
   text: "",
   tools: [],
+  pages: [],
+  turn: null,
   permission: null,
   error: null,
   sessionIds: [],

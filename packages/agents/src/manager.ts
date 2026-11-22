@@ -14,6 +14,7 @@ import { idleChat } from "./service.ts";
 import type {
   AgentInfo,
   ChatErrorKind,
+  ChatPage,
   ChatPermission,
   ChatPermissionKind,
   ChatState,
@@ -42,6 +43,14 @@ export type ChatHost = {
   // Adds a block to the end of the page.
   append(docId: string, markdown: string): Promise<void>;
   mcp(docId: string): Promise<ChatMcp>;
+  // Every change to a page of the workspace that an agent session made, as it lands.
+  changes(listener: (change: WorkspaceChange) => void): () => void;
+};
+
+export type WorkspaceChange = {
+  sessionId: string;
+  docId: string;
+  change: ChatPage["change"];
 };
 
 export type AgentManagerOptions = {
@@ -76,6 +85,8 @@ type Running = {
   conn: AcpConnection;
   sessionId: string;
   mcp: ChatMcp;
+  // Stops listening to the workspace's changes.
+  unfollow: () => void;
 };
 
 type Ask = { permission: ChatPermission; answer: (optionId: string | null) => void };
@@ -114,6 +125,30 @@ const PERMISSION_KINDS: readonly ChatPermissionKind[] = [
 
 // A field of a message that should be a string.
 const str = (value: unknown) => (typeof value === "string" ? value : "");
+
+const ended = (chat: Chat): ChatState["turn"] =>
+  chat.state.turn ? { ...chat.state.turn, endedAt: Date.now() } : null;
+
+// "mcp__lydie__create_doc" (Claude Code) and "lydie: create_doc" or "lydie.create_doc" (titles
+// other agents give) are all `create_doc`.
+export function toolName(call: Record<string, unknown>): string | null {
+  const raw = str(call.name) || str(call.title);
+  const match = /^(?:mcp__)?lydie(?:__|[:./]\s*)([a-z_]+)$/i.exec(raw.trim());
+  if (match) return match[1]!.toLowerCase();
+  return str(call.name) || null;
+}
+
+// The input fields worth showing beside a call, in this order.
+const SUBJECT_FIELDS = ["title", "query", "name"];
+
+export function toolSubject(input: unknown): string | null {
+  if (!input || typeof input !== "object") return null;
+  for (const field of SUBJECT_FIELDS) {
+    const value = (input as Record<string, unknown>)[field];
+    if (typeof value === "string" && value.trim()) return value.trim().slice(0, 200);
+  }
+  return null;
+}
 
 const busy = (chat: Chat) =>
   chat.state.status === "starting" ||
@@ -219,6 +254,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
     // Agents leave when their stdin ends; the signal is for one that does not.
     run.child.stdin.end();
     run.child.kill();
+    run.unfollow();
     await run.mcp.close().catch(() => {});
   }
 
@@ -235,21 +271,50 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
     const id = str(update_.toolCallId);
     if (!id) return;
     const status = TOOL_STATUSES.find((s) => s === update_.status);
-    const title = typeof update_.title === "string" ? update_.title : null;
+    const title = str(update_.title) || null;
+    const name = toolName(update_);
+    const subject = toolSubject(update_.rawInput);
     const tools = chat.state.tools;
     const at = tools.findIndex((t) => t.id === id);
     if (at < 0) {
       // What it wrote before reaching for a tool is a finished message.
       void flush(chat);
-      const tool: ChatTool = { id, title: title ?? "Tool", status: status ?? "pending" };
+      const tool: ChatTool = {
+        id,
+        title: title ?? name ?? "Tool",
+        status: status ?? "pending",
+        name,
+        subject,
+      };
       update(chat, { tools: [...chat.state.tools, tool] });
     } else {
       const next = [...tools];
       const tool = tools[at]!;
-      next[at] = { id, title: title ?? tool.title, status: status ?? tool.status };
+      next[at] = {
+        id,
+        title: title ?? tool.title,
+        status: status ?? tool.status,
+        name: name ?? tool.name,
+        subject: subject ?? tool.subject,
+      };
       update(chat, { tools: next });
     }
     if (status === "completed" || status === "failed") noteSessions(chat);
+  }
+
+  // A page changed in the workspace: the chat's, when one of its agent's sessions did it.
+  function notePage(chat: Chat, change: WorkspaceChange) {
+    if (!chat.run || !busy(chat) || change.docId === chat.state.docId) return;
+    if (!chat.run.mcp.sessions().includes(change.sessionId)) return;
+    const pages = chat.state.pages;
+    const known = pages.find((p) => p.id === change.docId);
+    // A page it made stays "created" however often it then edits it.
+    if (known && (known.change === change.change || known.change === "created")) return;
+    update(chat, {
+      pages: known
+        ? pages.map((p) => (p === known ? { ...p, change: change.change } : p))
+        : [...pages, { id: change.docId, change: change.change }],
+    });
   }
 
   function ask(chat: Chat, params: Record<string, unknown>): Promise<unknown> {
@@ -395,7 +460,8 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
           },
         ],
       });
-      run = { agentId: def.id, child, conn, sessionId: session.sessionId, mcp };
+      const unfollow = host.changes((change) => notePage(chat, change));
+      run = { agentId: def.id, child, conn, sessionId: session.sessionId, mcp, unfollow };
       return run;
     } catch (error) {
       conn.close("The agent could not be started");
@@ -449,7 +515,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
         status: stopped ? "error" : "idle",
         error: stopped ? { kind: "failed", message: stopped } : null,
         permission: null,
-        tools: [],
+        turn: ended(chat),
       });
     } catch (error) {
       await flush(chat);
@@ -460,7 +526,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
         status: quiet ? "idle" : "error",
         error: quiet ? null : describe(error, def),
         permission: null,
-        tools: [],
+        turn: ended(chat),
       });
     } finally {
       if (chat.run) {
@@ -508,6 +574,8 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
         status: chat.run?.agentId === def.id ? "working" : "starting",
         text: "",
         tools: [],
+        pages: [],
+        turn: { startedAt: Date.now(), endedAt: null },
         permission: null,
         error: null,
       });
@@ -517,7 +585,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
         await host.append(input.docId, quoteMessage(text));
         void turn(chat, host, def, text, earlier);
       } catch (error) {
-        update(chat, { status: "idle" });
+        update(chat, { status: "idle", turn: null });
         throw error;
       }
     },

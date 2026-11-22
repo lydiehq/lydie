@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { AgentDef } from "./agents.ts";
-import { createAgentManager } from "./manager.ts";
-import type { AgentManager, ChatHost } from "./manager.ts";
+import { createAgentManager, toolName, toolSubject } from "./manager.ts";
+import type { AgentManager, ChatHost, WorkspaceChange } from "./manager.ts";
 import type { ChatState } from "./service.ts";
 
 const FAKE = join(import.meta.dir, "../test/fake-agent.ts");
@@ -24,7 +24,12 @@ function agent(env: Record<string, string> = {}, id = "fake"): AgentDef {
 function host() {
   const page: string[] = [];
   let mcpClosed = 0;
+  const followers = new Set<(change: WorkspaceChange) => void>();
   const value: ChatHost = {
+    changes(listener) {
+      followers.add(listener);
+      return () => followers.delete(listener);
+    },
     key: "workspace",
     workspace: "Notes",
     transcript: async () => page.join("\n\n"),
@@ -36,7 +41,16 @@ function host() {
       close: async () => void mcpClosed++,
     }),
   };
-  return { value, page, closed: () => mcpClosed };
+  return {
+    value,
+    page,
+    closed: () => mcpClosed,
+    // A change to a page of the workspace, as the vault reports it.
+    changed: (change: WorkspaceChange) => {
+      for (const follower of [...followers]) follower(change);
+    },
+    followers: () => followers.size,
+  };
 }
 
 let manager: AgentManager | null = null;
@@ -114,7 +128,35 @@ describe("a chat", () => {
     expect(h.page).toEqual(["> tool", "Looking.", "Found it."]);
     expect(tools).toContain("Search pages:pending");
     expect(tools).toContain("Search pages:completed");
-    expect(state.tools).toEqual([]);
+    // The turn's work stays to look at until the next message.
+    expect(state.tools.map((t) => t.status)).toEqual(["completed"]);
+    expect(state.turn!.endedAt).toBeGreaterThanOrEqual(state.turn!.startedAt);
+  });
+
+  it("names the page a call is writing before it exists, then reports the page", async () => {
+    const m = make([agent()]);
+    const h = host();
+    await m.send(h.value, { docId: "d1", agentId: "fake", text: "write Trip to Lisbon" });
+    const writing = await until(m, "d1", (s) => s.tools[0]?.subject === "Trip to Lisbon");
+    expect(writing.tools[0]).toMatchObject({ name: "create_doc", status: "pending" });
+    expect(writing.pages).toEqual([]);
+
+    // Other sessions' changes, and changes to the chat's own page, are not this chat's.
+    h.changed({ sessionId: "someone-else", docId: "p0", change: "created" });
+    h.changed({ sessionId: "session-1", docId: "d1", change: "edited" });
+    h.changed({ sessionId: "session-1", docId: "p1", change: "created" });
+    h.changed({ sessionId: "session-1", docId: "p1", change: "edited" });
+    h.changed({ sessionId: "session-1", docId: "p2", change: "edited" });
+    const state = await until(m, "d1", settled);
+    expect(state.pages).toEqual([
+      { id: "p1", change: "created" },
+      { id: "p2", change: "edited" },
+    ]);
+    // Changes after the turn are not counted, and a stopped agent no longer listens.
+    h.changed({ sessionId: "session-1", docId: "p3", change: "created" });
+    expect(m.state("d1").pages).toHaveLength(2);
+    await m.closeAll();
+    expect(h.followers()).toBe(0);
   });
 
   it("asks before the agent does something, and passes the answer on", async () => {
@@ -201,5 +243,24 @@ describe("a chat", () => {
     await m.closeWorkspace("workspace");
     expect(h.closed()).toBe(1);
     expect(m.state("d1").status).toBe("idle");
+  });
+});
+
+describe("tool calls", () => {
+  it("reads Lydie's tool out of the names agents give it", () => {
+    expect(toolName({ name: "mcp__lydie__create_doc", title: "lydie: create_doc" })).toBe(
+      "create_doc",
+    );
+    expect(toolName({ title: "lydie: search" })).toBe("search");
+    expect(toolName({ title: "lydie.update_doc" })).toBe("update_doc");
+    expect(toolName({ name: "ToolSearch", title: "ToolSearch" })).toBe("ToolSearch");
+    expect(toolName({ title: "Read a file" })).toBeNull();
+  });
+
+  it("takes what a call is about from its input", () => {
+    expect(toolSubject({ title: " Trip to Lisbon ", markdown: "…" })).toBe("Trip to Lisbon");
+    expect(toolSubject({ query: "invoices" })).toBe("invoices");
+    expect(toolSubject({})).toBeNull();
+    expect(toolSubject(undefined)).toBeNull();
   });
 });

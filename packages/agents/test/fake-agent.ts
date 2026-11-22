@@ -11,6 +11,34 @@ const update = (update: object) =>
 const say = (text: string) =>
   update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
 
+// The MCP server the client gave this session.
+let mcp: { url: string; token: string } | null = null;
+
+// One MCP tool call over Streamable HTTP, as a real agent's MCP client makes it.
+async function callTool(name: string, args: object): Promise<void> {
+  if (!mcp) return;
+  const headers: Record<string, string> = {
+    Authorization: mcp.token,
+    "Content-Type": "application/json",
+    Accept: "application/json, text/event-stream",
+  };
+  const post = (body: object) =>
+    fetch(mcp!.url, { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", ...body }) });
+  const started = await post({
+    id: 1,
+    method: "initialize",
+    params: {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "fake-agent", version: "1" },
+    },
+  });
+  await started.text();
+  headers["mcp-session-id"] = started.headers.get("mcp-session-id") ?? "";
+  await (await post({ method: "notifications/initialized" })).text();
+  await (await post({ id: 2, method: "tools/call", params: { name, arguments: args } })).text();
+}
+
 let nextId = 100;
 const answers = new Map<number, (result: unknown) => void>();
 let cancel = null as (() => void) | null;
@@ -37,6 +65,27 @@ async function prompt(id: number, params: Record<string, unknown>) {
     });
     update({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" });
     say("Found it.");
+    return done();
+  }
+  if (text.startsWith("write")) {
+    // As Claude Code does it: the call appears, then its input a field at a time, then it runs.
+    const title = text.slice("write".length).trim() || "Untitled";
+    const markdown =
+      "## Plan\n\nFirst the old town, then the river.\n\n- Tram 28\n- Pastéis de nata";
+    const call = { toolCallId: "w1", name: "mcp__lydie__create_doc" };
+    update({
+      sessionUpdate: "tool_call",
+      ...call,
+      title: "lydie: create_doc",
+      status: "pending",
+      rawInput: {},
+    });
+    update({ sessionUpdate: "tool_call_update", ...call, rawInput: { title } });
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    update({ sessionUpdate: "tool_call_update", ...call, rawInput: { title, markdown } });
+    await callTool("create_doc", { title, markdown }).catch(() => {});
+    update({ sessionUpdate: "tool_call_update", ...call, status: "completed" });
+    say(`I wrote ${title}.`);
     return done();
   }
   if (text.startsWith("ask")) {
@@ -95,6 +144,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       send({ id, error: { code: -32000, message: "Authentication required" } });
     } else {
       const servers = params.mcpServers as { url: string; headers: { value: string }[] }[];
+      if (servers[0]) mcp = { url: servers[0].url, token: servers[0].headers[0]?.value ?? "" };
       process.stderr.write(
         `mcp ${servers[0]?.url} ${servers[0]?.headers[0]?.value} key=${process.env.FAKE_KEY ?? ""}\n`,
       );
