@@ -38,3 +38,59 @@
 .lydie-streaming-markdown > :first-child {
   margin-top: 0;
 }
+
+/* An agent's caret (the chats plugin): its figure blinks now and then, bobs while it waits, and
+   steps on the spot while the agent writes. */
+@keyframes lydie-caret-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.1);
+  }
+}
+
+@keyframes lydie-caret-bob {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -1.5px;
+  }
+}
+
+@keyframes lydie-caret-step {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-1px);
+  }
+}
+
+.lydie-caret-figure {
+  animation: lydie-caret-bob 2.4s ease-in-out infinite;
+  transition: transform 180ms ease-out;
+}
+
+.lydie-caret-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lydie-caret-blink 4.2s linear infinite;
+}
+
+.lydie-caret-figure[data-writing] {
+  animation: none;
+}
+
+.lydie-caret-figure[data-writing] .lydie-caret-step {
+  animation: lydie-caret-step 260ms steps(2, jump-none) infinite;
+}
+
+.lydie-caret-figure[data-writing] .lydie-caret-step-late {
+  animation-delay: 130ms;
+}

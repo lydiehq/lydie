@@ -62,10 +62,21 @@ Licence: AGPL-3.0-only.
 - **Collections**: a turn that adds pages to a collection opens the collection beside, once, and
   says "Added 8 pages to Books"; the rows are not opened as tabs. The databases plugin makes
   them land one after another.
-- **The agent's caret** (`WriterCaret` in `Follow.tsx`): a bar with the agent's name at the word
-  the reveal has reached (`revealRuns`, `revealPosition`, `coordsAtPos`), drawn in a portal, not
-  in the document. The page scrolls to keep it in view until the person scrolls by hand. Not
-  shown with reduced motion.
+- **The agent's caret** (`caret.ts`, `Carets.tsx`, a `layer`; `looks.tsx`): one caret per chat,
+  on screen for as long as its agent works, wherever its attention is. Whoever knows offers a
+  spot (`offerSpot`, asked every frame; the highest `RANK` wins): the chat itself (beside its
+  status line: home), the tab of a page being composed (after its title), and an editor
+  (`RevealOverlay`: at the word being revealed, at the end of what it wrote until the turn is
+  over, at the top of a page it is about to edit or is reading, `noteReading`). The caret
+  glides to the best spot with no overshoot (`approach`, slower for a flight across the window,
+  into which its figure leans), shows the agent's name for a moment where it lands, and flies
+  home and fades when the turn ends. Each agent has its colour and a small pixel figure of our
+  own drawing (Claude Code: an orange critter that blinks, bobs while it waits and steps while
+  it writes; the CSS is in @lydie/ui's `streaming.css`). The page scrolls to keep the writing
+  in view until the person scrolls by hand. Presence is said by the chat's view (`setPresence`),
+  so a chat that is neither a tab nor docked has no caret. Not shown with reduced motion.
+  A list read through React must be the store's own snapshot (`presentChats`): the compiler
+  caches a plain call.
 - **Docked chats** (`Dock.tsx`, a `layer` contribution; `dock.ts`): "Minimize" in a chat's tab
   puts the chat in the window's bottom right corner, over whatever the tabs show, and the tab
   goes to the home page. One docked chat is open as a small window (the whole chat, `compact`),
