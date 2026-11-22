@@ -210,6 +210,32 @@ export type BodyEditInput = {
   replaceAll?: boolean;
 };
 
+export type ChartKind = "bar" | "line" | "donut" | "number" | "heatmap";
+
+export type ChartMeasure = "count" | "sum" | "average" | "min" | "max" | "checked";
+
+export type ChartSettings = {
+  kind?: ChartKind;
+  measure?: ChartMeasure;
+  measurePropertyId?: PropertyRef;
+  datePropertyId?: PropertyRef;
+  weeks?: number;
+  goal?: number;
+  cumulative?: boolean;
+  color?: Color;
+};
+
+export type ChartSettingsInput = {
+  kind?: ChartKind;
+  measure?: ChartMeasure;
+  measurePropertyId?: PropertyRef;
+  datePropertyId?: PropertyRef;
+  weeks?: number;
+  goal?: number;
+  cumulative?: boolean;
+  color?: Color;
+};
+
 export type ChildEntry = {
   id: Uuid;
   workspaceId: WorkspaceId;
@@ -981,6 +1007,7 @@ export type ViewLayout = {
   calendarMode?: "month" | "week";
   showWeekends?: boolean;
   colorColumns?: boolean;
+  chart?: ChartSettings;
 };
 
 export type ViewLayoutInput = {
@@ -995,6 +1022,7 @@ export type ViewLayoutInput = {
   calendarMode?: "month" | "week";
   showWeekends?: boolean;
   colorColumns?: boolean;
+  chart?: ChartSettingsInput;
 };
 
 // A view's id or name (case-insensitive).
@@ -1022,7 +1050,7 @@ export type ViewRow = {
   computed: Record<string, unknown>;
 };
 
-export type ViewType = "table" | "board" | "list" | "calendar";
+export type ViewType = "table" | "board" | "list" | "calendar" | "chart";
 
 export type WallDoodle = { id: string; shape: "circle" | "squircle"; image: string };
 

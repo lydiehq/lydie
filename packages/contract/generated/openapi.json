@@ -7161,6 +7161,106 @@
           "newStr"
         ]
       },
+      "ChartKind": {
+        "type": "string",
+        "enum": [
+          "bar",
+          "line",
+          "donut",
+          "number",
+          "heatmap"
+        ]
+      },
+      "ChartMeasure": {
+        "type": "string",
+        "enum": [
+          "count",
+          "sum",
+          "average",
+          "min",
+          "max",
+          "checked"
+        ]
+      },
+      "ChartSettings": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "Default: bar",
+            "$ref": "#/components/schemas/ChartKind"
+          },
+          "measure": {
+            "description": "Default: count",
+            "$ref": "#/components/schemas/ChartMeasure"
+          },
+          "measurePropertyId": {
+            "description": "The number (sum, average, min, max) or checkbox (checked) property measured",
+            "$ref": "#/components/schemas/PropertyRef"
+          },
+          "datePropertyId": {
+            "description": "heatmap: the date property placing pages; default the first date property",
+            "$ref": "#/components/schemas/PropertyRef"
+          },
+          "weeks": {
+            "description": "heatmap: weeks shown, default 26",
+            "type": "integer",
+            "minimum": 4,
+            "maximum": 106
+          },
+          "goal": {
+            "description": "number: drawn as a progress bar toward it",
+            "type": "number"
+          },
+          "cumulative": {
+            "description": "line: a running total",
+            "type": "boolean"
+          },
+          "color": {
+            "description": "One colour for every mark; default the options' colours",
+            "$ref": "#/components/schemas/Color"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ChartSettingsInput": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "Default: bar",
+            "$ref": "#/components/schemas/ChartKind"
+          },
+          "measure": {
+            "description": "Default: count",
+            "$ref": "#/components/schemas/ChartMeasure"
+          },
+          "measurePropertyId": {
+            "description": "The number (sum, average, min, max) or checkbox (checked) property measured",
+            "$ref": "#/components/schemas/PropertyRef"
+          },
+          "datePropertyId": {
+            "description": "heatmap: the date property placing pages; default the first date property",
+            "$ref": "#/components/schemas/PropertyRef"
+          },
+          "weeks": {
+            "description": "heatmap: weeks shown, default 26",
+            "type": "integer",
+            "minimum": 4,
+            "maximum": 106
+          },
+          "goal": {
+            "description": "number: drawn as a progress bar toward it",
+            "type": "number"
+          },
+          "cumulative": {
+            "description": "line: a running total",
+            "type": "boolean"
+          },
+          "color": {
+            "description": "One colour for every mark; default the options' colours",
+            "$ref": "#/components/schemas/Color"
+          }
+        }
+      },
       "ChildEntry": {
         "type": "object",
         "properties": {
@@ -10096,6 +10196,10 @@
           "colorColumns": {
             "description": "board",
             "type": "boolean"
+          },
+          "chart": {
+            "description": "chart",
+            "$ref": "#/components/schemas/ChartSettings"
           }
         },
         "additionalProperties": false
@@ -10201,6 +10305,10 @@
           "colorColumns": {
             "description": "board",
             "type": "boolean"
+          },
+          "chart": {
+            "description": "chart",
+            "$ref": "#/components/schemas/ChartSettingsInput"
           }
         }
       },
@@ -10334,7 +10442,8 @@
           "table",
           "board",
           "list",
-          "calendar"
+          "calendar",
+          "chart"
         ]
       },
       "Warning": {

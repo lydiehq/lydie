@@ -311,7 +311,7 @@ export const FilterNode: z.ZodType<FilterNode> = filterLevel(3).meta({ id: "Filt
 
 // ---- Views
 
-export const VIEW_TYPES = ["table", "board", "list", "calendar"] as const;
+export const VIEW_TYPES = ["table", "board", "list", "calendar", "chart"] as const;
 export const ViewType = z.enum(VIEW_TYPES).meta({ id: "ViewType" });
 export type ViewType = z.infer<typeof ViewType>;
 
@@ -377,6 +377,37 @@ export const SUMMARY_FUNCTIONS = [
   "Unique",
 ] as const;
 
+export const CHART_KINDS = ["bar", "line", "donut", "number", "heatmap"] as const;
+export const ChartKind = z.enum(CHART_KINDS).meta({ id: "ChartKind" });
+export type ChartKind = z.infer<typeof ChartKind>;
+
+// What a chart measures per group (or, for a number, over every page): how many pages, a number
+// property's sum/average/min/max, or how many pages have a checkbox checked.
+export const CHART_MEASURES = ["count", "sum", "average", "min", "max", "checked"] as const;
+export const ChartMeasure = z.enum(CHART_MEASURES).meta({ id: "ChartMeasure" });
+export type ChartMeasure = z.infer<typeof ChartMeasure>;
+
+// A chart view draws the view's pages instead of listing them. Bar, line and donut have one mark
+// per group of the view's grouping; a heatmap has one cell per day of a date property; a number is
+// one figure over every page.
+export const ChartSettings = z
+  .object({
+    kind: ChartKind.optional().describe("Default: bar"),
+    measure: ChartMeasure.optional().describe("Default: count"),
+    measurePropertyId: PropertyReference.optional().describe(
+      "The number (sum, average, min, max) or checkbox (checked) property measured",
+    ),
+    datePropertyId: PropertyReference.optional().describe(
+      "heatmap: the date property placing pages; default the first date property",
+    ),
+    weeks: z.number().int().min(4).max(106).optional().describe("heatmap: weeks shown, default 26"),
+    goal: z.number().optional().describe("number: drawn as a progress bar toward it"),
+    cumulative: z.boolean().optional().describe("line: a running total"),
+    color: Color.optional().describe("One colour for every mark; default the options' colours"),
+  })
+  .meta({ id: "ChartSettings" });
+export type ChartSettings = z.infer<typeof ChartSettings>;
+
 export const ViewLayout = z
   .object({
     rowHeight: z.enum(["short", "medium", "tall", "extra"]).optional().describe("table"),
@@ -399,6 +430,7 @@ export const ViewLayout = z
     calendarMode: z.enum(["month", "week"]).optional(),
     showWeekends: z.boolean().optional(),
     colorColumns: z.boolean().optional().describe("board"),
+    chart: ChartSettings.optional().describe("chart"),
   })
   .meta({ id: "ViewLayout" });
 export type ViewLayout = z.infer<typeof ViewLayout>;

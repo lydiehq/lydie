@@ -21,6 +21,7 @@ import type { ReactNode } from "react";
 import { AgentRunBar } from "./AgentRun.tsx";
 import { BoardView } from "./board/BoardView.tsx";
 import { CalendarView } from "./calendar/CalendarView.tsx";
+import { ChartView } from "./chart/ChartView.tsx";
 import { useViewContext, useViewOverlay, ViewProvider } from "./context.tsx";
 import { setExportTarget } from "./export-target.ts";
 import { withSearch } from "./filter-model.ts";
@@ -42,9 +43,13 @@ export function DatabaseScreen({
   stateKey,
   embedKey = null,
   fullWidth = false,
+  card,
 }: {
   definition: DatabaseDefinition;
   compact?: boolean;
+  // Inline, a chart named by the embed shows as a dashboard card: this header, then the chart,
+  // without tabs, toolbar or chips (its settings are on the collection's page).
+  card?: ((view: DatabaseView) => ReactNode) | undefined;
   // The page it is on (its own, or the one it is embedded in) is full width (`full-width: true`),
   // so the views and the bar of picked pages line up with its text.
   fullWidth?: boolean;
@@ -114,25 +119,36 @@ export function DatabaseScreen({
         compact={compact}
         fullWidth={fullWidth}
       >
-        <FilterUiProvider>
-          <Screen
-            compact={compact}
-            fullWidth={fullWidth}
-            stateKey={stateKey}
-            search={search}
-            onSearch={setSearch}
-            onSelect={setChosen}
-            onExport={exportView}
+        {card ? (
+          <div
+            className="flex flex-col gap-3"
+            data-testid="database"
+            data-database-id={definition.database.id}
           >
-            {app.workspace.persistent === false && !compact && (
-              <div className={`${pageColumnClass(fullWidth)} py-2`}>
-                <StatusBanner kind="warning" variant="card">
-                  This workspace lives in memory only: changes are lost when the tab closes.
-                </StatusBanner>
-              </div>
-            )}
-          </Screen>
-        </FilterUiProvider>
+            {card(view)}
+            <ActiveView compact />
+          </div>
+        ) : (
+          <FilterUiProvider>
+            <Screen
+              compact={compact}
+              fullWidth={fullWidth}
+              stateKey={stateKey}
+              search={search}
+              onSearch={setSearch}
+              onSelect={setChosen}
+              onExport={exportView}
+            >
+              {app.workspace.persistent === false && !compact && (
+                <div className={`${pageColumnClass(fullWidth)} py-2`}>
+                  <StatusBanner kind="warning" variant="card">
+                    This workspace lives in memory only: changes are lost when the tab closes.
+                  </StatusBanner>
+                </div>
+              )}
+            </Screen>
+          </FilterUiProvider>
+        )}
       </ViewProvider>
     </PageSheetHost>
   );
@@ -240,6 +256,8 @@ function ActiveView({ compact }: { compact: boolean }) {
       return <ListView maxHeight={maxHeight} />;
     case "calendar":
       return <CalendarView />;
+    case "chart":
+      return <ChartView size={compact ? "card" : "page"} />;
     default:
       return <TableView {...(maxHeight ? { maxHeight } : {})} />;
   }

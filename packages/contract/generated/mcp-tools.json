@@ -1506,7 +1506,8 @@
               "table",
               "board",
               "list",
-              "calendar"
+              "calendar",
+              "chart"
             ]
           }
         }
@@ -1687,7 +1688,8 @@
               "table",
               "board",
               "list",
-              "calendar"
+              "calendar",
+              "chart"
             ]
           },
           "ViewConfigPatchInput": {
@@ -2231,8 +2233,87 @@
               "colorColumns": {
                 "description": "board",
                 "type": "boolean"
+              },
+              "chart": {
+                "description": "chart",
+                "$ref": "#/$defs/ChartSettingsInput"
               }
             }
+          },
+          "ChartSettingsInput": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "description": "Default: bar",
+                "$ref": "#/$defs/ChartKind"
+              },
+              "measure": {
+                "description": "Default: count",
+                "$ref": "#/$defs/ChartMeasure"
+              },
+              "measurePropertyId": {
+                "description": "The number (sum, average, min, max) or checkbox (checked) property measured",
+                "$ref": "#/$defs/PropertyRef"
+              },
+              "datePropertyId": {
+                "description": "heatmap: the date property placing pages; default the first date property",
+                "$ref": "#/$defs/PropertyRef"
+              },
+              "weeks": {
+                "description": "heatmap: weeks shown, default 26",
+                "type": "integer",
+                "minimum": 4,
+                "maximum": 106
+              },
+              "goal": {
+                "description": "number: drawn as a progress bar toward it",
+                "type": "number"
+              },
+              "cumulative": {
+                "description": "line: a running total",
+                "type": "boolean"
+              },
+              "color": {
+                "description": "One colour for every mark; default the options' colours",
+                "$ref": "#/$defs/Color"
+              }
+            }
+          },
+          "ChartKind": {
+            "type": "string",
+            "enum": [
+              "bar",
+              "line",
+              "donut",
+              "number",
+              "heatmap"
+            ]
+          },
+          "ChartMeasure": {
+            "type": "string",
+            "enum": [
+              "count",
+              "sum",
+              "average",
+              "min",
+              "max",
+              "checked"
+            ]
+          },
+          "Color": {
+            "type": "string",
+            "enum": [
+              "default",
+              "gray",
+              "brown",
+              "orange",
+              "yellow",
+              "green",
+              "blue",
+              "purple",
+              "pink",
+              "red"
+            ]
           }
         }
       },
@@ -2827,7 +2908,8 @@
               "table",
               "board",
               "list",
-              "calendar"
+              "calendar",
+              "chart"
             ]
           },
           "ViewConfigPatchInput": {
@@ -3371,8 +3453,87 @@
               "colorColumns": {
                 "description": "board",
                 "type": "boolean"
+              },
+              "chart": {
+                "description": "chart",
+                "$ref": "#/$defs/ChartSettingsInput"
               }
             }
+          },
+          "ChartSettingsInput": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "description": "Default: bar",
+                "$ref": "#/$defs/ChartKind"
+              },
+              "measure": {
+                "description": "Default: count",
+                "$ref": "#/$defs/ChartMeasure"
+              },
+              "measurePropertyId": {
+                "description": "The number (sum, average, min, max) or checkbox (checked) property measured",
+                "$ref": "#/$defs/PropertyRef"
+              },
+              "datePropertyId": {
+                "description": "heatmap: the date property placing pages; default the first date property",
+                "$ref": "#/$defs/PropertyRef"
+              },
+              "weeks": {
+                "description": "heatmap: weeks shown, default 26",
+                "type": "integer",
+                "minimum": 4,
+                "maximum": 106
+              },
+              "goal": {
+                "description": "number: drawn as a progress bar toward it",
+                "type": "number"
+              },
+              "cumulative": {
+                "description": "line: a running total",
+                "type": "boolean"
+              },
+              "color": {
+                "description": "One colour for every mark; default the options' colours",
+                "$ref": "#/$defs/Color"
+              }
+            }
+          },
+          "ChartKind": {
+            "type": "string",
+            "enum": [
+              "bar",
+              "line",
+              "donut",
+              "number",
+              "heatmap"
+            ]
+          },
+          "ChartMeasure": {
+            "type": "string",
+            "enum": [
+              "count",
+              "sum",
+              "average",
+              "min",
+              "max",
+              "checked"
+            ]
+          },
+          "Color": {
+            "type": "string",
+            "enum": [
+              "default",
+              "gray",
+              "brown",
+              "orange",
+              "yellow",
+              "green",
+              "blue",
+              "purple",
+              "pink",
+              "red"
+            ]
           },
           "ViewRef": {
             "type": "string",

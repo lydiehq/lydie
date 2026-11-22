@@ -13,6 +13,8 @@ export { VIEW_ICONS, VIEW_LABELS } from "./ViewIcon.tsx";
 export * from "./values.ts";
 
 export {
+  CHART_KINDS,
+  CHART_MEASURES,
   COLORS,
   convertValue,
   checkValue,
@@ -35,6 +37,9 @@ export {
   VIEW_TYPES,
 } from "@lydie/contract";
 export type {
+  ChartKind,
+  ChartMeasure,
+  ChartSettings,
   Color,
   Database,
   DatabaseDefinition,

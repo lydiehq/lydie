@@ -944,8 +944,10 @@ active. */
     color: var(--editor-content-heading-color);
   }
 
-  /* An embed that brings its own layout (a collection): no box, the full text column. */
-  [data-type="embed"]:has([data-embed-bare]) {
+  /* An embed that brings its own layout (a collection): no box, the full text column. A chart
+     card draws its own box. */
+  [data-type="embed"]:has([data-embed-bare]),
+  [data-type="embed"]:has([data-embed-card]) {
     display: block;
     border: 0;
     border-radius: 0;

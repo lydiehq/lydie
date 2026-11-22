@@ -1294,6 +1294,19 @@ export const SearchRegular = createIcon("SearchRegular", [
     },
   ],
 ]);
+// Not a MingCute icon: drawn here in its stroke style (2px, round caps) for chart views.
+export const ChartBarRegular = createIcon("ChartBarRegular", [
+  [
+    "path",
+    {
+      fill: "none",
+      stroke: "currentColor",
+      strokeLinecap: "round",
+      strokeWidth: "2",
+      d: "M4 20h16M6.5 16v-5m5.5 5V5m5.5 11V9",
+    },
+  ],
+]);
 export const TimeRegular = createIcon("TimeRegular", [
   [
     "path",

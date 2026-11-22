@@ -3,8 +3,16 @@
 // setting goes inside Display. It never wraps: beside it the view tabs scroll.
 // Changes to the view are personal until saved (`ViewContext.updateView`); the search is per tab
 // and never saved.
-import { groupable, sortable, TypeIcon } from "@lydie/plugin-api/databases";
-import type { DatabaseProperty, GroupBy, Sort } from "@lydie/plugin-api/databases";
+import { COLORS, groupable, sortable, TypeIcon } from "@lydie/plugin-api/databases";
+import type {
+  ChartKind,
+  ChartMeasure,
+  ChartSettings as ChartConfig,
+  Color,
+  DatabaseProperty,
+  GroupBy,
+  Sort,
+} from "@lydie/plugin-api/databases";
 import {
   Button,
   CloseRegular,
@@ -22,6 +30,14 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DragEvent, ReactNode } from "react";
 
+import {
+  chartKind,
+  chartMeasure,
+  heatmapDateProperty,
+  MAX_WEEKS,
+  measureCandidates,
+  measureProperty,
+} from "./chart/chart-model.ts";
 import { useDraft, useViewContext } from "./context.tsx";
 import { useFilterUi } from "./filter-ui.tsx";
 import { PopoverButton } from "./ui.tsx";
@@ -177,6 +193,20 @@ function Search({
 function DisplayMenu() {
   const { definition, view } = useViewContext();
   const hidden = allColumns(definition, view).filter((c) => !c.visible).length;
+  if (view.type === "chart") {
+    // A chart has no rows to sort and no columns to show: what it draws, and what it splits by.
+    const kind = chartKind(view.config.layout.chart);
+    return (
+      <div className="flex w-96 flex-col divide-y divide-gray-100" data-testid="display-menu">
+        <ChartSettings />
+        {kind !== "number" && kind !== "heatmap" && (
+          <DisplaySection title="Group">
+            <GroupMenu />
+          </DisplaySection>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="flex w-96 flex-col divide-y divide-gray-100" data-testid="display-menu">
       <DisplaySection title="Sort">
@@ -301,7 +331,9 @@ function GroupMenu() {
   return (
     <div className="flex flex-col gap-2" data-testid="group-menu">
       <GroupPicker
-        label={view.type === "board" ? "Columns by" : "Group by"}
+        label={
+          view.type === "board" ? "Columns by" : view.type === "chart" ? "Split by" : "Group by"
+        }
         value={view.config.groupBy}
         candidates={candidates}
         allowNone={view.type !== "board"}
@@ -609,6 +641,201 @@ function CalendarSettings() {
       >
         Show weekends
       </Switch>
+    </DisplaySection>
+  );
+}
+
+// ---- Chart
+
+const CHART_KIND_LABELS: Record<ChartKind, string> = {
+  bar: "Bars",
+  line: "Line",
+  donut: "Donut",
+  number: "Number",
+  heatmap: "Heatmap",
+};
+
+const MEASURE_LABELS: Record<ChartMeasure, string> = {
+  count: "Count pages",
+  sum: "Sum",
+  average: "Average",
+  min: "Lowest",
+  max: "Highest",
+  checked: "Count checked",
+};
+
+const COLOR_LABELS: Record<Color, string> = {
+  default: "Gray",
+  gray: "Dark gray",
+  brown: "Brown",
+  orange: "Orange",
+  yellow: "Yellow",
+  green: "Green",
+  blue: "Blue",
+  purple: "Purple",
+  pink: "Pink",
+  red: "Red",
+};
+
+function ChartSettings() {
+  const { definition, view, updateView } = useViewContext();
+  const layout = view.config.layout;
+  const chart = layout.chart ?? {};
+  const kind = chartKind(chart);
+  const measure = chartMeasure(chart);
+  const properties = definition.properties;
+  const set = (patch: Partial<ChartConfig>, label: string) => {
+    const next: ChartConfig = { ...chart, ...patch };
+    for (const key of Object.keys(next) as (keyof ChartConfig)[])
+      if (next[key] === undefined) delete next[key];
+    updateView({ layout: { ...layout, chart: next } }, { label });
+  };
+  const candidates = measureCandidates(properties, measure);
+  const measured = measureProperty(properties, chart);
+  const dates = properties.filter(
+    (p) => p.type === "date" || p.type === "createdTime" || p.type === "updatedTime",
+  );
+  const [goal, setGoal] = useDraft(chart.goal === undefined ? "" : String(chart.goal));
+  return (
+    <DisplaySection title="Chart">
+      <SettingRow label="Draw as">
+        <Select
+          size="sm"
+          aria-label="Chart type"
+          selectedKey={kind}
+          onSelectionChange={(key) => set({ kind: key as ChartKind }, "Chart type")}
+        >
+          {(Object.keys(CHART_KIND_LABELS) as ChartKind[]).map((k) => (
+            <SelectItem key={k} id={k}>
+              {CHART_KIND_LABELS[k]}
+            </SelectItem>
+          ))}
+        </Select>
+      </SettingRow>
+      <SettingRow label="Measure">
+        <Select
+          size="sm"
+          aria-label="Chart measure"
+          selectedKey={measure}
+          onSelectionChange={(key) =>
+            set({ measure: key as ChartMeasure, measurePropertyId: undefined }, "Chart measure")
+          }
+        >
+          {(Object.keys(MEASURE_LABELS) as ChartMeasure[]).map((m) => (
+            <SelectItem key={m} id={m}>
+              {MEASURE_LABELS[m]}
+            </SelectItem>
+          ))}
+        </Select>
+      </SettingRow>
+      {measure !== "count" && (
+        <SettingRow label="Of">
+          <Select
+            size="sm"
+            aria-label="Measured property"
+            placeholder={measure === "checked" ? "No checkbox" : "No number"}
+            selectedKey={measured?.id ?? null}
+            onSelectionChange={(key) =>
+              set({ measurePropertyId: String(key) }, "Measured property")
+            }
+          >
+            {candidates.map((p) => (
+              <SelectItem key={p.id} id={p.id}>
+                {p.name}
+              </SelectItem>
+            ))}
+          </Select>
+        </SettingRow>
+      )}
+      {kind === "heatmap" && (
+        <>
+          <SettingRow label="Days from">
+            <Select
+              size="sm"
+              aria-label="Heatmap date property"
+              placeholder="No date"
+              selectedKey={heatmapDateProperty(properties, chart)?.id ?? null}
+              onSelectionChange={(key) => set({ datePropertyId: String(key) }, "Heatmap date")}
+            >
+              {dates.map((p) => (
+                <SelectItem key={p.id} id={p.id}>
+                  {p.name}
+                </SelectItem>
+              ))}
+            </Select>
+          </SettingRow>
+          <SettingRow label="Weeks">
+            <Select
+              size="sm"
+              aria-label="Heatmap weeks"
+              selectedKey={chart.weeks === undefined ? NONE : String(chart.weeks)}
+              onSelectionChange={(key) =>
+                set({ weeks: key === NONE ? undefined : Number(key) }, "Heatmap weeks")
+              }
+            >
+              {[
+                <SelectItem key={NONE} id={NONE}>
+                  {`As many as fit (up to ${MAX_WEEKS})`}
+                </SelectItem>,
+                ...["13", "26", "52"].map((w) => (
+                  <SelectItem key={w} id={w}>
+                    {w}
+                  </SelectItem>
+                )),
+              ]}
+            </Select>
+          </SettingRow>
+        </>
+      )}
+      {kind === "number" && (
+        <SettingRow label="Goal">
+          <Input
+            size="sm"
+            className="w-28"
+            inputMode="decimal"
+            aria-label="Goal"
+            placeholder="None"
+            value={goal}
+            onChange={(event) => setGoal(event.target.value)}
+            onBlur={() => {
+              const n = Number(goal.trim());
+              const next = goal.trim() === "" || !Number.isFinite(n) ? undefined : n;
+              if (next !== chart.goal) set({ goal: next }, "Chart goal");
+            }}
+          />
+        </SettingRow>
+      )}
+      {kind === "line" && (
+        <Switch
+          isSelected={chart.cumulative ?? false}
+          onChange={(cumulative) => set({ cumulative }, "Running total")}
+        >
+          Running total
+        </Switch>
+      )}
+      {kind !== "number" && (
+        <SettingRow label="Colour">
+          <Select
+            size="sm"
+            aria-label="Chart colour"
+            selectedKey={chart.color ?? NONE}
+            onSelectionChange={(key) =>
+              set({ color: key === NONE ? undefined : (key as Color) }, "Chart colour")
+            }
+          >
+            {[
+              <SelectItem key={NONE} id={NONE}>
+                {kind === "heatmap" ? "Green" : "Options' colours"}
+              </SelectItem>,
+              ...COLORS.map((c) => (
+                <SelectItem key={c} id={c}>
+                  {COLOR_LABELS[c]}
+                </SelectItem>
+              )),
+            ]}
+          </Select>
+        </SettingRow>
+      )}
     </DisplaySection>
   );
 }

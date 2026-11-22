@@ -11,6 +11,7 @@ import {
   BoardViewIllustration,
   buttonStyles,
   CalendarViewIllustration,
+  ChartViewIllustration,
   ListViewIllustration,
   TableViewIllustration,
   TextField,
@@ -28,6 +29,7 @@ const VIEW_DRAWINGS: Record<ViewType, (props: IllustrationProps) => ReactNode> =
   board: BoardViewIllustration,
   list: ListViewIllustration,
   calendar: CalendarViewIllustration,
+  chart: ChartViewIllustration,
 };
 
 const VIEW_HINTS: Record<ViewType, string> = {
@@ -35,6 +37,7 @@ const VIEW_HINTS: Record<ViewType, string> = {
   board: "Cards in columns",
   list: "One page per line",
   calendar: "Pages on their dates",
+  chart: "Bars, lines, a heatmap or one number",
 };
 
 const VIEW_MIME = "application/x-lydie-db-view";

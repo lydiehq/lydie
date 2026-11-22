@@ -185,8 +185,28 @@ Licence: AGPL-3.0-only.
   The panel's left edge resizes it with the sidebar's elastic handle (`useElasticPanel` /
   `ElasticHandle` from the UI package): width per device in `peekWidth`, half the tab
   by default; dragged shut it closes.
-- View types: table, board, list, calendar. There is no gallery (removed Nov 2026): a stored
+- View types: table, board, list, calendar, chart. There is no gallery (removed Nov 2026): a stored
   view of a type Lydie no longer has opens as a table (`viewTypeOf` in the contract).
+- `chart/` (LYD-452): a chart view draws the view's pages instead of listing them
+  (`layout.chart` in the view config, `ChartSettings` in the contract; in a `.base` file a table
+  with `lydie.type: chart`, like the calendar). Bars (categories as labelled horizontal bars,
+  dates as columns over an axis), a line (dates, gaps filled with zeros, optionally a running
+  total; averages, lows and highs get an axis that hugs the values), a donut with a legend (beside
+  the ring when the card is wide enough, under it otherwise: a container query), one number (with
+  an optional goal drawn as a bar) and a heatmap (a column per week, a square per day of a date
+  property, as many weeks as fit up to 53 or the chart's `weeks`; streaks and active days under
+  it). Each mark is one group of the view's grouping ("Split by" in Display; the heatmap groups by
+  day itself, the number not at all); the value is a count of pages or the sum, average, lowest,
+  highest of a number, or the number of pages with a checkbox checked. Counts come from the
+  groups (exact at any size); other measures read one window of up to 1,000 pages
+  (`MEASURE_LIMIT`; a heatmap only its weeks). `chart-model.ts` is pure and tested; `ChartView.tsx`
+  draws in SVG by hand, marks in `currentColor` with literal `text-*` classes (option colours, or
+  the chart's one colour), and animates in with `--animate-chart-*` from @lydie/ui. Display for a
+  chart is only "Chart" (draw as, measure, of, days from, weeks, goal, running total, colour) and
+  "Group" for bars, line and donut.
+- An embed that names a chart view (`![[Books.base#Pages per month]]`) is a dashboard card
+  (`data-embed-card`, `DatabaseScreen`'s `card` header: the view's name, the collection as a link,
+  "Open ↗" on hover) with no tabs, toolbar or chips, so cards sit side by side in columns.
 - `ViewTabs.tsx` (add/rename/duplicate/export as CSV/change type/delete/drag to reorder; a view's menu has no
   button, so nothing appears on the open tab: it opens on right-click, a click on the open tab, or
   Shift+F10 / the menu key, and starts with the view's name as a field, saved as the menu closes; "New view" lists the

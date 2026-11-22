@@ -549,10 +549,12 @@ const VIEW_NAMES: Record<ViewType, string> = {
   board: "Board",
   list: "List",
   calendar: "Calendar",
+  chart: "Chart",
 };
 
 // A board groups by the first status (else select) property, a calendar places rows by the first
-// date property, when the caller did not say.
+// date property, and a chart groups like a board (else by month of the first date), when the
+// caller did not say.
 function completeView(
   type: ViewType,
   config: ViewConfig,
@@ -563,6 +565,18 @@ function completeView(
     const p =
       properties.find((x) => x.type === "status") ?? properties.find((x) => x.type === "select");
     if (p) out.groupBy = { propertyId: p.id, direction: "asc" };
+  }
+  if (type === "chart" && !out.groupBy && out.layout.chart?.kind !== "heatmap") {
+    const p =
+      properties.find((x) => x.type === "status") ??
+      properties.find((x) => x.type === "select") ??
+      properties.find((x) => x.type === "date");
+    if (p)
+      out.groupBy = {
+        propertyId: p.id,
+        direction: "asc",
+        ...(p.type === "date" ? { dateBucket: "month" as const } : {}),
+      };
   }
   if (type === "calendar" && !out.layout.calendarPropertyId) {
     const p = properties.find((x) => x.type === "date");

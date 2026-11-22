@@ -81,8 +81,9 @@ const NATIVE_TYPE: Record<ViewType, string> = {
   table: "table",
   board: "kanban",
   list: "list",
-  // Bases has no calendar: written as a table, so Obsidian still shows the rows.
+  // Bases has no calendar or chart: written as a table, so Obsidian still shows the rows.
   calendar: "table",
+  chart: "table",
 };
 const FROM_NATIVE: Record<string, ViewType> = {
   table: "table",
@@ -184,7 +185,7 @@ function viewToBase(
   const c = v.config;
   const out: Obj = { type: NATIVE_TYPE[v.type], name: v.name };
   const lydie: Obj = { id: v.id };
-  if (v.type === "calendar") lydie.type = "calendar";
+  if (v.type === "calendar" || v.type === "chart") lydie.type = v.type;
   if (c.filter) {
     const filters = toBaseFilterRoot(c.filter, mapping);
     if (filters) out.filters = filters;
@@ -450,7 +451,12 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
     usedViewIds.add(id);
     const nativeType = typeof view.type === "string" ? view.type : "table";
     let type: ViewType = FROM_NATIVE[nativeType] ?? "table";
-    if (type === "table" && vl.type === "calendar" && nativeType === "table") type = "calendar";
+    if (
+      type === "table" &&
+      nativeType === "table" &&
+      (vl.type === "calendar" || vl.type === "chart")
+    )
+      type = vl.type;
     return {
       id,
       name,

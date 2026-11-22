@@ -44,6 +44,10 @@ export function InlineDatabase({ target, sourceId }: { target: string; sourceId?
     : undefined;
   const { definition } = useDatabase(match?.id ?? null);
   const sourceIsCollection = useIsDatabase(sourceId);
+  // A chart named by the embed (`![[Reading.base#Pages per month]]`) is a dashboard card.
+  const chart = definition?.views.find(
+    (v) => v.type === "chart" && v.name.toLowerCase() === parsed?.view?.toLowerCase(),
+  );
   // The page around it: the same query as its doc view, so this adds no read.
   const fullWidth = useQuerySelect(
     "doc.get",
@@ -61,6 +65,55 @@ export function InlineDatabase({ target, sourceId }: { target: string; sourceId?
       void app.runCommand(event.shiftKey ? "core.redo" : "core.undo");
     }
   };
+
+  if (match && definition && chart) {
+    return (
+      <div
+        // `data-embed-card`: the editor draws no box around it (the card is its own) and leaves
+        // it in the text column, or in its column of a row of columns.
+        className="group/card w-full min-w-0 rounded-xl border border-gray-950/[0.08] bg-elevated p-4 shadow-[0_1px_2px_rgb(0_0_0/0.04)]"
+        data-embed-card=""
+        data-testid="inline-chart"
+        data-target={target}
+        onKeyDown={keys}
+        onMouseDown={stop}
+        onDragStart={stop}
+      >
+        <DatabaseScreen
+          definition={definition}
+          compact
+          initialViewName={chart.name}
+          stateKey={`embed:${target}`}
+          embedKey={`${sourceId ?? "none"}:${target}`}
+          card={(view) => (
+            <div className="flex min-w-0 items-baseline gap-2">
+              <span className="truncate text-sm font-semibold text-gray-900">{view.name}</span>
+              <PageLink
+                path={docPath(match.id)}
+                title={match.title}
+                // `!`: the editor colours links inside its content.
+                className="truncate text-xs text-gray-400! no-underline! hover:text-gray-700!"
+              >
+                {match.title}
+              </PageLink>
+              <PageLink
+                path={docPath(match.id)}
+                title={`Open ${match.title}`}
+                className={buttonStyles({
+                  variant: "ghost",
+                  size: "xs",
+                  className:
+                    "ml-auto shrink-0 font-normal text-gray-400! no-underline! opacity-0 group-hover/card:opacity-100 hover:text-gray-800! focus-visible:opacity-100",
+                })}
+              >
+                Open ↗
+              </PageLink>
+            </div>
+          )}
+        />
+      </div>
+    );
+  }
 
   return (
     <div
