@@ -54,7 +54,8 @@ export function ResizeHandle({
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     if (start.current === null) return;
     pending.current = (orientation === "vertical" ? event.clientX : event.clientY) - start.current;
-    frame.current ??= requestAnimationFrame(() => {
+    if (frame.current !== null) return;
+    frame.current = requestAnimationFrame(() => {
       frame.current = null;
       flush();
     });
