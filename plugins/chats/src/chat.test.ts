@@ -1,35 +1,18 @@
 import { describe, expect, it } from "bun:test";
 
-import { chatAgentOf, chatTitle } from "./chat.ts";
+import { chatIdOf, chatPath } from "./chat.ts";
 
-describe("chatAgentOf", () => {
-  it("reads the agent from the page's properties", () => {
-    expect(chatAgentOf({ chat: "claude-code" })).toBe("claude-code");
-    expect(chatAgentOf({ chat: " codex " })).toBe("codex");
+describe("chat paths", () => {
+  const id = "01a20519-62f0-70b6-9fd3-549920864b73";
+
+  it("round-trip a chat's id", () => {
+    expect(chatPath(id)).toBe(`/chats/${id}`);
+    expect(chatIdOf(chatPath(id))).toBe(id);
   });
 
-  it("is null for a page that is not a chat", () => {
-    expect(chatAgentOf({})).toBeNull();
-    expect(chatAgentOf(null)).toBeNull();
-    expect(chatAgentOf({ chat: true })).toBeNull();
-    expect(chatAgentOf({ chat: "" })).toBeNull();
-  });
-});
-
-describe("chatTitle", () => {
-  it("is the first line of the message", () => {
-    expect(chatTitle("Plan the trip\n\nWe leave on Friday.")).toBe("Plan the trip");
-  });
-
-  it("cuts a long line at a word", () => {
-    const title = chatTitle(
-      "Go through every meeting note from this quarter and list what we still owe people",
-    );
-    expect(title).toBe("Go through every meeting note from this quarter and list…");
-  });
-
-  it("leaves out what a title cannot keep", () => {
-    expect(chatTitle("Fix [[Roadmap]] links / headings #1")).toBe("Fix Roadmap links headings 1");
-    expect(chatTitle("  \n")).toBe("New chat");
+  it("are not pages, nor the tab of a page being written", () => {
+    expect(chatIdOf(`/d/${id}`)).toBeNull();
+    expect(chatIdOf(`/chats/writing/${id}/t1`)).toBeNull();
+    expect(chatIdOf(null)).toBeNull();
   });
 });

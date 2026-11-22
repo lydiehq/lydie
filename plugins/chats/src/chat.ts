@@ -1,57 +1,31 @@
-// A chat is a page with a `chat` property naming its agent. The conversation is the page's body
-// (the main process appends to it), so a chat is found, linked, synced and exported as any page.
-import { atTop, createAndOpen, createMissing, resolvePath } from "@lydie/plugin-api";
+// A chat is a thing of its own, not a page: it has a tab (`/chats/<id>`) and a row in the
+// sidebar, and the shell keeps what was said in it.
 import type { AppApi } from "@lydie/plugin-api";
+import type { AgentsApi } from "@lydie/plugin-api/hosted";
 
-export const CHAT_KEY = "chat";
-// The top-level page new chats go under, made with the first one.
-export const CHATS_TITLE = "Chats";
 export const NEW_CHAT_TITLE = "New chat";
 // The agent picked last, on this device.
 export const LAST_AGENT_KEY = "agent";
 export const DEFAULT_AGENT = "claude-code";
 
-// The agent a page's chat runs with, or null when the page is not a chat.
-export function chatAgentOf(properties: Record<string, unknown> | null | undefined): string | null {
-  const value = properties?.[CHAT_KEY];
-  return typeof value === "string" && value.trim() ? value.trim() : null;
+const PREFIX = "/chats/";
+const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+export const chatPath = (chatId: string) => `${PREFIX}${chatId}`;
+
+// The chat a tab shows, or null (also for the tab of a page being written, `/chats/writing/…`).
+export function chatIdOf(path: string | null | undefined): string | null {
+  if (!path?.startsWith(PREFIX)) return null;
+  const id = path.slice(PREFIX.length);
+  return ID.test(id) ? id : null;
 }
 
-// A chat's title from its first message: the first line, cut at a word.
-export function chatTitle(message: string, max = 60): string {
-  const line = (message.trim().split("\n")[0] ?? "").replace(/\s+/g, " ").trim();
-  // Characters a title cannot keep as a file name or a link target.
-  const plain = line
-    .replace(/[[\]|#^/\\:]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (plain.length <= max) return plain || NEW_CHAT_TITLE;
-  const cut = plain.slice(0, max);
-  const space = cut.lastIndexOf(" ");
-  return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
-}
-
-// Makes a chat under "Chats" and opens it.
-export async function newChat(app: AppApi, agentId: string): Promise<string> {
-  const { workspaceId } = app.workspace;
-  const match = await resolvePath(app, CHATS_TITLE);
-  let parentId: string | null = match.missing.length ? null : match.id;
-  if (parentId === null) {
-    parentId = await app.backend.transaction(
-      "New chat",
-      (ops) => createMissing(ops, workspaceId, match),
-      { history: false },
-    );
-  }
-  const place = await atTop(app.backend, workspaceId, parentId);
-  return createAndOpen(app, (id) =>
-    app.backend.ops.doc.create({
-      workspaceId,
-      id,
-      parentId,
-      title: NEW_CHAT_TITLE,
-      properties: { [CHAT_KEY]: agentId },
-      ...place,
-    }),
-  );
+// Makes a chat with the agent picked last (if this device still offers it) and opens it.
+export async function newChat(app: AppApi, agents: AgentsApi): Promise<string> {
+  const list = await agents.list().catch(() => []);
+  const last = app.storage.get<string>(LAST_AGENT_KEY);
+  const agentId = list.find((a) => a.id === last)?.id ?? list[0]?.id ?? DEFAULT_AGENT;
+  const chat = await agents.create(agentId);
+  app.open(chatPath(chat.id));
+  return chat.id;
 }

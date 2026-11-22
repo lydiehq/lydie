@@ -25,11 +25,12 @@ export function wordBoundary(text: string, length: number, from: number): number
   return cut > from ? cut : length;
 }
 
-// `text` as it should be shown now. It grows towards `text` frame by frame; text that is replaced
-// rather than extended (the next message) starts over.
-export function useSmoothText(text: string): string {
-  const [shown, setShown] = useState(text.length);
-  const state = useRef({ text, shown: text.length });
+// `text` as it should be shown now: `from` characters of it at first, then growing towards all of
+// it frame by frame. Text that is replaced rather than extended (the next message) starts over.
+export function useSmoothText(text: string, from?: number): string {
+  const start = Math.min(from ?? text.length, text.length);
+  const [shown, setShown] = useState(start);
+  const state = useRef({ text, shown: start });
 
   useEffect(() => {
     const s = state.current;

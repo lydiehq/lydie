@@ -379,15 +379,17 @@ CollabApi { open(docId) → CollabSession { ydoc, awareness, user, state, loaded
 VaultApi { folder, mcp: { status, setEnabled } | null, settings: { get, current, set(FolderSettingsPatch),
   subscribe } | null }   // a folder workspace (desktop); FolderSettings, McpServerStatus
 AgentsApi { list() → AgentInfo[] { id, name, keyName, hasKey, signIn }, setKey(agentId, key | null),
-  chat(docId) → Observable<ChatState>, send({ docId, agentId, text }), cancel(docId),
-  permit(docId, requestId, optionId | null) }   // chats with coding agents on this computer
-  //   (desktop folder windows; src/agents.ts). ChatState { docId, agentId, status: idle | starting |
-  //   working | waiting | error, text /* the message being written */, tools: ChatTool[] { id,
-  //   title, status, name /* "create_doc" */, subject /* a title, a query */ } /* this turn's, or
-  //   the last one's */, pages: ChatPage[] { id, change: created | edited | trashed }, turn
-  //   { startedAt, endedAt | null }, permission, error { kind: not-installed | auth | failed,
-  //   message }, sessionIds /* for history.undoSession */ }. The types repeat @lydie/agents'
-  //   service contract.
+  chats: Observable<ChatSummary[] { id, title, agentId, updatedAt }>, create(agentId) → ChatSummary,
+  rename(chatId, title), remove(chatId), chat(chatId) → Observable<ChatState>,
+  messages(chatId) → Observable<ChatMessage[] { id, role: user | agent, text, at }>,
+  send({ chatId, agentId, text }), cancel(chatId), permit(chatId, requestId, optionId | null) }
+  //   chats with coding agents on this computer (desktop folder windows; src/agents.ts). A chat
+  //   is not a page. ChatState { chatId, agentId, status: idle | starting | working | waiting |
+  //   error, text /* the message being written */, tools: ChatTool[] { id, title, status, name
+  //   /* "create_doc" */, subject /* a title, a query */ } /* this turn's, or the last one's */,
+  //   pages: ChatPage[] { id, change: created | edited | trashed }, turn { startedAt, endedAt |
+  //   null }, permission, error { kind: not-installed | auth | failed, message }, sessionIds
+  //   /* for history.undoSession */ }. The types repeat @lydie/agents' service contract.
 TEAMSPACES_UI (false: hidden for the alpha; the one switch), teamspacesShown(teamspaces) /* the
   switch, or `workspace.teamspaces` rows other than one default teamspace */,
   useTeamspacesShown(), spaceName(teamspace, shown) /* "Workspace" for the default one while

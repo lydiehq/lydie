@@ -1,23 +1,43 @@
-// Chats with agents: a page with a `chat` property is a conversation with a coding agent that runs
-// on this computer (Claude Code, Codex, …) and works on the workspace through Lydie's MCP tools.
-// The desktop shell starts the agents (`app.services.agents`); this is the page and its commands.
+// Chats with agents: a conversation with a coding agent that runs on this computer (Claude Code,
+// Codex, …) and works on the workspace through Lydie's MCP tools. A chat is not a page: it has a
+// tab and a row in the sidebar's "Chats" section, and the desktop shell keeps it and starts the
+// agents (`app.services.agents`).
 import { definePlugin } from "@lydie/plugin-api";
-import { Chat3Regular } from "@lydie/plugin-api/ui";
+import type { AppApi } from "@lydie/plugin-api";
+import { AddRegular, Chat3Regular } from "@lydie/plugin-api/ui";
 
-import { DEFAULT_AGENT, LAST_AGENT_KEY, newChat } from "./chat.ts";
-import { ChatBody } from "./ChatBody.tsx";
+import { newChat } from "./chat.ts";
+import { ChatTabTitle, ChatView } from "./ChatView.tsx";
 import { RevealOverlay, WritingTabTitle, WritingView } from "./Follow.tsx";
 import { revealExtension } from "./reveal.ts";
 import { ChatsSettingsPage } from "./SettingsPage.tsx";
+import { ChatsSection } from "./Sidebar.tsx";
+
+async function startChat(app: AppApi) {
+  const agents = app.services?.agents;
+  if (!agents) return;
+  try {
+    await newChat(app, agents);
+  } catch (error) {
+    app.notify({
+      title: "Could not start a chat",
+      description: error instanceof Error ? error.message : String(error),
+      kind: "error",
+    });
+  }
+}
 
 export const chatsPlugin = definePlugin({
   id: "chats",
   name: "Chats",
-  description:
-    "Talk to an agent on this computer about your notes, in a page that keeps the conversation.",
+  description: "Talk to an agent on this computer about your notes, and watch it work in them.",
   permissions: ["agents"],
   activate(ctx) {
-    ctx.documents.register({ id: "chat", slot: "body", component: ChatBody });
+    ctx.views.register({
+      path: "/chats/:id",
+      component: ChatView,
+      tabTitle: ChatTabTitle,
+    });
     // Following the agent: the tab of a page it is still writing, and the reveal of its text.
     ctx.views.register({
       path: "/chats/writing/*",
@@ -25,30 +45,22 @@ export const chatsPlugin = definePlugin({
       tabTitle: WritingTabTitle,
     });
     ctx.editor.register({ extensions: () => [revealExtension], overlay: RevealOverlay });
+    // Under the documents (10), above the trash (900). Not there without agents.
+    ctx.sidebar.register({
+      id: "chats",
+      title: "Chats",
+      order: 20,
+      actions: [{ label: "New chat", icon: <AddRegular />, run: startChat }],
+      component: ChatsSection,
+    });
     ctx.commands.register({
       id: "chats.new",
       title: "New chat",
       icon: <Chat3Regular />,
-      group: "Document",
-      // Only where an agent can be started; a chat's page still opens anywhere.
+      group: "General",
+      // Only where an agent can be started.
       when: (app) => Boolean(app.services?.agents),
-      async run({ app }) {
-        try {
-          // The agent picked last, if this device still offers it.
-          const list = (await app.services?.agents?.list().catch(() => [])) ?? [];
-          const last = app.storage.get<string>(LAST_AGENT_KEY);
-          await newChat(
-            app,
-            list.find((a) => a.id === last)?.id ?? list[0]?.id ?? last ?? DEFAULT_AGENT,
-          );
-        } catch (error) {
-          app.notify({
-            title: "Could not start a chat",
-            description: error instanceof Error ? error.message : String(error),
-            kind: "error",
-          });
-        }
-      },
+      run: ({ app }) => startChat(app),
     });
     ctx.settings.register({
       id: "chats",

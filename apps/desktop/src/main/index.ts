@@ -335,7 +335,10 @@ async function start() {
     async (caller) => {
       const context = windows?.all().find((c) => c.id === caller.windowId);
       if (!context || context.scope.kind !== "local") noFolder();
-      return chatHost(await vaults.acquireServing(context.scope.folder.id, context.id));
+      return chatHost(
+        await vaults.acquireServing(context.scope.folder.id, context.id),
+        app.getPath("userData"),
+      );
     },
     secrets,
   );

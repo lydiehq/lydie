@@ -1,6 +1,7 @@
 // Chats with agents (`app.services.agents`, the "agents" permission): the coding agents this
 // device can run (Claude Code, Codex, …), each a process of its own that signs in by itself, and
-// one conversation per page. Desktop folder windows only; elsewhere the service is absent.
+// the workspace's chats with them. A chat is not a page: it is kept on this device, apart from
+// the notes. Desktop folder windows only; elsewhere the service is absent.
 import type { Observable } from "./hosted.ts";
 
 export type AgentInfo = {
@@ -37,13 +38,20 @@ export type ChatPermission = {
   options: { id: string; name: string; kind: ChatPermissionKind }[];
 };
 
+// One thing said in a chat. An agent's turn can be several messages (it speaks, works, speaks).
+export type ChatMessage = { id: string; role: "user" | "agent"; text: string; at: number };
+
+// A chat as lists show it.
+export type ChatSummary = { id: string; title: string; agentId: string; updatedAt: number };
+
+// What a chat's agent is doing now. What was said is the chat's messages, apart.
 export type ChatState = {
-  docId: string;
+  chatId: string;
   // The agent the chat last ran with (null: nothing was sent since the app started).
   agentId: string | null;
   // starting: the agent's process is coming up. waiting: it asked for a permission.
   status: "idle" | "starting" | "working" | "waiting" | "error";
-  // The message the agent is writing now; it moves into the page when it is finished.
+  // The message the agent is writing now; it joins the chat's messages when it is finished.
   text: string;
   // The tool calls of the current turn, or of the last one until the next message; oldest first.
   tools: ChatTool[];
@@ -61,11 +69,19 @@ export type AgentsApi = {
   list(): Promise<AgentInfo[]>;
   // Stores an API key for an agent in the OS keychain, or removes it (null).
   setKey(agentId: string, key: string | null): Promise<AgentInfo[]>;
-  // The page's chat, live; one object per page.
-  chat(docId: string): Observable<ChatState>;
-  // Adds the message to the page and starts the agent's turn, which `chat` then follows.
-  send(input: { docId: string; agentId: string; text: string }): Promise<void>;
-  cancel(docId: string): Promise<void>;
+  // The workspace's chats, live, the most recently used first.
+  chats: Observable<ChatSummary[]>;
+  create(agentId: string): Promise<ChatSummary>;
+  rename(chatId: string, title: string): Promise<void>;
+  // Stops its agent and deletes what was said.
+  remove(chatId: string): Promise<void>;
+  // What a chat's agent is doing, live; one object per chat.
+  chat(chatId: string): Observable<ChatState>;
+  // What was said in a chat, live; one object per chat.
+  messages(chatId: string): Observable<ChatMessage[]>;
+  // Adds the message to the chat and starts the agent's turn, which `chat` then follows.
+  send(input: { chatId: string; agentId: string; text: string }): Promise<void>;
+  cancel(chatId: string): Promise<void>;
   // Answers `ChatState.permission`; null dismisses it.
-  permit(docId: string, requestId: string, optionId: string | null): Promise<void>;
+  permit(chatId: string, requestId: string, optionId: string | null): Promise<void>;
 };

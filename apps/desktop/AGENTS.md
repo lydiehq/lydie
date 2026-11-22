@@ -98,11 +98,15 @@ e2e/                          Playwright-on-Electron tests against the built app
 
 ## Chats with agents (src/main/agents.ts)
 
-- The agents service ("lydie-agents", `@lydie/agents/service`) in folder windows: `send`, `cancel`,
-  `permit`, `agents`, `setKey` and the `chat` stream, routed to the calling window's vault
-  (`chatHost`). The manager (`@lydie/agents`) is made with the first request, so nothing of it is
-  evaluated at start. A window on a cloud workspace has no chats yet.
-- Each chat's agent is a child process, started in `userData/agents/<page id>/` (empty: the agent
+- The agents service ("lydie-agents", `@lydie/agents/service`) in folder windows: the chats
+  (`chats`, `create`, `rename`, `remove`, `messages`), a turn (`send`, `cancel`, `permit`),
+  `agents`, `setKey`, and the `chats`, `chat` and `messages` streams, routed to the calling
+  window's vault (`chatHost`). The manager (`@lydie/agents`) is made with the first request, so
+  nothing of it is evaluated at start. A window on a cloud workspace has no chats yet.
+- A chat is not a page. A folder's chats are JSON files in `userData/chats/<hash of the folder
+  path>/` (`chatsDirectory`, mode 0600): on this device, not in the folder (`.lydie/` is meant to
+  be synced), its database or its sync.
+- Each chat's agent is a child process, started in `userData/agents/<chat id>/` (empty: the agent
   reaches the notes through MCP, not as files) with the login shell's PATH. Agents stop when their
   vault closes (`VaultManager`'s `onClose`), which the quit path waits for, and after 15 minutes
   with nothing to do.
@@ -112,8 +116,6 @@ e2e/                          Playwright-on-Electron tests against the built app
 - `chatHost.changes` passes on the vault's events that carry a session (`workspaceChange`):
   pages created, edited and moved to the trash by an agent, which a chat keeps when the session
   is one of its own.
-- The conversation is appended to the chat's page through the window backend (`doc.updateBody`,
-  as the person, `history: false`), after the folder's index.
 - API keys: `secrets.json` under `agent-key:<agent id>` (the OS keychain encrypts it), read when an
   agent starts and put in that process's environment (`ANTHROPIC_API_KEY`, …). `setKey` and the
   agent list never return a key.
@@ -170,9 +172,9 @@ bun run test:e2e          # trackpad addon + electron-vite build, then bun test 
                           #   real window, quick-capture rebinding (LYDIE_WEB_URL)
                           # swipe.e2e.ts: two-finger swipes through the trackpad addon (macOS)
                           # chat.e2e.ts: "New chat", a message to a scripted agent (LYDIE_AGENTS),
-                          #   the conversation in the page and its file, a page the agent writes
-                          #   opening beside the chat (through the chat's MCP server), a permission
-                          #   answered
+                          #   the chat in the sidebar and not among the notes, a page the agent
+                          #   writes opening beside the chat (through the chat's MCP server), a
+                          #   permission answered, the chat still there after a restart, deleted
 bun run dist:mac          # unsigned (ad-hoc) arm64 Lydie.app in dist/mac-arm64/, no dmg/zip
 bun scripts/check-release.ts [--arch arm64,x64] [--signed]   # checks dist/ after packaging and
                           # copies the release files to dist/release/ (used by the release workflow)

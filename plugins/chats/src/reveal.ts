@@ -32,23 +32,18 @@ export function pace(pieces: number): { stepMs: number; totalMs: number } {
 
 type Piece = { from: number; to: number; node: boolean };
 
-// The pieces of `doc` in reading order, leaving out its first `skipText` characters of text (what
-// was there before, when only an addition at the end is revealed).
-function pieces(doc: ProseMirrorNode, skipText: number): Piece[] {
+function pieces(doc: ProseMirrorNode): Piece[] {
   const found: Piece[] = [];
-  let seen = 0;
   doc.descendants((node, pos) => {
     if (node.isText) {
-      const text = node.text ?? "";
-      for (const [from, to] of wordRanges(text)) {
-        if (seen + from >= skipText) found.push({ from: pos + from, to: pos + to, node: false });
+      for (const [from, to] of wordRanges(node.text ?? "")) {
+        found.push({ from: pos + from, to: pos + to, node: false });
       }
-      seen += text.length;
       return false;
     }
     // Images, embeds, rules: one piece each.
     if (node.isAtom) {
-      if (seen >= skipText) found.push({ from: pos, to: pos + node.nodeSize, node: true });
+      found.push({ from: pos, to: pos + node.nodeSize, node: true });
       return false;
     }
     return true;
@@ -58,13 +53,9 @@ function pieces(doc: ProseMirrorNode, skipText: number): Piece[] {
 
 export const revealKey = new PluginKey<DecorationSet>("lydie-chat-reveal");
 
-// The decorations that reveal `doc` (from its text's `skipText`th character on), and how long
-// the reveal takes.
-export function revealDecorations(
-  doc: ProseMirrorNode,
-  skipText = 0,
-): { set: DecorationSet; totalMs: number } {
-  const all = pieces(doc, skipText);
+// The decorations that reveal `doc`, and how long the reveal takes.
+export function revealDecorations(doc: ProseMirrorNode): { set: DecorationSet; totalMs: number } {
+  const all = pieces(doc);
   const { stepMs, totalMs } = pace(all.length);
   const decorations = all.map((piece, index) => {
     const attrs = { class: PIECE, style: `transition-delay:${Math.round(index * stepMs)}ms` };

@@ -1,8 +1,8 @@
-// A chat with an agent in the desktop app: "New chat" makes a page, a message starts the agent
-// (a scripted one, LYDIE_AGENTS), and the conversation lands in the page and in its file.
+// A chat with an agent in the desktop app: "New chat" opens a tab of its own, a message starts the
+// agent (a scripted one, LYDIE_AGENTS), and the chat is kept apart from the notes.
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -11,7 +11,6 @@ import { _electron as electron } from "playwright-core";
 import type { ElectronApplication, Page } from "playwright-core";
 
 import { launchEnv } from "./env.ts";
-import { poll } from "./poll.ts";
 
 const electronBinary = createRequire(import.meta.url)("electron") as string;
 const mainScript = resolve(import.meta.dirname, "../out/main/index.js");
@@ -24,31 +23,35 @@ let folder: string;
 let app: ElectronApplication;
 let page: Page;
 
+// The app on the test's folder, offering the scripted agent.
+const launch = () =>
+  electron.launch({
+    executablePath: electronBinary,
+    args: [mainScript, `--open-folder=${folder}`],
+    env: launchEnv({
+      LYDIE_USER_DATA: join(base, "user-data"),
+      LYDIE_WEB_DIST: webDist,
+      LYDIE_AGENTS: JSON.stringify([
+        {
+          id: "fake",
+          name: "Fake",
+          // This test runs in Bun, which runs the agent's TypeScript as it is.
+          command: process.execPath,
+          args: [fakeAgent],
+          keyEnv: null,
+          signIn: "",
+        },
+      ]),
+    }),
+  });
+
 describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
   beforeAll(async () => {
     base = await realpath(await mkdtemp(join(tmpdir(), "lydie-e2e-chat-")));
     folder = join(base, "vault");
     await mkdir(folder, { recursive: true });
     await writeFile(join(folder, "Note.md"), "A note.\n");
-    app = await electron.launch({
-      executablePath: electronBinary,
-      args: [mainScript, `--open-folder=${folder}`],
-      env: launchEnv({
-        LYDIE_USER_DATA: join(base, "user-data"),
-        LYDIE_WEB_DIST: webDist,
-        LYDIE_AGENTS: JSON.stringify([
-          {
-            id: "fake",
-            name: "Fake",
-            // This test runs in Bun, which runs the agent's TypeScript as it is.
-            command: process.execPath,
-            args: [fakeAgent],
-            keyEnv: null,
-            signIn: "",
-          },
-        ]),
-      }),
-    });
+    app = await launch();
     page = await app.firstWindow();
     await page.getByTestId("app-shell").waitFor({ timeout: 30_000 });
   });
@@ -58,7 +61,7 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
     await rm(base, { recursive: true, force: true });
   });
 
-  it("keeps the conversation in the page and its file", async () => {
+  it("is a tab of its own with a row in the sidebar, and adds nothing to the notes", async () => {
     await page.evaluate(() => (window as any).__lydie.host.app.runCommand("chats.new"));
     const view = page.locator("[data-testid=tab-view][data-focused]");
     const message = view.getByRole("textbox", { name: "Message" });
@@ -66,22 +69,28 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
     await message.fill("tool use please");
     await message.press("Enter");
 
-    // The page is named after the first message, under "Chats".
-    const file = join(folder, "Chats", "tool use please.md");
-    const disk = await poll(
-      () => readFile(file, "utf8").catch(() => ""),
-      (text) => text.includes("Found it."),
-      20_000,
-    );
-    expect(disk).toContain("chat: fake");
-    expect(disk).toContain("> tool use please\n\nLooking.\n\nFound it.");
-
-    // And the open editor shows it, with the box ready for the next message.
-    const editor = view.locator("[data-doc-content]");
-    await editor.getByText("Found it.").waitFor({ timeout: 10_000 });
-    await editor.locator("blockquote").getByText("tool use please").waitFor();
+    // What was said, in order, and the box ready for the next message.
+    await view.getByText("tool use please", { exact: true }).waitFor({ timeout: 10_000 });
+    await view.getByText("Looking.").waitFor({ timeout: 10_000 });
+    await view.getByText("Found it.").waitFor({ timeout: 10_000 });
     await view.getByRole("button", { name: "Send" }).waitFor();
     expect(await message.inputValue()).toBe("");
+
+    // The chat is named after the first message, in the sidebar's own section under the pages.
+    const chats = page.getByTestId("sidebar").getByRole("list", { name: "Chats" });
+    await chats.getByRole("link", { name: "tool use please" }).waitFor();
+    expect(await view.getByRole("textbox", { name: "Chat title" }).inputValue()).toBe(
+      "tool use please",
+    );
+    // It is not a page: the folder has the note it had, and the tree shows no chat.
+    expect((await readdir(folder)).filter((name) => !name.startsWith("."))).toEqual(["Note.md"]);
+    expect(
+      await page
+        .getByRole("tree", { name: "Documents" })
+        .getByRole("treeitem")
+        .filter({ hasText: "tool use please" })
+        .count(),
+    ).toBe(0);
     await page.screenshot({ path: join(tmpdir(), "lydie-desktop-chat.png") });
   });
 
@@ -106,7 +115,7 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
     expect(disk).toContain("- Tram 28");
 
     // The chat kept the focus, says what it did and links the page.
-    await chat.locator("[data-doc-content]").getByText("I wrote Trip to Lisbon.").waitFor();
+    await chat.getByText("I wrote Trip to Lisbon.").waitFor();
     await chat
       .getByRole("list", { name: "Pages it changed" })
       .getByText("Trip to Lisbon")
@@ -129,6 +138,22 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
     const asks = view.getByRole("region", { name: "The agent asks" });
     await asks.getByText("Create a page").waitFor({ timeout: 10_000 });
     await asks.getByRole("button", { name: "Allow" }).click();
-    await view.locator("[data-doc-content]").getByText("answer:yes").waitFor({ timeout: 10_000 });
+    await view.getByText("answer:yes").waitFor({ timeout: 10_000 });
+  });
+
+  it("is still there after the app restarts, and can be deleted", async () => {
+    await app.close();
+    app = await launch();
+    page = await app.firstWindow();
+    await page.getByTestId("app-shell").waitFor({ timeout: 30_000 });
+    const chats = page.getByTestId("sidebar").getByRole("list", { name: "Chats" });
+    await chats.getByRole("link", { name: "tool use please" }).click();
+    const view = page.locator("[data-testid=tab-view][data-focused]");
+    await view.getByText("answer:yes").waitFor({ timeout: 10_000 });
+    await view.getByText("Found it.").waitFor();
+
+    await view.getByRole("button", { name: "Delete chat" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete chat" }).click();
+    await chats.getByRole("link", { name: "tool use please" }).waitFor({ state: "detached" });
   });
 });

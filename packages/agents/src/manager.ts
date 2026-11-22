@@ -1,9 +1,10 @@
-// Chats with agents, one per page. A chat starts the agent's process on its first message, gives
-// it an MCP server for the workspace (so everything it changes is recorded under an agent session
-// and can be undone), streams its turn as `ChatState`, and appends what was said to the page.
-// Nothing here knows Electron or the database: the host passes both in (`ChatHost`).
 import { spawn } from "node:child_process";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
+// Chats with agents. A chat starts its agent's process on the first message, gives it an MCP
+// server for the workspace (so everything it changes is recorded under an agent session and can
+// be undone), streams its turn as `ChatState`, and keeps what was said as the chat's messages.
+// Nothing here knows Electron or the database: the host passes both in (`ChatHost`).
+import { randomUUID } from "node:crypto";
 
 import { AcpError, AUTH_REQUIRED, connectAcp, methodNotFound } from "./acp.ts";
 import type { AcpConnection } from "./acp.ts";
@@ -14,14 +15,17 @@ import { idleChat } from "./service.ts";
 import type {
   AgentInfo,
   ChatErrorKind,
+  ChatMessage,
   ChatPage,
   ChatPermission,
   ChatPermissionKind,
   ChatState,
+  ChatSummary,
   ChatTool,
   ChatToolStatus,
 } from "./service.ts";
-import { preamble, quoteMessage } from "./transcript.ts";
+import type { ChatRecord, ChatStore } from "./store.ts";
+import { chatTitle, NEW_CHAT_TITLE, preamble } from "./transcript.ts";
 
 // The MCP server one chat's agent connects to.
 export type ChatMcp = {
@@ -32,17 +36,15 @@ export type ChatMcp = {
   close(): Promise<void>;
 };
 
-// The workspace a chat's page is in, as far as a chat needs it.
+// The workspace a chat belongs to, as far as chats need it.
 export type ChatHost = {
   // Chats of one workspace share it (`closeWorkspace`).
   key: string;
   // The workspace's name, for the agent's instructions.
   workspace: string;
-  // The page's Markdown as it is now.
-  transcript(docId: string): Promise<string>;
-  // Adds a block to the end of the page.
-  append(docId: string, markdown: string): Promise<void>;
-  mcp(docId: string): Promise<ChatMcp>;
+  // Where this workspace's chats are kept.
+  store: ChatStore;
+  mcp(chatId: string): Promise<ChatMcp>;
   // Every change to a page of the workspace that an agent session made, as it lands.
   changes(listener: (change: WorkspaceChange) => void): () => void;
 };
@@ -56,7 +58,7 @@ export type WorkspaceChange = {
 export type AgentManagerOptions = {
   client: { name: string; version: string };
   // An empty directory for the chat's agent to start in: the workspace is reached through MCP.
-  cwd(docId: string): Promise<string>;
+  cwd(chatId: string): Promise<string>;
   agents?: readonly AgentDef[];
   env?: () => Promise<NodeJS.ProcessEnv>;
   // The API key stored for an agent, if any.
@@ -69,14 +71,36 @@ export type AgentManagerOptions = {
 
 export type AgentManager = {
   agents(): Promise<AgentInfo[]>;
-  state(docId: string): ChatState;
-  subscribe(docId: string, listener: (state: ChatState) => void): () => void;
-  send(host: ChatHost, input: { docId: string; agentId: string; text: string }): Promise<void>;
-  cancel(docId: string): void;
-  permit(docId: string, requestId: string, optionId: string | null): void;
-  // Stops the agents of a workspace that is closing and forgets its chats.
+  // The workspace's chats, the most recently used first.
+  chats(host: ChatHost): Promise<ChatSummary[]>;
+  subscribeChats(host: ChatHost, listener: (chats: ChatSummary[]) => void): () => void;
+  create(host: ChatHost, input: { agentId: string }): Promise<ChatSummary>;
+  rename(host: ChatHost, chatId: string, title: string): Promise<void>;
+  // Stops its agent and deletes what was said.
+  remove(host: ChatHost, chatId: string): Promise<void>;
+  messages(host: ChatHost, chatId: string): Promise<ChatMessage[]>;
+  subscribeMessages(
+    host: ChatHost,
+    chatId: string,
+    listener: (messages: ChatMessage[]) => void,
+  ): () => void;
+  state(chatId: string): ChatState;
+  subscribe(chatId: string, listener: (state: ChatState) => void): () => void;
+  send(host: ChatHost, input: { chatId: string; agentId: string; text: string }): Promise<void>;
+  cancel(chatId: string): void;
+  permit(chatId: string, requestId: string, optionId: string | null): void;
+  // Stops the agents of a workspace that is closing and forgets its chats (they stay stored).
   closeWorkspace(key: string): Promise<void>;
   closeAll(): Promise<void>;
+};
+
+// A workspace's chats, read from its store once.
+type Workspace = {
+  key: string;
+  store: ChatStore;
+  records: Map<string, ChatRecord>;
+  loaded: Promise<void>;
+  listeners: Set<(chats: ChatSummary[]) => void>;
 };
 
 type Running = {
@@ -93,12 +117,11 @@ type Ask = { permission: ChatPermission; answer: (optionId: string | null) => vo
 
 type Chat = {
   state: ChatState;
-  // The workspace of its page, known from the first message on.
+  // Its workspace, known from the first message on.
   host: ChatHost | null;
   listeners: Set<(state: ChatState) => void>;
+  messageListeners: Set<(messages: ChatMessage[]) => void>;
   run: Running | null;
-  // Appends to the page, in order.
-  writes: Promise<void>;
   asks: Ask[];
   cancelled: boolean;
   emitTimer: ReturnType<typeof setTimeout> | null;
@@ -180,21 +203,82 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
   const chats = new Map<string, Chat>();
   let askCounter = 0;
 
-  function chatFor(docId: string): Chat {
-    let chat = chats.get(docId);
+  const workspaces = new Map<string, Workspace>();
+
+  function workspaceOf(host: ChatHost): Workspace {
+    let workspace = workspaces.get(host.key);
+    if (!workspace) {
+      const records = new Map<string, ChatRecord>();
+      workspace = {
+        key: host.key,
+        store: host.store,
+        records,
+        loaded: host.store.list().then(
+          (list) => {
+            for (const record of list) if (!records.has(record.id)) records.set(record.id, record);
+          },
+          (error: unknown) => console.error("[agents] could not read the chats:", error),
+        ),
+        listeners: new Set(),
+      };
+      workspaces.set(host.key, workspace);
+    }
+    return workspace;
+  }
+
+  const summaries = (workspace: Workspace): ChatSummary[] =>
+    [...workspace.records.values()]
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .map(({ id, title, agentId, updatedAt }) => ({ id, title, agentId, updatedAt }));
+
+  function listChanged(workspace: Workspace) {
+    const list = summaries(workspace);
+    for (const listener of [...workspace.listeners]) listener(list);
+  }
+
+  // A chat of the workspace, once its chats are read.
+  async function recordOf(host: ChatHost, chatId: string): Promise<ChatRecord> {
+    const workspace = workspaceOf(host);
+    await workspace.loaded;
+    const record = workspace.records.get(chatId);
+    if (!record) throw new Error("This chat no longer exists");
+    return record;
+  }
+
+  function save(workspace: Workspace, record: ChatRecord): Promise<void> {
+    return workspace.store
+      .write(record)
+      .catch((error: unknown) => console.error("[agents] could not save a chat:", error));
+  }
+
+  // Adds what was said to the chat and tells whoever shows it.
+  function say(chat: Chat, role: ChatMessage["role"], text: string): Promise<void> {
+    const workspace = chat.host && workspaces.get(chat.host.key);
+    const record = workspace?.records.get(chat.state.chatId);
+    if (!workspace || !record) return Promise.resolve();
+    const at = Date.now();
+    record.messages = [...record.messages, { id: randomUUID(), role, text, at }];
+    record.updatedAt = at;
+    for (const listener of [...chat.messageListeners]) listener(record.messages);
+    listChanged(workspace);
+    return save(workspace, record);
+  }
+
+  function chatFor(chatId: string): Chat {
+    let chat = chats.get(chatId);
     if (!chat) {
       chat = {
-        state: idleChat(docId),
+        state: idleChat(chatId),
         host: null,
         listeners: new Set(),
+        messageListeners: new Set(),
         run: null,
-        writes: Promise.resolve(),
         asks: [],
         cancelled: false,
         emitTimer: null,
         idleTimer: null,
       };
-      chats.set(docId, chat);
+      chats.set(chatId, chat);
     }
     return chat;
   }
@@ -216,17 +300,14 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
     chat.emitTimer ??= setTimeout(() => emit(chat), STREAM_EVERY_MS);
   }
 
-  // Moves the message the agent has written so far into the page.
+  // The message the agent has written so far is finished: it joins the chat's messages.
   function flush(chat: Chat): Promise<void> {
     const text = chat.state.text.trim();
-    if (!text) return chat.writes;
+    if (!text) return Promise.resolve();
+    // First the message, then the empty text: whoever shows both never shows neither.
+    const saved = say(chat, "agent", text);
     update(chat, { text: "" });
-    const { docId } = chat.state;
-    const host = chat.host;
-    chat.writes = chat.writes
-      .then(() => host?.append(docId, text))
-      .catch((error: unknown) => console.error("[agents] could not save a reply:", error));
-    return chat.writes;
+    return saved;
   }
 
   function noteSessions(chat: Chat) {
@@ -304,7 +385,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
 
   // A page changed in the workspace: the chat's, when one of its agent's sessions did it.
   function notePage(chat: Chat, change: WorkspaceChange) {
-    if (!chat.run || !busy(chat) || change.docId === chat.state.docId) return;
+    if (!chat.run || !busy(chat)) return;
     if (!chat.run.mcp.sessions().includes(change.sessionId)) return;
     const pages = chat.state.pages;
     const known = pages.find((p) => p.id === change.docId);
@@ -346,8 +427,8 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
   }
 
   async function start(chat: Chat, host: ChatHost, def: AgentDef): Promise<Running> {
-    const { docId } = chat.state;
-    const [base, key, cwd] = await Promise.all([env(), keyOf(def.id), options.cwd(docId)]);
+    const { chatId } = chat.state;
+    const [base, key, cwd] = await Promise.all([env(), keyOf(def.id), options.cwd(chatId)]);
     const childEnv: NodeJS.ProcessEnv = { ...base, ...def.env };
     if (key && def.keyEnv) childEnv[def.keyEnv] = key;
 
@@ -448,7 +529,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
           `${def.name} cannot connect to Lydie's tools: it does not take MCP servers over HTTP.`,
         );
       }
-      mcp = await host.mcp(docId);
+      mcp = await host.mcp(chatId);
       const session = await conn.request<{ sessionId: string }>("session/new", {
         cwd,
         mcpServers: [
@@ -480,7 +561,13 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
     return { kind: "failed", message: error instanceof Error ? error.message : String(error) };
   }
 
-  async function turn(chat: Chat, host: ChatHost, def: AgentDef, text: string, earlier: string) {
+  async function turn(
+    chat: Chat,
+    host: ChatHost,
+    def: AgentDef,
+    text: string,
+    earlier: readonly ChatMessage[],
+  ) {
     try {
       let fresh = false;
       if (chat.run && chat.run.agentId !== def.id) await stop(chat);
@@ -497,8 +584,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
       }
       const run = chat.run;
       update(chat, { status: "working" });
-      const { docId } = chat.state;
-      const intro = preamble({ workspace: host.workspace, docId, earlier });
+      const intro = preamble({ workspace: host.workspace, earlier });
       const result = await run.conn.request<{ stopReason?: string }>("session/prompt", {
         sessionId: run.sessionId,
         prompt: [...(fresh ? [{ type: "text", text: intro }] : []), { type: "text", text }],
@@ -549,10 +635,93 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
       );
     },
 
-    state: (docId) => chats.get(docId)?.state ?? idleChat(docId),
+    async chats(host) {
+      const workspace = workspaceOf(host);
+      await workspace.loaded;
+      return summaries(workspace);
+    },
 
-    subscribe(docId, listener) {
-      const chat = chatFor(docId);
+    subscribeChats(host, listener) {
+      const workspace = workspaceOf(host);
+      let on = true;
+      void workspace.loaded.then(() => {
+        if (!on) return;
+        workspace.listeners.add(listener);
+        listener(summaries(workspace));
+      });
+      return () => {
+        on = false;
+        workspace.listeners.delete(listener);
+      };
+    },
+
+    async create(host, input) {
+      if (!defs.some((d) => d.id === input.agentId)) {
+        throw new Error(`Unknown agent: ${input.agentId}`);
+      }
+      const workspace = workspaceOf(host);
+      await workspace.loaded;
+      const now = Date.now();
+      const record: ChatRecord = {
+        id: randomUUID(),
+        title: NEW_CHAT_TITLE,
+        agentId: input.agentId,
+        createdAt: now,
+        updatedAt: now,
+        messages: [],
+      };
+      workspace.records.set(record.id, record);
+      await workspace.store.write(record);
+      listChanged(workspace);
+      const { id, title, agentId, updatedAt } = record;
+      return { id, title, agentId, updatedAt };
+    },
+
+    async rename(host, chatId, title) {
+      const record = await recordOf(host, chatId);
+      const workspace = workspaceOf(host);
+      record.title = title.trim().slice(0, 200) || NEW_CHAT_TITLE;
+      listChanged(workspace);
+      await save(workspace, record);
+    },
+
+    async remove(host, chatId) {
+      const workspace = workspaceOf(host);
+      await workspace.loaded;
+      const chat = chats.get(chatId);
+      if (chat) {
+        chat.cancelled = true;
+        chats.delete(chatId);
+        await stop(chat);
+      }
+      if (!workspace.records.delete(chatId)) return;
+      listChanged(workspace);
+      await workspace.store.remove(chatId);
+    },
+
+    messages: async (host, chatId) => (await recordOf(host, chatId)).messages,
+
+    subscribeMessages(host, chatId, listener) {
+      const chat = chatFor(chatId);
+      let on = true;
+      void recordOf(host, chatId).then(
+        (record) => {
+          if (!on) return;
+          chat.messageListeners.add(listener);
+          listener(record.messages);
+        },
+        () => on && listener([]),
+      );
+      return () => {
+        on = false;
+        chat.messageListeners.delete(listener);
+      };
+    },
+
+    state: (chatId) => chats.get(chatId)?.state ?? idleChat(chatId),
+
+    subscribe(chatId, listener) {
+      const chat = chatFor(chatId);
       chat.listeners.add(listener);
       listener(chat.state);
       return () => chat.listeners.delete(listener);
@@ -563,12 +732,20 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
       if (!def) throw new Error(`Unknown agent: ${input.agentId}`);
       const text = input.text.trim();
       if (!text) throw new Error("The message is empty");
-      const chat = chatFor(input.docId);
+      const record = await recordOf(host, input.chatId);
+      const chat = chatFor(input.chatId);
       if (busy(chat)) throw new Error("The agent is still working on the last message");
       chat.host = host;
       chat.cancelled = false;
       if (chat.idleTimer) clearTimeout(chat.idleTimer);
       chat.idleTimer = null;
+      // A new agent process is told what was said before it started.
+      const earlier = chat.run?.agentId === def.id ? [] : record.messages;
+      // The first message names the chat.
+      if (record.messages.length === 0 && record.title === NEW_CHAT_TITLE) {
+        record.title = chatTitle(text);
+      }
+      record.agentId = def.id;
       update(chat, {
         agentId: def.id,
         status: chat.run?.agentId === def.id ? "working" : "starting",
@@ -579,19 +756,12 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
         permission: null,
         error: null,
       });
-      try {
-        // Read before the message goes in: a new agent process gets what came before it.
-        const earlier = chat.run?.agentId === def.id ? "" : await host.transcript(input.docId);
-        await host.append(input.docId, quoteMessage(text));
-        void turn(chat, host, def, text, earlier);
-      } catch (error) {
-        update(chat, { status: "idle", turn: null });
-        throw error;
-      }
+      await say(chat, "user", text);
+      void turn(chat, host, def, text, earlier);
     },
 
-    cancel(docId) {
-      const chat = chats.get(docId);
+    cancel(chatId) {
+      const chat = chats.get(chatId);
       if (!chat || !busy(chat)) return;
       chat.cancelled = true;
       // ACP: every open permission request is answered "cancelled" with the turn.
@@ -599,8 +769,8 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
       chat.run?.conn.notify("session/cancel", { sessionId: chat.run.sessionId });
     },
 
-    permit(docId, requestId, optionId) {
-      const chat = chats.get(docId);
+    permit(chatId, requestId, optionId) {
+      const chat = chats.get(chatId);
       const at = chat?.asks.findIndex((a) => a.permission.id === requestId) ?? -1;
       if (!chat || at < 0) return;
       const [asked] = chat.asks.splice(at, 1);
@@ -613,14 +783,16 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
       const closing = [...chats.values()].filter((chat) => chat.host?.key === key);
       for (const chat of closing) {
         chat.cancelled = true;
-        chats.delete(chat.state.docId);
+        chats.delete(chat.state.chatId);
       }
+      workspaces.delete(key);
       await Promise.all(closing.map((chat) => stop(chat)));
     },
 
     async closeAll() {
       const closing = [...chats.values()];
       chats.clear();
+      workspaces.clear();
       for (const chat of closing) chat.cancelled = true;
       await Promise.all(closing.map((chat) => stop(chat)));
     },

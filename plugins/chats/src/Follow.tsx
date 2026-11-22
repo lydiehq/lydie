@@ -5,14 +5,7 @@ import type { EditorOverlayProps, ViewProps } from "@lydie/plugin-api";
 import { WorkStatus } from "@lydie/plugin-api/ui";
 import { useEffect, useSyncExternalStore } from "react";
 
-import {
-  isOpenChat,
-  revealRequested,
-  subscribe,
-  takeRevealInPage,
-  writingKeyOf,
-  writingOf,
-} from "./follow.ts";
+import { revealRequested, subscribe, writingKeyOf, writingOf } from "./follow.ts";
 import { revealDecorations, revealKey } from "./reveal.ts";
 
 const LINES = ["w-11/12", "w-full", "w-4/5", "w-full", "w-3/5", "w-10/12", "w-2/3"];
@@ -73,8 +66,7 @@ export function WritingTabTitle({ path }: { path: string }) {
   return <span className="truncate">{writing?.title ?? "Writing"}</span>;
 }
 
-// Editors that show a page an agent wrote moments ago reveal its text (once per editor), and the
-// editor of a chat's own page reveals what lands at its end without having been seen streaming.
+// Editors that show a page an agent wrote moments ago reveal its text (once per editor).
 const revealed = new WeakSet<object>();
 
 export function RevealOverlay({ editor, docId }: EditorOverlayProps) {
@@ -83,19 +75,18 @@ export function RevealOverlay({ editor, docId }: EditorOverlayProps) {
     () => revealRequested(docId),
     () => false,
   );
-  const chat = useSyncExternalStore(
-    subscribe,
-    () => isOpenChat(docId),
-    () => false,
-  );
 
   useEffect(() => {
-    if (!requested && !chat) return;
+    if (!requested || revealed.has(editor)) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const reveal = (skipText: number) => {
-      const { set, totalMs } = revealDecorations(editor.state.doc, skipText);
+    const start = () => {
+      if (revealed.has(editor) || editor.isDestroyed) return;
+      // The body may arrive a moment after the editor does.
+      if (!editor.state.doc.textContent.trim()) return;
+      revealed.add(editor);
+      editor.off("update", start);
+      const { set, totalMs } = revealDecorations(editor.state.doc);
       editor.view.dispatch(editor.state.tr.setMeta(revealKey, set).setMeta("addToHistory", false));
-      if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         if (editor.isDestroyed) return;
         editor.view.dispatch(
@@ -103,28 +94,13 @@ export function RevealOverlay({ editor, docId }: EditorOverlayProps) {
         );
       }, totalMs);
     };
-    let length = editor.state.doc.textContent.length;
-    const onUpdate = () => {
-      if (editor.isDestroyed) return;
-      const before = length;
-      length = editor.state.doc.textContent.length;
-      if (requested && !revealed.has(editor)) {
-        // The body may arrive a moment after the editor does.
-        if (!editor.state.doc.textContent.trim()) return;
-        revealed.add(editor);
-        reveal(0);
-        return;
-      }
-      // Text added to a chat's page while the person is in the box below, not typing here.
-      if (chat && length > before && !editor.isFocused && takeRevealInPage(docId)) reveal(before);
-    };
-    editor.on("update", onUpdate);
-    if (requested) onUpdate();
+    editor.on("update", start);
+    start();
     return () => {
-      editor.off("update", onUpdate);
+      editor.off("update", start);
       if (timer) clearTimeout(timer);
     };
-  }, [editor, docId, requested, chat]);
+  }, [editor, requested]);
 
   return null;
 }

@@ -1,8 +1,8 @@
 # AGENTS.md - @lydie/plugin-chats
 
-Built-in plugin: chats with agents. A page with a `chat` property (the agent's id) is a
-conversation with a coding agent that runs on this computer and works on the workspace through
-Lydie's MCP tools.
+Built-in plugin: chats with agents. A chat is a conversation with a coding agent that runs on this
+computer and works on the workspace through Lydie's MCP tools. It is not a page: it has no body
+and no properties, it is not in the document tree, and the shell keeps it apart from the notes.
 
 Licence: AGPL-3.0-only.
 
@@ -21,26 +21,26 @@ Licence: AGPL-3.0-only.
 
 ## What it does
 
-- **A chat is a page.** "New chat" (`chats.new`, shown where `app.services.agents` exists: desktop
-  folder windows) makes a page under a top-level "Chats" page, with `chat: <agent id>` in its
-  properties, and opens it. The first message names the page (`chatTitle`).
-- **The conversation is the page's body**, in the ordinary editor: the person's messages are
-  block quotes, the agent's replies the Markdown between them. The main process appends to it
-  (`doc.updateBody` with an `append` edit, as the person, off the undo stack), so the chat is
-  searched, linked, synced and exported as any page, and can be edited.
-- **`ChatBody`** (a `body` document slot) keeps the editor where it is and, for a chat, adds under
-  it the turn and the box to write to it (Enter sends, Shift+Enter a new line; the draft is tab
-  state). The box's menu picks the agent (`doc.setProperties`); "Stop" cancels the turn; "Undo its
-  changes" runs `history.undoSession` for the chat's sessions.
+- **The sidebar's "Chats" section** (`Sidebar.tsx`, order 20: under the documents, above the
+  trash): the workspace's chats, newest first, six shown and the rest behind "Show all"; "+" beside
+  the title and "New chat" in the palette (`chats.new`) start one. A row's context menu opens it
+  in a new tab or deletes it. Without `app.services.agents` (the web app, a cloud workspace) the
+  section is not there.
+- **A chat's tab** (`ChatView.tsx`, `/chats/<id>`): the title (editable), what was said (the
+  person's messages as bubbles on the right, the agent's as Markdown), the turn, and the box to
+  write to it (Enter sends, Shift+Enter a new line; the draft is tab state). The box's menu picks
+  the agent for the next message; "Stop" cancels the turn; "Undo its changes" runs
+  `history.undoSession` for the chat's sessions; "Delete chat" asks first.
 - **The turn** (`present.ts`): while the agent works and has nothing to say, one line with a light
   running over it names the step it is on (`WorkStatus`, `workingLabel`: "Writing “Trip to
   Lisbon”", "Searching for “rent”"; Lydie's tools in plain words, other tools by the agent's own
   title). Once it writes, the steps fold into "Worked for 14 s · 5 steps" (a `<details>`), and
   after the turn the pages it changed are links ("Wrote Trip to Lisbon").
-- **The reply** streams as Markdown set like the page (`StreamingMarkdown`, @pierre/words), at
-  an even pace (`smooth.ts`: at least 90 characters a second, a backlog worked off in a sixth
-  of a second, never half a word). A reply that lands in the page without having been seen
-  streaming (Claude Code sends replies whole) is revealed there instead (`takeRevealInPage`).
+- **The reply** is Markdown set like a page (`StreamingMarkdown`, @pierre/words), written out at
+  an even pace (`smooth.ts`: at least 90 characters a second, a backlog worked off in a sixth of
+  a second, never half a word). A message that arrives while the chat is open is written out
+  that way even when it came whole (Claude Code sends replies whole), carrying on from what was
+  already shown as it streamed (`shownOfReply`); messages from before are shown at once.
 - **Following the agent** (`follow.ts`, `Follow.tsx`; "Following" in the box, on by default, a
   device setting): a `create_doc` call that has named its page opens a tab beside the chat at
   once (`/chats/writing/<chat>/<call>`: the title, "Writing", skeleton lines), without taking the
@@ -53,13 +53,12 @@ Licence: AGPL-3.0-only.
   the document, the file and what is saved are untouched, and the text is all there at once for
   search and screen readers. It is a way to show text that arrived whole: agents send a page's
   body in one call.
-- Without the service (the web app, a cloud workspace) a chat's page shows its conversation and a
-  note that it continues in the desktop app.
 - **Settings → Chats**: the agents, how each signs in, and an API key for those that take one
   (kept in the keychain by the shell; only "a key is stored" comes back).
 
 ## Not done
 
-Chats in cloud workspaces and on the web, attaching pages to a message (`@`), choosing a model,
-several agents on one task. The `chat` property shows in the properties panel. The pane that
-opens beside the chat appears at once (its content glides in; the layout has no animation).
+Chats in cloud workspaces and on the web, chats that sync between devices, attaching pages to a
+message (`@`), choosing a model, several agents on one task, a dot in the sidebar for a chat whose
+agent is working. The pane that opens beside the chat appears at once (its content glides in;
+the layout has no animation).

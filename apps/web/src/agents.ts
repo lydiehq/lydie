@@ -1,14 +1,19 @@
 // Desktop local-folder windows: chats with agents, through the agents service in the main process
-// (which starts the agents and writes the conversation into the page).
+// (which starts the agents and keeps the chats).
 import { agentsService } from "@lydie/agents/service";
-import type { AgentsServiceContract, ChatState } from "@lydie/agents/service";
+import type {
+  AgentsServiceContract,
+  ChatMessage,
+  ChatState,
+  ChatSummary,
+} from "@lydie/agents/service";
 import { serviceClient, toPlatformError } from "@lydie/platform";
 import type { ServiceChannel, ServiceDefinition } from "@lydie/platform";
 import type { Observable } from "@lydie/plugin-api";
 import type { AgentsApi } from "@lydie/plugin-api/hosted";
 
-const idle = (docId: string): ChatState => ({
-  docId,
+const idle = (chatId: string): ChatState => ({
+  chatId,
   agentId: null,
   status: "idle",
   text: "",
@@ -20,6 +25,34 @@ const idle = (docId: string): ChatState => ({
   sessionIds: [],
 });
 
+// A value the main process streams, followed only while something listens. `get` keeps returning
+// the last value it sent (one object, so it is stable for useSyncExternalStore).
+function streamed<T>(
+  initial: T,
+  subscribe: (listener: (value: T) => void) => () => void,
+  merge: (next: T) => T = (next) => next,
+): Observable<T> {
+  let value = initial;
+  let off: (() => void) | null = null;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => value,
+    subscribe(listener) {
+      listeners.add(listener);
+      off ??= subscribe((next) => {
+        value = merge(next);
+        for (const l of [...listeners]) l();
+      });
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size > 0) return;
+        off?.();
+        off = null;
+      };
+    },
+  };
+}
+
 // Null when the main process has no agents service (a shell older than this bundle).
 export async function createAgentsApi(channel: ServiceChannel): Promise<AgentsApi | null> {
   const client = serviceClient(
@@ -27,7 +60,7 @@ export async function createAgentsApi(channel: ServiceChannel): Promise<AgentsAp
     agentsService as unknown as ServiceDefinition<AgentsServiceContract>,
   );
   try {
-    await client.request("state", { docId: "00000000-0000-0000-0000-000000000000" });
+    await client.request("chats", null);
   } catch {
     return null;
   }
@@ -39,48 +72,44 @@ export async function createAgentsApi(channel: ServiceChannel): Promise<AgentsAp
       throw new Error(toPlatformError(error).detail);
     }
   };
+  const quiet = () => {};
 
-  // One observable per page, following the main process only while something listens.
-  const chats = new Map<string, Observable<ChatState>>();
-  const chat = (docId: string): Observable<ChatState> => {
-    let observable = chats.get(docId);
-    if (observable) return observable;
-    let state = idle(docId);
-    let off: (() => void) | null = null;
-    const listeners = new Set<() => void>();
-    observable = {
-      get: () => state,
-      subscribe(listener) {
-        listeners.add(listener);
-        off ??= client.subscribe(
-          "chat",
-          { docId },
-          (next) => {
-            // A main process older than this bundle sends less: what is missing is empty.
-            state = { ...idle(docId), ...next };
-            for (const l of [...listeners]) l();
-          },
-          () => {},
-        );
-        return () => {
-          listeners.delete(listener);
-          if (listeners.size > 0) return;
-          off?.();
-          off = null;
-        };
-      },
+  // One observable per chat.
+  const cached = <T>(make: (chatId: string) => Observable<T>) => {
+    const made = new Map<string, Observable<T>>();
+    return (chatId: string) => {
+      let observable = made.get(chatId);
+      if (!observable) made.set(chatId, (observable = make(chatId)));
+      return observable;
     };
-    chats.set(docId, observable);
-    return observable;
   };
 
   return {
     list: () => plain(client.request("agents", null)),
     setKey: (agentId, key) => plain(client.request("setKey", { agentId, key })),
-    chat,
+    chats: streamed<ChatSummary[]>([], (listener) =>
+      client.subscribe("chats", null, listener, quiet),
+    ),
+    create: (agentId) => plain(client.request("create", { agentId })),
+    rename: async (chatId, title) =>
+      void (await plain(client.request("rename", { chatId, title }))),
+    remove: async (chatId) => void (await plain(client.request("remove", { chatId }))),
+    chat: cached((chatId) =>
+      streamed(
+        idle(chatId),
+        (listener) => client.subscribe("chat", { chatId }, listener, quiet),
+        // A main process older than this bundle sends less: what is missing is empty.
+        (next) => ({ ...idle(chatId), ...next }),
+      ),
+    ),
+    messages: cached((chatId) =>
+      streamed<ChatMessage[]>([], (listener) =>
+        client.subscribe("messages", { chatId }, listener, quiet),
+      ),
+    ),
     send: async (input) => void (await plain(client.request("send", input))),
-    cancel: async (docId) => void (await plain(client.request("cancel", { docId }))),
-    permit: async (docId, requestId, optionId) =>
-      void (await plain(client.request("permit", { docId, requestId, optionId }))),
+    cancel: async (chatId) => void (await plain(client.request("cancel", { chatId }))),
+    permit: async (chatId, requestId, optionId) =>
+      void (await plain(client.request("permit", { chatId, requestId, optionId }))),
   };
 }

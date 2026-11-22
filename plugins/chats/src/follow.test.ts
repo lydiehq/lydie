@@ -25,7 +25,7 @@ const tool = (patch: Partial<ChatTool>): ChatTool => ({
 });
 
 const chat = (patch: Partial<ChatState>): ChatState => ({
-  docId: "chat",
+  chatId: "chat",
   agentId: "claude-code",
   status: "working",
   text: "",
@@ -114,9 +114,9 @@ describe("following an agent", () => {
 describe("followChat", () => {
   it("remembers what a chat acted on across remounts of its page", () => {
     const { opened, actions } = setup();
-    const named = chat({ docId: "c2", tools: [tool({ subject: "Plan" })] });
+    const named = chat({ chatId: "c2", tools: [tool({ subject: "Plan" })] });
     // First sight of the chat: taken as seen.
-    followChat(chat({ docId: "c2" }), true, actions);
+    followChat(chat({ chatId: "c2" }), true, actions);
     followChat(named, true, actions);
     // The pane opening beside remounts the chat, which reports the same state again.
     followChat(named, true, actions);
@@ -127,8 +127,8 @@ describe("followChat", () => {
 
   it("opens nothing while following is off, nor afterwards for what happened then", () => {
     const { opened, actions } = setup();
-    followChat(chat({ docId: "c3" }), false, actions);
-    const wrote = chat({ docId: "c3", pages: [{ id: "q1", change: "created" }] });
+    followChat(chat({ chatId: "c3" }), false, actions);
+    const wrote = chat({ chatId: "c3", pages: [{ id: "q1", change: "created" }] });
     followChat(wrote, false, actions);
     followChat(wrote, true, actions);
     expect(opened).toEqual([]);

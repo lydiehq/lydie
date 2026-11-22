@@ -1,4 +1,5 @@
-// The agents service as the UI sees it: which agents this device can run, and one chat per page.
+// The agents service as the UI sees it: which agents this device can run, and the workspace's
+// chats with them.
 // Types and the service name only, so the web bundle imports it without Node.
 import { defineService } from "@lydie/platform";
 
@@ -38,13 +39,20 @@ export type ChatPermission = {
 
 export type ChatErrorKind = "not-installed" | "auth" | "failed";
 
+// One thing said in a chat. An agent's turn can be several messages (it speaks, works, speaks).
+export type ChatMessage = { id: string; role: "user" | "agent"; text: string; at: number };
+
+// A chat as lists show it.
+export type ChatSummary = { id: string; title: string; agentId: string; updatedAt: number };
+
+// What a chat's agent is doing now. What was said is `messages`, apart.
 export type ChatState = {
-  docId: string;
+  chatId: string;
   // The agent the chat last ran with (null: nothing was sent since the app started).
   agentId: string | null;
   // starting: the agent's process is coming up. waiting: it asked for a permission.
   status: "idle" | "starting" | "working" | "waiting" | "error";
-  // The message the agent is writing now; it moves into the page when it is finished.
+  // The message the agent is writing now; it joins the chat's messages when it is finished.
   text: string;
   // The tool calls of the current turn, or of the last one until the next message; oldest first.
   tools: ChatTool[];
@@ -61,27 +69,37 @@ export type ChatState = {
 export type AgentsServiceContract = {
   requests: {
     agents: { input: null; output: AgentInfo[] };
-    state: { input: { docId: string }; output: ChatState };
-    // Resolves once the message is in the page and the turn has started; the turn itself is
+    // This workspace's chats, the most recently used first.
+    chats: { input: null; output: ChatSummary[] };
+    create: { input: { agentId: string }; output: ChatSummary };
+    rename: { input: { chatId: string; title: string }; output: null };
+    remove: { input: { chatId: string }; output: null };
+    messages: { input: { chatId: string }; output: ChatMessage[] };
+    state: { input: { chatId: string }; output: ChatState };
+    // Resolves once the message is in the chat and the turn has started; the turn itself is
     // followed on the `chat` stream.
-    send: { input: { docId: string; agentId: string; text: string }; output: null };
-    cancel: { input: { docId: string }; output: null };
+    send: { input: { chatId: string; agentId: string; text: string }; output: null };
+    cancel: { input: { chatId: string }; output: null };
     // `optionId` null: dismissed (the agent is told the request was cancelled).
-    permit: { input: { docId: string; requestId: string; optionId: string | null }; output: null };
+    permit: { input: { chatId: string; requestId: string; optionId: string | null }; output: null };
     // `key` null removes it.
     setKey: { input: { agentId: string; key: string | null }; output: AgentInfo[] };
   };
   streams: {
-    // The chat's state, on every change (the current one first).
-    chat: { params: { docId: string }; event: ChatState };
+    // The list of chats, whenever it changes (the current one first).
+    chats: { params: null; event: ChatSummary[] };
+    // A chat's state, on every change (the current one first).
+    chat: { params: { chatId: string }; event: ChatState };
+    // A chat's messages, whenever one is added (the current ones first).
+    messages: { params: { chatId: string }; event: ChatMessage[] };
   };
 };
 
 export const agentsService = defineService<AgentsServiceContract>("lydie-agents");
 
-export function idleChat(docId: string): ChatState {
+export function idleChat(chatId: string): ChatState {
   return {
-    docId,
+    chatId,
     agentId: null,
     status: "idle",
     text: "",

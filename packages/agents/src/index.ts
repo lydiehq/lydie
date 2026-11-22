@@ -14,11 +14,15 @@ export type {
   AgentInfo,
   AgentsServiceContract,
   ChatErrorKind,
+  ChatMessage,
   ChatPage,
   ChatPermission,
   ChatPermissionKind,
   ChatState,
+  ChatSummary,
   ChatTool,
   ChatToolStatus,
 } from "./service.ts";
-export { preamble, quoteMessage } from "./transcript.ts";
+export { createFileChatStore } from "./store.ts";
+export type { ChatRecord, ChatStore } from "./store.ts";
+export { chatTitle, NEW_CHAT_TITLE, preamble } from "./transcript.ts";

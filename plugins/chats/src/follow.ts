@@ -88,11 +88,11 @@ const chats = new Map<string, Followed>();
 // Follows a chat's agent, given the chat's newest state. `enabled` false: nothing is opened, and
 // what happens meanwhile is not opened later either.
 export function followChat(state: ChatState, enabled: boolean, actions: FollowActions): void {
-  let followed = chats.get(state.docId);
+  let followed = chats.get(state.chatId);
   if (!followed) {
     // What had happened before this page was first opened is not replayed.
     followed = newFollowed();
-    chats.set(state.docId, followed);
+    chats.set(state.chatId, followed);
     adopt(state, followed);
   } else if (enabled) {
     follow(state, followed, actions);
@@ -123,7 +123,7 @@ export function follow(state: ChatState, followed: Followed, actions: FollowActi
   }
 
   for (const tool of state.tools) {
-    const key = writingKey(state.docId, tool.id);
+    const key = writingKey(state.chatId, tool.id);
     if (tool.name === "create_doc" && tool.subject && !followed.tools.has(tool.id)) {
       // The agent has named the page it is writing: it gets its tab now, seconds before it exists.
       if (tool.status === "pending" || tool.status === "in_progress") {
@@ -159,37 +159,3 @@ export function follow(state: ChatState, followed: Followed, actions: FollowActi
     followed.pending = [];
   }
 }
-
-// ---- A chat's own page
-
-// How much of the reply being written the chat has shown (it paces what arrives in bursts), by
-// chat. When the reply lands in the page having hardly been seen, the page reveals it instead.
-const shownOfReply = new Map<string, number>();
-
-export function noteReplyShown(chatId: string, shown: number, total: number): void {
-  shownOfReply.set(chatId, total > 0 ? shown / total : 1);
-}
-
-// Whether text that just landed in the chat's page should be revealed there. Read once per
-// landing: the next reply starts unseen.
-export function takeRevealInPage(chatId: string): boolean {
-  const ratio = shownOfReply.get(chatId) ?? 0;
-  shownOfReply.delete(chatId);
-  return ratio < 0.8;
-}
-
-// Pages that are chats with a live box under them (their editors reveal what the agent adds).
-const openChats = new Map<string, number>();
-
-export function chatOpened(chatId: string): () => void {
-  openChats.set(chatId, (openChats.get(chatId) ?? 0) + 1);
-  emit();
-  return () => {
-    const left = (openChats.get(chatId) ?? 1) - 1;
-    if (left > 0) openChats.set(chatId, left);
-    else openChats.delete(chatId);
-    emit();
-  };
-}
-
-export const isOpenChat = (docId: string) => openChats.has(docId);

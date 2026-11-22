@@ -2,7 +2,8 @@
 // window's vault. Each chat's agent gets an MCP server of its own on 127.0.0.1, with a token that
 // lives only in this process, so the folder's MCP toggle (Settings) is left as the person set it.
 // Electron-free so it is unit-tested directly.
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { realpathSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 
@@ -21,8 +22,8 @@ export const agentKeySecret = (agentId: string) => `agent-key:${agentId}`;
 
 // The directory a chat's agent starts in: empty, outside the folder, so the agent reaches the
 // notes through MCP (recorded, shown as suggestions, undoable) and not as files.
-export async function chatDirectory(dataDir: string, docId: string): Promise<string> {
-  const dir = join(dataDir, "agents", docId);
+export async function chatDirectory(dataDir: string, chatId: string): Promise<string> {
+  const dir = join(dataDir, "agents", chatId);
   await mkdir(dir, { recursive: true });
   return dir;
 }
@@ -79,25 +80,23 @@ export function workspaceChange(event: LydieEvent): WorkspaceChange | null {
   }
 }
 
-export function chatHost(host: VaultHost, startMcp: StartMcp = startChatMcp): ChatHost {
+// Where a folder's chats are kept: the person's data folder, not the folder itself (chats are not
+// notes, and `.lydie/` is meant to be synced).
+export function chatsDirectory(dataDir: string, folder: string): string {
+  const hash = createHash("sha256").update(realpathSync(folder)).digest("hex").slice(0, 24);
+  return join(dataDir, "chats", hash);
+}
+
+export async function chatHost(
+  host: VaultHost,
+  dataDir: string,
+  startMcp: StartMcp = startChatMcp,
+): Promise<ChatHost> {
+  const { createFileChatStore } = await import("@lydie/agents");
   return {
     key: host.folder,
     workspace: basename(host.folder),
-    async transcript(docId) {
-      const [row] = await host.backend.query("doc.get", { id: docId, includeBody: true });
-      if (!row) throw new Error("This page no longer exists");
-      return row.body?.markdown ?? "";
-    },
-    // The conversation is the person's page, written as them and kept off their undo stack: what
-    // the agent does to other pages goes through MCP as the agent.
-    async append(docId, markdown) {
-      await host.indexed;
-      await host.backend.execute(
-        "doc.updateBody",
-        { id: docId, edits: [{ type: "append", newStr: markdown }] },
-        { history: false },
-      );
-    },
+    store: createFileChatStore(chatsDirectory(dataDir, host.folder)),
     async mcp() {
       const token = randomBytes(32).toString("base64url");
       return { ...(await startMcp(host, token)), token };
@@ -113,9 +112,9 @@ export function chatHost(host: VaultHost, startMcp: StartMcp = startChatMcp): Ch
   };
 }
 
-const docId = z.string().regex(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i);
+const chatId = z.string().regex(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i);
 const agentId = z.string().regex(/^[a-z][a-z0-9-]{0,40}$/);
-const chat = z.object({ docId });
+const chat = z.object({ chatId });
 
 // What went wrong, for the person: the window shows the message as it is (`PlatformError.detail`).
 async function said<T>(run: () => Promise<T>): Promise<T> {
@@ -155,7 +154,7 @@ export function createAgents(options: {
         createAgentManager({
           client: { name: "lydie", version: options.version },
           ...(options.agents ? { agents: options.agents } : {}),
-          cwd: (docId) => chatDirectory(options.dataDir, docId),
+          cwd: (chatId) => chatDirectory(options.dataDir, chatId),
           // No keychain (a Linux session without one): agents still run on their own sign-in.
           key: (agentId) => options.secrets.get(agentKeySecret(agentId)).catch(() => null),
         }),
@@ -174,34 +173,107 @@ export function registerAgentsService(
   hostFor: (caller: ServiceCaller) => Promise<ChatHost>,
   secrets: AgentSecrets,
 ): void {
+  // A stream that needs the manager, and maybe the window's workspace, before it can start.
+  const later =
+    <P, E>(
+      start: (
+        params: P,
+        emit: (event: E) => void,
+        manager: AgentManager,
+        caller: ServiceCaller,
+      ) => Promise<() => void> | (() => void),
+    ) =>
+    (params: P, emit: (event: E) => void, caller: ServiceCaller) => {
+      let off: (() => void) | null = null;
+      let closed = false;
+      void agents
+        .manager()
+        .then((manager) => start(params, emit, manager, caller))
+        .then(
+          (stop) => {
+            if (closed) stop();
+            else off = stop;
+          },
+          (error: unknown) => console.error("[agents]", error),
+        );
+      return () => {
+        closed = true;
+        off?.();
+      };
+    };
+  const withHost = async (caller: ServiceCaller) =>
+    Promise.all([agents.manager(), hostFor(caller)]);
+
   services.register<AgentsServiceContract>(agentsService, {
     requests: {
       agents: { input: z.null(), handle: async () => (await agents.manager()).agents() },
-      state: { input: chat, handle: async ({ docId }) => (await agents.manager()).state(docId) },
-      send: {
-        input: z.object({ docId, agentId, text: z.string().min(1).max(200_000) }),
+      chats: {
+        input: z.null(),
+        handle: (_, caller) =>
+          said(async () => {
+            const [manager, host] = await withHost(caller);
+            return manager.chats(host);
+          }),
+      },
+      create: {
+        input: z.object({ agentId }),
         handle: (input, caller) =>
           said(async () => {
-            const [manager, host] = await Promise.all([agents.manager(), hostFor(caller)]);
+            const [manager, host] = await withHost(caller);
+            return manager.create(host, input);
+          }),
+      },
+      rename: {
+        input: z.object({ chatId, title: z.string().max(200) }),
+        handle: ({ chatId, title }, caller) =>
+          said(async () => {
+            const [manager, host] = await withHost(caller);
+            await manager.rename(host, chatId, title);
+            return null;
+          }),
+      },
+      remove: {
+        input: chat,
+        handle: ({ chatId }, caller) =>
+          said(async () => {
+            const [manager, host] = await withHost(caller);
+            await manager.remove(host, chatId);
+            return null;
+          }),
+      },
+      messages: {
+        input: chat,
+        handle: ({ chatId }, caller) =>
+          said(async () => {
+            const [manager, host] = await withHost(caller);
+            return manager.messages(host, chatId);
+          }),
+      },
+      state: { input: chat, handle: async ({ chatId }) => (await agents.manager()).state(chatId) },
+      send: {
+        input: z.object({ chatId, agentId, text: z.string().min(1).max(200_000) }),
+        handle: (input, caller) =>
+          said(async () => {
+            const [manager, host] = await withHost(caller);
             await manager.send(host, input);
             return null;
           }),
       },
       cancel: {
         input: chat,
-        async handle({ docId }) {
-          (await agents.manager()).cancel(docId);
+        async handle({ chatId }) {
+          (await agents.manager()).cancel(chatId);
           return null;
         },
       },
       permit: {
         input: z.object({
-          docId,
+          chatId,
           requestId: z.string().min(1).max(40),
           optionId: z.string().min(1).max(200).nullable(),
         }),
-        async handle({ docId, requestId, optionId }) {
-          (await agents.manager()).permit(docId, requestId, optionId);
+        async handle({ chatId, requestId, optionId }) {
+          (await agents.manager()).permit(chatId, requestId, optionId);
           return null;
         },
       },
@@ -220,19 +292,21 @@ export function registerAgentsService(
       },
     },
     streams: {
+      chats: {
+        params: z.null(),
+        subscribe: later(async (_, emit, manager, caller) =>
+          manager.subscribeChats(await hostFor(caller), emit),
+        ),
+      },
       chat: {
         params: chat,
-        subscribe({ docId }, emit) {
-          let off: (() => void) | null = null;
-          let closed = false;
-          void agents.manager().then((manager) => {
-            if (!closed) off = manager.subscribe(docId, emit);
-          });
-          return () => {
-            closed = true;
-            off?.();
-          };
-        },
+        subscribe: later(({ chatId }, emit, manager) => manager.subscribe(chatId, emit)),
+      },
+      messages: {
+        params: chat,
+        subscribe: later(async ({ chatId }, emit, manager, caller) =>
+          manager.subscribeMessages(await hostFor(caller), chatId, emit),
+        ),
       },
     },
   });

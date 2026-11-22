@@ -1,16 +1,25 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { agentsService } from "@lydie/agents/service";
-import type { ChatState } from "@lydie/agents/service";
+import type { ChatMessage, ChatState, ChatSummary } from "@lydie/agents/service";
 
 import {
   agentKeySecret,
   agentsFromEnv,
   chatDirectory,
   chatHost,
+  chatsDirectory,
   createAgents,
   registerAgentsService,
 } from "./agents.ts";
@@ -52,21 +61,17 @@ async function setup() {
   vaults = new VaultManager({ dataDir, onClose: (f) => made.closeWorkspace(f) });
   const host = await vaults.acquire(folder, "window");
   const services = new ServiceRegistry();
-  registerAgentsService(services, made, async () => chatHost(host), secrets);
-  const page = (await host.backend.execute("doc.create", {
-    workspaceId: host.vault.workspaceId,
-    title: "Chat",
-    properties: { chat: "fake" },
-  })) as { id: string };
+  registerAgentsService(services, made, async () => chatHost(host, dataDir), secrets);
   const caller = { windowId: "window" };
   const request = (method: string, input: unknown) =>
     services.request(agentsService.name, method, input, caller);
+  const chat = (await request("create", { agentId: "fake" })) as ChatSummary;
   const settled = () =>
     new Promise<ChatState>((resolve) => {
       const off = services.subscribe(
         agentsService.name,
         "chat",
-        { docId: page.id },
+        { chatId: chat.id },
         (event) => {
           const state = event as ChatState;
           if (state.agentId === null || (state.status !== "idle" && state.status !== "error")) {
@@ -78,30 +83,44 @@ async function setup() {
         caller,
       );
     });
-  return { base, folder, dataDir, host, stored, page, request, settled };
+  return { base, folder, dataDir, host, stored, chat, request, settled };
 }
 
-test("a message and its reply are written into the chat's page, and to its file", async () => {
-  const { folder, page, request, settled } = await setup();
-  await request("send", { docId: page.id, agentId: "fake", text: "hello" });
+test("a chat is kept in the person's data folder, not among the notes", async () => {
+  const { folder, dataDir, chat, request, settled } = await setup();
+  const before = readdirSync(folder).sort();
+  await request("send", { chatId: chat.id, agentId: "fake", text: "hello" });
   const state = await settled();
   expect(state.error).toBeNull();
-  const file = readFileSync(join(folder, "Chat.md"), "utf8");
-  expect(file).toContain("chat: fake");
-  expect(file).toContain("> hello\n\nblocks:2 said:hello");
+  const messages = (await request("messages", { chatId: chat.id })) as ChatMessage[];
+  expect(messages.map((m) => `${m.role}: ${m.text}`)).toEqual([
+    "user: hello",
+    "agent: blocks:2 said:hello",
+  ]);
+  expect(await request("chats", null)).toEqual([
+    expect.objectContaining({ id: chat.id, title: "hello", agentId: "fake" }),
+  ]);
+  // One file for the chat, outside the folder; the folder has nothing new.
+  const file = join(chatsDirectory(dataDir, folder), `${chat.id}.json`);
+  expect(JSON.parse(readFileSync(file, "utf8")).messages).toHaveLength(2);
+  expect(readdirSync(folder).sort()).toEqual(before);
+
+  await request("remove", { chatId: chat.id });
+  expect(existsSync(file)).toBe(false);
+  expect(await request("chats", null)).toEqual([]);
 });
 
 test("the agent starts in a directory of its own, outside the folder", async () => {
-  const { dataDir, folder, page } = await setup();
-  const dir = await chatDirectory(dataDir, page.id);
-  expect(dir).toBe(join(dataDir, "agents", page.id));
+  const { dataDir, folder, chat } = await setup();
+  const dir = await chatDirectory(dataDir, chat.id);
+  expect(dir).toBe(join(dataDir, "agents", chat.id));
   expect(existsSync(dir)).toBe(true);
   expect(dir.startsWith(folder)).toBe(false);
 });
 
 test("a chat's MCP server answers its own token only, and reports the session", async () => {
-  const { host } = await setup();
-  const mcp = await chatHost(host).mcp("doc");
+  const { host, dataDir } = await setup();
+  const mcp = await (await chatHost(host, dataDir)).mcp("chat");
   try {
     const initialize = (token: string) =>
       fetch(mcp.url, {
@@ -133,9 +152,9 @@ test("a chat's MCP server answers its own token only, and reports the session", 
 });
 
 test("a chat hears of the pages an agent session changes, not of the person's own", async () => {
-  const { host } = await setup();
+  const { host, dataDir } = await setup();
   const seen: unknown[] = [];
-  const off = chatHost(host).changes((change) => seen.push(change));
+  const off = (await chatHost(host, dataDir)).changes((change) => void seen.push(change));
   const { workspaceId } = host.vault;
   await host.backend.execute("doc.create", { workspaceId, title: "Mine" });
   const agent = host.vault.runtime.as(
@@ -166,11 +185,12 @@ test("an API key is kept in the secret store and only its presence is reported",
   await expect(request("setKey", { agentId: "nobody", key: "x" })).rejects.toThrow("no API key");
 });
 
-test("requests name a page by its id, nothing else", async () => {
+test("requests name a chat by its id, nothing else", async () => {
   const { request } = await setup();
   await expect(
-    request("send", { docId: "../../etc", agentId: "fake", text: "hi" }),
+    request("send", { chatId: "../../etc", agentId: "fake", text: "hi" }),
   ).rejects.toThrow();
+  await expect(request("remove", { chatId: "../../etc" })).rejects.toThrow();
 });
 
 test("LYDIE_AGENTS replaces the built-in agents", () => {
