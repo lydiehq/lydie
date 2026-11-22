@@ -38,10 +38,10 @@ type Piece = { from: number; to: number; node: boolean; turn: number };
 // A list item's marker (its bullet, number or checkbox) shows with the item's first word.
 const ITEM = /^(listItem|taskItem)$/;
 
-function pieces(doc: ProseMirrorNode): { all: Piece[]; turns: number } {
+function pieces(doc: ProseMirrorNode, from: number, to: number): { all: Piece[]; turns: number } {
   const all: Piece[] = [];
   let turn = 0;
-  doc.descendants((node, pos) => {
+  doc.nodesBetween(from, to, (node, pos) => {
     if (node.isText) {
       for (const [from, to] of wordRanges(node.text ?? "")) {
         all.push({ from: pos + from, to: pos + to, node: false, turn: turn++ });
@@ -69,12 +69,53 @@ export type RevealRun = { startedAt: number; stepMs: number; totalMs: number; en
 
 export const revealRuns = new WeakMap<object, RevealRun>();
 
-// The decorations that reveal `doc`, and the run they are: its pace and where its pieces end.
-export function revealDecorations(doc: ProseMirrorNode): { set: DecorationSet; run: RevealRun } {
-  const { all, turns } = pieces(doc);
+// A stretch of a document, as positions.
+export type Range = { from: number; to: number };
+
+// What an edit changed, as whole top-level blocks: the blocks of `before` it replaced, and the
+// ones that stand in their place in `after`. Null when the two are the same. Blocks that are
+// equal at the start and at the end are untouched, so a rewritten section is only that section.
+export function changedBlocks(
+  before: ProseMirrorNode,
+  after: ProseMirrorNode,
+): { old: Range; new: Range } | null {
+  const least = Math.min(before.childCount, after.childCount);
+  let head = 0;
+  let headSize = 0;
+  while (head < least && before.child(head).eq(after.child(head))) {
+    headSize += before.child(head).nodeSize;
+    head += 1;
+  }
+  if (head === before.childCount && head === after.childCount) return null;
+  let tail = 0;
+  let tailSize = 0;
+  while (
+    tail < least - head &&
+    before.child(before.childCount - 1 - tail).eq(after.child(after.childCount - 1 - tail))
+  ) {
+    tailSize += before.child(before.childCount - 1 - tail).nodeSize;
+    tail += 1;
+  }
+  return {
+    old: { from: headSize, to: before.content.size - tailSize },
+    new: { from: headSize, to: after.content.size - tailSize },
+  };
+}
+
+// The decorations that reveal `doc` (or only `range` of it), and the run they are: its pace and
+// where its pieces end. `holdMs`: how long nothing shows before the first piece does.
+export function revealDecorations(
+  doc: ProseMirrorNode,
+  range: Range = { from: 0, to: doc.content.size },
+  holdMs = 0,
+): { set: DecorationSet; run: RevealRun } {
+  const { all, turns } = pieces(doc, range.from, range.to);
   const { stepMs, totalMs } = pace(turns);
   const decorations = all.map((piece) => {
-    const attrs = { class: PIECE, style: `transition-delay:${Math.round(piece.turn * stepMs)}ms` };
+    const attrs = {
+      class: PIECE,
+      style: `transition-delay:${Math.round(holdMs + piece.turn * stepMs)}ms`,
+    };
     return piece.node
       ? Decoration.node(piece.from, piece.to, attrs)
       : Decoration.inline(piece.from, piece.to, attrs);
@@ -84,7 +125,8 @@ export function revealDecorations(doc: ProseMirrorNode): { set: DecorationSet; r
   return {
     set: DecorationSet.create(doc, decorations),
     run: {
-      startedAt: Date.now(),
+      // The caret waits where the first piece will be while nothing shows yet.
+      startedAt: Date.now() + holdMs,
       stepMs,
       totalMs,
       ends: ends.length ? ends : all.map((p) => p.to),

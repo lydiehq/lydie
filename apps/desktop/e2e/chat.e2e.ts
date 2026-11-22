@@ -187,6 +187,37 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
     await view.getByLabel("25% of its context used").waitFor();
   });
 
+  it("shows an edit where it happens: the page opens, the old passage gives way to the new", async () => {
+    const view = page.locator("[data-testid=tab-view][data-focused]");
+    const message = view.getByRole("textbox", { name: "Message" });
+    await message.pressSequentially("rewrite @No");
+    await view
+      .getByRole("listbox", { name: "Mention a page" })
+      .getByRole("option", { name: /Note/ })
+      .first()
+      .waitFor({ timeout: 10_000 });
+    await message.press("Enter");
+    // Whether the old passage was seen dimmed over the new one, at any moment from here on.
+    await page.evaluate(() => {
+      const w = window as any;
+      w.__ghost = false;
+      new MutationObserver(() => {
+        if (document.querySelector("[data-testid=agent-edit-ghost]")) w.__ghost = true;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await message.press("Enter");
+    // The page is beside the chat as soon as the edit names it, before it changes.
+    const beside = page.locator("[data-testid=tab-view]:not([data-focused]) [data-doc-content]");
+    await beside.getByText("A note.").waitFor({ timeout: 10_000 });
+    await beside
+      .getByText("A note, rewritten to be longer than it was.")
+      .waitFor({ timeout: 10_000 });
+    expect(await page.evaluate(() => (window as any).__ghost)).toBe(true);
+    await view.getByText("I rewrote it.").waitFor();
+    // The copy of the old passage is gone again.
+    await page.getByTestId("agent-edit-ghost").waitFor({ state: "detached" });
+  });
+
   it("asks from anywhere about the open page, in a chat that docks in the corner", async () => {
     await page
       .getByRole("tree", { name: "Documents" })

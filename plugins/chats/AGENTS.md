@@ -108,6 +108,16 @@ Licence: AGPL-3.0-only.
   the document, the file and what is saved are untouched, and the text is all there at once for
   search and screen readers. It is a way to show text that arrived whole: agents send a page's
   body in one call.
+- **An edit, where it happens** (`follow.ts` `armEdit`, `RevealOverlay`, `ghost.ts`): an
+  `update_doc` call names its page before it says what changes (Claude Code's adapter sends a
+  call's input a top-level field at a time: `id` a second or more before `edits`, which arrive
+  whole, old and new text together, just before the change). So the page opens beside the chat
+  when the call names it, with the agent's caret waiting at its top. When the change reaches
+  the editor (a transaction from outside while the page is armed), `changedBlocks` finds the
+  top-level blocks it replaced: a copy of how they looked (`ghostOf`, a sibling of the editor's
+  element, never in the document) stays over their place, dims and leaves in 0.75 s, and then
+  the new blocks are revealed word by word with the caret, only there. The new text is whole
+  from the start: this replays it. Nothing of it with reduced motion.
 - **Settings → Chats**: the agents, how each signs in, and an API key for those that take one
   (kept in the keychain by the shell; only "a key is stored" comes back).
 

@@ -67,6 +67,32 @@ export function revealRequested(docId: string, now = Date.now()): boolean {
   return false;
 }
 
+// Pages an agent is editing right now: an editor that shows one plays the change when it lands
+// (the old passage dims and gives way, the new one is written in). By page, until when.
+const editing = new Map<string, number>();
+// After the call is over, a change may still be on its way to the editor for this long.
+const EDIT_LANDS_MS = 1500;
+
+export function armEdit(docId: string, writer: string | null, now = Date.now()) {
+  editing.set(docId, now + 120_000);
+  if (writer) writers.set(docId, writer);
+  emit();
+}
+
+export function disarmEdit(docId: string, now = Date.now()) {
+  if (!editing.has(docId)) return;
+  editing.set(docId, now + EDIT_LANDS_MS);
+  setTimeout(emit, EDIT_LANDS_MS + 20);
+}
+
+export function editArmed(docId: string, now = Date.now()): boolean {
+  const until = editing.get(docId);
+  if (until === undefined) return false;
+  if (now <= until) return true;
+  editing.delete(docId);
+  return false;
+}
+
 // At most this many pages the agent edits (not writes) are opened beside the chat in one turn.
 const MAX_EDITED_OPENED = 3;
 
@@ -86,6 +112,9 @@ export type Followed = {
   // Placeholders waiting for their page, oldest first.
   pending: string[];
   editedOpened: number;
+  // The pages its running edits are on, by call; and the pages opened beside this turn.
+  editing: Map<string, string>;
+  opened: Set<string>;
 };
 
 export const newFollowed = (): Followed => ({
@@ -94,6 +123,8 @@ export const newFollowed = (): Followed => ({
   pages: new Set(),
   pending: [],
   editedOpened: 0,
+  editing: new Map(),
+  opened: new Set(),
 });
 
 // Kept here, not in the chat's component: opening a pane beside the chat remounts it, and what
@@ -124,6 +155,8 @@ export function adopt(state: ChatState, followed: Followed): void {
   followed.pages = new Set(state.pages.map((page) => page.id));
   followed.pending = [];
   followed.editedOpened = 0;
+  followed.editing = new Map();
+  followed.opened = new Set();
 }
 
 // Acts on what is new in `state` since the last call for this chat.
@@ -135,6 +168,26 @@ export function follow(state: ChatState, followed: Followed, actions: FollowActi
     followed.pages.clear();
     followed.pending = [];
     followed.editedOpened = 0;
+    followed.editing = new Map();
+    followed.opened = new Set();
+  }
+
+  // An edit names its page before it says what changes (the agent is still writing that): the
+  // page opens beside now, and its editor is told a change is coming.
+  for (const tool of state.tools) {
+    const running = tool.status === "pending" || tool.status === "in_progress";
+    if (tool.name === "update_doc" && tool.docId && running && !followed.editing.has(tool.id)) {
+      followed.editing.set(tool.id, tool.docId);
+      armEdit(tool.docId, actions.writer ?? null);
+      if (!followed.opened.has(tool.docId) && followed.editedOpened < MAX_EDITED_OPENED) {
+        followed.editedOpened += 1;
+        followed.opened.add(tool.docId);
+        actions.openBeside(actions.docPath(tool.docId));
+      }
+    } else if (!running && followed.editing.has(tool.id)) {
+      disarmEdit(followed.editing.get(tool.id)!);
+      followed.editing.delete(tool.id);
+    }
   }
 
   // Pages first: a page it edited opens before the tab of the one it starts writing in the same
@@ -148,8 +201,13 @@ export function follow(state: ChatState, followed: Followed, actions: FollowActi
       // The placeholder's tab becomes the page; without one the page opens beside the chat.
       if (key) setWriting(key, { ...writings.get(key)!, docId: page.id });
       else actions.openBeside(actions.docPath(page.id));
-    } else if (page.change === "edited" && followed.editedOpened < MAX_EDITED_OPENED) {
+    } else if (
+      page.change === "edited" &&
+      !followed.opened.has(page.id) &&
+      followed.editedOpened < MAX_EDITED_OPENED
+    ) {
       followed.editedOpened += 1;
+      followed.opened.add(page.id);
       actions.openBeside(actions.docPath(page.id));
     }
   }

@@ -117,6 +117,6 @@ two in step.
 ## Tests
 
 `bun --filter=@lydie/agents run test`: the file store, and the manager against
-`test/fake-agent.ts`, a scripted ACP agent run with Bun (chats listed, renamed, removed and still
+`test/fake-agent.ts`, a scripted ACP agent run with Bun (`rewrite @Page` edits the page it is pointed at; chats listed, renamed, removed and still
 there after a restart; streaming, tool calls, permissions, cancelling, a crash, not signed in, not
 installed, a page written through MCP: `write <title>` makes a real `create_doc` call). The desktop app's `src/main/agents.test.ts` and `e2e/chat.e2e.ts` use the same agent.

@@ -114,6 +114,29 @@ async function prompt(id: number, params: Record<string, unknown>) {
     say(`I wrote ${title}.`);
     return done();
   }
+  if (text.startsWith("rewrite")) {
+    // An edit of the page the message points at with "@": the call names the page, and a
+    // moment later what it changes there.
+    const id = /page id ([0-9a-f-]{36})/.exec(text)?.[1] ?? "";
+    const edits = [
+      { type: "replace", oldStr: "A note.", newStr: "A note, rewritten to be longer than it was." },
+    ];
+    const call = { toolCallId: "u1", name: "mcp__lydie__update_doc" };
+    update({
+      sessionUpdate: "tool_call",
+      ...call,
+      title: "lydie: update_doc",
+      status: "pending",
+      rawInput: {},
+    });
+    update({ sessionUpdate: "tool_call_update", ...call, rawInput: { id } });
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    update({ sessionUpdate: "tool_call_update", ...call, rawInput: { id, edits } });
+    await callTool("update_doc", { id, edits }).catch(() => {});
+    update({ sessionUpdate: "tool_call_update", ...call, status: "completed" });
+    say("I rewrote it.");
+    return done();
+  }
   if (text.startsWith("ask")) {
     const askId = nextId++;
     const outcome = await new Promise<{ outcome: { outcome: string; optionId?: string } }>(

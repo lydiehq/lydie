@@ -2,11 +2,21 @@
 // agent is still writing it, and the reveal of its text when it lands in an editor.
 import { docPath, pageColumnClass, Portal, useApp } from "@lydie/plugin-api";
 import type { EditorOverlayProps, ViewProps } from "@lydie/plugin-api";
+import type { EditorState, Transaction } from "@lydie/plugin-api/editor";
 import { WorkStatus } from "@lydie/plugin-api/ui";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { revealRequested, revealWriter, subscribe, writingKeyOf, writingOf } from "./follow.ts";
 import {
+  editArmed,
+  revealRequested,
+  revealWriter,
+  subscribe,
+  writingKeyOf,
+  writingOf,
+} from "./follow.ts";
+import { GHOST_MS, ghostOf } from "./ghost.ts";
+import {
+  changedBlocks,
   revealDecorations,
   revealedViews,
   revealKey,
@@ -14,6 +24,9 @@ import {
   revealRuns,
 } from "./reveal.ts";
 import type { RevealRun } from "./reveal.ts";
+
+// How the editor marks a change that came from outside it (the file, another writer).
+const EXTERNAL = "lydie:external";
 
 const LINES = ["w-11/12", "w-full", "w-4/5", "w-full", "w-3/5", "w-10/12", "w-2/3"];
 
@@ -116,7 +129,66 @@ export function RevealOverlay({ editor, docId }: EditorOverlayProps) {
     };
   }, [editor, requested]);
 
-  if (!run) return null;
+  // A page the agent is editing: when the change lands here, the passage it replaces dims and
+  // gives way, and the new one is written in where it was. Until then the caret waits.
+  const armed = useSyncExternalStore(
+    subscribe,
+    () => editArmed(docId),
+    () => false,
+  );
+  useEffect(() => {
+    if (!armed) return;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let show: (() => void) | null = null;
+    let change: ReturnType<typeof changedBlocks> = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const before = ({
+      transaction,
+      nextState,
+    }: {
+      transaction: Transaction;
+      nextState: EditorState;
+    }) => {
+      show = null;
+      change = null;
+      // The agent's change comes from outside; what the person types here is theirs.
+      if (still || !transaction.docChanged || transaction.getMeta("uiEvent")) return;
+      if (!transaction.getMeta(EXTERNAL) && editor.view.hasFocus()) return;
+      change = changedBlocks(editor.state.doc, nextState.doc);
+      if (change) show = ghostOf(editor.view, change.old);
+    };
+    const after = () => {
+      const landed = change;
+      if (!landed || editor.isDestroyed) return;
+      change = null;
+      show?.();
+      const hold = show ? GHOST_MS : 0;
+      const { set, run: begun } = revealDecorations(editor.state.doc, landed.new, hold);
+      revealRuns.set(editor.view, begun);
+      setRun(begun);
+      editor.view.dispatch(editor.state.tr.setMeta(revealKey, set).setMeta("addToHistory", false));
+      // The passage comes into view.
+      const at = editor.view.domAtPos(Math.min(landed.new.from + 1, editor.state.doc.content.size));
+      const block = at.node instanceof HTMLElement ? at.node : at.node.parentElement;
+      block?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (editor.isDestroyed) return;
+        editor.view.dispatch(
+          editor.state.tr.setMeta(revealKey, "stop").setMeta("addToHistory", false),
+        );
+      }, hold + begun.totalMs);
+    };
+    editor.on("beforeTransaction", before);
+    editor.on("transaction", after);
+    return () => {
+      editor.off("beforeTransaction", before);
+      editor.off("transaction", after);
+      if (timer) clearTimeout(timer);
+    };
+  }, [armed, editor]);
+
+  if (!run && !armed) return null;
   return (
     <WriterCaret editor={editor} run={run} name={revealWriter(docId) ?? "Agent"} onDone={setRun} />
   );
@@ -131,7 +203,8 @@ function WriterCaret({
   onDone,
 }: {
   editor: EditorOverlayProps["editor"];
-  run: RevealRun;
+  // Null: it waits at the top of the page for what the agent is about to change.
+  run: RevealRun | null;
   name: string;
   // Called with null when the reveal is over.
   onDone: (run: null) => void;
@@ -148,7 +221,7 @@ function WriterCaret({
     scroller?.addEventListener("wheel", onWheel, { passive: true });
     const tick = () => {
       const node = caret.current;
-      const position = editor.isDestroyed ? null : revealPosition(run, Date.now());
+      const position = editor.isDestroyed ? null : run ? revealPosition(run, Date.now()) : 1;
       if (position === null || !node) {
         onDone(null);
         return;
@@ -159,7 +232,7 @@ function WriterCaret({
       node.style.height = `${Math.max(14, Math.round(box.bottom - box.top))}px`;
       node.style.opacity = "1";
       // The page follows the writing down.
-      if (scroller && !handScrolled) {
+      if (run && scroller && !handScrolled) {
         const edge = scroller.getBoundingClientRect().bottom - 96;
         if (box.bottom > edge) scroller.scrollTop += box.bottom - edge;
       }
@@ -176,6 +249,7 @@ function WriterCaret({
     <Portal container={document.body}>
       <div
         ref={caret}
+        data-agent-caret=""
         aria-hidden
         className="pointer-events-none fixed top-0 left-0 z-30 w-0.5 rounded-full bg-indigo-500 opacity-0 transition-[transform,height] duration-75 ease-linear motion-reduce:hidden"
       >

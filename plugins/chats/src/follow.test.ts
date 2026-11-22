@@ -4,6 +4,7 @@ import type { ChatState, ChatTool } from "@lydie/plugin-api/hosted";
 
 import {
   adopt,
+  editArmed,
   follow,
   followChat,
   newFollowed,
@@ -83,6 +84,21 @@ describe("following an agent", () => {
     follow(chat({ pages }), followed, actions);
     expect(opened).toEqual(["/d/a", "/d/b", "/d/c"]);
     expect(revealRequested("a")).toBe(false);
+  });
+
+  it("opens a page when an edit names it, tells its editor, and opens it once", () => {
+    const { opened, actions, followed } = setup();
+    const edit = tool({ id: "e1", name: "update_doc", docId: "p9" });
+    follow(chat({ tools: [edit] }), followed, actions);
+    expect(opened).toEqual(["/d/p9"]);
+    expect(editArmed("p9")).toBe(true);
+    // The change lands: the page is not opened a second time.
+    const done = { ...edit, status: "completed" as const };
+    follow(chat({ tools: [done], pages: [{ id: "p9", change: "edited" }] }), followed, actions);
+    expect(opened).toEqual(["/d/p9"]);
+    // The editor is still listening for a moment, then not.
+    expect(editArmed("p9")).toBe(true);
+    expect(editArmed("p9", Date.now() + 5000)).toBe(false);
   });
 
   it("marks a page that never came", () => {
