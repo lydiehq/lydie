@@ -284,10 +284,12 @@ DocIcon({ properties, id?, hasChildren?, className? }) (page icon, an emoji or a
   is, `doodle:star:blue` as the doodle; show an icon with it, never as bare text),
   fillPageIcon(element, icon) (the same into a DOM element), PAGE_ICON_KEY "icon", PAGE_COVER_KEY "cover",
   PAGE_COVER_POSITION_KEY "cover-position"   // page icons and covers are frontmatter
-pageFullWidthOf(properties) → boolean, PAGE_FULL_WIDTH_KEY "full-width"   // `full-width: true`;
-  // off is the key's absence (the doc view's page menu and "Toggle full width" set and unset it)
+pageFullWidthOf(properties, collection = false) → boolean, PAGE_FULL_WIDTH_KEY "full-width"
+  // `full-width: true`; off is the key's absence (the doc view's page menu and "Toggle full
+  // width" set and unset it). A collection's own page (`collection`) is full width without the
+  // key and normal with `full-width: false`.
 pageColumnClass(fullWidth), PAGE_WIDTH_TRANSITION, PAGE_WIDTH_TRANSITION_MS (300)   // the title
-  // column; the class glides max-width and padding (ease-in-out) while an ancestor has
+  // column (full width: `--page-pad` of padding, 5rem unless an ancestor sets it); the class glides max-width and padding (ease-in-out) while an ancestor has
   // `data-width-transition`, which the doc view sets only while full width toggles
 PAGE_OPTION_KEYS (the four keys above), isPageOptionKey(key), userPropertyEntries(properties)
   → [key, value][]   // page options are frontmatter but not properties: whatever lists a page's

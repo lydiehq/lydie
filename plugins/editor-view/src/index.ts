@@ -36,8 +36,12 @@ export const editorViewPlugin = definePlugin({
         if (!docId) return;
         const [entry] = await app.backend.query("doc.get", { id: docId });
         if (!entry) return;
-        const on = !pageFullWidthOf(entry.document.properties);
-        await app.backend.ops.doc.setProperties(fullWidthInput(docId, on), {
+        const collections = await app.backend.query("database.list", {
+          workspaceId: app.workspace.workspaceId,
+        });
+        const collection = collections.some((c) => c.id === docId);
+        const on = !pageFullWidthOf(entry.document.properties, collection);
+        await app.backend.ops.doc.setProperties(fullWidthInput(docId, on, collection), {
           scope: app.historyScope(),
           label: on ? "Full width" : "Default width",
         });

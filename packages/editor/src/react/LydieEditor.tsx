@@ -532,7 +532,7 @@ function EditorWithContent(props: LydieEditorProps) {
           // Full width is 100%, not `none`, so blocks can animate between the two widths.
           className={
             fullWidth
-              ? "flex grow flex-col [--editor-block-max-width:100%] [--editor-block-padding-x:5rem] [--editor-text-width:none]"
+              ? "flex grow flex-col [--editor-block-max-width:100%] [--editor-block-padding-x:var(--page-pad,5rem)] [--editor-text-width:none]"
               : "flex grow flex-col"
           }
           style={{ "--editor-content-line-start": lineStart } as CSSProperties}

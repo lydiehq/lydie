@@ -18,6 +18,7 @@ import {
   PageIcon,
   pageIconOf,
   useCoverUrl,
+  useIsDatabase,
   useOps,
   useQuerySelect,
 } from "@lydie/plugin-api";
@@ -443,6 +444,7 @@ function PageDecor({ docId }: DocumentSlotProps) {
     { id: docId },
     (s) => s.data[0]?.document.properties ?? null,
   );
+  const collection = useIsDatabase(docId);
   const [picking, setPicking] = useState(false);
   const [coloring, setColoring] = useState(false);
   // A colour shown while the system's colour picker is open, before it is written.
@@ -466,7 +468,7 @@ function PageDecor({ docId }: DocumentSlotProps) {
   if (!properties) return null;
   const icon = pageIconOf(properties);
   const decor = pageCoverOf(properties);
-  const column = pageColumnClass(pageFullWidthOf(properties));
+  const column = pageColumnClass(pageFullWidthOf(properties, collection));
   const cover = preview ?? decor?.cover ?? null;
   const position = decor?.position ?? 50;
   const fill = coverFillOf(cover);

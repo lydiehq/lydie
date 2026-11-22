@@ -4,7 +4,12 @@ import type { Editor } from "@lydie/plugin-api/editor";
 import { FileImportRegular, FileRegular, PickerDialog, Table2Regular } from "@lydie/plugin-api/ui";
 import { useState } from "react";
 
-import { COLLECTION_STATE_KEY, CollectionBody } from "./CollectionPage.tsx";
+import {
+  COLLECTION_STATE_KEY,
+  CollectionBody,
+  DESCRIBING_KEY,
+  DESCRIPTION_COLLAPSED_KEY,
+} from "./CollectionPage.tsx";
 import { exportOpenView, hasOpenView } from "./export-target.ts";
 import { InlineDatabase, isBaseTarget } from "./InlineDatabase.tsx";
 import { preloadDatabaseViews } from "./lazy.tsx";
@@ -318,6 +323,21 @@ export const databasesPlugin = definePlugin({
       when: (doc) => isCollection(doc.id),
       run: (doc, app) =>
         turnIntoPage(app, doc.id).catch(fail(app, "Could not turn the collection into a page")),
+    });
+    // The page's text above the views: no placeholder holds its place, so this opens it.
+    ctx.documentMenu.register({
+      id: "databases.describe",
+      label: "Edit description",
+      icon: <FileRegular />,
+      group: "database",
+      order: 10,
+      when: (doc) => isCollection(doc.id),
+      run: (doc, app) => {
+        const state = { [DESCRIBING_KEY]: true, [DESCRIPTION_COLLAPSED_KEY]: false };
+        const tab = app.activeTab();
+        if (tab && docIdOf(tab.path) === doc.id) app.setTabState(tab.id, state);
+        else app.openDoc(doc.id, { state });
+      },
     });
 
     return () => databases.stop();

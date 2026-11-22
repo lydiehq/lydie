@@ -1,6 +1,6 @@
 // A collection's page keeps its own text: the page body (the body slot's `fallback`, the same
-// editor any page has) shows above the views as the description when it has content, behind
-// "Add a description…" when it has none. The page scrolls past the description to the views,
+// editor any page has) shows above the views as the description when it has content. Without
+// one the views follow the title; "Edit description" in the page's menu opens it. The page scrolls past the description to the views,
 // which keep at least most of the window so their own (virtualised) scrolling still works.
 //
 // The editor stays mounted in the same place whether or not the page is a collection: turning a
@@ -16,13 +16,15 @@ import {
 import type { DocumentSlotProps } from "@lydie/plugin-api";
 import { useDatabase } from "@lydie/plugin-api/databases";
 import { Button } from "@lydie/plugin-api/ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 import { DatabaseScreen } from "./lazy.tsx";
 import { ScreenSkeleton } from "./skeleton.tsx";
 
 // Where a collection's page keeps its tab state (`<key>:view` is the open view).
 export const COLLECTION_STATE_KEY = "db";
+export const DESCRIBING_KEY = "db:describing";
+export const DESCRIPTION_COLLAPSED_KEY = "db:descriptionCollapsed";
 
 export function CollectionBody({ docId, fallback }: DocumentSlotProps) {
   const { definition, isLoading } = useDatabase(docId);
@@ -30,10 +32,11 @@ export function CollectionBody({ docId, fallback }: DocumentSlotProps) {
     Boolean(s.data[0]?.body?.markdown.trim()),
   );
   const fullWidth = useQuerySelect("doc.get", { id: docId, includeBody: true }, (s) =>
-    pageFullWidthOf(s.data[0]?.document.properties),
+    pageFullWidthOf(s.data[0]?.document.properties, true),
   );
-  const [adding, setAdding] = useState(false);
-  const [collapsed, setCollapsed] = useTabState<boolean>("db:descriptionCollapsed", false);
+  // "Edit description" in the page's menu sets it (`DESCRIBING_KEY`).
+  const [adding, setAdding] = useTabState<boolean>(DESCRIBING_KEY, false);
+  const [collapsed, setCollapsed] = useTabState<boolean>(DESCRIPTION_COLLAPSED_KEY, false);
   const region = useRef<HTMLElement>(null);
   const shown = hasText || adding;
   const open = shown && !collapsed;
@@ -42,7 +45,7 @@ export function CollectionBody({ docId, fallback }: DocumentSlotProps) {
   const listed = useIsDatabase(docId);
   const pending = !definition && isLoading && listed;
 
-  // "Add a description" puts the cursor in the editor.
+  // "Edit description" puts the cursor in the editor.
   useEffect(() => {
     if (adding) region.current?.querySelector<HTMLElement>("[data-doc-content]")?.focus();
   }, [adding]);
@@ -77,24 +80,17 @@ export function CollectionBody({ docId, fallback }: DocumentSlotProps) {
       </section>
       {pending && (
         <>
-          <div className="h-6 shrink-0" />
+          <div className="h-1 shrink-0" />
           <ScreenSkeleton fullWidth={fullWidth} />
         </>
       )}
       {definition && (
         <>
-          <div className={`${pageColumnClass(fullWidth)} flex h-6 shrink-0 items-center`}>
-            {!shown ? (
-              // Quiet placeholder text at the size of the page's text, on the shared ghost button.
-              <Button
-                variant="ghost"
-                size="sm"
-                onPress={() => setAdding(true)}
-                className="-ml-1 px-1 text-[15px] font-normal text-gray-400 hover:text-gray-600"
-              >
-                Add a description…
-              </Button>
-            ) : (
+          {/* Without a description the views follow the title: one is added from the page's menu. */}
+          <div
+            className={`${pageColumnClass(fullWidth)} flex shrink-0 items-center ${shown ? "h-6" : "h-1"}`}
+          >
+            {shown && (
               <Button
                 variant="ghost"
                 size="xs"

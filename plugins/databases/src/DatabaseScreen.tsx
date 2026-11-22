@@ -145,9 +145,11 @@ const VIEW_INSET_FULL = "pr-2 pl-18";
 // The table and the board span the whole width and take this as a margin inside their own
 // scrolling (they bleed left into it when scrolled sideways); the table measures the length itself.
 const TABLE_INSET = "[--table-inset:max(0.5rem,calc(50%-372px))]";
-const TABLE_INSET_FULL = "[--table-inset:2rem]";
+// The page's padding less the table's leading gutter (and the board's own), so the first column
+// lines up with the title.
+const TABLE_INSET_FULL = "[--table-inset:calc(var(--page-pad,5rem)-3rem)]";
 const BOARD_INSET = "[--view-inset:max(0.5rem,calc(50%-332px))]";
-const BOARD_INSET_FULL = "[--view-inset:4.5rem]";
+const BOARD_INSET_FULL = "[--view-inset:calc(var(--page-pad,5rem)-0.5rem)]";
 
 function viewInset(type: string, fullWidth: boolean): string {
   if (type === "table") return fullWidth ? TABLE_INSET_FULL : TABLE_INSET;

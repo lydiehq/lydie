@@ -17,6 +17,7 @@ import {
   useApp,
   useBackend,
   useContributions,
+  useIsDatabase,
   useOps,
   useQuery,
   useQuerySelect,
@@ -103,7 +104,10 @@ export function DocView({ tab }: ViewProps) {
     () => backend.status.get().awaitingFirstSync === true,
   );
   const draftTitle = useTitleDraft(entry?.document.id ?? null);
-  const fullWidth = pageFullWidthOf(entry?.document.properties);
+  // A collection's own page: full width unless it says no, with a smaller head, so its views
+  // get the window (`--page-pad` is the full-width padding everything in the page lines up on).
+  const collection = useIsDatabase(entry?.document.id);
+  const fullWidth = pageFullWidthOf(entry?.document.properties, collection);
   const shownId = entry?.document.id;
   useEffect(() => {
     if (shownId) shownFullWidth.set(shownId, fullWidth);
@@ -149,11 +153,12 @@ export function DocView({ tab }: ViewProps) {
     <div
       ref={root}
       // `isolate`: the bar's z-index stays inside the view, under a host's own controls.
-      className="relative isolate flex min-h-0 grow flex-col"
+      className="relative isolate flex min-h-0 grow flex-col data-collection:[--page-pad:3rem]"
       style={overlay ? BAR_OVERLAY : undefined}
       data-testid="doc-view"
       data-doc-id={route.id}
       data-full-width={fullWidth || undefined}
+      data-collection={collection || undefined}
     >
       {overlay && (
         // Behind the scroll container: what shows when the page is pulled past the top (see
@@ -832,7 +837,7 @@ function DocEditor({
       <DocumentSlots slot="top" docId={id} />
       {/* The body's column (editor-content.css: 680px blocks, 1rem padding; full width: 5rem
           padding), so the text lines up. */}
-      <div className={`${pageColumnClass(fullWidth)} pt-12`}>
+      <div className={`${pageColumnClass(fullWidth)} pt-12 in-data-collection:pt-3`}>
         <TitleField
           id={id}
           inputRef={titleRef}
@@ -1036,7 +1041,7 @@ function TitleField({
         timer.current = setTimeout(() => flushRef.current(), RENAME_DELAY);
       }}
       onKeyDown={onKeyDown}
-      className="my-2 w-full resize-none overflow-hidden bg-transparent py-2 text-[1.75rem] leading-tight font-medium tracking-[-0.05rem] text-gray-950 outline-none placeholder:text-gray-300"
+      className="my-2 w-full resize-none overflow-hidden bg-transparent py-2 text-[1.75rem] leading-tight font-medium tracking-[-0.05rem] text-gray-950 outline-none placeholder:text-gray-300 in-data-collection:my-0 in-data-collection:text-[1.375rem] in-data-collection:tracking-[-0.03rem]"
     />
   );
 }

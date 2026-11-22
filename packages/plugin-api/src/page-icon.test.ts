@@ -39,6 +39,14 @@ describe("full width", () => {
       expect(pageFullWidthOf({ "full-width": value })).toBe(false);
     expect(pageFullWidthOf(null)).toBe(false);
   });
+
+  test("a collection's page is, unless the property says no", () => {
+    expect(pageFullWidthOf(null, true)).toBe(true);
+    expect(pageFullWidthOf({ "full-width": null }, true)).toBe(true);
+    expect(pageFullWidthOf({ "full-width": true }, true)).toBe(true);
+    for (const value of [false, "false", "no"])
+      expect(pageFullWidthOf({ "full-width": value }, true)).toBe(false);
+  });
 });
 
 describe("cover colours", () => {

@@ -11,7 +11,7 @@ import { Skeleton } from "@lydie/plugin-api/ui";
 // the edge) and run to the right edge of the window; the bar of views above them keeps to the
 // title's column (`pageColumnClass`). Both glide with the title when full width is toggled.
 function pageInset(fullWidth: boolean): string {
-  return `${fullWidth ? "pr-4 pl-20" : "pr-4 pl-[max(1rem,calc(50%-324px))]"} ${PAGE_WIDTH_TRANSITION}`;
+  return `${fullWidth ? "pr-4 pl-[var(--page-pad,5rem)]" : "pr-4 pl-[max(1rem,calc(50%-324px))]"} ${PAGE_WIDTH_TRANSITION}`;
 }
 
 // Rows and cards a view draws before it knows how many pages it has.

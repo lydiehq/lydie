@@ -54,13 +54,16 @@ Loads the body with `useQuery("doc.get", { includeBody })`, converts with `app.e
 - **Page menu** (`PageMenu.tsx`, LYD-292): a ••• button at the right of the breadcrumbs bar, as in
   Notion, after the `documents` "actions" slots (Share). "Full width" (a checkable item with a
   switch) sets `full-width: true` in the frontmatter or removes the key (`doc.setProperties`,
-  undoable); then every `documentMenu` contribution, the same items as the sidebar's row menu,
+  undoable; a collection's page is full width by itself, so there off writes `full-width: false`
+  and on removes the key, `fullWidthInput`); then every `documentMenu` contribution, the same items as the sidebar's row menu,
   with their icons, one section per `group` (`menuGroups`: groups by their first item's `order`).
   Command `editor-view.toggle-full-width` ("Toggle full width") does the
   same from the palette, where it reads "Turn on full width" or "Turn off full width": its
   `paletteTitle` reads `shownFullWidth` (`PageMenu.tsx`), which each `DocView` fills with the
   width it draws. Full width passes `fullWidth` to the editor and widens the title column
   (`pageColumnClass`); page options stop there on purpose: text size and font are not per page.
+  A collection's own page (`useIsDatabase`) gets `data-collection` on the view: `--page-pad:
+  3rem` for the full-width padding, the title smaller and closer to the bar.
   Toggling glides (300 ms, ease-in-out): `useWidthTransition` sets `data-width-transition` on the
   view while it runs, only for a toggle on the same page, so opening another page snaps.
 - **Breadcrumbs** (`Breadcrumbs.tsx`, as in v1): a bar above the page, parents › title, centred

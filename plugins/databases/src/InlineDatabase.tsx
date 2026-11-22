@@ -7,6 +7,7 @@ import {
   pageFullWidthOf,
   PageLink,
   useApp,
+  useIsDatabase,
   useQuery,
   useQuerySelect,
   useWorkspace,
@@ -42,11 +43,12 @@ export function InlineDatabase({ target, sourceId }: { target: string; sourceId?
     ? databases.find((d) => d.title.toLowerCase() === parsed.name.toLowerCase())
     : undefined;
   const { definition } = useDatabase(match?.id ?? null);
+  const sourceIsCollection = useIsDatabase(sourceId);
   // The page around it: the same query as its doc view, so this adds no read.
   const fullWidth = useQuerySelect(
     "doc.get",
     sourceId ? { id: sourceId, includeBody: true } : null,
-    (s) => pageFullWidthOf(s.data[0]?.document.properties),
+    (s) => pageFullWidthOf(s.data[0]?.document.properties, sourceIsCollection),
   );
 
   const keys = (event: React.KeyboardEvent) => {

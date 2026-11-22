@@ -675,14 +675,22 @@ describe("one way in", () => {
     );
     expect(parentId).toBe(await api<string>(`(host) => host.app.activeTab().path.slice(3)`));
 
-    // Open as page: the collection's own page, with room for a description.
+    // Open as page: the collection's own page, full width, with a description from its menu.
     await inline.getByRole("link", { name: /^Open as page/ }).click();
     await until(
       async () => (await database().getAttribute("data-database-id")) === second,
       3000,
       "opened as a page",
     );
-    await focused().getByRole("button", { name: "Add a description…" }).waitFor();
+    await focused().locator("[data-testid=doc-view][data-collection][data-full-width]").waitFor();
+    expect(await focused().getByTestId("collection-description").isVisible()).toBe(false);
+    await focused().getByRole("button", { name: "Page options" }).click();
+    await page.getByRole("menuitem", { name: "Edit description" }).click();
+    await until(
+      () => focused().getByTestId("collection-description").isVisible(),
+      3000,
+      "description opened",
+    );
   });
 
   test("turn a page with sub-pages into a collection and back; its text stays", async () => {

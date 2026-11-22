@@ -34,9 +34,13 @@ Licence: AGPL-3.0-only.
 ## Contributions
 
 - `documents` body slot `database` (`CollectionPage.tsx`): a collection's page shows its own text
-  (the slot's `fallback` editor) above `DatabaseScreen` when it has any, "Add a description…"
-  otherwise, with "Hide description" / "Show description" per tab. The views then keep at least
-  70vh and scroll inside; the page scrolls past the description. The editor is rendered in the
+  (the slot's `fallback` editor) above `DatabaseScreen` when it has any, with "Hide description"
+  / "Show description" per tab; without one the views follow the title, and "Edit description"
+  in the page's menu (`databases.describe`, tab state `DESCRIBING_KEY`) opens it. The views then
+  keep at least 70vh and scroll inside; the page scrolls past the description. A collection's own
+  page is laid out as a sheet, not as a page of text: full width unless its frontmatter says
+  `full-width: false` (`pageFullWidthOf(properties, true)`), and the doc view gives it a smaller
+  title with less room above and 3rem of padding (`--page-pad`, which the insets below follow). The editor is rendered in the
   same place for plain pages and collections (wrappers with `contents`), so turning a page into a
   collection or back never remounts it: keep it that way, a remount shows a stale body.
 - On its own page the bar of views (tabs and toolbar) and the chips keep to the title's column
@@ -44,7 +48,7 @@ Licence: AGPL-3.0-only.
   stretches past the title; the views start at the column's left edge and run to the right edge
   of the window (the views' own insets in `DatabaseScreen.tsx`, `pageInset` for the skeleton's
   rows in `skeleton.tsx`; they mirror the title column for normal and full-width pages
-  (`full-width: true`, read by `CollectionPage.tsx`): change them together). Views that scroll
+  (read by `CollectionPage.tsx`): change them together). Views that scroll
   sideways (table, board) span the whole width and take the inset inside their own scrolling
   (`--table-inset`, `--view-inset` with `BOARD_SCROLL`), so they bleed left instead of being cut
   at the column's edge; list and calendar never scroll sideways and are padded.
