@@ -116,6 +116,8 @@ e2e/                          Playwright-on-Electron tests against the built app
 - `chatHost.changes` passes on the vault's events that carry a session (`workspaceChange`):
   pages created, edited and moved to the trash by an agent, which a chat keeps when the session
   is one of its own.
+- What agents last said they offer (their models) is `userData/agents/options.json`
+  (`optionsCache`), so a model can be picked before an agent has started.
 - API keys: `secrets.json` under `agent-key:<agent id>` (the OS keychain encrypts it), read when an
   agent starts and put in that process's environment (`ANTHROPIC_API_KEY`, …). `setKey` and the
   agent list never return a key.
@@ -171,10 +173,11 @@ bun run test:e2e          # trackpad addon + electron-vite build, then bun test 
                           # optimistic.e2e.ts: input → next paint for rename/move/cell edit in the
                           #   real window, quick-capture rebinding (LYDIE_WEB_URL)
                           # swipe.e2e.ts: two-finger swipes through the trackpad addon (macOS)
-                          # chat.e2e.ts: "New chat", a message to a scripted agent (LYDIE_AGENTS),
+                          # chat.e2e.ts: the home page's box, a message to a scripted agent (LYDIE_AGENTS),
                           #   the chat in the sidebar and not among the notes, a page the agent
                           #   writes opening beside the chat (through the chat's MCP server), a
-                          #   permission answered, the chat still there after a restart, deleted
+                          #   permission answered, the model picked, the chat docked in the corner,
+                          #   still there after a restart, saved as a page, deleted
 bun run dist:mac          # unsigned (ad-hoc) arm64 Lydie.app in dist/mac-arm64/, no dmg/zip
 bun scripts/check-release.ts [--arch arm64,x64] [--signed]   # checks dist/ after packaging and
                           # copies the release files to dist/release/ (used by the release workflow)

@@ -25,10 +25,11 @@ message, `src/acp.ts`).
 
 ```ts
 createAgentManager({ client: { name, version }, cwd(chatId), agents?, env?, key?(agentId),
-  idleMs? (15 min), startTimeoutMs? (3 min) }): AgentManager
+  optionsCache? { read(), write(all) }, idleMs? (15 min), startTimeoutMs? (3 min) }): AgentManager
 AgentManager { agents() → AgentInfo[],
   chats(host) → ChatSummary[], subscribeChats(host, listener) → off,
-  create(host, { agentId }) → ChatSummary, rename(host, chatId, title), remove(host, chatId),
+  create(host, { agentId, options? }) → ChatSummary, rename(host, chatId, title),
+  remove(host, chatId), setOption(host, chatId, optionId, value),
   messages(host, chatId) → ChatMessage[], subscribeMessages(host, chatId, listener) → off,
   state(chatId), subscribe(chatId, listener) → off,
   send(host, { chatId, agentId, text }), cancel(chatId), permit(chatId, requestId, optionId | null),
@@ -74,6 +75,14 @@ two in step.
 - `ChatState.pages`: the pages the turn changed, from `ChatHost.changes` (the workspace's events),
   kept when the change's session is one of the chat's MCP sessions. A page it made stays
   "created" when it edits it again.
+- **Models.** An agent says what it lets a chat choose in `session/new` (`configOptions`;
+  `chatOptions` keeps the ones with a list: Claude Code's `model` and `thought_level`). They are
+  `AgentInfo.options`, the agent's defaults as it last reported them, kept in `optionsCache`
+  between runs so a model can be picked before the agent has started. A chat's own choices are
+  `ChatRecord.options`: applied when its agent starts (`session/set_config_option` for each that
+  differs from the default and is still offered) and at once when changed while it runs.
+- A tool call that names a page by id has `docId` (`toolDocId`), so whoever shows it can say
+  which page.
 - `session/request_permission` becomes `ChatState.permission` (one at a time, the agent's own
   options); `permit` answers it. `cancel` answers every open one "cancelled" and sends
   `session/cancel`.

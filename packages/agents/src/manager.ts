@@ -16,6 +16,7 @@ import type {
   AgentInfo,
   ChatErrorKind,
   ChatMessage,
+  ChatOption,
   ChatPage,
   ChatPermission,
   ChatPermissionKind,
@@ -63,6 +64,12 @@ export type AgentManagerOptions = {
   env?: () => Promise<NodeJS.ProcessEnv>;
   // The API key stored for an agent, if any.
   key?: (agentId: string) => Promise<string | null>;
+  // What agents last said they let a chat choose, kept between runs of the app, so a chat's
+  // model can be picked before its agent has started.
+  optionsCache?: {
+    read(): Promise<Record<string, ChatOption[]>>;
+    write(all: Record<string, ChatOption[]>): Promise<void>;
+  };
   // An agent with nothing to do is stopped after this long (15 min).
   idleMs?: number;
   // How long an agent may take to start: `npx` downloads it the first time (3 min).
@@ -74,7 +81,12 @@ export type AgentManager = {
   // The workspace's chats, the most recently used first.
   chats(host: ChatHost): Promise<ChatSummary[]>;
   subscribeChats(host: ChatHost, listener: (chats: ChatSummary[]) => void): () => void;
-  create(host: ChatHost, input: { agentId: string }): Promise<ChatSummary>;
+  create(
+    host: ChatHost,
+    input: { agentId: string; options?: Record<string, string> },
+  ): Promise<ChatSummary>;
+  // Chooses one of its agent's options for a chat (its model); a running agent is told at once.
+  setOption(host: ChatHost, chatId: string, optionId: string, value: string): Promise<void>;
   rename(host: ChatHost, chatId: string, title: string): Promise<void>;
   // Stops its agent and deletes what was said.
   remove(host: ChatHost, chatId: string): Promise<void>;
@@ -161,6 +173,43 @@ export function toolName(call: Record<string, unknown>): string | null {
   return str(call.name) || null;
 }
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+// The page a call reads or changes, when its input names one.
+export function toolDocId(input: unknown): string | null {
+  if (!input || typeof input !== "object") return null;
+  const id = (input as Record<string, unknown>).id;
+  return typeof id === "string" && UUID.test(id) ? id : null;
+}
+
+// An agent's `configOptions` (ACP), as far as a chat offers them: the ones with a list to pick
+// from. Groups of choices are flattened.
+export function chatOptions(value: unknown): ChatOption[] {
+  if (!Array.isArray(value)) return [];
+  const found: ChatOption[] = [];
+  for (const raw of value as Record<string, unknown>[]) {
+    if (!raw || raw.type !== "select" || !Array.isArray(raw.options)) continue;
+    const choices = (raw.options as Record<string, unknown>[])
+      .flatMap((o) => (Array.isArray(o?.options) ? (o.options as Record<string, unknown>[]) : [o]))
+      .map((o) => ({
+        value: str(o?.value),
+        name: str(o?.name) || str(o?.value),
+        description: str(o?.description) || null,
+      }))
+      .filter((o) => o.value);
+    const id = str(raw.id);
+    if (!id || choices.length < 2) continue;
+    found.push({
+      id,
+      name: str(raw.name) || id,
+      category: str(raw.category) || null,
+      value: str(raw.currentValue) || choices[0]!.value,
+      choices,
+    });
+  }
+  return found;
+}
+
 // The input fields worth showing beside a call, in this order.
 const SUBJECT_FIELDS = ["title", "query", "name"];
 
@@ -205,6 +254,39 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
 
   const workspaces = new Map<string, Workspace>();
 
+  // What each agent offers, as it last said; read from the cache once.
+  const offered = new Map<string, ChatOption[]>();
+  const offeredLoaded = (options.optionsCache?.read() ?? Promise.resolve({})).then(
+    (all: Record<string, ChatOption[]>) => {
+      for (const [agentId, list] of Object.entries(all)) {
+        if (!offered.has(agentId)) offered.set(agentId, list);
+      }
+    },
+    () => {},
+  );
+
+  function offers(agentId: string, list: ChatOption[]) {
+    if (JSON.stringify(offered.get(agentId)) === JSON.stringify(list)) return;
+    offered.set(agentId, list);
+    void options.optionsCache
+      ?.write(Object.fromEntries(offered))
+      .catch((error: unknown) => console.error("[agents] could not keep the options:", error));
+  }
+
+  // Tells a running agent what a chat chose, where that differs from what the agent has.
+  async function choose(run: Running, current: ChatOption[], chosen: Record<string, string>) {
+    for (const option of current) {
+      const value = chosen[option.id];
+      if (value === undefined || value === option.value) continue;
+      if (!option.choices.some((choice) => choice.value === value)) continue;
+      await run.conn.request("session/set_config_option", {
+        sessionId: run.sessionId,
+        configId: option.id,
+        value,
+      });
+    }
+  }
+
   function workspaceOf(host: ChatHost): Workspace {
     let workspace = workspaces.get(host.key);
     if (!workspace) {
@@ -227,9 +309,11 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
   }
 
   const summaries = (workspace: Workspace): ChatSummary[] =>
-    [...workspace.records.values()]
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .map(({ id, title, agentId, updatedAt }) => ({ id, title, agentId, updatedAt }));
+    [...workspace.records.values()].sort((a, b) => b.updatedAt - a.updatedAt).map(summaryOf);
+
+  function summaryOf({ id, title, agentId, updatedAt, options }: ChatRecord): ChatSummary {
+    return { id, title, agentId, updatedAt, options: { ...options } };
+  }
 
   function listChanged(workspace: Workspace) {
     const list = summaries(workspace);
@@ -355,6 +439,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
     const title = str(update_.title) || null;
     const name = toolName(update_);
     const subject = toolSubject(update_.rawInput);
+    const docId = toolDocId(update_.rawInput);
     const tools = chat.state.tools;
     const at = tools.findIndex((t) => t.id === id);
     if (at < 0) {
@@ -366,6 +451,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
         status: status ?? "pending",
         name,
         subject,
+        docId,
       };
       update(chat, { tools: [...chat.state.tools, tool] });
     } else {
@@ -377,6 +463,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
         status: status ?? tool.status,
         name: name ?? tool.name,
         subject: subject ?? tool.subject,
+        docId: docId ?? tool.docId,
       };
       update(chat, { tools: next });
     }
@@ -530,7 +617,10 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
         );
       }
       mcp = await host.mcp(chatId);
-      const session = await conn.request<{ sessionId: string }>("session/new", {
+      const session = await conn.request<{
+        sessionId: string;
+        configOptions?: unknown;
+      }>("session/new", {
         cwd,
         mcpServers: [
           {
@@ -543,6 +633,13 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
       });
       const unfollow = host.changes((change) => notePage(chat, change));
       run = { agentId: def.id, child, conn, sessionId: session.sessionId, mcp, unfollow };
+      // What it offers is its defaults: kept as that, before the chat's own choices are made.
+      const current = chatOptions(session.configOptions);
+      offers(def.id, current);
+      const chosen = workspaces.get(host.key)?.records.get(chatId)?.options ?? {};
+      await choose(run, current, chosen).catch((error: unknown) =>
+        console.error("[agents] could not set an option:", error),
+      );
       return run;
     } catch (error) {
       conn.close("The agent could not be started");
@@ -624,6 +721,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
 
   return {
     async agents() {
+      await offeredLoaded;
       return Promise.all(
         defs.map(async (def) => ({
           id: def.id,
@@ -631,6 +729,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
           keyName: def.keyEnv,
           hasKey: def.keyEnv ? Boolean(await keyOf(def.id).catch(() => null)) : false,
           signIn: def.signIn,
+          options: offered.get(def.id) ?? [],
         })),
       );
     },
@@ -668,13 +767,28 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
         agentId: input.agentId,
         createdAt: now,
         updatedAt: now,
+        options: { ...input.options },
         messages: [],
       };
       workspace.records.set(record.id, record);
       await workspace.store.write(record);
       listChanged(workspace);
-      const { id, title, agentId, updatedAt } = record;
-      return { id, title, agentId, updatedAt };
+      return summaryOf(record);
+    },
+
+    async setOption(host, chatId, optionId, value) {
+      const record = await recordOf(host, chatId);
+      const workspace = workspaceOf(host);
+      record.options = { ...record.options, [optionId]: value };
+      listChanged(workspace);
+      await save(workspace, record);
+      const run = chats.get(chatId)?.run;
+      if (!run) return;
+      await run.conn.request("session/set_config_option", {
+        sessionId: run.sessionId,
+        configId: optionId,
+        value,
+      });
     },
 
     async rename(host, chatId, title) {

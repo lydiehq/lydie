@@ -21,6 +21,7 @@ const tool = (patch: Partial<ChatTool>): ChatTool => ({
   status: "pending",
   name: "create_doc",
   subject: null,
+  docId: null,
   ...patch,
 });
 

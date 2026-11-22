@@ -39,6 +39,22 @@ async function callTool(name: string, args: object): Promise<void> {
   await (await post({ id: 2, method: "tools/call", params: { name, arguments: args } })).text();
 }
 
+// What this agent lets a chat choose, as ACP config options.
+let model = "fast";
+const configOptions = () => [
+  {
+    id: "model",
+    name: "Model",
+    category: "model",
+    type: "select",
+    currentValue: model,
+    options: [
+      { value: "fast", name: "Fast", description: "Quick answers" },
+      { value: "smart", name: "Smart", description: "Hard problems" },
+    ],
+  },
+];
+
 let nextId = 100;
 const answers = new Map<number, (result: unknown) => void>();
 let cancel = null as (() => void) | null;
@@ -65,6 +81,10 @@ async function prompt(id: number, params: Record<string, unknown>) {
     });
     update({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" });
     say("Found it.");
+    return done();
+  }
+  if (text.startsWith("model")) {
+    say(`model:${model}`);
     return done();
   }
   if (text.startsWith("write")) {
@@ -148,8 +168,11 @@ for await (const line of createInterface({ input: process.stdin })) {
       process.stderr.write(
         `mcp ${servers[0]?.url} ${servers[0]?.headers[0]?.value} key=${process.env.FAKE_KEY ?? ""}\n`,
       );
-      send({ id, result: { sessionId: "s1" } });
+      send({ id, result: { sessionId: "s1", configOptions: configOptions() } });
     }
+  } else if (method === "session/set_config_option") {
+    if (params.configId === "model") model = String(params.value);
+    send({ id, result: { configOptions: configOptions() } });
   } else if (method === "session/prompt") {
     void prompt(id!, params);
   } else if (method === "session/cancel") {

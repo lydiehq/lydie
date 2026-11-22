@@ -19,6 +19,7 @@ const record = (patch: Partial<ChatRecord> = {}): ChatRecord => ({
   agentId: "claude-code",
   createdAt: 1,
   updatedAt: 2,
+  options: { model: "smart" },
   messages: [{ id: "m1", role: "user", text: "hello", at: 1 }],
   ...patch,
 });

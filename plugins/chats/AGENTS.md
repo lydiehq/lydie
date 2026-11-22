@@ -21,24 +21,43 @@ Licence: AGPL-3.0-only.
 
 ## What it does
 
+- **The home page leads with the box** (`Start.tsx`, a `home` contribution where agents can
+  run): "What should Claude Code do in your notes?" and the box, with the home page's "Jump back
+  in" under it. Nothing exists until something is said: the first message makes the chat
+  (`create`, with the model last picked for that agent), sends it, and the tab becomes the chat
+  with the box gliding down to where a chat's box is (`moveBoxInto`/`takeBox`: a view transition
+  named on the two boxes for its duration; at once with reduced motion). "New chat" (`chats.new`,
+  the section's "+") opens the home page.
 - **The sidebar's "Chats" section** (`Sidebar.tsx`, order 20: under the documents, above the
-  trash): the workspace's chats, newest first, six shown and the rest behind "Show all"; "+" beside
-  the title and "New chat" in the palette (`chats.new`) start one. A row's context menu opens it
-  in a new tab or deletes it. Without `app.services.agents` (the web app, a cloud workspace) the
-  section is not there.
+  trash): the workspace's chats, newest first, six shown and the rest behind "Show all". A row's
+  context menu opens it in a new tab, saves it as a page or deletes it. Without
+  `app.services.agents` (the web app, a cloud workspace) the section is not there.
 - **A chat's tab** (`ChatView.tsx`, `/chats/<id>`): the title (editable), what was said (the
-  person's messages as bubbles on the right, the agent's as Markdown), the turn, and the box to
-  write to it (Enter sends, Shift+Enter a new line; the draft is tab state). The box's menu picks
-  the agent for the next message; "Stop" cancels the turn; "Undo its changes" runs
-  `history.undoSession` for the chat's sessions; "Delete chat" asks first.
+  person's messages as bubbles on the right, the agent's as Markdown), the turn, and the box.
+  Beside the title: "Following", "Minimize", "Save as page", "Delete chat" (which asks first).
+  "Undo its changes" (`history.undoSession` for the chat's sessions) is beside the pages the
+  turn changed.
+- **The box** (`Composer.tsx`, the same on the home page, in a tab and in a docked chat): Enter
+  sends, Shift+Enter a new line; the draft is tab state in a tab. Its menus pick the agent for
+  the next message and the agent's model (`AgentInfo.options` of category "model", there once the
+  agent has run on this device; the choice is the chat's, `setOption`, and is remembered per
+  agent for new chats). "Stop" takes Send's place while the agent works. The menus' labels are
+  cut before Send gives way. The box's border does not change with focus.
+- **Docked chats** (`Dock.tsx`, a `layer` contribution; `dock.ts`): "Minimize" in a chat's tab
+  puts the chat in the window's bottom right corner, over whatever the tabs show, and the tab
+  goes to the home page. One docked chat is open as a small window (the whole chat, `compact`),
+  the others are bars beside it; four at most, the oldest making room. Its header opens it as a
+  tab, closes it to its bar or takes it out of the corner. Which chats are docked is a device
+  setting per workspace. Pages a docked chat's agent writes open as tabs behind it.
 - **Save as page** (the chat's tab, a row's context menu, `chats.saveAsPage` in the palette):
   `doc.create` at the top of the workspace with the chat's title and what was said as Markdown
   (`chatMarkdown`: the person's messages as block quotes, the agent's as they are), opened in a
   new tab. A copy: the chat stays, and the page is the person's to edit.
 - **The turn** (`present.ts`): while the agent works and has nothing to say, one line with a light
   running over it names the step it is on (`WorkStatus`, `workingLabel`: "Writing “Trip to
-  Lisbon”", "Searching for “rent”"; Lydie's tools in plain words, other tools by the agent's own
-  title). Once it writes, the steps fold into "Worked for 14 s · 5 steps" (a `<details>`), and
+  Lisbon”", "Editing “Groceries”", "Searching for “rent”"; Lydie's tools in plain words, other
+  tools by the agent's own title). A step that names its page by id says the page's title once
+  it is known here, and only the verb until then ("Reading"): never "a page". Once it writes, the steps fold into "Worked for 14 s · 5 steps" (a `<details>`), and
   after the turn the pages it changed are links ("Wrote Trip to Lisbon").
 - **The reply** is Markdown set like a page (`StreamingMarkdown`, @pierre/words), written out at
   an even pace (`smooth.ts`: at least 90 characters a second, a backlog worked off in a sixth of
@@ -53,7 +72,10 @@ Licence: AGPL-3.0-only.
   at most. What the chat acted on is module state by chat (`followChat`): opening the pane
   remounts the chat's view. A chat opened on a turn already under way replays nothing.
 - **The reveal** (`reveal.ts`): words fade in one after another, in reading order, in about 2.6 s
-  for a whole page. Decorations only (`starting:opacity-0` and a `transition-delay` per word):
+  for a whole page. An editor made the moment a written page opens has the reveal in its first
+  state (`revealArmed`), and `RevealOverlay` starts a late one before the browser paints, so the
+  text is never shown whole for a frame first. The tab of a page being written is laid out as
+  the page will be, so nothing moves when it becomes the page. Decorations only (`starting:opacity-0` and a `transition-delay` per word):
   the document, the file and what is saved are untouched, and the text is all there at once for
   search and screen readers. It is a way to show text that arrived whole: agents send a page's
   body in one call.

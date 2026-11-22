@@ -62,11 +62,16 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
     await rm(base, { recursive: true, force: true });
   });
 
-  it("is a tab of its own with a row in the sidebar, and adds nothing to the notes", async () => {
+  it("starts from the home page's box, and is a tab of its own with a row in the sidebar", async () => {
+    // "New chat" is the home page: the box to ask, and under it where the person was.
     await page.evaluate(() => (window as any).__lydie.host.app.runCommand("chats.new"));
     const view = page.locator("[data-testid=tab-view][data-focused]");
     const message = view.getByRole("textbox", { name: "Message" });
     await message.waitFor({ timeout: 10_000 });
+    await view.getByRole("heading", { name: "Jump back in" }).waitFor();
+    // Nothing exists until something is said.
+    expect(await page.getByTestId("sidebar").getByRole("link", { name: /chat/i }).count()).toBe(0);
+    await page.screenshot({ path: join(tmpdir(), "lydie-desktop-chat-start.png") });
     await message.fill("tool use please");
     await message.press("Enter");
 
@@ -140,6 +145,42 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
     await asks.getByText("Create a page").waitFor({ timeout: 10_000 });
     await asks.getByRole("button", { name: "Allow" }).click();
     await view.getByText("answer:yes").waitFor({ timeout: 10_000 });
+  });
+
+  it("runs on the model picked, which the agent offers once it has started", async () => {
+    const view = page.locator("[data-testid=tab-view][data-focused]");
+    const model = view.getByRole("button", { name: /Model/ });
+    await model.click();
+    await page.getByRole("option", { name: "Smart" }).click();
+    const message = view.getByRole("textbox", { name: "Message" });
+    await message.fill("model?");
+    await message.press("Enter");
+    await view.getByText("model:smart").waitFor({ timeout: 10_000 });
+  });
+
+  it("shrinks into the window's corner, where it keeps working over the pages", async () => {
+    const view = page.locator("[data-testid=tab-view][data-focused]");
+    await view.getByRole("button", { name: "Minimize" }).click();
+    // The tab is the home page again; the chat is a small window in the corner.
+    await view.getByRole("heading", { name: "Jump back in" }).waitFor();
+    const corner = page.getByRole("region", { name: "Docked chats" });
+    const small = corner.getByRole("region", { name: "tool use please" });
+    await small.getByText("model:smart").waitFor();
+    const message = small.getByRole("textbox", { name: "Message" });
+    await message.fill("slow");
+    await message.press("Enter");
+    await small.getByText("one two").waitFor({ timeout: 10_000 });
+    await page.screenshot({ path: join(tmpdir(), "lydie-desktop-chat-docked.png") });
+
+    // Closed to its bar, opened again, and back to a tab.
+    await small.getByRole("button", { name: "Minimize" }).click();
+    await corner.getByRole("button", { name: "tool use please" }).click();
+    await small.getByRole("button", { name: "Open as a tab" }).click();
+    await corner.waitFor({ state: "detached" });
+    await page
+      .locator("[data-testid=tab-view][data-focused]")
+      .getByRole("textbox", { name: "Chat title" })
+      .waitFor();
   });
 
   it("is still there after the app restarts, and can be deleted", async () => {

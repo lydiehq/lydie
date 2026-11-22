@@ -4,6 +4,8 @@
 import { Decoration, DecorationSet, Extension, Plugin, PluginKey } from "@lydie/plugin-api/editor";
 import type { ProseMirrorNode } from "@lydie/plugin-api/editor";
 
+import { revealArmed } from "./follow.ts";
+
 // The whole page is shown in about this long, however long it is.
 export const REVEAL_MS = 2600;
 const MIN_STEP_MS = 5;
@@ -66,14 +68,26 @@ export function revealDecorations(doc: ProseMirrorNode): { set: DecorationSet; t
   return { set: DecorationSet.create(doc, decorations), totalMs };
 }
 
+// Views whose reveal has been started (by the plugin itself, or by `RevealOverlay`).
+export const revealedViews = new WeakSet<object>();
+
 export const revealExtension = Extension.create({
   name: "chatReveal",
   addProseMirrorPlugins() {
+    // Set when the editor's first state already reveals: the view then ends it.
+    let endAfter: number | null = null;
     return [
       new Plugin<DecorationSet>({
         key: revealKey,
         state: {
-          init: () => DecorationSet.empty,
+          // An editor made the moment a written page opens has the reveal in its first state,
+          // so its text is never painted whole first.
+          init(_, state) {
+            if (!revealArmed() || !state.doc.textContent.trim()) return DecorationSet.empty;
+            const { set, totalMs } = revealDecorations(state.doc);
+            endAfter = totalMs;
+            return set;
+          },
           apply(tr, set) {
             const meta = tr.getMeta(revealKey) as DecorationSet | "stop" | undefined;
             if (meta === "stop") return DecorationSet.empty;
@@ -83,6 +97,18 @@ export const revealExtension = Extension.create({
         },
         props: {
           decorations: (state) => revealKey.getState(state),
+        },
+        view(view) {
+          if (endAfter === null) return {};
+          revealedViews.add(view);
+          const timer = setTimeout(() => {
+            if (!view.isDestroyed) {
+              view.dispatch(
+                view.state.tr.setMeta(revealKey, "stop").setMeta("addToHistory", false),
+              );
+            }
+          }, endAfter);
+          return { destroy: () => clearTimeout(timer) };
         },
       }),
     ];

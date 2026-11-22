@@ -38,3 +38,17 @@
 .lydie-streaming-markdown > :first-child {
   margin-top: 0;
 }
+
+/* The box a message is written in, gliding from the home page to the bottom of its chat (a view
+   transition the chats plugin names). Slower than the page's cross-fade, and eased to settle. */
+::view-transition-group(lydie-chat-box) {
+  animation-duration: 420ms;
+  animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+::view-transition-old(lydie-chat-box),
+::view-transition-new(lydie-chat-box) {
+  /* The box keeps its look while it moves: no cross-fade of two different sizes of it. */
+  height: 100%;
+  object-fit: fill;
+}

@@ -90,7 +90,10 @@ export async function createAgentsApi(channel: ServiceChannel): Promise<AgentsAp
     chats: streamed<ChatSummary[]>([], (listener) =>
       client.subscribe("chats", null, listener, quiet),
     ),
-    create: (agentId) => plain(client.request("create", { agentId })),
+    create: (agentId, options) =>
+      plain(client.request("create", { agentId, ...(options ? { options } : {}) })),
+    setOption: async (chatId, optionId, value) =>
+      void (await plain(client.request("setOption", { chatId, optionId, value }))),
     rename: async (chatId, title) =>
       void (await plain(client.request("rename", { chatId, title }))),
     remove: async (chatId) => void (await plain(client.request("remove", { chatId }))),

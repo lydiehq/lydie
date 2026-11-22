@@ -1,8 +1,8 @@
 // A chat is a thing of its own, not a page: it has a tab (`/chats/<id>`) and a row in the
 // sidebar, and the shell keeps what was said in it.
-import { atTop, createAndOpen } from "@lydie/plugin-api";
+import { atTop, createAndOpen, HOME_PATH } from "@lydie/plugin-api";
 import type { AppApi } from "@lydie/plugin-api";
-import type { AgentsApi, ChatMessage } from "@lydie/plugin-api/hosted";
+import type { AgentInfo, AgentsApi, ChatMessage } from "@lydie/plugin-api/hosted";
 
 export const NEW_CHAT_TITLE = "New chat";
 // The agent picked last, on this device.
@@ -21,14 +21,61 @@ export function chatIdOf(path: string | null | undefined): string | null {
   return ID.test(id) ? id : null;
 }
 
-// Makes a chat with the agent picked last (if this device still offers it) and opens it.
-export async function newChat(app: AppApi, agents: AgentsApi): Promise<string> {
-  const list = await agents.list().catch(() => []);
+// "New chat": the home page, whose box starts one with the first message. No chat exists until
+// something is said.
+export function newChat(app: AppApi): void {
+  if (app.activeTab()?.path === HOME_PATH) {
+    document.querySelector<HTMLElement>("[data-chat-start] textarea")?.focus();
+  } else {
+    app.open(HOME_PATH, { mode: "tab" });
+  }
+}
+
+// The agent a new chat starts with: the one picked last, if this device still offers it.
+export function startingAgent(app: AppApi, list: readonly AgentInfo[]): string {
   const last = app.storage.get<string>(LAST_AGENT_KEY);
-  const agentId = list.find((a) => a.id === last)?.id ?? list[0]?.id ?? DEFAULT_AGENT;
-  const chat = await agents.create(agentId);
-  app.open(chatPath(chat.id));
-  return chat.id;
+  return list.find((a) => a.id === last)?.id ?? list[0]?.id ?? DEFAULT_AGENT;
+}
+
+// ---- The box that moves: the home page's becomes the chat's
+
+const BOX_TRANSITION = "lydie-chat-box";
+// The chat whose tab is taking the box over.
+let arriving: string | null = null;
+
+type Transitions = {
+  startViewTransition?: (update: () => Promise<void>) => { finished: Promise<void> };
+};
+
+// Shows the chat in place of the page the box is on, with the box gliding from where it is to
+// where the chat's box sits (a view transition; without one, or with reduced motion, at once).
+export function moveBoxInto(chatId: string, box: HTMLElement | null, show: () => void): void {
+  const doc = document as Document & Transitions;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!doc.startViewTransition || !box || still) {
+    show();
+    return;
+  }
+  box.style.viewTransitionName = BOX_TRANSITION;
+  arriving = chatId;
+  const transition = doc.startViewTransition(async () => {
+    show();
+    // The chat's tab is on screen (and has taken the name) once React has committed.
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  });
+  void transition.finished
+    .catch(() => {})
+    .then(() => {
+      arriving = null;
+      for (const el of document.querySelectorAll<HTMLElement>("[data-chat-box]")) {
+        el.style.viewTransitionName = "";
+      }
+    });
+}
+
+// For a chat's box as it mounts: it is the one the moving box becomes.
+export function takeBox(chatId: string, box: HTMLElement | null): void {
+  if (box && arriving === chatId) box.style.viewTransitionName = BOX_TRANSITION;
 }
 
 // A chat as a page's Markdown: the person's messages are block quotes, the agent's replies the

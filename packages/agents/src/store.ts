@@ -12,6 +12,8 @@ export type ChatRecord = {
   agentId: string;
   createdAt: number;
   updatedAt: number;
+  // What was chosen for it of what its agent offers (`ChatOption.id` → value).
+  options: Record<string, string>;
   messages: ChatMessage[];
 };
 
@@ -33,6 +35,9 @@ function parse(text: string): ChatRecord | null {
       agentId: typeof value.agentId === "string" ? value.agentId : "",
       createdAt: Number(value.createdAt) || 0,
       updatedAt: Number(value.updatedAt) || 0,
+      options: Object.fromEntries(
+        Object.entries(value.options ?? {}).filter((entry) => typeof entry[1] === "string"),
+      ),
       messages: value.messages.filter(
         (m): m is ChatMessage =>
           !!m &&

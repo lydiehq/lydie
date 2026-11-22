@@ -4,10 +4,17 @@
 // Electron-free so it is unit-tested directly.
 import { createHash, randomBytes } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 
-import type { AgentDef, AgentManager, ChatHost, ChatMcp, WorkspaceChange } from "@lydie/agents";
+import type {
+  AgentDef,
+  AgentManager,
+  AgentManagerOptions,
+  ChatHost,
+  ChatMcp,
+  WorkspaceChange,
+} from "@lydie/agents";
 import { agentsService } from "@lydie/agents/service";
 import type { AgentsServiceContract } from "@lydie/agents/service";
 import type { LydieEvent } from "@lydie/contract";
@@ -115,6 +122,9 @@ export async function chatHost(
 const chatId = z.string().regex(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i);
 const agentId = z.string().regex(/^[a-z][a-z0-9-]{0,40}$/);
 const chat = z.object({ chatId });
+const optionKey = z.string().min(1).max(100);
+const optionValue = z.string().min(1).max(200);
+const chosen = z.record(optionKey, optionValue);
 
 // What went wrong, for the person: the window shows the message as it is (`PlatformError.detail`).
 async function said<T>(run: () => Promise<T>): Promise<T> {
@@ -132,6 +142,26 @@ export type AgentSecrets = {
   set(key: string, value: string): Promise<void>;
   delete(key: string): Promise<void>;
 };
+
+// What agents last said they offer (their models), so a chat can pick before its agent starts.
+// A file that is missing or unreadable is an empty cache.
+export function optionsCache(file: string): NonNullable<AgentManagerOptions["optionsCache"]> {
+  return {
+    async read() {
+      try {
+        const value: unknown = JSON.parse(await readFile(file, "utf8"));
+        return value && typeof value === "object" ? (value as Record<string, never>) : {};
+      } catch {
+        return {};
+      }
+    },
+    async write(all) {
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(`${file}.tmp`, JSON.stringify(all), { mode: 0o600 });
+      await rename(`${file}.tmp`, file);
+    },
+  };
+}
 
 export type Agents = {
   // Made on first use: nothing of `@lydie/agents` is evaluated before a chat is opened.
@@ -157,6 +187,7 @@ export function createAgents(options: {
           cwd: (chatId) => chatDirectory(options.dataDir, chatId),
           // No keychain (a Linux session without one): agents still run on their own sign-in.
           key: (agentId) => options.secrets.get(agentKeySecret(agentId)).catch(() => null),
+          optionsCache: optionsCache(join(options.dataDir, "agents", "options.json")),
         }),
       );
       return manager;
@@ -216,11 +247,20 @@ export function registerAgentsService(
           }),
       },
       create: {
-        input: z.object({ agentId }),
-        handle: (input, caller) =>
+        input: z.object({ agentId, options: chosen.optional() }),
+        handle: ({ agentId, options }, caller) =>
           said(async () => {
             const [manager, host] = await withHost(caller);
-            return manager.create(host, input);
+            return manager.create(host, { agentId, ...(options ? { options } : {}) });
+          }),
+      },
+      setOption: {
+        input: z.object({ chatId, optionId: optionKey, value: optionValue }),
+        handle: ({ chatId, optionId, value }, caller) =>
+          said(async () => {
+            const [manager, host] = await withHost(caller);
+            await manager.setOption(host, chatId, optionId, value);
+            return null;
           }),
       },
       rename: {

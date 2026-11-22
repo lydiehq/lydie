@@ -12,6 +12,19 @@ export type AgentInfo = {
   hasKey: boolean;
   // How to sign in to it with an account or subscription instead of a key.
   signIn: string;
+  // What it lets a chat choose (its model, how hard it thinks), as it last reported them: empty
+  // until it has run once on this device.
+  options: ChatOption[];
+};
+
+// Something an agent lets a chat choose, with the agent's own names. `value` is its default.
+export type ChatOption = {
+  id: string;
+  name: string;
+  // "model", "thought_level", …, when the agent says.
+  category: string | null;
+  value: string;
+  choices: { value: string; name: string; description: string | null }[];
 };
 
 export type ChatToolStatus = "pending" | "in_progress" | "completed" | "failed";
@@ -24,6 +37,8 @@ export type ChatTool = {
   name: string | null;
   // What the call is about, read from its input as it arrives: a page's title, a search's query.
   subject: string | null;
+  // The page it reads or changes, when its input names one by id.
+  docId: string | null;
 };
 
 // A page the agent changed in this turn, in the order it first touched them.
@@ -43,7 +58,14 @@ export type ChatErrorKind = "not-installed" | "auth" | "failed";
 export type ChatMessage = { id: string; role: "user" | "agent"; text: string; at: number };
 
 // A chat as lists show it.
-export type ChatSummary = { id: string; title: string; agentId: string; updatedAt: number };
+export type ChatSummary = {
+  id: string;
+  title: string;
+  agentId: string;
+  updatedAt: number;
+  // What was chosen for it (`ChatOption.id` → value); what is not here is the agent's default.
+  options: Record<string, string>;
+};
 
 // What a chat's agent is doing now. What was said is `messages`, apart.
 export type ChatState = {
@@ -71,7 +93,9 @@ export type AgentsServiceContract = {
     agents: { input: null; output: AgentInfo[] };
     // This workspace's chats, the most recently used first.
     chats: { input: null; output: ChatSummary[] };
-    create: { input: { agentId: string }; output: ChatSummary };
+    create: { input: { agentId: string; options?: Record<string, string> }; output: ChatSummary };
+    // Chooses one of an agent's options for a chat; a running agent is told at once.
+    setOption: { input: { chatId: string; optionId: string; value: string }; output: null };
     rename: { input: { chatId: string; title: string }; output: null };
     remove: { input: { chatId: string }; output: null };
     messages: { input: { chatId: string }; output: ChatMessage[] };

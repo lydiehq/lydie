@@ -3,29 +3,16 @@
 // tab and a row in the sidebar's "Chats" section, and the desktop shell keeps it and starts the
 // agents (`app.services.agents`).
 import { definePlugin } from "@lydie/plugin-api";
-import type { AppApi } from "@lydie/plugin-api";
 import { AddRegular, Chat3Regular } from "@lydie/plugin-api/ui";
 
 import { chatIdOf, newChat, saveAsPage } from "./chat.ts";
 import { ChatTabTitle, ChatView } from "./ChatView.tsx";
+import { ChatDock } from "./Dock.tsx";
 import { RevealOverlay, WritingTabTitle, WritingView } from "./Follow.tsx";
 import { revealExtension } from "./reveal.ts";
 import { ChatsSettingsPage } from "./SettingsPage.tsx";
 import { ChatsSection } from "./Sidebar.tsx";
-
-async function startChat(app: AppApi) {
-  const agents = app.services?.agents;
-  if (!agents) return;
-  try {
-    await newChat(app, agents);
-  } catch (error) {
-    app.notify({
-      title: "Could not start a chat",
-      description: error instanceof Error ? error.message : String(error),
-      kind: "error",
-    });
-  }
-}
+import { ChatStart } from "./Start.tsx";
 
 export const chatsPlugin = definePlugin({
   id: "chats",
@@ -45,12 +32,21 @@ export const chatsPlugin = definePlugin({
       tabTitle: WritingTabTitle,
     });
     ctx.editor.register({ extensions: () => [revealExtension], overlay: RevealOverlay });
+    // The home page (the new-tab page) leads with a box to ask an agent, where agents can run.
+    ctx.home.register({
+      id: "chats.start",
+      order: 10,
+      when: (app) => Boolean(app.services?.agents),
+      component: ChatStart,
+    });
+    // Chats minimized into the window's corner.
+    ctx.layers.register({ id: "chats.dock", component: ChatDock });
     // Under the documents (10), above the trash (900). Not there without agents.
     ctx.sidebar.register({
       id: "chats",
       title: "Chats",
       order: 20,
-      actions: [{ label: "New chat", icon: <AddRegular />, run: startChat }],
+      actions: [{ label: "New chat", icon: <AddRegular />, run: newChat }],
       component: ChatsSection,
     });
     ctx.commands.register({
@@ -60,7 +56,7 @@ export const chatsPlugin = definePlugin({
       group: "General",
       // Only where an agent can be started.
       when: (app) => Boolean(app.services?.agents),
-      run: ({ app }) => startChat(app),
+      run: ({ app }) => newChat(app),
     });
     ctx.commands.register({
       id: "chats.saveAsPage",

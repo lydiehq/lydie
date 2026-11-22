@@ -1,0 +1,98 @@
+// The home page's lead: a box to ask an agent. Nothing exists until something is said; the first
+// message makes the chat, and the tab becomes it, the box gliding down to where a chat's box is.
+import { useApp, useDeviceSetting } from "@lydie/plugin-api";
+import type { TabInfo } from "@lydie/plugin-api";
+import type { AgentInfo, AgentsApi } from "@lydie/plugin-api/hosted";
+import { useEffect, useRef, useState } from "react";
+
+import { chatPath, LAST_AGENT_KEY, moveBoxInto, startingAgent } from "./chat.ts";
+import { Composer } from "./Composer.tsx";
+
+// What was last chosen per agent (its model), on this device: a new chat starts with it.
+export const LAST_OPTIONS_KEY = "options";
+
+export function ChatStart({ tab }: { tab: TabInfo }) {
+  const agents = useApp().services?.agents;
+  if (!agents) return null;
+  return <Start tab={tab} agents={agents} />;
+}
+
+function Start({ tab, agents }: { tab: TabInfo; agents: AgentsApi }) {
+  const app = useApp();
+  const [list, setList] = useState<AgentInfo[]>([]);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [lastOptions, setLastOptions] = useDeviceSetting<Record<string, Record<string, string>>>(
+    LAST_OPTIONS_KEY,
+    {},
+  );
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const box = useRef<HTMLFormElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    let current = true;
+    agents
+      .list()
+      .then((next) => current && setList(next))
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [agents]);
+
+  useEffect(() => {
+    if (tab.isFocused) field.current?.focus();
+  }, [tab.isFocused]);
+
+  const agentId = picked ?? startingAgent(app, list);
+  const name = list.find((a) => a.id === agentId)?.name ?? "an agent";
+  const chosen = lastOptions[agentId] ?? {};
+
+  const send = () => {
+    const message = text.trim();
+    if (!message || sending) return;
+    setSending(true);
+    void agents
+      .create(agentId, chosen)
+      .then(async (chat) => {
+        await agents.send({ chatId: chat.id, agentId, text: message });
+        moveBoxInto(chat.id, box.current, () => app.navigateTab(tab.id, chatPath(chat.id)));
+      })
+      .catch((error: unknown) => {
+        setSending(false);
+        app.notify({
+          title: "Could not start the chat",
+          description: error instanceof Error ? error.message : String(error),
+          kind: "error",
+        });
+      });
+  };
+
+  return (
+    <div data-chat-start="" className="flex flex-col gap-3">
+      <h1 className="text-center text-xl font-medium tracking-[-0.01rem] text-gray-950">
+        What should {name} do in your notes?
+      </h1>
+      <Composer
+        boxRef={box}
+        fieldRef={field}
+        agents={list}
+        agentId={agentId}
+        onAgent={(id) => {
+          setPicked(id);
+          app.storage.set(LAST_AGENT_KEY, id);
+        }}
+        chosen={chosen}
+        onOption={(optionId, value) =>
+          setLastOptions({ ...lastOptions, [agentId]: { ...chosen, [optionId]: value } })
+        }
+        text={text}
+        onText={setText}
+        onSend={send}
+        sending={sending}
+        placeholder="Find, write or tidy something…"
+      />
+    </div>
+  );
+}

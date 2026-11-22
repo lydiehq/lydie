@@ -41,10 +41,18 @@ function setWriting(key: string, writing: Writing) {
 // An editor that starts showing the page within this long of its arrival reveals it.
 export const REVEAL_WINDOW_MS = 8000;
 
+// When a reveal was last asked for, for any page.
+let lastReveal = 0;
+
 export function requestReveal(docId: string, now = Date.now()) {
   reveals.set(docId, now);
+  lastReveal = now;
   emit();
 }
+
+// A page is about to open for its reveal: an editor made in this moment starts with its text
+// hidden, so the text is never shown whole for a frame and then taken away again.
+export const revealArmed = (now = Date.now()) => now - lastReveal < 2500;
 
 export function revealRequested(docId: string, now = Date.now()): boolean {
   const at = reveals.get(docId);
@@ -122,6 +130,23 @@ export function follow(state: ChatState, followed: Followed, actions: FollowActi
     followed.editedOpened = 0;
   }
 
+  // Pages first: a page it edited opens before the tab of the one it starts writing in the same
+  // moment, which is the one to be looking at.
+  for (const page of state.pages) {
+    if (followed.pages.has(page.id)) continue;
+    followed.pages.add(page.id);
+    if (page.change === "created") {
+      requestReveal(page.id);
+      const key = followed.pending.shift();
+      // The placeholder's tab becomes the page; without one the page opens beside the chat.
+      if (key) setWriting(key, { ...writings.get(key)!, docId: page.id });
+      else actions.openBeside(actions.docPath(page.id));
+    } else if (page.change === "edited" && followed.editedOpened < MAX_EDITED_OPENED) {
+      followed.editedOpened += 1;
+      actions.openBeside(actions.docPath(page.id));
+    }
+  }
+
   for (const tool of state.tools) {
     const key = writingKey(state.chatId, tool.id);
     if (tool.name === "create_doc" && tool.subject && !followed.tools.has(tool.id)) {
@@ -135,21 +160,6 @@ export function follow(state: ChatState, followed: Followed, actions: FollowActi
     } else if (tool.status === "failed" && followed.pending.includes(key)) {
       followed.pending = followed.pending.filter((k) => k !== key);
       setWriting(key, { ...writings.get(key)!, failed: true });
-    }
-  }
-
-  for (const page of state.pages) {
-    if (followed.pages.has(page.id)) continue;
-    followed.pages.add(page.id);
-    if (page.change === "created") {
-      requestReveal(page.id);
-      const key = followed.pending.shift();
-      // The placeholder's tab becomes the page; without one the page opens beside the chat.
-      if (key) setWriting(key, { ...writings.get(key)!, docId: page.id });
-      else actions.openBeside(actions.docPath(page.id));
-    } else if (page.change === "edited" && followed.editedOpened < MAX_EDITED_OPENED) {
-      followed.editedOpened += 1;
-      actions.openBeside(actions.docPath(page.id));
     }
   }
 

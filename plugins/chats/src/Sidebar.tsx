@@ -104,7 +104,7 @@ export function ChatsSection() {
             className={sidebarItemStyles({
               className: "mx-2 w-[calc(100%-1rem)] gap-1.5 px-1.5 text-gray-500",
             })}
-            onClick={() => void newChat(app, agents).catch(() => {})}
+            onClick={() => newChat(app)}
           >
             <Chat3Regular aria-hidden className="size-4 shrink-0" />
             Ask an agent about your notes

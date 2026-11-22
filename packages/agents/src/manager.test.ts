@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { AgentDef } from "./agents.ts";
-import { createAgentManager, toolName, toolSubject } from "./manager.ts";
+import { chatOptions, createAgentManager, toolDocId, toolName, toolSubject } from "./manager.ts";
 import type { AgentManager, ChatHost, WorkspaceChange } from "./manager.ts";
 import type { ChatState } from "./service.ts";
 import type { ChatRecord } from "./store.ts";
@@ -246,8 +246,54 @@ describe("a chat", () => {
   it("lists agents with whether a key is stored, never the key", async () => {
     const m = make([agent()], { key: "sk-123" });
     expect(await m.agents()).toEqual([
-      { id: "fake", name: "Fake", keyName: "FAKE_KEY", hasKey: true, signIn: "Run `fake login`." },
+      {
+        id: "fake",
+        name: "Fake",
+        keyName: "FAKE_KEY",
+        hasKey: true,
+        signIn: "Run `fake login`.",
+        options: [],
+      },
     ]);
+  });
+
+  it("offers the agent's models once it has run, and runs a chat on the one picked", async () => {
+    const kept: Record<string, unknown>[] = [];
+    manager = createAgentManager({
+      client: { name: "lydie-test", version: "0" },
+      cwd: async () => tmpdir(),
+      env: async () => ({ ...process.env }),
+      agents: [agent()],
+      optionsCache: { read: async () => ({}), write: async (all) => void kept.push(all) },
+    });
+    const m = manager;
+    const h = host();
+    // Picked before the agent has ever started: applied when it does.
+    const chat = await m.create(h.value, { agentId: "fake", options: { model: "smart" } });
+    await m.send(h.value, { chatId: chat.id, agentId: "fake", text: "model" });
+    await until(m, chat.id, settled);
+    expect(h.said(chat.id).at(-1)).toBe("agent: model:smart");
+    const [info] = await m.agents();
+    expect(info!.options).toEqual([
+      {
+        id: "model",
+        name: "Model",
+        category: "model",
+        value: "fast",
+        choices: [
+          { value: "fast", name: "Fast", description: "Quick answers" },
+          { value: "smart", name: "Smart", description: "Hard problems" },
+        ],
+      },
+    ]);
+    expect(kept.at(-1)).toEqual({ fake: info!.options });
+
+    // Changed while the agent runs: it is told at once, and the chat remembers.
+    await m.setOption(h.value, chat.id, "model", "fast");
+    await m.send(h.value, { chatId: chat.id, agentId: "fake", text: "model" });
+    await until(m, chat.id, settled);
+    expect(h.said(chat.id).at(-1)).toBe("agent: model:fast");
+    expect((await m.chats(h.value))[0]!.options).toEqual({ model: "fast" });
   });
 
   it("stops a workspace's agents when it closes", async () => {
@@ -348,5 +394,37 @@ describe("tool calls", () => {
     expect(toolSubject({ query: "invoices" })).toBe("invoices");
     expect(toolSubject({})).toBeNull();
     expect(toolSubject(undefined)).toBeNull();
+    expect(toolDocId({ id: "01a20519-62f0-70b6-9fd3-549920864b73" })).toBe(
+      "01a20519-62f0-70b6-9fd3-549920864b73",
+    );
+    expect(toolDocId({ id: "Groceries" })).toBeNull();
+  });
+
+  it("reads what an agent lets a chat choose, grouped or not", () => {
+    expect(
+      chatOptions([
+        { id: "mode", type: "toggle" },
+        { id: "one", type: "select", options: [{ value: "a", name: "A" }] },
+        {
+          id: "model",
+          name: "Model",
+          category: "model",
+          type: "select",
+          currentValue: "b",
+          options: [{ group: "x", options: [{ value: "a", name: "A" }, { value: "b" }] }],
+        },
+      ]),
+    ).toEqual([
+      {
+        id: "model",
+        name: "Model",
+        category: "model",
+        value: "b",
+        choices: [
+          { value: "a", name: "A", description: null },
+          { value: "b", name: "b", description: null },
+        ],
+      },
+    ]);
   });
 });

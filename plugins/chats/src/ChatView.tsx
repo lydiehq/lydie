@@ -17,6 +17,7 @@ import type {
   ChatMessage,
   ChatPage,
   ChatState,
+  ChatTool,
 } from "@lydie/plugin-api/hosted";
 import {
   Button,
@@ -24,18 +25,26 @@ import {
   CloseRegular,
   Loading3Regular,
   RightRegular,
-  Select,
-  SelectItem,
   StatusBanner,
   StreamingMarkdown,
   WorkStatus,
 } from "@lydie/plugin-api/ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { chatIdOf, LAST_AGENT_KEY, NEW_CHAT_TITLE, saveAsPage } from "./chat.ts";
+import { chatIdOf, LAST_AGENT_KEY, NEW_CHAT_TITLE, saveAsPage, takeBox } from "./chat.ts";
+import { Composer } from "./Composer.tsx";
+import { dock, dockKey } from "./dock.ts";
+import type { Docked } from "./dock.ts";
 import { followChat } from "./follow.ts";
-import { PAGE_CHANGE_LABELS, toolLabel, workedLabel, workingLabel } from "./present.ts";
+import {
+  PAGE_CHANGE_LABELS,
+  runningTool,
+  toolLabel,
+  workedLabel,
+  workingLabel,
+} from "./present.ts";
 import { useSmoothText } from "./smooth.ts";
+import { LAST_OPTIONS_KEY } from "./Start.tsx";
 
 // Whether pages the agent writes and edits open beside the chat, on this device.
 export const FOLLOW_KEY = "follow";
@@ -66,6 +75,31 @@ export function ChatTabTitle({ path }: { path: string }) {
   return <span className="truncate">{title ?? "Chat"}</span>;
 }
 
+// The title of the page a step names by id, once it is known here.
+function useTitleOf(docId: string | null | undefined): string | null {
+  return useQuerySelect(
+    "doc.get",
+    docId ? { id: docId } : null,
+    (s) => s.data[0]?.document.title ?? null,
+  );
+}
+
+function Step({ tool }: { tool: ChatTool }) {
+  const title = useTitleOf(tool.docId);
+  return (
+    <li className="flex items-center gap-1.5">
+      {tool.status === "completed" ? (
+        <CheckRegular className="size-3.5 shrink-0" />
+      ) : tool.status === "failed" ? (
+        <CloseRegular className="size-3.5 shrink-0 text-red-600" />
+      ) : (
+        <Loading3Regular className="size-3.5 shrink-0 motion-safe:animate-spin" />
+      )}
+      <span className="truncate">{toolLabel(tool, title)}</span>
+    </li>
+  );
+}
+
 // The steps of a turn, behind one line: "Worked for 14 s · 5 steps".
 function Work({ state }: { state: ChatState }) {
   return (
@@ -76,20 +110,17 @@ function Work({ state }: { state: ChatState }) {
       </summary>
       <ul className="mt-1 mb-1 ml-1 flex flex-col gap-1 border-l-2 border-gray-950/8 pl-3">
         {state.tools.map((tool) => (
-          <li key={tool.id} className="flex items-center gap-1.5">
-            {tool.status === "completed" ? (
-              <CheckRegular className="size-3.5 shrink-0" />
-            ) : tool.status === "failed" ? (
-              <CloseRegular className="size-3.5 shrink-0 text-red-600" />
-            ) : (
-              <Loading3Regular className="size-3.5 shrink-0 motion-safe:animate-spin" />
-            )}
-            <span className="truncate">{toolLabel(tool)}</span>
-          </li>
+          <Step key={tool.id} tool={tool} />
         ))}
       </ul>
     </details>
   );
+}
+
+// The one line while the agent works and has nothing to say yet.
+function Working({ state, agent }: { state: ChatState; agent: string }) {
+  const title = useTitleOf(runningTool(state)?.docId);
+  return <WorkStatus label={workingLabel(state, agent, title)} />;
 }
 
 // A page the turn changed, as a link to it.
@@ -173,24 +204,46 @@ async function undoSessions(app: AppApi, sessionIds: readonly string[]) {
   return { reverted, kept };
 }
 
-function Chat({ chatId, tabId, agents }: { chatId: string; tabId: string; agents: AgentsApi }) {
+export function Chat({
+  chatId,
+  tabId = null,
+  agents,
+  compact = false,
+}: {
+  chatId: string;
+  // The tab it fills; null for a chat docked in the window's corner.
+  tabId?: string | null;
+  agents: AgentsApi;
+  compact?: boolean;
+}) {
   const app = useApp();
   const state = useObservable(agents.chat(chatId))!;
   const messages = useObservable(agents.messages(chatId))!;
   const summary = useObservable(agents.chats)!.find((chat) => chat.id === chatId) ?? null;
   const [list, setList] = useState<AgentInfo[]>([]);
-  const [text, setText] = useTabState<string>("chat:draft", "");
+  // The draft is the tab's (it survives the tab being put away); a docked chat has no tab.
+  const tabDraft = useTabState<string>("chat:draft", "");
+  const ownDraft = useState("");
+  const [text, setText] = compact ? ownDraft : tabDraft;
   const [following, setFollowing] = useDeviceSetting<boolean>(FOLLOW_KEY, true);
+  const [docked, setDocked] = useDeviceSetting<Docked[]>(dockKey(app.workspace.workspaceId), []);
+  const [lastOptions, setLastOptions] = useDeviceSetting<Record<string, Record<string, string>>>(
+    LAST_OPTIONS_KEY,
+    {},
+  );
   const [sending, setSending] = useState(false);
   // The agent to send the next message to, when it is not the chat's last one.
   const [picked, setPicked] = useState<string | null>(null);
   // "Undo its changes" was used; shown again once the agent has done more.
   const [undone, setUndone] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
+  const box = useRef<HTMLFormElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   // Messages from before the chat was opened are shown at once; later ones arrive.
   const [openedAt] = useState(() => Date.now());
 
+  // An agent says what it offers (its models) once it has started: asked again then.
+  const started = state.status === "working";
   useEffect(() => {
     let current = true;
     agents
@@ -200,17 +253,21 @@ function Chat({ chatId, tabId, agents }: { chatId: string; tabId: string; agents
     return () => {
       current = false;
     };
-  }, [agents]);
+  }, [agents, started]);
 
   useEffect(() => field.current?.focus(), []);
+  // The box that glided here from the home page is this one.
+  useLayoutEffect(() => takeBox(chatId, box.current), [chatId]);
 
-  // Pages the agent writes and edits open beside the chat, which keeps the focus.
+  // Pages the agent writes and edits open where they can be watched, and the chat keeps the
+  // focus: beside a chat's tab, or as a tab behind a docked chat.
   useEffect(() => {
     followChat(state, following, {
-      openBeside: (path) => app.open(path, { mode: "split", focus: false }),
+      openBeside: (path) =>
+        app.open(path, compact ? { mode: "tab" } : { mode: "split", focus: false }),
       docPath,
     });
-  }, [app, following, state]);
+  }, [app, compact, following, state]);
 
   // Keeps the newest in view, unless the person scrolled up to read.
   const last = messages.at(-1);
@@ -245,11 +302,6 @@ function Chat({ chatId, tabId, agents }: { chatId: string; tabId: string; agents
       .then(() => setSending(false));
   };
 
-  const pick = (id: string) => {
-    setPicked(id);
-    app.storage.set(LAST_AGENT_KEY, id);
-  };
-
   const undo = async () => {
     const sure = await app.confirm({
       message: `Undo what ${name} changed?`,
@@ -276,9 +328,15 @@ function Chat({ chatId, tabId, agents }: { chatId: string; tabId: string; agents
       destructive: true,
     });
     if (!sure) return;
-    agents
-      .remove(chatId)
-      .then(() => app.navigateTab(tabId, HOME_PATH), fail("Could not delete the chat"));
+    agents.remove(chatId).then(() => {
+      if (tabId) app.navigateTab(tabId, HOME_PATH);
+    }, fail("Could not delete the chat"));
+  };
+
+  // Out of the tab, into the window's corner: the tab goes back to the home page.
+  const minimize = () => {
+    setDocked(dock(docked, chatId));
+    if (tabId) app.navigateTab(tabId, HOME_PATH);
   };
 
   const error = state.status === "error" ? state.error : null;
@@ -291,6 +349,8 @@ function Chat({ chatId, tabId, agents }: { chatId: string; tabId: string; agents
   const worked = state.tools.length > 0 && !status;
   const pages = busy ? [] : state.pages;
   const title = summary?.title ?? NEW_CHAT_TITLE;
+  const canUndo = !busy && !undone && state.sessionIds.length > 0;
+  const column = compact ? "w-full px-3" : COLUMN;
 
   return (
     <div
@@ -302,43 +362,62 @@ function Chat({ chatId, tabId, agents }: { chatId: string; tabId: string; agents
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
       }}
     >
-      <div className={`${COLUMN} flex items-center gap-2 pt-8 pb-2`}>
-        <input
-          key={title}
-          aria-label="Chat title"
-          defaultValue={title}
-          maxLength={200}
-          className="min-w-0 grow truncate bg-transparent text-lg font-medium tracking-[-0.01rem] text-gray-950 outline-none placeholder:text-gray-300"
-          onBlur={(event) => {
-            const next = event.currentTarget.value.trim();
-            if (next && next !== title) {
-              agents.rename(chatId, next).catch(fail("Could not rename the chat"));
-            } else {
-              event.currentTarget.value = title;
-            }
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") field.current?.focus();
-          }}
-        />
-        {messages.length > 0 && (
+      {!compact && (
+        <div className={`${column} flex items-center gap-1 pt-8 pb-2`}>
+          <input
+            key={title}
+            aria-label="Chat title"
+            defaultValue={title}
+            maxLength={200}
+            className="mr-1 min-w-0 grow truncate bg-transparent text-lg font-medium tracking-[-0.01rem] text-gray-950 outline-none placeholder:text-gray-300"
+            onBlur={(event) => {
+              const next = event.currentTarget.value.trim();
+              if (next && next !== title) {
+                agents.rename(chatId, next).catch(fail("Could not rename the chat"));
+              } else {
+                event.currentTarget.value = title;
+              }
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") field.current?.focus();
+            }}
+          />
           <Button
             size="xs"
             variant="ghost"
-            className="text-gray-500"
-            onPress={() =>
-              void saveAsPage(app, agents, chatId).catch(fail("Could not save the chat as a page"))
-            }
+            aria-pressed={following}
+            className={following ? "text-gray-500" : "text-gray-400"}
+            onPress={() => setFollowing(!following)}
           >
-            Save as page
+            {following ? "Following" : "Not following"}
           </Button>
-        )}
-        <Button size="xs" variant="ghost" className="text-gray-500" onPress={() => void remove()}>
-          Delete chat
-        </Button>
-      </div>
+          <Button size="xs" variant="ghost" className="text-gray-500" onPress={minimize}>
+            Minimize
+          </Button>
+          {messages.length > 0 && (
+            <Button
+              size="xs"
+              variant="ghost"
+              className="text-gray-500"
+              onPress={() =>
+                void saveAsPage(app, agents, chatId).catch(
+                  fail("Could not save the chat as a page"),
+                )
+              }
+            >
+              Save as page
+            </Button>
+          )}
+          <Button size="xs" variant="ghost" className="text-gray-500" onPress={() => void remove()}>
+            Delete chat
+          </Button>
+        </div>
+      )}
 
-      <div className={`${COLUMN} flex grow flex-col gap-4 pt-4 pb-6`} aria-live="polite">
+      <div
+        className={`${column} flex grow flex-col ${compact ? "gap-3 pt-3 pb-3" : "gap-4 pt-4 pb-6"}`}
+        aria-live="polite"
+      >
         {messages.length === 0 && !busy && (
           <p className="my-auto text-center text-sm text-gray-500">
             Ask {name} to find, write or tidy something in your notes.
@@ -359,7 +438,7 @@ function Chat({ chatId, tabId, agents }: { chatId: string; tabId: string; agents
         ))}
         {worked && <Work state={state} />}
         {live && <Arriving chatId={chatId} text={live} from={0} />}
-        {status && <WorkStatus label={workingLabel(state, name)} />}
+        {status && <Working state={state} agent={name} />}
         {state.permission && (
           <section
             aria-label="The agent asks"
@@ -384,14 +463,28 @@ function Chat({ chatId, tabId, agents }: { chatId: string; tabId: string; agents
             </div>
           </section>
         )}
-        {pages.length > 0 && (
-          <ul aria-label="Pages it changed" className="flex flex-wrap gap-1.5">
-            {pages.map((page) => (
-              <li key={page.id} className="flex">
-                <PageChip page={page} />
-              </li>
-            ))}
-          </ul>
+        {(pages.length > 0 || canUndo) && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {pages.length > 0 && (
+              <ul aria-label="Pages it changed" className="flex flex-wrap gap-1.5">
+                {pages.map((page) => (
+                  <li key={page.id} className="flex">
+                    <PageChip page={page} />
+                  </li>
+                ))}
+              </ul>
+            )}
+            {canUndo && (
+              <Button
+                size="xs"
+                variant="ghost"
+                className="text-gray-500"
+                onPress={() => void undo()}
+              >
+                Undo its changes
+              </Button>
+            )}
+          </div>
         )}
         {error && (
           <StatusBanner
@@ -414,84 +507,50 @@ function Chat({ chatId, tabId, agents }: { chatId: string; tabId: string; agents
         )}
       </div>
 
-      <div className={`sticky bottom-0 z-10 bg-surface ${COLUMN} pb-4`}>
-        <form
-          aria-label={`Message ${name}`}
-          className="flex flex-col gap-1 rounded-xl border border-gray-950/10 bg-elevated p-2 shadow-sm transition-colors focus-within:border-gray-950/20"
-          onSubmit={(event) => {
-            event.preventDefault();
-            send();
+      <div
+        className={`sticky bottom-0 z-10 ${compact ? "bg-elevated pb-3" : "bg-surface pb-4"} ${column}`}
+      >
+        <Composer
+          boxRef={box}
+          fieldRef={field}
+          agents={
+            list.some((a) => a.id === agentId) || !agentId ? list : [stub(agentId, name), ...list]
+          }
+          agentId={agentId}
+          onAgent={(id) => {
+            setPicked(id);
+            app.storage.set(LAST_AGENT_KEY, id);
           }}
-        >
-          <textarea
-            ref={field}
-            aria-label="Message"
-            rows={1}
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={(event) => {
-              // Enter sends; Shift+Enter makes a new line. Not while an input method composes.
-              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              send();
-            }}
-            placeholder={busy ? `${name} is working…` : `Ask ${name} about your notes…`}
-            className="max-h-48 min-h-9 resize-none [field-sizing:content] px-1.5 py-1.5 text-sm text-gray-900 outline-none placeholder:text-gray-400"
-          />
-          <div className="flex items-center gap-1">
-            <Select
-              aria-label="Agent"
-              variant="ghost"
-              size="xs"
-              selectedKey={agentId}
-              isDisabled={busy}
-              onSelectionChange={(key) => pick(String(key))}
-            >
-              {(list.some((a) => a.id === agentId) || !agentId
-                ? list
-                : [{ id: agentId, name }, ...list]
-              ).map((agent) => (
-                <SelectItem key={agent.id} id={agent.id}>
-                  {agent.name}
-                </SelectItem>
-              ))}
-            </Select>
-            <Button
-              size="xs"
-              variant="ghost"
-              aria-pressed={following}
-              className={following ? "" : "text-gray-400"}
-              onPress={() => setFollowing(!following)}
-            >
-              {following ? "Following" : "Not following"}
-            </Button>
-            <span className="grow" />
-            {!busy && !undone && state.sessionIds.length > 0 && (
-              <Button size="xs" variant="ghost" onPress={() => void undo()}>
-                Undo its changes
-              </Button>
-            )}
-            {busy ? (
-              <Button
-                size="sm"
-                variant="secondary"
-                onPress={() => void agents.cancel(chatId).catch(() => {})}
-              >
-                Stop
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                variant="primary"
-                type="submit"
-                isDisabled={!text.trim() || sending}
-              >
-                Send
-              </Button>
-            )}
-          </div>
-        </form>
+          chosen={summary?.options ?? {}}
+          onOption={(optionId, value) => {
+            setLastOptions({
+              ...lastOptions,
+              [agentId]: { ...lastOptions[agentId], [optionId]: value },
+            });
+            agents
+              .setOption(chatId, optionId, value)
+              .catch(fail("Could not change that for this chat"));
+          }}
+          text={text}
+          onText={setText}
+          onSend={send}
+          busy={busy}
+          onStop={() => void agents.cancel(chatId).catch(() => {})}
+          sending={sending}
+          placeholder={busy ? `${name} is working…` : `Ask ${name} about your notes…`}
+          compact={compact}
+        />
       </div>
     </div>
   );
 }
+
+// An agent a chat names that this device no longer lists: still shown in the box's menu.
+const stub = (id: string, name: string): AgentInfo => ({
+  id,
+  name,
+  keyName: null,
+  hasKey: false,
+  signIn: "",
+  options: [],
+});

@@ -7,15 +7,19 @@ const tool = (name: string | null, subject: string | null = null, title = "Somet
   name,
   subject,
   title,
+  docId: null,
   status: "completed" as const,
 });
 
 describe("toolLabel", () => {
   it("says what Lydie's tools do, with what they are about", () => {
     expect(toolLabel(tool("create_doc", "Trip to Lisbon"))).toBe("Writing “Trip to Lisbon”");
-    expect(toolLabel(tool("create_doc"))).toBe("Writing a page");
+    expect(toolLabel(tool("create_doc"))).toBe("Writing");
     expect(toolLabel(tool("search", "invoices"))).toBe("Searching for “invoices”");
-    expect(toolLabel(tool("fetch_doc"))).toBe("Reading a page");
+    // A call that names its page by id reads with the page's title, once it is known.
+    expect(toolLabel(tool("fetch_doc"))).toBe("Reading");
+    expect(toolLabel(tool("fetch_doc"), "Groceries")).toBe("Reading “Groceries”");
+    expect(toolLabel(tool("update_doc"), "Groceries")).toBe("Editing “Groceries”");
   });
 
   it("keeps the agent's own title for anything else", () => {
@@ -33,8 +37,8 @@ describe("a turn's lines", () => {
 
   it("names the step it is on while it works", () => {
     const reading = { ...tool("fetch_doc"), status: "in_progress" as const };
-    expect(workingLabel({ ...state, tools: [reading] } as never, "Claude Code")).toBe(
-      "Reading a page",
+    expect(workingLabel({ ...state, tools: [reading] } as never, "Claude Code", "Rent")).toBe(
+      "Reading “Rent”",
     );
     // Its last step is over: it is thinking again.
     expect(workingLabel({ ...state } as never, "Claude Code")).toBe("Thinking");

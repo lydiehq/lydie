@@ -15,6 +15,7 @@ export type {
   AgentsServiceContract,
   ChatErrorKind,
   ChatMessage,
+  ChatOption,
   ChatPage,
   ChatPermission,
   ChatPermissionKind,

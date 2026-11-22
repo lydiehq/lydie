@@ -1,36 +1,38 @@
 // How a turn's work reads to a person: a label per tool call, and a line for the whole turn.
 import type { ChatState, ChatTool } from "@lydie/plugin-api/hosted";
 
-const quoted = (subject: string | null, otherwise: string) =>
-  subject ? `“${subject}”` : otherwise;
-
-// Lydie's own tools, in the words of what they do to the workspace. Anything else keeps the
-// title its agent gave it.
-export function toolLabel(tool: Pick<ChatTool, "name" | "title" | "subject">): string {
+// Lydie's own tools, in the words of what they do to the workspace, with the title of what they
+// act on when it is known (`title`: the page a call names by id). Anything else keeps the title
+// its agent gave it.
+export function toolLabel(
+  tool: Pick<ChatTool, "name" | "title" | "subject">,
+  title: string | null = null,
+): string {
+  const named = (verb: string, name: string | null) => (name ? `${verb} “${name}”` : verb);
   const { subject } = tool;
   switch (tool.name) {
     case "create_doc":
-      return `Writing ${quoted(subject, "a page")}`;
+      return named("Writing", subject);
     case "update_doc":
-      return `Editing ${quoted(subject, "a page")}`;
+      return named("Editing", title ?? subject);
     case "fetch_doc":
-      return "Reading a page";
+      return named("Reading", title);
     case "search":
       return subject ? `Searching for “${subject}”` : "Searching your notes";
     case "list_docs":
-      return "Looking through your pages";
+      return "Looking through your notes";
     case "add_to_inbox":
       return "Adding to the inbox";
     case "create_database":
-      return `Making ${quoted(subject, "a collection")}`;
+      return named("Setting up", subject);
     case "get_database":
     case "list_databases":
     case "query_database":
-      return "Reading a collection";
+      return named("Reading", title);
     case "write_database_rows":
     case "change_database_schema":
     case "change_database_views":
-      return "Updating a collection";
+      return named("Updating", title);
     case "create_thread":
     case "reply_to_thread":
     case "resolve_thread":
@@ -49,15 +51,21 @@ export function toolLabel(tool: Pick<ChatTool, "name" | "title" | "subject">): s
   }
 }
 
-// What the agent is doing right now, for the one line shown while it works.
-export function workingLabel(state: ChatState, agent: string): string {
-  if (state.status === "starting") return `Starting ${agent}`;
-  if (state.status === "waiting") return `${agent} is waiting for you`;
+// The step the agent is on right now, if it is on one.
+export function runningTool(state: Pick<ChatState, "tools">): ChatTool | null {
   const latest = state.tools.at(-1);
   // A step that is over is no longer what it is doing: it is thinking about the next one, or
   // about what to say.
-  const running = latest && (latest.status === "pending" || latest.status === "in_progress");
-  return running ? toolLabel(latest) : "Thinking";
+  return latest && (latest.status === "pending" || latest.status === "in_progress") ? latest : null;
+}
+
+// What the agent is doing right now, for the one line shown while it works. `title`: the page
+// its running step names, when known.
+export function workingLabel(state: ChatState, agent: string, title: string | null = null): string {
+  if (state.status === "starting") return `Starting ${agent}`;
+  if (state.status === "waiting") return `${agent} is waiting for you`;
+  const running = runningTool(state);
+  return running ? toolLabel(running, title) : "Thinking";
 }
 
 export function formatDuration(ms: number): string {
