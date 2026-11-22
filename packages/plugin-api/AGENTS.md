@@ -144,6 +144,8 @@ AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, si
   overlays: { open, close }, panels: { toggle, show },
   download({ url, filename, onProgress? }) → DownloadResult   // a hosted export or backup link
   //   saved where the person picks (`platform.downloads`), else the browser's download ("started")
+  saveFile({ defaultName, content, filters? }) → Promise<boolean>   // a file the window made (a CSV
+  //   export): `platform.dialogs.saveFile`, a save dialog on the desktop, a download on the web
   confirm({ message, detail?, confirmLabel?, cancelLabel?, destructive? }) → Promise<boolean>
   //   in-app dialog (@lydie/ui ConfirmDialog), queued one at a time; not the native confirm
   notify({ title, description?, kind?: info|success|warning|error, action?: { label, onPress },

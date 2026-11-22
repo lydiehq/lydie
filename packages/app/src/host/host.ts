@@ -670,6 +670,7 @@ export function createHost(options: HostOptions): Host {
     setColorScheme: (scheme) => platform.setColorScheme?.(scheme),
     confirm,
     download: (options) => download(platform, options),
+    saveFile: (options) => platform.dialogs.saveFile(options),
     editor: createEditorFacilities(contributions),
   };
 

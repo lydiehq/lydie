@@ -8,7 +8,7 @@
 // run in the page itself.
 import type { ChildEntry, OperationId, TabPath, TabState } from "@lydie/contract";
 import type { AnyExtension, Editor, JSONContent, SlashCommandItem } from "@lydie/editor";
-import type { AppLock, DownloadOptions, DownloadResult } from "@lydie/platform";
+import type { AppLock, DownloadOptions, DownloadResult, FileFilter } from "@lydie/platform";
 import type { ConfirmOptions } from "@lydie/ui";
 import type { ComponentType, ReactNode } from "react";
 
@@ -467,6 +467,13 @@ export type AppApi = {
   // Saves the file behind a hosted export or backup link where the person picks, streamed to
   // disk: a save dialog on the desktop; in a browser its own download (LYD-380).
   download(options: DownloadOptions): Promise<DownloadResult>;
+  // Saves a file the window made itself (an export as CSV) where the person picks: a save dialog
+  // on the desktop, the browser's download elsewhere. Resolves false when they cancelled.
+  saveFile(options: {
+    defaultName: string;
+    content: string | Uint8Array;
+    filters?: FileFilter[];
+  }): Promise<boolean>;
   editor: EditorFacilities;
   // The next three need the "device" permission; without it they are absent.
   // System-wide shortcuts the shell owns (desktop only; absent elsewhere). The quick-capture
