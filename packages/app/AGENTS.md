@@ -262,6 +262,15 @@ useTitleBarInset(platform), titleBarInset
   the groups along the top (`corners().top`, not a group under a split), the right panel's row,
   `PanelToggle`, the sidebar's window-button row, the peek and its ledge.
   `apps/web/public/boot-shell.js` reads the same height.
+  With 44 the active tab's top is 6 px from the window's edge, the gap the cards keep to the
+  other edges.
+- **Window corners** (`inset.corner`, from the platform's `WindowState.cornerRadius`; `windowCorner`
+  in `shell/title-bar.ts`): where the window's corners are rounder than a card's (macOS), what
+  sits in a bottom corner takes the radius concentric with the window's (`--window-corner`, the
+  window's less the 6 px gap, set on the shell): the layout's bottom-left and bottom-right cards
+  (`corners()`; `--corner-bl` while the sidebar is closed, `--corner-br` while the right panel
+  is), the right panel's card, or the banner when one shows under them. Unset elsewhere, so
+  every corner falls back to `rounded-lg`.
 - **What follows the sidebar's edge** (`followSidebar` in `LydieApp.tsx`, `useElasticPanel`'s
   `onWidth`): closed, the sidebar leaves a 6 px gap left of the content and, with a drawn title
   bar, the room for the window buttons in the top-left tab row. Both are a function of the

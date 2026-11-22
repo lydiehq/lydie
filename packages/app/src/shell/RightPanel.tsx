@@ -12,6 +12,7 @@ import {
   TOP_ROW_HEIGHT,
   topRowPad,
   useTitleBarInset,
+  windowCorner,
 } from "./title-bar.ts";
 
 // The right panel: one plugin panel at a time, chosen by a small tab strip. Panels get the
@@ -81,6 +82,7 @@ export function RightPanel() {
         role="tabpanel"
         aria-label={current?.title}
         className="surface-depth min-h-0 grow overflow-y-auto rounded-lg bg-surface"
+        style={{ borderBottomRightRadius: windowCorner }}
       >
         {current && (
           <ContributionBoundary pluginId={current.pluginId} label="Panel" resetKey={current.id}>

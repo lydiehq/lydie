@@ -75,21 +75,29 @@ export function windowOf(layout: Layout, windowId: string) {
   return layout.windows.find((w) => w.id === windowId) ?? layout.windows[0]!;
 }
 
-type Ends = { topLeft: string; topRight: string; top: string[] };
+type Ends = {
+  topLeft: string;
+  topRight: string;
+  top: string[];
+  bottomLeft: string;
+  bottomRight: string;
+};
 
 // The group at the top left (gets the title-bar inset when the sidebar is closed) and at the top
 // right (gets the right-panel toggle), and every group along the window's top (their tab rows are
-// as tall as the title bar).
+// as tall as the title bar). The groups at the bottom corners can be in the window's corners.
 function corners(shape: Shape): Ends {
-  const walk = (s: Shape, side: "left" | "right"): string => {
+  const walk = (s: Shape, side: "left" | "right", end: "top" | "bottom" = "top"): string => {
     if (s.type === "group") return s.id;
     const pick =
       s.direction === "row"
         ? side === "left"
           ? s.children[0]!
           : s.children.at(-1)!
-        : s.children[0]!;
-    return walk(pick, side);
+        : end === "top"
+          ? s.children[0]!
+          : s.children.at(-1)!;
+    return walk(pick, side, end);
   };
   const top = (s: Shape): string[] =>
     s.type === "group"
@@ -97,7 +105,13 @@ function corners(shape: Shape): Ends {
       : s.direction === "row"
         ? s.children.flatMap(top)
         : top(s.children[0]!);
-  return { topLeft: walk(shape, "left"), topRight: walk(shape, "right"), top: top(shape) };
+  return {
+    topLeft: walk(shape, "left"),
+    topRight: walk(shape, "right"),
+    top: top(shape),
+    bottomLeft: walk(shape, "left", "bottom"),
+    bottomRight: walk(shape, "right", "bottom"),
+  };
 }
 
 // A view stays mounted while its tab moves within a page (to a heading).
@@ -125,6 +139,8 @@ function NodeView({ shape, ends }: { shape: Shape; ends: Ends }) {
         top={ends.top.includes(shape.id)}
         topLeft={ends.topLeft === shape.id}
         topRight={ends.topRight === shape.id}
+        bottomLeft={ends.bottomLeft === shape.id}
+        bottomRight={ends.bottomRight === shape.id}
       />
     );
   }
@@ -330,11 +346,15 @@ const GroupView = memo(function GroupView({
   top,
   topLeft,
   topRight,
+  bottomLeft,
+  bottomRight,
 }: {
   groupId: string;
   top: boolean;
   topLeft: boolean;
   topRight: boolean;
+  bottomLeft: boolean;
+  bottomRight: boolean;
 }) {
   const host = useHostInternal();
   const { tabIds, activeTabId } = useGroup(groupId);
@@ -409,6 +429,12 @@ const GroupView = memo(function GroupView({
           "surface-depth relative min-h-0 grow overflow-hidden rounded-lg bg-surface",
           tabsAtEdge && activeTabId !== null && tabIds[0] === activeTabId && "rounded-tl-none",
         )}
+        // In a corner of the window, the card follows its curve (`--corner-bl` and `--corner-br`
+        // are set by `LydieApp` while nothing is beside the layout on that side).
+        style={{
+          borderBottomLeftRadius: bottomLeft ? "var(--corner-bl, var(--radius-lg))" : undefined,
+          borderBottomRightRadius: bottomRight ? "var(--corner-br, var(--radius-lg))" : undefined,
+        }}
         onDragOver={(event) => {
           if (!hasDragData(event)) return;
           event.preventDefault();

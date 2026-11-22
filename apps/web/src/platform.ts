@@ -18,6 +18,7 @@ const WINDOW_STATE: WindowState = {
   maximized: false,
   fullscreen: false,
   titleBar: { style: "native", height: 0, insetLeft: 0, insetRight: 0 },
+  cornerRadius: 0,
 };
 
 const UPDATER: UpdateState = { status: "disabled", reason: "The web app updates on reload." };

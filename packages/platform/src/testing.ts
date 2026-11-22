@@ -278,6 +278,7 @@ export function createTestPlatform(options: TestPlatformOptions = {}): TestPlatf
     maximized: false,
     fullscreen: false,
     titleBar: { style: "native", height: 0, insetLeft: 0, insetRight: 0 },
+    cornerRadius: 0,
   };
   const windowChanges = listeners<WindowState>();
   let updateState: UpdateState = { status: "disabled", reason: "Test platform" };

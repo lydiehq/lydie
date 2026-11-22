@@ -102,12 +102,16 @@ function titleBar(win: BrowserWindow | null): TitleBar {
   };
 }
 
+// A window without a toolbar: 16 pt since macOS 26, 10 pt before.
+const CORNER_RADIUS = isMac ? (Number.parseInt(process.getSystemVersion(), 10) >= 26 ? 16 : 10) : 0;
+
 function windowState(win: BrowserWindow | null): WindowState {
   return {
     focused: win?.isFocused() ?? true,
     maximized: win?.isMaximized() ?? false,
     fullscreen: win?.isFullScreen() ?? false,
     titleBar: titleBar(win),
+    cornerRadius: win?.isFullScreen() ? 0 : CORNER_RADIUS,
   };
 }
 

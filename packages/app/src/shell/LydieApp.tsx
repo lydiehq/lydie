@@ -3,7 +3,7 @@ import { BackendProvider, HostProvider, isBrowserShortcut } from "@lydie/plugin-
 import { ElasticHandle, useElasticPanel } from "@lydie/ui";
 import clsx from "clsx";
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import type { Host } from "../host/host.ts";
 import { HostInternalContext } from "./context.ts";
@@ -15,7 +15,7 @@ import { RightPanel } from "./RightPanel.tsx";
 import { useSidebarPeek } from "./sidebar-peek.ts";
 import { Sidebar } from "./Sidebar.tsx";
 import { SwipeNavigation } from "./SwipeNavigation.tsx";
-import { TOP_ROW_HEIGHT, topRowPad, useTitleBarInset } from "./title-bar.ts";
+import { TOP_ROW_HEIGHT, topRowPad, useTitleBarInset, windowCorner } from "./title-bar.ts";
 import { Toasts } from "./Toasts.tsx";
 
 type Props = {
@@ -68,6 +68,8 @@ export function LydieApp({ host, sidebarFooter, banner }: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
   const inset = useTitleBarInset(host.platform);
   const topRow = TOP_ROW_HEIGHT + topRowPad(inset);
+  // Concentric with the window's corner across the gap; never tighter than a card's own 8 px.
+  const corner = inset.corner - EDGE_GAP > 8 ? `${inset.corner - EDGE_GAP}px` : undefined;
 
   // What stands in for the sidebar while it is narrower than that follows its width as drawn,
   // frame by frame, so nothing jumps when it opens or closes: the content's gap to the window's
@@ -230,6 +232,7 @@ export function LydieApp({ host, sidebarFooter, banner }: Props) {
             <div
               ref={shellRef}
               className="flex h-dvh w-full overflow-hidden bg-canvas text-gray-900"
+              style={{ "--window-corner": corner } as CSSProperties}
               data-testid="app-shell"
             >
               <div
@@ -302,8 +305,19 @@ export function LydieApp({ host, sidebarFooter, banner }: Props) {
                 // is `followSidebar`'s.
                 className="relative flex min-w-0 grow flex-col pr-1.5 pb-1.5"
               >
-                <div className="flex min-h-0 grow">
-                  <div className="flex min-w-0 grow">
+                {/* With a banner under them, the banner is what sits in the window's corners. */}
+                <div className="flex min-h-0 grow has-[~[data-shell-banner]:not(:empty)]:[--window-corner:initial]">
+                  {/* The cards at the bottom corners of the layout are in the window's corners
+                      unless the sidebar or the right panel is beside them. */}
+                  <div
+                    className="flex min-w-0 grow"
+                    style={
+                      {
+                        "--corner-bl": sidebar.collapsed ? "var(--window-corner)" : undefined,
+                        "--corner-br": panel.collapsed ? "var(--window-corner)" : undefined,
+                      } as CSSProperties
+                    }
+                  >
                     <WindowLayout />
                   </div>
                   <ElasticHandle
@@ -340,7 +354,14 @@ export function LydieApp({ host, sidebarFooter, banner }: Props) {
                 {/* Persistent status that needs action sits under the cards, away from the
                     title-bar row. */}
                 {banner && (
-                  <div className="surface-depth mt-1.5 shrink-0 overflow-hidden rounded-lg empty:hidden">
+                  <div
+                    data-shell-banner=""
+                    className="surface-depth mt-1.5 shrink-0 overflow-hidden rounded-lg empty:hidden"
+                    style={{
+                      borderBottomLeftRadius: sidebar.collapsed ? windowCorner : undefined,
+                      borderBottomRightRadius: windowCorner,
+                    }}
+                  >
                     {banner}
                   </div>
                 )}

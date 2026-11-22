@@ -236,6 +236,10 @@ export type WindowState = {
   readonly maximized: boolean;
   readonly fullscreen: boolean;
   readonly titleBar: TitleBar;
+  // Radius of the window's own corners, where the app draws up to them (a hidden title bar on
+  // macOS), so what sits in a corner can follow its curve. 0 where the corners are square or the
+  // system's frame is around the page: the browser, native frames, full screen.
+  readonly cornerRadius: number;
 };
 
 export type OpenWindowOptions = {
