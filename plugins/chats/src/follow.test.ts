@@ -34,6 +34,7 @@ const chat = (patch: Partial<ChatState>): ChatState => ({
   pages: [],
   turn: { startedAt: 1, endedAt: null },
   permission: null,
+  usage: null,
   error: null,
   sessionIds: [],
   ...patch,

@@ -83,6 +83,12 @@ async function prompt(id: number, params: Record<string, unknown>) {
     say("Found it.");
     return done();
   }
+  update({ sessionUpdate: "usage_update", used: 2500, size: 10000 });
+  if (text.startsWith("echo")) {
+    // Everything it was sent, so a test can read what the client added.
+    say(text.replaceAll("\n", " | "));
+    return done();
+  }
   if (text.startsWith("model")) {
     say(`model:${model}`);
     return done();
@@ -169,6 +175,10 @@ for await (const line of createInterface({ input: process.stdin })) {
         `mcp ${servers[0]?.url} ${servers[0]?.headers[0]?.value} key=${process.env.FAKE_KEY ?? ""}\n`,
       );
       send({ id, result: { sessionId: "s1", configOptions: configOptions() } });
+      send({
+        method: "auth/status_update",
+        params: { accounts: [{ label: "Fake Plus", active: true, email: "me@example.com" }] },
+      });
     }
   } else if (method === "session/set_config_option") {
     if (params.configId === "model") model = String(params.value);

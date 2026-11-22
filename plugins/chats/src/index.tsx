@@ -5,6 +5,7 @@
 import { definePlugin } from "@lydie/plugin-api";
 import { AddRegular, Chat3Regular } from "@lydie/plugin-api/ui";
 
+import { AskBox } from "./Ask.tsx";
 import { chatIdOf, newChat, saveAsPage } from "./chat.ts";
 import { ChatTabTitle, ChatView } from "./ChatView.tsx";
 import { ChatDock } from "./Dock.tsx";
@@ -57,6 +58,17 @@ export const chatsPlugin = definePlugin({
       // Only where an agent can be started.
       when: (app) => Boolean(app.services?.agents),
       run: ({ app }) => newChat(app),
+    });
+    // Ask from anywhere, about the page that is open: the chat it starts docks in the corner.
+    ctx.overlays.register({ id: "chats.ask", component: AskBox });
+    ctx.commands.register({
+      id: "chats.ask",
+      title: "Ask an agent about this page",
+      icon: <Chat3Regular />,
+      group: "General",
+      keybinding: "Mod+J",
+      when: (app) => Boolean(app.services?.agents),
+      run: ({ app }) => app.overlays.open("chats.ask"),
     });
     ctx.commands.register({
       id: "chats.saveAsPage",

@@ -15,6 +15,8 @@ export type AgentInfo = {
   // What it lets a chat choose (its model, how hard it thinks), as it last reported them: empty
   // until it has run once on this device.
   options: ChatOption[];
+  // The account or plan it runs on ("Claude Ultra"), when it has said: known once it has run.
+  account: string | null;
 };
 
 // Something an agent lets a chat choose, with the agent's own names. `value` is its default.
@@ -41,8 +43,9 @@ export type ChatTool = {
   docId: string | null;
 };
 
-// A page the agent changed in this turn, in the order it first touched them.
-export type ChatPage = { id: string; change: "created" | "edited" | "trashed" };
+// A page the agent changed in this turn, in the order it first touched them. `rows`: how many
+// pages it added to it, when the page is a collection (those are not listed themselves).
+export type ChatPage = { id: string; change: "created" | "edited" | "trashed"; rows?: number };
 
 export type ChatPermissionKind = "allow_once" | "allow_always" | "reject_once" | "reject_always";
 // The agent asks before it does something; `options` are its own, in its order.
@@ -55,7 +58,17 @@ export type ChatPermission = {
 export type ChatErrorKind = "not-installed" | "auth" | "failed";
 
 // One thing said in a chat. An agent's turn can be several messages (it speaks, works, speaks).
-export type ChatMessage = { id: string; role: "user" | "agent"; text: string; at: number };
+export type ChatMessage = {
+  id: string;
+  role: "user" | "agent";
+  text: string;
+  at: number;
+  // The pages the person pointed at in it ("@Meeting notes").
+  mentions?: ChatMention[];
+};
+
+// A page, or one section of it, that a message points at.
+export type ChatMention = { id: string; title: string; heading?: string | null };
 
 // A chat as lists show it.
 export type ChatSummary = {
@@ -83,6 +96,8 @@ export type ChatState = {
   // When that turn started and ended (ms since the epoch; `endedAt` null while it runs).
   turn: { startedAt: number; endedAt: number | null } | null;
   permission: ChatPermission | null;
+  // How much of the agent's context this chat fills (tokens), when the agent reports it.
+  usage: { used: number; size: number } | null;
   error: { kind: ChatErrorKind; message: string } | null;
   // The history sessions the agent's changes were recorded under (`history.undoSession`).
   sessionIds: string[];
@@ -102,7 +117,10 @@ export type AgentsServiceContract = {
     state: { input: { chatId: string }; output: ChatState };
     // Resolves once the message is in the chat and the turn has started; the turn itself is
     // followed on the `chat` stream.
-    send: { input: { chatId: string; agentId: string; text: string }; output: null };
+    send: {
+      input: { chatId: string; agentId: string; text: string; mentions?: ChatMention[] };
+      output: null;
+    };
     cancel: { input: { chatId: string }; output: null };
     // `optionId` null: dismissed (the agent is told the request was cancelled).
     permit: { input: { chatId: string; requestId: string; optionId: string | null }; output: null };
@@ -131,6 +149,7 @@ export function idleChat(chatId: string): ChatState {
     pages: [],
     turn: null,
     permission: null,
+    usage: null,
     error: null,
     sessionIds: [],
   };

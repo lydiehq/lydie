@@ -75,7 +75,12 @@ export function workspaceChange(event: LydieEvent): WorkspaceChange | null {
   const { sessionId } = event;
   switch (event.type) {
     case "doc.created":
-      return { sessionId, docId: event.data.document.id, change: "created" };
+      return {
+        sessionId,
+        docId: event.data.document.id,
+        change: "created",
+        rowOf: event.data.document.parentId,
+      };
     case "doc.bodyUpdated":
     case "doc.renamed":
     case "doc.propertiesChanged":
@@ -109,12 +114,37 @@ export async function chatHost(
       return { ...(await startMcp(host, token)), token };
     },
     changes(listener) {
-      return host.vault.subscribe((events) => {
+      // Whether a page is a collection, asked once per page: a page made in one is its row.
+      const collections = new Map<string, Promise<boolean>>();
+      const isCollection = (id: string) => {
+        let known = collections.get(id);
+        if (!known) {
+          known = host.backend.query("database.get", { id }).then(
+            (rows) => rows.length > 0,
+            () => false,
+          );
+          collections.set(id, known);
+        }
+        return known;
+      };
+      // In the order they happened, though some wait for that answer.
+      let order: Promise<void> = Promise.resolve();
+      let listening = true;
+      const off = host.vault.subscribe((events) => {
         for (const event of events) {
           const change = workspaceChange(event);
-          if (change) listener(change);
+          if (!change) continue;
+          const parent = change.rowOf ?? null;
+          order = order.then(async () => {
+            const rowOf = parent && (await isCollection(parent)) ? parent : null;
+            if (listening) listener({ ...change, rowOf });
+          });
         }
       });
+      return () => {
+        listening = false;
+        off();
+      };
     },
   };
 }
@@ -291,11 +321,26 @@ export function registerAgentsService(
       },
       state: { input: chat, handle: async ({ chatId }) => (await agents.manager()).state(chatId) },
       send: {
-        input: z.object({ chatId, agentId, text: z.string().min(1).max(200_000) }),
+        input: z.object({
+          chatId,
+          agentId,
+          text: z.string().min(1).max(200_000),
+          mentions: z
+            .array(
+              z.object({
+                id: chatId,
+                title: z.string().max(300),
+                heading: z.string().max(300).nullable().optional(),
+              }),
+            )
+            .max(50)
+            .optional(),
+        }),
         handle: (input, caller) =>
           said(async () => {
             const [manager, host] = await withHost(caller);
-            await manager.send(host, input);
+            const { mentions, ...message } = input;
+            await manager.send(host, { ...message, ...(mentions ? { mentions } : {}) });
             return null;
           }),
       },

@@ -164,12 +164,26 @@ test("a chat hears of the pages an agent session changes, not of the person's ow
   );
   const made = await agent.doc.create({ workspaceId, title: "Theirs", markdown: "Hello." });
   await agent.doc.delete({ id: made.id });
+  // A page made inside a collection is that collection's row.
+  const collection = await agent.database.create({ workspaceId, title: "Books" });
+  const row = await agent.doc.create({
+    workspaceId,
+    parentId: collection.database.id,
+    title: "Dune",
+  });
+  await new Promise((resolve) => setTimeout(resolve, 50));
   off();
-  expect(seen).toEqual([
-    { sessionId: "s1", docId: made.id, change: "created" },
-    { sessionId: "s1", docId: made.id, change: "edited" },
-    { sessionId: "s1", docId: made.id, change: "trashed" },
+  expect(seen.filter((c) => (c as { docId: string }).docId === made.id)).toEqual([
+    { sessionId: "s1", docId: made.id, change: "created", rowOf: null },
+    { sessionId: "s1", docId: made.id, change: "edited", rowOf: null },
+    { sessionId: "s1", docId: made.id, change: "trashed", rowOf: null },
   ]);
+  expect(seen).toContainEqual({
+    sessionId: "s1",
+    docId: row.id,
+    change: "created",
+    rowOf: collection.database.id,
+  });
 });
 
 test("an API key is kept in the secret store and only its presence is reported", async () => {

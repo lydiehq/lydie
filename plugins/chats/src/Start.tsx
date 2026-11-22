@@ -2,11 +2,20 @@
 // message makes the chat, and the tab becomes it, the box gliding down to where a chat's box is.
 import { useApp, useDeviceSetting } from "@lydie/plugin-api";
 import type { TabInfo } from "@lydie/plugin-api";
-import type { AgentInfo, AgentsApi } from "@lydie/plugin-api/hosted";
+import type { AgentInfo, AgentsApi, ChatMention } from "@lydie/plugin-api/hosted";
 import { useEffect, useRef, useState } from "react";
 
 import { chatPath, LAST_AGENT_KEY, moveBoxInto, startingAgent } from "./chat.ts";
 import { Composer } from "./Composer.tsx";
+import { mentionItems, mentionsIn } from "./mentions.ts";
+
+// Things to ask that work in any workspace, to start from: a click writes one into the box.
+export const STARTERS = [
+  "Tidy my inbox into the pages where things belong",
+  "Plan my week from my notes",
+  "Summarise what I wrote this week",
+  "Find notes I started and never finished",
+];
 
 // What was last chosen per agent (its model), on this device: a new chat starts with it.
 export const LAST_OPTIONS_KEY = "options";
@@ -27,6 +36,7 @@ function Start({ tab, agents }: { tab: TabInfo; agents: AgentsApi }) {
   );
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [mentions, setMentions] = useState<ChatMention[]>([]);
   const box = useRef<HTMLFormElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
 
@@ -56,7 +66,12 @@ function Start({ tab, agents }: { tab: TabInfo; agents: AgentsApi }) {
     void agents
       .create(agentId, chosen)
       .then(async (chat) => {
-        await agents.send({ chatId: chat.id, agentId, text: message });
+        await agents.send({
+          chatId: chat.id,
+          agentId,
+          text: message,
+          mentions: mentionsIn(message, mentions),
+        });
         moveBoxInto(chat.id, box.current, () => app.navigateTab(tab.id, chatPath(chat.id)));
       })
       .catch((error: unknown) => {
@@ -91,8 +106,31 @@ function Start({ tab, agents }: { tab: TabInfo; agents: AgentsApi }) {
         onText={setText}
         onSend={send}
         sending={sending}
-        placeholder="Find, write or tidy something…"
+        placeholder="Find, write or tidy something… @ points at a page"
+        mentioning={{
+          items: (query) => mentionItems(app, query),
+          value: mentions,
+          onChange: setMentions,
+        }}
       />
+      {!text && (
+        <ul aria-label="Things to ask" className="flex flex-wrap justify-center gap-1.5">
+          {STARTERS.map((starter) => (
+            <li key={starter}>
+              <button
+                type="button"
+                className="rounded-full border border-gray-950/8 px-2.5 py-1 text-xs text-gray-600 outline-none hover:bg-gray-950/3 hover:text-gray-900 focus-visible:border-gray-950/30"
+                onClick={() => {
+                  setText(starter);
+                  field.current?.focus();
+                }}
+              >
+                {starter}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

@@ -1,12 +1,19 @@
 // The two things that show an agent at work outside the chat: the tab a page gets while the
 // agent is still writing it, and the reveal of its text when it lands in an editor.
-import { docPath, pageColumnClass, useApp } from "@lydie/plugin-api";
+import { docPath, pageColumnClass, Portal, useApp } from "@lydie/plugin-api";
 import type { EditorOverlayProps, ViewProps } from "@lydie/plugin-api";
 import { WorkStatus } from "@lydie/plugin-api/ui";
-import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { revealRequested, subscribe, writingKeyOf, writingOf } from "./follow.ts";
-import { revealDecorations, revealedViews, revealKey } from "./reveal.ts";
+import { revealRequested, revealWriter, subscribe, writingKeyOf, writingOf } from "./follow.ts";
+import {
+  revealDecorations,
+  revealedViews,
+  revealKey,
+  revealPosition,
+  revealRuns,
+} from "./reveal.ts";
+import type { RevealRun } from "./reveal.ts";
 
 const LINES = ["w-11/12", "w-full", "w-4/5", "w-full", "w-3/5", "w-10/12", "w-2/3"];
 
@@ -70,13 +77,16 @@ export function WritingTabTitle({ path }: { path: string }) {
 
 // Editors that show a page an agent wrote moments ago reveal its text, once. An editor made at
 // that moment already does (the extension's first state); this is for one whose text arrives
-// after it, and it runs before the browser paints, so the text is not shown whole first.
+// after it, and it runs before the browser paints, so the text is not shown whole first. While
+// the reveal runs, the agent's caret travels with it.
 export function RevealOverlay({ editor, docId }: EditorOverlayProps) {
   const requested = useSyncExternalStore(
     subscribe,
     () => revealRequested(docId),
     () => false,
   );
+  // A reveal that started with the editor is under way already: the caret joins it.
+  const [run, setRun] = useState<RevealRun | null>(() => revealRuns.get(editor.view) ?? null);
 
   useLayoutEffect(() => {
     if (!requested || revealedViews.has(editor.view)) return;
@@ -87,14 +97,16 @@ export function RevealOverlay({ editor, docId }: EditorOverlayProps) {
       if (!editor.state.doc.textContent.trim()) return;
       revealedViews.add(editor.view);
       editor.off("update", start);
-      const { set, totalMs } = revealDecorations(editor.state.doc);
+      const { set, run: begun } = revealDecorations(editor.state.doc);
+      revealRuns.set(editor.view, begun);
+      setRun(begun);
       editor.view.dispatch(editor.state.tr.setMeta(revealKey, set).setMeta("addToHistory", false));
       timer = setTimeout(() => {
         if (editor.isDestroyed) return;
         editor.view.dispatch(
           editor.state.tr.setMeta(revealKey, "stop").setMeta("addToHistory", false),
         );
-      }, totalMs);
+      }, begun.totalMs);
     };
     editor.on("update", start);
     start();
@@ -104,5 +116,73 @@ export function RevealOverlay({ editor, docId }: EditorOverlayProps) {
     };
   }, [editor, requested]);
 
-  return null;
+  if (!run) return null;
+  return (
+    <WriterCaret editor={editor} run={run} name={revealWriter(docId) ?? "Agent"} onDone={setRun} />
+  );
+}
+
+// The agent's caret: a bar with its name, at the word the reveal has reached, as a collaborator's
+// would be. It keeps itself in view by scrolling the page, unless the page is scrolled by hand.
+function WriterCaret({
+  editor,
+  run,
+  name,
+  onDone,
+}: {
+  editor: EditorOverlayProps["editor"];
+  run: RevealRun;
+  name: string;
+  // Called with null when the reveal is over.
+  onDone: (run: null) => void;
+}) {
+  const caret = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let frame = 0;
+    let handScrolled = false;
+    const scroller = editor.view.dom.closest<HTMLElement>("[data-scroll-root]");
+    const onWheel = () => {
+      handScrolled = true;
+    };
+    scroller?.addEventListener("wheel", onWheel, { passive: true });
+    const tick = () => {
+      const node = caret.current;
+      const position = editor.isDestroyed ? null : revealPosition(run, Date.now());
+      if (position === null || !node) {
+        onDone(null);
+        return;
+      }
+      const at = Math.min(position, editor.state.doc.content.size);
+      const box = editor.view.coordsAtPos(at);
+      node.style.transform = `translate(${Math.round(box.right)}px, ${Math.round(box.top)}px)`;
+      node.style.height = `${Math.max(14, Math.round(box.bottom - box.top))}px`;
+      node.style.opacity = "1";
+      // The page follows the writing down.
+      if (scroller && !handScrolled) {
+        const edge = scroller.getBoundingClientRect().bottom - 96;
+        if (box.bottom > edge) scroller.scrollTop += box.bottom - edge;
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(frame);
+      scroller?.removeEventListener("wheel", onWheel);
+    };
+  }, [editor, run, onDone]);
+
+  return (
+    <Portal container={document.body}>
+      <div
+        ref={caret}
+        aria-hidden
+        className="pointer-events-none fixed top-0 left-0 z-30 w-0.5 rounded-full bg-indigo-500 opacity-0 transition-[transform,height] duration-75 ease-linear motion-reduce:hidden"
+      >
+        <span className="absolute bottom-full left-0 mb-0.5 rounded-sm rounded-bl-none bg-indigo-500 px-1 py-px text-[0.6875rem] leading-tight font-medium whitespace-nowrap text-white">
+          {name}
+        </span>
+      </div>
+    </Portal>
+  );
 }

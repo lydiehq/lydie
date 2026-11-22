@@ -71,6 +71,9 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
     await view.getByRole("heading", { name: "Jump back in" }).waitFor();
     // Nothing exists until something is said.
     expect(await page.getByTestId("sidebar").getByRole("link", { name: /chat/i }).count()).toBe(0);
+    // Things to ask, to start from: one click writes it into the box.
+    await view.getByRole("list", { name: "Things to ask" }).getByRole("button").first().click();
+    expect(await message.inputValue()).toBe("Tidy my inbox into the pages where things belong");
     await page.screenshot({ path: join(tmpdir(), "lydie-desktop-chat-start.png") });
     await message.fill("tool use please");
     await message.press("Enter");
@@ -156,6 +159,65 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
     await message.fill("model?");
     await message.press("Enter");
     await view.getByText("model:smart").waitFor({ timeout: 10_000 });
+  });
+
+  it("points the agent at a page with @, and says how full the agent is", async () => {
+    const view = page.locator("[data-testid=tab-view][data-focused]");
+    const message = view.getByRole("textbox", { name: "Message" });
+    await message.pressSequentially("echo @No");
+    // Pages found by what was typed after the @; Enter takes the first.
+    await view
+      .getByRole("listbox", { name: "Mention a page" })
+      .getByRole("option", { name: /Note/ })
+      .first()
+      .waitFor({ timeout: 10_000 });
+    await message.press("Enter");
+    expect(await message.inputValue()).toBe("echo @Note ");
+    await message.press("Enter");
+    // The agent was given the page's id; the message reads as it was written.
+    await view
+      .getByText(/The pages mentioned above with @: \| - "Note" \(page id [0-9a-f-]{36}\)/)
+      .waitFor({ timeout: 10_000 });
+    await view.getByText("echo @Note", { exact: true }).waitFor();
+    // What the agent reports of itself: the plan it runs on and how much of its context is used.
+    await view.getByText("Fake Plus").waitFor();
+    await view.getByLabel("25% of its context used").waitFor();
+  });
+
+  it("asks from anywhere about the open page, in a chat that docks in the corner", async () => {
+    await page
+      .getByRole("tree", { name: "Documents" })
+      .getByRole("treeitem", { name: /^Note/ })
+      .click();
+    await page.locator("[data-testid=tab-view][data-focused] [data-doc-content]").waitFor();
+    await page.evaluate(() => (window as any).__lydie.host.app.runCommand("chats.ask"));
+    const ask = page.getByRole("dialog", { name: "Ask an agent" });
+    const message = ask.getByRole("textbox", { name: "Message" });
+    // The box starts with the open page mentioned.
+    await message.waitFor();
+    await poll(
+      () => message.inputValue(),
+      (value) => value === "@Note ",
+      5000,
+    );
+    await message.pressSequentially("echo this");
+    await message.press("Enter");
+    await ask.waitFor({ state: "detached" });
+    const small = page
+      .getByRole("region", { name: "Docked chats" })
+      .getByRole("region", { name: "@Note echo this" });
+    await small.getByText(/"Note" \(page id/).waitFor({ timeout: 10_000 });
+    await small.getByRole("button", { name: "Remove from the corner" }).click();
+    // Back to the chat the earlier tests use.
+    await page
+      .getByTestId("sidebar")
+      .getByRole("list", { name: "Chats" })
+      .getByRole("link", { name: "tool use please" })
+      .click();
+    await page
+      .locator("[data-testid=tab-view][data-focused]")
+      .getByRole("textbox", { name: "Chat title" })
+      .waitFor();
   });
 
   it("shrinks into the window's corner, where it keeps working over the pages", async () => {

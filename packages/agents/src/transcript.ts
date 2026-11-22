@@ -1,6 +1,6 @@
 // What a new agent process is told before the first message it gets: where it is, how to reach
 // the workspace, and what was said in the chat before it started.
-import type { ChatMessage } from "./service.ts";
+import type { ChatMention, ChatMessage } from "./service.ts";
 
 // How much of an earlier conversation a new agent process is given (its newest part).
 const MAX_EARLIER = 24_000;
@@ -34,4 +34,16 @@ export function chatTitle(message: string, max = 60): string {
   const cut = line.slice(0, max);
   const space = cut.lastIndexOf(" ");
   return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+// What the agent is told about the pages a message points at, after the message: their ids, so
+// it fetches those and does not search for them by name.
+export function mentionsNote(mentions: readonly ChatMention[]): string {
+  if (mentions.length === 0) return "";
+  const lines = mentions.map((m) =>
+    m.heading
+      ? `- "${m.title}" (page id ${m.id}), the section "${m.heading}"`
+      : `- "${m.title}" (page id ${m.id})`,
+  );
+  return `\n\nThe pages mentioned above with @:\n${lines.join("\n")}`;
 }

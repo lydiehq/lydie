@@ -43,6 +43,28 @@ Licence: AGPL-3.0-only.
   agent has run on this device; the choice is the chat's, `setOption`, and is remembered per
   agent for new chats). "Stop" takes Send's place while the agent works. The menus' labels are
   cut before Send gives way. The box's border does not change with focus.
+- **"@" in the box** (`mentions.ts`): lists the open pages (the active tab's first) with their
+  headings (`app.editor.outline`), then pages found by what was typed (`doc.search`). Picking one
+  writes "@Title" or "@Title#Heading" into the message and remembers the page's id; a mention
+  typed over is dropped (`mentionsIn`). The list is an ARIA listbox the field drives.
+- **Starters** (`STARTERS` in `Start.tsx`): chips under the home page's box while it is empty;
+  one click writes the request into the box, it is not sent.
+- **Ask from anywhere** (`Ask.tsx`, command `chats.ask`, Mod+J, an overlay): the box over
+  whatever is on screen, starting with the open page mentioned. Sending makes a chat and docks
+  it, so the page stays in view.
+- **Under the title**: the plan the agent runs on and how full its context is (`Meter`, from
+  `AgentInfo.account` and `ChatState.usage`; nothing until the agent reports them). Settings →
+  Chats says "Signed in: …" for an agent that reported an account.
+- **Keep its changes** (beside "Undo its changes"): resolves the open edit threads the chat's
+  sessions left in the pages the turn changed (`thread.resolve` in one transaction), so pencil
+  becomes ink. Undo drops them.
+- **Collections**: a turn that adds pages to a collection opens the collection beside, once, and
+  says "Added 8 pages to Books"; the rows are not opened as tabs. The databases plugin makes
+  them land one after another.
+- **The agent's caret** (`WriterCaret` in `Follow.tsx`): a bar with the agent's name at the word
+  the reveal has reached (`revealRuns`, `revealPosition`, `coordsAtPos`), drawn in a portal, not
+  in the document. The page scrolls to keep it in view until the person scrolls by hand. Not
+  shown with reduced motion.
 - **Docked chats** (`Dock.tsx`, a `layer` contribution; `dock.ts`): "Minimize" in a chat's tab
   puts the chat in the window's bottom right corner, over whatever the tabs show, and the tab
   goes to the home page. One docked chat is open as a small window (the whole chat, `compact`),

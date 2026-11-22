@@ -14,6 +14,7 @@ import type { AppApi, ViewProps } from "@lydie/plugin-api";
 import type {
   AgentInfo,
   AgentsApi,
+  ChatMention,
   ChatMessage,
   ChatPage,
   ChatState,
@@ -36,6 +37,7 @@ import { Composer } from "./Composer.tsx";
 import { dock, dockKey } from "./dock.ts";
 import type { Docked } from "./dock.ts";
 import { followChat } from "./follow.ts";
+import { mentionItems, mentionsIn } from "./mentions.ts";
 import {
   PAGE_CHANGE_LABELS,
   runningTool,
@@ -130,7 +132,9 @@ function PageChip({ page }: { page: ChatPage }) {
     { id: page.id },
     (s) => s.data[0]?.document.title ?? null,
   );
-  const label = PAGE_CHANGE_LABELS[page.change];
+  const label = page.rows
+    ? `Added ${page.rows} ${page.rows === 1 ? "page" : "pages"} to`
+    : PAGE_CHANGE_LABELS[page.change];
   if (page.change === "trashed" || title === null) {
     return (
       <span className="rounded-md bg-gray-950/4 px-2 py-1 text-xs text-gray-500">
@@ -188,6 +192,64 @@ function Message({
   );
 }
 
+// How full the agent's context is, and the plan it runs on, as it reports them.
+function Meter({ usage, account }: { usage: ChatState["usage"]; account: string | null }) {
+  if (!usage && !account) return null;
+  const share = usage ? Math.min(1, usage.used / usage.size) : 0;
+  const percent = Math.round(share * 100);
+  return (
+    <span
+      className="flex shrink-0 items-center gap-1.5 px-2 text-xs text-gray-500"
+      title={
+        usage
+          ? `${usage.used.toLocaleString()} of ${usage.size.toLocaleString()} tokens of context used`
+          : undefined
+      }
+    >
+      {account}
+      {usage && (
+        <>
+          <span aria-hidden className="h-1 w-8 overflow-hidden rounded-full bg-gray-950/10">
+            <span
+              className={`block h-full rounded-full transition-[width] duration-500 ${
+                share > 0.85 ? "bg-amber-500" : "bg-gray-500"
+              }`}
+              style={{ width: `${Math.max(4, percent)}%` }}
+            />
+          </span>
+          <span aria-label={`${percent}% of its context used`}>{percent}%</span>
+        </>
+      )}
+    </span>
+  );
+}
+
+// Resolves the passages the chat's agent left in pencil in the pages this turn changed (they
+// become ink). Returns how many.
+async function keepPencil(app: AppApi, state: ChatState): Promise<number> {
+  const sessions = new Set(state.sessionIds);
+  const rows = (
+    await Promise.all(
+      state.pages
+        .filter((page) => page.change !== "trashed")
+        .map((page) => app.backend.query("thread.list", { documentId: page.id })),
+    )
+  ).flat();
+  const open = rows.filter(
+    (row) =>
+      row.parentId === null &&
+      row.kind === "edit" &&
+      !row.resolvedAt &&
+      row.sessionId !== null &&
+      sessions.has(row.sessionId),
+  );
+  if (open.length === 0) return 0;
+  await app.backend.transaction("Keep the agent's changes", async (ops) => {
+    for (const row of open) await ops.thread.resolve({ id: row.id });
+  });
+  return open.length;
+}
+
 // Reverts what the chat's agent changed, newest session first.
 async function undoSessions(app: AppApi, sessionIds: readonly string[]) {
   let reverted = 0;
@@ -236,6 +298,8 @@ export function Chat({
   const [picked, setPicked] = useState<string | null>(null);
   // "Undo its changes" was used; shown again once the agent has done more.
   const [undone, setUndone] = useState(false);
+  // The pages the message being written points at.
+  const [mentions, setMentions] = useState<ChatMention[]>([]);
   const field = useRef<HTMLTextAreaElement>(null);
   const box = useRef<HTMLFormElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -266,6 +330,7 @@ export function Chat({
       openBeside: (path) =>
         app.open(path, compact ? { mode: "tab" } : { mode: "split", focus: false }),
       docPath,
+      writer: state.agentId ? appName(state.agentId) : "Agent",
     });
   }, [app, compact, following, state]);
 
@@ -294,9 +359,10 @@ export function Chat({
     setSending(true);
     pinned.current = true;
     void agents
-      .send({ chatId, agentId, text: message })
+      .send({ chatId, agentId, text: message, mentions: mentionsIn(message, mentions) })
       .then(() => {
         setText("");
+        setMentions([]);
         setUndone(false);
       }, fail("Could not send the message"))
       .then(() => setSending(false));
@@ -317,6 +383,21 @@ export function Chat({
         ...(kept > 0 ? { description: `${kept} could not be undone and were kept.` } : {}),
       });
     }, fail("Could not undo the changes"));
+  };
+
+  // What the agent wrote in pencil from this chat becomes ink: its passages are no longer
+  // marked for review. (Dropping them instead is "Undo its changes".)
+  const keep = () => {
+    keepPencil(app, state).then(
+      (kept) =>
+        app.notify({
+          title:
+            kept === 0
+              ? "Nothing was waiting in pencil"
+              : `Kept ${kept} ${kept === 1 ? "passage" : "passages"}`,
+        }),
+      fail("Could not keep its changes"),
+    );
   };
 
   const remove = async () => {
@@ -363,13 +444,13 @@ export function Chat({
       }}
     >
       {!compact && (
-        <div className={`${column} flex items-center gap-1 pt-8 pb-2`}>
+        <div className={`${column} flex flex-col gap-0.5 pt-8 pb-2`}>
           <input
             key={title}
             aria-label="Chat title"
             defaultValue={title}
             maxLength={200}
-            className="mr-1 min-w-0 grow truncate bg-transparent text-lg font-medium tracking-[-0.01rem] text-gray-950 outline-none placeholder:text-gray-300"
+            className="w-full truncate bg-transparent text-lg font-medium tracking-[-0.01rem] text-gray-950 outline-none placeholder:text-gray-300"
             onBlur={(event) => {
               const next = event.currentTarget.value.trim();
               if (next && next !== title) {
@@ -382,35 +463,47 @@ export function Chat({
               if (event.key === "Enter") field.current?.focus();
             }}
           />
-          <Button
-            size="xs"
-            variant="ghost"
-            aria-pressed={following}
-            className={following ? "text-gray-500" : "text-gray-400"}
-            onPress={() => setFollowing(!following)}
-          >
-            {following ? "Following" : "Not following"}
-          </Button>
-          <Button size="xs" variant="ghost" className="text-gray-500" onPress={minimize}>
-            Minimize
-          </Button>
-          {messages.length > 0 && (
+          {/* Under the title, so a long title and these never squeeze each other. */}
+          <div className="-ml-2 flex flex-wrap items-center gap-x-1">
+            <Meter
+              usage={state.usage}
+              account={list.find((a) => a.id === agentId)?.account ?? null}
+            />
+            <Button
+              size="xs"
+              variant="ghost"
+              aria-pressed={following}
+              className={following ? "text-gray-500" : "text-gray-400"}
+              onPress={() => setFollowing(!following)}
+            >
+              {following ? "Following" : "Not following"}
+            </Button>
+            <Button size="xs" variant="ghost" className="text-gray-500" onPress={minimize}>
+              Minimize
+            </Button>
+            {messages.length > 0 && (
+              <Button
+                size="xs"
+                variant="ghost"
+                className="text-gray-500"
+                onPress={() =>
+                  void saveAsPage(app, agents, chatId).catch(
+                    fail("Could not save the chat as a page"),
+                  )
+                }
+              >
+                Save as page
+              </Button>
+            )}
             <Button
               size="xs"
               variant="ghost"
               className="text-gray-500"
-              onPress={() =>
-                void saveAsPage(app, agents, chatId).catch(
-                  fail("Could not save the chat as a page"),
-                )
-              }
+              onPress={() => void remove()}
             >
-              Save as page
+              Delete chat
             </Button>
-          )}
-          <Button size="xs" variant="ghost" className="text-gray-500" onPress={() => void remove()}>
-            Delete chat
-          </Button>
+          </div>
         </div>
       )}
 
@@ -475,14 +568,19 @@ export function Chat({
               </ul>
             )}
             {canUndo && (
-              <Button
-                size="xs"
-                variant="ghost"
-                className="text-gray-500"
-                onPress={() => void undo()}
-              >
-                Undo its changes
-              </Button>
+              <>
+                <Button size="xs" variant="ghost" className="text-gray-500" onPress={keep}>
+                  Keep its changes
+                </Button>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  className="text-gray-500"
+                  onPress={() => void undo()}
+                >
+                  Undo its changes
+                </Button>
+              </>
             )}
           </div>
         )}
@@ -539,6 +637,11 @@ export function Chat({
           sending={sending}
           placeholder={busy ? `${name} is working…` : `Ask ${name} about your notes…`}
           compact={compact}
+          mentioning={{
+            items: (query) => mentionItems(app, query),
+            value: mentions,
+            onChange: setMentions,
+          }}
         />
       </div>
     </div>
@@ -553,4 +656,5 @@ const stub = (id: string, name: string): AgentInfo => ({
   hasKey: false,
   signIn: "",
   options: [],
+  account: null,
 });

@@ -308,6 +308,9 @@ useTitleBarInset(platform), titleBarInset
   focused tab goes to another page, on Escape, or on a tap on the backdrop. Without a hovering
   pointer (`(hover: none)`) there is no peek ledge and no `PeekHint`, and the sidebar's rows hide
   their shortcuts (`pointer-coarse:hidden`). Test: "on a phone the sidebar…" in `shell.test.tsx`.
+- **A pane opened beside** (`Pane` in `shell/LayoutView.tsx`) comes in from the edge it was
+  opened towards (a transform and a fade over its own place, WAAPI; the panes beside it take
+  their size at once). Not when the window is restored, and not with reduced motion.
 - **Drop indicators** (`shell/LayoutView.tsx`, after Dia): dragging a tab or document over a group
   shows `DropPreview`, a frosted inset card over the half (or whole) it would take, with a pill
   naming the result ("Split right"). It glides between zones (top/right/bottom/left transitions)

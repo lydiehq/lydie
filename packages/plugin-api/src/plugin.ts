@@ -439,6 +439,8 @@ export type AppApi = {
   // Merges into a tab's state bag (`null` deletes a key); no-op for a closed tab. Views usually
   // use `useTabState` instead.
   setTabState(tabId: string, state: Record<string, unknown>): void;
+  // Every tab of this window, pane by pane (`isActive`: the one its pane shows).
+  tabs(): TabInfo[];
   // Shows another page in that tab, wherever the tab is (the page it showed goes to its history).
   navigateTab(tabId: string, path: TabPath): void;
   // The undo scope for operations taken now (the active tab's).

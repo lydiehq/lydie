@@ -43,12 +43,17 @@ export const REVEAL_WINDOW_MS = 8000;
 
 // When a reveal was last asked for, for any page.
 let lastReveal = 0;
+// Who wrote each page being revealed ("Claude Code"), for the caret that travels with it.
+const writers = new Map<string, string>();
 
-export function requestReveal(docId: string, now = Date.now()) {
+export function requestReveal(docId: string, now = Date.now(), writer: string | null = null) {
   reveals.set(docId, now);
+  if (writer) writers.set(docId, writer);
   lastReveal = now;
   emit();
 }
+
+export const revealWriter = (docId: string): string | null => writers.get(docId) ?? null;
 
 // A page is about to open for its reveal: an editor made in this moment starts with its text
 // hidden, so the text is never shown whole for a frame and then taken away again.
@@ -66,6 +71,8 @@ export function revealRequested(docId: string, now = Date.now()): boolean {
 const MAX_EDITED_OPENED = 3;
 
 export type FollowActions = {
+  // The agent's name, shown where it writes.
+  writer?: string;
   // Opens a path beside the chat without taking the focus from it.
   openBeside(path: string): void;
   docPath(id: string): string;
@@ -136,7 +143,7 @@ export function follow(state: ChatState, followed: Followed, actions: FollowActi
     if (followed.pages.has(page.id)) continue;
     followed.pages.add(page.id);
     if (page.change === "created") {
-      requestReveal(page.id);
+      requestReveal(page.id, Date.now(), actions.writer ?? null);
       const key = followed.pending.shift();
       // The placeholder's tab becomes the page; without one the page opens beside the chat.
       if (key) setWriting(key, { ...writings.get(key)!, docId: page.id });

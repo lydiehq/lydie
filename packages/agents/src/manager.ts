@@ -15,6 +15,7 @@ import { idleChat } from "./service.ts";
 import type {
   AgentInfo,
   ChatErrorKind,
+  ChatMention,
   ChatMessage,
   ChatOption,
   ChatPage,
@@ -26,7 +27,7 @@ import type {
   ChatToolStatus,
 } from "./service.ts";
 import type { ChatRecord, ChatStore } from "./store.ts";
-import { chatTitle, NEW_CHAT_TITLE, preamble } from "./transcript.ts";
+import { chatTitle, mentionsNote, NEW_CHAT_TITLE, preamble } from "./transcript.ts";
 
 // The MCP server one chat's agent connects to.
 export type ChatMcp = {
@@ -54,6 +55,9 @@ export type WorkspaceChange = {
   sessionId: string;
   docId: string;
   change: ChatPage["change"];
+  // The collection the page was added to, when it is one of its pages: the chat counts it
+  // there instead of listing every page of a collection being filled.
+  rowOf?: string | null;
 };
 
 export type AgentManagerOptions = {
@@ -98,7 +102,10 @@ export type AgentManager = {
   ): () => void;
   state(chatId: string): ChatState;
   subscribe(chatId: string, listener: (state: ChatState) => void): () => void;
-  send(host: ChatHost, input: { chatId: string; agentId: string; text: string }): Promise<void>;
+  send(
+    host: ChatHost,
+    input: { chatId: string; agentId: string; text: string; mentions?: ChatMention[] },
+  ): Promise<void>;
   cancel(chatId: string): void;
   permit(chatId: string, requestId: string, optionId: string | null): void;
   // Stops the agents of a workspace that is closing and forgets its chats (they stay stored).
@@ -135,6 +142,8 @@ type Chat = {
   messageListeners: Set<(messages: ChatMessage[]) => void>;
   run: Running | null;
   asks: Ask[];
+  // The pages this turn added to collections.
+  rows: Set<string>;
   cancelled: boolean;
   emitTimer: ReturnType<typeof setTimeout> | null;
   idleTimer: ReturnType<typeof setTimeout> | null;
@@ -173,13 +182,28 @@ export function toolName(call: Record<string, unknown>): string | null {
   return str(call.name) || null;
 }
 
+// The plan or account an agent says it is signed in with (`auth/status_update`), by its label
+// only: the address it is signed in as stays in the agent.
+export function accountLabel(params: unknown): string | null {
+  const accounts = (params as { accounts?: unknown } | null)?.accounts;
+  if (!Array.isArray(accounts)) return null;
+  const list = accounts as { label?: unknown; active?: unknown }[];
+  const active = list.find((a) => a?.active) ?? list[0];
+  return str(active?.label) || null;
+}
+
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 // The page a call reads or changes, when its input names one.
 export function toolDocId(input: unknown): string | null {
   if (!input || typeof input !== "object") return null;
-  const id = (input as Record<string, unknown>).id;
-  return typeof id === "string" && UUID.test(id) ? id : null;
+  const fields = input as Record<string, unknown>;
+  // A page by `id`, a collection by `databaseId`, the page a note is left on by `documentId`.
+  for (const field of ["id", "databaseId", "documentId"]) {
+    const id = fields[field];
+    if (typeof id === "string" && UUID.test(id)) return id;
+  }
+  return null;
 }
 
 // An agent's `configOptions` (ACP), as far as a chat offers them: the ones with a list to pick
@@ -253,6 +277,9 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
   let askCounter = 0;
 
   const workspaces = new Map<string, Workspace>();
+
+  // The account each agent said it runs on, since the app started.
+  const accounts = new Map<string, string>();
 
   // What each agent offers, as it last said; read from the cache once.
   const offered = new Map<string, ChatOption[]>();
@@ -336,12 +363,20 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
   }
 
   // Adds what was said to the chat and tells whoever shows it.
-  function say(chat: Chat, role: ChatMessage["role"], text: string): Promise<void> {
+  function say(
+    chat: Chat,
+    role: ChatMessage["role"],
+    text: string,
+    mentions: readonly ChatMention[] = [],
+  ): Promise<void> {
     const workspace = chat.host && workspaces.get(chat.host.key);
     const record = workspace?.records.get(chat.state.chatId);
     if (!workspace || !record) return Promise.resolve();
     const at = Date.now();
-    record.messages = [...record.messages, { id: randomUUID(), role, text, at }];
+    record.messages = [
+      ...record.messages,
+      { id: randomUUID(), role, text, at, ...(mentions.length ? { mentions: [...mentions] } : {}) },
+    ];
     record.updatedAt = at;
     for (const listener of [...chat.messageListeners]) listener(record.messages);
     listChanged(workspace);
@@ -358,6 +393,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
         messageListeners: new Set(),
         run: null,
         asks: [],
+        rows: new Set(),
         cancelled: false,
         emitTimer: null,
         idleTimer: null,
@@ -432,6 +468,12 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
       }
       return;
     }
+    if (kind === "usage_update") {
+      const used = Number(update_.used);
+      const size = Number(update_.size);
+      if (Number.isFinite(used) && size > 0) update(chat, { usage: { used, size } });
+      return;
+    }
     if (kind !== "tool_call" && kind !== "tool_call_update") return;
     const id = str(update_.toolCallId);
     if (!id) return;
@@ -475,6 +517,19 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
     if (!chat.run || !busy(chat)) return;
     if (!chat.run.mcp.sessions().includes(change.sessionId)) return;
     const pages = chat.state.pages;
+    // What it then does to a page it added to a collection is part of adding it.
+    if (chat.rows.has(change.docId)) return;
+    // A page added to a collection counts on the collection.
+    if (change.change === "created" && change.rowOf) {
+      chat.rows.add(change.docId);
+      const collection = pages.find((p) => p.id === change.rowOf);
+      update(chat, {
+        pages: collection
+          ? pages.map((p) => (p === collection ? { ...p, rows: (p.rows ?? 0) + 1 } : p))
+          : [...pages, { id: change.rowOf, change: "edited", rows: 1 }],
+      });
+      return;
+    }
     const known = pages.find((p) => p.id === change.docId);
     // A page it made stays "created" however often it then edits it.
     if (known && (known.change === change.change || known.change === "created")) return;
@@ -550,6 +605,11 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
           throw methodNotFound(method);
         },
         notification(method, params) {
+          if (method === "auth/status_update") {
+            const label = accountLabel(params);
+            if (label) accounts.set(def.id, label);
+            return;
+          }
           if (method !== "session/update" || !run || chat.run !== run) return;
           const { sessionId, update: update_ } = (params ?? {}) as {
             sessionId?: string;
@@ -664,6 +724,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
     def: AgentDef,
     text: string,
     earlier: readonly ChatMessage[],
+    mentions: readonly ChatMention[],
   ) {
     try {
       let fresh = false;
@@ -684,7 +745,10 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
       const intro = preamble({ workspace: host.workspace, earlier });
       const result = await run.conn.request<{ stopReason?: string }>("session/prompt", {
         sessionId: run.sessionId,
-        prompt: [...(fresh ? [{ type: "text", text: intro }] : []), { type: "text", text }],
+        prompt: [
+          ...(fresh ? [{ type: "text", text: intro }] : []),
+          { type: "text", text: text + mentionsNote(mentions) },
+        ],
       });
       await flush(chat);
       noteSessions(chat);
@@ -730,6 +794,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
           hasKey: def.keyEnv ? Boolean(await keyOf(def.id).catch(() => null)) : false,
           signIn: def.signIn,
           options: offered.get(def.id) ?? [],
+          account: accounts.get(def.id) ?? null,
         })),
       );
     },
@@ -851,6 +916,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
       if (busy(chat)) throw new Error("The agent is still working on the last message");
       chat.host = host;
       chat.cancelled = false;
+      chat.rows.clear();
       if (chat.idleTimer) clearTimeout(chat.idleTimer);
       chat.idleTimer = null;
       // A new agent process is told what was said before it started.
@@ -866,12 +932,15 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
         text: "",
         tools: [],
         pages: [],
+        // What it reported of its context stays while the same process carries on.
+        usage: chat.run?.agentId === def.id ? chat.state.usage : null,
         turn: { startedAt: Date.now(), endedAt: null },
         permission: null,
         error: null,
       });
-      await say(chat, "user", text);
-      void turn(chat, host, def, text, earlier);
+      const mentions = input.mentions ?? [];
+      await say(chat, "user", text, mentions);
+      void turn(chat, host, def, text, earlier, mentions);
     },
 
     cancel(chatId) {

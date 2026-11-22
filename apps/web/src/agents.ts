@@ -21,6 +21,7 @@ const idle = (chatId: string): ChatState => ({
   pages: [],
   turn: null,
   permission: null,
+  usage: null,
   error: null,
   sessionIds: [],
 });

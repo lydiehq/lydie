@@ -32,40 +32,72 @@ export function pace(pieces: number): { stepMs: number; totalMs: number } {
   return { stepMs, totalMs: Math.round(pieces * stepMs) + FADE_MS };
 }
 
-type Piece = { from: number; to: number; node: boolean };
+// `turn`: its place in the order the pieces are shown in.
+type Piece = { from: number; to: number; node: boolean; turn: number };
 
-function pieces(doc: ProseMirrorNode): Piece[] {
-  const found: Piece[] = [];
+// A list item's marker (its bullet, number or checkbox) shows with the item's first word.
+const ITEM = /^(listItem|taskItem)$/;
+
+function pieces(doc: ProseMirrorNode): { all: Piece[]; turns: number } {
+  const all: Piece[] = [];
+  let turn = 0;
   doc.descendants((node, pos) => {
     if (node.isText) {
       for (const [from, to] of wordRanges(node.text ?? "")) {
-        found.push({ from: pos + from, to: pos + to, node: false });
+        all.push({ from: pos + from, to: pos + to, node: false, turn: turn++ });
       }
       return false;
     }
     // Images, embeds, rules: one piece each.
     if (node.isAtom) {
-      found.push({ from: pos, to: pos + node.nodeSize, node: true });
+      all.push({ from: pos, to: pos + node.nodeSize, node: true, turn: turn++ });
       return false;
+    }
+    if (ITEM.test(node.type.name)) {
+      all.push({ from: pos, to: pos + node.nodeSize, node: true, turn });
     }
     return true;
   });
-  return found;
+  return { all, turns: turn };
 }
 
 export const revealKey = new PluginKey<DecorationSet>("lydie-chat-reveal");
 
-// The decorations that reveal `doc`, and how long the reveal takes.
-export function revealDecorations(doc: ProseMirrorNode): { set: DecorationSet; totalMs: number } {
-  const all = pieces(doc);
-  const { stepMs, totalMs } = pace(all.length);
-  const decorations = all.map((piece, index) => {
-    const attrs = { class: PIECE, style: `transition-delay:${Math.round(index * stepMs)}ms` };
+// A reveal under way in a view: when it started, and where each piece ends, in order, so a caret
+// can travel with it.
+export type RevealRun = { startedAt: number; stepMs: number; totalMs: number; ends: number[] };
+
+export const revealRuns = new WeakMap<object, RevealRun>();
+
+// The decorations that reveal `doc`, and the run they are: its pace and where its pieces end.
+export function revealDecorations(doc: ProseMirrorNode): { set: DecorationSet; run: RevealRun } {
+  const { all, turns } = pieces(doc);
+  const { stepMs, totalMs } = pace(turns);
+  const decorations = all.map((piece) => {
+    const attrs = { class: PIECE, style: `transition-delay:${Math.round(piece.turn * stepMs)}ms` };
     return piece.node
       ? Decoration.node(piece.from, piece.to, attrs)
       : Decoration.inline(piece.from, piece.to, attrs);
   });
-  return { set: DecorationSet.create(doc, decorations), totalMs };
+  // The caret is at the end of the word being shown; list items are not places of their own.
+  const ends = all.filter((piece) => !piece.node || piece.to - piece.from === 1).map((p) => p.to);
+  return {
+    set: DecorationSet.create(doc, decorations),
+    run: {
+      startedAt: Date.now(),
+      stepMs,
+      totalMs,
+      ends: ends.length ? ends : all.map((p) => p.to),
+    },
+  };
+}
+
+// The document position the reveal has reached at `now`, or null once it is over.
+export function revealPosition(run: RevealRun, now: number): number | null {
+  const elapsed = now - run.startedAt;
+  if (elapsed >= run.totalMs || run.ends.length === 0) return null;
+  const index = Math.min(run.ends.length - 1, Math.max(0, Math.floor(elapsed / run.stepMs)));
+  return run.ends[index]!;
 }
 
 // Views whose reveal has been started (by the plugin itself, or by `RevealOverlay`).
@@ -75,7 +107,7 @@ export const revealExtension = Extension.create({
   name: "chatReveal",
   addProseMirrorPlugins() {
     // Set when the editor's first state already reveals: the view then ends it.
-    let endAfter: number | null = null;
+    let first: RevealRun | null = null;
     return [
       new Plugin<DecorationSet>({
         key: revealKey,
@@ -84,8 +116,8 @@ export const revealExtension = Extension.create({
           // so its text is never painted whole first.
           init(_, state) {
             if (!revealArmed() || !state.doc.textContent.trim()) return DecorationSet.empty;
-            const { set, totalMs } = revealDecorations(state.doc);
-            endAfter = totalMs;
+            const { set, run } = revealDecorations(state.doc);
+            first = run;
             return set;
           },
           apply(tr, set) {
@@ -99,15 +131,16 @@ export const revealExtension = Extension.create({
           decorations: (state) => revealKey.getState(state),
         },
         view(view) {
-          if (endAfter === null) return {};
+          if (first === null) return {};
           revealedViews.add(view);
+          revealRuns.set(view, first);
           const timer = setTimeout(() => {
             if (!view.isDestroyed) {
               view.dispatch(
                 view.state.tr.setMeta(revealKey, "stop").setMeta("addToHistory", false),
               );
             }
-          }, endAfter);
+          }, first.totalMs);
           return { destroy: () => clearTimeout(timer) };
         },
       }),

@@ -104,7 +104,9 @@ export function ChatsSettingsPage() {
                 description={
                   agent.hasKey
                     ? `Uses the API key stored on this computer (${agent.keyName}).`
-                    : agent.signIn
+                    : agent.account
+                      ? `Signed in: ${agent.account}.`
+                      : agent.signIn
                 }
               >
                 <AgentKey agent={agent} agents={agents} onChange={setList} />

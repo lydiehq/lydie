@@ -642,6 +642,10 @@ export function createHost(options: HostOptions): Host {
     activeTab: activeTabStable,
     subscribeActiveTab,
     setTabState: (tabId, state) => layout.dispatch({ type: "setTabState", tabId, state }),
+    tabs: () =>
+      [...groupsOf(windowOf().root)].flatMap((group) =>
+        group.tabs.flatMap((tab) => tabInfo(tab.id) ?? []),
+      ),
     navigateTab: (tabId, path) => dispatch({ type: "navigate", tabId, path }),
     historyScope,
     runCommand: (id, args) => runCommand(id, args, "api"),

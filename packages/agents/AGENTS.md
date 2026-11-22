@@ -83,6 +83,15 @@ two in step.
   differs from the default and is still offered) and at once when changed while it runs.
 - A tool call that names a page by id has `docId` (`toolDocId`), so whoever shows it can say
   which page.
+- A page added to a collection (`WorkspaceChange.rowOf`, which the host sets) counts on the
+  collection's entry (`ChatPage.rows`) and is no page of its own in `pages`, nor is what the
+  turn then does to it.
+- **Mentions.** `send({ mentions })` takes the pages (and sections) the message points at with
+  "@". The message is kept as written, with `ChatMessage.mentions`; the agent's prompt gets a
+  note after it naming each page's id (`mentionsNote`).
+- `ChatState.usage` is the agent's `usage_update` (`used` of `size` tokens of context);
+  `AgentInfo.account` is the label of the active account in its `auth/status_update` ("Claude
+  Max"): the plan's name only, never an email address.
 - `session/request_permission` becomes `ChatState.permission` (one at a time, the agent's own
   options); `permit` answers it. `cancel` answers every open one "cancelled" and sends
   `session/cancel`.

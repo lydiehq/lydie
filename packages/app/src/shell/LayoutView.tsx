@@ -243,17 +243,20 @@ function Pane({
     seenPanes.add(id);
     if (!node || !fresh || typeof node.animate !== "function") return;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    // It grows from nothing while the panes beside it give way, so it comes in from the edge.
-    node.style.overflow = "hidden";
+    // It comes in from the edge it was opened towards, over its own place: the panes beside it
+    // take their new size at once, so nothing in them is laid out again on every frame.
+    const along = node.parentElement?.classList.contains("flex-col") ? "Y" : "X";
+    const parent = node.parentElement;
+    if (parent) parent.style.overflow = "hidden";
     const animation = node.animate(
       [
-        { flexGrow: 0, opacity: 0 },
-        { flexGrow: size, opacity: 1 },
+        { transform: `translate${along}(28%)`, opacity: 0 },
+        { transform: "none", opacity: 1 },
       ],
       { duration: PANE_IN_MS, easing: "cubic-bezier(0.23, 1, 0.32, 1)" },
     );
     const done = () => {
-      node.style.overflow = "";
+      if (parent) parent.style.overflow = "";
     };
     // Cut short (the pane closed again) is not an error.
     animation.finished.catch(() => {});

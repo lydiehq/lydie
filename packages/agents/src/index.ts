@@ -14,6 +14,7 @@ export type {
   AgentInfo,
   AgentsServiceContract,
   ChatErrorKind,
+  ChatMention,
   ChatMessage,
   ChatOption,
   ChatPage,
@@ -26,4 +27,4 @@ export type {
 } from "./service.ts";
 export { createFileChatStore } from "./store.ts";
 export type { ChatRecord, ChatStore } from "./store.ts";
-export { chatTitle, NEW_CHAT_TITLE, preamble } from "./transcript.ts";
+export { chatTitle, mentionsNote, NEW_CHAT_TITLE, preamble } from "./transcript.ts";

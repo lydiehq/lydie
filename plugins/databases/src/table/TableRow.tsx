@@ -17,7 +17,7 @@ import {
 } from "@lydie/plugin-api/ui";
 import { memo, useState } from "react";
 
-import { FRESH_ROW, useFreshRow } from "../AgentRun.tsx";
+import { FRESH_ROW, useFreshRow, useFreshStyle } from "../AgentRun.tsx";
 import { useCoarsePointer } from "../coarse-pointer.ts";
 import { useViewContext } from "../context.tsx";
 import { barShare, barWidth } from "../skeleton.tsx";
@@ -123,6 +123,7 @@ export const TableRow = memo(function TableRow({
   }
   const name = row ? row.title || "Untitled" : null;
   const fresh = useFreshRow(row);
+  const arrival = useFreshStyle(fresh);
   return (
     <div
       role="row"
@@ -132,7 +133,7 @@ export const TableRow = memo(function TableRow({
       data-r={index}
       data-fresh={fresh || undefined}
       className={`group/row absolute left-0 flex ${picked ? "bg-blue-50" : "bg-surface hover:bg-gray-50"} ${dragged ? "opacity-40" : ""} ${fresh ? FRESH_ROW : ""}`}
-      style={{ top, height, width: "var(--grid-w)" }}
+      style={{ top, height, width: "var(--grid-w)", ...arrival }}
     >
       <div aria-hidden className="shrink-0" style={{ width: "var(--inset)" }} />
       <div

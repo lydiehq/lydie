@@ -168,6 +168,41 @@ describe("a chat", () => {
     expect(h.followers()).toBe(0);
   });
 
+  it("counts pages added to a collection on the collection", async () => {
+    const m = make([agent()]);
+    const h = host();
+    const d1 = (await m.create(h.value, { agentId: "fake" })).id;
+    await m.send(h.value, { chatId: d1, agentId: "fake", text: "write Reading list" });
+    await until(m, d1, (s) => s.tools.length > 0);
+    for (const row of ["r1", "r2", "r3"]) {
+      h.changed({ sessionId: "session-1", docId: row, change: "created", rowOf: "books" });
+    }
+    // Filling in a row it just added is part of adding it, not an edit of a page.
+    h.changed({ sessionId: "session-1", docId: "r2", change: "edited" });
+    const state = await until(m, d1, settled);
+    expect(state.pages).toEqual([{ id: "books", change: "edited", rows: 3 }]);
+  });
+
+  it("gives the agent the ids of the pages a message points at, and says how full it is", async () => {
+    const m = make([agent()]);
+    const h = host();
+    const d1 = (await m.create(h.value, { agentId: "fake" })).id;
+    const mentions = [
+      { id: "p1", title: "Meeting notes" },
+      { id: "p2", title: "Plan", heading: "Budget" },
+    ];
+    await m.send(h.value, { chatId: d1, agentId: "fake", text: "echo @Meeting notes", mentions });
+    const state = await until(m, d1, settled);
+    // What the person wrote is kept as written; the ids go to the agent only.
+    expect(h.stored.get(d1)!.messages[0]).toMatchObject({ text: "echo @Meeting notes", mentions });
+    expect(h.said(d1).at(-1)).toBe(
+      'agent: echo @Meeting notes |  | The pages mentioned above with @: | - "Meeting notes" (page id p1) | - "Plan" (page id p2), the section "Budget"',
+    );
+    expect(state.usage).toEqual({ used: 2500, size: 10000 });
+    // The plan it runs on, never the address.
+    expect((await m.agents())[0]!.account).toBe("Fake Plus");
+  });
+
   it("asks before the agent does something, and passes the answer on", async () => {
     const m = make([agent()]);
     const h = host();
@@ -253,6 +288,7 @@ describe("a chat", () => {
         hasKey: true,
         signIn: "Run `fake login`.",
         options: [],
+        account: null,
       },
     ]);
   });
@@ -398,6 +434,9 @@ describe("tool calls", () => {
       "01a20519-62f0-70b6-9fd3-549920864b73",
     );
     expect(toolDocId({ id: "Groceries" })).toBeNull();
+    expect(toolDocId({ databaseId: "01a20519-62f0-70b6-9fd3-549920864b73", rows: [] })).toBe(
+      "01a20519-62f0-70b6-9fd3-549920864b73",
+    );
   });
 
   it("reads what an agent lets a chat choose, grouped or not", () => {

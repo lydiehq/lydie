@@ -90,7 +90,9 @@ Licence: AGPL-3.0-only.
   (`history.undoSession`, after a confirm: it reverts the whole run, also outside the
   collection). A page an agent made in the last 15 s fades in on a green tint (`useFreshRow`,
   `--animate-row-in` in @lydie/ui), decided when the row first mounts so scrolling does not
-  replay it. Not shown inline.
+  replay it. Pages that arrive together land one after another (`freshDelay`: 70 ms apart, a
+  new wave after a pause, capped), so a collection an agent fills is seen being filled. Not
+  shown inline.
 - No sidebar section of its own: collections are found in the tree, where they are pages
   (a "Collections" list beside it was removed as redundant).
 - Document menu: "Turn into collection" / "Turn back into page".

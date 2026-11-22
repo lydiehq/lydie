@@ -115,7 +115,8 @@ e2e/                          Playwright-on-Electron tests against the built app
   are not touched. The server's sessions are the chat's history sessions.
 - `chatHost.changes` passes on the vault's events that carry a session (`workspaceChange`):
   pages created, edited and moved to the trash by an agent, which a chat keeps when the session
-  is one of its own.
+  is one of its own. A created page whose parent is a collection carries `rowOf` (looked up with
+  `database.get`), so a chat counts it on the collection.
 - What agents last said they offer (their models) is `userData/agents/options.json`
   (`optionsCache`), so a model can be picked before an agent has started.
 - API keys: `secrets.json` under `agent-key:<agent id>` (the OS keychain encrypts it), read when an

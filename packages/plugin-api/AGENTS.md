@@ -139,6 +139,7 @@ AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, si
   linkClicks: "browser" | "app" /* who handles modified clicks on links to pages */,
   //   read: click replace, Mod tab; edit: Mod replace; both: Mod+Shift/middle tab, Mod+Alt split
   //   (open "split" reuses the pane beside when the window is split)
+  tabs() /* every tab of the window, pane by pane; `isActive`: the one its pane shows */,
   activeTab() /* TabInfo; `opening`: the page the focused tab is going to while it is held
   (preload, `after`). Lists that mark the open page use docIdOf(opening ?? path) */,
   subscribeActiveTab(fn), setTabState(tabId, state),

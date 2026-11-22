@@ -13,7 +13,7 @@ import type { ViewRow } from "@lydie/plugin-api/databases";
 import { AddRegular, Button, EmptyState, Skeleton } from "@lydie/plugin-api/ui";
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { FRESH_ROW, useAgentRows, useFreshRow } from "./AgentRun.tsx";
+import { FRESH_ROW, useAgentRows, useFreshRow, useFreshStyle } from "./AgentRun.tsx";
 import { useViewContext } from "./context.tsx";
 import { barWidth, PLACEHOLDERS } from "./skeleton.tsx";
 import { groupLabel, placeholderItems, tableItems, visibleColumns } from "./view-model.ts";
@@ -188,12 +188,13 @@ const ListRow = memo(function ListRow({
   top: number;
 }) {
   const fresh = useFreshRow(row);
+  const arrival = useFreshStyle(fresh);
   return (
     <div
       role="listitem"
       data-fresh={fresh || undefined}
       className={`absolute inset-x-0 flex items-center gap-3 border-b border-gray-100 px-3 hover:bg-gray-50 ${fresh ? FRESH_ROW : ""}`}
-      style={{ top, height: ROW }}
+      style={{ top, height: ROW, ...arrival }}
     >
       {marker !== "none" && (
         <span className="w-6 text-right text-xs text-gray-400">

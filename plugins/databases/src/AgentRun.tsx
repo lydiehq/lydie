@@ -47,6 +47,24 @@ export function useFreshRow(row: ViewRow | undefined): boolean {
 // Tailwind for a page that just arrived (`--animate-row-in`, @lydie/ui).
 export const FRESH_ROW = "animate-row-in motion-reduce:animate-none";
 
+// Pages an agent adds together land one after another, top to bottom, not all at once: each
+// fresh page that shows within a moment of the one before waits a step longer.
+const STEP_MS = 70;
+const MAX_WAIT_MS = 2400;
+let wave = { at: 0, count: 0 };
+
+export function freshDelay(now: number): number {
+  if (now - wave.at > 400) wave = { at: now, count: 0 };
+  wave.at = now;
+  return Math.min(wave.count++ * STEP_MS, MAX_WAIT_MS);
+}
+
+// The style of a fresh page's arrival (its turn in the wave), decided once when it first shows.
+export function useFreshStyle(fresh: boolean): { animationDelay: string } | undefined {
+  const [delay] = useState(() => (fresh ? freshDelay(Date.now()) : 0));
+  return fresh && delay > 0 ? { animationDelay: `${delay}ms` } : undefined;
+}
+
 function useMe(): string | null {
   const app = useApp();
   const { state } = useAccount();
