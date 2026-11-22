@@ -245,7 +245,7 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
   // The data window follows the rendered rows (page-aligned, so it changes rarely).
   const win = useStoreSelector(
     store,
-    (s) => dataWindow(items, s.viewport, shape.total),
+    (s) => dataWindow(items, s.viewport, shape.pending ? undefined : shape.total),
     (a, b) => a.offset === b.offset && a.limit === b.limit,
   );
   const result = useDatabaseView({ ...params, window: win });
@@ -1229,8 +1229,10 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
   );
 }
 
-// The data window for the rendered items: the positions they show, a page either side.
-function dataWindow(items: readonly TableItem[], viewport: Viewport, total: number) {
+// The data window for the rendered items: the positions they show, a page either side. An empty
+// view's total is a total: read as unknown, it asked for another window than a view of a few
+// pages, and undoing to empty and back flipped between the two windows' stale results forever.
+function dataWindow(items: readonly TableItem[], viewport: Viewport, total: number | undefined) {
   let first = Number.POSITIVE_INFINITY;
   let last = 0;
   for (let i = viewport.rowStart; i < viewport.rowEnd; i++) {
@@ -1241,7 +1243,7 @@ function dataWindow(items: readonly TableItem[], viewport: Viewport, total: numb
     }
   }
   if (first === Number.POSITIVE_INFINITY) first = 0;
-  return windowFor(first, Math.max(last, first + 1), total || undefined);
+  return windowFor(first, Math.max(last, first + 1), total);
 }
 
 function sameGroups(a: ViewWindowGroups, b: ViewWindowGroups) {
