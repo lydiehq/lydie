@@ -549,7 +549,8 @@ export type PluginContext = {
 // "device": the app lock, privacy mode and system-wide shortcuts (`appLock`, `screenCapture`,
 //   `shortcuts`).
 // "plugins": turning plugins on and off (`plugins.setEnabled`).
-export type PluginPermission = "account" | "vault" | "device" | "plugins";
+// "agents": starting coding agents on this device and talking to them (`services.agents`).
+export type PluginPermission = "account" | "vault" | "device" | "plugins" | "agents";
 
 export type PluginDef = {
   // Lower-case kebab-case, unique ("core" and "shared" are taken).

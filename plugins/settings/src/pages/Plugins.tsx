@@ -18,6 +18,7 @@ const PERMISSION_LABELS: Record<PluginPermission, string> = {
   vault: "the open folder",
   device: "the app lock, privacy mode and shortcuts",
   plugins: "turning plugins on and off",
+  agents: "starting agents on this computer",
 };
 
 export function PluginsPage() {

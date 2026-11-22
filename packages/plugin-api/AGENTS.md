@@ -81,9 +81,10 @@ BackendStatus = { sync: "local-only" | "signed-out" | "auth-expired" | "offline"
 definePlugin({ id, name, description?, essential?, permissions?, activate(ctx) → void | cleanup })
 //   id: kebab-case, unique ("core" is the shell's, "shared" is taken). A second plugin with an id
 //   already started is not started. activate throwing removes everything it registered.
-PluginPermission = "account" | "vault" | "device" | "plugins"   // what the plugin's app may reach:
+PluginPermission = "account" | "vault" | "device" | "plugins" | "agents"   // what the plugin's app may reach:
 //   account → services.account, services.renameWorkspace; vault → services.vault; device →
-//   appLock, screenCapture, shortcuts; plugins → plugins.setEnabled (throws without). Without the
+//   appLock, screenCapture, shortcuts; plugins → plugins.setEnabled (throws without); agents →
+//   services.agents. Without the
 //   permission the member is absent. services.collab and services.about are everyone's.
 ctx: { plugin, app /* this plugin's */, fail(error) /* a lazily loaded plugin could not start:
   its registrations are removed, Settings → Plugins shows the error */, commands, views, sidebar,
@@ -188,7 +189,8 @@ Providers (host only): BackendProvider, HostProvider (HostBridge { app, appFor?(
 
 // Host services (types in src/hosted.ts); every part optional
 app.services?: HostServices { account?: AccountApi, collab?: CollabApi, vault?: VaultApi,
-  about?: AboutInfo, renameWorkspace?(name) }   // the first three in depth: "/hosted" below
+  agents?: AgentsApi, about?: AboutInfo, renameWorkspace?(name) }   // the first four in depth:
+  //   "/hosted" below
 app.plugins?: { list() → PluginInfo[], subscribe?(fn), setEnabled(id, on) }   // per device,
 //   applied on reload. PluginInfo { id, name, description, enabled, essential, permissions,
 //   error? /* why it, or part of it, did not start in this window */ }; subscribe: the list
@@ -374,6 +376,13 @@ AccountApi { apiUrl, scope, wanted, state: Observable<AccountState>, signIn /* r
 CollabApi { open(docId) → CollabSession { ydoc, awareness, user, state, loaded, release() } }
 VaultApi { folder, mcp: { status, setEnabled } | null, settings: { get, current, set(FolderSettingsPatch),
   subscribe } | null }   // a folder workspace (desktop); FolderSettings, McpServerStatus
+AgentsApi { list() → AgentInfo[] { id, name, keyName, hasKey, signIn }, setKey(agentId, key | null),
+  chat(docId) → Observable<ChatState>, send({ docId, agentId, text }), cancel(docId),
+  permit(docId, requestId, optionId | null) }   // chats with coding agents on this computer
+  //   (desktop folder windows; src/agents.ts). ChatState { docId, agentId, status: idle | starting |
+  //   working | waiting | error, text /* the message being written */, tools: ChatTool[],
+  //   permission, error { kind: not-installed | auth | failed, message }, sessionIds /* for
+  //   history.undoSession */ }. The types repeat @lydie/agents' service contract.
 TEAMSPACES_UI (false: hidden for the alpha; the one switch), teamspacesShown(teamspaces) /* the
   switch, or `workspace.teamspaces` rows other than one default teamspace */,
   useTeamspacesShown(), spaceName(teamspace, shown) /* "Workspace" for the default one while

@@ -72,7 +72,8 @@ useTitleBarInset(platform), titleBarInset
   shell's, is `host.app`). It shares the host's members and has its own `storage` (keys under
   `plugin:<id>:`; `storage.shared` under `plugin:shared:`; listeners keyed by the stored key), and
   only what its `permissions` reach: `SERVICE_PERMISSIONS` maps every `HostServices` member
-  (account and renameWorkspace: "account"; vault: "vault"; collab and about: everyone), "device"
+  (account and renameWorkspace: "account"; vault: "vault"; agents: "agents"; collab and about:
+  everyone), "device"
   adds appLock, screenCapture and shortcuts, and `plugins.setEnabled` throws without "plugins".
   The shell has everything. Contributions are stored scoped (`scopeContribution`): every callback
   that takes the app gets its plugin's, whoever calls it, and document menu items, sidebar actions

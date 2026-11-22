@@ -30,6 +30,7 @@
   },
   "devDependencies": {
     "@babel/core": "catalog:",
+    "@lydie/agents": "workspace:*",
     "@lydie/app": "workspace:*",
     "@lydie/bridge-fs": "workspace:*",
     "@lydie/contract": "workspace:*",

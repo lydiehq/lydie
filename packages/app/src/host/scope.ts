@@ -22,6 +22,7 @@ export const ALL_PERMISSIONS: readonly PluginPermission[] = [
   "vault",
   "device",
   "plugins",
+  "agents",
 ];
 
 // Which permission reaches each service; null: every plugin. A new service has to be placed here.
@@ -29,6 +30,7 @@ export const SERVICE_PERMISSIONS: Record<keyof HostServices, PluginPermission | 
   account: "account",
   renameWorkspace: "account",
   vault: "vault",
+  agents: "agents",
   // A document's collaborative body: every plugin reads and writes documents through the backend.
   collab: null,
   about: null,

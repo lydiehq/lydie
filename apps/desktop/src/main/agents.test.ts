@@ -1,0 +1,159 @@
+import { afterEach, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { agentsService } from "@lydie/agents/service";
+import type { ChatState } from "@lydie/agents/service";
+
+import {
+  agentKeySecret,
+  agentsFromEnv,
+  chatDirectory,
+  chatHost,
+  createAgents,
+  registerAgentsService,
+} from "./agents.ts";
+import { ServiceRegistry } from "./services.ts";
+import { VaultManager } from "./vaults.ts";
+
+const FAKE = join(import.meta.dir, "../../../../packages/agents/test/fake-agent.ts");
+const FAKE_AGENT = {
+  id: "fake",
+  name: "Fake",
+  command: process.execPath,
+  args: [FAKE],
+  keyEnv: "FAKE_KEY",
+  signIn: "Run `fake login`.",
+};
+
+const dirs: string[] = [];
+let vaults: VaultManager | null = null;
+
+afterEach(async () => {
+  await vaults?.closeAll();
+  vaults = null;
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+async function setup() {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "lydie-agents-")));
+  dirs.push(base);
+  const folder = join(base, "vault");
+  mkdirSync(folder);
+  const dataDir = join(base, "user-data");
+  const stored = new Map<string, string>();
+  const secrets = {
+    get: async (key: string) => stored.get(key) ?? null,
+    set: async (key: string, value: string) => void stored.set(key, value),
+    delete: async (key: string) => void stored.delete(key),
+  };
+  const made = createAgents({ dataDir, version: "0", secrets, agents: [FAKE_AGENT] });
+  vaults = new VaultManager({ dataDir, onClose: (f) => made.closeWorkspace(f) });
+  const host = await vaults.acquire(folder, "window");
+  const services = new ServiceRegistry();
+  registerAgentsService(services, made, async () => chatHost(host), secrets);
+  const page = (await host.backend.execute("doc.create", {
+    workspaceId: host.vault.workspaceId,
+    title: "Chat",
+    properties: { chat: "fake" },
+  })) as { id: string };
+  const caller = { windowId: "window" };
+  const request = (method: string, input: unknown) =>
+    services.request(agentsService.name, method, input, caller);
+  const settled = () =>
+    new Promise<ChatState>((resolve) => {
+      const off = services.subscribe(
+        agentsService.name,
+        "chat",
+        { docId: page.id },
+        (event) => {
+          const state = event as ChatState;
+          if (state.agentId === null || (state.status !== "idle" && state.status !== "error")) {
+            return;
+          }
+          queueMicrotask(() => off());
+          resolve(state);
+        },
+        caller,
+      );
+    });
+  return { base, folder, dataDir, host, stored, page, request, settled };
+}
+
+test("a message and its reply are written into the chat's page, and to its file", async () => {
+  const { folder, page, request, settled } = await setup();
+  await request("send", { docId: page.id, agentId: "fake", text: "hello" });
+  const state = await settled();
+  expect(state.error).toBeNull();
+  const file = readFileSync(join(folder, "Chat.md"), "utf8");
+  expect(file).toContain("chat: fake");
+  expect(file).toContain("> hello\n\nblocks:2 said:hello");
+});
+
+test("the agent starts in a directory of its own, outside the folder", async () => {
+  const { dataDir, folder, page } = await setup();
+  const dir = await chatDirectory(dataDir, page.id);
+  expect(dir).toBe(join(dataDir, "agents", page.id));
+  expect(existsSync(dir)).toBe(true);
+  expect(dir.startsWith(folder)).toBe(false);
+});
+
+test("a chat's MCP server answers its own token only, and reports the session", async () => {
+  const { host } = await setup();
+  const mcp = await chatHost(host).mcp("doc");
+  try {
+    const initialize = (token: string) =>
+      fetch(mcp.url, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-06-18",
+            capabilities: {},
+            clientInfo: { name: "test-agent", version: "1" },
+          },
+        }),
+      });
+    expect((await initialize("wrong")).status).toBe(401);
+    expect(mcp.sessions()).toEqual([]);
+    const response = await initialize(mcp.token);
+    expect(response.status).toBe(200);
+    expect(mcp.sessions()).toEqual([response.headers.get("mcp-session-id")!]);
+  } finally {
+    await mcp.close();
+  }
+});
+
+test("an API key is kept in the secret store and only its presence is reported", async () => {
+  const { request, stored } = await setup();
+  const before = (await request("agents", null)) as { id: string; hasKey: boolean }[];
+  expect(before).toEqual([expect.objectContaining({ id: "fake", hasKey: false })]);
+  const after = await request("setKey", { agentId: "fake", key: "sk-test" });
+  expect(after).toEqual([expect.objectContaining({ id: "fake", hasKey: true })]);
+  expect(JSON.stringify(after)).not.toContain("sk-test");
+  expect(stored.get(agentKeySecret("fake"))).toBe("sk-test");
+  await request("setKey", { agentId: "fake", key: null });
+  expect(stored.has(agentKeySecret("fake"))).toBe(false);
+  await expect(request("setKey", { agentId: "nobody", key: "x" })).rejects.toThrow("no API key");
+});
+
+test("requests name a page by its id, nothing else", async () => {
+  const { request } = await setup();
+  await expect(
+    request("send", { docId: "../../etc", agentId: "fake", text: "hi" }),
+  ).rejects.toThrow();
+});
+
+test("LYDIE_AGENTS replaces the built-in agents", () => {
+  expect(agentsFromEnv(undefined)).toBeUndefined();
+  expect(agentsFromEnv(JSON.stringify([FAKE_AGENT]))).toEqual([FAKE_AGENT]);
+  expect(() => agentsFromEnv('[{"id":"x"}]')).toThrow("LYDIE_AGENTS");
+});

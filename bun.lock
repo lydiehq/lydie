@@ -25,6 +25,7 @@
       },
       "devDependencies": {
         "@babel/core": "catalog:",
+        "@lydie/agents": "workspace:*",
         "@lydie/app": "workspace:*",
         "@lydie/bridge-fs": "workspace:*",
         "@lydie/contract": "workspace:*",
@@ -56,6 +57,7 @@
       "name": "@lydie/web",
       "version": "2.0.0-alpha.3",
       "dependencies": {
+        "@lydie/agents": "workspace:*",
         "@lydie/app": "workspace:*",
         "@lydie/bridge-fs": "workspace:*",
         "@lydie/contract": "workspace:*",
@@ -66,6 +68,7 @@
         "@lydie/plugin-api": "workspace:*",
         "@lydie/plugin-backlinks": "workspace:*",
         "@lydie/plugin-changelog": "workspace:*",
+        "@lydie/plugin-chats": "workspace:*",
         "@lydie/plugin-databases": "workspace:*",
         "@lydie/plugin-document-tree": "workspace:*",
         "@lydie/plugin-editor-view": "workspace:*",
@@ -115,6 +118,17 @@
         "playwright": "^1.65.0",
         "tailwindcss": "catalog:",
         "vite": "catalog:",
+      },
+    },
+    "packages/agents": {
+      "name": "@lydie/agents",
+      "version": "0.0.0",
+      "dependencies": {
+        "@lydie/platform": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "@types/node": "catalog:",
       },
     },
     "packages/app": {
@@ -458,6 +472,23 @@
     },
     "plugins/changelog": {
       "name": "@lydie/plugin-changelog",
+      "version": "0.0.0",
+      "dependencies": {
+        "@lydie/plugin-api": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+      },
+      "peerDependencies": {
+        "react": "catalog:",
+      },
+    },
+    "plugins/chats": {
+      "name": "@lydie/plugin-chats",
       "version": "0.0.0",
       "dependencies": {
         "@lydie/plugin-api": "workspace:*",
@@ -1073,6 +1104,8 @@
 
     "@lifeomic/attempt": ["@lifeomic/attempt@3.1.0", "", {}, "sha512-QZqem4QuAnAyzfz+Gj5/+SLxqwCAw2qmt7732ZXodr6VDWGeYLG6w1i/vYLa55JQM9wRuBKLmXmiZ2P0LtE5rw=="],
 
+    "@lydie/agents": ["@lydie/agents@workspace:packages/agents"],
+
     "@lydie/app": ["@lydie/app@workspace:packages/app"],
 
     "@lydie/bridge-fs": ["@lydie/bridge-fs@workspace:packages/bridge-fs"],
@@ -1098,6 +1131,8 @@
     "@lydie/plugin-backlinks": ["@lydie/plugin-backlinks@workspace:plugins/backlinks"],
 
     "@lydie/plugin-changelog": ["@lydie/plugin-changelog@workspace:plugins/changelog"],
+
+    "@lydie/plugin-chats": ["@lydie/plugin-chats@workspace:plugins/chats"],
 
     "@lydie/plugin-databases": ["@lydie/plugin-databases@workspace:plugins/databases"],
 
