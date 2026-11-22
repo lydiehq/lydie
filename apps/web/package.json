@@ -60,6 +60,7 @@
     "@lydie/plugin-threads": "workspace:*",
     "@lydie/plugin-trash": "workspace:*",
     "@lydie/plugin-versions": "workspace:*",
+    "@lydie/plugin-widgets": "workspace:*",
     "@lydie/runtime": "workspace:*",
     "@lydie/sdk": "workspace:*",
     "@lydie/store": "workspace:*",

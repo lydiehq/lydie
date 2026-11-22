@@ -21,6 +21,7 @@ import { slashMenuPlugin } from "@lydie/plugin-slash-menu";
 import { threadsPlugin } from "@lydie/plugin-threads";
 import { trashPlugin } from "@lydie/plugin-trash";
 import { versionsPlugin } from "@lydie/plugin-versions";
+import { widgetsPlugin } from "@lydie/plugin-widgets";
 
 import { lazyPlugin } from "./lazy-plugin.ts";
 
@@ -94,6 +95,7 @@ export const plugins = [
   threadsPlugin,
   mdxComponentsPlugin,
   mermaidPlugin,
+  widgetsPlugin,
   versionsPlugin,
   pageDecorPlugin,
   quickCapturePlugin,

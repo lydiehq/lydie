@@ -90,6 +90,7 @@
         "@lydie/plugin-threads": "workspace:*",
         "@lydie/plugin-trash": "workspace:*",
         "@lydie/plugin-versions": "workspace:*",
+        "@lydie/plugin-widgets": "workspace:*",
         "@lydie/runtime": "workspace:*",
         "@lydie/sdk": "workspace:*",
         "@lydie/store": "workspace:*",
@@ -885,6 +886,23 @@
         "react": "catalog:",
       },
     },
+    "plugins/widgets": {
+      "name": "@lydie/plugin-widgets",
+      "version": "0.0.0",
+      "dependencies": {
+        "@lydie/plugin-api": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+      },
+      "peerDependencies": {
+        "react": "catalog:",
+      },
+    },
   },
   "catalog": {
     "@babel/core": "^7.29.0",
@@ -1128,6 +1146,8 @@
     "@lydie/plugin-trash": ["@lydie/plugin-trash@workspace:plugins/trash"],
 
     "@lydie/plugin-versions": ["@lydie/plugin-versions@workspace:plugins/versions"],
+
+    "@lydie/plugin-widgets": ["@lydie/plugin-widgets@workspace:plugins/widgets"],
 
     "@lydie/runtime": ["@lydie/runtime@workspace:packages/runtime"],
 
