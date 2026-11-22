@@ -25,8 +25,9 @@ Licence: AGPL-3.0-only.
   run): "What should Claude Code do in your notes?" and the box, with the home page's "Jump back
   in" under it. Nothing exists until something is said: the first message makes the chat
   (`create`, with the model last picked for that agent), sends it, and the tab becomes the chat
-  with the box gliding down to where a chat's box is (`moveBoxInto`/`takeBox`: a view transition
-  named on the two boxes for its duration; at once with reduced motion). "New chat" (`chats.new`,
+  with the box gliding down to where a chat's box is (`GlideBox` from @lydie/ui: the two boxes share a
+  `glideId` per tab, `boxGlideId`, and differ in `place`, so motion hands the one over to the
+  other as a layout animation; the chat's scroller is a `GlideScroller`). "New chat" (`chats.new`,
   the section's "+") opens the home page.
 - **The sidebar's "Chats" section** (`Sidebar.tsx`, order 20: under the documents, above the
   trash): the workspace's chats, newest first, six shown and the rest behind "Show all". A row's
@@ -41,7 +42,7 @@ Licence: AGPL-3.0-only.
   sends, Shift+Enter a new line; the draft is tab state in a tab. Its menus pick the agent for
   the next message and the agent's model (`AgentInfo.options` of category "model", there once the
   agent has run on this device; the choice is the chat's, `setOption`, and is remembered per
-  agent for new chats). "Stop" takes Send's place while the agent works. The menus' labels are
+  agent for new chats). Send is a round button with an arrow; a round "Stop" takes its place while the agent works. The menus' labels are
   cut before Send gives way. The box's border does not change with focus.
 - **"@" in the box** (`mentions.ts`): lists the open pages (the active tab's first) with their
   headings (`app.editor.outline`), then pages found by what was typed (`doc.search`). Picking one
@@ -69,7 +70,9 @@ Licence: AGPL-3.0-only.
   puts the chat in the window's bottom right corner, over whatever the tabs show, and the tab
   goes to the home page. One docked chat is open as a small window (the whole chat, `compact`),
   the others are bars beside it; four at most, the oldest making room. Its header opens it as a
-  tab, closes it to its bar or takes it out of the corner. Which chats are docked is a device
+  tab, closes it to its bar or takes it out of the corner. The open one is resized by its top
+  edge, its left edge or the corner between them (`resized`; the size is a device setting, a
+  double click on an edge puts the default back). Which chats are docked is a device
   setting per workspace. Pages a docked chat's agent writes open as tabs behind it.
 - **Save as page** (the chat's tab, a row's context menu, `chats.saveAsPage` in the palette):
   `doc.create` at the top of the workspace with the chat's title and what was said as Markdown
@@ -79,8 +82,12 @@ Licence: AGPL-3.0-only.
   running over it names the step it is on (`WorkStatus`, `workingLabel`: "Writing “Trip to
   Lisbon”", "Editing “Groceries”", "Searching for “rent”"; Lydie's tools in plain words, other
   tools by the agent's own title). A step that names its page by id says the page's title once
-  it is known here, and only the verb until then ("Reading"): never "a page". Once it writes, the steps fold into "Worked for 14 s · 5 steps" (a `<details>`), and
-  after the turn the pages it changed are links ("Wrote Trip to Lisbon").
+  it is known here, and only the verb until then ("Reading"): never "a page". Once it writes, the steps fold into "Worked for 14 s · 5 steps" (`Work`: a button that
+  unfolds the steps, each with how it went), and after the turn the pages it changed are links
+  ("Wrote Trip to Lisbon"). The steps stay with the chat: when the turn ends they are on its
+  last message (`ChatMessage.work`) and shown above it, for every turn, also after a restart.
+- **Messages arrive** (`Arrive`): one just said comes up into its place in about 0.2 s; those
+  from before the chat was opened are there at once.
 - **The reply** is Markdown set like a page (`StreamingMarkdown`, @pierre/words), written out at
   an even pace (`smooth.ts`: at least 90 characters a second, a backlog worked off in a sixth of
   a second, never half a word). A message that arrives while the chat is open is written out

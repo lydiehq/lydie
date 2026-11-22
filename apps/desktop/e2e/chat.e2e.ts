@@ -129,7 +129,10 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
       .getByRole("list", { name: "Pages it changed" })
       .getByText("Trip to Lisbon")
       .waitFor();
-    await chat.getByText(/^Worked for \d+ s · 1 step$/).waitFor();
+    await chat
+      .getByText(/^Worked for \d+ s · 1 step$/)
+      .last()
+      .waitFor();
     // One tab beside the chat: the placeholder's became the page.
     const tabs = await page.evaluate(() => {
       const layout = (window as any).__lydie.host.layout.getState();
@@ -233,6 +236,22 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
     await message.press("Enter");
     await small.getByText("one two").waitFor({ timeout: 10_000 });
     await page.screenshot({ path: join(tmpdir(), "lydie-desktop-chat-docked.png") });
+
+    // Dragged by its top left corner, it grows up and to the left, and stays that size.
+    const before = (await small.boundingBox())!;
+    await page.mouse.move(before.x + 7, before.y + 7);
+    await page.mouse.down();
+    await page.mouse.move(before.x - 53, before.y - 33, { steps: 4 });
+    await page.mouse.up();
+    await poll(
+      async () => (await small.boundingBox())!.width,
+      (width) => Math.round(width - before.width) === 60,
+      5000,
+    );
+    const after = (await small.boundingBox())!;
+    expect(Math.round(after.width - before.width)).toBe(60);
+    expect(Math.round(after.height - before.height)).toBe(40);
+    expect(Math.round(after.x + after.width)).toBe(Math.round(before.x + before.width));
 
     // Closed to its bar, opened again, and back to a tab.
     await small.getByRole("button", { name: "Minimize" }).click();

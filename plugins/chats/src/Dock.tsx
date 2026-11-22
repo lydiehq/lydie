@@ -9,11 +9,12 @@ import {
   FullscreenRegular,
   MinimizeRegular,
 } from "@lydie/plugin-api/ui";
+import { useRef, useState } from "react";
 
 import { chatPath } from "./chat.ts";
 import { Chat } from "./ChatView.tsx";
-import { dockKey, existing, toggle, undock } from "./dock.ts";
-import type { Docked } from "./dock.ts";
+import { DEFAULT_SIZE, dockKey, existing, resized, SIZE_KEY, toggle, undock } from "./dock.ts";
+import type { Docked, Size } from "./dock.ts";
 
 export function ChatDock() {
   const agents = useApp().services?.agents;
@@ -89,6 +90,24 @@ function DockedBar({ chat, onToggle, onClose }: { chat: ChatSummary } & Controls
   );
 }
 
+const HANDLES = [
+  {
+    edge: "top",
+    label: "Resize from the top",
+    className: "inset-x-3 top-0 h-1.5 cursor-ns-resize",
+  },
+  {
+    edge: "left",
+    label: "Resize from the left",
+    className: "inset-y-3 left-0 w-1.5 cursor-ew-resize",
+  },
+  {
+    edge: "corner",
+    label: "Resize from the corner",
+    className: "top-0 left-0 size-5 cursor-nwse-resize",
+  },
+] as const;
+
 // The open one: a small window with the whole chat in it.
 function DockedChat({
   chat,
@@ -97,11 +116,56 @@ function DockedChat({
   onClose,
   onExpand,
 }: { chat: ChatSummary; agents: AgentsApi } & Controls) {
+  const [saved, setSaved] = useDeviceSetting<Size | null>(SIZE_KEY, null);
+  // The size while an edge is dragged; kept for the device when the drag ends.
+  const [dragged, setDragged] = useState<Size | null>(null);
+  const drag = useRef<{ x: number; y: number; from: Size } | null>(null);
+  const size = dragged ?? saved ?? DEFAULT_SIZE;
+
   return (
     <section
       aria-label={chat.title}
-      className={`${SURFACE} flex h-[min(34rem,calc(100vh-6rem))] w-[23.5rem] max-w-full animate-in flex-col overflow-hidden rounded-xl duration-200 fade-in slide-in-from-bottom-3 zoom-in-95`}
+      style={{
+        width: `min(${size.width}px, calc(100vw - 2rem))`,
+        height: `min(${size.height}px, calc(100vh - 6rem))`,
+      }}
+      className={`${SURFACE} relative flex animate-in flex-col overflow-hidden rounded-xl duration-200 fade-in slide-in-from-bottom-3 zoom-in-95`}
     >
+      {HANDLES.map((handle) => (
+        <div
+          key={handle.edge}
+          aria-hidden
+          title={handle.label}
+          className={`absolute z-20 touch-none ${handle.className}`}
+          onPointerDown={(event) => {
+            if (event.button !== 0) return;
+            event.preventDefault();
+            event.currentTarget.setPointerCapture(event.pointerId);
+            drag.current = { x: event.clientX, y: event.clientY, from: size };
+          }}
+          onPointerMove={(event) => {
+            const start = drag.current;
+            if (!start) return;
+            setDragged(
+              resized(start.from, handle.edge, event.clientX - start.x, event.clientY - start.y, {
+                width: window.innerWidth - 32,
+                height: window.innerHeight - 96,
+              }),
+            );
+          }}
+          onPointerUp={() => {
+            drag.current = null;
+            if (dragged) setSaved(dragged);
+            setDragged(null);
+          }}
+          onPointerCancel={() => {
+            drag.current = null;
+            setDragged(null);
+          }}
+          // Back to the size it comes with.
+          onDoubleClick={() => setSaved(null)}
+        />
+      ))}
       <header className="flex h-10 shrink-0 items-center gap-0.5 border-b border-gray-950/6 pr-1.5 pl-3">
         <h2 className="min-w-0 grow truncate text-[0.8125rem] font-medium text-gray-900">
           {chat.title}

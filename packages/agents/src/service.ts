@@ -65,7 +65,13 @@ export type ChatMessage = {
   at: number;
   // The pages the person pointed at in it ("@Meeting notes").
   mentions?: ChatMention[];
+  // On the message that ends an agent's turn: the steps it took to get there. Such a message
+  // can have no text, when the turn ended on a step.
+  work?: ChatWork;
 };
+
+// What an agent did in a turn, kept with the chat: its steps, and how long they took.
+export type ChatWork = { tools: ChatTool[]; startedAt: number; endedAt: number };
 
 // A page, or one section of it, that a message points at.
 export type ChatMention = { id: string; title: string; heading?: string | null };

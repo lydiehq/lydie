@@ -27,3 +27,26 @@ export function toggle(docked: readonly Docked[], chatId: string): Docked[] {
 export function existing(docked: readonly Docked[], ids: ReadonlySet<string>): Docked[] {
   return docked.filter((d) => ids.has(d.id));
 }
+
+// The open one's size, on this device: dragged by its top edge, its left edge or the corner
+// between them (it is anchored to the window's bottom right).
+export const SIZE_KEY = "dock-size";
+export type Size = { width: number; height: number };
+export const DEFAULT_SIZE: Size = { width: 376, height: 544 };
+const MIN_SIZE: Size = { width: 320, height: 320 };
+
+export function resized(
+  from: Size,
+  edge: "top" | "left" | "corner",
+  dx: number,
+  dy: number,
+  room: Size,
+): Size {
+  const clamp = (value: number, min: number, max: number) =>
+    Math.round(Math.min(Math.max(value, min), Math.max(min, max)));
+  return {
+    // Dragging left or up makes it bigger.
+    width: edge === "top" ? from.width : clamp(from.width - dx, MIN_SIZE.width, room.width),
+    height: edge === "left" ? from.height : clamp(from.height - dy, MIN_SIZE.height, room.height),
+  };
+}

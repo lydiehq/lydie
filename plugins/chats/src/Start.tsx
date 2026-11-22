@@ -5,7 +5,7 @@ import type { TabInfo } from "@lydie/plugin-api";
 import type { AgentInfo, AgentsApi, ChatMention } from "@lydie/plugin-api/hosted";
 import { useEffect, useRef, useState } from "react";
 
-import { chatPath, LAST_AGENT_KEY, moveBoxInto, startingAgent } from "./chat.ts";
+import { boxGlideId, chatPath, LAST_AGENT_KEY, startingAgent } from "./chat.ts";
 import { Composer } from "./Composer.tsx";
 import { mentionItems, mentionsIn } from "./mentions.ts";
 
@@ -37,7 +37,6 @@ function Start({ tab, agents }: { tab: TabInfo; agents: AgentsApi }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [mentions, setMentions] = useState<ChatMention[]>([]);
-  const box = useRef<HTMLFormElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -72,7 +71,8 @@ function Start({ tab, agents }: { tab: TabInfo; agents: AgentsApi }) {
           text: message,
           mentions: mentionsIn(message, mentions),
         });
-        moveBoxInto(chat.id, box.current, () => app.navigateTab(tab.id, chatPath(chat.id)));
+        // The tab becomes the chat, whose box is this one: it glides down to its place there.
+        app.navigateTab(tab.id, chatPath(chat.id));
       })
       .catch((error: unknown) => {
         setSending(false);
@@ -90,7 +90,8 @@ function Start({ tab, agents }: { tab: TabInfo; agents: AgentsApi }) {
         What should {name} do in your notes?
       </h1>
       <Composer
-        boxRef={box}
+        glideId={boxGlideId(tab.id)}
+        place="home"
         fieldRef={field}
         agents={list}
         agentId={agentId}

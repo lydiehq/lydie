@@ -12,6 +12,8 @@ export function preamble(input: { workspace: string; earlier: readonly ChatMessa
   ];
   if (input.earlier.length > 0) {
     const said = input.earlier
+      // A message that only carries a turn's steps says nothing.
+      .filter((m) => m.text.trim())
       .map((m) => `${m.role === "user" ? "Person" : "You"}: ${m.text.trim()}`)
       .join("\n\n");
     const cut = said.length > MAX_EARLIER;

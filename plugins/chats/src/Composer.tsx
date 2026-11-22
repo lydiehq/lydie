@@ -3,9 +3,16 @@
 // Send (or Stop while the agent works). The same box on the home page, in a chat's tab and in a
 // docked chat.
 import type { AgentInfo, ChatMention, ChatOption } from "@lydie/plugin-api/hosted";
-import { Button, Select, SelectItem } from "@lydie/plugin-api/ui";
+import {
+  ArrowUpRegular,
+  Button,
+  GlideBox,
+  GlideContent,
+  Select,
+  SelectItem,
+} from "@lydie/plugin-api/ui";
 import { useRef, useState } from "react";
-import type { KeyboardEvent, ReactNode, Ref, RefObject } from "react";
+import type { KeyboardEvent, ReactNode, RefObject } from "react";
 
 import { insertMention, mentionQuery } from "./mentions.ts";
 import type { MentionItem } from "./mentions.ts";
@@ -21,6 +28,9 @@ export type Mentioning = {
 // The list "@" opens: where the "@" is, and what it offers.
 type Menu = { start: number; items: MentionItem[]; active: number };
 
+const BOX = "relative rounded-xl border border-gray-950/10 bg-elevated shadow-sm";
+const ROUND = "shrink-0 rounded-full [--button-radius:9999px]";
+
 // What an agent offers that the box shows a menu for.
 const SHOWN_OPTIONS = new Set(["model"]);
 
@@ -28,8 +38,11 @@ export const shownOptions = (agent: AgentInfo | undefined): ChatOption[] =>
   (agent?.options ?? []).filter((option) => option.category && SHOWN_OPTIONS.has(option.category));
 
 type Props = {
-  // On the form: for whoever moves the box (the home page's becomes the chat's).
-  boxRef?: Ref<HTMLFormElement>;
+  // Boxes with the same id are one box: when a page with one gives way to another with it
+  // (the home page to the chat it started), the box glides from its old place to its new one.
+  glideId?: string;
+  // Which of the box's places this is, when it has a `glideId`.
+  place?: string;
   fieldRef?: RefObject<HTMLTextAreaElement | null>;
   agents: AgentInfo[];
   agentId: string;
@@ -53,7 +66,8 @@ type Props = {
 };
 
 export function Composer({
-  boxRef,
+  glideId,
+  place = "",
   fieldRef,
   agents,
   agentId,
@@ -131,12 +145,10 @@ export function Composer({
     return true;
   };
 
-  return (
+  const form = (
     <form
-      ref={boxRef}
-      data-chat-box=""
       aria-label={`Message ${name}`}
-      className="relative flex flex-col gap-1 rounded-xl border border-gray-950/10 bg-elevated p-2 shadow-sm"
+      className="relative flex flex-col gap-1 p-2"
       onSubmit={(event) => {
         event.preventDefault();
         onSend();
@@ -237,21 +249,36 @@ export function Composer({
         </div>
         <span className="grow" />
         {busy && onStop ? (
-          <Button size="sm" variant="secondary" className="shrink-0" onPress={onStop}>
-            Stop
+          <Button
+            size="icon-sm"
+            variant="secondary"
+            tooltip="Stop"
+            aria-label="Stop"
+            className={ROUND}
+            onPress={onStop}
+          >
+            <span aria-hidden className="size-2.5 rounded-[2px] bg-current" />
           </Button>
         ) : (
           <Button
-            size="sm"
+            size="icon-sm"
             variant="primary"
             type="submit"
-            className="shrink-0"
+            tooltip="Send"
+            aria-label="Send"
+            className={ROUND}
             isDisabled={!text.trim() || sending}
           >
-            Send
+            <ArrowUpRegular />
           </Button>
         )}
       </div>
     </form>
+  );
+  if (!glideId) return <div className={BOX}>{form}</div>;
+  return (
+    <GlideBox glideId={glideId} place={place} radius={12} className={BOX}>
+      <GlideContent>{form}</GlideContent>
+    </GlideBox>
   );
 }

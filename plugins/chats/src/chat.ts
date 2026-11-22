@@ -37,46 +37,9 @@ export function startingAgent(app: AppApi, list: readonly AgentInfo[]): string {
   return list.find((a) => a.id === last)?.id ?? list[0]?.id ?? DEFAULT_AGENT;
 }
 
-// ---- The box that moves: the home page's becomes the chat's
-
-const BOX_TRANSITION = "lydie-chat-box";
-// The chat whose tab is taking the box over.
-let arriving: string | null = null;
-
-type Transitions = {
-  startViewTransition?: (update: () => Promise<void>) => { finished: Promise<void> };
-};
-
-// Shows the chat in place of the page the box is on, with the box gliding from where it is to
-// where the chat's box sits (a view transition; without one, or with reduced motion, at once).
-export function moveBoxInto(chatId: string, box: HTMLElement | null, show: () => void): void {
-  const doc = document as Document & Transitions;
-  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (!doc.startViewTransition || !box || still) {
-    show();
-    return;
-  }
-  box.style.viewTransitionName = BOX_TRANSITION;
-  arriving = chatId;
-  const transition = doc.startViewTransition(async () => {
-    show();
-    // The chat's tab is on screen (and has taken the name) once React has committed.
-    await new Promise((resolve) => setTimeout(resolve, 40));
-  });
-  void transition.finished
-    .catch(() => {})
-    .then(() => {
-      arriving = null;
-      for (const el of document.querySelectorAll<HTMLElement>("[data-chat-box]")) {
-        el.style.viewTransitionName = "";
-      }
-    });
-}
-
-// For a chat's box as it mounts: it is the one the moving box becomes.
-export function takeBox(chatId: string, box: HTMLElement | null): void {
-  if (box && arriving === chatId) box.style.viewTransitionName = BOX_TRANSITION;
-}
+// The message box of a tab: the home page's and the chat's it starts are one box, which glides
+// from the one place to the other when the tab becomes the chat.
+export const boxGlideId = (tabId: string) => `chat-box:${tabId}`;
 
 // A chat as a page's Markdown: the person's messages are block quotes, the agent's replies the
 // text between them, so it reads as a conversation in any Markdown editor.

@@ -16,6 +16,7 @@ export type {
   ChatErrorKind,
   ChatMention,
   ChatMessage,
+  ChatWork,
   ChatOption,
   ChatPage,
   ChatPermission,

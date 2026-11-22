@@ -140,6 +140,9 @@ describe("a chat", () => {
     // The turn's work stays to look at until the next message.
     expect(state.tools.map((t) => t.status)).toEqual(["completed"]);
     expect(state.turn!.endedAt).toBeGreaterThanOrEqual(state.turn!.startedAt);
+    // And it is kept with the chat, on the message that ends the turn.
+    const kept = (await m.messages(h.value, d1)).map((message) => message.work?.tools.length ?? 0);
+    expect(kept).toEqual([0, 0, 1]);
   });
 
   it("names the page a call is writing before it exists, then reports the page", async () => {
@@ -371,7 +374,8 @@ describe("a workspace's chats", () => {
     m.subscribeMessages(h.value, chat.id, (messages) => seen.push(messages.length));
     await m.send(h.value, { chatId: chat.id, agentId: "fake", text: "tool" });
     await until(m, chat.id, settled);
-    expect(seen).toEqual([0, 1, 2, 3]);
+    // The last message is told twice: when it is said, and when the turn's steps join it.
+    expect(seen).toEqual([0, 1, 2, 3, 3]);
     expect((await m.messages(h.value, chat.id)).map((x) => x.role)).toEqual([
       "user",
       "agent",

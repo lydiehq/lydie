@@ -21,18 +21,21 @@ import type {
   ChatTool,
 } from "@lydie/plugin-api/hosted";
 import {
+  Arrive,
   Button,
   CheckRegular,
   CloseRegular,
+  GlideScroller,
   Loading3Regular,
   RightRegular,
   StatusBanner,
   StreamingMarkdown,
+  Unfold,
   WorkStatus,
 } from "@lydie/plugin-api/ui";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { chatIdOf, LAST_AGENT_KEY, NEW_CHAT_TITLE, saveAsPage, takeBox } from "./chat.ts";
+import { boxGlideId, chatIdOf, LAST_AGENT_KEY, NEW_CHAT_TITLE, saveAsPage } from "./chat.ts";
 import { Composer } from "./Composer.tsx";
 import { dock, dockKey } from "./dock.ts";
 import type { Docked } from "./dock.ts";
@@ -86,36 +89,50 @@ function useTitleOf(docId: string | null | undefined): string | null {
   );
 }
 
+// One step of a turn: how it went, and what it was.
 function Step({ tool }: { tool: ChatTool }) {
   const title = useTitleOf(tool.docId);
+  const running = tool.status === "pending" || tool.status === "in_progress";
+  const failed = tool.status === "failed";
   return (
-    <li className="flex items-center gap-1.5">
-      {tool.status === "completed" ? (
-        <CheckRegular className="size-3.5 shrink-0" />
-      ) : tool.status === "failed" ? (
-        <CloseRegular className="size-3.5 shrink-0 text-red-600" />
+    <li className={`flex items-center gap-2 py-0.5 ${failed ? "text-red-600" : ""}`}>
+      {running ? (
+        <Loading3Regular className="size-3 shrink-0 motion-safe:animate-spin" />
+      ) : failed ? (
+        <CloseRegular className="size-3 shrink-0" />
       ) : (
-        <Loading3Regular className="size-3.5 shrink-0 motion-safe:animate-spin" />
+        <CheckRegular className="size-3 shrink-0" />
       )}
-      <span className="truncate">{toolLabel(tool, title)}</span>
+      <span className={`min-w-0 flex-1 truncate ${running ? "lydie-shimmer" : ""}`}>
+        {toolLabel(tool, title)}
+      </span>
     </li>
   );
 }
 
-// The steps of a turn, behind one line: "Worked for 14 s · 5 steps".
-function Work({ state }: { state: ChatState }) {
+// The steps of a turn, behind one line: "Worked for 14 s · 5 steps". They stay with the chat,
+// above what the turn came to.
+function Work({ tools, turn }: Pick<ChatState, "tools" | "turn">) {
+  const [open, setOpen] = useState(false);
   return (
-    <details className="group text-[0.8125rem] text-gray-500">
-      <summary className="inline-flex min-h-7 cursor-pointer list-none items-center gap-1 rounded select-none hover:text-gray-900 [&::-webkit-details-marker]:hidden">
-        {workedLabel(state)}
-        <RightRegular className="size-3 transition-transform group-open:rotate-90" />
-      </summary>
-      <ul className="mt-1 mb-1 ml-1 flex flex-col gap-1 border-l-2 border-gray-950/8 pl-3">
-        {state.tools.map((tool) => (
-          <Step key={tool.id} tool={tool} />
-        ))}
-      </ul>
-    </details>
+    <div className="text-[0.8125rem] text-gray-500">
+      <button
+        type="button"
+        aria-expanded={open}
+        className="inline-flex min-h-7 cursor-pointer items-center gap-1 rounded py-0.5 outline-none select-none hover:text-gray-900 focus-visible:text-gray-900"
+        onClick={() => setOpen(!open)}
+      >
+        {workedLabel({ tools, turn })}
+        <RightRegular className={`size-3 transition-transform ${open ? "rotate-90" : ""}`} />
+      </button>
+      <Unfold open={open}>
+        <ul className="mt-1.5 mb-1 ml-1 flex max-h-80 flex-col gap-1 overflow-y-auto overscroll-contain border-l-2 border-gray-950/8 pl-3">
+          {tools.map((tool) => (
+            <Step key={tool.id} tool={tool} />
+          ))}
+        </ul>
+      </Unfold>
+    </div>
   );
 }
 
@@ -153,6 +170,10 @@ function PageChip({ page }: { page: ChatPage }) {
   );
 }
 
+// A message said this long before the chat was opened still arrives: the one a chat starts
+// with, sent from the home page a moment before the tab became the chat.
+const FRESH_MS = 1500;
+
 // How much of the message being written has been shown, by chat: when it becomes one of the
 // chat's messages, that message carries on from there instead of starting over.
 const shownOfReply = new Map<string, { text: string; shown: number }>();
@@ -169,26 +190,39 @@ function Arriving({ chatId, text, from }: { chatId: string | null; text: string;
 function Message({
   message,
   arrivesFrom,
+  fresh,
 }: {
   message: ChatMessage;
   // An agent's message that came in while the chat was open: how much of it was already shown
   // as it streamed (0: none, it is written out from the start). Null: it was there already.
   arrivesFrom: number | null;
+  // It was just said: it comes up into its place.
+  fresh: boolean;
 }) {
   if (message.role === "user") {
     return (
-      <div className="ml-auto max-w-[85%] animate-in rounded-2xl bg-gray-950/5 px-3.5 py-2 text-sm whitespace-pre-wrap text-gray-900 duration-200 fade-in slide-in-from-bottom-1 motion-reduce:animate-none">
-        {message.text}
-      </div>
+      <Arrive fresh={fresh} className="flex justify-end">
+        <div className="max-w-[85%] rounded-2xl bg-gray-950/5 px-3.5 py-2 text-sm whitespace-pre-wrap text-gray-900">
+          {message.text}
+        </div>
+      </Arrive>
     );
   }
-  if (arrivesFrom !== null) {
-    return <Arriving chatId={null} text={message.text} from={arrivesFrom} />;
-  }
+  const { work } = message;
   return (
-    <StreamingMarkdown streaming={false} className={PROSE}>
-      {message.text}
-    </StreamingMarkdown>
+    // What it had already shown of itself while it streamed is not shown arriving again.
+    <Arrive fresh={fresh && !arrivesFrom} className="flex flex-col gap-1">
+      {work && (
+        <Work tools={work.tools} turn={{ startedAt: work.startedAt, endedAt: work.endedAt }} />
+      )}
+      {!message.text ? null : arrivesFrom !== null ? (
+        <Arriving chatId={null} text={message.text} from={arrivesFrom} />
+      ) : (
+        <StreamingMarkdown streaming={false} className={PROSE}>
+          {message.text}
+        </StreamingMarkdown>
+      )}
+    </Arrive>
   );
 }
 
@@ -301,7 +335,6 @@ export function Chat({
   // The pages the message being written points at.
   const [mentions, setMentions] = useState<ChatMention[]>([]);
   const field = useRef<HTMLTextAreaElement>(null);
-  const box = useRef<HTMLFormElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   // Messages from before the chat was opened are shown at once; later ones arrive.
   const [openedAt] = useState(() => Date.now());
@@ -320,8 +353,6 @@ export function Chat({
   }, [agents, started]);
 
   useEffect(() => field.current?.focus(), []);
-  // The box that glided here from the home page is this one.
-  useLayoutEffect(() => takeBox(chatId, box.current), [chatId]);
 
   // Pages the agent writes and edits open where they can be watched, and the chat keeps the
   // focus: beside a chat's tab, or as a tab behind a docked chat.
@@ -427,14 +458,16 @@ export function Chat({
   const live = state.text && last?.text !== state.text.trim() ? state.text : "";
   // One line while it works and has nothing to say yet; the steps fold away once it writes.
   const status = busy && !live && !state.permission;
-  const worked = state.tools.length > 0 && !status;
+  // The steps of a turn that is over are kept on its last message: shown there, not twice.
+  const kept = messages.some((m) => m.work && m.work.startedAt === state.turn?.startedAt);
+  const worked = state.tools.length > 0 && !status && !kept;
   const pages = busy ? [] : state.pages;
   const title = summary?.title ?? NEW_CHAT_TITLE;
   const canUndo = !busy && !undone && state.sessionIds.length > 0;
   const column = compact ? "w-full px-3" : COLUMN;
 
   return (
-    <div
+    <GlideScroller
       ref={scroller}
       data-scroll-root=""
       className="flex min-h-0 grow flex-col overflow-y-auto"
@@ -520,6 +553,7 @@ export function Chat({
           <Message
             key={message.id}
             message={message}
+            fresh={message.at > openedAt - FRESH_MS}
             arrivesFrom={
               message.at <= openedAt
                 ? null
@@ -529,7 +563,7 @@ export function Chat({
             }
           />
         ))}
-        {worked && <Work state={state} />}
+        {worked && <Work tools={state.tools} turn={state.turn} />}
         {live && <Arriving chatId={chatId} text={live} from={0} />}
         {status && <Working state={state} agent={name} />}
         {state.permission && (
@@ -609,7 +643,7 @@ export function Chat({
         className={`sticky bottom-0 z-10 ${compact ? "bg-elevated pb-3" : "bg-surface pb-4"} ${column}`}
       >
         <Composer
-          boxRef={box}
+          {...(tabId ? { glideId: boxGlideId(tabId), place: "chat" } : {})}
           fieldRef={field}
           agents={
             list.some((a) => a.id === agentId) || !agentId ? list : [stub(agentId, name), ...list]
@@ -644,7 +678,7 @@ export function Chat({
           }}
         />
       </div>
-    </div>
+    </GlideScroller>
   );
 }
 

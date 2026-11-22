@@ -25,6 +25,7 @@ import type {
   ChatSummary,
   ChatTool,
   ChatToolStatus,
+  ChatWork,
 } from "./service.ts";
 import type { ChatRecord, ChatStore } from "./store.ts";
 import { chatTitle, mentionsNote, NEW_CHAT_TITLE, preamble } from "./transcript.ts";
@@ -430,6 +431,31 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
     return saved;
   }
 
+  // The turn is over: its steps are kept with the chat, on the message that ends it (one
+  // without text when it ended on a step). A step that never finished did not happen.
+  function keepWork(chat: Chat): Promise<void> {
+    const { tools, turn, chatId } = chat.state;
+    const workspace = chat.host && workspaces.get(chat.host.key);
+    const record = workspace?.records.get(chatId);
+    if (!workspace || !record || !turn || tools.length === 0) return Promise.resolve();
+    const work: ChatWork = {
+      tools: tools.map((tool) =>
+        tool.status === "completed" || tool.status === "failed"
+          ? tool
+          : { ...tool, status: "failed" },
+      ),
+      startedAt: turn.startedAt,
+      endedAt: Date.now(),
+    };
+    const last = record.messages.at(-1);
+    record.messages =
+      last && last.role === "agent" && last.at >= turn.startedAt && !last.work
+        ? [...record.messages.slice(0, -1), { ...last, work }]
+        : [...record.messages, { id: randomUUID(), role: "agent", text: "", at: Date.now(), work }];
+    for (const listener of [...chat.messageListeners]) listener(record.messages);
+    return save(workspace, record);
+  }
+
   function noteSessions(chat: Chat) {
     if (!chat.run) return;
     const known = new Set(chat.state.sessionIds);
@@ -751,6 +777,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
         ],
       });
       await flush(chat);
+      await keepWork(chat);
       noteSessions(chat);
       const stopped =
         result.stopReason === "refusal"
@@ -766,6 +793,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
       });
     } catch (error) {
       await flush(chat);
+      await keepWork(chat);
       answerAll(chat);
       // Stopped on purpose while it worked (`cancel` before it had started, a closing workspace).
       const quiet = chat.cancelled && !(error instanceof ChatError);

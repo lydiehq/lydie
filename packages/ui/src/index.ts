@@ -17,6 +17,7 @@ export * from "./components/IconPicker";
 export * from "./components/Heading";
 export * from "./components/Link";
 export * from "./components/ListBox";
+export * from "./components/Glide";
 export * from "./components/Menu";
 export * from "./components/Modal";
 export * from "./components/NumberField";

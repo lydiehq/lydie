@@ -72,6 +72,9 @@ two in step.
   without the server prefix agents add, "mcp__lydie__create_doc" → `create_doc`) and `subject`
   (`toolSubject`: the `title`, `query` or `name` of its input). Input arrives a field at a time,
   so a `create_doc` call names its page seconds before the page exists.
+- When a turn ends, its steps are kept with the chat as `ChatMessage.work` on the turn's last
+  message (`keepWork`; a message without text when the turn ended on a step, which the preamble
+  leaves out). A step that had not finished counts as failed.
 - `ChatState.pages`: the pages the turn changed, from `ChatHost.changes` (the workspace's events),
   kept when the change's session is one of the chat's MCP sessions. A page it made stays
   "created" when it edits it again.
