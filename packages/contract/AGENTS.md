@@ -23,6 +23,16 @@ authoritative and runs in CI.
 - Every mutation declares `undo`: `"inverse"` (its handler records the operations that undo it) or
   `{ none: "reason" }` (then it must be `destructive`). The parity test fails otherwise, and a runtime
   test fails if an `"inverse"` operation has no undo/redo round-trip scenario.
+- An operation whose input holds a secret (a token, a password, credentials) declares the keys:
+  `secrets: ["credentials"]` (top-level input keys; `defineOperation` checks they exist). Every
+  copy of an input that is kept or sent on (an operation log, the history journal) goes through
+  `redactInput(op, input)`, which replaces their values with `REDACTED` (`"[redacted]"`; absent,
+  undefined and null values stay, so the log still says what changed). Never redact the input an
+  operation runs with, or an upload queue the server replays. Its inverse steps must not carry
+  the secret either (or it is `undo: { none }`). `secrets.test.ts` (and the core's registry test)
+  fails on a mutation input key named like a secret (`SECRET_KEY`: credentials, password, token,
+  secret, apiKey, also as a suffix) that is neither declared nor allow-listed with a reason.
+  Also exported: `inputKeys(schema)`, `undeclaredSecrets(op)`.
 - Generated outputs in `generated/` are committed; regenerate, do not hand-edit:
   `bun --filter=@lydie/contract run generate` (`generate:check` fails on drift). Output is formatted
   with `bun fmt`.
@@ -35,7 +45,8 @@ authoritative and runs in CI.
 defineOperation({ id, summary, description?, input, output, scopes, destructive, idempotent,
   undo?: "inverse" | { none: string },   // required for registry operations (parity test)
   composite?: boolean,                     // runs other ops via ctx.exec; only those are logged
-  emits?, rest?, mcp?, cli?, ui?, internal? }): OperationDef<Id, I, O, "mutation">
+  emits?, rest?, mcp?, cli?, ui?, internal?,
+  secrets?: string[] }): OperationDef<Id, I, O, "mutation">   // top-level input keys; see Rules
 defineQuery({ id, summary, description?, input, output, scopes, rest?, mcp?, cli?, ui?, internal? })
   : OperationDef<Id, I, O, "query">       // readOnly, idempotent, undo null, never logged
 mcp: { name, title, outputSchema?, destructive?, openWorld? } | { none: reason }   // McpToolSpec | McpNone

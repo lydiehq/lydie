@@ -278,7 +278,9 @@ properties) are operations and do go on the stack; typing in a title should pass
 - `doc.outgoingLinks` uses `links.outgoing` when the port has it. Otherwise it builds the result from
   `links.from` plus one `docs.get` per distinct target.
 - `MutationContext.journal?(input)` gives the history journal a smaller, still valid input; the
-  upload queue keeps the real one. `doc.updateBody` with a whole large body journals the edit it
+  upload queue keeps the real one. The journal entry's input is `redactInput`ed (the contract's
+  `secrets`: those values become `"[redacted]"`); the upload queue keeps them, since the server
+  replays it, and the server redacts before it writes its own log. Test: `secrets.test.ts`. `doc.updateBody` with a whole large body journals the edit it
   amounts to, plus `expectedVersion` (LYD-244).
 
 ## Schema rewrites (LYD-246)

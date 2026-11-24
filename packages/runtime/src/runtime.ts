@@ -4,6 +4,7 @@ import {
   LYDIE_VERSION,
   LydieError,
   operations as defaultRegistry,
+  redactInput,
 } from "@lydie/contract";
 import type {
   Actor,
@@ -393,7 +394,8 @@ export function createRuntime<R extends Registry = Operations>(
     const entry: HistoryRow = {
       id: operationId,
       operation: op.id,
-      input: journaled ?? recorded,
+      // The journal is kept and listed (history.listBySession), never replayed: no secrets.
+      input: redactInput(op, journaled ?? recorded) as Record<string, unknown>,
       inverse,
       touches: touchesOf(op.id, recorded, inverse),
       actor: frame.actor,

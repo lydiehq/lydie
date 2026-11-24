@@ -9,6 +9,7 @@ export * from "./getting-started.ts";
 export * from "./ids.ts";
 export * from "./layout.ts";
 export * from "./quote.ts";
+export * from "./secrets.ts";
 export * from "./slug.ts";
 export * from "./web-url.ts";
 export * from "./thread.ts";
