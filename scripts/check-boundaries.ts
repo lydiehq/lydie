@@ -44,6 +44,12 @@ export const ALLOWED_INTERNAL: Record<string, readonly string[]> = {
   "@lydie/sync": ["@lydie/contract", "@lydie/runtime", "@lydie/store", "@lydie/sdk"],
   "@lydie/sdk": ["@lydie/contract"],
   "@lydie/connectors-sdk": ["@lydie/contract", "@lydie/markdown"],
+  "@lydie/publishing": [
+    "@lydie/contract",
+    "@lydie/runtime",
+    "@lydie/markdown",
+    "@lydie/connectors-sdk",
+  ],
   "@lydie/agents": ["@lydie/platform"],
   "@lydie/mcp-local": ["@lydie/contract", "@lydie/runtime", "@lydie/store", "@lydie/bridge-fs"],
   "@lydie/cli": [

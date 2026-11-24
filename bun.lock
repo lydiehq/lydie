@@ -352,6 +352,18 @@
         "react-dom": "catalog:",
       },
     },
+    "packages/publishing": {
+      "name": "@lydie/publishing",
+      "version": "0.0.0",
+      "dependencies": {
+        "@lydie/connectors-sdk": "workspace:*",
+        "@lydie/contract": "workspace:*",
+        "@lydie/runtime": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+      },
+    },
     "packages/runtime": {
       "name": "@lydie/runtime",
       "version": "0.0.0",
@@ -1200,6 +1212,8 @@
     "@lydie/plugin-versions": ["@lydie/plugin-versions@workspace:plugins/versions"],
 
     "@lydie/plugin-widgets": ["@lydie/plugin-widgets@workspace:plugins/widgets"],
+
+    "@lydie/publishing": ["@lydie/publishing@workspace:packages/publishing"],
 
     "@lydie/runtime": ["@lydie/runtime@workspace:packages/runtime"],
 
