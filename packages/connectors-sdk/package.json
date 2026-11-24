@@ -1,0 +1,26 @@
+{
+  "name": "@lydie/connectors-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./contract-suite": "./src/contract-suite.ts"
+  },
+  "scripts": {
+    "test": "bun test ./src",
+    "typecheck": "bun check"
+  },
+  "dependencies": {
+    "@lydie/contract": "workspace:*",
+    "@lydie/markdown": "workspace:*",
+    "prosemirror-model": "1.25.13",
+    "yaml": "2.9.1",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:"
+  }
+}
