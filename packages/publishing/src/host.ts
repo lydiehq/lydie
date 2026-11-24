@@ -28,7 +28,8 @@ export type RunActor = { userId: string; name: string; email: string; actorRef: 
 export type BodyMerge =
   | { status: "unchanged"; markdown: string }
   | { status: "applied"; markdown: string; merged: boolean }
-  | { status: "conflict" | "unknown_base" };
+  | { status: "conflict" }
+  | { status: "unknown_base" };
 
 export type RunFinish = {
   run: Run;
@@ -125,11 +126,12 @@ export type PublishingHost = {
     rename(id: string, title: string, as: RunActor): Promise<void>;
     // The only way to write a body. Writes `markdown` merged with the edits made since `base`
     // (null: replace), never over a concurrent edit, and unless it returns "conflict" or
-    // "unknown_base" stamps the document as updated by `as.actorRef`.
+    // "unknown_base" stamps the document as updated by `actorRef`. Takes the publication's
+    // actor ref, not a RunActor: a pull writes the body even when the requester is gone.
     mergeBody(
       id: string,
       write: { markdown: string; base: string | null },
-      as: RunActor,
+      actorRef: ActorRef,
     ): Promise<BodyMerge>;
   };
 
