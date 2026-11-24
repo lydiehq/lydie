@@ -358,10 +358,12 @@
       "dependencies": {
         "@lydie/connectors-sdk": "workspace:*",
         "@lydie/contract": "workspace:*",
+        "@lydie/markdown": "workspace:*",
         "@lydie/runtime": "workspace:*",
       },
       "devDependencies": {
         "@types/bun": "catalog:",
+        "zod": "catalog:",
       },
     },
     "packages/runtime": {

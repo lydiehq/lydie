@@ -6,7 +6,8 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./memory": "./src/memory.ts"
   },
   "scripts": {
     "test": "bun test ./src",
@@ -15,9 +16,11 @@
   "dependencies": {
     "@lydie/connectors-sdk": "workspace:*",
     "@lydie/contract": "workspace:*",
+    "@lydie/markdown": "workspace:*",
     "@lydie/runtime": "workspace:*"
   },
   "devDependencies": {
-    "@types/bun": "catalog:"
+    "@types/bun": "catalog:",
+    "zod": "catalog:"
   }
 }
