@@ -198,6 +198,22 @@
         "@types/node": "catalog:",
       },
     },
+    "packages/connectors": {
+      "name": "@lydie/connectors",
+      "version": "0.0.0",
+      "dependencies": {
+        "@lydie/connectors-sdk": "workspace:*",
+        "@lydie/editor": "workspace:*",
+        "@lydie/markdown": "workspace:*",
+        "happy-dom": "21.0.4",
+        "prosemirror-model": "1.25.13",
+        "yaml": "2.9.1",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+      },
+    },
     "packages/connectors-sdk": {
       "name": "@lydie/connectors-sdk",
       "version": "0.1.0",
@@ -1140,6 +1156,8 @@
     "@lydie/bridge-fs": ["@lydie/bridge-fs@workspace:packages/bridge-fs"],
 
     "@lydie/cli": ["@lydie/cli@workspace:packages/cli"],
+
+    "@lydie/connectors": ["@lydie/connectors@workspace:packages/connectors"],
 
     "@lydie/connectors-sdk": ["@lydie/connectors-sdk@workspace:packages/connectors-sdk"],
 

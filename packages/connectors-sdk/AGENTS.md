@@ -48,7 +48,12 @@ toHtml(markdown, options): string
 // html.ts
 renderMarkdown(markdown, options?): string       // safe HTML, RenderOptions
 escapeHtml(text), safeUrl(url, image?)
+
+// content-disposition.ts
+contentDisposition(type, filename): string       // RFC 6266/8187: ASCII filename + filename*
 ```
+
+The built-in connectors are `@lydie/connectors`.
 
 `src/contract-suite.ts` (`@lydie/connectors-sdk/contract-suite`):
 
