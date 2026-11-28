@@ -121,7 +121,13 @@ export async function insertDatabase(store: Store, input: DatabaseInput) {
     await dbs.insert({
       id: input.id,
       workspaceId: input.workspaceId,
-      config: { filter: null, templateIds: [], extra: {}, ...input.config },
+      config: {
+        filter: null,
+        templateIds: [],
+        extra: {},
+        ...input.config,
+        source: input.config?.source ?? null,
+      },
       createdAt: at,
       updatedAt: at,
       deletedAt: input.deletedAt ?? null,

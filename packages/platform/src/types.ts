@@ -344,6 +344,21 @@ export type ScreenCapture = {
   setBlocked(blocked: boolean): Promise<void>;
 };
 
+// An https GET made by the shell itself, outside the page's cross-origin rules (desktop): feeds such
+// as a Letterboxd RSS that send no CORS headers. Text bodies only, at most `NET_MAX_BYTES`; no
+// cookies or credentials are sent, and addresses on this computer or the local network are refused.
+export type NetResponse = {
+  readonly status: number;
+  readonly contentType: string | null;
+  readonly text: string;
+  // The address the answer came from, after redirects.
+  readonly url: string;
+};
+
+export type Net = {
+  getText(url: string): Promise<NetResponse>;
+};
+
 // The app lock (desktop): a PIN or password (and Touch ID where the Mac has it) before any window
 // shows notes. A lock on the app, not encryption.
 export type AppLockState = {
@@ -449,6 +464,8 @@ export type Platform = {
   readonly trackpad?: Trackpad | null;
   // Absent (or null) where the shell has none: the app then hands the link to the browser.
   readonly downloads?: Downloads | null;
+  // Absent (or null) in the browser, where only the page's own fetch (and its CORS rules) exists.
+  readonly net?: Net | null;
   // Opens an http(s) or mailto URL in the system browser or mail client.
   openExternal(url: string): Promise<void>;
   // The app's colour scheme, for native UI the page cannot style (context and app menus, dialogs).

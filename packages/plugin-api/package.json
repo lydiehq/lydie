@@ -13,7 +13,8 @@
     "./databases": "./src/databases/index.ts",
     "./grid": "./src/grid/index.ts",
     "./hosted": "./src/hosted-entry.ts",
-    "./import": "./src/import/index.ts"
+    "./import": "./src/import/index.ts",
+    "./sources": "./src/sources/index.ts"
   },
   "scripts": {
     "test": "bun test",

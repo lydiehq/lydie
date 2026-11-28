@@ -210,7 +210,8 @@ serves the same directives. It mirrors the desktop renderer's (`apps/desktop/src
 no inline or eval'd script (`'wasm-unsafe-eval'` for SQLite), inline styles, images and media from
 anywhere on https, no frames, no form posts. `connect-src` lists the core's origins: locally the API
 (`VITE_LYDIE_API_URL`, nothing extra when it is relative) and the sync (4180) and collab (4191)
-ports. The dev server adds `'unsafe-inline'` scripts (React Refresh's preamble) and `ws:` (HMR).
+ports, plus the lookup connectors' APIs (`CONNECTOR_ORIGINS`: Open Library, English Wikipedia,
+Wikidata; plugins/connectors). The dev server adds `'unsafe-inline'` scripts (React Refresh's preamble) and `ws:` (HMR).
 A new third-party origin the app fetches from, or a frame, needs the policy changed in both places.
 
 ## Tests

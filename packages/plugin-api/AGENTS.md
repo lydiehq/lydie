@@ -157,7 +157,9 @@ AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, si
   //   reads and writes (`plugin:shared:<key>`), for a setting one plugin writes for another
   shortcuts?: { quickCapture(), setQuickCapture(accelerator | null) },   // desktop only
   appLock?: AppLock   // @lydie/platform's; the lock screen is the shell's, desktop only
-  screenCapture?: { state() → { blocked, supported }, setBlocked(blocked) } }   // privacy mode, desktop only
+  screenCapture?: { state() → { blocked, supported }, setBlocked(blocked) },   // privacy mode, desktop only
+  net?: { getText(url) → { status, contentType, text, url } } }   // an https GET by the shell, outside
+  //   CORS (desktop only; @lydie/platform `Net`): feeds without CORS headers. Everyone's, no permission
 DRAG_TYPES { doc, tab }    // drag-and-drop MIME types shared with the host
 
 // React (src/react.tsx)
@@ -428,6 +430,43 @@ measured); fixed row height per grid; keep interaction state in the store, data 
   { docId, tabId }), readOnly? }`, buttons in the selection toolbar after the formatting ones
   (the editor-view plugin draws them). `readOnly: true` actions are also shown, on their own, to
   someone who may comment on the page but not edit it.
+
+## Sources (`@lydie/plugin-api/sources`, `src/sources/`)
+
+Connectors that fill a collection from somewhere else, and the one engine that writes what they
+read (the built-in ones are in plugins/connectors; no contribution kind yet, so a source is used by
+the plugin that defines it). Shared code for the built-in features, not the stable plugin surface.
+
+```ts
+defineSource(SourceDef { id /* stored in the collection's config.source.connector: never change */,
+  name, description, kind: "feed" | "lookup", settings: SourceSetting[] /* not secrets: they sync */,
+  fields: SourceField[] { key, name, type, card? }, cover? /* a files field: card image */,
+  board? { name, groupBy, options?, direction? } /* the board connecting adds */,
+  defaults? /* values for pages a sync creates, e.g. { Status: "To read" } */, needsNet?,
+  describe?(settings), homepage?(settings),
+  pull?(settings, ctx) → SourceItem[] /* feed */, search?(query, settings, ctx) → SourceItem[] /* lookup */ })
+SourceItem { link /* identity, written to Link */, title, values /* by field key; null leaves it */,
+  markdown? /* text of a page it creates */, subtitle?, image? /* result lists */ }
+SourceContext { getText(url) → { status, contentType, text }, signal? }
+sourceContext(app, source, signal?)   // app.net for needsNet sources, else the page's fetch
+sourceAvailable(app, source)          // needsNet sources only where app.net exists
+LINK_FIELD                             // { key: "Link", type: "url" }
+// Engine. Pages match by Link (case and a trailing slash aside). A sync writes only the source's
+// fields; the title, text and every other property are the person's after creation. Never deletes.
+planSync({ properties, rows, items, fields, defaults? }) → SyncPlan { addProperties, writes, created,
+  updated, unchanged }; planFill({ properties, row, item, fields }); resolveFields(properties, fields)
+  (a field is the property with its key, else its name in any case); rowsWithoutLink; titleKey;
+  normalizeLink
+syncFeed(backend, databaseId, source, items, { history?, scope?, label? }) → SyncResult
+  // reads first, then one transaction (one undo step; history: false for the sync on opening)
+addItems(...) (label "Add from …"), fillRows(backend, databaseId, source, Map<rowId, item>, options)
+readRows(backend, databaseId), writePlan(ops, databaseId, plan)
+parseFeed(xml) → FeedEntry { get(name), attr(name, attribute), xml }   // RSS and Atom, no DOM
+entryLink, firstImage(html), htmlToText(html), decodeXml
+```
+
+Tests: `src/sources/*.test.ts`; the engine against a real local backend in @lydie/app
+`src/backend/sources.test.ts`.
 
 ## Importers (`@lydie/plugin-api/import`, `src/import/index.ts`)
 

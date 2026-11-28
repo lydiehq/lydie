@@ -3053,7 +3053,7 @@
       "patch": {
         "operationId": "database.update",
         "summary": "Update database settings",
-        "description": "Sets the filter applied to every view and the row templates.",
+        "description": "Sets the filter applied to every view, the row templates and the connector rows are synced from (source; null disconnects, the rows stay).",
         "tags": [
           "database"
         ],
@@ -3092,6 +3092,16 @@
                     "items": {
                       "$ref": "#/components/schemas/Uuid"
                     }
+                  },
+                  "source": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/DatabaseSourceInput"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 }
               }
@@ -7343,6 +7353,17 @@
               }
             ]
           },
+          "source": {
+            "default": null,
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "templateIds": {
             "default": [],
             "type": "array",
@@ -7361,6 +7382,7 @@
         },
         "required": [
           "filter",
+          "source",
           "templateIds",
           "extra"
         ],
@@ -7374,6 +7396,17 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/FilterNode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "default": null,
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseSourceInput"
               },
               {
                 "type": "null"
@@ -7572,6 +7605,62 @@
           "deletedAt"
         ],
         "additionalProperties": false
+      },
+      "DatabaseSource": {
+        "type": "object",
+        "properties": {
+          "connector": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "description": "The connector's id, e.g. \"letterboxd\" or \"open-library\"."
+          },
+          "settings": {
+            "default": {},
+            "description": "The connector's settings, e.g. { username }. Never secrets.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 2000
+            }
+          }
+        },
+        "required": [
+          "connector",
+          "settings"
+        ],
+        "additionalProperties": false
+      },
+      "DatabaseSourceInput": {
+        "type": "object",
+        "properties": {
+          "connector": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "description": "The connector's id, e.g. \"letterboxd\" or \"open-library\"."
+          },
+          "settings": {
+            "default": {},
+            "description": "The connector's settings, e.g. { username }. Never secrets.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 2000
+            }
+          }
+        },
+        "required": [
+          "connector"
+        ]
       },
       "DatabaseSummary": {
         "type": "object",

@@ -66,6 +66,7 @@
         "@lydie/plugin-api": "workspace:*",
         "@lydie/plugin-backlinks": "workspace:*",
         "@lydie/plugin-changelog": "workspace:*",
+        "@lydie/plugin-connectors": "workspace:*",
         "@lydie/plugin-databases": "workspace:*",
         "@lydie/plugin-document-tree": "workspace:*",
         "@lydie/plugin-editor-view": "workspace:*",
@@ -457,6 +458,23 @@
     },
     "plugins/changelog": {
       "name": "@lydie/plugin-changelog",
+      "version": "0.0.0",
+      "dependencies": {
+        "@lydie/plugin-api": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+      },
+      "peerDependencies": {
+        "react": "catalog:",
+      },
+    },
+    "plugins/connectors": {
+      "name": "@lydie/plugin-connectors",
       "version": "0.0.0",
       "dependencies": {
         "@lydie/plugin-api": "workspace:*",
@@ -1080,6 +1098,8 @@
     "@lydie/plugin-backlinks": ["@lydie/plugin-backlinks@workspace:plugins/backlinks"],
 
     "@lydie/plugin-changelog": ["@lydie/plugin-changelog@workspace:plugins/changelog"],
+
+    "@lydie/plugin-connectors": ["@lydie/plugin-connectors@workspace:plugins/connectors"],
 
     "@lydie/plugin-databases": ["@lydie/plugin-databases@workspace:plugins/databases"],
 

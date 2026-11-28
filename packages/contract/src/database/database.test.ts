@@ -350,6 +350,26 @@ describe(".base files", () => {
     ).toBe(text);
   });
 
+  it("keeps a collection's source in the lydie block", () => {
+    const base = definition();
+    const def = {
+      ...base,
+      config: {
+        ...base.config,
+        source: { connector: "letterboxd", settings: { username: "dave" } },
+      },
+    };
+    const text = toBase(def, { folder: "Movies" });
+    const yaml = parseYaml(text) as { lydie: Record<string, unknown> };
+    expect(yaml.lydie.source).toEqual({ connector: "letterboxd", settings: { username: "dave" } });
+    expect(fromBase(text, { newId }).definition.config.source).toEqual(def.config.source);
+    // A source that does not parse disconnects instead of failing the file.
+    yaml.lydie.source = { connector: "Not An Id!" };
+    const read = fromBaseObjectText(yaml);
+    expect(read.definition.config.source).toBeNull();
+    expect(read.definition.views.length).toBe(def.views.length);
+  });
+
   it("prefers edits made in Obsidian over the lydie block", () => {
     const text = toBase(definition(), { folder: "Tasks" });
     const yaml = parseYaml(text) as { views: Record<string, unknown>[] };

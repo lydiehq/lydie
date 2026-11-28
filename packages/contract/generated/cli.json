@@ -1567,7 +1567,7 @@
       ],
       "operation": "database.update",
       "summary": "Update database settings",
-      "description": "Sets the filter applied to every view and the row templates.",
+      "description": "Sets the filter applied to every view, the row templates and the connector rows are synced from (source; null disconnects, the rows stay).",
       "readOnly": false,
       "destructive": false,
       "args": [
@@ -1594,6 +1594,13 @@
           "type": "json",
           "required": false,
           "nullable": false
+        },
+        {
+          "key": "source",
+          "name": "source",
+          "type": "json",
+          "required": false,
+          "nullable": true
         }
       ]
     },

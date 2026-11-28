@@ -89,6 +89,12 @@ test renders to a string.
   `{ blocked, supported }` and `setBlocked(blocked)`, which applies to every window of the app and to
   new ones. `supported` is false on Linux. The browser has none.
 
+- `Platform.net?: Net | null` (desktop): `getText(url)` → `NetResponse { status, contentType, text,
+  url }`, an https GET made by the shell, outside the page's CORS rules (feeds such as Letterboxd's
+  RSS send no CORS headers). No cookies; text up to `NET_MAX_BYTES` (5 MB); public addresses only:
+  `isPublicHttpsUrl(url)` and `isPrivateAddress(host)` (`src/net.ts`, tested) are the rules a shell
+  applies before the request, after resolving the name, and on every redirect. The browser has none.
+
 - `Platform.shortcuts?: GlobalShortcuts | null` (`capabilities.globalShortcuts?`). `register(accelerator, listener)`
   and `unregister` hold system-wide shortcuts for the calling window. `quickCapture()` and
   `setQuickCapture(accelerator | null)` manage the quick-capture shortcut. That one is owned by the shell

@@ -215,6 +215,15 @@ sharing and window previews on macOS and Windows; Linux has no such thing (`supp
 Lydie never puts a document's title in the window title (it is the folder's name or "Lydie"), so
 there is nothing to hide there.
 
+## Fetching for the page (`platform.net`)
+
+`net:get-text` (`main/net-get.ts`, unit-tested with a fake fetch and DNS): an https GET from the
+main process for feeds that send no CORS headers (the connectors plugin's Letterboxd and RSS). It
+refuses anything but https, local names, and addresses on this computer or the local network: the
+URL, every address the name resolves to, and every redirect (followed by hand, at most 5). 15 s
+timeout, 5 MB cap while reading, no cookies (`credentials: "omit"`). The renderer's CSP already
+allows https for its own fetches.
+
 ## Reopening the last workspace
 
 - Focusing an app window records its workspace in `state.json` (`lastWorkspace`: a folder id, or

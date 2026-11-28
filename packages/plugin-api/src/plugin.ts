@@ -479,6 +479,14 @@ export type AppApi = {
   // The app lock (desktop only; absent elsewhere): a PIN or password, and Touch ID, before the app
   // shows anything. The lock screen itself is the shell's.
   appLock?: AppLock;
+  // An https GET made by the shell, outside the page's cross-origin rules (desktop only; absent
+  // in the browser, where `fetch` and its CORS rules are all there is). For feeds that send no
+  // CORS headers. Public https addresses only, text up to 5 MB, no cookies (@lydie/platform `Net`).
+  net?: {
+    getText(
+      url: string,
+    ): Promise<{ status: number; contentType: string | null; text: string; url: string }>;
+  };
   // Privacy mode (desktop only; absent elsewhere): keeps the app's windows out of screenshots,
   // screen recordings, screen sharing and window previews. `supported` is false on Linux.
   screenCapture?: {
