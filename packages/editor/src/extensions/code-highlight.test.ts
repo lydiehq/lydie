@@ -145,6 +145,39 @@ describe("code highlighting, incrementally", () => {
     expect(codeHighlightKey.getState(state)!.stale).toBe(false);
   });
 
+  // #31: DecorationSet#add nulls the entries it files under a child node, so a code block inside
+  // a container (an Obsidian callout holding a diagram) crashed the editor on open.
+  it("highlights code blocks nested in callouts, blockquotes and lists", () => {
+    const nodes = schema.nodes;
+    const nested = [
+      nodes.callout!.create({ kind: "example", title: "Diagram", fold: "closed" }, [
+        code(null, "Portal\n  └──► relay"),
+      ]),
+      nodes.blockquote!.create(null, [code("javascript", SAMPLES[0]!)]),
+      nodes.bulletList!.create(null, [
+        nodes.listItem!.create(null, [para("item"), code("python", SAMPLES[1]!)]),
+      ]),
+    ];
+    for (const container of nested) {
+      let state = EditorState.create({
+        doc: schema.nodes.doc!.create(null, [schema.nodes.paragraph!.create()]),
+        plugins: [codeHighlightPlugin("codeBlock")],
+      });
+      // As LydieEditor fills an editor with a document.
+      const content = schema.nodes.doc!.create(null, [container]).content;
+      state = state.apply(state.tr.replaceWith(0, state.doc.content.size, content));
+      const block = codeBlocks(state.doc)[0]!;
+      state = state.apply(state.tr.insertText("x", block.pos + 1));
+      state = state.apply(state.tr.setMeta(codeHighlightKey, "guess"));
+      const incremental = codeHighlightKey.getState(state)!;
+      const full = buildCodeHighlight(state.doc, "codeBlock");
+      expect(render(incremental.decorations, state.doc)).toEqual(
+        render(full.decorations, state.doc),
+      );
+      expect(incremental.blocks.find().map((d) => d.from)).toEqual([block.pos]);
+    }
+  });
+
   it("leaves other code blocks' decorations alone when one is edited", () => {
     let state = EditorState.create({
       doc: schema.nodes.doc!.create(null, [
