@@ -95,10 +95,20 @@ async function signInDialog(page: Page, email: string, mode: "sign-in" | "sign-u
     .click();
 }
 
+// The sidebar has no sign-in button in a local window: the command palette's "Sign in".
+async function openSignIn(page: Page) {
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press(`${MOD}+k`);
+  const palette = page.getByRole("combobox", { name: "Command palette" });
+  await palette.fill("Sign in");
+  await page.getByRole("option", { name: /^Sign in/ }).first().waitFor();
+  await palette.press("Enter");
+}
+
 // Local notes → sign up → "Move to cloud" → the window reopens on the hosted copy.
 async function signUpAndHandOff(page: Page, email: string) {
   await resetLimits();
-  await page.getByRole("button", { name: "Sign in to Lydie Cloud" }).click();
+  await openSignIn(page);
   await signInDialog(page, email, "sign-up");
   const handoff = page.getByRole("dialog", { name: "Move to cloud" });
   await handoff.waitFor({ timeout: 15_000 });
@@ -955,7 +965,7 @@ describe.skipIf(!up)("publishing", () => {
     destinations.push({ stop: () => void github.stop(true) });
     const a = await newPage();
     await resetLimits();
-    await a.getByRole("button", { name: "Sign in to Lydie Cloud" }).click();
+    await openSignIn(a);
     await signInDialog(a, uniqueEmail("gh"), "sign-up");
     const handoff = a.getByRole("dialog", { name: "Move to cloud" });
     await handoff.waitFor({ timeout: 15_000 });

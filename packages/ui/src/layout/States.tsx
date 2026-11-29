@@ -3,6 +3,8 @@ import clsx from "clsx";
 import type { ReactNode } from "react";
 import { twMerge } from "tailwind-merge";
 
+import { WithTooltip } from "../components/Tooltip";
+import { CloudRegular, ComputerRegular } from "../icons/mingcute";
 import { RollingMark } from "../identity/RollingMark";
 
 // Presentational UI states, shared by the host and plugins. Text and actions come from the caller.
@@ -185,17 +187,21 @@ const LABEL: Record<SyncIndicatorState, string> = {
 };
 
 // A dot and a short label for the sync state; pending and conflict counts when non-zero.
+// `compact`: an icon the size of an `icon-xs` button instead (a computer for notes kept on this
+// device, a cloud otherwise, the state's dot on it unless all is well), the label in a tooltip.
 export function SyncIndicator({
   state,
   pending = 0,
   conflicts = 0,
   rejected = 0,
+  compact = false,
   className,
 }: {
   state: SyncIndicatorState;
   pending?: number;
   conflicts?: number;
   rejected?: number;
+  compact?: boolean;
   className?: string;
 }) {
   const parts = [LABEL[state]];
@@ -203,6 +209,34 @@ export function SyncIndicator({
   if (conflicts > 0) parts.push(`${conflicts} conflict${conflicts === 1 ? "" : "s"}`);
   if (rejected > 0) parts.push(`${rejected} not saved`);
   const label = parts.join(" · ");
+  if (compact) {
+    const Icon = state === "local-only" ? ComputerRegular : CloudRegular;
+    const quiet = state === "local-only" || (state === "synced" && parts.length === 1);
+    return (
+      <WithTooltip label={label} placement="top" offset={8}>
+        <span
+          role="status"
+          tabIndex={0}
+          aria-label={`Sync status: ${label}`}
+          className={clsx(
+            "relative inline-flex size-6 shrink-0 items-center justify-center rounded-md text-gray-500",
+            className,
+          )}
+        >
+          <Icon className="size-4" aria-hidden />
+          {!quiet && (
+            <span
+              aria-hidden
+              className={clsx(
+                "absolute top-0.5 right-0.5 size-1.5 rounded-full ring-2 ring-canvas",
+                DOT[state],
+              )}
+            />
+          )}
+        </span>
+      </WithTooltip>
+    );
+  }
   return (
     <span
       role="status"

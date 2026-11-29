@@ -21,8 +21,8 @@
     var left = shell.sidebarOpen ? Math.min(420, Math.max(200, shell.sidebarWidth || 260)) : 6;
 
     var dark = document.documentElement.classList.contains("dark");
-    var background = dark ? "#161616" : "#faf9f6";
-    var card = dark ? "#111111" : "#fffefc";
+    var background = dark ? "#121212" : "#faf9f6";
+    var card = dark ? "#171717" : "#fffefc";
     var border = dark ? "rgb(255 255 255 / 0.07)" : "rgb(0 0 0 / 0.05)";
 
     var el = document.createElement("div");
@@ -32,7 +32,7 @@
     el.innerHTML =
       '<div style="position:absolute;box-sizing:border-box;top:40px;right:6px;bottom:6px;left:' +
       left +
-      "px;border-radius:8px;background:" +
+      "px;border-radius:10px;background:" +
       card +
       ";border:1px solid " +
       border +

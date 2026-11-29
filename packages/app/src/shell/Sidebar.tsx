@@ -213,12 +213,14 @@ export function Sidebar({ footer }: Props) {
       <BetaNotice />
       <div className="flex shrink-0 flex-col gap-1 px-3 py-2">
         {footer}
-        {/* Wraps rather than squeezing: on a narrow sidebar the right-hand status items take a
-            line of their own, still on the right. */}
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {/* One row of icons, lined up with the sidebar's own (the sync state is an icon too, its
+            label in a tooltip). Wraps rather than squeezing: on a narrow sidebar the right-hand
+            status items take a line of their own, still on the right. */}
+        <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
           {statusItems.filter((item) => item.align === "left").map(renderStatus)}
           {!statusItems.some((item) => item.replacesSyncIndicator) && (
             <SyncIndicator
+              compact
               state={status.sync}
               pending={status.pendingOperations + status.pendingUploads}
               conflicts={status.conflicts}

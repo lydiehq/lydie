@@ -69,7 +69,7 @@ export function RightPanel() {
       <div
         role="tabpanel"
         aria-label={current?.title}
-        className="surface-depth min-h-0 grow overflow-y-auto rounded-lg bg-surface"
+        className="surface-depth min-h-0 grow overflow-y-auto rounded-[10px] bg-surface"
       >
         {current && (
           <ContributionBoundary pluginId={current.pluginId} label="Panel" resetKey={current.id}>

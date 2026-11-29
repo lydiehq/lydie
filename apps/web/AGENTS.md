@@ -200,7 +200,7 @@ app (the marketing site's home page, which paints a captured copy of the shell f
   (`src/standalone.tsx`): `/invite?token=` (accept an invitation), `/s/<slug>` (a public page) and
   `/oauth/consent?request=` (an app asks to use the hosted MCP server: client, scopes in plain
   words, workspace picker, Approve / Deny; logic in `src/oauth-consent.ts`, unit-tested).
-- "Sign in to Lydie Cloud" in the sidebar footer is a stub dialog (hosted sync wiring: see
+- "Sign in" (command palette, Settings → Account) is a stub dialog (hosted sync wiring: see
   `packages/sync/INTEGRATION.md`).
 
 ## Content-Security-Policy

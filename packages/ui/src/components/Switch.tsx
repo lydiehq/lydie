@@ -28,7 +28,7 @@ export const switchTrack = tv({
 
 // Raised (`surface-depth` on the elevated fill) and round, in both states.
 export const switchHandle = tv({
-  base: "surface-depth h-3 w-3 transform rounded-full bg-elevated outline -outline-offset-1 outline-transparent transition duration-200 ease-in-out",
+  base: "surface-depth surface-sheen h-3 w-3 transform rounded-full bg-elevated outline -outline-offset-1 outline-transparent transition duration-200 ease-in-out",
   variants: {
     isSelected: {
       false: "translate-x-0",

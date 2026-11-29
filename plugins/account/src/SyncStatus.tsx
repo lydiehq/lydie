@@ -6,7 +6,6 @@ import { Button, CloseRegular, Dialog, Popover } from "@lydie/plugin-api/ui";
 import { useEffect, useRef, useState } from "react";
 
 import { describeRejected, plural, relativeTime } from "./format.ts";
-import { localEntry, toCloud } from "./sign-up.ts";
 
 const LABELS: Record<SyncDetails["state"], string> = {
   "signed-out": "Signed out",
@@ -115,11 +114,12 @@ export function SyncDetailsBody({ details }: { details: SyncDetails }) {
   );
 }
 
-// The sidebar footer's account entry: in a local window "Sign in to Lydie Cloud" (or "Copy to
-// cloud" once signed in), the sync state (with its details) in a hosted one.
+// The sidebar footer's account entry: the sync state (with its details) in a hosted window. A local
+// window shows nothing there (signing in and copying to the cloud are in Settings and the command
+// palette), except "Sign in to open your workspace" when it was meant to open a cloud one.
 export function AccountStatusItem() {
   const app = useApp();
-  const { api, state } = useAccount();
+  const { api } = useAccount();
   const details = useObservable(api?.sync?.details);
   const status = useStatus();
   const [open, setOpen] = useState(false);
@@ -127,24 +127,16 @@ export function AccountStatusItem() {
   if (!api) return null;
 
   if (api.scope.kind === "local") {
-    const entry = localEntry({
-      signedOut: state.status === "signed-out",
-      wanted: api.wanted !== null,
-      toCloud: toCloud(api),
-    });
+    if (api.wanted === null) return null;
     return (
       <Button
         variant="ghost"
         size="xs"
-        onPress={() =>
-          entry.opens === "account.handoff"
-            ? app.overlays.open("account.handoff")
-            : // Signing in decides where to go next (`after-sign-in.ts`).
-              app.overlays.open(entry.opens, {})
-        }
+        // Signing in decides where to go next (`after-sign-in.ts`).
+        onPress={() => app.overlays.open("account.signIn", {})}
         className="text-gray-600"
       >
-        {entry.label}
+        Sign in to open your workspace
       </Button>
     );
   }

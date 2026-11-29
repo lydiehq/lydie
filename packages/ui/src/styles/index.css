@@ -58,21 +58,24 @@
      no `ring` or border beside these. */
   --shadow-popover:
     0 0 0 1px color-mix(in oklab, var(--color-gray-950) 8%, transparent),
-    0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+    0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1),
+    inset 0 1px 0 var(--depth-rim);
   --shadow-dialog:
     0 0 0 1px color-mix(in oklab, var(--color-gray-950) 8%, transparent),
-    0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+    0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1),
+    inset 0 1px 0 var(--depth-rim);
   /* A value lifted out of its place to be edited (a table cell, a property): drop shadow only, no
      hairline, so it reads as the same thing raised rather than a new box. */
   --shadow-lift:
     0 0 1px rgb(0 0 0 / 0.08), 0 2px 4px -1px rgb(0 0 0 / 0.08), 0 8px 20px -4px rgb(0 0 0 / 0.16);
-  /* Depth (`surface-depth`): a soft layered drop under a hairline border. Values in
-     the --depth-* variables below, dark ones in dark.css. */
+  /* Depth (`surface-depth`): a soft layered drop under a hairline border. No rim: only the
+     active tab's top edge catches the light (`--depth-shine`). Values in the --depth-* variables
+     below, dark ones in dark.css. */
   --shadow-depth:
     0px 1px 0px -1px var(--depth-near), 0px 1px 1px -1px var(--depth-near),
     0px 1px 2px -1px var(--depth-middle), 0px 2px 4px -2px var(--depth-far),
-    0px 3px 6px -3px var(--depth-far), inset 0px 0px 0px 1px var(--depth-highlight),
-    inset 0px 1px 0px var(--depth-highlight);
+    0px 3px 6px -3px var(--depth-far), 0px 8px 16px -8px var(--depth-far),
+    inset 0px 0px 0px 1px var(--depth-highlight), inset 0px 1px 0px var(--depth-highlight);
   /* The document and collection icons' paper: white, and lighter than the sidebar in dark mode
      too (dark.css), where `surface` would be darker than it. */
   --color-paper: #fffefc;
@@ -210,7 +213,17 @@
     --depth-highlight: transparent;
     /* The top edge of a raised thing catching the light (the active tab's): only in dark mode. */
     --depth-shine: var(--depth-border);
+    /* The rim inside a floating thing's top edge (popovers, dialogs, callouts). */
+    --depth-rim: rgb(255 255 255 / 0.7);
+    /* A raised control's face, lit from above (`surface-sheen`): only in dark mode. */
+    --depth-sheen: transparent;
   }
+}
+
+/* A raised control's face catching the light from above, as the rim does on its edge: buttons and
+   handles, not cards (a page would show the band). Sits over the control's own background colour. */
+@utility surface-sheen {
+  background-image: linear-gradient(to bottom, var(--depth-sheen), transparent);
 }
 
 /* Raised things on a page: secondary buttons and the shell's cards. Hover may set a stronger
