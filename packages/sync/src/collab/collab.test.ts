@@ -24,10 +24,13 @@ function client(
   persistence: YjsPersistence = createMemoryYjsPersistence(),
   tokens?: () => string,
   gate?: (docId: string, signal: AbortSignal) => Promise<void>,
+  // Most tests check what a release does at once.
+  keepOpenMs = 0,
 ): Collab {
   let n = 0;
   const collab = createCollab({
     ...(gate ? { gate } : {}),
+    keepOpenMs,
     token: async () => ({
       url: s.url,
       token: tokens ? tokens() : `${user}#${n++}`,
@@ -256,5 +259,41 @@ describe("collab provider", () => {
     expect(collab.status.get().documents["doc-8"]).toBeDefined();
     two.release();
     await waitFor(() => !collab.status.get().documents["doc-8"], { what: "dispose" });
+  });
+
+  test("a released document stays open for a while: opened again, it is the same session", async () => {
+    const s = await server();
+    const collab = client(s, "alice", undefined, undefined, undefined, 150);
+    const one = collab.open("doc-9");
+    await one.whenSynced();
+    one.ydoc.getText("body").insert(0, "kept");
+    one.release();
+    const again = collab.open("doc-9");
+    expect(again.ydoc).toBe(one.ydoc);
+    await again.whenSynced();
+    again.release();
+    expect(collab.status.get().documents["doc-9"]).toBeDefined();
+    await waitFor(() => !collab.status.get().documents["doc-9"], { what: "dispose" });
+  });
+
+  // The server handles a document's close after the hooks of the messages before it; a provider
+  // for the same document attaching meanwhile had its authentication dropped by the closing
+  // connection and never synced (a collection's page panel closed and opened again).
+  test("a document closed and opened again at once syncs, with slow server hooks", async () => {
+    const s = await startTestCollabServer(0, { messageDelayMs: 30 });
+    cleanups.push(() => s.stop());
+    const bob = client(s, "bob").open("doc-10");
+    await bob.whenSynced();
+    bob.ydoc.getText("body").insert(0, "hello");
+    await bob.whenSynced();
+    const collab = client(s, "alice", undefined, undefined, undefined, 10_000);
+    const one = collab.open("doc-10");
+    await one.whenSynced();
+    one.release();
+    const two = collab.open("doc-10");
+    await two.whenSynced(3000);
+    expect(text(two)).toBe("hello");
+    bob.ydoc.getText("body").insert(5, " again");
+    await waitFor(() => text(two) === "hello again", { what: "a later edit" });
   });
 });
