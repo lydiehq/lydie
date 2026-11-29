@@ -101,7 +101,10 @@ async function openSignIn(page: Page) {
   await page.keyboard.press(`${MOD}+k`);
   const palette = page.getByRole("combobox", { name: "Command palette" });
   await palette.fill("Sign in");
-  await page.getByRole("option", { name: /^Sign in/ }).first().waitFor();
+  await page
+    .getByRole("option", { name: /^Sign in/ })
+    .first()
+    .waitFor();
   await palette.press("Enter");
 }
 
