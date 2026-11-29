@@ -23,6 +23,7 @@ MIT below are MIT.
 | `@lydie/mcp-local`, `@lydie/cli` | Local MCP server and CLI over the runtime.                                                                 | contract, runtime, store, bridge-fs (cli also mcp-local)                   |
 | `plugins/*`                      | Built-in features.                                                                                         | `@lydie/plugin-api` only                                                   |
 | `apps/web`, `apps/desktop`       | Thin shells implementing `@lydie/platform`.                                                                | every package above except cli (mcp-local: desktop only), plus `plugins/*` |
+| `apps/clipper`                   | Web clipper browser extension: saves a page to the hosted inbox (`inbox.capture`).                         | contract, markdown, editor, ui                                             |
 
 The "May depend on" column is enforced by `scripts/check-boundaries.ts` (`bun run check:boundaries`),
 which is authoritative: change the table there first, then here.
@@ -62,8 +63,9 @@ version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
 
 - `checks`: `bun install --frozen-lockfile`, then lint, format:check, typecheck, test,
   check:boundaries and check:generated (`generate --check` in `@lydie/contract` and `@lydie/sdk`).
-- `web-e2e`: `apps/web` `test:e2e` and `test:e2e:links` in Chromium. The databases suites (performance
-  budgets) and `test:e2e:settings` (needs a hosted core) are not run.
+- `web-e2e`: `apps/web` `test:e2e` and `test:e2e:links`, and `apps/clipper` `test:e2e` (the
+  extension loaded in Chromium). The databases suites (performance budgets) and
+  `test:e2e:settings` (needs a hosted core) are not run.
 - `desktop-e2e`: `apps/desktop` `test:e2e` against the built Electron app on macOS.
 
 ## Tests

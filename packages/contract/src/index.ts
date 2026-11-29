@@ -34,6 +34,7 @@ export type {
   UiProjection,
   UndoSpec,
 } from "./define.ts";
+export * from "./clipper-key.ts";
 export * from "./operations/activity.ts";
 export * from "./operations/attachment.ts";
 export * from "./operations/database.ts";

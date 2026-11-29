@@ -45,6 +45,11 @@ operations                                // every operation (typed by id)
 type OperationId, Operations, Registry, AnyOperation, InputOf<O>, ParsedInputOf<O>, OutputOf<O>, UndoSpec
 SCOPES, type Scope, hasScope(granted, scope) // "docs:read" | "docs:write" | "inbox:write";
                                           // docs:write covers inbox:write
+CAPTURE_TYPES, CaptureType                // inbox.capture's `type`: article | selection |
+                                          // bookmark | recipe (the inbox's Type options)
+encodeClipperKey(c), decodeClipperKey(key) → ClipperConnection | null
+                                          // "lydie-clip:" + base64url {v:1, apiUrl, workspaceId,
+                                          // token}: the web clipper's key (src/clipper-key.ts)
 ```
 
 Operations (mutations marked M; `undo` none marked ✗):

@@ -1,0 +1,64 @@
+import { describe, expect, it } from "bun:test";
+
+import { inboxCapture } from "@lydie/contract";
+
+import type { Clip } from "./clip/build.ts";
+import { capture, CaptureError, captureInput } from "./connection.ts";
+
+const connection = {
+  apiUrl: "https://api.lydie.co",
+  workspaceId: "01a1d739-c692-22f5-eb34-f86b647e6e9d",
+  token: "lyd_secret",
+};
+
+const clip: Clip = {
+  type: "article",
+  title: "A post",
+  markdown: "Text\n",
+  url: "https://example.com/post",
+  properties: { Site: "example.com" },
+};
+
+describe("capture", () => {
+  it("sends inbox.capture's input, which the contract accepts", () => {
+    const input = captureInput(connection.workspaceId, clip);
+    expect(inboxCapture.input.parse(input)).toMatchObject({
+      title: "A post",
+      url: "https://example.com/post",
+      type: "article",
+      properties: { Site: "example.com" },
+    });
+  });
+
+  it("posts to the workspace's inbox with the token", async () => {
+    const calls: { url: string; init: RequestInit }[] = [];
+    const fetcher = (async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return Response.json({ inboxId: "i", documentId: "d", created: true });
+    }) as unknown as typeof fetch;
+    const result = await capture(
+      { ...connection, apiUrl: "https://api.lydie.co/v1/" },
+      clip,
+      fetcher,
+    );
+    expect(result.documentId).toBe("d");
+    expect(calls[0]?.url).toBe(
+      `https://api.lydie.co/v1/workspaces/${connection.workspaceId}/inbox`,
+    );
+    const headers = calls[0]?.init.headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer lyd_secret");
+    expect(headers["Lydie-Version"]).toBeString();
+    expect(JSON.parse(calls[0]?.init.body as string)).not.toHaveProperty("workspaceId");
+  });
+
+  it("explains a refused key", async () => {
+    const fetcher = (async () =>
+      Response.json(
+        { error: { code: "forbidden", message: "no" } },
+        { status: 403 },
+      )) as unknown as typeof fetch;
+    const error = await capture(connection, clip, fetcher).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(CaptureError);
+    expect((error as CaptureError).message).toContain("Add to the inbox only");
+  });
+});

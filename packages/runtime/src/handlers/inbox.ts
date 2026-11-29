@@ -18,6 +18,27 @@ export function appendTo(body: string, line: string): string {
   return `${trimmed}${separator}${line}\n`;
 }
 
+// The properties a titled capture fills in, made when the inbox becomes a collection. Keys are the
+// frontmatter keys; Link is the key connectors match pages by.
+export const INBOX_PROPERTIES = [
+  { name: "Link", type: "url", key: "Link" },
+  {
+    name: "Type",
+    type: "select",
+    key: "Type",
+    config: {
+      options: [
+        { name: "article", color: "blue" },
+        { name: "selection", color: "yellow" },
+        { name: "bookmark", color: "gray" },
+        { name: "recipe", color: "orange" },
+      ],
+    },
+  },
+  { name: "Site", type: "text", key: "Site" },
+  { name: "Captured", type: "createdTime" },
+] as const;
+
 export const inboxHandlers: Handlers<Operations> = {
   // Composite: its steps (doc.create, doc.updateBody) are logged and replayed on their own, with
   // the ids minted here, so a hosted replay lands in the same pages.
@@ -34,12 +55,30 @@ export const inboxHandlers: Handlers<Operations> = {
     })) as Document;
 
     if (input.title) {
+      // The inbox becomes a collection once. One that was a collection and was turned back into a
+      // page (a database row with deletedAt) stays a page: that was someone's choice.
+      if (ctx.tx.databases && !(await ctx.tx.databases.get(inbox.id))) {
+        await ctx.exec("database.create", {
+          workspaceId: input.workspaceId,
+          documentId: inbox.id,
+          viewType: "list",
+        });
+        await ctx.exec("database.changeSchema", {
+          databaseId: inbox.id,
+          add: INBOX_PROPERTIES.map((p) => ({ ...p })),
+        });
+      }
+      const properties = {
+        ...input.properties,
+        ...(input.url ? { Link: input.url } : {}),
+        ...(input.type ? { Type: input.type } : {}),
+      };
       const page = (await ctx.exec("doc.create", {
         workspaceId: input.workspaceId,
         parentId: inbox.id,
         title: input.title,
         markdown: input.markdown.endsWith("\n") ? input.markdown : `${input.markdown}\n`,
-        ...(input.url ? { properties: { source: input.url } } : {}),
+        ...(Object.keys(properties).length ? { properties } : {}),
       })) as Document;
       return { inboxId: inbox.id, documentId: page.id, created: true };
     }

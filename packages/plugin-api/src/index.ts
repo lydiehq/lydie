@@ -57,6 +57,8 @@ export { GETTING_STARTED_TITLE, gettingStartedId, parseActorRef } from "@lydie/c
 // Who did something, as the ref that filters take (`activity.list`'s `actors`); every kind of
 // activity row, and which of them are changes to the workspace itself (hosted workspaces).
 export { ACTIVITY_TYPES, actorRef, isWorkspaceActivityType } from "@lydie/contract";
+// The web clipper's key: a hosted API, a workspace and a capture-only token in one string.
+export { encodeClipperKey } from "@lydie/contract";
 export type { AnyExtension, Editor, JSONContent, SlashCommandItem } from "@lydie/editor";
 // Threads: rows to threads, authorship, and finding a quoted passage in a text.
 export { assembleThreads, describeQuote, findQuote, sameAuthor } from "@lydie/contract";

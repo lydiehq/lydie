@@ -56,22 +56,68 @@ describe("inbox.capture (LYD-385)", () => {
     expect(result.inboxId).toBe(existing.id);
   });
 
-  it("a titled capture is a page in the inbox with its source", async () => {
+  it("a titled capture is a page in the inbox with its link, type and properties", async () => {
     const { runtime } = setup();
     const result = await runtime.ops.inbox.capture({
       workspaceId: WS,
       markdown: "# Heading\n\nClipped text.",
       title: "An article",
       url: "https://example.com/article",
+      type: "article",
+      properties: { Site: "example.com", Author: "Sam", Link: "ignored" },
     });
     expect(result.created).toBe(true);
     const page = await runtime.ops.doc.get({ id: result.documentId });
     expect(page.document).toMatchObject({
       title: "An article",
       parentId: result.inboxId,
-      properties: { source: "https://example.com/article" },
+      properties: {
+        Link: "https://example.com/article",
+        Type: "article",
+        Site: "example.com",
+        Author: "Sam",
+      },
     });
     expect(page.body?.markdown).toBe("# Heading\n\nClipped text.\n");
+  });
+
+  it("the first titled capture makes the inbox a collection, keeping its text", async () => {
+    const { runtime } = setup();
+    const note = await runtime.ops.inbox.capture({ workspaceId: WS, markdown: "Buy milk" });
+    const plain = await runtime.ops.database.list({ workspaceId: WS });
+    expect(plain.databases.map((d) => d.id)).not.toContain(note.inboxId);
+
+    await runtime.ops.inbox.capture({ workspaceId: WS, markdown: "x", title: "A" });
+    const def = await runtime.ops.database.get({ id: note.inboxId });
+    expect(def.properties.map((p) => [p.name, p.type])).toEqual([
+      ["Name", "title"],
+      ["Link", "url"],
+      ["Type", "select"],
+      ["Site", "text"],
+      ["Captured", "createdTime"],
+    ]);
+    expect(
+      def.properties.find((p) => p.name === "Type")?.config.options?.map((o) => o.name),
+    ).toEqual(["article", "selection", "bookmark", "recipe"]);
+    expect(def.views.map((v) => v.type)).toEqual(["list"]);
+    const inbox = await runtime.ops.doc.get({ id: note.inboxId });
+    expect(inbox.body?.markdown).toBe("- Buy milk\n");
+
+    // Later captures leave the schema alone.
+    await runtime.ops.inbox.capture({ workspaceId: WS, markdown: "y", title: "B" });
+    expect((await runtime.ops.database.get({ id: note.inboxId })).properties).toHaveLength(5);
+    const rows = await runtime.ops.doc.listTree({ workspaceId: WS });
+    expect(rows.entries.filter((e) => e.parentId === note.inboxId)).toHaveLength(2);
+  });
+
+  it("an inbox turned back into a page stays a page", async () => {
+    const { runtime } = setup();
+    const first = await runtime.ops.inbox.capture({ workspaceId: WS, markdown: "x", title: "A" });
+    await runtime.ops.database.delete({ id: first.inboxId });
+    const second = await runtime.ops.inbox.capture({ workspaceId: WS, markdown: "y", title: "B" });
+    expect(second.inboxId).toBe(first.inboxId);
+    const live = await runtime.ops.database.list({ workspaceId: WS });
+    expect(live.databases.map((d) => d.id)).not.toContain(first.inboxId);
   });
 
   it("needs only inbox:write, which docs:write covers; docs:read alone is refused", async () => {
@@ -89,11 +135,22 @@ describe("inbox.capture (LYD-385)", () => {
     const { runtime, ports } = setup();
     const result = await runtime.ops.inbox.capture({ workspaceId: WS, markdown: "x", title: "P" });
     const logged = ports.state.oplog;
-    expect(logged.map((entry) => entry.operation)).toEqual(["doc.create", "doc.create"]);
-    expect(logged.map((entry) => (entry.input as { id?: string }).id)).toEqual([
-      result.inboxId,
-      result.documentId,
+    expect(logged.map((entry) => entry.operation)).toEqual([
+      "doc.create",
+      "database.create",
+      "database.addProperty",
+      "database.addProperty",
+      "database.addProperty",
+      "database.addProperty",
+      "doc.create",
     ]);
+    const ids = logged.map((entry) => entry.input as { id?: string; documentId?: string });
+    expect(ids[0]?.id).toBe(result.inboxId);
+    expect(ids[1]?.documentId).toBe(result.inboxId);
+    expect(ids[6]?.id).toBe(result.documentId);
+    // Every step replays with the ids it minted (the properties', the options').
+    for (const entry of logged.slice(2, 6))
+      expect((entry.input as { id?: string }).id).toBeString();
     expect(await runtime.history.undo()).toBe(true);
     const { entries } = await runtime.ops.doc.listTree({ workspaceId: WS });
     expect(entries).toEqual([]);
