@@ -48,6 +48,8 @@ export type {
 } from "@lydie/contract";
 // Ids, in either spelling.
 export { normalizeId } from "@lydie/contract";
+// The attachment an image or link points at by id (`attachment:<id>`, an API attachment URL).
+export { attachmentIdIn } from "@lydie/contract";
 // Pages by path.
 export { docIdOf, docPath, HOME_PATH, parseDocPath } from "@lydie/contract";
 // The Getting started page a new workspace starts with (its id is derived from the workspace id).
