@@ -41,7 +41,8 @@ stored before the split still hold whole in `target`); typed and `insertEmbed({ 
 are split with `parseWikiLink`.
 
 Still different from @lydie/markdown (LYD-156; both need a migration of stored Yjs documents):
-`image` is a block node, and table cells take `block+`, not one paragraph.
+`image` is a block node, and table cells take `block+`, not one paragraph. Saving copes with the
+first: @lydie/markdown writes a block image as a paragraph of its own (`normalizeForMarkdown`).
 
 Choices the Markdown side must know: `image` is a block node (TipTap default, as in v1); math
 source is the node's text content, not an attribute; footnotes carry `label` (not in the original
