@@ -144,7 +144,10 @@ React:
   the controls in place; plus "+" bars along the right and bottom edges, `.lydie-table-add`, that
   add a column or row at the end and put the caret in its first cell; positioned against the
   editor's root, which is `relative`), `extensions`, `renderEmbed({ target, selected })`
-  (installs a React node view for `embed`; without it embeds show as source), `filterSlashItems(items,
+  (installs a React node view for `embed`; without it embeds show as source; a drag the browser
+  starts inside it, e.g. on an attachment's image, moves the embed as its block handle does:
+  TipTap's node view keeps drag events from ProseMirror, so the browser's own drag used to drop
+  a copy, an `image` with a `blob:` URL, beside it), `filterSlashItems(items,
   query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
   (`items, query, selectedIndex, onSelect, onHighlight`); keys and positioning are handled here.
 - Building blocks for plugin extensions (plugins reach TipTap/ProseMirror only through here):

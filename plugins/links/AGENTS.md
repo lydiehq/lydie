@@ -31,7 +31,7 @@ Licence: AGPL-3.0-only.
   use `linkFormat` (Markdown: `[text](target.md)`); editing an existing link keeps its syntax.
 - Contributions: `links.register({ kind: "embed" })` → `EmbedBlock` (`![[note]]`, `#heading`, `#^block`, images from attachments by file name; read-only, "Open" button; drawn by `MiniDoc`, which gives column rows the editor's markup and widths), `kind: "preview"` → `ReadPreview` for `useHoverPreview` in lists.
 - `attachmentImages` (editor extension, `image-view.ts`): Markdown images whose src names an attachment by id (`![alt](attachment:<id>)` or an API attachment URL, as agents and hosted bodies write them) are shown through the attachment's URL (`backend.attachments.url`); other srcs as they are.
-- Tests: `image-view.test.ts` (which srcs resolve), `targets.test.ts` (parsing, hrefs, sections); e2e in `apps/web/e2e/links-features.e2e.ts`.
+- Tests: `image-view.test.ts` (which srcs resolve), `targets.test.ts` (parsing, hrefs, sections); e2e in `apps/web/e2e/links-features.e2e.ts` (including dragging an uploaded image by the picture: it moves, no copy).
 
 Opening whole: the hover preview fetches its target's page ahead (`prefetchDoc`), and an image embed
 keeps the height it had last time (in memory) while its attachment URL is made.
