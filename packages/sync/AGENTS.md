@@ -80,17 +80,14 @@ RejectedChange { operationId, operation, input, workspaceId, createdAt, reason, 
 
 // Collab
 createCollab({ api | token, persistence, url?, user?, reconnect?, compactEvery?, flushMs? (500),
-  idleDisconnectMs?, keepOpenMs? (10 s), gate?: (docId, signal) => Promise<void>, WebSocketPolyfill? }): Collab
+  idleDisconnectMs?, gate?: (docId, signal) => Promise<void>, WebSocketPolyfill? }): Collab
   // updates are stored merged (Y.mergeUpdates), one append per document at most every flushMs,
   // and at once when the document is released, before whenSynced resolves, on close, and on
   // pagehide or when the page is hidden; compactEvery counts those appends
   // gate: a document is edited and persisted locally at once and connects only after its gate
   // (the server has it); so pages created offline or a moment ago are never refused or lost
-  // keepOpenMs (10 s): a released document stays open (its updates written at once) and opening
-  // it again meanwhile gets the same session. Closing and reopening a document on the socket at
-  // once raced on the server: the close is handled after the earlier messages' hooks, the new
-  // provider's auth reached the closing connection and was dropped, and it never synced (a
-  // collection's page panel opened, closed and opened again showed an empty body)
+  // providers use Hocuspocus' sessionAwareness (each one its own session on the server), so a
+  // document closed and opened again at once never reaches the closing connection
   // { open(docId): CollabDocument, status, setUser(user), pushPending(timeoutMs?), close() }
 CollabDocument { id, ydoc, awareness, state: Observable<CollabDocState>, loaded, whenSynced(ms?), release() }
 CollabDocState { status: loading|offline|connecting|syncing|synced|unavailable|auth-expired, readOnly,

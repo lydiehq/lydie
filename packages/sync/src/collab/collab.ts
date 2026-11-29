@@ -58,9 +58,8 @@ export type CollabDocument = {
   // Resolves when the server has every local change (status "synced"); rejects when the document
   // becomes unavailable or the timeout passes.
   whenSynced(timeoutMs?: number): Promise<void>;
-  // Drops this handle. The connection closes `keepOpenMs` after the last handle is released
-  // (opening it again meanwhile keeps it); unsynced changes stay on the device and are pushed the
-  // next time the document (or `pushPending`) connects.
+  // Drops this handle. The connection closes when the last handle is released; unsynced changes
+  // stay on the device and are pushed the next time the document (or `pushPending`) connects.
   release(): void;
 };
 
@@ -93,12 +92,6 @@ export type CollabOptions = {
   flushMs?: number;
   // Close the socket this long after the last document is released. Default 30 s.
   idleDisconnectMs?: number;
-  // A released document stays open this long, so a view that shows it again (a page panel closed
-  // and opened again) gets the same session back. Closing a document and opening it again on the
-  // same socket at once is a race on the server: its close is handled after the hooks of the
-  // messages before it, so the new provider's authentication can reach the closing connection,
-  // which drops it, and the document never syncs. Default 10 s.
-  keepOpenMs?: number;
   // Resolves once the server has the document and this user's access to it (hosted: the page's
   // access row has synced down). Until then the document is edited and persisted locally only, so
   // a page created offline, or a moment ago, is never refused and none of its edits are dropped.
@@ -138,8 +131,6 @@ type Entry = {
   closing: boolean;
   tokenRetries: number;
   retryTimer: ReturnType<typeof setTimeout> | null;
-  // Released by every handle: disposed when this fires (`keepOpenMs`).
-  keepTimer: ReturnType<typeof setTimeout> | null;
   offUpdate: () => void;
   // Aborted when the entry is disposed (stops waiting for the gate).
   abort: AbortController;
@@ -148,7 +139,6 @@ type Entry = {
 export function createCollab(options: CollabOptions): Collab {
   const compactEvery = options.compactEvery ?? 200;
   const flushMs = options.flushMs ?? 500;
-  const keepOpenMs = options.keepOpenMs ?? 10_000;
   const entries = new Map<string, Entry>();
   let user = options.user ?? null;
   let socket: HocuspocusProviderWebsocket | null = null;
@@ -344,6 +334,11 @@ export function createCollab(options: CollabOptions): Collab {
     const provider = new HocuspocusProvider({
       websocketProvider: ws,
       name: entry.id,
+      // Each provider is its own session on the server (`documentName\0sessionId`). Without it a
+      // document closed and opened again at once raced there: the close is handled after the hooks
+      // of the messages before it, the new provider's authentication reached the closing
+      // connection and was dropped, and the document never synced.
+      sessionAwareness: true,
       document: entry.ydoc,
       awareness: entry.awareness,
       token: async () => (await getToken()).token,
@@ -440,7 +435,6 @@ export function createCollab(options: CollabOptions): Collab {
       closing: false,
       tokenRetries: 0,
       retryTimer: null,
-      keepTimer: null,
       offUpdate: () => {},
       abort: new AbortController(),
     };
@@ -490,8 +484,6 @@ export function createCollab(options: CollabOptions): Collab {
 
   function handle(entry: Entry): CollabDocument {
     entry.refs++;
-    if (entry.keepTimer) clearTimeout(entry.keepTimer);
-    entry.keepTimer = null;
     let released = false;
     return {
       id: entry.id,
@@ -504,14 +496,7 @@ export function createCollab(options: CollabOptions): Collab {
         if (released) return;
         released = true;
         entry.refs--;
-        if (entry.refs > 0) return;
-        // What it has is stored now, whether or not it is opened again.
-        flush(entry);
-        if (keepOpenMs <= 0) return void dispose(entry);
-        entry.keepTimer = setTimeout(() => {
-          entry.keepTimer = null;
-          if (entry.refs === 0) void dispose(entry);
-        }, keepOpenMs);
+        if (entry.refs === 0) void dispose(entry);
       },
     };
   }
@@ -546,10 +531,7 @@ export function createCollab(options: CollabOptions): Collab {
   }
 
   async function dispose(entry: Entry) {
-    if (entry.closing) return;
     entry.closing = true;
-    if (entry.keepTimer) clearTimeout(entry.keepTimer);
-    entry.keepTimer = null;
     entry.abort.abort();
     if (entry.retryTimer) clearTimeout(entry.retryTimer);
     await entry.loaded.catch(() => {});
