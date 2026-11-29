@@ -133,6 +133,16 @@ async function createBrowserBlob(): Promise<BlobPort> {
           return false;
         }
       },
+      async list() {
+        const out: { key: string; modifiedAt: number }[] = [];
+        const entries = (dir as unknown as { values(): AsyncIterable<FileSystemHandle> }).values();
+        for await (const handle of entries) {
+          if (handle.kind !== "file") continue;
+          const file = await (handle as FileSystemFileHandle).getFile().catch(() => null);
+          if (file) out.push({ key: handle.name, modifiedAt: file.lastModified });
+        }
+        return out;
+      },
     };
   } catch {
     return createMemoryPorts().blob;

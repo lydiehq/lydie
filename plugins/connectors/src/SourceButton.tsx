@@ -94,7 +94,7 @@ export function SourceButton({ docId }: DocumentSlotProps) {
             kind: "success",
             title: `Filled in ${result.filled} of ${result.total}`,
             ...(result.missed.length
-              ? { description: `Nothing found for ${result.missed.slice(0, 3).join(", ")}` }
+              ? { description: `No match found for ${result.missed.slice(0, 3).join(", ")}` }
               : {}),
           },
     );

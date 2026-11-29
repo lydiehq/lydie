@@ -2203,6 +2203,15 @@
                   "contain"
                 ]
               },
+              "coverStyle": {
+                "description": "board: the card image drawn flat (default), as a book or as a video cassette",
+                "type": "string",
+                "enum": [
+                  "flat",
+                  "book",
+                  "cassette"
+                ]
+              },
               "coverAspectRatio": {
                 "type": "number",
                 "minimum": 0.1,
@@ -3341,6 +3350,15 @@
                 "enum": [
                   "cover",
                   "contain"
+                ]
+              },
+              "coverStyle": {
+                "description": "board: the card image drawn flat (default), as a book or as a video cassette",
+                "type": "string",
+                "enum": [
+                  "flat",
+                  "book",
+                  "cassette"
                 ]
               },
               "coverAspectRatio": {

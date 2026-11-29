@@ -634,19 +634,22 @@ export function createMemoryPorts(): MemoryPorts {
     },
   };
 
-  const blobs = new Map<string, Uint8Array>();
+  const blobs = new Map<string, { data: Uint8Array; modifiedAt: number }>();
   const blob: MemoryBlob = {
     async put(key, data) {
-      blobs.set(key, data.slice());
+      blobs.set(key, { data: data.slice(), modifiedAt: Date.now() });
     },
     async get(key) {
-      return blobs.get(key)?.slice() ?? null;
+      return blobs.get(key)?.data.slice() ?? null;
     },
     async delete(key) {
       blobs.delete(key);
     },
     async has(key) {
       return blobs.has(key);
+    },
+    async list() {
+      return [...blobs].map(([key, b]) => ({ key, modifiedAt: b.modifiedAt }));
     },
     get size() {
       return blobs.size;

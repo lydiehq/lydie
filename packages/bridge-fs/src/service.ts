@@ -7,7 +7,9 @@
 // platform package).
 import type { ReplaceStepJSON, TextConflict } from "@lydie/markdown";
 
-import type { FolderSettings, FolderSettingsPatch } from "./settings.ts";
+import type { FolderSettings, FolderSettingsPatch, VersionHistoryState } from "./settings.ts";
+
+export type { VersionHistoryState };
 
 export type VaultState = "opening" | "indexing" | "ready" | "error" | "closed";
 
@@ -134,6 +136,9 @@ export type VaultServiceContract = {
     // "<field>: <reason>"; a new attachment folder or exclude list rescans before resolving.
     settings: { input: null; output: FolderSettings };
     setSettings: { input: FolderSettingsPatch; output: FolderSettings };
+    // What keeps history on this device (can differ from the setting), and whether the folder asks
+    // for git that this device has not said yes to; `setSettings({ versionHistory: "git" })` is yes.
+    versionHistory: { input: null; output: VersionHistoryState };
     mcpStatus: { input: null; output: McpStatus };
     // Start or stop the local MCP server for this vault (off by default).
     mcpSetEnabled: { input: { enabled: boolean }; output: McpStatus };
@@ -146,6 +151,8 @@ export type VaultServiceContract = {
     mcp: { params: null; event: McpStatus };
     // The current settings, then every change (from any window).
     settings: { params: null; event: FolderSettings };
+    // The current version history state, then every change.
+    versionHistory: { params: null; event: VersionHistoryState };
   };
 };
 

@@ -1,5 +1,6 @@
 export * from "./access.ts";
 export * from "./activity.ts";
+export * from "./dates.ts";
 export * from "./database/index.ts";
 export * from "./entities.ts";
 export * from "./errors.ts";

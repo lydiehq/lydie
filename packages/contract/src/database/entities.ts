@@ -391,6 +391,10 @@ export const ViewLayout = z
       .optional()
       .describe("board: the card image"),
     coverFit: z.enum(["cover", "contain"]).optional(),
+    coverStyle: z
+      .enum(["flat", "book", "cassette"])
+      .optional()
+      .describe("board: the card image drawn flat (default), as a book or as a video cassette"),
     coverAspectRatio: z.number().min(0.1).max(10).optional(),
     markers: z.enum(["bullet", "number", "none"]).optional().describe("list"),
     calendarPropertyId: PropertyReference.optional().describe(

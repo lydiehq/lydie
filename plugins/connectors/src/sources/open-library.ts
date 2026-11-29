@@ -52,8 +52,15 @@ export function genresOf(subjects: readonly string[] | undefined, max = 4): stri
 export function openLibraryItems(docs: readonly Doc[]): SourceItem[] {
   return docs.flatMap((d) => {
     if (!d.key || !d.title) return [];
-    const cover = d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg` : null;
-    const author = d.author_name?.slice(0, 3).join(", ") ?? null;
+    // Open Library answers -1 for "no cover" in some results.
+    const cover =
+      d.cover_i && d.cover_i > 0 ? `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg` : null;
+    const author =
+      (d.author_name ?? [])
+        .map((name) => name.trim())
+        .filter(Boolean)
+        .slice(0, 3)
+        .join(", ") || null;
     const genres = genresOf(d.subject);
     return [
       {
@@ -88,7 +95,13 @@ export const openLibrary = defineSource({
     { key: "Pages", name: "Pages", type: "number", card: false },
   ],
   cover: "Cover",
-  board: { name: "Shelf", groupBy: "Status", options: ["To read", "Reading", "Read"] },
+  board: {
+    name: "Shelf",
+    groupBy: "Status",
+    options: ["To read", "Reading", "Read"],
+    coverStyle: "book",
+  },
+  list: { name: "Bookshelf" },
   defaults: { Status: "To read" },
   describe: () => "Books from Open Library",
   homepage: () => "https://openlibrary.org",

@@ -49,9 +49,21 @@ function reply(
   status: number,
   message: string,
   headers: Record<string, string> = {},
+  code = -32000,
 ) {
   res.writeHead(status, { "Content-Type": "application/json", ...headers });
-  res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message }, id: null }));
+  res.end(JSON.stringify({ jsonrpc: "2.0", error: { code, message }, id: null }));
+}
+
+// A request the client got wrong: answered with its status, not a 500.
+class RequestError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly code = -32000,
+  ) {
+    super(message);
+  }
 }
 
 async function readBody(req: IncomingMessage): Promise<unknown> {
@@ -59,11 +71,16 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY) throw new Error("Request body too large");
+    if (size > MAX_BODY) throw new RequestError(413, "Request body too large");
     chunks.push(chunk as Buffer);
   }
   const text = Buffer.concat(chunks).toString("utf8");
-  return text ? (JSON.parse(text) as unknown) : undefined;
+  if (!text) return undefined;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw new RequestError(400, "Parse error: the body is not JSON", -32700);
+  }
 }
 
 export async function startHttpMcp(options: HttpMcpOptions): Promise<HttpMcpServer> {
@@ -73,8 +90,10 @@ export async function startHttpMcp(options: HttpMcpOptions): Promise<HttpMcpServ
 
   const http = createServer((req, res) => {
     void handle(req, res).catch((error: unknown) => {
-      if (!res.headersSent)
-        reply(res, 500, error instanceof Error ? error.message : "Internal error");
+      if (res.headersSent) return;
+      if (error instanceof RequestError)
+        return reply(res, error.status, error.message, {}, error.code);
+      reply(res, 500, error instanceof Error ? error.message : "Internal error");
     });
   });
 

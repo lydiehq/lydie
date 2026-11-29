@@ -341,6 +341,7 @@ const settingsPatch = z
     newNoteFolder: folderPath,
     linkFormat: z.enum(["wiki", "markdown"]).nullable().optional(),
     linkPath: z.enum(["shortest", "relative", "absolute"]).nullable().optional(),
+    versionHistory: z.enum(["snapshots", "git", "off"]).nullable().optional(),
   })
   .strict();
 
@@ -358,6 +359,7 @@ const vaultSchemas = {
     resolveConflict: z.object({ id: z.string() }),
     settings: z.null(),
     setSettings: settingsPatch,
+    versionHistory: z.null(),
     mcpStatus: z.null(),
     mcpSetEnabled: z.object({ enabled: z.boolean() }),
   },
@@ -368,6 +370,7 @@ const vaultSchemas = {
     document: session,
     mcp: z.null(),
     settings: z.null(),
+    versionHistory: z.null(),
   },
 } satisfies Schemas<VaultServiceContract>;
 

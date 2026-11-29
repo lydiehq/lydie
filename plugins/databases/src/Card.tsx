@@ -1,5 +1,5 @@
 // A row as a card on the board: optional cover, title and the view's visible properties.
-import { useBackend, useQuery } from "@lydie/plugin-api";
+import { useAttachmentUrl, useQuery } from "@lydie/plugin-api";
 import {
   isEmptyValue,
   isUrlLike,
@@ -8,10 +8,12 @@ import {
   relatedRows,
   rowValue,
 } from "@lydie/plugin-api/databases";
-import type { ViewRow } from "@lydie/plugin-api/databases";
-import { memo, useEffect, useState } from "react";
+import type { ViewLayout, ViewRow } from "@lydie/plugin-api/databases";
+import { memo } from "react";
 
 import { useViewContext } from "./context.tsx";
+import { CoverObject } from "./CoverObject.tsx";
+import type { CoverStyle } from "./CoverObject.tsx";
 import type { Column } from "./view-model.ts";
 
 export const Card = memo(function Card({
@@ -29,7 +31,10 @@ export const Card = memo(function Card({
     <div className="flex flex-col overflow-hidden rounded-[inherit]">
       {cover && coverHeight > 0 && (
         <div className="shrink-0 overflow-hidden bg-gray-50" style={{ height: coverHeight }}>
-          {cover.type === "property" ? (
+          {view.config.layout.coverStyle === "book" ||
+          view.config.layout.coverStyle === "cassette" ? (
+            <ObjectCover row={row} cover={cover} style={view.config.layout.coverStyle} />
+          ) : cover.type === "property" ? (
             <PropertyCover
               row={row}
               propertyId={cover.propertyId}
@@ -66,32 +71,45 @@ export const Card = memo(function Card({
   );
 });
 
-function useAttachmentUrl(item: string | null): string | null {
-  const backend = useBackend();
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    if (!item) return;
-    if (isUrlLike(item)) {
-      setUrl(item);
-      return;
-    }
-    if (!isUuid(item)) return;
-    let revoked = false;
-    let made: string | null = null;
-    void backend.attachments.url(item).then((u) => {
-      if (revoked) {
-        if (u?.startsWith("blob:")) URL.revokeObjectURL(u);
-        return;
-      }
-      made = u;
-      setUrl(u);
-    });
-    return () => {
-      revoked = true;
-      if (made?.startsWith("blob:")) URL.revokeObjectURL(made);
-    };
-  }, [backend, item]);
-  return url;
+// A cover from a files property: an http(s) URL as is, or an attachment by id (anything else,
+// such as a file name typed by hand, shows nothing).
+function useCoverValueUrl(item: string | null): string | null {
+  return useAttachmentUrl(item && (isUrlLike(item) || isUuid(item)) ? item : null);
+}
+
+// The card image drawn as a book or a cassette (`layout.coverStyle`); also a list row's.
+export function ObjectCover({
+  row,
+  cover,
+  style,
+  size = "card",
+}: {
+  row: ViewRow;
+  cover: NonNullable<ViewLayout["cover"]>;
+  style: CoverStyle;
+  size?: "card" | "row";
+}) {
+  const { definition } = useViewContext();
+  const property =
+    cover.type === "property"
+      ? definition.properties.find((p) => p.id === cover.propertyId)
+      : undefined;
+  const value = property ? rowValue(property, row) : null;
+  const first = Array.isArray(value) ? ((value[0] as string | undefined) ?? null) : null;
+  const fromProperty = useCoverValueUrl(first);
+  const { data } = useQuery(
+    "doc.get",
+    cover.type === "pageContent" ? { id: row.id, includeBody: true } : null,
+  );
+  const fromPage = MARKDOWN_IMAGE.exec(data[0]?.body?.markdown ?? "")?.[1] ?? null;
+  return (
+    <CoverObject
+      style={style}
+      size={size}
+      src={cover.type === "property" ? fromProperty : fromPage}
+      title={row.title}
+    />
+  );
 }
 
 function PropertyCover({
@@ -107,7 +125,7 @@ function PropertyCover({
   const property = definition.properties.find((p) => p.id === propertyId);
   const value = property ? rowValue(property, row) : null;
   const first = Array.isArray(value) ? ((value[0] as string | undefined) ?? null) : null;
-  const url = useAttachmentUrl(first);
+  const url = useCoverValueUrl(first);
   return url ? (
     <img
       src={url}

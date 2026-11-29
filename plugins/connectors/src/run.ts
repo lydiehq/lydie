@@ -28,6 +28,12 @@ export const FILL_LIMIT = 50;
 export type SyncStatus = { at: string; ok: boolean; message: string };
 export const statusKey = (databaseId: string) => `sync:${databaseId}`;
 
+type View = DatabaseDefinition["views"][number];
+type ViewUpdate = {
+  view: string;
+  config: { layout: View["config"]["layout"]; columns?: View["config"]["columns"] };
+};
+
 const STATUS_COLORS = ["gray", "blue", "green", "orange", "purple"] as const;
 
 async function definitionOf(app: AppApi, databaseId: string): Promise<DatabaseDefinition> {
@@ -104,38 +110,89 @@ export async function connect(
                 groupBy: { propertyId: groupKey!, direction: board.direction ?? "asc" },
                 columns: hidden.map((key) => ({ propertyId: key, visible: false })),
                 ...(source.cover
-                  ? { layout: { cover: { type: "property", propertyId: keyOf(source.cover) } } }
+                  ? {
+                      layout: {
+                        cover: { type: "property", propertyId: keyOf(source.cover) },
+                        ...(board.coverStyle ? { coverStyle: board.coverStyle } : {}),
+                      },
+                    }
                   : {}),
               },
             },
           ],
         });
       }
-      // Boards the person already has get the source's image on their cards, if they show none,
-      // and the source's bookkeeping (Link, the image itself) off them.
+      if (source.list && source.cover && !definition.views.some((v) => v.type === "list")) {
+        await ops.database.changeViews({
+          databaseId,
+          add: [
+            {
+              name: source.list.name,
+              type: "list",
+              config: {
+                columns: hidden.map((key) => ({ propertyId: key, visible: false })),
+                layout: {
+                  cover: { type: "property", propertyId: keyOf(source.cover) },
+                  ...(board?.coverStyle ? { coverStyle: board.coverStyle } : {}),
+                },
+              },
+            },
+          ],
+        });
+      }
+      // Views the person already has: boards (and, for a source with a list, lists) that show no
+      // image get the source's, drawn its way, with the source's bookkeeping (Link, the image
+      // itself) off them; ones that already show the source's image but in no style get its
+      // style. A cover or style the person chose stays.
       const hiddenIds = new Set(
         definition.properties.filter((p) => hidden.includes(p.key)).map((p) => p.id),
       );
-      const bare = definition.views.filter((v) => v.type === "board" && !v.config.layout.cover);
-      if (source.cover && bare.length > 0) {
-        await ops.database.changeViews({
-          databaseId,
-          update: bare.map((v) => ({
-            view: v.id,
-            config: {
-              layout: {
-                ...v.config.layout,
-                cover: { type: "property" as const, propertyId: keyOf(source.cover!) },
-              },
-              columns: [
-                ...v.config.columns.filter(
-                  (c) => !hidden.includes(c.propertyId) && !hiddenIds.has(c.propertyId),
-                ),
-                ...hidden.map((key) => ({ propertyId: key, visible: false })),
-              ],
-            },
-          })),
-        });
+      const coverKey = source.cover ? keyOf(source.cover) : null;
+      const coverIds = new Set(
+        coverKey
+          ? [coverKey, ...definition.properties.filter((p) => p.key === coverKey).map((p) => p.id)]
+          : [],
+      );
+      const style = board?.coverStyle;
+      const updates = coverKey
+        ? definition.views.flatMap((v): ViewUpdate[] => {
+            if (v.type !== "board" && !(v.type === "list" && source.list)) return [];
+            const { cover, coverStyle } = v.config.layout;
+            if (!cover) {
+              return [
+                {
+                  view: v.id,
+                  config: {
+                    layout: {
+                      ...v.config.layout,
+                      cover: { type: "property", propertyId: coverKey },
+                      ...(style && !coverStyle ? { coverStyle: style } : {}),
+                    },
+                    columns: [
+                      ...v.config.columns.filter(
+                        (c) => !hidden.includes(c.propertyId) && !hiddenIds.has(c.propertyId),
+                      ),
+                      ...hidden.map((key) => ({ propertyId: key, visible: false })),
+                    ],
+                  },
+                },
+              ];
+            }
+            if (
+              style &&
+              !coverStyle &&
+              cover.type === "property" &&
+              coverIds.has(cover.propertyId)
+            ) {
+              return [
+                { view: v.id, config: { layout: { ...v.config.layout, coverStyle: style } } },
+              ];
+            }
+            return [];
+          })
+        : [];
+      if (updates.length > 0) {
+        await ops.database.changeViews({ databaseId, update: updates });
       }
     },
     { scope: app.historyScope() },
@@ -286,10 +343,37 @@ export async function addFromLookup(
   return addItems(app.backend, databaseId, source, [item], { scope: app.historyScope() });
 }
 
-// The result to fill a page in from: the first whose title matches the page's, else the first.
+// A result's title without its subtitle ("Thinking in Systems: A Primer" → "Thinking in
+// Systems", "Alien (film)" → "Alien").
+const mainTitle = (title: string) => title.split(/\s*[:(]|\s+[-–—]\s+/)[0] ?? title;
+
+// A year at the end of a page title ("Dune (2021)", "Dune 2021"), to tell remakes apart.
+const YEAR_SUFFIX = /\s*\(?\b((?:18|19|20)\d{2})\)?\s*$/;
+
+// The result to fill a page in from, or null when none is the page's: the first whose title is
+// the page's (case, accents, punctuation and the result's subtitle aside), else, for a page
+// title ending in a year, one with the rest of the title and that year (or no year known). A
+// search returns something for almost any query, so the first result is never taken on its own:
+// that would fill the page in with another film or book.
 export function bestMatch(title: string, results: readonly SourceItem[]): SourceItem | null {
-  const key = titleKey(title);
-  return results.find((r) => titleKey(r.title) === key) ?? results[0] ?? null;
+  const matching = (wanted: string) => {
+    const key = titleKey(wanted);
+    if (!key) return [];
+    return [
+      ...results.filter((r) => titleKey(r.title) === key),
+      ...results.filter((r) => titleKey(mainTitle(r.title)) === key),
+    ];
+  };
+  const named = matching(title)[0];
+  if (named) return named;
+  const suffix = YEAR_SUFFIX.exec(title);
+  if (!suffix) return null;
+  const year = Number(suffix[1]);
+  const yearOf = (r: SourceItem) => (typeof r.values.Year === "number" ? r.values.Year : null);
+  const candidates = matching(title.slice(0, suffix.index));
+  return (
+    candidates.find((r) => yearOf(r) === year) ?? candidates.find((r) => yearOf(r) === null) ?? null
+  );
 }
 
 // Looks up pages that have no Link yet by their title (four at a time) and fills them in.

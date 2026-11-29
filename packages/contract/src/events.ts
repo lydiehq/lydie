@@ -30,6 +30,8 @@ export const eventData = {
   "attachment.created": z.object({ attachment: Attachment }),
   "attachment.deleted": z.object({ id: Uuid }),
   "attachment.restored": z.object({ id: Uuid }),
+  // bytesRemoved: no attachment row uses these bytes any more. Locally they are deleted later, by
+  // the blob collector (@lydie/runtime collectBlobs), not by the purge.
   "attachment.purged": z.object({ id: Uuid, sha256: z.string(), bytesRemoved: z.boolean() }),
   // A database's settings, schema or views changed (the file bridge rewrites its .base file).
   "database.changed": z.object({

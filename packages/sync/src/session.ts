@@ -44,7 +44,105 @@ export function withoutProviderReturn(url: URL): URL {
   const clean = new URL(url);
   clean.searchParams.delete("login");
   clean.searchParams.delete("login_error");
+  clean.searchParams.delete(PROVIDER_STATE_PARAM);
   return clean;
+}
+
+// Provider sign-ins this browser started: each has a random nonce that rides along in
+// `return_to` as a query parameter (the core appends `login`/`login_error` to `return_to` and
+// keeps its query). Without it, anyone could send a link with their own `login` token and sign the
+// victim's app into the sender's account (login CSRF). The desktop app gets the same from its
+// pending sign-in. They live in localStorage, not sessionStorage, so a sign-in a framed app
+// continues in a new tab (opened with noopener) still finishes there.
+export const PROVIDER_STATE_PARAM = "login_state";
+const PENDING_KEY = "lydie:provider-sign-ins";
+// Long enough to pick an account and pass the provider's own checks.
+export const PROVIDER_SIGN_IN_TTL_MS = 10 * 60_000;
+// Repeated clicks each start one; the oldest beyond this are dropped.
+export const MAX_PENDING_SIGN_INS = 3;
+
+// localStorage, or a stand-in in tests.
+export type PendingSignInStorage = {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+};
+
+type PendingSignIn = { nonce: string; expiresAt: number };
+
+// Remembers a new provider sign-in and returns `returnTo` with its nonce, for `socialUrl`.
+export function beginProviderSignIn(
+  storage: PendingSignInStorage,
+  returnTo: string,
+  now: number = Date.now(),
+): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  const nonce = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  const live = readPending(storage).filter((p) => p.expiresAt >= now);
+  live.push({ nonce, expiresAt: now + PROVIDER_SIGN_IN_TTL_MS });
+  writePending(storage, live.slice(-MAX_PENDING_SIGN_INS));
+  const url = new URL(returnTo);
+  url.searchParams.set(PROVIDER_STATE_PARAM, nonce);
+  return url.toString();
+}
+
+export type AcceptedProviderReturn =
+  | { token: string }
+  | { error: string }
+  // Not a return from a sign-in this browser started (no, a wrong or an expired nonce, or one used
+  // already), or the app is signed in already: the token is dropped unused.
+  | { ignored: "no-sign-in" | "mismatch" | "expired" | "signed-in" };
+
+// A provider return in `url`, checked against the sign-ins this browser started; the one it
+// matches is used up. Null when the URL is not a return from one. A return never replaces a
+// session that is signed in (an expired one may be renewed). The caller strips the URL in every
+// case.
+export function acceptProviderReturn(
+  url: URL,
+  storage: PendingSignInStorage,
+  options: { signedIn: boolean; now?: number },
+): AcceptedProviderReturn | null {
+  const result = readProviderReturn(url);
+  if (!result) return null;
+  const now = options.now ?? Date.now();
+  const pending = readPending(storage);
+  const nonce = url.searchParams.get(PROVIDER_STATE_PARAM);
+  const match = nonce ? pending.find((p) => constantTimeEqual(nonce, p.nonce)) : undefined;
+  // Expired ones go too; others (a sign-in still under way in another tab) stay.
+  writePending(
+    storage,
+    pending.filter((p) => p !== match && p.expiresAt >= now),
+  );
+  if (!match) return { ignored: pending.length === 0 ? "no-sign-in" : "mismatch" };
+  if (match.expiresAt < now) return { ignored: "expired" };
+  if ("token" in result && options.signedIn) return { ignored: "signed-in" };
+  return result;
+}
+
+function readPending(storage: PendingSignInStorage): PendingSignIn[] {
+  const raw = storage.getItem(PENDING_KEY);
+  if (!raw) return [];
+  try {
+    const value = JSON.parse(raw) as unknown;
+    if (!Array.isArray(value)) return [];
+    return value.filter(
+      (p): p is PendingSignIn => typeof p?.nonce === "string" && typeof p?.expiresAt === "number",
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writePending(storage: PendingSignInStorage, pending: PendingSignIn[]) {
+  if (pending.length === 0) storage.removeItem(PENDING_KEY);
+  else storage.setItem(PENDING_KEY, JSON.stringify(pending));
+}
+
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
 }
 
 // "expired": a token is stored but the server refused it (401). The user must sign in again; the

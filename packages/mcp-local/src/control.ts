@@ -93,6 +93,8 @@ export function createMcpControl(
     async close() {
       await busy;
       await stop();
+      // Told to listeners first, so a settings screen still open shows the server as off.
+      set({ running: false, url: null, tokenPath, error: null });
       listeners.clear();
     },
   };

@@ -72,6 +72,12 @@ recordActivity(tx, event, hint, newId), activityDrafts(tx, [{ event, hint }]) (t
 encodeActivityCursor, decodeActivityCursor
 type ActivityHint { title?, keys?, quiet? }, ActivityDraft, ActivityDecision
 addAttachment(runtime, blob, { workspaceId, documentId?, filename, contentType, data }, options?)
+collectBlobs({ db, blob }, { graceMs? = 10 min, keys?, now? }) → { deleted, failed, referenced }
+  // mark and sweep: purges never delete bytes (`attachment.purged`'s bytesRemoved = no row uses
+  // them now); this deletes listed keys (Blob.list) no row uses, older than the grace period.
+  // Excludes addAttachment on the same Blob object. scheduleBlobCollection(ports, { intervalMs?,
+  // keys?: () => …, onResult?, onError? }) → { run, stop }: now and on an interval. Hosts: the
+  // bridge (all staged/released keys), the web local backend (only keys it released)
 createGettingStarted(ops /* doc + database */, { workspaceId, mode, mcpUrl?, today? }) → { id } | null
   // the contract's Getting started page through doc.create, database.*, doc.updateBody; null when
   // the page (derived id) already exists, live or trashed. Locally run it in

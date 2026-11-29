@@ -1,3 +1,4 @@
+import { markdownText, safeUrl } from "@lydie/plugin-api/sources";
 import type { SourceContext } from "@lydie/plugin-api/sources";
 
 // A source's error for the person, with what went wrong at the source.
@@ -36,8 +37,40 @@ export function isoDate(text: string | null | undefined): string | null {
   return Number.isNaN(t) ? null : new Date(t).toISOString().slice(0, 10);
 }
 
-export const posterMarkdown = (url: string | null | undefined, alt: string) =>
-  url ? `![${alt.replace(/[[\]]/g, "")}](${url})` : "";
+// HTML's named entities that feeds leave in their text ("&nbsp;", "&rsquo;"), which the XML
+// decoder (only &amp; &lt; &gt; &quot; &apos;) passes through. Text in, text out; unknown names stay.
+const HTML_ENTITIES: Record<string, string> = {
+  nbsp: " ",
+  hellip: "…",
+  mdash: "—",
+  ndash: "–",
+  lsquo: "‘",
+  rsquo: "’",
+  sbquo: "‚",
+  ldquo: "“",
+  rdquo: "”",
+  bdquo: "„",
+  laquo: "«",
+  raquo: "»",
+  bull: "•",
+  middot: "·",
+  copy: "©",
+  reg: "®",
+  trade: "™",
+  deg: "°",
+  times: "×",
+  euro: "€",
+  pound: "£",
+};
+export const htmlEntities = (text: string) =>
+  text.replace(/&([a-z]+);/gi, (m, name: string) => HTML_ENTITIES[name.toLowerCase()] ?? m);
+
+// An image as Markdown: only an https address that cannot end `![](…)` early, its alt text
+// escaped (on one line, without brackets).
+export function posterMarkdown(url: string | null | undefined, alt: string): string {
+  const safe = safeUrl(url, { httpsOnly: true, inMarkdown: true });
+  return safe ? `![${markdownText(alt.replace(/[[\]]/g, "").replace(/\s+/g, " "))}](${safe})` : "";
+}
 
 // Paragraphs joined, empty ones left out.
 export const joinBlocks = (...blocks: (string | null | undefined)[]) =>

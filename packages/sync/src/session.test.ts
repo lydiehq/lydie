@@ -2,11 +2,16 @@ import { describe, expect, test } from "bun:test";
 
 import { createFakeCore } from "../test/fake-core.ts";
 import {
+  acceptProviderReturn,
+  beginProviderSignIn,
   createScopePreference,
   createSession,
   formatScope,
   hostedDatabaseName,
+  MAX_PENDING_SIGN_INS,
   parseScope,
+  PROVIDER_SIGN_IN_TTL_MS,
+  PROVIDER_STATE_PARAM,
   readProviderReturn,
   withoutProviderReturn,
 } from "./session.ts";
@@ -180,5 +185,161 @@ describe("window scope", () => {
       scope: { kind: "hosted", workspaceId: "w1" },
       reason: "preferred",
     });
+  });
+});
+
+describe("provider sign-in nonce", () => {
+  function memoryStorage() {
+    const data = new Map<string, string>();
+    return {
+      data,
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => void data.set(key, value),
+      removeItem: (key: string) => void data.delete(key),
+    };
+  }
+  // What the core sends the browser back to: return_to with `login` (or `login_error`) added.
+  function back(returnTo: string, params: Record<string, string>): URL {
+    const url = new URL(returnTo);
+    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+    return url;
+  }
+  const now = 1_000_000;
+
+  test("return_to carries a fresh 256-bit nonce", () => {
+    const storage = memoryStorage();
+    const a = new URL(beginProviderSignIn(storage, "https://lydie.co/app/?x=1", now));
+    expect(a.searchParams.get("x")).toBe("1");
+    expect(a.searchParams.get(PROVIDER_STATE_PARAM)).toMatch(/^[0-9a-f]{64}$/);
+    const b = new URL(beginProviderSignIn(storage, "https://lydie.co/app/", now));
+    expect(b.searchParams.get(PROVIDER_STATE_PARAM)).not.toBe(
+      a.searchParams.get(PROVIDER_STATE_PARAM),
+    );
+  });
+
+  test("accepts the token when the nonce matches, once", () => {
+    const storage = memoryStorage();
+    const returnTo = beginProviderSignIn(storage, "https://lydie.co/app/", now);
+    const url = back(returnTo, { login: "one-time" });
+    expect(acceptProviderReturn(url, storage, { signedIn: false, now: now + 1000 })).toEqual({
+      token: "one-time",
+    });
+    // Replayed: the sign-in is used up.
+    expect(acceptProviderReturn(url, storage, { signedIn: false, now: now + 2000 })).toEqual({
+      ignored: "no-sign-in",
+    });
+  });
+
+  test("accepts an error code with a matching nonce", () => {
+    const storage = memoryStorage();
+    const returnTo = beginProviderSignIn(storage, "https://lydie.co/app/", now);
+    const url = back(returnTo, { login_error: "access_denied" });
+    expect(acceptProviderReturn(url, storage, { signedIn: false, now })).toEqual({
+      error: "access_denied",
+    });
+  });
+
+  test("ignores a token when this tab started no sign-in (a link someone sent)", () => {
+    const storage = memoryStorage();
+    const url = new URL("https://lydie.co/app/?login=attacker&login_state=abc");
+    expect(acceptProviderReturn(url, storage, { signedIn: false, now })).toEqual({
+      ignored: "no-sign-in",
+    });
+  });
+
+  test("ignores a token with a missing or wrong nonce; the real sign-in still finishes", () => {
+    const storage = memoryStorage();
+    const returnTo = beginProviderSignIn(storage, "https://lydie.co/app/", now);
+    expect(
+      acceptProviderReturn(new URL("https://lydie.co/app/?login=attacker"), storage, {
+        signedIn: false,
+        now,
+      }),
+    ).toEqual({ ignored: "mismatch" });
+    const wrong = new URL(`https://lydie.co/app/?login=attacker&login_state=${"0".repeat(64)}`);
+    expect(acceptProviderReturn(wrong, storage, { signedIn: false, now })).toEqual({
+      ignored: "mismatch",
+    });
+    expect(
+      acceptProviderReturn(back(returnTo, { login: "mine" }), storage, { signedIn: false, now }),
+    ).toEqual({ token: "mine" });
+  });
+
+  test("started in one tab, returned in another (shared storage)", () => {
+    // Both tabs see the same localStorage; the framed app continues in a noopener tab.
+    const shared = memoryStorage();
+    const returnTo = beginProviderSignIn(shared, "https://lydie.co/app/", now);
+    const inTabB = back(returnTo, { login: "one-time" });
+    expect(acceptProviderReturn(inTabB, shared, { signedIn: false, now: now + 5000 })).toEqual({
+      token: "one-time",
+    });
+    expect(acceptProviderReturn(inTabB, shared, { signedIn: false, now: now + 6000 })).toEqual({
+      ignored: "no-sign-in",
+    });
+  });
+
+  test("repeated clicks: each pending sign-in works, at most a few are kept", () => {
+    const storage = memoryStorage();
+    const starts = Array.from({ length: MAX_PENDING_SIGN_INS + 1 }, (_, i) =>
+      beginProviderSignIn(storage, "https://lydie.co/app/", now + i),
+    );
+    // The oldest was dropped.
+    expect(
+      acceptProviderReturn(back(starts[0]!, { login: "a" }), storage, { signedIn: false, now }),
+    ).toEqual({ ignored: "mismatch" });
+    // Any of the others finishes, and only once; the rest stay.
+    expect(
+      acceptProviderReturn(back(starts[1]!, { login: "b" }), storage, { signedIn: false, now }),
+    ).toEqual({ token: "b" });
+    expect(
+      acceptProviderReturn(back(starts[1]!, { login: "b" }), storage, { signedIn: false, now }),
+    ).toEqual({ ignored: "mismatch" });
+    expect(
+      acceptProviderReturn(back(starts.at(-1)!, { login: "d" }), storage, { signedIn: false, now }),
+    ).toEqual({ token: "d" });
+  });
+
+  test("ignores a token after the sign-in expired", () => {
+    const storage = memoryStorage();
+    const returnTo = beginProviderSignIn(storage, "https://lydie.co/app/", now);
+    const url = back(returnTo, { login: "one-time" });
+    expect(
+      acceptProviderReturn(url, storage, {
+        signedIn: false,
+        now: now + PROVIDER_SIGN_IN_TTL_MS + 1,
+      }),
+    ).toEqual({ ignored: "expired" });
+  });
+
+  test("never replaces a signed-in session", () => {
+    const storage = memoryStorage();
+    const returnTo = beginProviderSignIn(storage, "https://lydie.co/app/", now);
+    const url = back(returnTo, { login: "one-time" });
+    expect(acceptProviderReturn(url, storage, { signedIn: true, now })).toEqual({
+      ignored: "signed-in",
+    });
+  });
+
+  test("ignores corrupt stored state", () => {
+    const storage = memoryStorage();
+    storage.setItem("lydie:provider-sign-ins", "{not json");
+    const url = new URL("https://lydie.co/app/?login=x&login_state=y");
+    expect(acceptProviderReturn(url, storage, { signedIn: false, now })).toEqual({
+      ignored: "no-sign-in",
+    });
+  });
+
+  test("not a provider return: null, and the pending sign-in stays", () => {
+    const storage = memoryStorage();
+    beginProviderSignIn(storage, "https://lydie.co/app/", now);
+    expect(
+      acceptProviderReturn(new URL("https://lydie.co/app/"), storage, { signedIn: false }),
+    ).toBeNull();
+    expect(storage.data.size).toBe(1);
+  });
+
+  test("the nonce is stripped with the return parameters", () => {
+    const url = new URL("https://lydie.co/app/?x=1&login=t&login_state=n");
+    expect(withoutProviderReturn(url).toString()).toBe("https://lydie.co/app/?x=1");
   });
 });

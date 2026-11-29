@@ -1,6 +1,7 @@
 import { LydieError } from "@lydie/contract";
 import type { Attachment, Operations } from "@lydie/contract";
 
+import { withUpload } from "./blob-gc.ts";
 import type { Blob } from "./ports.ts";
 import type { ExecuteOptions, Runtime } from "./runtime.ts";
 
@@ -18,8 +19,8 @@ export async function sha256Hex(data: Uint8Array): Promise<string> {
 }
 
 // Stores the bytes under their SHA-256 (once, however many attachments share them), then runs
-// attachment.create. Bytes written for an operation that then fails stay in the store; that is
-// harmless (content-addressed) and the next identical upload reuses them.
+// attachment.create. Bytes written for an operation that then fails stay in the store until
+// `collectBlobs` finds no row using them; the next identical upload reuses them.
 export async function addAttachment(
   runtime: Runtime<Operations>,
   blob: Blob,
@@ -30,17 +31,21 @@ export async function addAttachment(
     throw new LydieError("invalid_input", "Empty attachment");
   }
   const sha256 = await sha256Hex(input.data);
-  if (!(await blob.has?.(sha256))) await blob.put(sha256, input.data, input.contentType);
-  return runtime.execute(
-    "attachment.create",
-    {
-      workspaceId: input.workspaceId,
-      documentId: input.documentId ?? null,
-      filename: input.filename,
-      contentType: input.contentType,
-      size: input.data.byteLength,
-      sha256,
-    },
-    options,
-  );
+  // Bytes found here may be ones no row uses any more; `collectBlobs` does not delete them until
+  // the row below has committed (or failed).
+  return withUpload(blob, async () => {
+    if (!(await blob.has?.(sha256))) await blob.put(sha256, input.data, input.contentType);
+    return runtime.execute(
+      "attachment.create",
+      {
+        workspaceId: input.workspaceId,
+        documentId: input.documentId ?? null,
+        filename: input.filename,
+        contentType: input.contentType,
+        size: input.data.byteLength,
+        sha256,
+      },
+      options,
+    );
+  });
 }

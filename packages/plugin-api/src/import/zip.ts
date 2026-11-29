@@ -23,6 +23,24 @@ const MAX_U32 = 0xffffffff;
 
 export class ZipError extends Error {}
 
+// Limits on what a zip may make us hold in memory, checked against the sizes its directory
+// declares before anything is read (an entry never inflates past its declared size). A zip
+// declaring more is refused; an entry past a per-entry limit fails when read, naming the entry.
+export const ZIP_LIMITS = {
+  // One entry, read whole.
+  entryBytes: 512 * 1024 ** 2,
+  // All the zip's entries together.
+  totalBytes: 4 * 1024 ** 3,
+  // An entry read as text (a page's HTML or Markdown).
+  textBytes: 50 * 1024 ** 2,
+  // Uncompressed to compressed size: a zip bomb's ratio, beyond what deflate does to real files.
+  ratio: 1000,
+};
+
+const MB = 1024 ** 2;
+const sizeLabel = (bytes: number) =>
+  bytes >= 1024 * MB ? `${Math.round(bytes / (1024 * MB))} GB` : `${Math.round(bytes / MB)} MB`;
+
 async function bytesOf(blob: Blob, from: number, to: number): Promise<DataView> {
   return new DataView(await blob.slice(from, to).arrayBuffer());
 }
@@ -81,6 +99,7 @@ export async function openZip(file: Blob): Promise<ZipEntry[]> {
   const dir = await directory(file);
   const view = await bytesOf(file, dir.offset, dir.offset + dir.size);
   const entries: ZipEntry[] = [];
+  let total = 0;
   let at = 0;
   for (let n = 0; n < dir.count && at + 46 <= view.byteLength; n++) {
     if (view.getUint32(at, true) !== CENTRAL) break;
@@ -116,6 +135,12 @@ export async function openZip(file: Blob): Promise<ZipEntry[]> {
       extra += 4 + length;
     }
     at = extraEnd + commentLength;
+    total += size;
+    if (total > ZIP_LIMITS.totalBytes) {
+      throw new ZipError(
+        `This zip unpacks to more than ${sizeLabel(ZIP_LIMITS.totalBytes)}, too much to import at once.`,
+      );
+    }
     if (flags & 1) throw new ZipError("Encrypted zip files cannot be imported.");
 
     let start: number | null = null;
@@ -127,6 +152,16 @@ export async function openZip(file: Blob): Promise<ZipEntry[]> {
       return start;
     };
     const read = async (): Promise<Uint8Array> => {
+      if (size > ZIP_LIMITS.entryBytes || compressed > ZIP_LIMITS.entryBytes) {
+        throw new ZipError(
+          `${path} is too large to import (more than ${sizeLabel(ZIP_LIMITS.entryBytes)}).`,
+        );
+      }
+      if (method === 8 && compressed > 0 && size / compressed > ZIP_LIMITS.ratio) {
+        throw new ZipError(
+          `${path} cannot be imported: it unpacks to over ${ZIP_LIMITS.ratio} times its compressed size, as damaged or malicious zips do.`,
+        );
+      }
       const from = await dataStart();
       const raw = new Uint8Array(await file.slice(from, from + compressed).arrayBuffer());
       if (method === 0) return raw;
@@ -145,7 +180,14 @@ export async function openZip(file: Blob): Promise<ZipEntry[]> {
         }
         return new Blob([(await read()) as BlobPart]);
       },
-      text: async () => decoder.decode(await read()),
+      text: async () => {
+        if (size > ZIP_LIMITS.textBytes) {
+          throw new ZipError(
+            `${path} is too large to import as a page (more than ${sizeLabel(ZIP_LIMITS.textBytes)}).`,
+          );
+        }
+        return decoder.decode(await read());
+      },
     });
   }
   return entries;

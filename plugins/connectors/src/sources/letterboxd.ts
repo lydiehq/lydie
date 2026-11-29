@@ -6,11 +6,12 @@ import {
   entryLink,
   firstImage,
   htmlToText,
+  markdownText,
   parseFeed,
 } from "@lydie/plugin-api/sources";
 import type { SourceItem } from "@lydie/plugin-api/sources";
 
-import { getText, joinBlocks, posterMarkdown, SourceError } from "./http.ts";
+import { getText, htmlEntities, joinBlocks, posterMarkdown, SourceError } from "./http.ts";
 
 const USERNAME = /^[A-Za-z0-9_]{1,40}$/;
 
@@ -32,11 +33,14 @@ export function letterboxdItems(xml: string): SourceItem[] {
     const poster = firstImage(description);
     const year = Number(entry.get("letterboxd:filmYear"));
     const rating = Number(entry.get("letterboxd:memberRating"));
-    // The description is the poster, the review if there is one, and "Watched on …".
-    const review = htmlToText(description)
+    // The description is the poster, the review if there is one (after "This review may contain
+    // spoilers."), and "Watched on …".
+    const review = htmlEntities(htmlToText(description))
       .split("\n")
-      .filter((line) => !/^Watched on /.test(line.trim()))
+      .map((line) => line.trim())
+      .filter((line) => !/^(Watched on |This review may contain spoilers\.$)/.test(line))
       .join("\n")
+      .replace(/\n{3,}/g, "\n\n")
       .trim();
     items.push({
       link: filmLink(link),
@@ -49,7 +53,7 @@ export function letterboxdItems(xml: string): SourceItem[] {
         Liked: yes(entry.get("letterboxd:memberLike")),
         Rewatch: yes(entry.get("letterboxd:rewatch")),
       },
-      markdown: joinBlocks(posterMarkdown(poster, title), review),
+      markdown: joinBlocks(posterMarkdown(poster, title), markdownText(review)),
       ...(Number.isFinite(year) && year > 0 ? { subtitle: String(year) } : {}),
       ...(poster ? { image: poster } : {}),
     });
@@ -81,7 +85,8 @@ export const letterboxd = defineSource({
     { key: "Rewatch", name: "Rewatch", type: "checkbox", card: false },
   ],
   cover: "Poster",
-  board: { name: "By rating", groupBy: "Rating", direction: "desc" },
+  board: { name: "By rating", groupBy: "Rating", direction: "desc", coverStyle: "cassette" },
+  list: { name: "Diary" },
   describe: (s) => `${s.username}’s diary on Letterboxd`,
   homepage: (s) => (s.username ? `https://letterboxd.com/${s.username}/films/diary/` : null),
   async pull(settings, ctx) {

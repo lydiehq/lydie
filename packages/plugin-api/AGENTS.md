@@ -297,6 +297,10 @@ pageCoverOf(properties) → { cover, position } | null, useCoverUrl(cover) → U
 useAttachmentNamed(filename | null) → { attachment | null, isLoading }   // by file name (or a path
   // ending in one), case-insensitive: one shared name map per `attachment.list` result, and a
   // caller renders only when its own attachment changes
+useAttachmentUrl(id | url | null) → URL | null   // an http(s) URL as is, else the attachment's URL
+  // for this id only (null while it loads); object URLs are revoked on change and unmount
+decodeEntities(text, names = HTML_ENTITIES) → string   // character references and named
+  // entities without a DOM; a reference that is no character becomes U+FFFD (XML_ENTITIES for XML)
 COVER_COLORS (name → class, type CoverColor; solid 400-600 shades, the same in both
   modes), coverFillOf(cover) → { className, style? } | null
   // a solid-colour cover: a palette name (`cover: blue`) or a hex; null when the cover is an image

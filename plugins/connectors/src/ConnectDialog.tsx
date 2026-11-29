@@ -1,12 +1,7 @@
 // "Connect to a source…": pick a connector, give its settings, see the properties it adds.
 import { useApp } from "@lydie/plugin-api";
 import { useDatabase } from "@lydie/plugin-api/databases";
-import {
-  LINK_FIELD,
-  resolveFields,
-  sourceAvailable,
-  sourceContext,
-} from "@lydie/plugin-api/sources";
+import { LINK_FIELD, resolveFields, sourceAvailable } from "@lydie/plugin-api/sources";
 import type { SourceDef } from "@lydie/plugin-api/sources";
 import { Button, Dialog, Heading, Modal, Radio, RadioGroup, TextField } from "@lydie/plugin-api/ui";
 import { useState } from "react";

@@ -1,6 +1,7 @@
 // Clipboard text for grids: tab-separated values (what spreadsheets exchange as text/plain) and
 // HTML tables (text/html, which keeps line breaks inside cells), both directions, plus where a
 // pasted block lands.
+import { decodeEntities } from "../entities.ts";
 import { rectOf } from "./selection.ts";
 import type { GridSelection, GridSize } from "./selection.ts";
 
@@ -68,26 +69,6 @@ export function toHtmlTable(matrix: Matrix): string {
     )
     .join("");
   return `<table><tbody>${body}</tbody></table>`;
-}
-
-const ENTITIES: Record<string, string> = {
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-  nbsp: " ",
-};
-
-function decodeEntities(text: string): string {
-  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name: string) => {
-    if (name[0] === "#") {
-      const code =
-        name[1] === "x" || name[1] === "X" ? parseInt(name.slice(2), 16) : Number(name.slice(1));
-      return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
-    }
-    return ENTITIES[name.toLowerCase()] ?? whole;
-  });
 }
 
 // The first <table> in an HTML fragment (Google Sheets, Excel, Numbers, web pages) as rows of

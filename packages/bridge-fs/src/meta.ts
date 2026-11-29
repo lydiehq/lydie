@@ -12,9 +12,9 @@ import { join } from "node:path";
 
 import { uuidsForUlids } from "@lydie/contract";
 
-import { atomicWrite, isMissing } from "./fs.ts";
+import { atomicWrite, isMissing, isPlainRelativePath } from "./fs.ts";
 import type { WriteHooks } from "./fs.ts";
-import { META_DIR } from "./paths.ts";
+import { isTrashKey, META_DIR, TRASH_DIR } from "./paths.ts";
 
 // The folder settings (see settings.ts) are optional keys here; unset ones use their defaults.
 export type WorkspaceConfig = {
@@ -89,6 +89,33 @@ function sorted<T>(record: Record<string, T>): Record<string, T> {
   );
 }
 
+// Folders an attachment record may not name: Lydie's own files, the trash, other apps' settings.
+const NOT_ATTACHMENTS = new Set([META_DIR, TRASH_DIR, ".obsidian", ".git"]);
+
+// The records of a meta file whose paths are plain paths inside the vault. The files travel with a
+// shared vault (git, Dropbox), so a record naming `../../.ssh/id_ed25519` or `/etc/passwd` is
+// dropped (and logged) rather than read, served or deleted. Dropped records are removed from the
+// file when Lydie next writes it.
+function keepRecords<T>(
+  name: string,
+  records: Record<string, T> | null,
+  valid: (record: T) => boolean,
+): Record<string, T> {
+  if (!records || typeof records !== "object" || Array.isArray(records)) return {};
+  const out: Record<string, T> = {};
+  for (const [id, record] of Object.entries(records)) {
+    if (record && typeof record === "object" && valid(record)) out[id] = record;
+    else console.warn(`[bridge-fs] ignoring ${name} record ${id}: not a path inside the vault`);
+  }
+  return out;
+}
+
+export const validAttachmentPath = (path: unknown): path is string =>
+  isPlainRelativePath(path) && !NOT_ATTACHMENTS.has(path.split("/")[0]!);
+
+const validTrashKey = (key: unknown): key is string =>
+  isPlainRelativePath(key) && isTrashKey(key) && key !== TRASH_DIR;
+
 const serialize = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 export class VaultMeta {
@@ -112,8 +139,14 @@ export class VaultMeta {
     const files: MetaFiles = {
       ids: (await readJson(join(dir, FILES.ids))) ?? {},
       order: (await readJson(join(dir, FILES.order))) ?? {},
-      trash: (await readJson(join(dir, FILES.trash))) ?? {},
-      attachments: (await readJson(join(dir, FILES.attachments))) ?? {},
+      trash: keepRecords<TrashRecord>(FILES.trash, await readJson(join(dir, FILES.trash)), (r) =>
+        validTrashKey(r.key),
+      ),
+      attachments: keepRecords<AttachmentRecord>(
+        FILES.attachments,
+        await readJson(join(dir, FILES.attachments)),
+        (r) => validAttachmentPath(r.path) && /^[0-9a-f]{64}$/.test(String(r.sha256)),
+      ),
     };
     const meta = new VaultMeta(dir, files, hooks);
     // Remember what is on disk byte for byte (absent files serialize as "{}").

@@ -3,7 +3,7 @@
 // release year and running time. No key; both send CORS headers (`origin=*`), so it works
 // everywhere. Posters are the article's lead image (often non-free, `pilicense=any`), linked from
 // upload.wikimedia.org, not copied.
-import { defineSource } from "@lydie/plugin-api/sources";
+import { defineSource, markdownText } from "@lydie/plugin-api/sources";
 import type { SourceContext, SourceItem } from "@lydie/plugin-api/sources";
 
 import { getJson, joinBlocks, posterMarkdown } from "./http.ts";
@@ -41,9 +41,9 @@ const itemIds = (e: Entity | undefined, p: string) =>
     return typeof id === "string" ? [id] : [];
   });
 
-// "Dune (2021 film)" → "Dune".
+// "Dune (2021 film)", "Dragon (2011 Hong Kong film)" → "Dune", "Dragon".
 export const filmTitle = (title: string) =>
-  title.replace(/\s+\((?:\d{4} )?(?:[\w-]+ )?film\)$/i, "");
+  title.replace(/\s+\((?:\d{4} )?(?:[\w-]+ ){0,3}film\)$/i, "");
 
 // "science fiction film" → "Science fiction".
 export const genreName = (label: string) => {
@@ -109,7 +109,10 @@ export function wikipediaFilmItems(
         Director: director,
         Runtime: minutes(entity),
       },
-      markdown: joinBlocks(posterMarkdown(poster, title), page.description),
+      markdown: joinBlocks(
+        posterMarkdown(poster, title),
+        page.description ? markdownText(page.description) : null,
+      ),
       subtitle: [year, director].filter(Boolean).join(" · ") || (page.description ?? ""),
       ...(poster ? { image: poster } : {}),
     };
@@ -141,7 +144,13 @@ export const wikipediaFilms = defineSource({
     { key: "Runtime", name: "Runtime", type: "number", card: false },
   ],
   cover: "Poster",
-  board: { name: "Watchlist", groupBy: "Status", options: ["Want to watch", "Watched"] },
+  board: {
+    name: "Watchlist",
+    groupBy: "Status",
+    options: ["Want to watch", "Watched"],
+    coverStyle: "cassette",
+  },
+  list: { name: "Tapes" },
   defaults: { Status: "Want to watch" },
   describe: () => "Films from Wikipedia",
   homepage: () => null,

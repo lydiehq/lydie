@@ -17,6 +17,7 @@ export * from "./keys.ts";
 export * from "./fuzzy.ts";
 export * from "./dates.ts";
 export * from "./paths.ts";
+export * from "./entities.ts";
 export * from "./routes.ts";
 export * from "./placement.ts";
 export * from "./trash.ts";
