@@ -20,6 +20,36 @@ test("unpackedAsar maps files inside app.asar to app.asar.unpacked", () => {
   );
 });
 
+test("unpackedAsar maps Windows file URLs and paths", () => {
+  expect(
+    unpackedAsar(
+      new URL(
+        "file:///C:/Users/a/AppData/Local/Programs/Lydie/resources/app.asar/node_modules/w.js",
+      ),
+    ).href,
+  ).toBe(
+    "file:///C:/Users/a/AppData/Local/Programs/Lydie/resources/app.asar.unpacked/node_modules/w.js",
+  );
+  // WHATWG URLs turn a file URL's backslashes into slashes.
+  expect(
+    unpackedAsar(new URL("file:///C:\\Lydie\\resources\\app.asar\\node_modules\\w.js")).href,
+  ).toBe("file:///C:/Lydie/resources/app.asar.unpacked/node_modules/w.js");
+  expect(unpackedAsar("C:\\Lydie\\resources\\app.asar\\node_modules\\w.js")).toBe(
+    "C:\\Lydie\\resources\\app.asar.unpacked\\node_modules\\w.js",
+  );
+  expect(unpackedAsar("/opt/Lydie/resources/app.asar/node_modules/w.js")).toBe(
+    "/opt/Lydie/resources/app.asar.unpacked/node_modules/w.js",
+  );
+  // Already unpacked, or only a name that starts the same: unchanged.
+  for (const path of [
+    "C:\\Lydie\\resources\\app.asar.unpacked\\w.js",
+    "/opt/Lydie/app.asarx/w.js",
+    "/opt/Lydie/resources/app.asar",
+  ]) {
+    expect(unpackedAsar(path)).toBe(path);
+  }
+});
+
 test("workerUrl decides where PowerSync's worker is loaded from", async () => {
   const dir = mkdtempSync(join(tmpdir(), "lydie-store-worker-"));
   dirs.push(dir);

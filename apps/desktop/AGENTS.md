@@ -350,11 +350,23 @@ allows https for its own fetches.
 - Bundle id `co.lydie.app`, icon `build/icon.icns` (generated with `build/icon.png`; unpackaged runs
   set the same Dock icon from `build/icon.png`), `lydie://` registered, folders open
   with "Open With" (CFBundleDocumentTypes `public.folder`, handled by `open-file`).
+- Windows: NSIS, one installer per arch (`buildUniversalInstaller: false`), per user, icon made
+  from `build/icon.png`; `build/installer.nsh` adds "Open in Lydie" (`--open-folder="%V"`) to
+  folders and folder backgrounds in Explorer, removed on uninstall.
+- Linux: AppImage and .deb. The binary is `lydie` (`executableName`) and the desktop entry
+  `lydie.desktop` (`extraMetadata.desktopName` + `syncDesktopName`): Electron takes the app id
+  (Wayland app_id, X11 WM_CLASS) from desktopName, so `StartupWMClass=lydie` matches the
+  windows. Category Office, `x-scheme-handler/lydie` from `protocols`, hicolor icons from
+  `build/icons/` (sizes of `build/icon.png`, see the config), and a "New Window" action
+  (`--new-window`). The AppImage's entry starts `AppRun --no-sandbox` (electron-builder's
+  default: an AppImage cannot carry the setuid sandbox helper). The .deb installs to
+  `/opt/Lydie` with electron-builder's AppArmor profile (Ubuntu 24.04 restricts the user
+  namespaces Chromium's sandbox needs).
 - asar is on. `@powersync/**`, `comlink`, `better-sqlite3`, `@parcel/watcher*` and `*.node` are in
   `asarUnpack`; PowerSync's worker and extension paths come from its module URL, so `VaultManager`
   opens stores with `store: { workerUrl: unpackedAsar }` (`@lydie/store/node`), which maps
-  `/app.asar/` to `/app.asar.unpacked/`. Fuses `onlyLoadAppFromAsar` and
-  `enableEmbeddedAsarIntegrityValidation` are on. better-sqlite3 (N-API prebuild) and @parcel/watcher
+  `app.asar` to `app.asar.unpacked` (in file URLs, and in paths with either separator). Fuses
+  `onlyLoadAppFromAsar` and `enableEmbeddedAsarIntegrityValidation` are on. better-sqlite3 (N-API prebuild) and @parcel/watcher
   load in Electron 45 without a rebuild (`npmRebuild: false`).
 - Only native code stays a package in node_modules (`scripts/runtime-dependencies.ts`:
   `@parcel/watcher`, `@powersync/node`, `better-sqlite3`). Every other dependency
@@ -365,41 +377,63 @@ allows https for its own fetches.
 - The web build is copied without what only the browser loads: the wa-sqlite builds and OPFS file
   systems (the desktop's databases are in main), `sw.js` and KaTeX's woff/ttf fallbacks.
 - Size: `scripts/after-pack.ts` removes other platforms' and arches' binaries from
-  `app.asar.unpacked`. Mac arm64 (Nov 2026): 283 MB `.app`, `app.asar` 3.6 MB (was 5.1),
+  `app.asar.unpacked` (better-sqlite3 prebuilds, PowerSync's `.dylib`/`.so`/`.dll`, the
+  `@parcel/watcher-<os>-<arch>` packages; Linux keeps glibc and musl builds); `check-release.ts`
+  checks what is left. Mac arm64 (Nov 2026): 283 MB `.app`, `app.asar` 3.6 MB (was 5.1),
   `app.asar.unpacked` 3.9 MB (4.4), `Resources/web` 6.2 MB (14.7).
-- The fuses block Playwright on the packaged app. Smoke-test it by running
-  `Lydie.app/Contents/MacOS/Lydie --open-folder=<tmp>` with `LYDIE_USER_DATA=<tmp>`, then SIGTERM, and
-  look for "[lydie] databases closed".
+- The fuses block Playwright on the packaged app. `bun scripts/smoke.ts <executable>` smoke-tests
+  it on any OS (Linux: under `xvfb-run`): it opens a folder with `--open-folder` and a fresh
+  `LYDIE_USER_DATA`, waits for the notes and a later-written note in the folder's database
+  (better-sqlite3, PowerSync, @parcel/watcher), reads `LYDIE_MEASURE` (workspace ready, a sidebar
+  row), and expects the app to quit by itself (`LYDIE_MEASURE_QUIT`, so no signal is needed on
+  Windows) with "[lydie] databases closed" and exit code 0. The release workflow runs it on every
+  build.
 - SIGTERM/SIGINT quit like Cmd+Q: `will-quit` waits for every vault (including ones whose last
   window just closed) and logs "[lydie] databases closed".
 
 ## Releases and updates
 
 How to cut a release, the signing secrets and the channels are in `client/RELEASING.md`
-(workflow: `.github/workflows/release.yml`, macOS only).
+(workflow: `.github/workflows/release.yml`: macOS, Windows and Linux, each on its own runner,
+then one draft release).
 
 - Version: `package.json` here, the same as `apps/web`. Its first prerelease identifier is the
   update channel (`2.0.0-alpha.1` → `alpha`), set explicitly on the publish config:
   electron-builder only derives it for generic feeds, and a github feed got `latest-mac.yml`.
+- Channel files differ by OS (`channelFileName` in `update-feed.ts`, tested against
+  electron-updater's own naming): `alpha-mac.yml` (both Mac zips), `alpha.yml` (Windows, both
+  installers; the updater takes the one whose name has its arch), `alpha-linux.yml` (x64) and
+  `alpha-linux-arm64.yml`. `generateUpdatesFilesForAllChannels: false` keeps each version to its
+  own channel's files.
 - `app-update.yml` names a GitHub repository. `update-feed.ts` resolves one release per check (an
   alpha build takes the highest alpha in `/releases.atom`; a stable build reads
   `/releases/latest`) and reads it as a generic feed with single-range requests (GitHub's asset
   storage answers multi-range requests with 501). electron-updater's GitHub provider is not
-  used: it would move an alpha build to whatever release is newest, stable included.
-- Signing: with `CSC_LINK` the build uses the hardened runtime, `build/entitlements.mac.plist` and
-  notarises (APPLE_API_* required); without it, ad-hoc and every artifact name ends in `-unsigned`.
+  used: it would move an alpha build to whatever release is newest, stable included. The
+  resolved release is the same on every OS; electron-updater adds the OS part to the channel.
+- Signing: with `CSC_LINK` the Mac build uses the hardened runtime, `build/entitlements.mac.plist`
+  and notarises (APPLE_API_* required); without it, ad-hoc and every Mac artifact name ends in
+  `-unsigned`. Windows is unsigned (`-unsigned`) until `WIN_SIGNED=true` (RELEASING.md, "Signing
+  on Windows"). Linux packages are not signed.
 - Which builds install updates: `extraMetadata` writes `lydie: { signed }` into the packaged
-  package.json, and `canInstallUpdates` (update-feed.ts) reads it on macOS. An unsigned macOS
-  build cannot install an update (Squirrel.Mac wants the running app's signature), so it never
-  downloads one: its "available" state has `installable: false` and the release page
-  (`releaseUrl`), and `download()` rejects. `check()` does nothing once an update is downloaded
-  (checking again would report it as "available", and `restart` installs only from "downloaded").
+  package.json, and `canInstallUpdates` (update-feed.ts) reads it on macOS only; Windows and Linux
+  builds install whether signed or not. An unsigned macOS build cannot install an update
+  (Squirrel.Mac wants the running app's signature), so it never downloads one: its "available"
+  state has `installable: false` and the release page (`releaseUrl`), and `download()` rejects.
+  `check()` does nothing once an update is downloaded (checking again would report it as
+  "available", and `restart` installs only from "downloaded"). `check-release.ts` verifies the
+  mark in each Mac app.
 - The UI: the changelog plugin's sidebar footer pill ("Restart to update", or "Update available"
   linking to the release) and Settings → About's Updates row, both over `app.updater`.
 - Cross-arch packaging: Bun installs only the host's `@parcel/watcher-<os>-<arch>`, so packaging
-  x64 on arm64 needs `bun install --os=darwin --cpu='*'`; `after-pack.ts` keeps each app's own.
+  the other arch needs `bun install --os=<darwin|win32|linux> --cpu='*'`; `after-pack.ts` keeps
+  each app's own. Every native module is a prebuild, so each OS packages both arches on one
+  runner; the arm64 builds are smoke-tested on arm64 runners.
 
 ## Not done yet
 
-Windows and Linux releases, IME/spellcheck checks on Windows and Linux. A signed macOS release
-(needed for updates to install in place). Tracked in the Lydie issues (LYD-68 and follow-ups).
+No IME/spellcheck checks on Windows and Linux. No signed macOS release yet (needed for updates to
+install in place on macOS). Windows builds are not code signed, and in-place updates on Windows and
+Linux (NSIS, AppImage, .deb) have not been tried yet; the release workflow builds, installs and
+opens them but does not update one. Linux has no "Open with" for folders from the file manager.
+Tracked in the Lydie issues (LYD-68 and follow-ups).

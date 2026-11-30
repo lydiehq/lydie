@@ -3,22 +3,37 @@
 // Releases live on GitHub. electron-updater's own GitHub provider takes the newest entry of the
 // releases feed whatever its channel, so an alpha build would move to a newer beta or stable
 // release by surprise. Instead each check resolves one release here and reads it as a generic feed:
-// - a stable build (2.0.0) reads latest-mac.yml from /releases/latest, which GitHub points at the
-//   newest published non-prerelease;
+// - a stable build (2.0.0) reads its channel file (latest-mac.yml on macOS) from /releases/latest,
+//   which GitHub points at the newest published non-prerelease;
 // - a prerelease build (2.0.0-alpha.1, channel "alpha") reads the releases Atom feed, takes the
 //   highest version with the same prerelease id and reads alpha-mac.yml from that release.
 // Drafts are in neither, so a draft release reaches nobody until it is published.
+//
+// One release carries every platform's channel file (`channelFileName`): the resolved release is
+// the same for all of them, and electron-updater adds the platform part to the channel itself.
 
 export type AppUpdateConfig = Readonly<Record<string, string>>;
 
 export type ResolvedFeed = {
-  // Base URL of the release's assets; the channel file and the zips are relative to it.
+  // Base URL of the release's assets; the channel file and the installers are relative to it.
   readonly url: string;
-  // "alpha" reads alpha-mac.yml, "latest" reads latest-mac.yml.
+  // The channel name without the platform: "alpha" reads alpha-mac.yml on macOS (channelFileName).
   readonly channel: string;
   // The release's page on GitHub: its notes, and its files for installing by hand.
   readonly releaseUrl: string;
 };
+
+// The channel file electron-updater reads on a platform and architecture, as electron-builder
+// names it: `<channel>-mac.yml` for both Mac architectures (one file listing a zip per arch),
+// `<channel>.yml` on Windows (one file listing an installer per arch; the updater takes the file
+// whose name contains its arch), and one file per arch on Linux: `<channel>-linux.yml` for x64,
+// `<channel>-linux-arm64.yml` for arm64.
+export function channelFileName(channel: string, platform: string, arch: string): string {
+  if (platform === "darwin") return `${channel}-mac.yml`;
+  if (platform === "win32") return `${channel}.yml`;
+  if (platform === "linux") return `${channel}-linux${arch === "x64" ? "" : `-${arch}`}.yml`;
+  throw new Error(`No update channel file for platform ${platform}`);
+}
 
 type Version = {
   readonly major: number;
