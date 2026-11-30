@@ -11,6 +11,8 @@ export type SessionUser = {
   // Two-step verification: a password sign-in also asks for a code. Absent in sessions stored
   // before it existed (read as off until the server is next asked).
   twoFactorEnabled?: boolean;
+  // A Lydie admin (the core's `users.admin`): sees features that are not out yet.
+  admin?: boolean;
 };
 
 // What finishes a sign-in that asked for a second factor: a code from the authenticator app, or
@@ -519,6 +521,7 @@ function toUser(raw: Record<string, unknown>): SessionUser {
     name: text(raw.name) || text(raw.email),
     image: typeof raw.image === "string" ? raw.image : null,
     twoFactorEnabled: raw.twoFactorEnabled === true,
+    admin: raw.admin === true,
   };
 }
 

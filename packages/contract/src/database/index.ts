@@ -28,6 +28,8 @@ export type {
   PropertyRef,
   Unary,
 } from "./expression.ts";
+export { FORMULA_FUNCTIONS, FORMULA_GROUPS } from "./formula-functions.ts";
+export type { FormulaFunction, FormulaGroup } from "./formula-functions.ts";
 export {
   conditionExpr,
   exprCondition,

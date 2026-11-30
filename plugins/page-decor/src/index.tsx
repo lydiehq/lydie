@@ -493,14 +493,15 @@ function PageDecor({ docId }: DocumentSlotProps) {
   };
   // The buttons sit in the room the page already has above the title, or above the icon when
   // there is one (the icon is close to the title), so a page is no taller for them.
-  // A collection's page has 28 px above its title (the doc view's), which the buttons fill.
+  // A collection's page has almost no room above its title (12 px, the doc view's: its views get
+  // the window), so there they sit at the right end of the title's line.
   const barPlace = icon
-    ? "-translate-y-8"
+    ? "-ml-1.5 -translate-y-8"
     : collection
-      ? ""
+      ? "ml-auto translate-y-5"
       : cover
-        ? "translate-y-3"
-        : "translate-y-4";
+        ? "-ml-1.5 translate-y-3"
+        : "-ml-1.5 translate-y-4";
   return (
     <div className="group/decor flex flex-col" data-testid="page-decor">
       {cover && (
@@ -522,7 +523,7 @@ function PageDecor({ docId }: DocumentSlotProps) {
             for open here too. */}
         <div
           ref={bar}
-          className={`relative -mb-7 -ml-1.5 flex h-7 w-fit gap-1 transition-opacity duration-100 ${barPlace} ${
+          className={`relative -mb-7 flex h-7 w-fit gap-1 transition-opacity duration-100 ${barPlace} ${
             picking || coloring
               ? "opacity-100"
               : "opacity-0 group-hover/decor:opacity-100 group-has-[~*_[data-page-title]:hover]/decor:opacity-100 focus-within:opacity-100 pointer-coarse:group-has-[~*_[data-page-title]:focus]/decor:opacity-100"

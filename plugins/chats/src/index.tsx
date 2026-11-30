@@ -6,7 +6,6 @@ import { definePlugin } from "@lydie/plugin-api";
 import { AddRegular, Chat3Regular } from "@lydie/plugin-api/ui";
 
 import { AskBox } from "./Ask.tsx";
-import { AgentCarets } from "./Carets.tsx";
 import { chatIdOf, newChat, saveAsPage } from "./chat.ts";
 import { ChatTabTitle, ChatView } from "./ChatView.tsx";
 import { ChatDock } from "./Dock.tsx";
@@ -43,8 +42,6 @@ export const chatsPlugin = definePlugin({
     });
     // Chats minimized into the window's corner.
     ctx.layers.register({ id: "chats.dock", component: ChatDock });
-    // The agents' carets: wherever each working agent's attention is.
-    ctx.layers.register({ id: "chats.carets", component: AgentCarets });
     // Under the documents (10), above the trash (900). Not there without agents.
     ctx.sidebar.register({
       id: "chats",

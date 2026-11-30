@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { ActorRef, SortKey, Timestamp, Uuid, WorkspaceId } from "../entities.ts";
+import { ActorRef, PropertyValue, SortKey, Timestamp, Uuid, WorkspaceId } from "../entities.ts";
 
 // Notion-style databases. A database is a document whose children are its rows; every row is an
 // ordinary document whose `properties` hold the row's values (its frontmatter in a folder). The
@@ -30,6 +30,8 @@ export const PROPERTY_TYPES = [
   "updatedTime",
   "createdBy",
   "updatedBy",
+  // Not a value: a button that runs actions on its page (config.button).
+  "button",
 ] as const;
 
 export const PropertyType = z.enum(PROPERTY_TYPES).meta({ id: "PropertyType" });
@@ -121,94 +123,6 @@ export const ROLLUP_FUNCTIONS = [
 ] as const;
 export const RollupFunction = z.enum(ROLLUP_FUNCTIONS).meta({ id: "RollupFunction" });
 export type RollupFunction = z.infer<typeof RollupFunction>;
-
-export const RelationConfig = z
-  .object({
-    databaseId: Uuid.describe("The database whose rows this relation points at."),
-    twoWay: z.boolean().default(false),
-    reversePropertyId: Uuid.nullable()
-      .default(null)
-      .describe("The synced property on the other database (two-way relations)."),
-    limit: z.enum(["one", "many"]).default("many"),
-  })
-  .meta({ id: "RelationConfig" });
-export type RelationConfig = z.infer<typeof RelationConfig>;
-
-export const RollupConfig = z
-  .object({
-    relationPropertyId: Uuid,
-    targetPropertyId: Uuid.describe("A property of the related database."),
-    function: RollupFunction,
-  })
-  .meta({ id: "RollupConfig" });
-export type RollupConfig = z.infer<typeof RollupConfig>;
-
-// "" means no prefix (the runtime drops it).
-export const UniqueIdPrefix = z
-  .string()
-  .trim()
-  .max(16)
-  .regex(/^(?:[A-Za-z][A-Za-z0-9]*)?$/, "Letters and digits, starting with a letter");
-
-// One object for every type; the runtime checks which fields a type uses.
-export const PropertyConfig = z
-  .object({
-    options: z.array(SelectOption).optional().describe("select, multiSelect, status"),
-    numberFormat: NumberFormat.optional(),
-    decimals: z.number().int().min(0).max(10).optional(),
-    currency: z.string().length(3).optional().describe("ISO 4217 code, with numberFormat currency"),
-    includeTime: z.boolean().optional().describe("date: values carry a time"),
-    range: z.boolean().optional().describe("date: values may carry an end (start/end)"),
-    relation: RelationConfig.optional(),
-    rollup: RollupConfig.optional(),
-    expression: z.string().optional().describe("formula: an Obsidian Bases expression"),
-    prefix: UniqueIdPrefix.optional().describe(
-      'uniqueId: shown before the number ("LYD" → LYD-12)',
-    ),
-    // Keys of the property's entry in a .base file that Lydie does not use, kept for round trips.
-    extra: z.record(z.string(), z.unknown()).optional(),
-  })
-  .meta({ id: "PropertyConfig" });
-export type PropertyConfig = z.infer<typeof PropertyConfig>;
-
-// What operations accept: option ids may be left out (the handler mints and records them).
-export const PropertyConfigInput = PropertyConfig.extend({
-  options: z
-    .array(SelectOption.extend({ id: Uuid.optional() }))
-    .optional()
-    .describe("select, multiSelect, status"),
-}).meta({ id: "PropertyConfigSpec" });
-export type PropertyConfigInput = z.input<typeof PropertyConfigInput>;
-
-// Frontmatter keys may not be empty or start with "file." / "formula." (Bases namespaces).
-export const PropertyKeyName = z
-  .string()
-  .trim()
-  .min(1)
-  .max(128)
-  .refine((k) => !/^(file|formula|note|this)\./.test(k), "Reserved prefix");
-
-export const DatabaseProperty = z
-  .object({
-    id: Uuid,
-    workspaceId: WorkspaceId,
-    databaseId: Uuid,
-    name: z.string().trim().min(1).max(200).describe("Display name (Bases displayName)."),
-    type: PropertyType,
-    key: PropertyKeyName.describe(
-      "Stored types: the frontmatter key holding the value. Formulas, rollups, createdBy and " +
-        "updatedBy: the formula name in the .base file. Unused for title and created/updated time.",
-    ),
-    config: PropertyConfig,
-    sortKey: SortKey,
-    createdAt: Timestamp,
-    updatedAt: Timestamp,
-    deletedAt: Timestamp.nullable(),
-    createdBy: ActorRef.nullable().optional(),
-    updatedBy: ActorRef.nullable().optional(),
-  })
-  .meta({ id: "DatabaseProperty" });
-export type DatabaseProperty = z.infer<typeof DatabaseProperty>;
 
 // ---- Filters
 
@@ -308,6 +222,205 @@ function filterLevel(depth: number): z.ZodType<FilterNode> {
   ]) as z.ZodType<FilterNode>;
 }
 export const FilterNode: z.ZodType<FilterNode> = filterLevel(3).meta({ id: "FilterNode" });
+
+export const RelationConfig = z
+  .object({
+    databaseId: Uuid.describe("The database whose rows this relation points at."),
+    twoWay: z.boolean().default(false),
+    reversePropertyId: Uuid.nullable()
+      .default(null)
+      .describe("The synced property on the other database (two-way relations)."),
+    limit: z.enum(["one", "many"]).default("many"),
+    // Which pages of the other database the picker offers ("only active projects"), over that
+    // database's properties. Choices only: values already set stay, and writes are not checked.
+    filter: FilterNode.nullable()
+      .optional()
+      .describe(
+        "Limits the pages offered when picking a value: a filter over the related database's properties.",
+      ),
+  })
+  .meta({ id: "RelationConfig" });
+export type RelationConfig = z.infer<typeof RelationConfig>;
+
+export const RollupConfig = z
+  .object({
+    relationPropertyId: Uuid,
+    targetPropertyId: Uuid.describe("A property of the related database."),
+    function: RollupFunction,
+  })
+  .meta({ id: "RollupConfig" });
+export type RollupConfig = z.infer<typeof RollupConfig>;
+
+// ---- Automations and buttons
+//
+// Rules a collection keeps: when a page is added or a value changes (automations), or when a
+// button is pressed, do these actions. An action is carried out as the operations it stands for
+// (`database.setValues`, `database.createRow`), inside the operation that triggered it: one undo
+// step, attributed to the same actor. Inputs name properties by id, key or name; stored configs
+// hold ids. Strict and without defaults (but `enabled`), so the JSON Schemas stay small and flat.
+
+// What an action writes into a property: a value as it is, or one worked out when it runs.
+export const AutomationValue = z
+  .union([
+    PropertyValue,
+    z.strictObject({ now: z.literal(true) }).describe("The date and time it runs."),
+    z
+      .strictObject({
+        today: z.literal(true),
+        amount: z.number().int().min(-10_000).max(10_000).optional(),
+        unit: z.enum(["day", "week", "month", "year"]).optional(),
+      })
+      .describe("The day it runs, plus amount units (default day)."),
+    z.strictObject({ me: z.literal(true) }).describe("Who made the change (an agent's person)."),
+    z
+      .strictObject({ copy: PropertyReference })
+      .describe("The value of this property on the page that set it off."),
+    z.strictObject({ add: z.number() }).describe("Numbers: the current value plus this."),
+  ])
+  .meta({ id: "AutomationValue" });
+export type AutomationValue = z.infer<typeof AutomationValue>;
+
+const AutomationValues = z.record(PropertyReference, AutomationValue);
+
+export const AutomationAction = z
+  .discriminatedUnion("type", [
+    z.strictObject({
+      type: z.literal("setValues"),
+      on: z
+        .union([z.literal("page"), z.strictObject({ relationPropertyId: PropertyReference })])
+        .optional()
+        .describe("The page itself (default), or every page it links to through a relation."),
+      values: AutomationValues.describe("Properties of the pages written to; null clears."),
+    }),
+    z.strictObject({
+      type: z.literal("addPage"),
+      databaseId: Uuid.describe("The collection the page is added to (this one or another)."),
+      title: z
+        .string()
+        .max(500)
+        .optional()
+        .describe('The new page\'s title; "{Property}" puts in a value of the page.'),
+      values: AutomationValues.optional(),
+      linkBack: PropertyReference.optional().describe(
+        "A relation of the new page's collection set to the page that set it off.",
+      ),
+    }),
+  ])
+  .meta({ id: "AutomationAction" });
+export type AutomationAction = z.infer<typeof AutomationAction>;
+
+export const AutomationTrigger = z
+  .discriminatedUnion("type", [
+    z.strictObject({ type: z.literal("pageAdded") }),
+    z.strictObject({
+      type: z.literal("valueChanged"),
+      propertyId: PropertyReference,
+      to: z
+        .strictObject({ op: FilterOp, value: FilterValue.optional() })
+        .optional()
+        .describe("Only when the new value matches, as a filter condition would."),
+    }),
+  ])
+  .meta({ id: "AutomationTrigger" });
+export type AutomationTrigger = z.infer<typeof AutomationTrigger>;
+
+export const MAX_AUTOMATIONS = 50;
+export const MAX_AUTOMATION_ACTIONS = 10;
+
+export const Automation = z
+  .object({
+    id: Uuid,
+    name: z.string().trim().min(1).max(200),
+    enabled: z.boolean().default(true),
+    trigger: AutomationTrigger,
+    actions: z.array(AutomationAction).min(1).max(MAX_AUTOMATION_ACTIONS),
+  })
+  .meta({ id: "Automation" });
+export type Automation = z.infer<typeof Automation>;
+export type AutomationInput = z.input<typeof Automation>;
+
+// A button property: pressing it on a page runs the actions on that page (database.pressButton).
+export const ButtonConfig = z
+  .object({
+    label: z.string().trim().max(100).optional().describe("Default: the property's name."),
+    actions: z.array(AutomationAction).max(MAX_AUTOMATION_ACTIONS),
+  })
+  .meta({ id: "ButtonConfig" });
+export type ButtonConfig = z.infer<typeof ButtonConfig>;
+
+// "" means no prefix (the runtime drops it).
+export const UniqueIdPrefix = z
+  .string()
+  .trim()
+  .max(16)
+  .regex(/^(?:[A-Za-z][A-Za-z0-9]*)?$/, "Letters and digits, starting with a letter");
+
+// One object for every type; the runtime checks which fields a type uses.
+export const PropertyConfig = z
+  .object({
+    options: z.array(SelectOption).optional().describe("select, multiSelect, status"),
+    numberFormat: NumberFormat.optional(),
+    decimals: z.number().int().min(0).max(10).optional(),
+    currency: z.string().length(3).optional().describe("ISO 4217 code, with numberFormat currency"),
+    includeTime: z.boolean().optional().describe("date: values carry a time"),
+    range: z.boolean().optional().describe("date: values may carry an end (start/end)"),
+    relation: RelationConfig.optional(),
+    rollup: RollupConfig.optional(),
+    expression: z.string().optional().describe("formula: an Obsidian Bases expression"),
+    prefix: UniqueIdPrefix.optional().describe(
+      'uniqueId: shown before the number ("LYD" → LYD-12)',
+    ),
+    button: ButtonConfig.optional().describe("button: its label and actions"),
+    // Keys of the property's entry in a .base file that Lydie does not use, kept for round trips.
+    extra: z.record(z.string(), z.unknown()).optional(),
+  })
+  .meta({ id: "PropertyConfig" });
+export type PropertyConfig = z.infer<typeof PropertyConfig>;
+
+// What operations accept: option ids may be left out (the handler mints and records them).
+export const PropertyConfigInput = PropertyConfig.extend({
+  options: z
+    .array(SelectOption.extend({ id: Uuid.optional() }))
+    .optional()
+    .describe("select, multiSelect, status"),
+}).meta({ id: "PropertyConfigSpec" });
+export type PropertyConfigInput = z.input<typeof PropertyConfigInput>;
+
+// What the agent-sized schema change takes: a button's actions are set in the app (or with
+// database.updateProperty), which keeps the MCP tool list small.
+export const PropertyConfigAgentInput = PropertyConfigInput.omit({ button: true }).meta({
+  id: "PropertyConfigAgentSpec",
+});
+
+// Frontmatter keys may not be empty or start with "file." / "formula." (Bases namespaces).
+export const PropertyKeyName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(128)
+  .refine((k) => !/^(file|formula|note|this)\./.test(k), "Reserved prefix");
+
+export const DatabaseProperty = z
+  .object({
+    id: Uuid,
+    workspaceId: WorkspaceId,
+    databaseId: Uuid,
+    name: z.string().trim().min(1).max(200).describe("Display name (Bases displayName)."),
+    type: PropertyType,
+    key: PropertyKeyName.describe(
+      "Stored types: the frontmatter key holding the value. Formulas, rollups, createdBy and " +
+        "updatedBy: the formula name in the .base file. Unused for title and created/updated time.",
+    ),
+    config: PropertyConfig,
+    sortKey: SortKey,
+    createdAt: Timestamp,
+    updatedAt: Timestamp,
+    deletedAt: Timestamp.nullable(),
+    createdBy: ActorRef.nullable().optional(),
+    updatedBy: ActorRef.nullable().optional(),
+  })
+  .meta({ id: "DatabaseProperty" });
+export type DatabaseProperty = z.infer<typeof DatabaseProperty>;
 
 // ---- Views
 
@@ -526,10 +639,64 @@ export const DatabaseSource = z
   .meta({ id: "DatabaseSource" });
 export type DatabaseSource = z.infer<typeof DatabaseSource>;
 
+// How a page of the database lays out its properties (LYD-488): some pinned in a compact row at
+// the top that stays when the properties are collapsed, some hidden behind "more", the rest in
+// order. Pages of different kinds (a bug, a feature) get different layouts by the value of one
+// select or status property (`PageLayouts.by`), so the kind is an ordinary value in the file.
+export const PageLayout = z
+  .object({
+    id: Uuid,
+    name: z.string().trim().min(1).max(200),
+    match: z
+      .array(z.string())
+      .default([])
+      .describe(
+        "Option names of the `by` property that pick this layout. Empty: the layout for pages no other layout matches.",
+      ),
+    pinned: z.array(PropertyReference).default([]).describe("Shown first, in a compact row."),
+    hidden: z.array(PropertyReference).default([]).describe('Shown only after "more".'),
+  })
+  .meta({ id: "PageLayout" });
+export type PageLayout = z.infer<typeof PageLayout>;
+
+export const PageLayouts = z
+  .object({
+    by: PropertyReference.nullable()
+      .default(null)
+      .describe(
+        "The select or status property whose value picks a page's layout; null: the first.",
+      ),
+    layouts: z.array(PageLayout).max(20).default([]),
+  })
+  .meta({ id: "PageLayouts" });
+export type PageLayouts = z.infer<typeof PageLayouts>;
+
+// The layout a page uses: the first whose `match` has the page's `by` value (any of them for a
+// list), else the first with no `match`, else the first. null when the database has none.
+export function pageLayoutOf(
+  layouts: PageLayouts | null | undefined,
+  value: unknown,
+): PageLayout | null {
+  const all = layouts?.layouts ?? [];
+  if (all.length === 0) return null;
+  if (layouts?.by) {
+    const values = (Array.isArray(value) ? value : [value]).filter(
+      (v): v is string => typeof v === "string" && v !== "",
+    );
+    const matched = all.find((l) => l.match.some((m) => values.includes(m)));
+    if (matched) return matched;
+  }
+  return all.find((l) => l.match.length === 0) ?? all[0]!;
+}
+
 export const DatabaseConfig = z
   .object({
     // Absent: "pages" (so configs written before sheets read as they were).
     rows: DatabaseRows.optional(),
+    // Absent: every property shown, in order.
+    pageLayouts: PageLayouts.optional(),
+    // Absent: none. Run in order, by the runtime, inside the operation that set them off.
+    automations: z.array(Automation).max(MAX_AUTOMATIONS).optional(),
     // Filter applied to every view (Bases top-level `filters`, minus the folder membership).
     filter: FilterNode.nullable().default(null),
     // The connector rows are synced from, if any.

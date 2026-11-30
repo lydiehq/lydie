@@ -8,7 +8,7 @@ import type {
   ViewType,
 } from "@lydie/contract";
 import { uuidFloor } from "@lydie/contract";
-import type { Db, Search } from "@lydie/runtime";
+import type { Db, Search, VersionStore } from "@lydie/runtime";
 import type { CommonPowerSyncDatabase, DifferentialWatchedQuery } from "@powersync/common";
 
 import { createChanges } from "./changes.ts";
@@ -26,6 +26,7 @@ import { PLAIN_TABLES } from "./schema.ts";
 import type { StoreMode } from "./schema.ts";
 import { createStatus } from "./status.ts";
 import type { StatusSource, StoreStatus } from "./status.ts";
+import { createVersionStore } from "./versions.ts";
 import { createYjsStore } from "./yjs.ts";
 import type { YjsStore } from "./yjs.ts";
 
@@ -162,6 +163,10 @@ export type Store = {
   // Locally persisted Yjs updates of collaborative bodies (structurally @lydie/sync's
   // YjsPersistence), so offline edits survive restarts. Device-only, never synced.
   readonly yjs: YjsStore;
+
+  // Snapshots of bodies for version history where there is no folder to keep them beside:
+  // `createRuntime({ versions: createSnapshotVersions(store.versions) })`. Device-only.
+  readonly versions: VersionStore;
 
   // Device-local window/tab layouts (JSON), never synced. See `@lydie/runtime/layout`.
   layouts: {
@@ -476,6 +481,7 @@ export async function createStore(
     live,
     queryView: views.queryView,
     yjs: createYjsStore(db),
+    versions: createVersionStore(db),
     liveView: (params, viewOptions) =>
       views.liveView(params, {
         throttleMs: coalesceMs(viewOptions),

@@ -9,7 +9,7 @@ import {
   convertValue,
   describeSkippedFiles,
 } from "@lydie/contract";
-import type { Color, PropertyValue, RelatedRow, SelectOption } from "@lydie/contract";
+import type { Color, FilterNode, PropertyValue, RelatedRow, SelectOption } from "@lydie/contract";
 import {
   AttachmentRegular,
   Button,
@@ -300,6 +300,7 @@ function PickList({
   onClose,
   onBackspaceEmpty,
   header,
+  footer,
   placeholder,
   emptyLabel = "No results",
 }: {
@@ -311,6 +312,8 @@ function PickList({
   onClose: PropertyEditorProps["onClose"];
   onBackspaceEmpty?: () => void;
   header?: ReactNode;
+  // Under the list (the relation picker's "Show all").
+  footer?: ReactNode;
   placeholder?: string;
   emptyLabel?: string;
 }) {
@@ -385,6 +388,7 @@ function PickList({
           </div>
         ))}
       </div>
+      {footer}
     </div>
   );
 }
@@ -837,22 +841,24 @@ function RelationEditor({
   const target = property.config.relation?.databaseId ?? null;
   const { definition } = useDatabase(target);
   const [query, setQuery] = useState("");
+  // The relation's own filter limits the choices ("only active projects"); "Show all" lifts it
+  // for this pick.
+  const limit = property.config.relation?.filter ?? null;
+  const [showAll, setShowAll] = useState(false);
   const titleId = definition?.properties.find((p) => p.type === "title")?.id ?? null;
   const q = query.trim();
+  const search: FilterNode | null =
+    q && titleId ? { type: "condition", propertyId: titleId, op: "contains", value: q } : null;
+  const limited = limit && !showAll ? limit : null;
+  const filter: FilterNode | null =
+    limited && search
+      ? { type: "group", combinator: "and", children: [limited, search] }
+      : (limited ?? search);
   const window = useDatabaseView(
     target && definition
       ? {
           databaseId: target,
-          view: {
-            config: {
-              filter:
-                q && titleId
-                  ? { type: "condition", propertyId: titleId, op: "contains", value: q }
-                  : null,
-              groupBy: null,
-              subGroupBy: null,
-            },
-          },
+          view: { config: { filter, groupBy: null, subGroupBy: null } },
           window: { offset: 0, limit: 50 },
         }
       : null,
@@ -878,8 +884,8 @@ function RelationEditor({
       query={query}
       setQuery={setQuery}
       items={items}
-      placeholder="Search rows…"
-      emptyLabel={window.isLoading ? "Loading…" : "No matching rows"}
+      placeholder="Search pages…"
+      emptyLabel={window.isLoading ? "Loading…" : "No matching pages"}
       onClose={onClose}
       header={
         selected.length > 0 ? (
@@ -888,6 +894,19 @@ function RelationEditor({
               wrap
               rows={selected.map((id) => ({ id, title: titles.get(id) ?? "Untitled" }))}
             />
+          </div>
+        ) : null
+      }
+      footer={
+        limit ? (
+          <div
+            className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-gray-500"
+            data-testid="relation-limit"
+          >
+            <span>{showAll ? "Showing every page" : "Showing the pages this property offers"}</span>
+            <Button variant="ghost" size="xs" onPress={() => setShowAll(!showAll)}>
+              {showAll ? "Only offered" : "Show all"}
+            </Button>
           </div>
         ) : null
       }

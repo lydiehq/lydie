@@ -5,7 +5,8 @@
 // groupBy, groupOrder, limit, columnSize, summaries, rowHeight, card image settings, list markers.
 // What Bases cannot express lives under `lydie:` keys (top level and per view): stable ids,
 // property types and options, relations, rollups, sub-grouping, hidden columns, calendar settings,
-// and `rows: records` for a sheet.
+// page layouts, automations, and `rows: records` for a sheet (button properties are an empty
+// formula plus their config in the lydie block).
 // Keys Lydie does not know are kept (`config.extra`) and written back.
 //
 // Precedence when reading: native keys win. Lydie-only details are used where they still agree
@@ -14,11 +15,13 @@
 //
 // This module works on the parsed object; `./base-file.ts` reads and writes the YAML text.
 import type {
+  Automation,
   DatabaseConfig,
   DatabaseSource,
   DefinitionInput,
   FilterNode,
   GroupBy,
+  PageLayouts,
   PropertyConfig,
   PropertyInput,
   PropertyType,
@@ -30,8 +33,11 @@ import type {
   ViewType,
 } from "./entities.ts";
 import {
+  Automation as AutomationSchema,
   DatabaseConfig as DatabaseConfigSchema,
   DatabaseSource as DatabaseSourceSchema,
+  MAX_AUTOMATIONS,
+  PageLayouts as PageLayoutsSchema,
   PROPERTY_TYPES,
   ViewConfig as ViewConfigSchema,
 } from "./entities.ts";
@@ -151,7 +157,10 @@ export function toBaseObject(def: BaseDefinition, options: ToBaseOptions = {}): 
     if (p.type === "formula") formulas[p.key] = p.config.expression ?? "";
     else if (p.type === "rollup") {
       formulas[p.key] = rollupFormula(p, def.properties, options.resolveProperty);
-    } else if (p.type === "createdBy" || p.type === "updatedBy") formulas[p.key] = "null";
+    } else if (p.type === "createdBy" || p.type === "updatedBy" || p.type === "button") {
+      // Bases has no such type: an empty formula column, the lydie block keeps the rest.
+      formulas[p.key] = "null";
+    }
   }
   if (Object.keys(formulas).length > 0) out.formulas = formulas;
 
@@ -173,6 +182,8 @@ export function toBaseObject(def: BaseDefinition, options: ToBaseOptions = {}): 
   if (def.config.templateIds.length > 0) lydie.templates = [...def.config.templateIds];
   if (def.config.filter) lydie.filter = clone(def.config.filter);
   if (def.config.source) lydie.source = clone(def.config.source);
+  if (def.config.pageLayouts) lydie.pageLayouts = clone(def.config.pageLayouts);
+  if (def.config.automations?.length) lydie.automations = clone(def.config.automations);
   lydie.properties = def.properties.map((p) => {
     const { extra: _extra, expression: _expression, ...config } = p.config;
     return { id: p.id, ref: propertyRefString(p), type: p.type, ...clone(config) };
@@ -186,6 +197,27 @@ export function toBaseObject(def: BaseDefinition, options: ToBaseOptions = {}): 
 function readSource(value: unknown): DatabaseSource | null {
   const parsed = DatabaseSourceSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
+}
+
+// `lydie.pageLayouts` as written by `toBase`; a hand edit that no longer parses drops the layouts
+// (every property shows) rather than failing the whole file.
+function readPageLayouts(value: unknown): { pageLayouts?: PageLayouts } {
+  if (value === undefined) return {};
+  const parsed = PageLayoutsSchema.safeParse(value);
+  return parsed.success ? { pageLayouts: parsed.data } : {};
+}
+
+// `lydie.automations` as written by `toBase`. One that no longer parses (a hand edit) is left out
+// with a warning; the others stay.
+function readAutomations(value: unknown, warnings: string[]): { automations?: Automation[] } {
+  if (!Array.isArray(value)) return {};
+  const automations: Automation[] = [];
+  for (const raw of value) {
+    const parsed = AutomationSchema.safeParse(raw);
+    if (parsed.success) automations.push(parsed.data);
+    else warnings.push("Skipped an automation that could not be read");
+  }
+  return automations.length > 0 ? { automations: automations.slice(0, MAX_AUTOMATIONS) } : {};
 }
 
 function viewToBase(
@@ -453,6 +485,8 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
     source: readSource(lydie.source),
     extra,
     ...(lydie.rows === "records" ? { rows: "records" } : {}),
+    ...readPageLayouts(lydie.pageLayouts),
+    ...readAutomations(lydie.automations, warnings),
   });
 
   const usedViewIds = new Set<string>();

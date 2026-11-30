@@ -3,7 +3,7 @@
 // a cell subscribes to the interaction store only for whether it is selected, so moving the active
 // cell re-renders the two cells it leaves and enters (the outline itself is the overlay's).
 import { docPath, PageLink, useApp } from "@lydie/plugin-api";
-import { PropertyValueView, relatedRows, rowValue } from "@lydie/plugin-api/databases";
+import { ButtonValue, PropertyValueView, relatedRows, rowValue } from "@lydie/plugin-api/databases";
 import type { ViewRow } from "@lydie/plugin-api/databases";
 import { inRect, rectOf, useStoreSelector } from "@lydie/plugin-api/grid";
 import type { GridStore, GridStoreState } from "@lydie/plugin-api/grid";
@@ -223,6 +223,8 @@ const GridCell = memo(function GridCell({
         />
       ) : property.type === "title" ? (
         <TitleContent row={row} wrap={wrap} hovered={hovered} peeked={peeked} />
+      ) : property.type === "button" ? (
+        <ButtonValue property={property} rowId={row.id} />
       ) : (
         <PropertyValueView
           property={property}

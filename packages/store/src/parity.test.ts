@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
 
-import { createRuntime } from "@lydie/runtime";
-import type { Runtime } from "@lydie/runtime";
+import { createMemoryVersionStore, createRuntime, createSnapshotVersions } from "@lydie/runtime";
+import type { Runtime, VersionStore } from "@lydie/runtime";
 import { createMemoryPorts } from "@lydie/runtime/memory";
 
 import { closeTestStores, openTestStore } from "./test-utils.ts";
@@ -12,12 +12,18 @@ const agent = { type: "agent", id: "a1", app: "claude", onBehalfOf: "u1" } as co
 
 afterEach(closeTestStores);
 
-// Deterministic ids and clock so both backends produce identical results.
-function deterministic() {
+// Deterministic ids and clock so both backends produce identical results. Version history is
+// snapshots over each backend's own store (the memory one, or the database's table).
+function deterministic(store: VersionStore) {
   let tick = Date.parse("2026-11-12T10:00:00.000Z");
   let n = 0;
   const uuid = () => `0193a5e2-7c3b-7000-8000-${String(n++).padStart(12, "0")}`;
-  return { clock: { now: () => new Date((tick += 1000)) }, ids: { uuid } };
+  const ids = { uuid };
+  return {
+    clock: { now: () => new Date((tick += 1000)) },
+    ids,
+    versions: createSnapshotVersions(store, { ids }),
+  };
 }
 
 // Exercises every operation and returns everything the queries say afterwards.
@@ -102,6 +108,24 @@ async function scenario(runtime: Runtime) {
         search: "DRAFT",
       })
     ).items,
+    versions: await versionHistory(runtime, atlas.id),
+  };
+}
+
+// Another author's edit, a restore of the first version, and its undo.
+async function versionHistory(runtime: Runtime, id: string) {
+  const { ops } = runtime;
+  await runtime.as(agent).doc.updateBody({ id, markdown: "Atlas, rewritten." });
+  const before = (await ops.doc.listVersions({ id })).versions;
+  const first = await ops.doc.getVersion({ id, versionId: before.at(-1)!.id });
+  const restored = await ops.doc.restoreVersion({ id, versionId: first.version.id });
+  await runtime.history.undo();
+  return {
+    before,
+    first,
+    restored,
+    after: (await ops.doc.listVersions({ id })).versions,
+    body: (await ops.doc.get({ id, includeBody: true })).body?.markdown,
   };
 }
 
@@ -124,8 +148,12 @@ async function allActivity(runtime: Runtime) {
 describe("SQLite and memory ports agree", () => {
   it("on every operation and query", async () => {
     const { store } = await openTestStore();
-    const sqlite = createRuntime({ ...store.ports, actor: user, ...deterministic() });
-    const memory = createRuntime({ ...createMemoryPorts(), actor: user, ...deterministic() });
+    const sqlite = createRuntime({ ...store.ports, actor: user, ...deterministic(store.versions) });
+    const memory = createRuntime({
+      ...createMemoryPorts(),
+      actor: user,
+      ...deterministic(createMemoryVersionStore()),
+    });
     const fromSqlite = await scenario(sqlite);
     const fromMemory = await scenario(memory);
     expect(fromSqlite).toEqual(fromMemory);
@@ -180,6 +208,15 @@ describe("SQLite and memory ports agree", () => {
     expect(
       fromSqlite.activity.filter((a) => a.type === "doc.purged").map((a) => a.targetTitle),
     ).toEqual(expect.arrayContaining(["Agent draft", "Tmp"]));
+    expect(fromSqlite.versions.before.map((v) => v.kind)).toEqual(["auto", "auto"]);
+    expect(fromSqlite.versions.first.markdown).toContain("Goals for the year");
+    expect(fromSqlite.versions.after.map((v) => v.kind)).toEqual([
+      "auto",
+      "restore",
+      "auto",
+      "auto",
+    ]);
+    expect(fromSqlite.versions.body).toBe("Atlas, rewritten.");
   });
 });
 

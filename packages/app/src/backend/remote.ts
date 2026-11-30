@@ -276,6 +276,9 @@ export async function createRemoteBackend(
         if (!found) return unwrap(await client.request("attachmentRemoteUrl", { id }));
         return URL.createObjectURL(new Blob([found.data as BlobPart], { type: found.contentType }));
       },
+      async read(id) {
+        return unwrap(await client.request("attachmentRead", { id }))?.data ?? null;
+      },
     },
     layouts: {
       load: async (id) => unwrap(await client.request("layoutLoad", { id })),

@@ -52,7 +52,9 @@ type Backend = {
   query(name, params): Promise<Row[]>;  // the same queries, once
   history: { undo(scope?), redo(scope?), canUndo, canRedo, state(scope) /* sync, stable */, subscribe };
   status: { get, subscribe, dismissRejected? };   // BackendStatus below
-  attachments: { add({ workspaceId, documentId?, filename, contentType, data }), url(id) };
+  attachments: { add({ workspaceId, documentId?, filename, contentType, data }), url(id),
+    read?(id) /* the bytes when on this device, else null: for viewers that read the file, since
+    a page's CSP does not let it fetch `blob:` URLs */ };
   layouts: { load(id), save(id, layout) };
   documents?: { open(id) → DocumentSession, conflicts(), resolveConflict(id) };  // Electron folder
   //   windows only: the file bridge's editing sessions. DocumentSession { source, update(doc),
@@ -130,6 +132,15 @@ DocumentSlotDef { id, slot: "actions" | "top" | "header" | "body", order?, compo
 //   inside the doc view: actions at the right of the top bar, before the ••• menu (Share); top slots above the title, header slots under it (properties); body slots replace the
 //   editor and chain (return `fallback` for documents a slot does not handle, e.g. non-databases).
 //   The doc view renders them with <DocumentSlots slot docId tab? fallback? />.
+useDocumentHead() → DocumentHead { collapsed, setCollapsed(collapsed) } | null   // (src/document-head.tsx)
+//   the doc view's head (cover, icon, title, "top" and "header" slots), for a body slot to fold
+//   away so the body gets the tab. Provided by the doc view (`DocumentHeadProvider`) only where
+//   the page does not scroll and its body fills it (a collection's own page: the views scroll
+//   inside); null elsewhere, and the slot lays itself out as a page of text. The state is the
+//   view's (per tab, kept with the tab, unfolded for a page opened anew); the slot only asks.
+//   Whatever moves with the head (the body's own part of it, a title that takes its place) uses
+//   DOCUMENT_HEAD_TRANSITION (classes: 240 ms ease-out, none with reduced motion) /
+//   DOCUMENT_HEAD_TRANSITION_MS, so they move as one.
 AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, side?, state?,
   after? /* a page being created: the open waits for it, dropped if it fails */,
   focus? /* split only; false: the pane it was opened from stays the focused one */ }),
@@ -315,6 +326,10 @@ useAttachmentNamed(filename | null) → { attachment | null, isLoading }   // by
   // caller renders only when its own attachment changes
 useAttachmentUrl(id | url | null) → URL | null   // an http(s) URL as is, else the attachment's URL
   // for this id only (null while it loads); object URLs are revoked on change and unmount
+useAttachmentBytes(id | null) → { bytes: Uint8Array | null | undefined, retry() }   // undefined
+  // while loading; null when they cannot be had, asked for again when the browser is back online
+  // or on retry();
+  // loadAttachmentBytes(backend.attachments, id): `read`, else a fetch of the server's signed link
 decodeEntities(text, names = HTML_ENTITIES) → string   // character references and named
   // entities without a DOM; a reference that is no character becomes U+FFFD (XML_ENTITIES for XML)
 COVER_COLORS (name → class, type CoverColor; solid 400-600 shades, the same in both
@@ -332,10 +347,16 @@ pageRowViewParams(definition, { title }) → DatabaseViewParams | null   // the 
 useMembers() → Map<userId, WorkspaceMemberRow>
 PropertyEditor({ property: PropertyLike, value, related?, initialText?, rowId?, onChange(value),
   onClose("commit" | "cancel" | "tab" | "shiftTab") })   // per-type editors, shared by every plugin
+  // (the relation picker offers only the pages `relation.filter` matches, with "Show all")
 EditorPopover({ anchor, label, cover /* anchor height */, onClose, fill?, strong?, nonModal? })
   // the popover an editor opens in, over the value (it pops out of its cell or row, as in Notion);
   // fill: as wide as the anchor (text fields), else the editor's own width (pickers). The table
   // (nonModal) and the properties panel use it
+ButtonValue({ property, rowId, isDisabled? }), buttonLabel(property)   // a button property on one
+  // page (LYD-501): pressing it runs `database.pressButton` (one undo step on the app's history
+  // scope, an error toast on failure); it keeps pointer and key events from the cell, card or row
+  // around it, so the table does not start editing. PropertyValueView knows no row, so the table,
+  // cards, the list and the properties panel render this for `button` properties instead
 PropertyValueView({ property, value, related?, wrap?, maxRelated? }), OptionPill, RelationChips
   ({ rows, wrap?, max? }: pills; with `max`, one line of as many as fit (at most `max`) and the
   rest as "+N" on that line; hover preview via `links` "preview"
@@ -375,7 +396,7 @@ that changes with the hosted service, not the stable plugin surface.
 AccountApi { apiUrl, scope, wanted, state: Observable<AccountState>, signIn /* rejects with code
   "two_factor_required" */, verifySignIn({ code, method: "app" | "backup" }), twoFactor: { hasPassword(),
   enable(password) → { uri, backupCodes }, confirm(code), disable(password), backupCodes(password) } | null
-  /* AccountUser.twoFactorEnabled */, setImage(image | null) /* a URL or a drawn SVG data: URL;
+  /* AccountUser.twoFactorEnabled; AccountUser.admin: a Lydie admin, who sees features not out yet */, setImage(image | null) /* a URL or a drawn SVG data: URL;
   null: the generated avatar */, signUp, signOut,
   signInWith("google", { then? }) /* web: leaves the page; desktop: system browser */,
   cancelSignInWith(), takeProviderReturn() /* { then, error } once after the web app returns */,

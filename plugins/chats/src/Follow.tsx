@@ -4,18 +4,9 @@ import { docPath, pageColumnClass, useApp } from "@lydie/plugin-api";
 import type { EditorOverlayProps, ViewProps } from "@lydie/plugin-api";
 import type { EditorState, Transaction } from "@lydie/plugin-api/editor";
 import { WorkStatus } from "@lydie/plugin-api/ui";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 
-import { isPresent, offerSpot, RANK } from "./caret.ts";
-import {
-  editArmed,
-  isReading,
-  pageChat,
-  revealRequested,
-  subscribe,
-  writingKeyOf,
-  writingOf,
-} from "./follow.ts";
+import { editArmed, revealRequested, subscribe, writingKeyOf, writingOf } from "./follow.ts";
 import { GHOST_MS, ghostOf } from "./ghost.ts";
 import {
   changedBlocks,
@@ -47,23 +38,6 @@ export function WritingView({ tab }: ViewProps) {
   const app = useApp();
   const writing = useWriting(tab.path);
   const docId = writing?.docId ?? null;
-  const heading = useRef<HTMLHeadingElement>(null);
-  const key = writingKeyOf(tab.path);
-
-  // The agent's caret waits after the title, where the text will start.
-  useEffect(() => {
-    const chatId = key?.split("/")[0];
-    if (!chatId) return;
-    return offerSpot(chatId, `writing:${key}`, () => {
-      const el = heading.current;
-      if (!el || el.offsetParent === null) return null;
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      const box = [...range.getClientRects()].at(-1);
-      if (!box) return null;
-      return { x: box.right + 3, y: box.top, height: box.height, rank: RANK.composing };
-    });
-  }, [key]);
 
   useEffect(() => {
     if (docId) app.navigateTab(tab.id, docPath(docId));
@@ -84,10 +58,7 @@ export function WritingView({ tab }: ViewProps) {
     <div className="flex min-h-0 grow flex-col overflow-hidden" aria-busy="true">
       <div className="h-9 shrink-0" />
       <div className={`${pageColumnClass(false)} pt-12`}>
-        <h1
-          ref={heading}
-          className="my-2 animate-in py-2 text-[1.75rem] leading-tight font-medium tracking-[-0.05rem] text-gray-950 duration-300 fade-in motion-reduce:animate-none"
-        >
+        <h1 className="my-2 animate-in py-2 text-[1.75rem] leading-tight font-medium tracking-[-0.05rem] text-gray-950 duration-300 fade-in motion-reduce:animate-none">
           {writing.title}
         </h1>
         <WorkStatus label="Writing" className="mb-3" />
@@ -112,15 +83,14 @@ export function WritingTabTitle({ path }: { path: string }) {
 
 // Editors that show a page an agent wrote moments ago reveal its text, once. An editor made at
 // that moment already does (the extension's first state); this is for one whose text arrives
-// after it, and it runs before the browser paints, so the text is not shown whole first. While
-// the reveal runs, the agent's caret travels with it.
-export function RevealOverlay({ editor, docId, tabId }: EditorOverlayProps) {
+// after it, and it runs before the browser paints, so the text is not shown whole first.
+export function RevealOverlay({ editor, docId }: EditorOverlayProps) {
   const requested = useSyncExternalStore(
     subscribe,
     () => revealRequested(docId),
     () => false,
   );
-  // A reveal that started with the editor is under way already: the caret joins it.
+  // A reveal that started with the editor is under way already: the page follows it.
   const [run, setRun] = useState<RevealRun | null>(() => revealRuns.get(editor.view) ?? null);
 
   useLayoutEffect(() => {
@@ -152,7 +122,7 @@ export function RevealOverlay({ editor, docId, tabId }: EditorOverlayProps) {
   }, [editor, requested]);
 
   // A page the agent is editing: when the change lands here, the passage it replaces dims and
-  // gives way, and the new one is written in where it was. Until then the caret waits.
+  // gives way, and the new one is written in where it was.
   const armed = useSyncExternalStore(
     subscribe,
     () => editArmed(docId),
@@ -210,12 +180,9 @@ export function RevealOverlay({ editor, docId, tabId }: EditorOverlayProps) {
     };
   }, [armed, editor]);
 
-  // While the reveal runs, the page follows the writing down (unless it is scrolled by hand),
-  // and when it is over the caret rests where the writing ended.
-  const rest = useRef<number | null>(null);
+  // While the reveal runs, the page follows the writing down (unless it is scrolled by hand).
   useEffect(() => {
     if (!run) return;
-    rest.current = null;
     let frame = 0;
     let handScrolled = false;
     const scroller = editor.view.dom.closest<HTMLElement>("[data-scroll-root]");
@@ -226,7 +193,6 @@ export function RevealOverlay({ editor, docId, tabId }: EditorOverlayProps) {
     const tick = () => {
       const position = editor.isDestroyed ? null : revealPosition(run, Date.now());
       if (position === null) {
-        rest.current = run.ends.at(-1) ?? null;
         setRun(null);
         return;
       }
@@ -243,36 +209,6 @@ export function RevealOverlay({ editor, docId, tabId }: EditorOverlayProps) {
       scroller?.removeEventListener("wheel", onWheel);
     };
   }, [editor, run]);
-
-  // The caret of the chat whose agent is at this page: at the word being written, at the end
-  // of what it wrote until its turn is over, or at the top while it reads or is about to edit.
-  const chatId = useSyncExternalStore(
-    subscribe,
-    () => pageChat(docId),
-    () => null,
-  );
-  useEffect(() => {
-    if (!chatId) return;
-    return offerSpot(chatId, `page:${docId}:${tabId ?? ""}`, () => {
-      const { view } = editor;
-      if (editor.isDestroyed || !(view.dom instanceof HTMLElement)) return null;
-      if (view.dom.offsetParent === null) return null;
-      const at = (position: number, rank: number) => {
-        const box = view.coordsAtPos(Math.min(position, editor.state.doc.content.size));
-        return { x: box.right, y: box.top, height: Math.max(14, box.bottom - box.top), rank };
-      };
-      const writing = run ? revealPosition(run, Date.now()) : null;
-      if (writing !== null) return at(writing, RANK.writing);
-      if (!isPresent(chatId)) {
-        rest.current = null;
-        return null;
-      }
-      if (rest.current !== null) return at(rest.current, RANK.waiting);
-      if (editArmed(docId)) return at(1, RANK.waiting);
-      if (isReading(docId)) return at(1, RANK.reading);
-      return null;
-    });
-  }, [chatId, docId, editor, run, tabId]);
 
   return null;
 }

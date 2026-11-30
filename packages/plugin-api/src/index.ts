@@ -3,6 +3,7 @@ export * from "./plugin.ts";
 export * from "./react.tsx";
 export { ContributionBoundary } from "./contribution-boundary.tsx";
 export * from "./document-slots.tsx";
+export * from "./document-head.tsx";
 export * from "./link-preview.tsx";
 export * from "./doc-card.tsx";
 export * from "./doc-summary.ts";
@@ -46,6 +47,7 @@ export type {
   Actor,
   ActorRef,
   HistorySession,
+  Attachment,
 } from "@lydie/contract";
 // Ids, in either spelling.
 export { normalizeId } from "@lydie/contract";

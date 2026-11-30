@@ -1,9 +1,6 @@
 // Databases on disk: a database is a folder of rows plus `<Folder>/<Folder>.base` (Obsidian Bases
 // syntax, Lydie-only settings under `lydie:`; @lydie/contract's toBase/fromBase). Pure helpers;
 // the bridge decides when to read and write.
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-
 import type {
   DatabaseDefinition,
   DefinitionInput,
@@ -11,6 +8,8 @@ import type {
   ViewInput,
 } from "@lydie/contract";
 import { parse as parseYaml } from "yaml";
+
+import type { VaultFiles } from "./files.ts";
 
 export { BASE_EXT, baseDefinitionOf, baseFileFor } from "@lydie/contract";
 
@@ -54,9 +53,11 @@ export function baseIdOf(text: string): string | null {
 
 // Obsidian's property types (`.obsidian/types.json`), for note properties a .base file uses
 // without a Lydie type. Read-only.
-export async function obsidianTypes(root: string): Promise<Record<string, string>> {
+export async function obsidianTypes(files: VaultFiles): Promise<Record<string, string>> {
   try {
-    const parsed = JSON.parse(await readFile(join(root, ".obsidian", "types.json"), "utf8")) as {
+    const text = await files.readText(".obsidian/types.json");
+    if (text === null) return {};
+    const parsed = JSON.parse(text) as {
       types?: Record<string, unknown>;
     };
     const out: Record<string, string> = {};

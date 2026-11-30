@@ -90,9 +90,36 @@ function scopeKey(scope: WorkspaceScope): string {
   }
 }
 
+// Windows and Linux: the tab row is the title bar, and the system draws its window buttons over
+// its right end (Window Controls Overlay). `LYDIE_NATIVE_TITLE_BAR=1` keeps the system's frame,
+// for Linux desktops where the overlay does not work or is not wanted.
+const overlay = !isMac && process.env.LYDIE_NATIVE_TITLE_BAR !== "1";
+// As tall as the tab row: the buttons span it, as a browser's do beside its tabs.
+const OVERLAY_HEIGHT = 40;
+// Until the page measures the buttons (`navigator.windowControlsOverlay`, in the preload): three
+// 46 px buttons, as Windows draws them.
+const OVERLAY_INSET_RIGHT = 138;
+
+// The window background behind the tab row (`--color-canvas` in packages/ui) and a symbol colour
+// for each theme. `nativeTheme` follows the app's theme (`app:set-color-scheme`).
+function overlayStyle() {
+  const dark = nativeTheme.shouldUseDarkColors;
+  return dark
+    ? { color: "#121212", symbolColor: "#d4d4d4", height: OVERLAY_HEIGHT }
+    : { color: "#faf9f6", symbolColor: "#3f3f3f", height: OVERLAY_HEIGHT };
+}
+
 function titleBar(win: BrowserWindow | null): TitleBar {
-  if (!isMac) return { style: "native", height: 0, insetLeft: 0, insetRight: 0 };
   const fullscreen = win?.isFullScreen() ?? false;
+  if (overlay) {
+    return {
+      style: "overlay",
+      height: OVERLAY_HEIGHT,
+      insetLeft: 0,
+      insetRight: fullscreen ? 0 : OVERLAY_INSET_RIGHT,
+    };
+  }
+  if (!isMac) return { style: "native", height: 0, insetLeft: 0, insetRight: 0 };
   // Three 12 px buttons with 8 px gaps after the 16 px offset, plus breathing room.
   return {
     style: "hidden-inset",
@@ -131,7 +158,19 @@ export class WindowManager {
   private readonly byContents = new Map<number, WindowContext>();
   private lastFocusedId: string | null = null;
 
-  constructor(private readonly env: WindowEnvironment) {}
+  constructor(private readonly env: WindowEnvironment) {
+    // The window buttons' colours follow the theme, when the app or the system changes it.
+    if (overlay) nativeTheme.on("updated", () => this.restyleOverlays());
+  }
+
+  private restyleOverlays() {
+    const style = overlayStyle();
+    for (const context of this.all()) {
+      if (context.win.isDestroyed()) continue;
+      context.win.setTitleBarOverlay(style);
+      context.win.setBackgroundColor(style.color);
+    }
+  }
 
   all(): WindowContext[] {
     return [...this.byContents.values()];
@@ -227,7 +266,8 @@ export class WindowManager {
     const bootstrap: WindowBootstrap = {
       windowId: id,
       scope: Object.freeze(scope),
-      capabilities: this.env.capabilities,
+      // The window decides its title bar (`LYDIE_NATIVE_TITLE_BAR` included).
+      capabilities: { ...this.env.capabilities, customTitleBar: isMac || overlay },
       app: this.env.appInfo,
       window: windowState(null),
       update: this.env.updateState(),
@@ -244,6 +284,7 @@ export class WindowManager {
       backgroundColor: nativeTheme.shouldUseDarkColors ? "#121212" : "#faf9f6",
       title: scope.kind === "local" ? scope.folder.name : "Lydie",
       ...(isMac ? { titleBarStyle: "hiddenInset", trafficLightPosition: TRAFFIC_LIGHTS } : {}),
+      ...(overlay ? { titleBarStyle: "hidden", titleBarOverlay: overlayStyle() } : {}),
       webPreferences: {
         preload: this.env.preload,
         contextIsolation: true,

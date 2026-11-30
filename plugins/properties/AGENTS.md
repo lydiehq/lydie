@@ -21,11 +21,13 @@ Licence: AGPL-3.0-only.
 
 ## The decision this plugin implements
 
-**Properties belong to collections.** A collection (a `database` in the code) is a page whose
-sub-pages share properties and views; any page with sub-pages can become one. A page gets typed
-properties by being in a collection; a page outside one gets no free-form custom properties from
-the UI. Existing frontmatter is never lost or hidden (Lydie works on Obsidian vaults): a page that
-has frontmatter keeps showing and editing it.
+**Shared properties belong to collections; a page outside one has its own frontmatter keys.** A
+collection (a `database` in the code) is a page whose sub-pages share properties and views. It is
+made as a collection ("New collection", the slash item, "New sheet", a CSV import) and stays one:
+nothing here turns a page into a collection or back (the `database.create { documentId }` and
+`database.delete` operations remain for agents and the API, not for this UI). A page outside a
+collection keeps its own keys: properties added there are that page's frontmatter, nothing else's.
+Existing frontmatter is never lost or hidden (Lydie works on Obsidian vaults).
 
 ## What it does
 
@@ -41,6 +43,20 @@ A `documents` header slot (`properties`), hidden on collection pages. Four situa
   and the inferred type (a list's values become its options), so every page's existing values under
   that key show without being rewritten. Keys the collection fixes (title `name`, `ctime`, `mtime`)
   or reserved prefixes (`file.` …) get no such action (`canAdopt`).
+  **Page layouts** (LYD-488, `Layouts.tsx`): the collection's `config.pageLayouts` decides per page
+  which properties are pinned (a compact row of cells above the header, shown while the rest is
+  collapsed; computed values are then still read), shown, or hidden behind "N more properties".
+  A page's layout is picked by the value of one select or status property (`by`;
+  `pageLayoutOf` in the contract: the layout whose `match` has the value, else the one with no
+  `match`, else the first), so the kind of page is an ordinary value. "Layout" beside the header
+  (quiet until hovered, or naming the page's layout when there are several) opens the editor:
+  the layouts, name, "Pages pick a layout by", "Used when {Kind} is" (an option belongs to one
+  layout), "Use for this page" (sets the value), and Pinned / Shown / Hidden per property; each
+  change is one `database.update { pageLayouts }`. Without layouts every property shows; the first
+  edit saves a "Default" layout.
+  A **button** property (LYD-501) shows the shared `ButtonValue` instead of a value: pressing it
+  runs its actions on the page (`database.pressButton`); its actions are set from the collection's
+  column menu ("Edit button…").
 - **A page shared without its collection** (LYD-247: a guest receives the page and the collection's
   `database_properties`, not the collection or its views; `database.properties` live query): the
   definitions in order, values edited by key with `doc.setProperties`, no schema editing, no "Add
@@ -48,21 +64,16 @@ A `documents` header slot (`properties`), hidden on collection pages. Four situa
 - **A page outside a collection with frontmatter**: "Properties", the frontmatter keys in order;
   types read from the values (`infer.ts`, as Obsidian does), with the last type chosen for a key
   remembered per device as the tie-breaker. Edit, rename (one `doc.setProperties` with set + unset),
-  change type (`convertValue`), remove. No free add: "+ Add property" opens `CollectionPrompt`,
-  which says properties are shared by the pages of a collection and offers:
-  - with a parent page: "Make {Parent} a collection", stating "{Parent} will show its {n}
-    sub-pages as a collection. Its text stays." On confirm, one transaction (`makeCollection`):
-    `database.create { documentId: parent }`, a `database.addProperty` per key this page has (same
-    key, inferred type), then the property the user named and typed.
-  - at the top level: "Move to a collection…", a `PickerDialog` over `database.list`, then
-    `doc.move` under the chosen collection (its keys then show under "Not in {Collection}").
-  - in a connected folder (`useConnectedPage`: a GitHub repository's pages, marked by the
-    publishing plugin): no prompt. The frontmatter is the file's own, set file by file for whatever
-    builds the site (`sidebar`, `showTitle`), so "+ Add property" (`AddToPage`) adds a key to this
-    page alone: name and type (`PAGE_TYPES`, no catalogue), `doc.setProperties` with the type's
-    starting value, the type remembered for the key.
+  change type (`convertValue`), remove. "+ Add property" (`AddToPage`, "Adds a property to this
+  page only.") adds a key to this page alone: name and type (`PAGE_TYPES`, no catalogue),
+  `doc.setProperties` with the type's starting value, the type remembered for the key. Under the
+  form, a secondary "Move to a collection…" (`MoveToCollection.tsx`: a `PickerDialog` over
+  `database.list`, then `doc.move` under the chosen collection, whose properties the page then
+  has; its own keys show under "Not in {Collection}"). In a connected folder (`useConnectedPage`:
+  a GitHub repository's pages, marked by the publishing plugin) there is no move: the frontmatter
+  is the file's own, set file by file for whatever builds the site (`sidebar`, `showTitle`).
 - **A page outside a collection with no frontmatter**: nothing, and no page-menu entry either: it
-  gets properties by being moved into a collection or by making its parent one.
+  gets properties by being moved into a collection.
 
 Page options (`icon`, `cover`, `cover-position`, `full-width`: `PAGE_OPTION_KEYS` in the plugin
 API) are frontmatter but not properties: they never show here, in either group, and are never
@@ -84,8 +95,7 @@ with icons. If the tree's rows change, change `ui.tsx` with them.
 
 ### The catalogue (property reuse)
 
-Adding a property to a collection (the row panel's "+ Add property" and "Make … a collection")
-suggests properties other collections have whose name starts with what was typed ("Status · from
+Adding a property to a collection (the row panel's "+ Add property") suggests properties other collections have whose name starts with what was typed ("Status · from
 Projects · 4 options"); picking one copies name, type and settings (new option ids). Derived on
 open from `database.list` and `database.get` (`backend.query`); nothing stored. Relations, rollups
 and formulas are not suggested (their settings point at other properties).
@@ -93,7 +103,8 @@ and formulas are not suggested (their settings point at other properties).
 ## Layout
 
 - `PropertiesPanel.tsx`: the slot, the four situations, `PropertyRow`, property menus.
-- `CollectionPrompt.tsx`: the prompt, `makeCollection`, `MoveToCollection`.
+- `MoveToCollection.tsx`: "Move to a collection…", `notifyFailure`, `TYPES_KEY`.
+- `Layouts.tsx`: page layouts: `layoutOfPage`, `placeProperties`, `LayoutButton`, `LayoutEditor`.
 - `PropertyForm.tsx`: name + type + catalogue suggestions.
 - `ui.tsx`: the tree-row classes, `IconBox`, `TypeGrid`, menu parts.
 - `collection.ts` (pure): stray keys, `canAdopt`, `adoptedProperty`, catalogue helpers.
@@ -102,8 +113,8 @@ and formulas are not suggested (their settings point at other properties).
 ## Tests
 
 `bun test`: `infer.test.ts`, `collection.test.ts`, `PropertyEditor.test.tsx` (the shared editors
-in a DOM), `SharedRow.test.tsx` (LYD-247) and `Collections.test.tsx` (fake backend: nothing for a
-loose page without frontmatter, frontmatter editable and no free add, "Make … a collection" as one
-transaction adopting the keys, move into a collection, a key added to a connected folder's page,
+in a DOM), `SharedRow.test.tsx` (LYD-247), `Layouts.test.tsx` (pinned/hidden by a page's kind, the editor) and `Collections.test.tsx` (fake backend: nothing for a
+loose page without frontmatter, frontmatter editable, a key added to a loose page (never its parent
+made a collection), move into a collection, a key added to a connected folder's page (no move),
 "Not in …" and "Add to collection", catalogue suggestions). End to end: the "properties panel" test in
 `apps/web/e2e/databases.e2e.ts`.

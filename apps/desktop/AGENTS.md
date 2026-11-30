@@ -201,6 +201,29 @@ the app scheme, unpackaged only; e2e), `LYDIE_MEASURE*`,
 releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no feed),
 `LYDIE_UPDATE_URL` (a generic feed instead), and the signing variables in `electron-builder.config.ts`.
 
+## Title bar
+
+- macOS: `titleBarStyle: "hiddenInset"`, the traffic lights over the top left (`TitleBar` style
+  `hidden-inset`, 44 px, `insetLeft` 80, 0 in full screen).
+- Windows and Linux: `titleBarStyle: "hidden"` with `titleBarOverlay` (Window Controls Overlay):
+  the tab row is the title bar and the system draws minimise, maximise and close over its right
+  end (style `overlay`, 40 px, as tall as the tab row). Main sends a fixed `insetRight` (138 px,
+  Windows' three buttons); the preload replaces it with the width measured from
+  `navigator.windowControlsOverlay` (and its `geometrychange`), so scale, zoom and Linux's own
+  buttons are right. 0 in full screen.
+- The overlay's colours are the canvas behind the tab row and a symbol colour per theme
+  (`overlayStyle` in `windows.ts`, mirroring `--color-canvas`). They follow `nativeTheme`, which
+  the app's theme sets over `app:set-color-scheme`; `nativeTheme`'s `updated` restyles every
+  window, so a theme change (or the system's, with "System") needs no channel of its own.
+- The bootstrap's `customTitleBar` is decided per window here, not in `index.ts`.
+- Drag regions are the app's (`dragStyle`/`noDragStyle` in `@lydie/app`'s `title-bar.ts`; the
+  start screen has a strip of its own). Double-clicking empty title bar maximises (Windows, and
+  Linux window managers that honour it).
+- `LYDIE_NATIVE_TITLE_BAR=1` keeps the system's frame on Windows and Linux, for desktops where the
+  overlay does not work (some Wayland compositors) or for people who prefer it.
+- Scrollbars: the desktop sets `data-os` on `<html>` (`apps/web/public/theme.js`), and
+  `apps/web/src/index.css` makes them thin and theme-coloured on Windows and Linux only.
+
 ## Global shortcuts, menu actions and routes
 
 - `main/shortcuts.ts` (`ShortcutRegistry`, no Electron import) gives each accelerator one owner: a
@@ -211,6 +234,9 @@ releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no fe
 - The default menu (`defaultMenu` in `main/menus.ts`) leaves Mod+key combinations to the page
   where the app uses them as Notion does: its View menu has zoom and full screen but no Reload
   (Mod+R fills right in a database table); Reload is in the Developer menu on Mod+Shift+R.
+  Its Help menu sends the feedback plugin's commands (`feedback.bug`, `feedback.idea`,
+  `feedback.email`) as menu actions to the last focused app window, reopening the last workspace
+  when there is none, as quick capture does.
 - Swipes: Chromium drops scroll phases before the page sees a wheel event, so two-finger swipes
   come from the trackpad addon (`native/trackpad.mm`, loaded by `main/trackpad.ts`, as Linear's
   desktop app does). An AppKit local monitor per app window reports every scroll that has a phase,
