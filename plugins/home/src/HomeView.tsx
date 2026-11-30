@@ -386,7 +386,7 @@ function GettingStarted({ id }: { id: string }) {
 function NewWorkspaceImports({ welcomeId }: { welcomeId: string }) {
   const doc = useQuery("doc.get", { id: welcomeId, includeBody: false }).data[0]?.document;
   if (!doc || doc.deletedAt) return null;
-  return <ImportSuggestions variant="home" />;
+  return <ImportSuggestions />;
 }
 
 // ---- Jump back in

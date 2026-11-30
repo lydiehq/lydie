@@ -1,6 +1,5 @@
-// Ways to bring notes in from another app, offered while a workspace is new: under the title of
-// its Getting started page (where a new workspace opens) and on the home page. One row per
-// importer, which opens that importer in Settings → Import and export. Each row can be dismissed,
+// The home page's ways to bring notes in from another app, offered while a workspace is new. One
+// row per importer, which opens that importer in Settings → Import and export. Each row can be dismissed,
 // on this device and per workspace; with all of them dismissed the section is gone.
 import { useApp, useContributions, useDeviceSetting } from "@lydie/plugin-api";
 import type { Contributed } from "@lydie/plugin-api";
@@ -15,12 +14,7 @@ import { useId } from "react";
 
 export const dismissedImportsKey = (workspaceId: string) => `importsDismissed:${workspaceId}`;
 
-type Props = {
-  // "page": a card under a document's title; "home": a section of the home page.
-  variant: "page" | "home";
-};
-
-export function ImportSuggestions({ variant }: Props) {
+export function ImportSuggestions() {
   const app = useApp();
   const [dismissed, setDismissed] = useDeviceSetting<string[]>(
     dismissedImportsKey(app.workspace.workspaceId),
@@ -37,18 +31,8 @@ export function ImportSuggestions({ variant }: Props) {
   const dismiss = (importer: Contributed<"importer">) => setDismissed([...dismissed, importer.id]);
 
   return (
-    <section
-      aria-labelledby={headingId}
-      className={
-        variant === "page"
-          ? "mt-3 mb-5 flex flex-col gap-1 rounded-xl bg-gray-950/[0.03] p-1.5"
-          : "flex flex-col gap-1"
-      }
-    >
-      <h2
-        id={headingId}
-        className={`px-3 ${variant === "page" ? "pt-1.5 pb-0.5" : ""} ${sidebarSectionTitleClass}`}
-      >
+    <section aria-labelledby={headingId} className="flex flex-col gap-1">
+      <h2 id={headingId} className={`px-3 ${sidebarSectionTitleClass}`}>
         Bring your notes in
       </h2>
       <ul className="flex flex-col">
