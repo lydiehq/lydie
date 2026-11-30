@@ -3,7 +3,12 @@ import { expect, spyOn, test } from "bun:test";
 import type { Attachment } from "@lydie/contract";
 import { renderToString } from "react-dom/server";
 
-import { loadAttachmentUrl, useAttachmentNamed, useAttachmentUrl } from "./attachments.ts";
+import {
+  loadAttachmentBytes,
+  loadAttachmentUrl,
+  useAttachmentNamed,
+  useAttachmentUrl,
+} from "./attachments.ts";
 import type { Backend, LiveState } from "./backend.ts";
 import { BackendProvider } from "./react.tsx";
 
@@ -115,4 +120,38 @@ test("useAttachmentUrl passes http(s) URLs through and has nothing for an id bef
   expect(render("https://example.com/a.png")).toBe("https://example.com/a.png");
   expect(render("some-id")).toBe("none");
   expect(render(null)).toBe("none");
+});
+
+test("attachment bytes come from this device first, else from the server's link", async () => {
+  const here = new Uint8Array([1, 2]);
+  const fetched: string[] = [];
+  const fakeFetch = (async (url: string) => {
+    fetched.push(url);
+    return new Response(new Uint8Array([7]));
+  }) as unknown as typeof fetch;
+  const local = { read: async () => here, url: async () => "https://api/x" };
+  expect(await loadAttachmentBytes(local, "a", fakeFetch)).toBe(here);
+  expect(fetched).toEqual([]);
+
+  const remote = { read: async () => null, url: async () => "https://api/x" };
+  expect([...(await loadAttachmentBytes(remote, "a", fakeFetch))!]).toEqual([7]);
+  expect(fetched).toEqual(["https://api/x"]);
+
+  const nowhere = { read: async () => null, url: async () => null };
+  expect(await loadAttachmentBytes(nowhere, "a", fakeFetch)).toBeNull();
+});
+
+test("attachment bytes behind an object URL are not fetched (a page's CSP forbids it)", async () => {
+  const revoke = spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  try {
+    const old = { url: async () => "blob:x" };
+    expect(
+      await loadAttachmentBytes(old, "a", (() => {
+        throw new Error("fetched");
+      }) as unknown as typeof fetch),
+    ).toBeNull();
+    expect(revoke).toHaveBeenCalledWith("blob:x");
+  } finally {
+    revoke.mockRestore();
+  }
 });

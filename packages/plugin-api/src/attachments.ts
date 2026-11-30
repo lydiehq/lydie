@@ -1,6 +1,7 @@
 import type { Attachment } from "@lydie/contract";
 import { useEffect, useState } from "react";
 
+import type { Backend } from "./backend.ts";
 import { useBackend, useQuerySelect, useWorkspace } from "./react.tsx";
 
 // The workspace's attachments by lowercased file name (the first of a name wins), built once per
@@ -73,6 +74,49 @@ export function loadAttachmentUrl(
 }
 
 const isHttpUrl = (value: string) => /^https?:\/\//i.test(value);
+
+type BytesSource = Pick<Backend["attachments"], "url" | "read">;
+
+// An attachment's bytes: from this device when they are here, else downloaded from the server's
+// signed link. Null when neither has them (bytes not uploaded yet, offline).
+export async function loadAttachmentBytes(
+  attachments: BytesSource,
+  attachmentId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Uint8Array | null> {
+  const local = await attachments.read?.(attachmentId);
+  if (local) return local;
+  const url = await attachments.url(attachmentId);
+  if (!url) return null;
+  if (!isHttpUrl(url)) {
+    // A backend without `read` hands out object URLs; nothing else can read them here.
+    revokeIfObjectUrl(url);
+    return null;
+  }
+  const response = await fetchImpl(url);
+  if (!response.ok) return null;
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+// The bytes of an attachment for a viewer that reads the file itself: undefined while they load,
+// null when they cannot be had.
+export function useAttachmentBytes(attachmentId: string | null): Uint8Array | null | undefined {
+  const backend = useBackend();
+  const [loaded, setLoaded] = useState<{ id: string; data: Uint8Array | null } | null>(null);
+  useEffect(() => {
+    if (!attachmentId) return;
+    let live = true;
+    loadAttachmentBytes(backend.attachments, attachmentId).then(
+      (data) => live && setLoaded({ id: attachmentId, data }),
+      () => live && setLoaded({ id: attachmentId, data: null }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [backend, attachmentId]);
+  if (!attachmentId) return null;
+  return loaded?.id === attachmentId ? loaded.data : undefined;
+}
 
 // A URL for `src`: an http(s) URL as is, otherwise the URL of the attachment with that id (null
 // while it loads or when its bytes are not on this device). The URL is for the current `ref`
