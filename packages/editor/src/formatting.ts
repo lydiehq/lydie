@@ -1,5 +1,8 @@
 import type { Editor } from "@tiptap/core";
 
+import { TURN_INTO_OPTIONS, turnIntoTargets, turnIntoTypeOf } from "./extensions/turn-into";
+import type { TurnIntoType } from "./extensions/turn-into";
+
 // Ported from v1's lib/editor/formatting-actions.ts (minus the collection block). Toolbars and menus
 // render these; they hold no UI.
 export type FormattingAction = {
@@ -11,29 +14,46 @@ export type FormattingAction = {
   run: (editor: Editor) => void;
 };
 
+// The kind of block the selection is in, as "Turn into" names it.
+function activeKind(editor: Editor): TurnIntoType | null {
+  const { state } = editor;
+  const range = turnIntoTargets(state);
+  if (!range) return null;
+  const node = state.doc.nodeAt(range.from);
+  return node ? turnIntoTypeOf(node, state.doc.resolve(range.from).parent) : null;
+}
+
+// Notion's digits (notion-shortcuts.ts), for the kinds that have one.
+const SHORTCUTS: Partial<Record<TurnIntoType, string>> = {
+  paragraph: "Mod-Alt-0",
+  heading1: "Mod-Alt-1",
+  heading2: "Mod-Alt-2",
+  heading3: "Mod-Alt-3",
+  taskList: "Mod-Alt-4",
+  bulletList: "Mod-Alt-5",
+  orderedList: "Mod-Alt-6",
+  toggle: "Mod-Alt-7",
+  codeBlock: "Mod-Alt-8",
+};
+
+// "Turn into" (turn-into.ts): the selection's block becomes another kind, its text and the blocks
+// under it kept. H4 and H5 have no shortcut (Mod-Alt-4…6 are Notion's to-do and lists).
 export const blockTypeActions: FormattingAction[] = [
-  {
-    id: "paragraph",
-    label: "Paragraph",
-    shortcut: "Mod-Alt-0",
-    isActive: (editor) => editor.isActive("paragraph") && !editor.isActive("heading"),
-    run: (editor) => editor.chain().focus().setParagraph().run(),
-  },
-  // Mod-Alt-4…6 are Notion's to-do and lists (notion-shortcuts.ts), so H4 and H5 have none.
-  ...([1, 2, 3, 4, 5] as const).map((level): FormattingAction => ({
+  ...TURN_INTO_OPTIONS.map(({ id, label }): FormattingAction => ({
+    id,
+    label,
+    ...(SHORTCUTS[id] ? { shortcut: SHORTCUTS[id] } : {}),
+    isActive: (editor) => activeKind(editor) === id,
+    run: (editor) => {
+      editor.chain().focus().turnInto(id).run();
+    },
+  })),
+  ...([4, 5] as const).map((level): FormattingAction => ({
     id: `heading${level}`,
     label: `Heading ${level}`,
-    ...(level <= 3 ? { shortcut: `Mod-Alt-${level}` } : {}),
     isActive: (editor) => editor.isActive("heading", { level }),
-    run: (editor) => editor.chain().focus().toggleHeading({ level }).run(),
+    run: (editor) => editor.chain().focus().setHeading({ level }).run(),
   })),
-  {
-    id: "blockquote",
-    label: "Blockquote",
-    shortcut: "Mod-Shift-b",
-    isActive: (editor) => editor.isActive("blockquote"),
-    run: (editor) => editor.chain().focus().toggleBlockquote().run(),
-  },
 ];
 
 export const markActions: FormattingAction[] = [

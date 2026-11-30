@@ -6,21 +6,33 @@ import { CellSelection } from "@tiptap/pm/tables";
 import { EditorContent, ReactNodeViewRenderer, useEditor } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import type {
+  CSSProperties,
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+  ReactNode,
+} from "react";
 import type { Doc as YDoc } from "yjs";
 
 import { contentLineStart } from "../content-layout";
 import { collaborationLoaded, createLydieExtensions, loadCollaboration } from "../extensions";
 import { filterSlashItems } from "../extensions/slash-commands";
 import type { SlashCommandItem } from "../extensions/slash-commands";
+import { isToggle } from "../extensions/turn-into";
 import type { WikiLinkAttrs } from "../extensions/wiki-link";
 import type {
   CreateSubPage,
   SearchDocuments,
   WikiLinkSuggestion,
 } from "../extensions/wiki-link-suggestion";
+import { blockMenuFor } from "./block-menu";
 import { LydieEditorSlotsContext } from "./context";
-import type { CodeLanguagePickerProps, EmbedRenderProps, TableHandleProps } from "./context";
+import type {
+  BlockMenuProps,
+  CodeLanguagePickerProps,
+  EmbedRenderProps,
+  TableHandleProps,
+} from "./context";
 import { DefaultSuggestionList } from "./DefaultSuggestionList";
 import { startBlockDrag } from "./drag-preview";
 import { calloutView } from "./node-views/callout-view";
@@ -86,6 +98,9 @@ export type LydieEditorProps = {
   // The grip on a hovered table's row or column and its menu (the editor positions it and
   // supplies the actions). Without it a plain fallback shows.
   renderTableHandle?: (props: TableHandleProps) => ReactNode;
+  // The block menu a click on the drag handle opens (turn into, duplicate, move, delete), drawn
+  // by the host with the actions the editor supplies. Without it the handle only drags.
+  renderBlockMenu?: (props: BlockMenuProps) => ReactNode;
   // Renders `![[embeds]]` (read when the editor is created; without it they show as source).
   renderEmbed?: (props: EmbedRenderProps) => ReactNode;
   // Extra extensions, e.g. from plugins. Read once, when the editor is created.
@@ -111,6 +126,12 @@ const DRAG_HANDLE_NESTED = {
       id: "columnsByTheirBlocks",
       evaluate: ({ node }: { node: ProseMirrorNode }) =>
         node.type.name === "column" ? 1000 : node.type.name === "columnList" ? 500 : 0,
+    },
+    // A toggle's line is the toggle: its handle (left of the chevron) moves and turns the toggle.
+    {
+      id: "toggleByItsLine",
+      evaluate: ({ parent, isFirst }: { parent: ProseMirrorNode | null; isFirst: boolean }) =>
+        isFirst && isToggle(parent) ? 1000 : 0,
     },
   ],
 };
@@ -279,13 +300,62 @@ function handleAnchor(dom: Element | null) {
 function BlockDragHandle({
   editor,
   content,
+  renderMenu,
 }: {
   editor: Editor;
   content: NonNullable<LydieEditorProps["dragHandle"]>;
+  renderMenu: LydieEditorProps["renderBlockMenu"];
 }) {
   const [state, setState] = useState<HandleState | null>(null);
   // Set in onNodeChange, which TipTap calls right before it positions the handle.
   const target = useRef<Element | null>(null);
+  // The block the handle is on, for the menu.
+  const hovered = useRef<{ node: ProseMirrorNode; pos: number } | null>(null);
+  const [menu, setMenu] = useState<BlockMenuProps | null>(null);
+  // A click (not a drag) on the grip: the block is selected, as in Notion, and the handle stays
+  // on it until the menu closes.
+  const openMenu = (trigger: HTMLElement) => {
+    const at = hovered.current;
+    if (!renderMenu || !at || !editor.isEditable) return;
+    if (editor.state.doc.nodeAt(at.pos) !== at.node) return;
+    const model = blockMenuFor(editor, at.pos);
+    if (!model) return;
+    // The plugin's own meta: the React handle does not register the extension's lock commands.
+    editor.view.dispatch(
+      editor.state.tr
+        .setSelection(NodeSelection.create(editor.state.doc, at.pos))
+        .setMeta("lockDragHandle", true),
+    );
+    const close = () => {
+      setMenu(null);
+      if (editor.isDestroyed) return;
+      // hideDragHandle unlocks too.
+      editor.view.dispatch(editor.state.tr.setMeta("hideDragHandle", true));
+    };
+    setMenu({
+      ...model,
+      trigger,
+      // An action closes the menu first: it may move or remove the block under the handle.
+      turnInto: model.turnInto.map((item) => ({
+        ...item,
+        onAction: () => {
+          close();
+          item.onAction();
+        },
+      })),
+      actions: model.actions.map((action) => ({
+        ...action,
+        onAction: () => {
+          close();
+          action.onAction();
+        },
+      })),
+      onClose: () => {
+        close();
+        if (!editor.isDestroyed) editor.commands.focus();
+      },
+    });
+  };
   // The block last measured: TipTap calls onNodeChange again on every change to the document
   // while the handle is on a block (a collaborator typing), and reading its style forces a style
   // recalculation each time.
@@ -318,6 +388,7 @@ function BlockDragHandle({
         // Called on every edit while the handle shows. A null node (pointer left) keeps the last
         // block, so the handle does not change while it hides.
         if (!node) return;
+        hovered.current = { node, pos };
         const nodeDom = editor.view.nodeDOM(pos);
         const dom = nodeDom instanceof Element ? nodeDom : null;
         target.current = dom;
@@ -340,9 +411,28 @@ function BlockDragHandle({
         );
       }}
     >
-      <div className="flex items-center" style={{ height: state?.lineHeight }}>
+      <div
+        className="flex items-center"
+        style={{ height: state?.lineHeight }}
+        {...(renderMenu
+          ? {
+              role: "button",
+              // Shown on hover only; the keyboard has the same actions as shortcuts.
+              tabIndex: -1,
+              "aria-label": "Block options",
+              "aria-haspopup": "menu" as const,
+              onClick: (event: ReactMouseEvent<HTMLElement>) => openMenu(event.currentTarget),
+              onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => {
+                if (event.key !== "Enter" && event.key !== " ") return;
+                event.preventDefault();
+                openMenu(event.currentTarget);
+              },
+            }
+          : {})}
+      >
         {typeof content === "function" ? content(state?.block ?? null) : content}
       </div>
+      {menu && renderMenu?.(menu)}
     </DragHandle>
   );
 }
@@ -524,7 +614,11 @@ function EditorWithContent(props: LydieEditorProps) {
         )}
         {dragHandle && editable && (
           <Suspense fallback={null}>
-            <BlockDragHandle editor={editor} content={dragHandle} />
+            <BlockDragHandle
+              editor={editor}
+              content={dragHandle}
+              renderMenu={props.renderBlockMenu}
+            />
           </Suspense>
         )}
         <EditorContent

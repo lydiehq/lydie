@@ -66,6 +66,7 @@ export * from "./identity/doodles";
 export * from "./identity/Scribble";
 export * from "./identity/scribbles";
 export * from "./identity/ScribbleCanvas";
+export * from "./editor/BlockHandleMenu";
 export * from "./editor/BlockTypeSelect";
 export * from "./editor/CodeLanguagePicker";
 export * from "./editor/CommandList";

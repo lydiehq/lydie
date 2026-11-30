@@ -188,6 +188,22 @@ function render(node: Node, options: RenderOptions): string {
     }
     case "callout": {
       const kind = str(a.kind, "note");
+      // A Notion toggle (@lydie/editor's turn-into.ts): its first block is the line that shows,
+      // the rest opens under it. A <details>, so it opens and closes without script.
+      if (kind.toLowerCase() === "toggle") {
+        const line = node.firstChild;
+        // A summary holds a heading or text, not a paragraph.
+        const summary = !line
+          ? ""
+          : line.type.name === "paragraph"
+            ? renderInline(line, options)
+            : render(line, options);
+        let rest = "";
+        node.forEach((child, _offset, i) => {
+          if (i > 0) rest += render(child, options);
+        });
+        return `<details class="toggle" data-type="toggle"${a.fold === "-" || a.fold === "closed" ? "" : " open"}><summary>${summary}</summary><div class="toggle-body">${rest}</div></details>`;
+      }
       const title = str(a.title) || kind.charAt(0).toUpperCase() + kind.slice(1);
       return `<div class="callout" data-type="callout"${attr("data-kind", kind.toLowerCase())}><div class="callout-title" data-callout-title>${CALLOUT_ICON}${escapeHtml(title)}</div><div class="callout-body" data-callout-content>${renderChildren(node, options)}</div></div>`;
     }

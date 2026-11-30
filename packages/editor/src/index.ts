@@ -45,6 +45,18 @@ export { MathBlock, MathInline } from "./extensions/math";
 export { blockRangeOf, EscapeSelectsBlock, NotionShortcuts } from "./extensions/notion-shortcuts";
 export type { NotionShortcutsOptions } from "./extensions/notion-shortcuts";
 export { RawBlock, RawInline } from "./extensions/raw";
+export { Toggle } from "./extensions/toggle";
+export {
+  canTurnInto,
+  canTurnRangeInto,
+  isToggle,
+  TOGGLE_KIND,
+  TURN_INTO_OPTIONS,
+  turnInto,
+  turnIntoTargets,
+  turnIntoTypeOf,
+} from "./extensions/turn-into";
+export type { TurnIntoOption, TurnIntoType } from "./extensions/turn-into";
 export type { RawAttrs } from "./extensions/raw";
 export {
   filterSlashItems,
@@ -85,8 +97,12 @@ export { defaultSlashItems } from "./slash-items";
 
 // React
 export { LydieEditor } from "./react/LydieEditor";
+export { blockMenuFor } from "./react/block-menu";
 export type { DragHandleBlock, LydieEditorProps } from "./react/LydieEditor";
 export type {
+  BlockMenuAction,
+  BlockMenuItem,
+  BlockMenuProps,
   CodeLanguagePickerProps,
   EmbedRenderProps,
   TableHandleAction,

@@ -51,6 +51,10 @@ describe("fromHtml", () => {
       '<div data-type="callout" data-kind="note" data-fold="-" data-title="More"><div data-callout-content><p>Hidden</p></div></div>',
       "> [!note]- More\n> Hidden\n",
     ],
+    [
+      '<div data-type="callout" data-kind="toggle" data-fold="-"><div data-callout-content><h2>Section</h2><p>Under it</p></div></div>',
+      "> [!toggle]-\n> ## Section\n>\n> Under it\n",
+    ],
     ['<p>Area <span data-type="math-inline">\\pi r^2</span></p>', "Area $\\pi r^2$\n"],
     ['<div data-type="math-block">E = mc^2</div>', "$$\nE = mc^2\n$$\n"],
     ['<pre><code class="language-python">print(1)</code></pre>', "```python\nprint(1)\n```\n"],

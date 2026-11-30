@@ -915,6 +915,115 @@ active. */
     }
   }
 
+  /* A Notion toggle (@lydie/editor's toggle view): no box, a chevron beside its first block (the
+     line, a paragraph or a heading), the blocks under it indented and hidden while it is closed.
+     Child combinators throughout, so a toggle inside a toggle has its own state. */
+  [data-type="callout"][data-toggle] {
+    /* A grid, not padding: a top-level block's padding is the text column's (above). */
+    display: grid;
+    grid-template-columns: 1.625rem minmax(0, 1fr);
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    padding: 0;
+
+    > [data-toggle-button] {
+      grid-area: 1 / 1;
+      align-self: start;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 1.375rem;
+      /* One line of the toggle's line: a paragraph's, or its heading's. */
+      height: calc(0.875rem * 1.8);
+      border-radius: 4px;
+      /* As a list's markers. */
+      color: var(--editor-content-marker-color);
+      cursor: pointer;
+
+      &:hover {
+        background-color: color-mix(in oklab, var(--color-gray-950) 6%, transparent);
+      }
+    }
+    &[data-toggle-line="h1"] > [data-toggle-button] {
+      height: calc(var(--text-2xl) * var(--text-2xl--line-height));
+    }
+    &[data-toggle-line="h2"] > [data-toggle-button] {
+      height: calc(var(--text-xl) * var(--text-xl--line-height));
+    }
+    &[data-toggle-line="h3"] > [data-toggle-button] {
+      height: calc(var(--text-lg) * var(--text-lg--line-height));
+    }
+
+    > [data-callout-content] {
+      grid-area: 1 / 2;
+      display: block;
+      margin-top: 0;
+
+      > :first-child {
+        margin-top: 0;
+      }
+      > * + * {
+        margin-top: calc(var(--spacing) * 2);
+      }
+      /* The heading's own level label would sit on the chevron. */
+      > :first-child::before {
+        display: none;
+      }
+    }
+
+    &[data-folded="true"] > [data-callout-content] > :not(:first-child) {
+      display: none;
+    }
+
+    > [data-toggle-empty] {
+      grid-area: 2 / 2;
+      display: none;
+      margin-top: calc(var(--spacing) * 1);
+      padding: 0;
+      font-size: 0.875rem;
+      line-height: 1.8;
+      color: var(--editor-content-muted-color, var(--color-gray-500));
+      text-align: left;
+      cursor: text;
+    }
+    &[data-folded="false"][data-toggle-bare="true"] > [data-toggle-empty]:not([hidden]) {
+      display: block;
+    }
+  }
+
+  /* Toggles one after another read as a list. */
+  :is([data-toggle], details[data-type="toggle"])
+    + :is([data-toggle], details[data-type="toggle"]) {
+    margin-top: calc(var(--spacing) * 1);
+  }
+
+  /* A toggle outside the editor (share pages, @lydie/connectors-sdk's HTML): a <details>. */
+  details[data-type="toggle"] {
+    > summary {
+      cursor: pointer;
+      font-size: 0.875rem;
+      line-height: 1.8;
+
+      > :is(h1, h2, h3, h4, h5, h6) {
+        display: inline;
+        margin: 0;
+      }
+      > :is(h1, h2, h3, h4, h5, h6)::before {
+        display: none;
+      }
+    }
+
+    > .toggle-body {
+      padding-left: 1.375rem;
+
+      > * + * {
+        margin-top: calc(var(--spacing) * 2);
+      }
+    }
+  }
+
   /* As a plain link; a page that does not exist yet is muted and keeps a dotted underline. */
   a[data-type="wiki-link"] {
     color: var(--editor-content-link-color);
