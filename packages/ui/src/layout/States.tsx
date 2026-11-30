@@ -178,7 +178,7 @@ const DOT: Record<SyncIndicatorState, string> = {
 const LABEL: Record<SyncIndicatorState, string> = {
   "local-only": "On this device",
   "signed-out": "Signed out",
-  "auth-expired": "Sign in again to sync",
+  "auth-expired": "Signed out",
   offline: "Offline",
   connecting: "Connecting",
   syncing: "Syncing",

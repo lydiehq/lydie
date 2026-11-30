@@ -682,7 +682,7 @@ describe.skipIf(!up)("hosted states", () => {
     const fresh = await a
       .locator("[data-testid=tab-view][data-focused] [data-testid=doc-view]")
       .getAttribute("data-doc-id");
-    const banner = a.getByRole("status").filter({ hasText: "Your session ended" });
+    const banner = a.getByRole("status").filter({ hasText: "You are signed out" });
     await banner.waitFor({ timeout: 30_000 });
     const onServer = async () =>
       (
@@ -1133,7 +1133,7 @@ describe.skipIf(!up)("account security", () => {
     await until(async () => (await devices.count()) === 1, 10_000, "one device");
     await b.reload();
     await b
-      .getByText("Your session ended. Changes are kept on this device until you sign in again.")
+      .getByText("You are signed out. Changes are kept on this device until you sign in.")
       .waitFor({ timeout: 30_000 });
 
     // Turning it off: a sign-in needs only the password again.
