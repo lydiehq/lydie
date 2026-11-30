@@ -131,7 +131,12 @@ on("window:state", (state) => {
   windowState = measured(state);
   windowChanges.emit(windowState);
 });
-controlsOverlay?.addEventListener("geometrychange", updateWindowState);
+// `geometrychange` can arrive before `innerWidth` has the window's new width (Windows), so a
+// resize measures again.
+if (controlsOverlay) {
+  controlsOverlay.addEventListener("geometrychange", updateWindowState);
+  window.addEventListener("resize", updateWindowState);
+}
 
 const lockChanges = listenerSet<AppLockState>();
 on("app-lock:state", (state) => lockChanges.emit(state));
