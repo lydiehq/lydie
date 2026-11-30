@@ -234,10 +234,12 @@ Licence: AGPL-3.0-only.
   and visibility in one popover, a search icon that the field grows out of (width, 200 ms) and
   shrinks back into, New; keep the
   toolbar to these, new settings go inside Display; row height and board column colours have no
-  UI), `ViewChips.tsx`, `FilterBuilder.tsx` (advanced) over
+  UI), `ViewChips.tsx`, `FilterBuilder.tsx` (advanced; its `FilterEditor` takes any properties, filter and onChange, so relation settings reuse it) over
   `filter-model.ts` (pure, tested), `PropertyMenu.tsx` (column settings; `TypePicker`: every type in a grouped
   two-column list, used to add a property in one click and to change a type; type config: relation target
-  with "Also show on {Collection}" on by default, rollup, formula editor with the contract's parser,
+  with "Also show on {Collection}" on by default and "Offer" (`relation.filter`, LYD-485: which
+  pages the picker offers, edited with `FilterEditor` over the other collection's properties;
+  choices only, linked pages stay), rollup, formula editor with the contract's parser,
   number format).
 - `table/`: the table on the grid engine (`@lydie/plugin-api/grid`). `TableView.tsx` wires the
   engine's interaction store (active cell, range, editing, picked rows, drags, resize) to the data

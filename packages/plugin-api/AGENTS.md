@@ -335,6 +335,7 @@ pageRowViewParams(definition, { title }) → DatabaseViewParams | null   // the 
 useMembers() → Map<userId, WorkspaceMemberRow>
 PropertyEditor({ property: PropertyLike, value, related?, initialText?, rowId?, onChange(value),
   onClose("commit" | "cancel" | "tab" | "shiftTab") })   // per-type editors, shared by every plugin
+  // (the relation picker offers only the pages `relation.filter` matches, with "Show all")
 EditorPopover({ anchor, label, cover /* anchor height */, onClose, fill?, strong?, nonModal? })
   // the popover an editor opens in, over the value (it pops out of its cell or row, as in Notion);
   // fill: as wide as the anchor (text fields), else the editor's own width (pickers). The table

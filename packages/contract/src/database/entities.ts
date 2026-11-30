@@ -122,94 +122,6 @@ export const ROLLUP_FUNCTIONS = [
 export const RollupFunction = z.enum(ROLLUP_FUNCTIONS).meta({ id: "RollupFunction" });
 export type RollupFunction = z.infer<typeof RollupFunction>;
 
-export const RelationConfig = z
-  .object({
-    databaseId: Uuid.describe("The database whose rows this relation points at."),
-    twoWay: z.boolean().default(false),
-    reversePropertyId: Uuid.nullable()
-      .default(null)
-      .describe("The synced property on the other database (two-way relations)."),
-    limit: z.enum(["one", "many"]).default("many"),
-  })
-  .meta({ id: "RelationConfig" });
-export type RelationConfig = z.infer<typeof RelationConfig>;
-
-export const RollupConfig = z
-  .object({
-    relationPropertyId: Uuid,
-    targetPropertyId: Uuid.describe("A property of the related database."),
-    function: RollupFunction,
-  })
-  .meta({ id: "RollupConfig" });
-export type RollupConfig = z.infer<typeof RollupConfig>;
-
-// "" means no prefix (the runtime drops it).
-export const UniqueIdPrefix = z
-  .string()
-  .trim()
-  .max(16)
-  .regex(/^(?:[A-Za-z][A-Za-z0-9]*)?$/, "Letters and digits, starting with a letter");
-
-// One object for every type; the runtime checks which fields a type uses.
-export const PropertyConfig = z
-  .object({
-    options: z.array(SelectOption).optional().describe("select, multiSelect, status"),
-    numberFormat: NumberFormat.optional(),
-    decimals: z.number().int().min(0).max(10).optional(),
-    currency: z.string().length(3).optional().describe("ISO 4217 code, with numberFormat currency"),
-    includeTime: z.boolean().optional().describe("date: values carry a time"),
-    range: z.boolean().optional().describe("date: values may carry an end (start/end)"),
-    relation: RelationConfig.optional(),
-    rollup: RollupConfig.optional(),
-    expression: z.string().optional().describe("formula: an Obsidian Bases expression"),
-    prefix: UniqueIdPrefix.optional().describe(
-      'uniqueId: shown before the number ("LYD" → LYD-12)',
-    ),
-    // Keys of the property's entry in a .base file that Lydie does not use, kept for round trips.
-    extra: z.record(z.string(), z.unknown()).optional(),
-  })
-  .meta({ id: "PropertyConfig" });
-export type PropertyConfig = z.infer<typeof PropertyConfig>;
-
-// What operations accept: option ids may be left out (the handler mints and records them).
-export const PropertyConfigInput = PropertyConfig.extend({
-  options: z
-    .array(SelectOption.extend({ id: Uuid.optional() }))
-    .optional()
-    .describe("select, multiSelect, status"),
-}).meta({ id: "PropertyConfigSpec" });
-export type PropertyConfigInput = z.input<typeof PropertyConfigInput>;
-
-// Frontmatter keys may not be empty or start with "file." / "formula." (Bases namespaces).
-export const PropertyKeyName = z
-  .string()
-  .trim()
-  .min(1)
-  .max(128)
-  .refine((k) => !/^(file|formula|note|this)\./.test(k), "Reserved prefix");
-
-export const DatabaseProperty = z
-  .object({
-    id: Uuid,
-    workspaceId: WorkspaceId,
-    databaseId: Uuid,
-    name: z.string().trim().min(1).max(200).describe("Display name (Bases displayName)."),
-    type: PropertyType,
-    key: PropertyKeyName.describe(
-      "Stored types: the frontmatter key holding the value. Formulas, rollups, createdBy and " +
-        "updatedBy: the formula name in the .base file. Unused for title and created/updated time.",
-    ),
-    config: PropertyConfig,
-    sortKey: SortKey,
-    createdAt: Timestamp,
-    updatedAt: Timestamp,
-    deletedAt: Timestamp.nullable(),
-    createdBy: ActorRef.nullable().optional(),
-    updatedBy: ActorRef.nullable().optional(),
-  })
-  .meta({ id: "DatabaseProperty" });
-export type DatabaseProperty = z.infer<typeof DatabaseProperty>;
-
 // ---- Filters
 
 export const FILTER_OPS = [
@@ -308,6 +220,101 @@ function filterLevel(depth: number): z.ZodType<FilterNode> {
   ]) as z.ZodType<FilterNode>;
 }
 export const FilterNode: z.ZodType<FilterNode> = filterLevel(3).meta({ id: "FilterNode" });
+
+export const RelationConfig = z
+  .object({
+    databaseId: Uuid.describe("The database whose rows this relation points at."),
+    twoWay: z.boolean().default(false),
+    reversePropertyId: Uuid.nullable()
+      .default(null)
+      .describe("The synced property on the other database (two-way relations)."),
+    limit: z.enum(["one", "many"]).default("many"),
+    // Which pages of the other database the picker offers ("only active projects"), over that
+    // database's properties. Choices only: values already set stay, and writes are not checked.
+    filter: FilterNode.nullable()
+      .optional()
+      .describe(
+        "Limits the pages offered when picking a value: a filter over the related database's properties.",
+      ),
+  })
+  .meta({ id: "RelationConfig" });
+export type RelationConfig = z.infer<typeof RelationConfig>;
+
+export const RollupConfig = z
+  .object({
+    relationPropertyId: Uuid,
+    targetPropertyId: Uuid.describe("A property of the related database."),
+    function: RollupFunction,
+  })
+  .meta({ id: "RollupConfig" });
+export type RollupConfig = z.infer<typeof RollupConfig>;
+
+// "" means no prefix (the runtime drops it).
+export const UniqueIdPrefix = z
+  .string()
+  .trim()
+  .max(16)
+  .regex(/^(?:[A-Za-z][A-Za-z0-9]*)?$/, "Letters and digits, starting with a letter");
+
+// One object for every type; the runtime checks which fields a type uses.
+export const PropertyConfig = z
+  .object({
+    options: z.array(SelectOption).optional().describe("select, multiSelect, status"),
+    numberFormat: NumberFormat.optional(),
+    decimals: z.number().int().min(0).max(10).optional(),
+    currency: z.string().length(3).optional().describe("ISO 4217 code, with numberFormat currency"),
+    includeTime: z.boolean().optional().describe("date: values carry a time"),
+    range: z.boolean().optional().describe("date: values may carry an end (start/end)"),
+    relation: RelationConfig.optional(),
+    rollup: RollupConfig.optional(),
+    expression: z.string().optional().describe("formula: an Obsidian Bases expression"),
+    prefix: UniqueIdPrefix.optional().describe(
+      'uniqueId: shown before the number ("LYD" → LYD-12)',
+    ),
+    // Keys of the property's entry in a .base file that Lydie does not use, kept for round trips.
+    extra: z.record(z.string(), z.unknown()).optional(),
+  })
+  .meta({ id: "PropertyConfig" });
+export type PropertyConfig = z.infer<typeof PropertyConfig>;
+
+// What operations accept: option ids may be left out (the handler mints and records them).
+export const PropertyConfigInput = PropertyConfig.extend({
+  options: z
+    .array(SelectOption.extend({ id: Uuid.optional() }))
+    .optional()
+    .describe("select, multiSelect, status"),
+}).meta({ id: "PropertyConfigSpec" });
+export type PropertyConfigInput = z.input<typeof PropertyConfigInput>;
+
+// Frontmatter keys may not be empty or start with "file." / "formula." (Bases namespaces).
+export const PropertyKeyName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(128)
+  .refine((k) => !/^(file|formula|note|this)\./.test(k), "Reserved prefix");
+
+export const DatabaseProperty = z
+  .object({
+    id: Uuid,
+    workspaceId: WorkspaceId,
+    databaseId: Uuid,
+    name: z.string().trim().min(1).max(200).describe("Display name (Bases displayName)."),
+    type: PropertyType,
+    key: PropertyKeyName.describe(
+      "Stored types: the frontmatter key holding the value. Formulas, rollups, createdBy and " +
+        "updatedBy: the formula name in the .base file. Unused for title and created/updated time.",
+    ),
+    config: PropertyConfig,
+    sortKey: SortKey,
+    createdAt: Timestamp,
+    updatedAt: Timestamp,
+    deletedAt: Timestamp.nullable(),
+    createdBy: ActorRef.nullable().optional(),
+    updatedBy: ActorRef.nullable().optional(),
+  })
+  .meta({ id: "DatabaseProperty" });
+export type DatabaseProperty = z.infer<typeof DatabaseProperty>;
 
 // ---- Views
 

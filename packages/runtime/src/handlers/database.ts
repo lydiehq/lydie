@@ -203,6 +203,11 @@ async function normaliseConfig(
     if (!relation)
       throw new LydieError("invalid_input", "A relation needs config.relation.databaseId");
     await requireDatabase(ctx.tx, relation.databaseId);
+    // The filter limiting the choices names the other database's properties.
+    if (relation.filter) {
+      const targets = await dbs(ctx.tx).properties(relation.databaseId);
+      out.relation = { ...relation, filter: resolveFilterRefs(relation.filter, targets) ?? null };
+    }
   } else delete out.relation;
   if (type === "rollup") {
     const rollup = out.rollup;

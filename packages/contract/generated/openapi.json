@@ -9038,6 +9038,17 @@
               "one",
               "many"
             ]
+          },
+          "filter": {
+            "description": "Limits the pages offered when picking a value: a filter over the related database's properties.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilterNode"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -9077,6 +9088,17 @@
             "enum": [
               "one",
               "many"
+            ]
+          },
+          "filter": {
+            "description": "Limits the pages offered when picking a value: a filter over the related database's properties.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilterNode"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         },

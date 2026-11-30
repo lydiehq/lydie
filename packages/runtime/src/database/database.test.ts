@@ -147,6 +147,60 @@ describe("two-way relations", () => {
   });
 });
 
+describe("a relation's choices", () => {
+  it("are limited by a filter over the other database, stored with ids", async () => {
+    const f = await fixture();
+    const updated = await f.ops.database.updateProperty({
+      id: f.project.id,
+      config: {
+        relation: {
+          ...f.project.config.relation!,
+          filter: { type: "condition", propertyId: "Budget", op: "gte", value: 50 },
+        },
+      },
+    });
+    expect(updated.config.relation?.filter).toEqual({
+      type: "condition",
+      propertyId: f.budget.id,
+      op: "gte",
+      value: 50,
+    });
+    // The other side does not take it: it names this side's target.
+    const reverse = (await f.ops.database.get({ id: f.projects.database.id })).properties.find(
+      (p) => p.id === f.reverseId,
+    )!;
+    expect(reverse.config.relation?.filter).toBeUndefined();
+    // The picker's query: the filter applied to the other database.
+    const offered = await f.ops.database.query({
+      databaseId: f.projects.database.id,
+      view: { config: { filter: updated.config.relation!.filter! } },
+    });
+    expect(ids(offered)).toEqual(["Atlas"]);
+    // Values outside the filter can still be set: it limits choices, not writes.
+    await f.ops.database.setValues({
+      databaseId: f.db,
+      rowIds: [f.rows[3]!.id],
+      set: { [f.project.id]: [f.boreal.id] },
+    });
+  });
+
+  it("must name properties of the other database", async () => {
+    const f = await fixture();
+    const relation = f.project.config.relation!;
+    await expect(
+      f.ops.database.updateProperty({
+        id: f.project.id,
+        config: {
+          relation: {
+            ...relation,
+            filter: { type: "condition", propertyId: "Estimate", op: "gt", value: 1 },
+          },
+        },
+      }),
+    ).rejects.toThrow('No property "Estimate"');
+  });
+});
+
 describe("options and types", () => {
   it("renames an option in every row, adds unknown ones, converts on type change", async () => {
     const f = await fixture();
