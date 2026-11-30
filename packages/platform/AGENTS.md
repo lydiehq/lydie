@@ -54,7 +54,12 @@ optional peer dependency, used only by the `./react` entry.
 `Platform` with the same path rules, error codes and batched watcher as the desktop shell. Its
 `test` member drives it from a test: `external.write/delete` (simulates another program),
 `flush()`, `dialogAnswers`, `menuAction(id)`, `deepLink(url)`, `setWindowState`, `setUpdateState`,
-and records of `openedExternal`, `openedWindows`, `applicationMenu`, `clipboard`, `secrets`.
+and records of `openedExternal`, `openedWindows`, `applicationMenu`, `clipboard`, `secrets`,
+`updaterCalls`.
+
+`UpdateState`'s "available" carries `releaseUrl` (the release's page, or null) and `installable`
+(false for a build that cannot install in place, such as an unsigned macOS build: it does not
+download, and the UI links to the release instead).
 
 ## Implementing a shell
 
