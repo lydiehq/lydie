@@ -43,31 +43,12 @@ export const REVEAL_WINDOW_MS = 8000;
 
 // When a reveal was last asked for, for any page.
 let lastReveal = 0;
-// The chat whose agent last turned to each page, for its caret.
-const chatOfPage = new Map<string, string>();
 
-export function requestReveal(docId: string, now = Date.now(), chatId: string | null = null) {
+export function requestReveal(docId: string, now = Date.now()) {
   reveals.set(docId, now);
-  if (chatId) chatOfPage.set(docId, chatId);
   lastReveal = now;
   emit();
 }
-
-export const pageChat = (docId: string): string | null => chatOfPage.get(docId) ?? null;
-
-// Pages an agent is reading, until when: its caret looks in on one that is open. A read is over
-// in a moment, so it counts for a little longer than it takes.
-const reading = new Map<string, number>();
-const READ_MS = 1400;
-
-export function noteReading(docId: string, chatId: string, now = Date.now()) {
-  reading.set(docId, now + READ_MS);
-  if (chatOfPage.get(docId) === chatId) return;
-  chatOfPage.set(docId, chatId);
-  emit();
-}
-
-export const isReading = (docId: string, now = Date.now()) => (reading.get(docId) ?? 0) > now;
 
 // A page is about to open for its reveal: an editor made in this moment starts with its text
 // hidden, so the text is never shown whole for a frame and then taken away again.
@@ -87,9 +68,8 @@ const editing = new Map<string, number>();
 // After the call is over, a change may still be on its way to the editor for this long.
 const EDIT_LANDS_MS = 1500;
 
-export function armEdit(docId: string, chatId: string | null, now = Date.now()) {
+export function armEdit(docId: string, now = Date.now()) {
   editing.set(docId, now + 120_000);
-  if (chatId) chatOfPage.set(docId, chatId);
   emit();
 }
 
@@ -106,8 +86,6 @@ export function editArmed(docId: string, now = Date.now()): boolean {
   editing.delete(docId);
   return false;
 }
-
-const READS = new Set(["fetch_doc", "get_database", "query_database"]);
 
 // At most this many pages the agent edits (not writes) are opened beside the chat in one turn.
 const MAX_EDITED_OPENED = 3;
@@ -192,7 +170,7 @@ export function follow(state: ChatState, followed: Followed, actions: FollowActi
     const running = tool.status === "pending" || tool.status === "in_progress";
     if (tool.name === "update_doc" && tool.docId && running && !followed.editing.has(tool.id)) {
       followed.editing.set(tool.id, tool.docId);
-      armEdit(tool.docId, state.chatId);
+      armEdit(tool.docId);
       if (!followed.opened.has(tool.docId) && followed.editedOpened < MAX_EDITED_OPENED) {
         followed.editedOpened += 1;
         followed.opened.add(tool.docId);
@@ -202,8 +180,6 @@ export function follow(state: ChatState, followed: Followed, actions: FollowActi
       disarmEdit(followed.editing.get(tool.id)!);
       followed.editing.delete(tool.id);
     }
-    // A page it reads: its caret looks in there, if the page is open.
-    if (running && tool.docId && READS.has(tool.name ?? "")) noteReading(tool.docId, state.chatId);
   }
 
   // Pages first: a page it edited opens before the tab of the one it starts writing in the same
@@ -212,7 +188,7 @@ export function follow(state: ChatState, followed: Followed, actions: FollowActi
     if (followed.pages.has(page.id)) continue;
     followed.pages.add(page.id);
     if (page.change === "created") {
-      requestReveal(page.id, Date.now(), state.chatId);
+      requestReveal(page.id);
       const key = followed.pending.shift();
       // The placeholder's tab becomes the page; without one the page opens beside the chat.
       if (key) setWriting(key, { ...writings.get(key)!, docId: page.id });

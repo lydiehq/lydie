@@ -112,8 +112,6 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
     // The page has a tab while the agent is still writing it: the title, and no text yet.
     const writing = page.locator("[aria-busy=true]").filter({ hasText: "Trip to Lisbon" });
     await writing.waitFor({ timeout: 10_000 });
-    // The agent's caret is somewhere on screen for as long as it works.
-    await page.getByTestId("agent-caret").waitFor({ state: "attached" });
     await page.screenshot({ path: join(tmpdir(), "lydie-desktop-chat-writing.png") });
 
     // Then the tab is the page itself, in a second pane, with what the agent wrote.
@@ -135,8 +133,6 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
       .getByText(/^Worked for \d+ s · 1 step$/)
       .last()
       .waitFor();
-    // Its work done, the caret leaves.
-    await page.getByTestId("agent-caret").waitFor({ state: "detached" });
     // One tab beside the chat: the placeholder's became the page.
     const tabs = await page.evaluate(() => {
       const layout = (window as any).__lydie.host.layout.getState();
