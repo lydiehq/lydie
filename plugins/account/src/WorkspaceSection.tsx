@@ -214,28 +214,22 @@ export function AccountSection({ close }: { close: () => void }) {
   };
   return (
     <div className="flex flex-col py-1">
-      {state.status === "signed-out" ? (
+      {/* A session the server refused ("expired") is signed out as far as the person can tell. */}
+      {state.status !== "signed-in" ? (
         <Row glyph={<User3Regular />} onPress={() => open("account.signIn")}>
           Sign in…
         </Row>
       ) : (
-        <>
-          {state.status === "expired" && (
-            <Row glyph={<User3Regular />} onPress={() => open("account.signIn")}>
-              Sign in again…
-            </Row>
-          )}
-          <Row
-            glyph={<ExitRegular />}
-            hint={state.user.email}
-            onPress={() => {
-              close();
-              void api.signOut().then(() => app.notify({ title: "Signed out" }));
-            }}
-          >
-            Sign out
-          </Row>
-        </>
+        <Row
+          glyph={<ExitRegular />}
+          hint={state.user.email}
+          onPress={() => {
+            close();
+            void api.signOut().then(() => app.notify({ title: "Signed out" }));
+          }}
+        >
+          Sign out
+        </Row>
       )}
     </div>
   );

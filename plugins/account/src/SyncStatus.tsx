@@ -9,7 +9,7 @@ import { describeRejected, plural, relativeTime } from "./format.ts";
 
 const LABELS: Record<SyncDetails["state"], string> = {
   "signed-out": "Signed out",
-  "auth-expired": "Sign in again",
+  "auth-expired": "Signed out",
   offline: "Offline",
   connecting: "Connecting",
   syncing: "Syncing",
@@ -101,7 +101,7 @@ export function SyncDetailsBody({ details }: { details: SyncDetails }) {
       <div className="flex justify-end gap-2">
         {(details.state === "auth-expired" || details.state === "signed-out") && (
           <Button size="xs" onPress={() => app.overlays.open("account.signIn")}>
-            Sign in again
+            Sign in
           </Button>
         )}
         {(details.state === "error" || details.state === "offline" || details.retryAt) && (
