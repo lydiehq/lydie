@@ -4,9 +4,17 @@
 // what is planned here: one batched read per hop ("load these ids"), only along the relations the
 // view's computed properties actually use, never one query per row.
 import { refsIn, tryParseExpression } from "@lydie/contract";
+import type { Expr } from "@lydie/contract";
 
 import type { ViewQuery } from "../ports.ts";
-import { cellValue, isComputed, MAX_HOPS, rollupTarget } from "./view.ts";
+import {
+  cellValue,
+  FORMULA_LIKE,
+  isComputed,
+  MAX_HOPS,
+  rollupTarget,
+  STORED_SKIP,
+} from "./view.ts";
 import type { PropertyLike, RowDoc, ViewContext } from "./view.ts";
 
 // The relations to follow from a collection's rows, by relation property id, each with what to
@@ -14,9 +22,6 @@ import type { PropertyLike, RowDoc, ViewContext } from "./view.ts";
 export type RelatedPlan = Map<string, { relation: PropertyLike; next: RelatedPlan }>;
 
 type Lookup = Pick<ViewContext, "targets" | "schemas">;
-
-const STORED_SKIP = new Set(["title", "createdTime", "updatedTime"]);
-const FORMULA_LIKE = new Set(["formula", "rollup", "createdBy", "updatedBy"]);
 
 // The relations evaluating `wanted` (properties of the collection whose schema is `schema`, at
 // `depth` hops from the view) reads, added to `out`. `missing` collects collections whose schema
@@ -72,7 +77,92 @@ function needsOf(
             : [],
       );
       needsOf(read, schema, lookup, depth, chain, out, missing, formulas);
+      // Pages opened as files (`note.Tasks.map(value.asFile().properties.Estimate)`): their
+      // collection's schema types their properties, and their relations that the formula names
+      // are followed, hop by hop.
+      if (opensFiles(e)) {
+        const names = namesIn(e);
+        for (const r of read) {
+          if (r.type === "relation") followFiles(r, names, lookup, depth, follow(r), missing);
+        }
+      }
     }
+  }
+}
+
+function followFiles(
+  relation: PropertyLike,
+  names: ReadonlySet<string>,
+  lookup: Lookup,
+  depth: number,
+  step: { next: RelatedPlan },
+  missing: Set<string> | undefined,
+) {
+  const databaseId = relation.config.relation?.databaseId;
+  if (!databaseId) return;
+  const sub = lookup.schemas?.get(databaseId);
+  if (!sub) {
+    missing?.add(databaseId);
+    return;
+  }
+  if (depth + 1 >= MAX_HOPS) return;
+  for (const q of sub) {
+    if (q.type !== "relation" || !names.has(q.key)) continue;
+    let next = step.next.get(q.id);
+    if (!next) step.next.set(q.id, (next = { relation: q, next: new Map() }));
+    followFiles(q, names, lookup, depth + 1, next, missing);
+  }
+}
+
+// Whether an expression opens a page as a file: `.asFile()`, `.linksTo(…)` or `file(…)`.
+function opensFiles(e: Expr): boolean {
+  let found = false;
+  walk(e, (x) => {
+    if (x.kind !== "call") return;
+    if (x.callee.kind === "ident" && x.callee.name === "file") found = true;
+    if (x.callee.kind === "member" && ["asFile", "linksTo"].includes(x.callee.property)) {
+      found = true;
+    }
+  });
+  return found;
+}
+
+// Every name an expression reads off a value (`.Project`, `["Project"]`), and its strings.
+function namesIn(e: Expr): Set<string> {
+  const out = new Set<string>();
+  walk(e, (x) => {
+    if (x.kind === "member") out.add(x.property);
+    else if (x.kind === "literal" && typeof x.value === "string") out.add(x.value);
+  });
+  return out;
+}
+
+function walk(e: Expr, visit: (x: Expr) => void) {
+  visit(e);
+  switch (e.kind) {
+    case "member":
+      walk(e.object, visit);
+      break;
+    case "index":
+      walk(e.object, visit);
+      walk(e.index, visit);
+      break;
+    case "call":
+      walk(e.callee, visit);
+      for (const a of e.args) walk(a, visit);
+      break;
+    case "unary":
+      walk(e.arg, visit);
+      break;
+    case "binary":
+      walk(e.left, visit);
+      walk(e.right, visit);
+      break;
+    case "list":
+      for (const i of e.items) walk(i, visit);
+      break;
+    default:
+      break;
   }
 }
 

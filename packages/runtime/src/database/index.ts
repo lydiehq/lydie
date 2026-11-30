@@ -5,14 +5,18 @@ export {
   equals,
   evaluate,
   EvalError,
+  FileValue,
   isEmptyValue,
   LinkValue,
+  MAX_LIST,
+  MAX_STEPS,
+  MAX_TEXT,
   parseDate,
   toJson,
   toText,
   truthy,
 } from "./evaluate.ts";
-export type { Scope, Value } from "./evaluate.ts";
+export type { FileSource, Scope, Value } from "./evaluate.ts";
 export {
   allGroupKeys,
   asciiLower,
@@ -33,6 +37,7 @@ export {
   matchCondition,
   matchFilter,
   MAX_HOPS,
+  pageFile,
   needsEvaluation,
   resolveScalar,
   rollupPlan,

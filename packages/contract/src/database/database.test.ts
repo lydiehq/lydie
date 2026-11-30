@@ -94,6 +94,12 @@ describe("expressions", () => {
     "a - (b - c)",
     "-x.abs()",
     "values.reduce(acc + value, 0) / values.length",
+    "note.Tasks.filter(!value.asFile().properties.Done).map(value.asFile().properties.Estimate).reduce(acc + value, 0)",
+    'Tasks.map(value.asFile().properties["Due date"].format("YYYY")).unique().join(", ")',
+    "[[1, 2], [3]].map(value.map(value * index).sum()).flat()",
+    'file(link("[[Atlas]]")).properties.Budget - (a - b).abs()',
+    'items.filter(value.isType("number") && (value > 2 || index == 0)).length',
+    'if(Tasks.isEmpty(), "none", Tasks.length + " tasks")',
   ])("parses and prints %s", (source) => {
     const printed = printExpression(parseExpression(source));
     expect(printExpression(parseExpression(printed))).toBe(printed);
@@ -113,6 +119,67 @@ describe("expressions", () => {
     ]);
     expect(() => parseExpression("a +")).toThrow();
     expect(() => parseExpression('"open')).toThrow();
+  });
+
+  it("keeps list functions' expressions as written, with their own names", () => {
+    const source =
+      "note.Tasks.filter(!value.asFile().properties.Done).map(value.asFile().properties.Estimate).reduce(acc + value, 0)";
+    // Already canonical: printed exactly as written.
+    expect(printExpression(parseExpression(source))).toBe(source);
+    // Arguments stay expressions, evaluated per item by the runtime.
+    const e = parseExpression("Tasks.filter(value > index)");
+    expect(e).toMatchObject({
+      kind: "call",
+      callee: { kind: "member", property: "filter" },
+      args: [{ kind: "binary", op: ">", left: { kind: "ident", name: "value" } }],
+    });
+    // value, index and acc are the item, not properties; names outside the lambda still are.
+    expect(refsIn(parseExpression(source))).toEqual([{ ns: "note", name: "Tasks" }]);
+    expect(refsIn(parseExpression("Tags.reduce(acc + value + Extra, index)"))).toEqual([
+      { ns: "note", name: "Tags" },
+      { ns: "note", name: "Extra" },
+      { ns: "note", name: "index" },
+    ]);
+    expect(printExpression(parseExpression("(a.map(value)).length"))).toBe("a.map(value).length");
+    expect(printExpression(parseExpression("(-a).abs()"))).toBe("(-a).abs()");
+  });
+
+  it("round-trips list functions through a .base file", () => {
+    const formula: PropertyInput = {
+      id: id(60),
+      name: "Open estimate",
+      type: "formula",
+      key: "open_estimate",
+      config: {
+        expression:
+          "note.Tasks.filter(!value.asFile().properties.Done).map(value.asFile().properties.Estimate).reduce(acc + value, 0)",
+      },
+    };
+    const filter: FilterNode = {
+      type: "expression",
+      expression: 'tags.filter(value.startsWith("a")).length > 1',
+    };
+    const def = {
+      id: id(61),
+      config: DatabaseConfig.parse({}),
+      properties: [...properties, formula],
+      views: [
+        {
+          id: id(62),
+          name: "Table",
+          type: "table",
+          sortKey: "a0",
+          config: ViewConfig.parse({ filter }),
+        },
+      ],
+    } as unknown as BaseDefinition;
+    const text = toBase(def, { folder: "Tasks" });
+    const yaml = parseYaml(text) as { formulas: Record<string, string> };
+    expect(yaml.formulas.open_estimate).toBe(formula.config!.expression!);
+    const read = fromBase(text, { newId, existing: def });
+    const back = read.definition.properties.find((p) => p.key === "open_estimate");
+    expect(back?.config.expression).toBe(formula.config!.expression!);
+    expect(read.definition.views[0]!.config.filter).toEqual(filter);
   });
 });
 
