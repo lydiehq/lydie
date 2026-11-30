@@ -1,0 +1,46 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:letterboxd="https://letterboxd.com" xmlns:tmdb="https://themoviedb.org">
+  <channel>
+    <title>Letterboxd - Sam Example</title>
+    <link>https://letterboxd.com/samexample/</link>
+    <item>
+      <title>Paddington 2, 2017 - ★★★★★</title>
+      <link>https://letterboxd.com/samexample/film/paddington-2/1/</link>
+      <guid isPermaLink="false">letterboxd-review-2</guid>
+      <pubDate>Fri, 27 Nov 2026 20:10:00 +0000</pubDate>
+      <letterboxd:watchedDate>2026-11-27</letterboxd:watchedDate>
+      <letterboxd:rewatch>Yes</letterboxd:rewatch>
+      <letterboxd:filmTitle>Paddington 2</letterboxd:filmTitle>
+      <letterboxd:filmYear>2017</letterboxd:filmYear>
+      <letterboxd:memberRating>5.0</letterboxd:memberRating>
+      <letterboxd:memberLike>Yes</letterboxd:memberLike>
+      <description><![CDATA[ <p><img src="https://a.ltrbxd.com/resized/film-poster/paddington-2.jpg?v=1"/></p> <p>Still perfect. Marmalade &amp; manners.</p> ]]></description>
+      <dc:creator>Sam Example</dc:creator>
+    </item>
+    <item>
+      <title>Paddington 2, 2017 - ★★★★½</title>
+      <link>https://letterboxd.com/samexample/film/paddington-2/</link>
+      <guid isPermaLink="false">letterboxd-watch-1</guid>
+      <letterboxd:watchedDate>2025-01-02</letterboxd:watchedDate>
+      <letterboxd:rewatch>No</letterboxd:rewatch>
+      <letterboxd:filmTitle>Paddington 2</letterboxd:filmTitle>
+      <letterboxd:filmYear>2017</letterboxd:filmYear>
+      <letterboxd:memberRating>4.5</letterboxd:memberRating>
+      <description><![CDATA[ <p><img src="https://a.ltrbxd.com/resized/film-poster/paddington-2.jpg?v=1"/></p> <p>Watched on Thursday January 2, 2025.</p> ]]></description>
+    </item>
+    <item>
+      <title>Spirited Away, 2001</title>
+      <link>https://letterboxd.com/samexample/film/spirited-away/</link>
+      <letterboxd:watchedDate>2026-11-20</letterboxd:watchedDate>
+      <letterboxd:rewatch>No</letterboxd:rewatch>
+      <letterboxd:filmTitle>Spirited Away</letterboxd:filmTitle>
+      <letterboxd:filmYear>2001</letterboxd:filmYear>
+      <description><![CDATA[ <p><img src="https://a.ltrbxd.com/resized/film-poster/spirited-away.jpg"/></p> <p>Watched on Friday November 20, 2026.</p> ]]></description>
+    </item>
+    <item>
+      <title>Comfort films</title>
+      <link>https://letterboxd.com/samexample/list/comfort-films/</link>
+      <description><![CDATA[ <p>A list.</p> ]]></description>
+    </item>
+  </channel>
+</rss>

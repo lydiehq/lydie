@@ -2,6 +2,7 @@ import { accountPlugin } from "@lydie/plugin-account";
 import { backlinksPlugin } from "@lydie/plugin-backlinks";
 import { changelogPlugin } from "@lydie/plugin-changelog";
 import { chatsPlugin } from "@lydie/plugin-chats";
+import { connectorsPlugin } from "@lydie/plugin-connectors";
 import { databasesPlugin } from "@lydie/plugin-databases";
 import { documentTreePlugin } from "@lydie/plugin-document-tree";
 import { editorViewPlugin } from "@lydie/plugin-editor-view";
@@ -86,6 +87,7 @@ export const plugins = [
   linksPlugin,
   propertiesPlugin,
   databasesPlugin,
+  connectorsPlugin,
   searchPlugin,
   quickSwitcherPlugin,
   homePlugin,

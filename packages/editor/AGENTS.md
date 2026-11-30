@@ -41,7 +41,8 @@ stored before the split still hold whole in `target`); typed and `insertEmbed({ 
 are split with `parseWikiLink`.
 
 Still different from @lydie/markdown (LYD-156; both need a migration of stored Yjs documents):
-`image` is a block node, and table cells take `block+`, not one paragraph.
+`image` is a block node, and table cells take `block+`, not one paragraph. Saving copes with the
+first: @lydie/markdown writes a block image as a paragraph of its own (`normalizeForMarkdown`).
 
 Choices the Markdown side must know: `image` is a block node (TipTap default, as in v1); math
 source is the node's text content, not an attribute; footnotes carry `label` (not in the original
@@ -144,13 +145,16 @@ React:
   the controls in place; plus "+" bars along the right and bottom edges, `.lydie-table-add`, that
   add a column or row at the end and put the caret in its first cell; positioned against the
   editor's root, which is `relative`), `extensions`, `renderEmbed({ target, selected })`
-  (installs a React node view for `embed`; without it embeds show as source), `filterSlashItems(items,
+  (installs a React node view for `embed`; without it embeds show as source; a drag the browser
+  starts inside it, e.g. on an attachment's image, moves the embed as its block handle does:
+  TipTap's node view keeps drag events from ProseMirror, so the browser's own drag used to drop
+  a copy, an `image` with a `blob:` URL, beside it), `filterSlashItems(items,
   query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
   (`items, query, selectedIndex, onSelect, onHighlight`); keys and positioning are handled here.
 - Building blocks for plugin extensions (plugins reach TipTap/ProseMirror only through here):
   `Extension`, `getMarkRange`, `EditorState` (for headless tests), `Plugin`, `PluginKey`,
   `NodeSelection`, `TextSelection`, `Decoration`, `DecorationSet`, `Step`, `StepMap`, `Mapping`,
-  `Fragment`, `Slice`, `Suggestion`, `SuggestionPopup`; `changedRanges(tr)` and
+  `Fragment`, `Slice`, `dropPoint` (where a slice fits near a position), `Suggestion`, `SuggestionPopup`; `changedRanges(tr)` and
   `changedTextblocks(tr)` (`changed-ranges.ts`: where a transaction changed the document, in its
   final positions, also for mark and attribute steps, which map nothing; the textblocks that
   touches, one position either side): a decoration plugin maps its set and redraws only those,

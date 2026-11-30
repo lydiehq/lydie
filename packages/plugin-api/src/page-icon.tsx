@@ -16,11 +16,11 @@ import {
   LinkRegular,
   parseDoodleIcon,
 } from "@lydie/ui";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 
-import { useAttachmentNamed } from "./attachments.ts";
+import { useAttachmentNamed, useAttachmentUrl } from "./attachments.ts";
 import { useDocumentMark } from "./doc-marks.ts";
-import { useBackend, useQuery, useWorkspace } from "./react.tsx";
+import { useQuery, useWorkspace } from "./react.tsx";
 
 export const PAGE_ICON_KEY = "icon";
 export const PAGE_COVER_KEY = "cover";
@@ -166,26 +166,12 @@ export function coverFillOf(cover: string | null | undefined): CoverFill | null 
 // A URL for a cover: an http(s) URL as is, or the attachment with that file name (null while it
 // loads, when there is no such attachment, or when the cover is a colour).
 export function useCoverUrl(cover: string | null): string | null {
-  const backend = useBackend();
   const file = cover && !isUrl(cover) && !coverFillOf(cover) ? cover : null;
   const match = useAttachmentNamed(file).attachment;
-  const [url, setUrl] = useState<{ id: string; url: string | null } | null>(null);
-  useEffect(() => {
-    if (!match) return;
-    let live = true;
-    let made: string | null = null;
-    void backend.attachments.url(match.id).then((u) => {
-      made = u;
-      if (live) setUrl({ id: match.id, url: u });
-    });
-    return () => {
-      live = false;
-      if (made?.startsWith("blob:")) URL.revokeObjectURL(made);
-    };
-  }, [backend, match]);
+  const url = useAttachmentUrl(match?.id ?? null);
   if (!cover) return null;
   if (isUrl(cover)) return cover;
-  return file && match && url?.id === match.id ? url.url : null;
+  return file && match ? url : null;
 }
 
 // The workspace's database ids (one shared live query), for database icons.

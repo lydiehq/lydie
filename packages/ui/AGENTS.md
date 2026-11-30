@@ -223,7 +223,9 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   layout is known), ErrorState, StatusBanner
   (info/offline/syncing/conflict/warning/error; `variant="bar"` across the top of a view,
   `"card"` boxed inside content), SyncIndicator (local-only, signed-out,
-  auth-expired, offline, connecting, syncing, synced, error; pending/conflict/rejected counts).
+  auth-expired, offline, connecting, syncing, synced, error; pending/conflict/rejected counts;
+  `compact`: an `icon-xs`-sized icon, a computer for local-only and a cloud otherwise, with the
+  state's dot unless all is well, the label in a tooltip; the sidebar footer's).
 - **Timeline** (`src/layout/Timeline.tsx`): `Timeline` (an `<ol>`) of `TimelineEvent` { icon (an
   `Avatar` size 20 or an icon, in a 20 px column joined to the next event by a hairline), actor?,
   action (muted after the actor), timestamp (ISO; at the right in `timeFormat` "relative" | "time"
@@ -279,6 +281,12 @@ add `ring` or a border beside them. The one exception is `shadow-lift`, a drop s
 hairline, for a value lifted out of its place to be edited (`EditorPopover` in plugin-api: table
 cells and properties).
 
+Raised things on a page take `surface-depth`: a hairline border and a layered drop, with no rim (of
+the shell, only the active tab's top edge catches the light, `--depth-shine`). `shadow-popover`,
+`shadow-dialog` and the editor's callouts carry a rim, their top edge catching the light
+(`--depth-rim`, strongest in dark mode). Raised controls (secondary buttons, the switch handle) add `surface-sheen`, their face
+lit from above (dark mode only); cards do not, as a page would show the band.
+
 Write light-mode classes only; `dark.css` makes the colours follow the theme. Under `.dark` the
 gray ramp is mirrored, `surface`/`elevated` turn dark, and each colour's 50-300 become tints and
 700-950 take the light end's values (400-600 are unchanged), so `bg-blue-50 text-blue-700` keeps
@@ -286,7 +294,8 @@ working. So:
 
 - Backgrounds: `bg-surface` for pages, cards and inputs (never `bg-white`); `bg-elevated` for
   popovers, menus, dialogs, toasts and floating cards; `bg-canvas` for the window behind the
-  content cards (the shell, standalone pages): the avatars' warm paper, `#161616` in dark mode.
+  content cards (the shell, standalone pages): the avatars' warm paper, `#121212` in dark mode, darker
+  than the cards (`surface`, `#171717`), with `elevated` lighter again.
   `apps/web/public/boot-shell.js` and the desktop window's `backgroundColor` repeat it.
 - Neutral overlays, borders and rings: `gray-950/N` (e.g. `hover:bg-gray-950/5`), never `black/N`.
 - Text on a solid dark-gray chip or button: `text-surface`, not `text-white`.

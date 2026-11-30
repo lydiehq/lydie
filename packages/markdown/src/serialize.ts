@@ -5,7 +5,7 @@
 // containers mix freshly serialised children with verbatim slices of the original source.
 import type { Mark, Node } from "prosemirror-model";
 
-import { normalizeForMarkdown } from "./normalize";
+import { asParagraph, normalizeForMarkdown } from "./normalize";
 import type { Hints } from "./parse";
 import { schema } from "./schema";
 
@@ -144,6 +144,8 @@ export function serializeBlock(node: Node, ctx: SerializeCtx): string {
     case "rawBlock":
       return joinLines((node.attrs.source as string).split("\n"), prefix, eol);
     default:
+      // An editor image among blocks (LYD-156), if it was not normalised first.
+      if (node.isInline) return serializeBlock(asParagraph(node), ctx);
       throw new Error(`cannot serialise block node "${node.type.name}"`);
   }
 }

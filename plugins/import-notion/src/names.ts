@@ -1,6 +1,8 @@
 // Notion names every exported page and folder "<title> <32 hex id>", truncating long titles, and
 // URL-encodes the paths in links.
 
+import { contentTypeOfFile } from "@lydie/plugin-api";
+
 const ID_AT_END = /(?:^|[\s-])([0-9a-f]{32})$/i;
 
 // The 32-hex id at the end of a file or folder name (extension left off), or null.
@@ -63,31 +65,7 @@ export function resolveHref(href: string, fromDir: string): string | null {
   return parts.join("/");
 }
 
-const TYPES: Record<string, string> = {
-  png: "image/png",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  gif: "image/gif",
-  webp: "image/webp",
-  svg: "image/svg+xml",
-  heic: "image/heic",
-  bmp: "image/bmp",
-  pdf: "application/pdf",
-  mp4: "video/mp4",
-  mov: "video/quicktime",
-  webm: "video/webm",
-  mp3: "audio/mpeg",
-  wav: "audio/wav",
-  m4a: "audio/mp4",
-  txt: "text/plain",
-  csv: "text/csv",
-  json: "application/json",
-  zip: "application/zip",
-  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-};
-
+// The shared table (`@lydie/plugin-api`), so a type is named the way the core accepts it.
 export function contentTypeOf(path: string): string {
-  return TYPES[extensionOf(path)] ?? "application/octet-stream";
+  return contentTypeOfFile(path);
 }

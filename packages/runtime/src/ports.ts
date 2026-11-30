@@ -421,12 +421,21 @@ export type Search = {
 };
 
 // Content-addressed bytes: the key of attachment bytes is their lowercase hex SHA-256.
+// Operations never delete bytes: purging the last attachment row that uses them only releases
+// them, and `collectBlobs` deletes released bytes later (mark and sweep), so an upload of the same
+// bytes in between cannot lose them.
 export type Blob = {
   put(key: string, data: Uint8Array, contentType?: string): Promise<void>;
   get(key: string): Promise<Uint8Array | null>;
   delete(key: string): Promise<void>;
   has?(key: string): Promise<boolean>;
+  // The keys `collectBlobs` may delete, with when each was stored (ms since the epoch; for bytes
+  // the store keeps elsewhere until released, when they were released). Without it nothing is
+  // collected.
+  list?(): Promise<BlobEntry[]>;
 };
+
+export type BlobEntry = { key: string; modifiedAt: number };
 
 // A change to a document's body, reported to the `Versions` port after its transaction commits.
 export type BodyChange = {

@@ -2,7 +2,10 @@
 // registry's commands that act on the open document (the rest, such as "Collapse all documents",
 // belong to the palette). Ranking (fuzzy, recently used first) is the editor view's.
 import {
+  attachmentRefusal,
+  contentTypeOfFile,
   definePlugin,
+  describeSkippedFiles,
   docIdOf,
   docPickerItem,
   fuzzyScore,
@@ -15,6 +18,8 @@ import type { Editor } from "@lydie/plugin-api/editor";
 import { AddRegular, Link2Regular, PickerDialog, PicRegular } from "@lydie/plugin-api/ui";
 import type { PickerItem } from "@lydie/plugin-api/ui";
 import { useEffect, useState } from "react";
+
+import { fileDrop } from "./file-drop.ts";
 
 type PickProps = { title: string; onPick: (title: string) => void };
 
@@ -96,6 +101,14 @@ function activeDocId(app: AppApi): string | null {
   return docIdOf(app.activeTab()?.path);
 }
 
+// The document an editor shows (its doc view's `data-doc-id`): a file dropped into a pane that
+// is not the focused one belongs to that pane's page.
+function docIdOfEditor(editor: Editor): string | null {
+  if (editor.isDestroyed) return null;
+  const view = editor.view.dom.closest("[data-doc-id]");
+  return view?.getAttribute("data-doc-id") ?? null;
+}
+
 function pickFiles(accept: string): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement("input");
@@ -108,25 +121,79 @@ function pickFiles(accept: string): Promise<File[]> {
   });
 }
 
-// Adds files as attachments and embeds them (`![[name.png]]`, as Obsidian does).
-export async function uploadInto(app: AppApi, editor: Editor, files: readonly File[]) {
-  const pos = editor.state.selection.from;
+// Adds files as attachments and embeds them (`![[name.png]]`, as Obsidian does) at `at` (the
+// selection by default; a drop passes where it landed). In a cloud workspace, files of a type its
+// core refuses are skipped and named in one toast.
+export async function uploadInto(
+  app: AppApi,
+  editor: Editor,
+  files: readonly File[],
+  at: number = editor.state.selection.from,
+) {
+  // The document may change while the files are read and stored: follow the position.
+  const tracked = trackPosition(editor, at);
+  try {
+    await addAndEmbed(app, editor, files, tracked);
+  } finally {
+    tracked.stop();
+  }
+}
+
+async function addAndEmbed(
+  app: AppApi,
+  editor: Editor,
+  files: readonly File[],
+  tracked: { get(): number },
+) {
   const embeds = [];
+  const skipped: string[] = [];
+  const hosted = app.workspace.mode === "synced";
+  const documentId = docIdOfEditor(editor) ?? activeDocId(app);
   for (const file of files) {
+    const contentType = contentTypeOfFile(file.name, file.type);
+    if (attachmentRefusal({ name: file.name, contentType }, { hosted, importing: false })) {
+      skipped.push(file.name);
+      continue;
+    }
     const attachment = await app.backend.attachments.add(
       {
         workspaceId: app.workspace.workspaceId,
-        documentId: activeDocId(app),
+        documentId,
         filename: file.name,
-        contentType: file.type || "application/octet-stream",
+        contentType,
         data: new Uint8Array(await file.arrayBuffer()),
       },
       { scope: app.historyScope() },
     );
     embeds.push({ type: "embed", attrs: { target: attachment.filename } });
   }
-  if (embeds.length && !editor.isDestroyed)
+  const message = describeSkippedFiles(skipped);
+  if (message) app.notify({ title: message, kind: "warning" });
+  if (embeds.length && !editor.isDestroyed) {
+    const pos = Math.min(tracked.get(), editor.state.doc.content.size);
     editor.chain().focus().insertContentAt(pos, embeds).run();
+  }
+}
+
+// A position kept up to date with the editor's changes until `stop`.
+function trackPosition(editor: Editor, at: number) {
+  let pos = at;
+  const onTransaction = ({
+    transaction,
+  }: {
+    transaction: { mapping: { map(pos: number): number } };
+  }) => {
+    pos = transaction.mapping.map(pos);
+  };
+  editor.on("transaction", onTransaction);
+  return { get: () => pos, stop: () => void editor.off("transaction", onTransaction) };
+}
+
+function upload(app: AppApi, editor: Editor, files: readonly File[], at?: number) {
+  if (!files.length) return;
+  void uploadInto(app, editor, files, at).catch((error: unknown) =>
+    app.notify({ title: "Upload failed", description: String(error), kind: "error" }),
+  );
 }
 
 function items(app: AppApi): SlashCommandItem[] {
@@ -139,11 +206,7 @@ function items(app: AppApi): SlashCommandItem[] {
       group: "Media",
       icon: <PicRegular />,
       run: (editor) => {
-        void pickFiles("*/*").then((files) =>
-          uploadInto(app, editor, files).catch((error: unknown) =>
-            app.notify({ title: "Upload failed", description: String(error), kind: "error" }),
-          ),
-        );
+        void pickFiles("*/*").then((files) => upload(app, editor, files));
       },
     },
     {
@@ -200,7 +263,13 @@ export const slashMenuPlugin = definePlugin({
   description: "Uploads, page links and embeds, the date and document commands in the / menu.",
   activate(ctx) {
     ctx.overlays.register({ id: "slash-menu.pick", component: DocPicker });
-    ctx.editor.register({ slashItems: () => items(ctx.app) });
+    ctx.editor.register({
+      slashItems: () => items(ctx.app),
+      // Files pasted or dropped into a page: the same upload, where they land.
+      extensions: () => [
+        fileDrop({ upload: (editor, files, at) => upload(ctx.app, editor, files, at) }),
+      ],
+    });
   },
 });
 

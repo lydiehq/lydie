@@ -18,7 +18,12 @@ import type {
 } from "@lydie/plugin-api/hosted";
 import { createApiCaller } from "@lydie/sdk";
 import type { Store } from "@lydie/store";
-import { isApiError, readProviderReturn, withoutProviderReturn } from "@lydie/sync";
+import {
+  acceptProviderReturn,
+  beginProviderSignIn,
+  isApiError,
+  withoutProviderReturn,
+} from "@lydie/sync";
 import type {
   Collab,
   HandoffPlan,
@@ -212,10 +217,17 @@ export async function completeProviderReturn(
   scopes: { set(scope: WorkspaceScope): Promise<void> },
 ): Promise<ProviderReturn | null> {
   const here = new URL(window.location.href);
-  const result = readProviderReturn(here);
+  if (!here.searchParams.has("login") && !here.searchParams.has("login_error")) return null;
+  // A return never replaces a signed-in session; the stored one is read without the network.
+  const current = await session.load().catch(() => session.state.get());
+  const result = acceptProviderReturn(here, localStorage, {
+    signedIn: current.status === "signed-in",
+  });
   if (!result) return null;
   // The token is single-use; keep it out of the history and of reloads.
   window.history.replaceState(window.history.state, "", withoutProviderReturn(here).toString());
+  // Not a sign-in this browser started (a link someone sent), or already signed in: drop it.
+  if ("ignored" in result) return null;
   let intent: Intent = {};
   try {
     intent = JSON.parse(sessionStorage.getItem(INTENT_KEY) ?? "{}") as Intent;
@@ -320,7 +332,7 @@ export function createAccount(options: AccountOptions): AccountApi {
       sessionStorage.setItem(INTENT_KEY, JSON.stringify(intent));
       const url = session.socialUrl(
         provider,
-        new URL(webBase(), window.location.origin).toString(),
+        beginProviderSignIn(localStorage, new URL(webBase(), window.location.origin).toString()),
       );
       // Identity providers refuse to run in a frame (the site's embed): continue in a tab.
       if (window.top !== window.self) window.open(url, "_blank", "noopener");

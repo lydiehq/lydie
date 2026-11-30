@@ -14,6 +14,8 @@ export type McpTool = {
   inputSchema: JsonSchema;
   outputSchema?: JsonSchema;
   annotations: {
+    // The same as `title`: Claude's directory portal reads it from here.
+    title: string;
     readOnlyHint: boolean;
     destructiveHint: boolean;
     idempotentHint: boolean;
@@ -100,6 +102,7 @@ function whoamiTool(): McpTool {
       "session (list_session_changes, undo_session).",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: {
+      title: "Who am I",
       readOnlyHint: true,
       destructiveHint: false,
       idempotentHint: true,
@@ -117,9 +120,10 @@ export function toMcpTool(op: AnyOperation, options: { outputSchema?: boolean } 
     name: tool.name,
     title: tool.title,
     description: op.description ? `${op.summary}. ${op.description}` : `${op.summary}.`,
-    inputSchema: withConnectionDefaults(selfContained(op.input, "input")),
+    inputSchema: typedParameters(withConnectionDefaults(selfContained(op.input, "input"))),
     ...(withOutput ? { outputSchema: withUrlProperty(selfContained(op.output, "output")) } : {}),
     annotations: {
+      title: tool.title,
       readOnlyHint: op.readOnly,
       destructiveHint: tool.destructive ?? op.destructive,
       idempotentHint: op.idempotent,
@@ -141,6 +145,38 @@ function selfContained(schema: AnyOperation["input"], io: "input" | "output"): J
     if (!JSON.stringify([json, otherDefs(defs, name)]).includes(`"${ref}"`)) delete defs[name];
   }
   return dropSafeIntegerBounds(Object.keys(defs).length > 0 ? { ...json, $defs: defs } : json);
+}
+
+// Each parameter states its own type: a top-level property that is only a `$ref` (Uuid, SortKey,
+// an enum) gets its definition inlined, keeping its own description. Claude's directory portal
+// reads parameters without following refs and flags every one without a type. Nested schemas keep
+// their refs (some are recursive), and definitions nothing uses any more are dropped.
+function typedParameters(schema: JsonSchema): JsonSchema {
+  const properties = schema.properties as Record<string, JsonSchema> | undefined;
+  const defs = schema.$defs as Record<string, JsonSchema> | undefined;
+  if (!properties || !defs) return schema;
+  const inline = (value: JsonSchema): JsonSchema => {
+    const ref = value.$ref;
+    if (typeof ref !== "string") return value;
+    const { $ref: _ref, ...rest } = value;
+    return { ...defs[ref.slice("#/$defs/".length)], ...rest };
+  };
+  const next: Record<string, JsonSchema> = {};
+  for (const [key, value] of Object.entries(properties)) next[key] = inline(value);
+  const { $defs: _defs, ...without } = schema;
+  const out: JsonSchema = { ...without, properties: next };
+  // Keep the definitions still reached from the schema, following refs between definitions.
+  const kept = new Set<string>();
+  let frontier = JSON.stringify(out);
+  for (;;) {
+    const found = [...frontier.matchAll(/"#\/\$defs\/([^"]+)"/g)].map((m) => m[1]!);
+    const fresh = found.filter((name) => !kept.has(name) && defs[name]);
+    if (fresh.length === 0) break;
+    for (const name of fresh) kept.add(name);
+    frontier = JSON.stringify(fresh.map((name) => defs[name]));
+  }
+  if (kept.size === 0) return out;
+  return { ...out, $defs: Object.fromEntries([...kept].map((name) => [name, defs[name]!])) };
 }
 
 // A server whose documents have links adds `url` to every document in a result (`withDocUrls`

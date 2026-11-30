@@ -115,7 +115,12 @@ async function convert(option: CliOption, raw: string | true, io: CliIo): Promis
     case "number":
     case "integer": {
       const n = Number(value);
-      if (!Number.isFinite(n) || (option.type === "integer" && !Number.isInteger(n))) {
+      // Number("") and Number(" ") are 0, which is not what an empty flag means.
+      if (
+        value.trim() === "" ||
+        !Number.isFinite(n) ||
+        (option.type === "integer" && !Number.isInteger(n))
+      ) {
         throw new Error(
           `--${option.name} must be ${option.type === "integer" ? "an integer" : "a number"}`,
         );
@@ -159,6 +164,7 @@ export async function inputFor(
       ? command.flags.find((f) => f.name === name.slice(3))
       : undefined;
     if (negated?.type === "boolean") {
+      if (raw !== true && raw !== "true") throw new Error(`--${name} takes no value`);
       input[negated.key] = false;
       continue;
     }
@@ -177,9 +183,9 @@ export async function inputFor(
 export function resolveVault(flags: Map<string, string | true>, io: CliIo): string | null {
   const flag = flags.get("vault");
   if (typeof flag === "string") return resolve(io.cwd ?? process.cwd(), flag);
-  const env = io.env?.LYDIE_VAULT;
-  if (env) return resolve(env);
   const cwd = io.cwd ?? process.cwd();
+  const env = io.env?.LYDIE_VAULT;
+  if (env) return resolve(cwd, env);
   if (existsSync(join(cwd, ".lydie")) || existsSync(join(cwd, ".obsidian"))) return cwd;
   return null;
 }
@@ -207,8 +213,33 @@ function helpText(commands: CliCommand[]): string {
 }
 
 function usage(c: CliCommand): string {
-  const args = c.args.map((a) => (a.key === "workspaceId" ? `[${a.name}]` : `<${a.name}>`));
+  const args = c.args.map((a) => (optional(a) ? `[${a.name}]` : `<${a.name}>`));
   return [...c.command, ...args].join(" ");
+}
+
+// workspaceId defaults to the vault's, so it is never required on the command line.
+function optional(option: CliOption): boolean {
+  return option.key === "workspaceId" || !option.required;
+}
+
+function optionNotes(option: CliOption): string {
+  const notes = [
+    optional(option) ? null : "required",
+    option.key === "workspaceId" ? "default: the vault's workspace" : null,
+    option.default !== undefined ? `default ${JSON.stringify(option.default)}` : null,
+  ].filter(Boolean);
+  return notes.length ? ` (${notes.join(", ")})` : "";
+}
+
+// `lydie doc --help`: the commands under a prefix.
+function groupHelp(prefix: string[], group: CliCommand[]): string {
+  const width = Math.max(...group.map((c) => usage(c).length));
+  return [
+    `Commands under lydie ${prefix.join(" ")}:`,
+    ...group.map((c) => `  ${usage(c).padEnd(width)}  ${c.summary}`).sort(),
+    "",
+    "Help for a command: lydie <command> --help",
+  ].join("\n");
 }
 
 function commandHelp(c: CliCommand): string {
@@ -217,18 +248,20 @@ function commandHelp(c: CliCommand): string {
     "",
     c.summary + (c.description ? `\n\n${c.description}` : ""),
   ];
+  if (c.args.length) {
+    lines.push("", "Arguments:");
+    for (const a of c.args) {
+      const type =
+        a.type === "string" && !a.nullable ? "" : ` <${a.type}${a.nullable ? "|null" : ""}>`;
+      lines.push(`  ${a.name}${type}${a.description ? `  ${a.description}` : ""}${optionNotes(a)}`);
+    }
+  }
   if (c.flags.length) {
     lines.push("", "Flags:");
     for (const f of c.flags) {
       const type = f.type === "boolean" ? "" : ` <${f.type}${f.nullable ? "|null" : ""}>`;
-      const extra = [
-        f.required ? "required" : null,
-        f.default !== undefined ? `default ${JSON.stringify(f.default)}` : null,
-      ]
-        .filter(Boolean)
-        .join(", ");
       lines.push(
-        `  --${f.name}${type}${f.description ? `  ${f.description}` : ""}${extra ? ` (${extra})` : ""}`,
+        `  --${f.name}${type}${f.description ? `  ${f.description}` : ""}${optionNotes(f)}`,
       );
     }
   }
@@ -284,7 +317,16 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
 
   const found = findCommand(commands, first.words);
   if (!found) {
-    io.stderr(`Unknown command "lydie ${first.words.join(" ")}". Run lydie --help.`);
+    const group = commands.filter((c) => first.words.every((w, i) => c.command[i] === w));
+    if (group.length && first.flags.has("help")) {
+      io.stdout(groupHelp(first.words, group));
+      return 0;
+    }
+    fail(
+      `Unknown command "lydie ${first.words.join(" ")}". Run lydie ${group.length ? `${first.words.join(" ")} ` : ""}--help.`,
+      first.flags.get("json") === "true",
+      io,
+    );
     return 1;
   }
   const { command } = found;
@@ -294,15 +336,19 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
     io.stdout(commandHelp(command));
     return 0;
   }
+  const json = parsed.flags.get("json") === "true";
   const folder = resolveVault(parsed.flags, io);
   if (!folder) {
-    io.stderr("No vault: pass --vault <folder> or set LYDIE_VAULT.");
+    fail(NO_VAULT, json, io);
     return 1;
   }
-  const json = parsed.flags.get("json") === "true";
+  if (!existsSync(folder)) {
+    report(new Error(`No such folder: ${folder}`), json, io);
+    return 1;
+  }
   let vault: Vault | null = null;
   try {
-    vault = await openCliVault(folder, parsed.flags);
+    vault = await openCliVault(folder, parsed.flags, io.cwd ?? process.cwd());
     const input = await inputFor(command, positional, parsed.flags, vault.workspaceId, io);
     const result = await vault.runtime.execute(command.operation as never, input as never, {
       actor: LOCAL_USER,
@@ -318,6 +364,13 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
   } finally {
     await vault?.close();
   }
+}
+
+const NO_VAULT = "No vault: pass --vault <folder> or set LYDIE_VAULT.";
+
+// A usage error before any operation runs: the message as is, or JSON with --json.
+function fail(message: string, json: boolean, io: CliIo): void {
+  io.stderr(json ? JSON.stringify({ error: { message } }, null, 2) : message);
 }
 
 function report(error: unknown, json: boolean, io: CliIo): void {
@@ -337,17 +390,22 @@ function report(error: unknown, json: boolean, io: CliIo): void {
     }
     return;
   }
-  io.stderr(`error: ${error instanceof Error ? error.message : String(error)}`);
+  const message = error instanceof Error ? error.message : String(error);
+  io.stderr(json ? JSON.stringify({ error: { message } }, null, 2) : `error: ${message}`);
 }
 
-function openCliVault(folder: string, flags: Map<string, string | true>): Promise<Vault> {
+function openCliVault(
+  folder: string,
+  flags: Map<string, string | true>,
+  cwd: string,
+): Promise<Vault> {
   const db = flags.get("db");
   return openVault({
     folder,
     watch: false,
     // `lydie workspace export` writes the zip into the current directory.
-    exports: exportsTo(process.cwd(), basename(folder)),
-    ...(typeof db === "string" ? { databasePath: resolve(db) } : {}),
+    exports: exportsTo(cwd, basename(folder)),
+    ...(typeof db === "string" ? { databasePath: resolve(cwd, db) } : {}),
   });
 }
 
@@ -364,16 +422,21 @@ async function runMcp(parsed: Parsed, io: CliIo): Promise<number> {
     );
     return 0;
   }
+  const json = parsed.flags.get("json") === "true";
   const folder = resolveVault(parsed.flags, io);
   if (!folder) {
-    io.stderr("No vault: pass --vault <folder> or set LYDIE_VAULT.");
+    fail(NO_VAULT, json, io);
+    return 1;
+  }
+  if (!existsSync(folder)) {
+    report(new Error(`No such folder: ${folder}`), json, io);
     return 1;
   }
   // A long-running server watches the folder for changes by other programs.
   const db = parsed.flags.get("db");
   const vault = await openVault({
     folder,
-    ...(typeof db === "string" ? { databasePath: resolve(db) } : {}),
+    ...(typeof db === "string" ? { databasePath: resolve(io.cwd ?? process.cwd(), db) } : {}),
   });
   try {
     if (parsed.flags.has("stdio")) {

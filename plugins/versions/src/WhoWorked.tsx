@@ -76,7 +76,12 @@ function useContributors(
   );
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const shown = useRef<string | null>(null);
+  // A synced window whose session ended cannot ask the server: keep what was read until the
+  // person signs in again, which reads it afresh.
+  const { state } = useAccount();
+  const paused = app.workspace.mode === "synced" && state.status !== "signed-in";
   useEffect(() => {
+    if (paused) return;
     let live = true;
     const load = () =>
       readActivity(app, { workspaceId, targetId: docId })
@@ -90,7 +95,7 @@ function useContributors(
       live = false;
       clearTimeout(timer);
     };
-  }, [app, workspaceId, docId, updatedAt, me]);
+  }, [app, workspaceId, docId, updatedAt, me, paused]);
   const contributors = useMemo(
     () => (loaded?.docId === docId ? contributorsOf(loaded.items) : null),
     [loaded, docId],

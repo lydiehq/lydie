@@ -1,0 +1,160 @@
+{
+  "entities": {
+    "Q102260466": {
+      "type": "item",
+      "id": "Q102260466",
+      "labels": { "en": { "language": "en", "value": "body horror film" } }
+    },
+    "Q10663882": {
+      "type": "item",
+      "id": "Q10663882",
+      "labels": { "en": { "language": "en", "value": "science fiction horror film" } }
+    },
+    "Q108466999": {
+      "type": "item",
+      "id": "Q108466999",
+      "labels": { "en": { "language": "en", "value": "comedy horror film" } }
+    },
+    "Q11304653": {
+      "type": "item",
+      "id": "Q11304653",
+      "labels": { "en": { "language": "en", "value": "suspense film" } }
+    },
+    "Q1200678": {
+      "type": "item",
+      "id": "Q1200678",
+      "labels": { "en": { "language": "en", "value": "mystery film" } }
+    },
+    "Q1239086": {
+      "type": "item",
+      "id": "Q1239086",
+      "labels": { "en": { "language": "en", "value": "Don Dohler" } }
+    },
+    "Q130232": {
+      "type": "item",
+      "id": "Q130232",
+      "labels": { "en": { "language": "en", "value": "drama film" } }
+    },
+    "Q1342372": {
+      "type": "item",
+      "id": "Q1342372",
+      "labels": { "en": { "language": "en", "value": "monster film" } }
+    },
+    "Q14073494": {
+      "type": "item",
+      "id": "Q14073494",
+      "labels": { "en": { "language": "en", "value": "Greg Strause" } }
+    },
+    "Q14073503": {
+      "type": "item",
+      "id": "Q14073503",
+      "labels": { "en": { "language": "en", "value": "Colin Strause" } }
+    },
+    "Q157394": {
+      "type": "item",
+      "id": "Q157394",
+      "labels": { "en": { "language": "en", "value": "fantasy film" } }
+    },
+    "Q157443": {
+      "type": "item",
+      "id": "Q157443",
+      "labels": { "en": { "language": "en", "value": "comedy film" } }
+    },
+    "Q1776156": {
+      "type": "item",
+      "id": "Q1776156",
+      "labels": { "en": { "language": "en", "value": "girls with guns" } }
+    },
+    "Q184903": {
+      "type": "item",
+      "id": "Q184903",
+      "labels": { "en": { "language": "en", "value": "David Fincher" } }
+    },
+    "Q188473": {
+      "type": "item",
+      "id": "Q188473",
+      "labels": { "en": { "language": "en", "value": "action film" } }
+    },
+    "Q200092": {
+      "type": "item",
+      "id": "Q200092",
+      "labels": { "en": { "language": "en", "value": "horror film" } }
+    },
+    "Q20656232": {
+      "type": "item",
+      "id": "Q20656232",
+      "labels": { "en": { "language": "en", "value": "science fiction action film" } }
+    },
+    "Q21192427": {
+      "type": "item",
+      "id": "Q21192427",
+      "labels": { "en": { "language": "en", "value": "crossover fiction" } }
+    },
+    "Q217324": {
+      "type": "item",
+      "id": "Q217324",
+      "labels": { "en": { "language": "en", "value": "Jean-Pierre Jeunet" } }
+    },
+    "Q2447078": {
+      "type": "item",
+      "id": "Q2447078",
+      "labels": { "en": { "language": "en", "value": "alien invasion" } }
+    },
+    "Q2484376": {
+      "type": "item",
+      "id": "Q2484376",
+      "labels": { "en": { "language": "en", "value": "thriller film" } }
+    },
+    "Q2973181": {
+      "type": "item",
+      "id": "Q2973181",
+      "labels": { "en": { "language": "en", "value": "speculative fiction film" } }
+    },
+    "Q319221": {
+      "type": "item",
+      "id": "Q319221",
+      "labels": { "en": { "language": "en", "value": "adventure film" } }
+    },
+    "Q369747": {
+      "type": "item",
+      "id": "Q369747",
+      "labels": { "en": { "language": "en", "value": "war film" } }
+    },
+    "Q380608": {
+      "type": "item",
+      "id": "Q380608",
+      "labels": { "en": { "language": "en", "value": "Paul W. S. Anderson" } }
+    },
+    "Q42574": {
+      "type": "item",
+      "id": "Q42574",
+      "labels": { "en": { "language": "en", "value": "James Cameron" } }
+    },
+    "Q471839": {
+      "type": "item",
+      "id": "Q471839",
+      "labels": { "en": { "language": "en", "value": "science fiction film" } }
+    },
+    "Q56005": {
+      "type": "item",
+      "id": "Q56005",
+      "labels": { "en": { "language": "en", "value": "Ridley Scott" } }
+    },
+    "Q5778924": {
+      "type": "item",
+      "id": "Q5778924",
+      "labels": { "en": { "language": "en", "value": "black comedy film" } }
+    },
+    "Q586250": {
+      "type": "item",
+      "id": "Q586250",
+      "labels": { "en": { "language": "en", "value": "prison film" } }
+    },
+    "Q909586": {
+      "type": "item",
+      "id": "Q909586",
+      "labels": { "en": { "language": "en", "value": "splatter film" } }
+    }
+  },
+  "success": 1
+}

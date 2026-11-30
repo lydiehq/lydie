@@ -199,6 +199,13 @@ Property values by type:
 | title, createdTime, updatedTime, createdBy, updatedBy | document columns                                                                | not stored                  |
 | formula, rollup                                       | computed                                                                        | (formula in the .base file) |
 
+`config.source` (`DatabaseSource { connector, settings }`, null by default) is the connector a
+collection's pages are synced from (plugins/connectors: "letterboxd", "rss", "open-library",
+"wikipedia-films"). Set and cleared with `database.update({ source })` (undoable); written to the
+`.base` file as `lydie.source`, and a `lydie.source` that does not parse reads back as null. The
+contract only stores it: what a connector does is client code, and settings are not secret
+(they sync and sit in the folder).
+
 `key` is the frontmatter key (default: the name as typed); renaming a property changes only its display
 name (`displayName` in the .base file). Rows store option _names_ (readable files); renaming an option
 rewrites the rows that use it in one undoable step. Deleting a property keeps the values in the rows.
@@ -218,7 +225,7 @@ rewrites the rows that use it in one undoable step. Deleting a property keeps th
   (unresolved links stay as written). Write row values on `doc.propertiesChanged`.
 - `toBase`/`fromBase`/`frontmatterBlock`/`planFolder` come from `@lydie/contract/files`.
 - Native Bases keys hold what Obsidian understands; Lydie-only settings live under `lydie:` (top level:
-  `version`, `id`, `templates`, `filter`, `properties` with ids, types, options, relations, rollups,
+  `version`, `id`, `templates`, `filter`, `source`, `properties` with ids, types, options, relations, rollups,
   number formats; per view: `id`, `type: calendar`, `filter`, `columns` (hidden/all), `groupBy` extras,
   `subGroupBy`, `layout` extras, `cover`). Unknown keys are kept. Native keys win when they disagree.
 - Inline databases: an embed `![[Tasks.base]]` (first view) or `![[Tasks.base#View name]]`; the
@@ -270,7 +277,11 @@ rewrites the rows that use it in one undoable step. Deleting a property keeps th
   `{ oldStr, newStr }` edits are replacements, as before.
 - `database.writeRows` takes `markdown` per row and returns `rows: WrittenRow[]` (id, title,
   uniqueId, action). `ViewResult.hasMore` is set by `database.query`.
-- The tool list drops `annotations.title` (the tool has `title`) and the ±2^53 integer bounds.
+- Tools carry `title` both at the top and as `annotations.title` (Claude's directory portal reads
+  the latter). The tool list drops the ±2^53 integer bounds.
+- Every top-level parameter states its type: a parameter that is only a `$ref` (Uuid, SortKey, an
+  enum) is inlined (`typedParameters`), because Claude's directory portal flags parameters without
+  a `type` and does not follow refs. Nested schemas keep `$defs` (some are recursive).
 
 ## The folder format (`src/folder/`, plan "export guarantee")
 
@@ -324,6 +335,9 @@ each link as written, with `target` (the live document it resolves to, with its 
   adds `url` to every object in a result with a UUID `id` and a string `title` (`withDocUrls`;
   never inside a document's `properties`), in the object's own `workspaceId`, else the call's.
   Output schemas declare `url` on the same objects. Hosted passes it; locally there is no link.
+- `attachment-types.ts`: which files can be attachments. `ATTACHMENT_CONTENT_TYPES` is the hosted
+  core's allowlist (the core imports it), `contentTypeOfFile` types a file by its name when the
+  browser does not, and `attachmentRefusal`/`describeSkippedFiles` say what an import skips and how.
 - `webDocUrl(webUrl, workspace, { id, title })` (`src/web-url.ts`): a hosted document's link,
   `<webUrl>/w/<slug or id>/d/<title>-<id as 32 hex digits>`; `docUrlSegment(id, title)` is the
   `d/…` part, which @lydie/app's `appUrl` uses too. Build document links with these, never by hand.

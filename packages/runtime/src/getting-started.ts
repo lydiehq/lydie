@@ -1,7 +1,13 @@
 // Creates a workspace's Getting started page (the content is @lydie/contract's `gettingStarted`)
 // through ordinary operations, so it lands in a folder, this browser's database or the core the same
 // way any page does, and the user can edit, move or delete it like any page.
-import { gettingStarted, gettingStartedId, isLydieError, starterId } from "@lydie/contract";
+import {
+  gettingStarted,
+  gettingStartedId,
+  isLydieError,
+  localDay,
+  starterId,
+} from "@lydie/contract";
 import type {
   GettingStartedMode,
   Operations,
@@ -18,7 +24,7 @@ export type CreateGettingStartedOptions = {
   workspaceId: string;
   mode: GettingStartedMode;
   mcpUrl?: string;
-  // YYYY-MM-DD. Default: today in UTC.
+  // YYYY-MM-DD. Default: today in local time.
   today?: string;
 };
 
@@ -34,7 +40,7 @@ export async function createGettingStarted(
   if (await exists(ops, id)) return null;
   const root = gettingStarted({
     mode: options.mode,
-    today: options.today ?? new Date().toISOString().slice(0, 10),
+    today: options.today ?? localDay(new Date()),
     ...(options.mcpUrl ? { mcpUrl: options.mcpUrl } : {}),
   });
 

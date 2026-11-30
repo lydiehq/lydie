@@ -555,21 +555,29 @@ function MoveButtons({ columns, id }: { columns: ReturnType<typeof allColumns>; 
 function ViewSettings() {
   const { view } = useViewContext();
   if (view.type === "calendar") return <CalendarSettings />;
-  if (view.type === "board") return <CardSettings />;
+  if (view.type === "board") return <CardSettings title="Cards" />;
+  if (view.type === "list") return <CardSettings title="Rows" />;
   return null;
 }
 
-function CardSettings() {
+const COVER_STYLES = [
+  { id: "flat", label: "Flat" },
+  { id: "book", label: "Book" },
+  { id: "cassette", label: "Cassette" },
+] as const;
+
+// A board's cards and a list's rows: the image, and how it is drawn.
+function CardSettings({ title }: { title: string }) {
   const { definition, view, updateView } = useViewContext();
   const cover = view.config.layout.cover;
   const files = definition.properties.filter((p) => p.type === "files");
   const value = !cover ? NONE : cover.type === "pageContent" ? "page" : cover.propertyId;
   return (
-    <DisplaySection title="Cards">
-      <SettingRow label="Card preview">
+    <DisplaySection title={title}>
+      <SettingRow label={title === "Cards" ? "Card preview" : "Image"}>
         <Select
           size="sm"
-          aria-label="Card preview"
+          aria-label={title === "Cards" ? "Card preview" : "Image"}
           selectedKey={value}
           onSelectionChange={(key) => {
             const v = String(key);
@@ -604,6 +612,39 @@ function CardSettings() {
           ]}
         </Select>
       </SettingRow>
+      {cover && (
+        <SettingRow label="Style">
+          <Select
+            size="sm"
+            aria-label="Style"
+            selectedKey={
+              title === "Cards"
+                ? (view.config.layout.coverStyle ?? "flat")
+                : view.config.layout.coverStyle === "cassette"
+                  ? "cassette"
+                  : "book"
+            }
+            onSelectionChange={(key) =>
+              updateView(
+                {
+                  layout: {
+                    ...view.config.layout,
+                    coverStyle: String(key) as "flat" | "book" | "cassette",
+                  },
+                },
+                { label: "Image style" },
+              )
+            }
+          >
+            {/* A list row draws its image only as an object: no flat crop to fit a line. */}
+            {(title === "Cards" ? COVER_STYLES : COVER_STYLES.slice(1)).map((s) => (
+              <SelectItem key={s.id} id={s.id}>
+                {s.label}
+              </SelectItem>
+            ))}
+          </Select>
+        </SettingRow>
+      )}
     </DisplaySection>
   );
 }

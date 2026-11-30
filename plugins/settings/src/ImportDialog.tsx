@@ -4,7 +4,7 @@
 // would close Settings.
 import { useApp } from "@lydie/plugin-api";
 import type { ImporterDef } from "@lydie/plugin-api";
-import { runImport } from "@lydie/plugin-api/import";
+import { runImport, skipUnattachable } from "@lydie/plugin-api/import";
 import type {
   ImportPlan,
   ImportProgress,
@@ -88,7 +88,9 @@ export function ImportDialog({ importer, close }: { importer: ImporterDef; close
         onProgress: (progress) => setStep({ kind: "reading", progress }),
       });
       if (!plan.pages.length) throw new Error("There is nothing to import in these files.");
-      return plan;
+      // Shortcuts, programs, OS junk and (in a cloud workspace) types the core refuses are left
+      // out now, named once among the warnings, rather than each failing after the import.
+      return skipUnattachable(plan, { hosted: synced });
     };
     try {
       setStep({ kind: "review", plan: await readPlan() });

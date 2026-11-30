@@ -18,6 +18,9 @@ export type NewNoteLocation = "root" | "current" | "folder";
 // What keeps version history of note bodies: snapshots beside the folder's database (the
 // default), git commits of the folder (for people who turn it on), or nothing.
 export type VersionHistory = "snapshots" | "git" | "off";
+// What keeps history on this device, which can differ from the folder's setting: git needs this
+// device's yes for the folder (`gitNeedsConsent`), git installed, and a repository.
+export type VersionHistoryState = { active: VersionHistory; gitNeedsConsent: boolean };
 
 export type FolderSettings = {
   // Where new attachments go ("" = the folder's top level). Its files are not indexed as notes.
@@ -197,6 +200,20 @@ export function effectiveSettings(
   for (const key of SETTING_KEYS) {
     const stored = config[key];
     if (stored !== undefined) (out as Record<string, unknown>)[key] = stored;
+  }
+  // workspace.json travels with the vault: a folder that is not inside it (`../x`, `/etc`) falls
+  // back to the default rather than being written to.
+  for (const key of ["attachmentsFolder", "newNoteFolder"] as const) {
+    const value = out[key];
+    if (value === null || value === undefined) continue;
+    try {
+      (out as Record<string, unknown>)[key] = checkFolder(key, value, key === "attachmentsFolder");
+    } catch {
+      console.warn(
+        `[bridge-fs] ignoring ${key} ${JSON.stringify(value)}: not a folder in the vault`,
+      );
+      (out as Record<string, unknown>)[key] = DEFAULT_SETTINGS[key];
+    }
   }
   if (out.newNoteLocation === "folder" && !out.newNoteFolder) out.newNoteLocation = "root";
   return out;

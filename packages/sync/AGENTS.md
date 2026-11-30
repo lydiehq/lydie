@@ -86,12 +86,17 @@ RejectedChange { operationId, operation, input, workspaceId, createdAt, reason, 
 
 // Collab
 createCollab({ api | token, persistence, url?, user?, reconnect?, compactEvery?, flushMs? (500),
-  idleDisconnectMs?, gate?: (docId, signal) => Promise<void>, WebSocketPolyfill? }): Collab
+  idleDisconnectMs?, gate?: (docId, signal) => Promise<void>, signedIn?: Observable<boolean>,
+  WebSocketPolyfill? }): Collab
+  // signedIn: a refused session stops the token retries ("auth-expired") until it is true again,
+  // then every document reconnects (createHostedBackendParts passes the session's)
   // updates are stored merged (Y.mergeUpdates), one append per document at most every flushMs,
   // and at once when the document is released, before whenSynced resolves, on close, and on
   // pagehide or when the page is hidden; compactEvery counts those appends
   // gate: a document is edited and persisted locally at once and connects only after its gate
   // (the server has it); so pages created offline or a moment ago are never refused or lost
+  // providers use Hocuspocus' sessionAwareness (each one its own session on the server), so a
+  // document closed and opened again at once never reaches the closing connection
   // { open(docId): CollabDocument, status, setUser(user), pushPending(timeoutMs?), close() }
 CollabDocument { id, ydoc, awareness, state: Observable<CollabDocState>, loaded, whenSynced(ms?), release() }
 CollabDocState { status: loading|offline|connecting|syncing|synced|unavailable|auth-expired, readOnly,
@@ -130,9 +135,12 @@ accountService, AccountServiceContract { state, scope, setScope, signIn, signUp,
   createWorkspace, request, collabToken, sync, retrySync; streams state, sync }, toWire(run) → Wire<T>
 
 // HTTP
-createApiClient({ baseUrl, token, fetch?, version?, onUnauthorized? }), ApiError (kind: network | server
+createApiClient({ baseUrl, token, fetch?, version?, onUnauthorized?, ended? }), ApiError (kind: network | server
   | auth | client; retryable; code from `{ error: { code } }` or Better Auth's `{ code }`),
   request options keepSessionOn401 (a 401 refusing the request, not the session) and timeoutMs
-  (gives up with a "network" error, as if offline; for requests something waits on), backoffDelay, sleep,
+  (gives up with a "network" error, as if offline; for requests something waits on). `ended()`
+  true (the session's state is "expired"): authenticated requests fail at once as a 401 "auth"
+  error without the network, so an open window stops calling the core until the next sign-in.
+  backoffDelay, sleep,
   createMutex
 ```

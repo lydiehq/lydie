@@ -334,6 +334,15 @@ export type FolderSettingsPatch = {
   [K in keyof FolderSettings]?: (K extends "exclude" ? string[] : FolderSettings[K]) | null;
 };
 
+// What keeps version history on this device. `active` can differ from the folder's
+// `versionHistory`: git runs only once this device said yes for the folder (`gitNeedsConsent`
+// while it has not; `settings.set({ versionHistory: "git" })` is the yes), and needs git installed
+// and a repository; snapshots otherwise.
+export type VersionHistoryState = {
+  active: FolderSettings["versionHistory"];
+  gitNeedsConsent: boolean;
+};
+
 // Local-folder workspaces (desktop).
 export type VaultApi = {
   readonly folder: string;
@@ -349,6 +358,8 @@ export type VaultApi = {
     set(patch: FolderSettingsPatch): Promise<FolderSettings>;
     // Every change, from any window; returns the unsubscribe.
     subscribe(listener: (settings: FolderSettings) => void): () => void;
+    // Version history on this device; absent when the vault service predates it.
+    versionHistory?: Observable<VersionHistoryState>;
   } | null;
 };
 

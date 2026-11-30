@@ -1,9 +1,9 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 
 import type { Attachment } from "@lydie/contract";
 import { renderToString } from "react-dom/server";
 
-import { useAttachmentNamed } from "./attachments.ts";
+import { loadAttachmentUrl, useAttachmentNamed, useAttachmentUrl } from "./attachments.ts";
 import type { Backend, LiveState } from "./backend.ts";
 import { BackendProvider } from "./react.tsx";
 
@@ -43,4 +43,76 @@ test("an attachment by file name: case-insensitive, from a path, the first of a 
   expect(show(state, "missing.png")).toBe("none");
   expect(show(state, null)).toBe("none");
   expect(show({ data: [], isLoading: true, error: undefined }, "cover.png")).toBe("loading");
+});
+
+function deferred() {
+  let resolve!: (url: string | null) => void;
+  const promise = new Promise<string | null>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+test("an attachment URL that arrives after the cancel is revoked, not shown", async () => {
+  const revoke = spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  try {
+    const d = deferred();
+    const shown: (string | null)[] = [];
+    const cancel = loadAttachmentUrl(
+      () => d.promise,
+      "a",
+      (url) => shown.push(url),
+    );
+    cancel();
+    d.resolve("blob:late");
+    await tick();
+    expect(shown).toEqual([]);
+    expect(revoke).toHaveBeenCalledWith("blob:late");
+  } finally {
+    revoke.mockRestore();
+  }
+});
+
+test("an attachment URL is shown, then revoked on cancel; other URLs are left alone", async () => {
+  const revoke = spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  try {
+    const shown: (string | null)[] = [];
+    const cancel = loadAttachmentUrl(
+      async (id) => `blob:${id}`,
+      "a",
+      (url) => shown.push(url),
+    );
+    await tick();
+    expect(shown).toEqual(["blob:a"]);
+    expect(revoke).not.toHaveBeenCalled();
+    cancel();
+    expect(revoke).toHaveBeenCalledWith("blob:a");
+    revoke.mockClear();
+    const cancelFile = loadAttachmentUrl(
+      async () => "file:///x.png",
+      "b",
+      () => {},
+    );
+    await tick();
+    cancelFile();
+    expect(revoke).not.toHaveBeenCalled();
+  } finally {
+    revoke.mockRestore();
+  }
+});
+
+function UrlProbe({ value }: { value: string | null }) {
+  return useAttachmentUrl(value) ?? "none";
+}
+
+test("useAttachmentUrl passes http(s) URLs through and has nothing for an id before it loads", () => {
+  const render = (value: string | null) =>
+    renderToString(
+      <BackendProvider backend={backendWith({ data: [], isLoading: false, error: undefined })}>
+        <UrlProbe value={value} />
+      </BackendProvider>,
+    );
+  expect(render("https://example.com/a.png")).toBe("https://example.com/a.png");
+  expect(render("some-id")).toBe("none");
+  expect(render(null)).toBe("none");
 });

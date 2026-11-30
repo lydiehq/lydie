@@ -132,6 +132,24 @@ describe("databases created in Lydie", () => {
     expect(read(folder, "Tasks/Read it.md")).toContain("Points: 5\n");
   });
 
+  test("a collection's source lives in its .base and comes back from a rebuild", async () => {
+    const folder = fixtureVault({});
+    const vault = await openTestVault(folder);
+    const s = await seed(vault);
+    const source = { connector: "letterboxd", settings: { username: "dave" } };
+    await vault.runtime.ops.database.update({ id: s.books.database.id, source });
+    const base = parseYaml(read(folder, "Books/Books.base")) as { lydie: { source: unknown } };
+    expect(base.lydie.source).toEqual(source);
+    await vault.close();
+    rmSync(vault.databasePath);
+
+    const rebuilt = await openTestVault(folder);
+    expect((await definitionOf(rebuilt, s.books.database.id)).config.source).toEqual(source);
+    await rebuilt.runtime.ops.database.update({ id: s.books.database.id, source: null });
+    const after = parseYaml(read(folder, "Books/Books.base")) as { lydie: { source?: unknown } };
+    expect(after.lydie.source).toBeUndefined();
+  });
+
   test("renaming a database renames its folder and .base and rewrites embeds and relation links", async () => {
     const folder = fixtureVault({
       "Home.md": "Embedded: ![[Books.base]] and ![[Books.base#Table]]\n",

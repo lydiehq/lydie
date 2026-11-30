@@ -183,7 +183,7 @@ export function HostedBanner() {
           </Button>
         }
       >
-        Your session ended. Changes are kept on this device until you sign in again.
+        You are signed out. Changes are kept on this device until you sign in.
       </StatusBanner>
     );
   }
@@ -289,7 +289,7 @@ export const accountPlugin = definePlugin({
       icon: <ExitRegular />,
       group: "Account",
       bindable: false,
-      when: () => api.state.get().status !== "signed-out",
+      when: () => api.state.get().status === "signed-in",
       run: () => api.signOut(),
     });
     ctx.commands.register({

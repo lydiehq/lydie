@@ -8,8 +8,14 @@
 //
 // Commits made here carry trailers (`Lydie-Kind`, `Lydie-Actor`, `Lydie-Restored-From`), so a
 // version can say who changed the body; commits by other programs are listed as `external`.
+//
+// The repository travels with the folder (a zip, a synced folder), and so does `.git/config`, which
+// can name programs for git to run. Every git command here turns those off (`HARDENING`, and filter
+// drivers in `filterOverrides`), but the first defence is that git history only runs on a device
+// that opted in for the folder (vault.ts).
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { DocumentVersion } from "@lydie/contract";
@@ -33,22 +39,43 @@ type GitResult = { code: number; stdout: string; stderr: string };
 
 const TIMEOUT_MS = 30_000;
 
-// Runs git in `cwd`. Output is read as C-locale text, and decisions are made from exit codes and
-// machine formats only, never from translated messages.
+// An empty folder of our own (mkdtemp: private to this user), as `core.hooksPath`: no hook of the
+// repository runs (`--no-verify` skips only some, not post-commit or post-index-change). It is also
+// where git is started, so that on Windows a `git.exe` in the folder is never the one found.
+let emptyDir: string | null = null;
+function noHooksDir(): string {
+  if (!emptyDir || !existsSync(emptyDir)) emptyDir = mkdtempSync(join(tmpdir(), "lydie-git-"));
+  return emptyDir;
+}
+
+// Settings that make git run programs, overridden on every command (command-line config wins over
+// the repository's). Lydie never fetches or pushes, so transport settings are not reached.
+function hardening(): string[] {
+  return [
+    ...["core.quotePath=false", "core.fsmonitor=false", `core.hooksPath=${noHooksDir()}`],
+    ...["commit.gpgSign=false", "log.showSignature=false", "diff.external="],
+    ...["gc.auto=0", "maintenance.auto=false", "diff.ignoreSubmodules=all"],
+  ].flatMap((setting) => ["-c", setting]);
+}
+
+// Runs git in the folder `cwd` (`-C`). Output is read as C-locale text, and decisions are made from
+// exit codes and machine formats only, never from translated messages.
 function git(
   cwd: string,
   args: readonly string[],
   options: { input?: string; ok?: readonly number[] } = {},
 ): Promise<GitResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn("git", ["-c", "core.quotePath=false", ...args], {
-      cwd,
+    const child = spawn("git", ["-C", cwd, ...hardening(), ...args], {
+      cwd: noHooksDir(),
       env: {
         ...process.env,
         LC_ALL: "C",
         LANG: "C",
         GIT_TERMINAL_PROMPT: "0",
         GIT_OPTIONAL_LOCKS: "0",
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_PAGER: "cat",
       },
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
@@ -97,6 +124,40 @@ export async function isGitRepository(folder: string): Promise<boolean> {
 
 export async function initGitRepository(folder: string): Promise<void> {
   await git(folder, ["init", "-q"]);
+}
+
+const FILTER_KEY = /^filter\.(.+)\.(clean|smudge|process|required)$/;
+
+// Filter drivers run a program on every file `git add` (and `git commit -- <paths>`) reads, and a
+// `.gitattributes` in the folder picks which. A driver defined in the repository's own config
+// (it came with the folder) is switched off; the user's global ones (git-lfs) are kept as they are,
+// even where the repository redefines them.
+export async function filterOverrides(folder: string): Promise<string[]> {
+  // -z: scope NUL key LF value NUL (a key without a value has no LF).
+  const listed = await git(folder, ["config", "-z", "--show-scope", "--get-regexp", "^filter\\."], {
+    ok: [0, 1],
+  });
+  const fields = listed.stdout.split("\0");
+  const global = new Map<string, string>();
+  const names = new Set<string>();
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const scope = fields[i]!;
+    const entry = fields[i + 1]!;
+    const cut = entry.indexOf("\n");
+    const key = cut === -1 ? entry : entry.slice(0, cut);
+    const parts = FILTER_KEY.exec(key);
+    if (!parts) continue;
+    if (scope === "global") global.set(key, cut === -1 ? "" : entry.slice(cut + 1));
+    else names.add(parts[1]!);
+  }
+  return [...names].flatMap((name) => {
+    // `-c` splits at the first "=": a name git cannot be told about is a commit not made.
+    if (/[=\s]/.test(name)) throw new Error(`Unsupported git filter name: ${JSON.stringify(name)}`);
+    return (["clean", "smudge", "process", "required"] as const).flatMap((field) => {
+      const key = `filter.${name}.${field}`;
+      return ["-c", `${key}=${global.get(key) ?? (field === "required" ? "false" : "")}`];
+    });
+  });
 }
 
 export type GitVersionsOptions = {
@@ -208,14 +269,18 @@ export async function openGitVersions(options: GitVersionsOptions): Promise<GitV
     if (BUSY.some((name) => existsSync(join(gitDir, name)))) return null;
     const branch = await git(folder, ["symbolic-ref", "-q", "HEAD"], { ok: [0, 1] });
     if (branch.code !== 0) return null;
-    await git(folder, ["add", "-A", "--", ...pathspec]);
-    const staged = await git(folder, ["diff", "--cached", "--quiet", "--", ...pathspec], {
-      ok: [0, 1],
-    });
+    const filters = await filterOverrides(folder);
+    await git(folder, [...filters, "add", "-A", "--", ...pathspec]);
+    const staged = await git(
+      folder,
+      ["diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", "--", ...pathspec],
+      { ok: [0, 1] },
+    );
     if (staged.code === 1) {
       // Hooks are for the user's own commits; `--` keeps anything staged outside the folder out.
       await git(folder, [
         ...identity,
+        ...filters,
         "commit",
         "-q",
         "--no-verify",
@@ -253,6 +318,8 @@ export async function openGitVersions(options: GitVersionsOptions): Promise<GitV
         folder,
         [
           "log",
+          "--no-textconv",
+          "--no-ext-diff",
           "--follow",
           ...(limit ? ["-n", String(limit)] : []),
           `--format=${LOG_FORMAT}`,
@@ -320,7 +387,10 @@ export async function openGitVersions(options: GitVersionsOptions): Promise<GitV
       if (!COMMIT_ID.test(versionId)) return null;
       const entry = (await history(documentId)).find((e) => e.version.id === versionId);
       if (!entry) return null;
-      const shown = await serial(() => git(folder, ["show", `${versionId}:${entry.path}`]));
+      // `cat-file blob`, not `show`: show runs the repository's textconv drivers.
+      const shown = await serial(() =>
+        git(folder, ["cat-file", "blob", `${versionId}:${entry.path}`]),
+      );
       // Versions are bodies: frontmatter stays what the file has now.
       return { version: entry.version, markdown: readContent(shown.stdout).body };
     },

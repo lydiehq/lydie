@@ -37,10 +37,11 @@ account's cloud workspaces; "New cloud workspace…", "Open folder…" where `op
 after the settings plugin's row: sign in, or "Sign out" as the last row; every action row
 has an icon), the hand-off
 dialog (`account.handoff`: choose a new or existing hosted workspace → dry-run summary → progress
-→ "Open"; reopening switches the window's scope), the sidebar status item (in a local window "Sign in to Lydie Cloud" while signed out, from
-`localEntry()` in `sign-up.ts`; in a hosted one the sync state with a details popover: pending changes, last synced,
-retry time, Retry now, Sign in again, refused changes with dismiss), the Account settings page,
-and `HostedBanner` (session ended / no longer a member: the workspace is missing from the
+→ "Open"; reopening switches the window's scope), the sidebar status item (nothing in a local window, where signing in and copying to the cloud are
+in Settings and the command palette, except "Sign in to open your workspace" when the window was
+meant to open a cloud one; in a hosted one the sync state with a details popover: pending changes, last synced,
+retry time, Retry now, Sign in, refused changes with dismiss), the Account settings page,
+and `HostedBanner` (signed out / no longer a member: the workspace is missing from the
 account's list, checked on open, focus, every minute and when a change is refused; sync stuck
 behind another tab, `SyncDetails.stuck`, with "Reload Lydie tabs" where `sync.reloadTabs`
 exists, which the status popover also offers in place of Retry now), which the web app renders
@@ -104,7 +105,11 @@ created it and stopped. A window that opens signed in on such a device (`how: "s
 themselves only for a folder of an account with no cloud workspace. A workspace the steps
 created is chosen from then on, so a retry never makes a second one. A folder window stays as it
 is. The browser copy is forgotten only when the plan left nothing behind, which excludes pages the
-target already had (LYD-423).
+target already had (LYD-423). `continueAfterSignIn` never rejects and never stays silent: the
+sign-in dialog has closed by then, so a failure (or a workspace list the core did not answer) is
+an error toast with "Try again". An email sign-up skips the list and the count (a new account has
+neither) and goes straight to the move; the device's own questions (pages changed, the dry run)
+time out instead of holding the move up.
 
 Anyone can create a Lydie Cloud account: signed out, every entry point offers sign in, and the
 sign-in dialog switches to "Create an account".

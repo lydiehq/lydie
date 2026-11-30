@@ -15,6 +15,7 @@
 // This module works on the parsed object; `./base-file.ts` reads and writes the YAML text.
 import type {
   DatabaseConfig,
+  DatabaseSource,
   DefinitionInput,
   FilterNode,
   GroupBy,
@@ -30,6 +31,7 @@ import type {
 } from "./entities.ts";
 import {
   DatabaseConfig as DatabaseConfigSchema,
+  DatabaseSource as DatabaseSourceSchema,
   PROPERTY_TYPES,
   ViewConfig as ViewConfigSchema,
 } from "./entities.ts";
@@ -170,12 +172,20 @@ export function toBaseObject(def: BaseDefinition, options: ToBaseOptions = {}): 
   if (def.config.rows === "records") lydie.rows = "records";
   if (def.config.templateIds.length > 0) lydie.templates = [...def.config.templateIds];
   if (def.config.filter) lydie.filter = clone(def.config.filter);
+  if (def.config.source) lydie.source = clone(def.config.source);
   lydie.properties = def.properties.map((p) => {
     const { extra: _extra, expression: _expression, ...config } = p.config;
     return { id: p.id, ref: propertyRefString(p), type: p.type, ...clone(config) };
   });
   out.lydie = lydie;
   return out;
+}
+
+// `lydie.source` as written by `toBase`; anything else (a hand edit gone wrong) disconnects
+// rather than failing the whole file.
+function readSource(value: unknown): DatabaseSource | null {
+  const parsed = DatabaseSourceSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 function viewToBase(
@@ -440,6 +450,7 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
     templateIds: Array.isArray(lydie.templates)
       ? lydie.templates.filter((t) => typeof t === "string")
       : [],
+    source: readSource(lydie.source),
     extra,
     ...(lydie.rows === "records" ? { rows: "records" } : {}),
   });

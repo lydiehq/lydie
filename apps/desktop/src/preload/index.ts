@@ -282,6 +282,7 @@ const platform: Platform = {
     state: () => invoke("privacy:screen-capture"),
     setBlocked: (blocked) => invoke("privacy:set-screen-capture", { blocked }),
   },
+  net: { getText: (url) => invoke("net:get-text", { url }) },
   openExternal: (url) => invoke("shell:open-external", { url }),
   setColorScheme: (scheme) => void invoke("app:set-color-scheme", { scheme }),
 };

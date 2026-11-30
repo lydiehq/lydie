@@ -1,0 +1,120 @@
+{
+  "batchcomplete": true,
+  "continue": { "gsroffset": 8, "continue": "gsroffset||" },
+  "query": {
+    "pages": [
+      {
+        "pageid": 213246,
+        "ns": 0,
+        "title": "Alien Resurrection",
+        "index": 3,
+        "thumbnail": {
+          "source": "https://upload.wikimedia.org/wikipedia/en/7/70/Alien_Resurrection_poster.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+          "width": 258,
+          "height": 386
+        },
+        "pageprops": { "wikibase_item": "Q458314" },
+        "description": "1997 film by Jean-Pierre Jeunet",
+        "descriptionsource": "local"
+      },
+      {
+        "pageid": 213251,
+        "ns": 0,
+        "title": "Alien 3",
+        "index": 2,
+        "thumbnail": {
+          "source": "https://upload.wikimedia.org/wikipedia/en/b/b9/Alien3_poster.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+          "width": 250,
+          "height": 372
+        },
+        "pageprops": { "wikibase_item": "Q108543" },
+        "description": "1992 film by David Fincher",
+        "descriptionsource": "local"
+      },
+      {
+        "pageid": 213472,
+        "ns": 0,
+        "title": "Aliens (film)",
+        "index": 7,
+        "thumbnail": {
+          "source": "https://upload.wikimedia.org/wikipedia/en/f/fb/Aliens_poster.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+          "width": 220,
+          "height": 343
+        },
+        "pageprops": { "wikibase_item": "Q104814" },
+        "description": "1986 film by James Cameron",
+        "descriptionsource": "local"
+      },
+      {
+        "pageid": 901421,
+        "ns": 0,
+        "title": "Alien vs. Predator (film)",
+        "index": 5,
+        "thumbnail": {
+          "source": "https://upload.wikimedia.org/wikipedia/en/f/f7/Avpmovie.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+          "width": 259,
+          "height": 383
+        },
+        "pageprops": { "wikibase_item": "Q155163" },
+        "description": "2004 film by Paul W. S. Anderson",
+        "descriptionsource": "local"
+      },
+      {
+        "pageid": 5439220,
+        "ns": 0,
+        "title": "Aliens vs. Predator: Requiem",
+        "index": 6,
+        "thumbnail": {
+          "source": "https://upload.wikimedia.org/wikipedia/en/6/69/Aliens_vs_Predator_Requiem_poster.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+          "width": 250,
+          "height": 370
+        },
+        "pageprops": { "wikibase_item": "Q650076" },
+        "description": "2007 film by the Brothers Strause",
+        "descriptionsource": "local"
+      },
+      {
+        "pageid": 7290382,
+        "ns": 0,
+        "title": "The Alien Factor",
+        "index": 8,
+        "thumbnail": {
+          "source": "https://upload.wikimedia.org/wikipedia/en/8/8f/AlienFactor.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+          "width": 144,
+          "height": 196
+        },
+        "pageprops": { "wikibase_item": "Q3985628" },
+        "description": "1978 film",
+        "descriptionsource": "local"
+      },
+      {
+        "pageid": 23487440,
+        "ns": 0,
+        "title": "Alien (film)",
+        "index": 1,
+        "thumbnail": {
+          "source": "https://upload.wikimedia.org/wikipedia/en/c/c3/Alien_movie_poster.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+          "width": 250,
+          "height": 382
+        },
+        "pageprops": { "wikibase_item": "Q103569" },
+        "description": "1979 film by Ridley Scott",
+        "descriptionsource": "local"
+      },
+      {
+        "pageid": 43219389,
+        "ns": 0,
+        "title": "Alien: Covenant",
+        "index": 4,
+        "thumbnail": {
+          "source": "https://upload.wikimedia.org/wikipedia/en/3/33/Alien_Covenant_Teaser_Poster.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+          "width": 220,
+          "height": 326
+        },
+        "pageprops": { "wikibase_item": "Q20430699" },
+        "description": "2017 film by Ridley Scott",
+        "descriptionsource": "local"
+      }
+    ]
+  }
+}
