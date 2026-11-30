@@ -21,6 +21,7 @@ export * from "./components/Glide";
 export * from "./components/Menu";
 export * from "./components/Modal";
 export * from "./components/NumberField";
+export * from "./components/PdfViewer";
 export * from "./components/PickerDialog";
 export * from "./components/Popover";
 export * from "./components/ProgressBar";
