@@ -77,7 +77,9 @@ export function EmbedBlock({ target, sourceId }: { target: string; sourceId?: st
       <div
         data-testid="file-embed"
         data-kind="missing"
-        className="my-1 rounded-md bg-gray-50 px-3 py-2 text-xs text-gray-500"
+        // A card of its own (no editor box around it), like the other file embeds.
+        data-embed-card=""
+        className="my-1 rounded-lg border border-gray-950/8 bg-gray-50/60 px-3 py-2 text-xs text-gray-500"
       >
         File not found: {link.target}
       </div>

@@ -314,7 +314,9 @@ useAttachmentNamed(filename | null) → { attachment | null, isLoading }   // by
   // caller renders only when its own attachment changes
 useAttachmentUrl(id | url | null) → URL | null   // an http(s) URL as is, else the attachment's URL
   // for this id only (null while it loads); object URLs are revoked on change and unmount
-useAttachmentBytes(id | null) → Uint8Array | null | undefined   // undefined while loading;
+useAttachmentBytes(id | null) → { bytes: Uint8Array | null | undefined, retry() }   // undefined
+  // while loading; null when they cannot be had, asked for again when the browser is back online
+  // or on retry();
   // loadAttachmentBytes(backend.attachments, id): `read`, else a fetch of the server's signed link
 decodeEntities(text, names = HTML_ENTITIES) → string   // character references and named
   // entities without a DOM; a reference that is no character becomes U+FFFD (XML_ENTITIES for XML)

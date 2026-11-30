@@ -65,12 +65,18 @@ export function PdfViewer({ data, label, initialPage, className }: PdfViewerProp
 
   const loaded = state && "doc" in state ? state : null;
 
-  // Open at the asked page once the pages have their room.
+  // Open at the asked page once the pages have their room: once per document and page, so a
+  // resize later does not take the reader back there.
+  const positioned = useRef<{ doc: PDFDocumentProxy; page: number } | null>(null);
   useEffect(() => {
     if (!loaded || !initialPage || initialPage < 2 || width === 0) return;
+    const done = positioned.current;
+    if (done && done.doc === loaded.doc && done.page === initialPage) return;
     const element = scroller.current;
     const page = pages.current[Math.min(initialPage, loaded.doc.numPages) - 1];
-    if (element && page) element.scrollTop = page.offsetTop - element.offsetTop;
+    if (!element || !page) return;
+    element.scrollTop = page.offsetTop - element.offsetTop;
+    positioned.current = { doc: loaded.doc, page: initialPage };
   }, [loaded, initialPage, width]);
 
   const onScroll = () => {
@@ -116,7 +122,7 @@ export function PdfViewer({ data, label, initialPage, className }: PdfViewerProp
         )}
       </div>
       {loaded && loaded.doc.numPages > 1 && (
-        <div className="pointer-events-none absolute right-3 bottom-3 rounded-full bg-gray-950/70 px-2 py-0.5 text-xs text-white tabular-nums">
+        <div className="pointer-events-none absolute right-3 bottom-3 rounded-full bg-gray-950/70 px-2 py-0.5 text-xs text-surface tabular-nums">
           {current} / {loaded.doc.numPages}
         </div>
       )}
@@ -158,7 +164,18 @@ function PdfPage({
   }, [root]);
 
   useEffect(() => {
-    if (!near || width <= 0) return;
+    if (!near) {
+      // Out of range: give back the canvas's pixels (4 bytes each, megabytes per page), keeping
+      // the page's room, so a long PDF holds only the pages near the viewport.
+      const target = canvas.current;
+      if (target && target.width > 0) {
+        target.width = 0;
+        target.height = 0;
+        setDrawn(false);
+      }
+      return;
+    }
+    if (width <= 0) return;
     let live = true;
     let task: RenderTask | null = null;
     void doc

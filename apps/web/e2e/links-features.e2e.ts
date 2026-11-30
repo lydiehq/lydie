@@ -490,6 +490,70 @@ describe("link preview and menu", () => {
     await shot("pdf");
   });
 
+  test("a long PDF draws only the pages near where the reader is", async () => {
+    await upload("Long read", [
+      { name: "long.pdf", mimeType: "application/pdf", buffer: pdfWithPages(12) },
+    ]);
+    const viewer = activeEditor(page).getByTestId("pdf-viewer");
+    await until(async () => (await viewer.getAttribute("data-pages")) === "12", 15_000, "opened");
+    const pageOne = viewer.locator("[data-testid=pdf-page][data-page='1']");
+    await pageOne.and(page.locator("[data-drawn]")).waitFor({ timeout: 15_000 });
+    // To the end: the last page is drawn, the first gives its pixels back but keeps its room.
+    await viewer
+      .locator("> div")
+      .first()
+      .evaluate((box) => (box.scrollTop = box.scrollHeight));
+    await viewer
+      .locator("[data-testid=pdf-page][data-page='12'][data-drawn]")
+      .waitFor({ timeout: 15_000 });
+    await until(
+      async () => (await pageOne.getAttribute("data-drawn")) === null,
+      5000,
+      "page 1 released",
+    );
+    expect(await pageOne.locator("canvas").evaluate((c: HTMLCanvasElement) => c.width)).toBe(0);
+    expect((await pageOne.boundingBox())!.height).toBeGreaterThan(100);
+    // Back to the top: drawn again.
+    await viewer
+      .locator("> div")
+      .first()
+      .evaluate((box) => (box.scrollTop = 0));
+    await pageOne.and(page.locator("[data-drawn]")).waitFor({ timeout: 15_000 });
+  });
+
+  test("a PDF opened at a page stays where the reader scrolled when the window resizes", async () => {
+    await upload("At a page", [
+      { name: "paged.pdf", mimeType: "application/pdf", buffer: pdfWithPages(6) },
+    ]);
+    // Point the embed at page 4.
+    await note("Page link", "![[paged.pdf#page=4]]");
+    const viewer = activeEditor(page).getByTestId("pdf-viewer");
+    const box = viewer.locator("> div").first();
+    const tops = () =>
+      viewer
+        .locator("[data-testid=pdf-page]")
+        .evaluateAll((pages) => pages.map((p) => (p as HTMLElement).offsetTop));
+    await until(
+      async () => {
+        const at = await box.evaluate((b) => b.scrollTop);
+        return at > 0 && at === (await tops())[3];
+      },
+      15_000,
+      "opened at page 4",
+    );
+    await box.evaluate((b) => (b.scrollTop = 0));
+    // Narrower than the page column, so the viewer itself changes width and redraws.
+    const widthBefore = await box.evaluate((b) => b.clientWidth);
+    await page.setViewportSize({ width: 640, height: 800 });
+    await until(
+      async () => (await box.evaluate((b) => b.clientWidth)) < widthBefore,
+      3000,
+      "viewer narrower",
+    );
+    await page.waitForTimeout(500);
+    expect(await box.evaluate((b) => b.scrollTop)).toBe(0);
+  });
+
   test("other files show a card or a player, and a missing file says so", async () => {
     await upload("Files", [
       { name: "notes.zip", mimeType: "application/zip", buffer: Buffer.alloc(2048, 1) },
@@ -511,6 +575,7 @@ describe("link preview and menu", () => {
     const missing = activeEditor(page).locator("[data-testid=file-embed][data-kind=missing]");
     await missing.waitFor();
     expect(await missing.innerText()).toBe("File not found: gone.pdf");
+    expect(await missing.getAttribute("data-embed-card")).toBe("");
     expect(await activeEditor(page).getByRole("button", { name: "Create note" }).count()).toBe(0);
 
     // A page whose title looks like a file name is still a page.

@@ -13,6 +13,8 @@ describe("file targets", () => {
   test("a name with an extension may be a file; notes and bases are pages", () => {
     expect(fileExtension("spec.PDF")).toBe("pdf");
     expect(fileExtension("Folder/report.docx")).toBe("docx");
+    expect(fileExtension("Budget.numbers")).toBe("numbers");
+    expect(fileExtension("data.sqlite")).toBe("sqlite");
     expect(mayNameFile("Notes 1.2")).toBeTrue();
     expect(mayNameFile("Plan")).toBeFalse();
     expect(mayNameFile("Plan.md")).toBeFalse();

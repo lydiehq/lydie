@@ -45,6 +45,8 @@ const FILE_EXTENSIONS = new Set([
   "tif",
   "tiff",
   "epub",
+  "numbers",
+  "sqlite",
 ]);
 
 // Notes and bases are pages, whatever their names end in.
@@ -53,7 +55,7 @@ const PAGE_EXTENSIONS = new Set(["md", "base"]);
 // The extension of the file a target names ("Folder/spec.PDF" → "pdf"), or null for a page name.
 export function fileExtension(target: string): string | null {
   const name = target.split("/").pop() ?? target;
-  const match = name.match(/\.([a-z0-9]{1,5})$/i);
+  const match = name.match(/\.([a-z0-9]+)$/i);
   if (!match) return null;
   const extension = match[1]!.toLowerCase();
   return PAGE_EXTENSIONS.has(extension) ? null : extension;

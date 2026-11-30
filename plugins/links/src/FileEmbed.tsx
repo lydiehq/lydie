@@ -3,7 +3,13 @@
 // its size, and a download link.
 import { useAttachmentBytes, useAttachmentUrl } from "@lydie/plugin-api";
 import type { Attachment } from "@lydie/plugin-api";
-import { buttonStyles, FileRegular, pageFromFragment, PdfViewer } from "@lydie/plugin-api/ui";
+import {
+  Button,
+  buttonStyles,
+  FileRegular,
+  pageFromFragment,
+  PdfViewer,
+} from "@lydie/plugin-api/ui";
 
 import { fileKind, fileTypeLabel, formatFileSize } from "./files.ts";
 import type { FileKind } from "./files.ts";
@@ -81,15 +87,20 @@ function FileBody({
 }
 
 function PdfBody({ attachment, fragment }: { attachment: Attachment; fragment: string | null }) {
-  const data = useAttachmentBytes(attachment.id);
-  if (data === undefined) return <div aria-busy="true" className="h-40 bg-gray-950/4" />;
-  if (!data)
+  const { bytes, retry } = useAttachmentBytes(attachment.id);
+  if (bytes === undefined) return <div aria-busy="true" className="h-40 bg-gray-950/4" />;
+  if (!bytes)
     return (
-      <p className="px-3 pb-3 text-xs text-gray-500">
-        This file is not on this device yet. It shows once it has synced.
-      </p>
+      <div className="flex items-center gap-2 px-3 pb-3 text-xs text-gray-500">
+        <span className="grow">
+          This file is not on this device yet. It shows once it has synced.
+        </span>
+        <Button size="sm" variant="secondary" onPress={retry}>
+          Try again
+        </Button>
+      </div>
     );
   return (
-    <PdfViewer data={data} label={attachment.filename} initialPage={pageFromFragment(fragment)} />
+    <PdfViewer data={bytes} label={attachment.filename} initialPage={pageFromFragment(fragment)} />
   );
 }

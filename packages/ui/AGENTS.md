@@ -189,7 +189,10 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   first use (`loadPdfJs`, about 1.7 MB with the worker, its own chunks); the worker is a build file
   (`?url`, declared in `pdf/asset-url.d.ts`), so `worker-src 'self'` covers it and pdf.js 6 needs
   no eval. Pages are stacked in a box of at most 640 px, each drawn to a canvas when within 600 px
-  of the viewport and again when the box changes width (`renderScale`, capped at 4×); a page counter
+  of the viewport and again when the box changes width (`renderScale`, capped at 4×); a page that
+  leaves that range gives its canvas's pixels back (width 0, its room kept), so a long PDF holds
+  only the pages near the viewport. `initialPage` is applied once per document and page, not again
+  on a resize. A page counter
   shows for more than one page. No text layer yet (LYD-474, highlights). `pageFromFragment("page=3")`
   reads Obsidian's `#page=N`. Test ids: `pdf-viewer` (`data-pages`), `pdf-page` (`data-page`,
   `data-drawn` once drawn).

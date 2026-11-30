@@ -98,24 +98,40 @@ export async function loadAttachmentBytes(
   return new Uint8Array(await response.arrayBuffer());
 }
 
-// The bytes of an attachment for a viewer that reads the file itself: undefined while they load,
-// null when they cannot be had.
-export function useAttachmentBytes(attachmentId: string | null): Uint8Array | null | undefined {
+// The bytes of an attachment for a viewer that reads the file itself. `bytes` is undefined while
+// they load and null when they cannot be had (not uploaded yet, offline); then they are asked for
+// again when the browser is back online, or on `retry()` (a viewer's "Try again").
+export function useAttachmentBytes(attachmentId: string | null): {
+  bytes: Uint8Array | null | undefined;
+  retry: () => void;
+} {
   const backend = useBackend();
-  const [loaded, setLoaded] = useState<{ id: string; data: Uint8Array | null } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [loaded, setLoaded] = useState<{ key: string; data: Uint8Array | null } | null>(null);
+  const key = attachmentId ? `${attachmentId}:${attempt}` : null;
   useEffect(() => {
-    if (!attachmentId) return;
+    if (!attachmentId || !key) return;
     let live = true;
     loadAttachmentBytes(backend.attachments, attachmentId).then(
-      (data) => live && setLoaded({ id: attachmentId, data }),
-      () => live && setLoaded({ id: attachmentId, data: null }),
+      (data) => live && setLoaded({ key, data }),
+      () => live && setLoaded({ key, data: null }),
     );
     return () => {
       live = false;
     };
-  }, [backend, attachmentId]);
-  if (!attachmentId) return null;
-  return loaded?.id === attachmentId ? loaded.data : undefined;
+  }, [backend, attachmentId, key]);
+  const failed = loaded?.key === key && loaded.data === null;
+  useEffect(() => {
+    if (!failed || typeof window === "undefined") return;
+    const onOnline = () => setAttempt((n) => n + 1);
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [failed]);
+  const retry = () => setAttempt((n) => n + 1);
+  if (!attachmentId) return { bytes: null, retry };
+  // A retry keeps showing the failure until its own answer arrives, so the viewer does not flash.
+  if (loaded?.key === key) return { bytes: loaded.data, retry };
+  return { bytes: loaded?.key.startsWith(`${attachmentId}:`) ? loaded.data : undefined, retry };
 }
 
 // A URL for `src`: an http(s) URL as is, otherwise the URL of the attachment with that id (null
