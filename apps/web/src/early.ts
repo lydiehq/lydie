@@ -9,6 +9,7 @@ import { parseScope, readProviderReturn } from "@lydie/sync";
 
 import { urlNamesHosted } from "./routes.ts";
 import { holdSingleTabLock, multiTabSupported } from "./single-tab.ts";
+import { databaseWorkerUrl, watchWorkerBuild } from "./worker-build.ts";
 
 // `db`: the OPFS database it is in. Absent on the first one a browser made ("lydie-local.db").
 export type WorkspaceRecord = { id: string; name: string; db?: string };
@@ -87,6 +88,8 @@ export function expectedLocalDatabase(options: { benchmark: boolean }): string |
 export function startEarly(options: { benchmark: boolean }): void {
   if (early || getInjectedPlatform()?.services) return;
   preloadDatabaseFiles();
+  // Before the database opens: a tab on an older build steps aside for this one.
+  if (multiTabSupported()) watchWorkerBuild({ worker: databaseWorkerUrl() });
   // A tab coming back from a provider sign-in takes the database too: the person is looking at it,
   // and the token it brings lasts minutes. The tab that left for the provider may still hold the
   // lock (a phone's back-forward cache, or the return opened in a new tab).
