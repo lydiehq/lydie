@@ -317,7 +317,10 @@ export class WorkspaceFs {
   async rename(from: string, to: string, overwrite = false): Promise<void> {
     const source = await this.resolveEntry(from);
     const target = await this.resolveEntry(to);
-    if (isInside(source.abs, target.abs) && source.abs !== target.abs) {
+    // Strictly below the source. On Windows `a.md` → `A.md` is the same path to isInside (a
+    // case-only rename), not a move into itself.
+    const below = workspacePathOf(source.abs, target.abs);
+    if (below !== null && below !== "") {
       throw new PlatformError("invalid-argument", "Cannot move a folder into itself");
     }
     try {
