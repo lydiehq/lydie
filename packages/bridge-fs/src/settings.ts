@@ -4,9 +4,7 @@
 //
 // The bridge applies `attachmentsFolder` and `exclude` (what it indexes and where attachments go);
 // the others are for the app (where new notes go, how links are written).
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-
+import type { VaultFiles } from "./files.ts";
 import type { WorkspaceConfig } from "./meta.ts";
 import { META_DIR, TRASH_DIR } from "./paths.ts";
 
@@ -142,9 +140,11 @@ export function checkPatch(patch: unknown): FolderSettingsPatch {
 // The folder's Obsidian settings Lydie reads as defaults.
 export type ObsidianDefaults = Partial<FolderSettings>;
 
-async function readJson(path: string): Promise<Record<string, unknown> | null> {
+async function readJson(files: VaultFiles, path: string): Promise<Record<string, unknown> | null> {
   try {
-    const value: unknown = JSON.parse(await readFile(path, "utf8"));
+    const text = await files.readText(path);
+    if (text === null) return null;
+    const value: unknown = JSON.parse(text);
     return value && typeof value === "object" && !Array.isArray(value)
       ? (value as Record<string, unknown>)
       : null;
@@ -153,9 +153,8 @@ async function readJson(path: string): Promise<Record<string, unknown> | null> {
   }
 }
 
-export async function obsidianDefaults(root: string): Promise<ObsidianDefaults> {
-  const dir = join(root, ".obsidian");
-  const app = await readJson(join(dir, "app.json"));
+export async function obsidianDefaults(files: VaultFiles): Promise<ObsidianDefaults> {
+  const app = await readJson(files, ".obsidian/app.json");
   const out: ObsidianDefaults = {};
   const folder = (value: unknown, allowRoot = false) => {
     try {

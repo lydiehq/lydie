@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { isUuid, ulidFromUuid, uuidsForUlids } from "@lydie/contract";
 import type { VersionRecord, VersionStore } from "@lydie/runtime";
 
-import { atomicWrite, isMissing } from "./fs.ts";
+import { atomicWrite, isMissing } from "./node-files.ts";
 
 const SAFE_ID = /^[0-9A-Za-z_-]{1,64}$/;
 

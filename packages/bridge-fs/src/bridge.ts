@@ -10,10 +10,6 @@
 //   write   handleEvents(): for every document an operation touched, make the file match the
 //           database (create, write, rename/move with link rewriting, trash, restore, purge).
 //   merge   open documents (S2): external edits are reconciled with the editor's state.
-import { realpathSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
-import { join, posix } from "node:path";
-
 import { fromFileValue, isLydieError, toFileValue } from "@lydie/contract";
 import type {
   Actor,
@@ -56,17 +52,9 @@ import {
 } from "./databases.ts";
 import { defaultExtractWorker, ExtractPool } from "./extract-pool.ts";
 import type { ExtractWorker } from "./extract-pool.ts";
-import {
-  atomicWrite,
-  exists,
-  isDirectory,
-  move,
-  readFileState,
-  removeIfEmpty,
-  resolveInside,
-  sha256,
-} from "./fs.ts";
-import type { FileRead, WriteHooks } from "./fs.ts";
+import { exists, isDirectory, readFileState } from "./files.ts";
+import type { FileRead, VaultFiles } from "./files.ts";
+import { sha256 } from "./hash.ts";
 import { assignId, defaultId, deriveId } from "./ids.ts";
 import { VaultMeta } from "./meta.ts";
 import type { AttachmentRecord } from "./meta.ts";
@@ -77,6 +65,7 @@ import {
   filePath,
   globMatcher,
   isHiddenName,
+  isPlainRelativePath,
   isTrashKey,
   isUnder,
   joinKey,
@@ -84,6 +73,7 @@ import {
   META_DIR,
   parentKey,
   rebase,
+  relativeKey,
   titleOf,
   TRASH_DIR,
   uniqueName,
@@ -162,7 +152,10 @@ export type OpenDocument = {
 };
 
 export type BridgeOptions = {
+  // Where the folder is, for status and messages (`VaultStatus.folder`).
   root: string;
+  // Every access to the folder goes through this (see files.ts).
+  files: VaultFiles;
   workspaceId: string;
   store: Store;
   attachmentsFolder: string;
@@ -170,7 +163,6 @@ export type BridgeOptions = {
   // How new links are written (folder setting `linkFormat`, default "wiki"). Relation and file
   // values in frontmatter stay `[[wikilinks]]` either way: Obsidian resolves only those there.
   linkFormat?: LinkFormat;
-  hooks?: WriteHooks;
   watch?: WatchOptions;
   // The actor that editor saves run as.
   actor: Actor;
@@ -213,6 +205,7 @@ const EXTRACT_AHEAD = 3;
 export class Bridge {
   readonly root: string;
   readonly workspaceId: string;
+  private readonly files: VaultFiles;
   private readonly store: Store;
   private runtime!: Runtime;
   private readonly queue = new SerialQueue();
@@ -264,7 +257,8 @@ export class Bridge {
   private _status: VaultStatus;
 
   constructor(private readonly options: BridgeOptions) {
-    this.root = realpathSync(options.root);
+    this.root = options.root;
+    this.files = options.files;
     this.workspaceId = options.workspaceId;
     this.store = options.store;
     this.attachmentsFolder = options.attachmentsFolder;
@@ -341,12 +335,15 @@ export class Bridge {
 
   // ---- Entries
 
-  private abs(key: string): string {
-    return join(this.root, key);
+  // A file's text, or null when it cannot be read.
+  private readText(path: string): Promise<string | null> {
+    return this.files.readText(path).catch(() => null);
   }
 
-  private absFile(key: string): string {
-    return join(this.root, filePath(key));
+  // Names in a folder ([] when it cannot be read).
+  private async listNames(dir: string): Promise<string[]> {
+    const entries = await this.files.list(dir).catch(() => null);
+    return entries?.map((e) => e.name) ?? [];
   }
 
   private setEntry(entry: Entry): void {
@@ -479,8 +476,8 @@ export class Bridge {
   // not need the index. `open` does it first if it was not done.
   async load(): Promise<void> {
     if (this.loaded) return;
-    this.meta = await VaultMeta.load(this.root, this.options.hooks);
-    this.types = await obsidianTypes(this.root);
+    this.meta = await VaultMeta.load(this.files);
+    this.types = await obsidianTypes(this.files);
     this.loaded = true;
   }
 
@@ -506,7 +503,7 @@ export class Bridge {
     );
     if (options.watch) {
       this.watcher = await watchFolder(
-        this.root,
+        this.files,
         (batch) => {
           void this.queue
             .run(() => (batch.rescan ? this.syncPaths([""]) : this.syncPaths([...batch.paths])))
@@ -543,8 +540,8 @@ export class Bridge {
     this.setStatus({ state: "indexing", indexed: 0, total: 0 });
     const ws = this.workspaceId;
     const [disk, trashDisk, rows, docs] = await Promise.all([
-      scan(this.root, "", { excluded: this.excluded, cleanTemp: true }),
-      scan(this.root, TRASH_DIR, { excluded: () => false }),
+      scan(this.files, "", { excluded: this.excluded, cleanTemp: true }),
+      scan(this.files, TRASH_DIR, { excluded: () => false }),
       this.store.fileIndex.list(ws),
       this.store.ports.db.read((tx) => tx.docs.tree(ws, { includeDeleted: true })),
     ]);
@@ -935,7 +932,7 @@ export class Bridge {
     this.setStatus({ total: progress.n });
     let done = 0;
     await mapLimit(toRead, 32, async (obs) => {
-      const state = await readFileState(this.absFile(obs.key));
+      const state = await readFileState(this.files, filePath(obs.key));
       if (!state || state.text === null) {
         obs.read = null;
       } else {
@@ -1160,7 +1157,7 @@ export class Bridge {
     const canonical = baseFileFor(entry.key);
     if (names.includes(canonical)) return canonical;
     for (const name of names) {
-      const text = await readFile(join(this.abs(entry.key), name), "utf8").catch(() => null);
+      const text = await this.readText(joinKey(entry.key, name));
       if (text !== null && baseIdOf(text) === entry.id) return name;
     }
     return null;
@@ -1200,7 +1197,7 @@ export class Bridge {
   // seen for the first time gets ids derived from the document id, so a rebuild gives the same
   // ones without writing to the file; ids minted for things added later are written back.
   private async baseFromDisk(entry: Entry, name: string, force = false): Promise<void> {
-    const text = await readFile(join(this.abs(entry.key), name), "utf8").catch(() => null);
+    const text = await this.readText(joinKey(entry.key, name));
     if (text === null) return;
     const canonical = baseFileFor(entry.key);
     const current = await this.databaseDef(entry.id);
@@ -1283,7 +1280,7 @@ export class Bridge {
         const entry = this.entries.get(id);
         if (!entry || entry.trashed) continue;
         const name = baseFileFor(entry.key);
-        if (await exists(join(this.abs(entry.key), name))) {
+        if (await exists(this.files, joinKey(entry.key, name))) {
           await this.baseFromDisk(entry, name, true);
         }
       }
@@ -1299,8 +1296,7 @@ export class Bridge {
     if (alias && this.entries.get(alias)?.trashed === false) return alias;
     for (const e of this.entries.values()) {
       if (e.trashed || !e.dir) continue;
-      const file = join(this.abs(e.key), baseFileFor(e.key));
-      const text = await readFile(file, "utf8").catch(() => null);
+      const text = await this.readText(joinKey(e.key, baseFileFor(e.key)));
       if (text !== null && baseIdOf(text) === baseId) return e.id;
     }
     return null;
@@ -1322,41 +1318,37 @@ export class Bridge {
   private async baseToDisk(id: string, previousName?: string): Promise<void> {
     const entry = this.entries.get(id);
     if (!entry || entry.trashed) return;
-    const dir = this.abs(entry.key);
-    const canonical = join(dir, baseFileFor(entry.key));
+    const dir = entry.key;
+    const canonical = joinKey(dir, baseFileFor(entry.key));
     const def = await this.databaseDef(id);
     if (!def) {
       this.schemas.delete(id);
       for (const name of [baseFileFor(entry.key), previousName]) {
-        if (!name || !(await exists(join(dir, name)))) continue;
-        let target = join(this.root, TRASH_DIR, entry.key, name);
-        for (let i = 1; await exists(target); i++) {
-          target = join(
-            this.root,
-            TRASH_DIR,
-            entry.key,
-            `${name.slice(0, -BASE_EXT.length)} ${i}${BASE_EXT}`,
-          );
+        if (!name || !(await exists(this.files, joinKey(dir, name)))) continue;
+        const trashDir = joinKey(TRASH_DIR, entry.key);
+        let target = joinKey(trashDir, name);
+        for (let i = 1; await exists(this.files, target); i++) {
+          target = joinKey(trashDir, `${name.slice(0, -BASE_EXT.length)} ${i}${BASE_EXT}`);
         }
-        await move(join(dir, name), target);
+        await this.files.move(joinKey(dir, name), target);
       }
       return;
     }
     this.schemas.set(id, def.properties);
-    await mkdir(dir, { recursive: true });
+    await this.files.mkdir(dir);
     if (!entry.dir) {
       entry.dir = true;
       await this.persist([entry]);
     }
     const text = toBase(baseDefinitionOf(def), this.baseOptions(entry.key));
-    const current = await readFile(canonical, "utf8").catch(() => null);
-    if (current !== text) await atomicWrite(canonical, text, this.options.hooks);
+    const current = await this.readText(canonical);
+    if (current !== text) await this.files.write(canonical, text);
     // Files from before a rename that still name this database.
-    for (const name of await readdir(dir).catch(() => [] as string[])) {
-      if (!name.endsWith(BASE_EXT) || join(dir, name) === canonical) continue;
-      const other = await readFile(join(dir, name), "utf8").catch(() => null);
+    for (const name of await this.listNames(dir)) {
+      if (!name.endsWith(BASE_EXT) || joinKey(dir, name) === canonical) continue;
+      const other = await this.readText(joinKey(dir, name));
       if (name === previousName || (other !== null && baseIdOf(other) === id)) {
-        await rm(join(dir, name), { force: true });
+        await this.files.remove(joinKey(dir, name));
       }
     }
   }
@@ -1592,7 +1584,7 @@ export class Bridge {
     const knownIds = new Set<string>();
     for (const top of tops) {
       // A file event names `<key>.md`, a folder event `<key>`: rescanning the key covers both.
-      for (const [k, d] of await scan(this.root, top, { excluded: this.excluded })) {
+      for (const [k, d] of await scan(this.files, top, { excluded: this.excluded })) {
         observed.set(k, d);
       }
       for (const e of top === "" ? this.entries.values() : this.subtree(top)) {
@@ -1639,9 +1631,7 @@ export class Bridge {
     for (const folder of folders) {
       const entry = this.entryAt(folder);
       if (!entry || entry.trashed) continue;
-      const names = (await readdir(this.abs(folder)).catch(() => [] as string[])).filter((n) =>
-        n.endsWith(BASE_EXT),
-      );
+      const names = (await this.listNames(folder)).filter((n) => n.endsWith(BASE_EXT));
       try {
         const name = await this.pickBase(entry, names);
         if (name) {
@@ -1905,7 +1895,8 @@ export class Bridge {
     const out: string[] = [];
     for (const [id, record] of Object.entries(this.meta.files.trash)) {
       const present =
-        (await exists(this.absFile(record.key))) || (await isDirectory(this.abs(record.key)));
+        (await exists(this.files, filePath(record.key))) ||
+        (await isDirectory(this.files, record.key));
       if (present) continue;
       delete this.meta.files.trash[id];
       try {
@@ -2128,7 +2119,7 @@ export class Bridge {
     const name = baseName(entry.key);
     if (titleOf(name) !== doc.title) await this.exec("doc.rename", { id, title: titleOf(name) });
     if (created && isDatabase) {
-      await mkdir(this.abs(entry.key), { recursive: true });
+      await this.files.mkdir(entry.key);
       entry.dir = true;
       if (!this.baseDirty.has(id)) this.baseDirty.set(id, undefined);
     }
@@ -2191,7 +2182,7 @@ export class Bridge {
       this.persistLater(entry);
       return null;
     }
-    const current = entry.file ? await readFileState(this.absFile(entry.key)) : null;
+    const current = entry.file ? await readFileState(this.files, filePath(entry.key)) : null;
     if (current && current.text === null) return null; // not UTF-8: never written
     if (body === undefined && current?.text == null) {
       // The file is gone after all: the new one gets the database's body.
@@ -2231,8 +2222,8 @@ export class Bridge {
   }
 
   private async present(entry: Entry): Promise<boolean> {
-    if (entry.file) return exists(this.absFile(entry.key));
-    return isDirectory(this.abs(entry.key));
+    if (entry.file) return exists(this.files, filePath(entry.key));
+    return isDirectory(this.files, entry.key);
   }
 
   // Writes the database's version of a document whose file another program deleted while an
@@ -2248,7 +2239,7 @@ export class Bridge {
     const head = Object.keys(row.document.properties).length
       ? headFor("", row.document.properties, "\n")
       : "";
-    await atomicWrite(this.absFile(target), head + row.body.markdown, this.options.hooks);
+    await this.files.write(filePath(target), head + row.body.markdown);
     await this.syncPaths([target]);
   }
 
@@ -2262,7 +2253,10 @@ export class Bridge {
       const name = uniqueName(wanted, taken);
       const key = joinKey(folder, name);
       const isSelf = self !== undefined && self.key.toLowerCase() === key.toLowerCase();
-      if (isSelf || !((await exists(this.absFile(key))) || (await exists(this.abs(key))))) {
+      if (
+        isSelf ||
+        !((await exists(this.files, filePath(key))) || (await exists(this.files, key)))
+      ) {
         return name;
       }
       taken.push(name);
@@ -2281,7 +2275,7 @@ export class Bridge {
   // text). A true conflict keeps the disk version in the file; the caller saves this version next
   // to it as `<name>.conflict-<time>.md` (`conflicts`). `external`: the file had changed.
   private async writeFile(entry: Entry, source: string, state: FileRead | null) {
-    const path = this.absFile(entry.key);
+    const path = filePath(entry.key);
     let final = source;
     let conflicts: TextConflict[] | null = null;
     const current = state?.text ?? null;
@@ -2297,7 +2291,7 @@ export class Bridge {
     const external = state !== null && state.hash !== entry.hash;
     if (current !== final) {
       // The bytes written are the text's UTF-8, so its hash is theirs: no reading back.
-      const { mtime, size } = await atomicWrite(path, final, this.options.hooks);
+      const { mtime, size } = await this.files.write(path, final);
       entry.hash = sha256(final);
       entry.mtime = mtime;
       entry.size = size;
@@ -2359,9 +2353,9 @@ export class Bridge {
       this.childrenOf(folder).map((e) => baseName(e.key)),
     );
     const key = joinKey(folder, name);
-    await atomicWrite(this.absFile(key), ours, this.options.hooks);
+    await this.files.write(filePath(key), ours);
     // Index the copy now (the watcher would see it as a new file anyway).
-    const state = await readFileState(this.absFile(key));
+    const state = await readFileState(this.files, filePath(key));
     let conflictId: string | null = null;
     if (state?.text != null) {
       const content = readContent(state.text);
@@ -2418,8 +2412,8 @@ export class Bridge {
   private async relocate(entry: Entry, target: string, folders: Set<string>): Promise<void> {
     const from = entry.key;
     const oldFolder = parentKey(from);
-    if (entry.file) await move(this.absFile(from), this.absFile(target));
-    if (entry.dir) await move(this.abs(from), this.abs(target));
+    if (entry.file) await this.files.move(filePath(from), filePath(target));
+    if (entry.dir) await this.files.move(from, target);
     const moved = this.rekey(from, target);
     const oldKeys = new Map(moved.map((e) => [e.id, rebase(e.key, target, from)]));
     for (const e of moved) this.noteId(e, oldKeys.get(e.id));
@@ -2446,7 +2440,7 @@ export class Bridge {
     const owner = this.entryAt(folder);
     if (!owner || !owner.dir || !owner.file) return;
     if (this.childrenOf(folder).length > 0) return;
-    if (await removeIfEmpty(this.abs(folder))) {
+    if (await this.files.removeIfEmpty(folder)) {
       owner.dir = false;
       await this.persist([owner]);
     }
@@ -2458,12 +2452,12 @@ export class Bridge {
     let name = baseName(from);
     for (let i = 1; ; i++) {
       const key = joinKey(trashFolder, name);
-      if (!(await exists(this.absFile(key))) && !(await exists(this.abs(key)))) break;
+      if (!(await exists(this.files, filePath(key))) && !(await exists(this.files, key))) break;
       name = `${baseName(from)} ${i}`;
     }
     const target = joinKey(trashFolder, name);
-    if (entry.file) await move(this.absFile(from), this.absFile(target));
-    if (entry.dir) await move(this.abs(from), this.abs(target));
+    if (entry.file) await this.files.move(filePath(from), filePath(target));
+    if (entry.dir) await this.files.move(from, target);
     const moved = this.rekey(from, target);
     const deletedAt = doc.deletedAt!;
     for (const e of moved) {
@@ -2497,8 +2491,8 @@ export class Bridge {
     const siblings = this.childrenOf(folder).map((e) => baseName(e.key));
     const name = uniqueName(fileNameFor(doc.title), siblings);
     const target = joinKey(folder, name);
-    if (entry.file) await move(this.absFile(from), this.absFile(target));
-    if (entry.dir) await move(this.abs(from), this.abs(target));
+    if (entry.file) await this.files.move(filePath(from), filePath(target));
+    if (entry.dir) await this.files.move(from, target);
     const moved = this.rekey(from, target);
     for (const e of moved) {
       delete this.meta.files.trash[e.id];
@@ -2513,15 +2507,15 @@ export class Bridge {
 
   private async removeEmptyTrashFolders(key: string): Promise<void> {
     for (let k = key; isTrashKey(k) && k !== TRASH_DIR; k = parentKey(k)) {
-      if (!(await removeIfEmpty(this.abs(k)))) break;
+      if (!(await this.files.removeIfEmpty(k))) break;
     }
   }
 
   private async purgeEntry(entry: Entry): Promise<void> {
     const affected = this.subtree(entry.key);
     if (entry.trashed) {
-      await rm(this.absFile(entry.key), { force: true });
-      if (entry.dir) await rm(this.abs(entry.key), { recursive: true, force: true });
+      await this.files.remove(filePath(entry.key));
+      if (entry.dir) await this.files.remove(entry.key, { recursive: true });
       await this.removeEmptyTrashFolders(parentKey(entry.key));
     }
     for (const e of affected) {
@@ -2569,7 +2563,7 @@ export class Bridge {
       const targets = new Map<string, string>();
       for (const l of links)
         if (l.targetId) targets.set(`${l.syntax ?? ""}\u0000${l.targetRef}`, l.targetId);
-      const state = await readFileState(this.absFile(entry.key));
+      const state = await readFileState(this.files, filePath(entry.key));
       if (!state?.text) continue;
       const sourceMoved = moved.has(sourceId);
       // Rewritten links (syntax and new text) and the documents they point at.
@@ -2664,7 +2658,7 @@ export class Bridge {
       if (!path || !(await this.blobFile(path))) continue;
       // A copy staged meanwhile is not needed: the bytes are in the vault.
       this.purgedBytes.delete(row.sha256);
-      await rm(staged, { force: true });
+      await this.files.remove(staged);
       return path;
     }
     const configured = this.attachmentsFolder || "attachments";
@@ -2674,13 +2668,15 @@ export class Bridge {
     const stem = fileNameFor(dot > 0 ? row.filename.slice(0, dot) : row.filename);
     const ext = dot > 0 ? row.filename.slice(dot).replace(/[^.\w-]/g, "") : "";
     let name = `${stem}${ext}`;
-    for (let i = 1; await exists(join(this.root, folder, name)); i++) name = `${stem} ${i}${ext}`;
+    for (let i = 1; await exists(this.files, joinKey(folder, name)); i++) {
+      name = `${stem} ${i}${ext}`;
+    }
     const path = `${folder}/${name}`;
     const target = await this.resolveVault(path, { followLast: false });
     if (!target) {
       console.warn(`[bridge-fs] attachments folder ${configured} is outside the vault`);
-    } else if (await exists(staged)) {
-      await move(staged, target);
+    } else if (await exists(this.files, staged)) {
+      await this.files.move(staged, target);
     }
     return path;
   }
@@ -2688,20 +2684,24 @@ export class Bridge {
   // Blob keys are SHA-256 hex (the contract's attachment schema); anything else names no file.
   private stagingPath(sha256: string): string {
     if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error(`Not a blob key: ${sha256}`);
-    return join(this.root, META_DIR, "staging", sha256);
+    return `${META_DIR}/staging/${sha256}`;
   }
 
-  // A vault-relative path from data (attachments.json, settings) as an absolute path, or null when
-  // it resolves outside the vault, symlinks included (see resolveInside).
-  private resolveVault(path: string, options?: { followLast?: boolean }): Promise<string | null> {
-    return resolveInside(this.root, path, options);
+  // A vault-relative path from data (attachments.json, settings), or null when it is not a plain
+  // relative path or resolves outside the vault, symlinks included (VaultFiles.contains).
+  private async resolveVault(
+    path: string,
+    options?: { followLast?: boolean },
+  ): Promise<string | null> {
+    if (!isPlainRelativePath(path)) return null;
+    return (await this.files.contains(path, options)) ? path : null;
   }
 
-  // The attachment file at `path` if it is a regular file inside the vault (a symlink is
-  // followed only when its target is inside too).
+  // The attachment file at `path` if it is inside the vault (a symlink is followed only when its
+  // target is inside too).
   private async blobFile(path: string): Promise<string | null> {
-    const abs = await this.resolveVault(path);
-    return abs && (await exists(abs)) ? abs : null;
+    const inside = await this.resolveVault(path);
+    return inside && (await exists(this.files, inside)) ? inside : null;
   }
 
   private attachmentPath(sha256: string): string | null {
@@ -2713,8 +2713,8 @@ export class Bridge {
   // Where the bytes are in the vault: an attachment's file, or a released one not deleted yet.
   private async vaultBytes(sha256: string): Promise<string | null> {
     for (const path of [this.attachmentPath(sha256), this.purgedBytes.get(sha256)?.path]) {
-      const abs = path ? await this.blobFile(path) : null;
-      if (abs) return abs;
+      const found = path ? await this.blobFile(path) : null;
+      if (found) return found;
     }
     return null;
   }
@@ -2725,14 +2725,14 @@ export class Bridge {
     put: async (key: string, data: Uint8Array): Promise<void> => {
       await this.queue.run(async () => {
         if (await this.blob.has(key)) return;
-        await atomicWrite(this.stagingPath(key), data, this.options.hooks);
+        await this.files.write(this.stagingPath(key), data);
       });
     },
     get: async (key: string): Promise<Uint8Array | null> => {
       for (const candidate of [await this.vaultBytes(key), this.stagingPath(key)]) {
         if (!candidate) continue;
-        const state = await readFileState(candidate);
-        if (state) return state.bytes;
+        const data = await this.files.read(candidate);
+        if (data) return data.bytes;
       }
       return null;
     },
@@ -2742,23 +2742,23 @@ export class Bridge {
         const path = this.purgedBytes.get(key)?.path;
         // The entry itself: a symlink is removed, never what it points to.
         const target = path && !used ? await this.resolveVault(path, { followLast: false }) : null;
-        if (target) await rm(target, { force: true });
-        await rm(this.stagingPath(key), { force: true });
+        if (target) await this.files.remove(target);
+        await this.files.remove(this.stagingPath(key));
         // Only once the file is gone, so a failed delete is tried again.
         this.purgedBytes.delete(key);
       });
     },
     has: async (key: string): Promise<boolean> =>
-      (await this.vaultBytes(key)) !== null || exists(this.stagingPath(key)),
+      (await this.vaultBytes(key)) !== null || exists(this.files, this.stagingPath(key)),
     // Staged bytes (by mtime) and released vault files (by release time): what the collector may
     // delete. Attachment files in use are not listed; they are the user's files.
     list: async (): Promise<BlobEntry[]> => {
       const out = new Map<string, BlobEntry>();
-      const staging = join(this.root, META_DIR, "staging");
-      for (const name of await readdir(staging).catch(() => [] as string[])) {
-        if (!/^[0-9a-f]{64}$/.test(name)) continue;
-        const info = await stat(join(staging, name)).catch(() => null);
-        if (info?.isFile()) out.set(name, { key: name, modifiedAt: info.mtimeMs });
+      const staging = `${META_DIR}/staging`;
+      for (const entry of (await this.files.list(staging).catch(() => null)) ?? []) {
+        if (!/^[0-9a-f]{64}$/.test(entry.name)) continue;
+        const info = await this.files.stat(joinKey(staging, entry.name)).catch(() => null);
+        if (info?.kind === "file") out.set(entry.name, { key: entry.name, modifiedAt: info.mtime });
       }
       for (const [key, { at }] of this.purgedBytes) {
         const staged = out.get(key);
@@ -2778,7 +2778,7 @@ export class Bridge {
       if (!entry || entry.trashed) throw new Error(`Document ${id} has no file in this vault`);
       let source = "";
       if (entry.file) {
-        const state = await readFileState(this.absFile(entry.key));
+        const state = await readFileState(this.files, filePath(entry.key));
         source = state?.text ?? entry.lca ?? "";
       }
       const session: Session = { id, handle, base: source, parsed: null };
@@ -2929,7 +2929,7 @@ function newLinkTarget(
   }
   const md = /\.md$/i.test(oldRef) ? MD : "";
   if (syntax === "markdown" && /^\.\.?\//.test(ref)) {
-    let rel = posix.relative(parentKey(sourceKey), targetKey);
+    let rel = relativeKey(parentKey(sourceKey), targetKey);
     if (!rel.startsWith(".") && ref.startsWith("./")) rel = `./${rel}`;
     return rel + md;
   }
