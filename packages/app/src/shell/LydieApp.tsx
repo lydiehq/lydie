@@ -7,6 +7,7 @@ import type { CSSProperties, ReactNode } from "react";
 
 import type { Host } from "../host/host.ts";
 import { HostInternalContext } from "./context.ts";
+import { guardFileDrops } from "./file-drop-guard.ts";
 import { Layers } from "./Layers.tsx";
 import { WindowLayout } from "./LayoutView.tsx";
 import { Confirms, Overlays } from "./Overlays.tsx";
@@ -143,6 +144,8 @@ export function LydieApp({ host, sidebarFooter, banner }: Props) {
       host.shell.set((s) => (s.sidebarOpen ? { ...s, sidebarOpen: false } : s));
     }
   }, [host]);
+
+  useEffect(() => guardFileDrops(window), []);
 
   // The drawer closes once a page opens from it, on Escape, or on a tap beside it.
   useEffect(() => {

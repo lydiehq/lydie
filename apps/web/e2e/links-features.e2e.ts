@@ -738,3 +738,138 @@ describe("mentions", () => {
     await shot("mentions");
   });
 });
+
+describe("pasting and dropping files", () => {
+  // The page's top-level blocks: an embed by its target, the rest by their text (blank ones left out).
+  const blocks = () =>
+    activeEditor(page).evaluate((root) =>
+      [...(root.querySelector(".ProseMirror") ?? root).children]
+        .map((block) => {
+          const embed = block.matches("[data-type=embed]")
+            ? block
+            : block.querySelector("[data-type=embed]");
+          return embed ? `embed:${embed.getAttribute("data-target")}` : (block.textContent ?? "");
+        })
+        .filter((text) => text.trim() !== ""),
+    );
+
+  const attachmentNames = () =>
+    page.evaluate(async () => {
+      const { host } = (window as any).__lydie;
+      const rows = await host.backend.query("attachment.list", {
+        workspaceId: host.app.workspace.workspaceId,
+      });
+      return rows.map((row: { filename: string }) => row.filename).sort();
+    });
+
+  // Dispatches what the browser sends for a paste or a drop of real files.
+  async function transfer(
+    kind: "paste" | "drop" | "dragover",
+    selector: string,
+    files: { name: string; type: string; base64: string }[],
+    data: Record<string, string> = {},
+    at: "top" | "bottom" = "bottom",
+  ) {
+    return page.evaluate(
+      ({ kind, selector, files, data, at }) => {
+        const transfer = new DataTransfer();
+        for (const file of files) {
+          const bytes = Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0));
+          transfer.items.add(new File([bytes], file.name, { type: file.type }));
+        }
+        for (const [type, value] of Object.entries(data)) transfer.setData(type, value);
+        const target = document.querySelector(selector)!;
+        const box = target.getBoundingClientRect();
+        const init = { bubbles: true, cancelable: true };
+        const event =
+          kind === "paste"
+            ? new ClipboardEvent("paste", { ...init, clipboardData: transfer })
+            : new DragEvent(kind, {
+                ...init,
+                dataTransfer: transfer,
+                clientX: box.left + 4,
+                clientY: at === "top" ? box.top + 2 : box.bottom - 2,
+              });
+        target.dispatchEvent(event);
+        return event.defaultPrevented;
+      },
+      { kind, selector, files, data, at },
+    );
+  }
+
+  const focusedEditor = "[data-testid=tab-view][data-focused] .ProseMirror";
+
+  test("a pasted screenshot is uploaded and shown where the caret is", async () => {
+    await note("Pasted", "first", "second");
+    // The caret at the end of "first" (typing left it at the end of "second").
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("End");
+    await transfer("paste", focusedEditor, [{ name: "image.png", type: "image/png", base64: PNG }]);
+    await activeEditor(page).locator("img[alt='image.png']").waitFor();
+    expect(await blocks()).toEqual(["first", "embed:image.png", "second"]);
+    expect(await attachmentNames()).toEqual(["image.png"]);
+  });
+
+  test("a paste of text that comes with a picture of it pastes the text", async () => {
+    await note("Rich paste", "start");
+    await page.keyboard.press("Enter");
+    await transfer(
+      "paste",
+      focusedEditor,
+      [{ name: "image.png", type: "image/png", base64: PNG }],
+      {
+        "text/html": "<p>Quarterly plan</p>",
+        "text/plain": "Quarterly plan",
+      },
+    );
+    await activeEditor(page).getByText("Quarterly plan").waitFor();
+    expect(await blocks()).toEqual(["start", "Quarterly plan"]);
+    expect(await attachmentNames()).toEqual([]);
+  });
+
+  test("files dropped on a page land between the blocks under the pointer", async () => {
+    await note("Dropped", "alpha", "beta", "gamma");
+    const handled = await transfer(
+      "drop",
+      `${focusedEditor} > :nth-child(1)`,
+      [
+        { name: "one.png", type: "image/png", base64: PNG },
+        { name: "two.png", type: "image/png", base64: PNG },
+      ],
+      {},
+      "bottom",
+    );
+    expect(handled).toBeTrue();
+    await activeEditor(page).locator("img[alt='two.png']").waitFor();
+    expect(await blocks()).toEqual(["alpha", "embed:one.png", "embed:two.png", "beta", "gamma"]);
+
+    // The upper half of a block: before it.
+    await transfer(
+      "drop",
+      `${focusedEditor} > p:last-child`,
+      [{ name: "three.png", type: "image/png", base64: PNG }],
+      {},
+      "top",
+    );
+    await activeEditor(page).locator("img[alt='three.png']").waitFor();
+    expect(await blocks()).toEqual([
+      "alpha",
+      "embed:one.png",
+      "embed:two.png",
+      "beta",
+      "embed:three.png",
+      "gamma",
+    ]);
+  });
+
+  test("a file dropped beside the editor does not replace the app", async () => {
+    await note("Stays", "text");
+    const where = page.url();
+    const file = [{ name: "stray.pdf", type: "application/pdf", base64: btoa("%PDF-1.4") }];
+    // The browser opens a file whose dragover and drop nobody cancels.
+    expect(await transfer("dragover", "[data-testid=app-shell]", file)).toBeTrue();
+    expect(await transfer("drop", "[data-testid=app-shell]", file)).toBeTrue();
+    expect(page.url()).toBe(where);
+    expect(await attachmentNames()).toEqual([]);
+  });
+});

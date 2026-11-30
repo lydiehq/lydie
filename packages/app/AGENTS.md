@@ -338,6 +338,10 @@ useTitleBarInset(platform), titleBarInset
   animated from the frozen width (WAAPI, 350ms), since a CSS transition would run to the 190px
   basis, which the row caps long before it ends. Not the tabs a row starts with (a restored
   layout, a new split), nor a tab a drag drops there.
+- **Stray file drops** (`shell/file-drop-guard.ts`): a file dragged over the window where nothing
+  takes it (the editor, the import dialog, a collection's file cell cancel the event first) is
+  refused on the window (`dropEffect` "none", drop cancelled), so the browser never opens it in
+  place of the app. Test: `file-drop-guard.test.ts`.
 - **Workspace menu**: the sidebar's workspace button opens a popover of `workspaceMenu`
   contributions (`shell/WorkspaceMenu.tsx`); without any it runs `core.openSettings`, which opens
   the settings plugin's overlay.
