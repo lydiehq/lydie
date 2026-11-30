@@ -84,9 +84,27 @@ Headless:
   not its padded border box; and `setDragSource(view, range | null)` decorates the dragged blocks
   with `.lydie-drag-source`; beside a block, where a drop makes columns, the line stands upright,
   `data-kind="column"`; looks in `@lydie/ui`'s editor-content.css).
+- Toggles and "Turn into" (`turn-into.ts`, headless; `toggle.ts`, the extension): a Notion toggle
+  is a callout of kind `toggle` (`TOGGLE_KIND`, `isToggle`) whose first block is its line, a
+  paragraph or a heading (a toggle heading): `> [!toggle]-` and the line inside it in Markdown, no
+  schema change. `turnInto(tr, { from, to }, type)` turns sibling blocks into one of
+  `TURN_INTO_OPTIONS` (text, H1–H3, bulleted/numbered/to-do list, toggle list, code, quote,
+  callout, toggle heading 1–3) in one step: each block is read as its line and the blocks under
+  it (a list item's nested blocks, a toggle's content), which come along; a list item leaves its
+  list, which splits (an ordered list's numbering goes on), and a new list joins a list of its
+  kind beside it. `canTurnInto`, `canTurnRangeInto`, `turnIntoTypeOf(node, parent)`,
+  `turnIntoTargets(state)` (the selection's blocks; the caret in a list item's, toggle's or
+  quote's line stands for it). Commands `turnInto(type, range?)`, `setFold(pos, fold)`. Keys
+  (Notion's): Enter in a closed toggle's line starts the next toggle with the text after the
+  caret (after a toggle heading, a paragraph), in an open one goes on inside it, in an empty
+  toggle turns it into text; Backspace at the line's start unwraps the toggle; ArrowDown/Right at
+  the end of a closed toggle's line skip its hidden blocks, and a caret that lands in them (arrowing
+  up, closing the toggle it is in) goes to the end of the line. A new toggle with nothing under its
+  line is closed, one with blocks under it open. The empty line's placeholder is "Toggle".
 - Commands: `setCallout/toggleCallout/unsetCallout`, `insertWikiLink`, `insertEmbed`,
   `insertMathInline`, `setMathBlock`, `insertFootnoteReference`, `setDirective`, `openLinkEditor`,
-  `turnIntoText`, `toggleFoldableCallout`, `toggleAllCallouts`, `duplicateBlock`,
+  `turnIntoText`, `toggleFoldableCallout` (turns the block into a toggle, or unwraps the toggle or
+  foldable callout around it), `toggleAllCallouts`, `duplicateBlock`,
   `moveBlock("up" | "down")`, `activateBlock` (Notion's Mod-Enter), `insertColumns(count)` (2 to
   `MAX_COLUMNS` = 5 empty columns, in place of an empty paragraph or after the caret's top-level
   block; caret in the first).
@@ -103,7 +121,8 @@ Headless:
   or have a row inserted above it, and nothing moves into it. `selectTableLine` (a row/column
   CellSelection), `tableSize`, `columnAlign`.
 - Helpers: `parseWikiLink`, `wikiLinkLabel`, `calloutLabel`, `parseFold`, `directiveLabel`,
-  `filterSlashItems`, `suggestionToAttrs`, `blockTypeActions`, `markActions`, `getActiveBlockType`,
+  `filterSlashItems`, `suggestionToAttrs`, `blockTypeActions` (the "Turn into" kinds, then H4/H5),
+  `markActions`, `getActiveBlockType`,
   `setLinkHref` (ported from v1's formatting-actions), `defaultSlashItems`, `blockRangeOf(state)`
   (the blocks a block command acts on), `linkContent(suggestion)` (what a `[[`/`+` pick inserts),
   `pageSuggestionPluginKey`. Types: `CreateSubPage`; `WikiLinkSuggestion.create` marks the `+`
@@ -138,7 +157,13 @@ React:
   shows it for a different block); it never
   targets a table cell's content, the table moves as one block; blocks in a column have their own
   handles, a column none), `renderCodeLanguagePicker`,
-  `renderTableHandle(props: TableHandleProps)` (Tiptap's Table Node, `react/TableControls.tsx`:
+  `renderBlockMenu(props: BlockMenuProps)` (a click on the drag handle, Notion's ⋮⋮ menu: the
+  block is selected and the handle stays on it while the menu is open; `blockMenuFor(editor, pos)`
+  in `react/block-menu.ts` builds `{ label, embed, turnInto, actions }`: the kinds the block can
+  turn into, the current one `isSelected`, then duplicate, move up/down and delete, each acting on
+  the block it was opened for, and doing nothing when that block changed meanwhile; a table, an
+  embed or a divider has no "Turn into"; `trigger` is the grip to anchor to; `@lydie/ui`'s
+  `BlockHandleMenu` draws it), `renderTableHandle(props: TableHandleProps)` (Tiptap's Table Node, `react/TableControls.tsx`:
   while editable, hovering a table shows a grip on the hovered column's top edge and row's left
   edge, drawn by this slot (`@lydie/ui`'s `TableHandleMenu`; a plain fallback otherwise) with
   `{ axis, actions: TableHandleAction[], onOpenChange }`; opening it selects the line and keeps
@@ -211,8 +236,8 @@ browser alone kept the node selected, so typing replaced it (`keyboard-shortcuts
 Notion's shortcuts (`notion-shortcuts.ts`, priority 110, above TipTap's own bindings):
 
 - Block types: Mod-Alt-0 text (also lifts out of lists), 1–3 H1–H3, 4 to-do, 5 bullet list,
-  6 numbered list (these replace TipTap's H4–H6; type `####` for those), 7 toggle = wrap in / unwrap
-  a foldable callout (`fold: "open"`; Lydie has no toggle node), 8 code block (Mod-Alt-c too),
+  6 numbered list (these replace TipTap's H4–H6; type `####` for those), 7 toggle = turn into a
+  toggle / unwrap the toggle (a foldable callout is lifted out of), 8 code block (Mod-Alt-c too),
   9 turn the line into a page (needs `createSubPage`; the paragraph or heading becomes a paragraph
   holding a link to the new child page titled with its text). Off macOS also Notion's
   Mod-Shift-0…6; Mod-Shift-7/8/9 stay TipTap's ordered/bullet/task list (macOS reserves

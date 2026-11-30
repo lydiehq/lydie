@@ -53,6 +53,27 @@ export const defaultSlashItems: SlashCommandItem[] = [
     run: (editor) => editor.chain().focus().toggleTaskList().run(),
   },
   {
+    id: "toggle",
+    title: "Toggle List",
+    description: "Hide blocks under a line",
+    keywords: ["toggle", "collapse", "fold", "details", "dropdown", "expand"],
+    group: "Lists",
+    run: (editor) => editor.chain().focus().turnInto("toggle").run(),
+  },
+  ...[1, 2, 3].map((level): SlashCommandItem => ({
+    id: `toggleHeading${String(level)}`,
+    title: `Toggle Heading ${String(level)}`,
+    description: "A heading that hides what is under it",
+    keywords: ["toggle", "collapse", "fold", `h${String(level)}`, "heading"],
+    group: "Lists",
+    run: (editor) =>
+      editor
+        .chain()
+        .focus()
+        .turnInto(`toggleHeading${level}` as "toggleHeading1")
+        .run(),
+  })),
+  {
     id: "blockquote",
     title: "Blockquote",
     keywords: ["quote"],

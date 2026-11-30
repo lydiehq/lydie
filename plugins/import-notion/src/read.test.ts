@@ -149,6 +149,43 @@ describe("planFromEntries", () => {
     expect(plan.files.map((f) => f.name).sort()).toEqual(["cat.jpg", "spec.pdf"]);
   });
 
+  test("inline databases with no rows, or rows with nothing but a title, are collections", async () => {
+    const reading = `${HOME}/Reading 88888888888888888888888888888888`;
+    const th = (type: string, name: string) =>
+      `<th><span class="icon property-icon"><svg class="types${type}"></svg></span>${name}</th>`;
+    const plan = await planFromEntries(
+      entries({
+        [`${HOME}.html`]: page(
+          "Home",
+          `<div class="page-body"><div class="collection-content"><h4 class="collection-title">Ideas</h4><table class="collection-content"><thead><tr>${th("Title", "Idea")}${th("Select", "Kind")}${th("Date", "When")}</tr></thead><tbody></tbody></table></div><div class="collection-content"><h4 class="collection-title">Reading</h4><table class="collection-content"><thead><tr>${th("Title", "Name")}</tr></thead><tbody><tr><td class="cell-title"><a href="${enc(`${reading}/Dune 99999999999999999999999999999999.html`)}">Dune</a></td></tr></tbody></table></div></div>`,
+        ),
+        // A row of a database with no property but its title has no property table.
+        [`${reading}/Dune 99999999999999999999999999999999.html`]: page(
+          "Dune",
+          '<div class="page-body"><p>Spice.</p></div>',
+        ),
+      }),
+      context(),
+    );
+    const get = (title: string) => plan.pages.find((p) => p.title === title)!;
+    const home = get("Home");
+    const ideas = get("Ideas");
+    expect(ideas.parentId).toBe(home.id);
+    expect(ideas.database).toEqual({
+      titleName: "Idea",
+      properties: [
+        expect.objectContaining({ name: "Kind", type: "select" }),
+        expect.objectContaining({ name: "When", type: "date" }),
+      ],
+    });
+    expect(get("Reading").database).toEqual({ titleName: "Name", properties: [] });
+    expect(get("Dune").parentId).toBe(get("Reading").id);
+    expect(home.markdown).toContain(`data-target="lydie-import:${ideas.id}.base"`);
+    expect(home.markdown).toContain(`data-target="lydie-import:${get("Reading").id}.base"`);
+    expect(home.markdown).not.toContain("<table");
+    expect(plan.warnings).toEqual([]);
+  });
+
   test("a Markdown & CSV export asks for HTML", async () => {
     const markdown = entries({ [`Home ${ID.home}.md`]: "# Home", [`Tasks ${ID.tasks}.csv`]: "" });
     await expect(planFromEntries(markdown, context())).rejects.toThrow(MARKDOWN_EXPORT);

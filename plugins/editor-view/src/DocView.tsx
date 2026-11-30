@@ -40,9 +40,10 @@ import type {
   ViewProps,
 } from "@lydie/plugin-api";
 import { defaultSlashItems, Extension, LydieEditor } from "@lydie/plugin-api/editor";
-import type { Editor, WikiLinkSuggestion } from "@lydie/plugin-api/editor";
+import type { BlockMenuProps, Editor, WikiLinkSuggestion } from "@lydie/plugin-api/editor";
 import { useCollabDocument } from "@lydie/plugin-api/hosted";
 import {
+  BlockHandleMenu,
   Button,
   CommandList,
   DocumentThumbnailIcon,
@@ -1019,6 +1020,7 @@ function DocEditor({
                 bubbleMenuWhenReadOnly={mayComment}
                 dragHandle={(block) => <DragHandleGrip label={block?.label} />}
                 renderTableHandle={(handle) => <TableHandleMenu {...handle} />}
+                renderBlockMenu={(menu) => <BlockMenu app={app} menu={menu} />}
                 extensions={[...app.editor.extensions(), titleShortcut]}
                 renderEmbed={({ target }) => <EmbedSlot target={target} sourceId={id} />}
                 fullWidth={fullWidth}
@@ -1030,6 +1032,21 @@ function DocEditor({
       </DocumentHeadProvider>
       {editor && !editor.isDestroyed && <EditorOverlays editor={editor} docId={id} tabId={tabId} />}
     </div>
+  );
+}
+
+// The block handle's menu, with the editor's shortcuts ("Mod-Shift-ArrowUp") as this platform
+// writes them.
+function BlockMenu({ app, menu }: { app: AppApi; menu: BlockMenuProps }) {
+  return (
+    <BlockHandleMenu
+      {...menu}
+      label={menu.embed && /\.base(#|$)/i.test(menu.embed) ? "Collection" : menu.label}
+      actions={menu.actions.map(({ shortcut, ...action }) => ({
+        ...action,
+        ...(shortcut ? { shortcut: app.formatKeybinding(shortcut.replaceAll("-", "+")) } : {}),
+      }))}
+    />
   );
 }
 

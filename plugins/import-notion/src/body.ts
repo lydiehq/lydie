@@ -14,6 +14,8 @@ export type BodyContext = {
   pageOfNotionId(id: string): string | null;
   // The database whose rows include the page at `path`, for an inline database's table.
   databaseOfRow(path: string): string | null;
+  // The database made for the body's `index`th inline database table when it had no rows.
+  emptyDatabaseAt(index: number): string | null;
   // The plan file for an export path; null when it is not in the export.
   fileOf(path: string): string | null;
   warn(message: string): void;
@@ -91,11 +93,11 @@ function captionAfter(figure: Element, block: Element) {
 
 function inlineDatabases(body: Element, ctx: BodyContext) {
   const doc = body.ownerDocument;
-  for (const table of body.querySelectorAll("table.collection-content")) {
+  for (const [index, table] of [...body.querySelectorAll("table.collection-content")].entries()) {
     const wrapper = table.closest("div.collection-content") ?? table;
     const href = table.querySelector("td.cell-title a[href], tbody a[href]")?.getAttribute("href");
     const path = href ? resolveHref(href, ctx.dir) : null;
-    const database = path ? ctx.databaseOfRow(path) : null;
+    const database = path ? ctx.databaseOfRow(path) : ctx.emptyDatabaseAt(index);
     if (database) wrapper.replaceWith(embedOf(doc, importDatabaseEmbed(database)));
     else {
       // A linked view of a database elsewhere, or an empty one: its table as it was.
@@ -149,32 +151,21 @@ const HEADING_SIZES: [string, string][] = [
   ["1.25em", "H3"],
 ];
 
-// Toggles fold: a foldable callout titled with the toggle's line. A toggle heading becomes the
-// heading, with what it folded under it.
+// Toggles are toggles (a callout of kind "toggle" whose first block is the line, closed as Notion
+// shows them); a toggle heading's line is the heading. The line keeps its formatting and links.
 function toggles(body: Element) {
   const doc = body.ownerDocument;
   for (const details of [...body.querySelectorAll("details")].reverse()) {
     const summary = details.querySelector(":scope > summary");
-    const rest = [...details.childNodes].filter((n) => n !== summary);
+    const rest = [...details.childNodes].filter(
+      (n) => n !== summary && !(n.nodeType === 3 && !(n.textContent ?? "").trim()),
+    );
     const style = summary?.getAttribute("style") ?? "";
-    const level =
-      summary?.querySelector("h1, h2, h3")?.tagName ??
-      HEADING_SIZES.find(([size]) => style.includes(size))?.[1];
-    const replacement: Node[] = [];
-    if (level) {
-      const heading = el(doc, level.toLowerCase());
-      heading.textContent = plain(summary);
-      replacement.push(heading, ...rest);
-    } else {
-      const title = plain(summary);
-      replacement.push(
-        callout(doc, "note", rest.length ? rest : [el(doc, "p")], {
-          "data-fold": "-",
-          ...(title ? { "data-title": title } : {}),
-        }),
-      );
-    }
-    details.replaceWith(...replacement);
+    const inner = summary?.querySelector(":scope > :is(h1, h2, h3)") ?? null;
+    const level = inner?.tagName ?? HEADING_SIZES.find(([size]) => style.includes(size))?.[1];
+    const line = el(doc, level ? level.toLowerCase() : "p");
+    line.append(...((inner ?? summary)?.childNodes ?? []));
+    details.replaceWith(callout(doc, "toggle", [line, ...rest], { "data-fold": "-" }));
   }
   // `ul.toggle > li` only wrapped the toggle.
   for (const list of body.querySelectorAll("ul.toggle")) {

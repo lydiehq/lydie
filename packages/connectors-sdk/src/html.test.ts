@@ -22,6 +22,15 @@ describe("share page HTML", () => {
     expect(html).toContain('<a class="wikilink" href="/s/tok/01ABC">the other</a>');
   });
 
+  test("a toggle is a <details> whose summary is its first block", () => {
+    expect(renderMarkdown("> [!toggle]-\n> ## Plans\n>\n> hidden\n")).toBe(
+      '<details class="toggle" data-type="toggle"><summary><h2>Plans</h2></summary><div class="toggle-body"><p>hidden</p></div></details>',
+    );
+    expect(renderMarkdown("> [!toggle]+\n> A **line**\n")).toBe(
+      '<details class="toggle" data-type="toggle" open><summary>A <strong>line</strong></summary><div class="toggle-body"></div></details>',
+    );
+  });
+
   test("wraps a table as the editor does", () => {
     expect(renderMarkdown("| A |\n| --- |\n| 1 |\n")).toBe(
       '<div class="tableWrapper"><table><tr><th>A</th></tr><tr><td>1</td></tr></table></div>',

@@ -1,0 +1,288 @@
+import { afterEach, describe, expect, it } from "bun:test";
+
+import { Editor } from "@tiptap/core";
+import type { JSONContent } from "@tiptap/core";
+import { TextSelection } from "@tiptap/pm/state";
+
+import { blockMenuFor } from "../react/block-menu";
+import { createLydieExtensions } from "./index";
+import { turnIntoTargets, turnIntoTypeOf } from "./turn-into";
+import type { TurnIntoType } from "./turn-into";
+
+let editor: Editor | undefined;
+
+afterEach(() => {
+  editor?.destroy();
+  editor = undefined;
+});
+
+const text = (value: string, marks?: JSONContent["marks"]): JSONContent =>
+  marks ? { type: "text", text: value, marks } : { type: "text", text: value };
+const p = (value?: string): JSONContent =>
+  value ? { type: "paragraph", content: [text(value)] } : { type: "paragraph" };
+const h = (level: number, value: string): JSONContent => ({
+  type: "heading",
+  attrs: { level },
+  content: [text(value)],
+});
+const li = (...content: JSONContent[]): JSONContent => ({ type: "listItem", content });
+const ul = (...items: JSONContent[]): JSONContent => ({ type: "bulletList", content: items });
+const ol = (start: number, ...items: JSONContent[]): JSONContent => ({
+  type: "orderedList",
+  attrs: { start },
+  content: items,
+});
+const toggle = (fold: "open" | "closed", ...content: JSONContent[]): JSONContent => ({
+  type: "callout",
+  attrs: { kind: "toggle", title: null, fold },
+  content,
+});
+const doc = (...content: JSONContent[]): JSONContent => ({ type: "doc", content });
+
+function createEditor(content: JSONContent) {
+  editor = new Editor({ extensions: createLydieExtensions({ placeholder: "Write" }), content });
+  return editor;
+}
+
+// Without the empty paragraph TipTap keeps after a last block that is not one (its trailing node).
+function blocks(target: Editor): JSONContent[] {
+  const content = (target.getJSON() as JSONContent).content ?? [];
+  const last = content.at(-1);
+  const trailing = content.length > 1 && last?.type === "paragraph" && !last.content;
+  return trailing ? content.slice(0, -1) : content;
+}
+
+// The caret inside the first textblock whose text is `value`.
+function caretIn(target: Editor, value: string, offset = 0) {
+  let found = -1;
+  target.state.doc.descendants((node, pos) => {
+    if (found === -1 && node.isTextblock && node.textContent === value) found = pos + 1;
+  });
+  if (found === -1) throw new Error(`No block "${value}"`);
+  target.view.dispatch(
+    target.state.tr.setSelection(TextSelection.create(target.state.doc, found + offset)),
+  );
+}
+
+function turn(content: JSONContent, at: string, type: TurnIntoType) {
+  const target = createEditor(content);
+  caretIn(target, at);
+  expect(target.commands.turnInto(type)).toBe(true);
+  return target;
+}
+
+function press(target: Editor, key: string) {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+  const { view } = target;
+  return view.someProp("handleKeyDown", (f) => f(view, event)) ?? false;
+}
+
+describe("turnInto", () => {
+  it("turns text into headings and back, keeping its formatting", () => {
+    const bold = { type: "paragraph", content: [text("big", [{ type: "bold" }])] };
+    const target = turn(doc(bold), "big", "heading2");
+    expect(blocks(target)).toEqual([
+      { type: "heading", attrs: { level: 2 }, content: [text("big", [{ type: "bold" }])] },
+    ]);
+    expect(target.commands.turnInto("paragraph")).toBe(true);
+    expect(blocks(target)).toEqual([bold]);
+  });
+
+  it("takes a list item out of its list, which splits around it", () => {
+    const target = turn(doc(ul(li(p("a")), li(p("b")), li(p("c")))), "b", "heading1");
+    expect(blocks(target)).toEqual([ul(li(p("a"))), h(1, "b"), ul(li(p("c")))]);
+  });
+
+  it("keeps an ordered list's numbering after the item that left", () => {
+    const target = turn(doc(ol(1, li(p("a")), li(p("b")), li(p("c")))), "b", "paragraph");
+    expect(blocks(target)).toEqual([ol(1, li(p("a"))), p("b"), ol(3, li(p("c")))]);
+  });
+
+  it("turns one item into another kind of list, and joins a list of its kind beside it", () => {
+    const target = turn(doc(ul(li(p("a"))), p("b")), "b", "bulletList");
+    expect(blocks(target)).toEqual([ul(li(p("a")), li(p("b")))]);
+    const tasks = turn(doc(ul(li(p("a")), li(p("b")))), "b", "taskList");
+    expect(blocks(tasks)).toEqual([
+      ul(li(p("a"))),
+      {
+        type: "taskList",
+        content: [{ type: "taskItem", attrs: { checked: false }, content: [p("b")] }],
+      },
+    ]);
+  });
+
+  it("brings a list item's nested blocks along", () => {
+    const target = turn(doc(ul(li(p("parent"), ul(li(p("child")))))), "parent", "toggle");
+    expect(blocks(target)).toEqual([toggle("open", p("parent"), ul(li(p("child"))))]);
+  });
+
+  it("makes toggles and toggle headings, closed when nothing is under the line", () => {
+    const target = turn(doc(p("line")), "line", "toggleHeading2");
+    expect(blocks(target)).toEqual([toggle("closed", h(2, "line"))]);
+    expect(turnIntoTypeOf(target.state.doc.firstChild!)).toBe("toggleHeading2");
+    // A toggle heading back to a toggle list keeps it closed.
+    caretIn(target, "line");
+    target.commands.turnInto("toggle");
+    expect(blocks(target)).toEqual([toggle("closed", p("line"))]);
+  });
+
+  it("unwraps a toggle into its line and the blocks under it", () => {
+    const target = turn(doc(toggle("open", p("line"), p("under"))), "line", "heading3");
+    expect(blocks(target)).toEqual([h(3, "line"), p("under")]);
+  });
+
+  it("turns code into text line by line, and text into code", () => {
+    const code: JSONContent = {
+      type: "codeBlock",
+      attrs: { language: null },
+      content: [text("a\nb")],
+    };
+    const target = turn(doc(code), "a\nb", "paragraph");
+    expect(blocks(target)).toEqual([
+      { type: "paragraph", content: [text("a"), { type: "hardBreak" }, text("b")] },
+    ]);
+    target.commands.turnInto("codeBlock");
+    expect(blocks(target)).toEqual([code]);
+  });
+
+  it("wraps blocks across the selection in one quote or list", () => {
+    const target = createEditor(doc(p("a"), p("b"), p("c")));
+    const { doc: d } = target.state;
+    target.view.dispatch(target.state.tr.setSelection(TextSelection.create(d, 2, 6)));
+    target.commands.turnInto("blockquote");
+    expect(blocks(target)).toEqual([{ type: "blockquote", content: [p("a"), p("b")] }, p("c")]);
+  });
+
+  it("does nothing to blocks that cannot turn, or that already are the kind", () => {
+    const target = createEditor(doc(h(1, "same"), { type: "horizontalRule" }));
+    caretIn(target, "same");
+    expect(target.commands.turnInto("heading1")).toBe(false);
+    expect(target.commands.turnInto("paragraph", { from: 6, to: 7 })).toBe(false);
+  });
+
+  it("a caret in a list item's line stands for the item", () => {
+    const target = createEditor(doc(ul(li(p("a"), p("more")))));
+    caretIn(target, "a");
+    const range = turnIntoTargets(target.state)!;
+    expect(target.state.doc.nodeAt(range.from)?.type.name).toBe("listItem");
+    // The second block of an item is a block of its own.
+    caretIn(target, "more");
+    const inner = turnIntoTargets(target.state)!;
+    expect(target.state.doc.nodeAt(inner.from)?.type.name).toBe("paragraph");
+  });
+
+  it("is one undo step", () => {
+    const target = turn(doc(ul(li(p("a")), li(p("b")))), "b", "heading1");
+    target.commands.undo();
+    expect(blocks(target)).toEqual([ul(li(p("a")), li(p("b")))]);
+  });
+});
+
+describe("toggles", () => {
+  it("Enter at the end of a closed toggle starts the next toggle", () => {
+    const target = createEditor(doc(toggle("closed", p("one"), p("hidden"))));
+    caretIn(target, "one", 3);
+    expect(press(target, "Enter")).toBe(true);
+    expect(blocks(target)).toEqual([
+      toggle("closed", p("one"), p("hidden")),
+      toggle("closed", p()),
+    ]);
+    expect(target.state.selection.$from.parent.type.name).toBe("paragraph");
+    expect(target.state.selection.from).toBe(target.state.doc.firstChild!.nodeSize + 2);
+  });
+
+  it("Enter in the middle of a closed toggle heading carries the rest into a paragraph", () => {
+    const target = createEditor(doc(toggle("closed", h(2, "onetwo"))));
+    caretIn(target, "onetwo", 3);
+    press(target, "Enter");
+    expect(blocks(target)).toEqual([toggle("closed", h(2, "one")), p("two")]);
+  });
+
+  it("Enter in an open toggle's line goes on inside it", () => {
+    const target = createEditor(doc(toggle("open", p("one"))));
+    caretIn(target, "one", 3);
+    target.commands.enter();
+    expect(blocks(target)).toEqual([toggle("open", p("one"), p())]);
+  });
+
+  it("Enter in an empty toggle turns it into text", () => {
+    const target = createEditor(doc(toggle("closed", p())));
+    caretIn(target, "");
+    press(target, "Enter");
+    expect(blocks(target)).toEqual([p()]);
+  });
+
+  it("Backspace at the start of the line unwraps the toggle", () => {
+    const target = createEditor(doc(toggle("open", h(1, "title"), p("body"))));
+    caretIn(target, "title");
+    expect(press(target, "Backspace")).toBe(true);
+    expect(blocks(target)).toEqual([h(1, "title"), p("body")]);
+  });
+
+  it("keeps the caret out of a closed toggle's hidden blocks", () => {
+    const target = createEditor(doc(toggle("open", p("line"), p("inside")), p("after")));
+    caretIn(target, "inside", 2);
+    target.commands.setFold(0, "closed");
+    // The caret went to the end of the line.
+    expect(target.state.selection.$from.parent.textContent).toBe("line");
+    expect(target.state.selection.from).toBe(2 + "line".length);
+    // ArrowRight at the end of the line skips the hidden blocks.
+    expect(press(target, "ArrowRight")).toBe(true);
+    expect(target.state.selection.$from.parent.textContent).toBe("after");
+  });
+
+  it("Mod-Alt-7 on a toggle's line unwraps it whole", () => {
+    const target = createEditor(doc(toggle("open", p("line"), p("body"))));
+    caretIn(target, "line");
+    target.commands.toggleFoldableCallout();
+    expect(blocks(target)).toEqual([p("line"), p("body")]);
+  });
+});
+
+describe("block menu", () => {
+  const embed: JSONContent = { type: "embed", attrs: { target: "Tasks.base" } };
+
+  it("deletes an embedded collection, which offers nothing to turn into", () => {
+    const target = createEditor(doc(p("before"), embed, p("after")));
+    const pos = target.state.doc.firstChild!.nodeSize;
+    const menu = blockMenuFor(target, pos)!;
+    expect(menu.embed).toBe("Tasks.base");
+    expect(menu.turnInto).toEqual([]);
+    menu.actions.find((a) => a.id === "delete")!.onAction();
+    expect(blocks(target)).toEqual([p("before"), p("after")]);
+  });
+
+  it("turns the block it was opened for, wherever the caret is", () => {
+    const target = createEditor(doc(p("one"), p("two")));
+    caretIn(target, "one");
+    const pos = target.state.doc.firstChild!.nodeSize;
+    const menu = blockMenuFor(target, pos)!;
+    expect(menu.turnInto.find((o) => o.isSelected)?.id).toBe("paragraph");
+    menu.turnInto.find((o) => o.id === "toggleHeading1")!.onAction();
+    expect(blocks(target)).toEqual([p("one"), toggle("closed", h(1, "two"))]);
+  });
+
+  it("duplicates and moves the block", () => {
+    const target = createEditor(doc(ul(li(p("a")), li(p("b")))));
+    // The second item.
+    const pos = 1 + target.state.doc.firstChild!.firstChild!.nodeSize;
+    const menu = blockMenuFor(target, pos)!;
+    expect(menu.label).toBe("Bulleted list");
+    expect(menu.actions.find((a) => a.id === "move-down")!.isDisabled).toBe(true);
+    menu.actions.find((a) => a.id === "move-up")!.onAction();
+    expect(blocks(target)).toEqual([ul(li(p("b")), li(p("a")))]);
+    blockMenuFor(target, 1)!
+      .actions.find((a) => a.id === "duplicate")!
+      .onAction();
+    expect(blocks(target)).toEqual([ul(li(p("b")), li(p("b")), li(p("a")))]);
+  });
+
+  it("deleting a list's only item removes the list", () => {
+    const target = createEditor(doc(p("x"), ul(li(p("only")))));
+    const pos = target.state.doc.firstChild!.nodeSize + 1;
+    blockMenuFor(target, pos)!
+      .actions.find((a) => a.id === "delete")!
+      .onAction();
+    expect(blocks(target)).toEqual([p("x")]);
+  });
+});
