@@ -22,7 +22,13 @@ import { checkDownloadUrl, createOriginPolicy } from "./ipc-validation.ts";
 import { parseLaunchArgs } from "./launch-args.ts";
 import type { LaunchArgs } from "./launch-args.ts";
 import { reportMeasurements } from "./measure.ts";
-import { applyMenu, attachEditContextMenu, defaultMenu, setDockMenu } from "./menus.ts";
+import {
+  applyMenu,
+  attachEditContextMenu,
+  defaultMenu,
+  hideMenuBar,
+  setDockMenu,
+} from "./menus.ts";
 import { handleAppScheme, registerAppScheme } from "./protocol.ts";
 import { SecretStore, secureStorageExpected } from "./secrets.ts";
 import { hardenSessions } from "./security.ts";
@@ -50,6 +56,15 @@ if (background && process.platform === "darwin") app.setActivationPolicy("access
 // Tests and the dev script point userData elsewhere so they never touch a real profile.
 if (process.env.LYDIE_USER_DATA) app.setPath("userData", resolve(process.env.LYDIE_USER_DATA));
 else if (!app.isPackaged) app.setPath("userData", join(app.getPath("appData"), "Lydie Dev"));
+
+// Windows: taskbar grouping, the jump list and notifications go by this id, which must be
+// electron-builder's appId (the installer's shortcut carries it). Development runs get their own.
+if (process.platform === "win32") {
+  app.setAppUserModelId(app.isPackaged ? "co.lydie.app" : "co.lydie.app.dev");
+}
+// Linux: the desktop file (electron-builder's `executableName` "lydie"), which the taskbar's icon
+// and `setAsDefaultProtocolClient` (xdg-settings) use.
+if (process.platform === "linux") app.setDesktopName("lydie.desktop");
 
 registerAppScheme();
 
@@ -314,7 +329,8 @@ async function start() {
   const fallbackMenu = defaultMenu(menuActions);
   const onMenuAction = (context: WindowContext, id: string) => windows?.deliverAction(context, id);
   Menu.setApplicationMenu(Menu.buildFromTemplate(fallbackMenu));
-  setDockMenu(menuActions.newWindow);
+  // An unpackaged run is `electron <app path>`: the jump list starts it the same way.
+  setDockMenu(menuActions.newWindow, process.defaultApp ? [app.getAppPath()] : []);
 
   windows = new WindowManager({
     store,
@@ -432,6 +448,7 @@ async function start() {
 
   app.on("browser-window-created", (_event, win) => {
     attachEditContextMenu(win);
+    hideMenuBar(win);
   });
 
   // Lydie started again: on Windows and Linux that is how a deep link, a folder from the file
@@ -451,6 +468,9 @@ async function start() {
       void withRestore({ diagnostics: false }).then(openLaunchRequest);
     }
   });
+  // macOS keeps running without windows (the Dock icon reopens one, and quick capture still
+  // works). Windows and Linux quit: with no window and no tray icon there would be no way to see
+  // that Lydie is running or to quit it, so quick capture works while a window is open there.
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();
   });

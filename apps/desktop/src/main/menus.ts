@@ -2,6 +2,7 @@ import type { MenuItem } from "@lydie/platform";
 import { app, Menu } from "electron";
 import type { BrowserWindow, MenuItemConstructorOptions } from "electron";
 
+import { NEW_WINDOW_SWITCH } from "./launch-args.ts";
 import type { WindowContext } from "./windows.ts";
 
 const isMac = process.platform === "darwin";
@@ -62,6 +63,8 @@ export function defaultMenu(actions: DefaultMenuActions): MenuItemConstructorOpt
     submenu: [
       { role: "resetZoom" },
       { role: "zoomIn" },
+      // Ctrl+Plus needs Shift on most layouts; macOS's menu takes Cmd+= by itself.
+      ...(isMac ? [] : [{ role: "zoomIn", accelerator: "Ctrl+=", visible: false } as const]),
       { role: "zoomOut" },
       { type: "separator" },
       { role: "togglefullscreen" },
@@ -88,7 +91,19 @@ export function applyMenu(
     : fallback;
   const menu = Menu.buildFromTemplate(template);
   if (isMac) Menu.setApplicationMenu(menu);
-  else context?.win.setMenu(menu);
+  else if (context) {
+    context.win.setMenu(menu);
+    hideMenuBar(context.win);
+  }
+}
+
+// Windows and Linux: each window has the menu for its accelerators (zoom, full screen, reload in
+// development), but no menu bar: the page draws its own title bar and menus. A hidden bar's
+// accelerators still work; Alt does not bring it back (`autoHideMenuBar` off).
+export function hideMenuBar(win: BrowserWindow) {
+  if (isMac) return;
+  win.autoHideMenuBar = false;
+  win.setMenuBarVisibility(false);
 }
 
 // Shows a context menu and resolves the chosen item's id, or null when dismissed.
@@ -143,6 +158,22 @@ export function attachEditContextMenu(win: BrowserWindow) {
   });
 }
 
-export function setDockMenu(newWindow: () => void) {
-  if (isMac) app.dock?.setMenu(Menu.buildFromTemplate([{ label: "New Window", click: newWindow }]));
+// "New Window" on the Dock icon (macOS) and in the taskbar's jump list (Windows). A jump list
+// task starts the app again with `--new-window`, which the running instance gets as
+// `second-instance`. `appArgs`: what comes before it (the app path of an unpackaged run).
+export function setDockMenu(newWindow: () => void, appArgs: readonly string[] = []) {
+  if (isMac) {
+    app.dock?.setMenu(Menu.buildFromTemplate([{ label: "New Window", click: newWindow }]));
+  } else if (process.platform === "win32") {
+    app.setUserTasks([
+      {
+        program: process.execPath,
+        arguments: [...appArgs.map((arg) => `"${arg}"`), NEW_WINDOW_SWITCH].join(" "),
+        iconPath: process.execPath,
+        iconIndex: 0,
+        title: "New Window",
+        description: "Open a new Lydie window",
+      },
+    ]);
+  }
 }
