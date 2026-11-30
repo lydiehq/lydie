@@ -45,6 +45,9 @@ export type SyncStatus = {
   // Signed in, and this engine's first full download has not finished yet: a workspace with no
   // rows on this device may just not have arrived (a new workspace, a new device).
   awaitingFirstSync: boolean;
+  // PowerSync's connect has not returned: its workers are stuck, often behind another tab of
+  // this browser that stopped answering. Reloading the browser's tabs frees them.
+  stalled: boolean;
 };
 
 // `BackendStatus` from @lydie/plugin-api, which has no "signed-out"/"auth-expired" states yet:
@@ -89,12 +92,13 @@ type EngineFacts = {
 };
 
 export const STALLED_MESSAGE =
-  "Sync is not starting. Reload this tab, or close Lydie's other tabs if that does not help.";
+  "Sync is not starting. Another Lydie tab in this browser may have stopped responding.";
 
 export function deriveStatus(facts: EngineFacts): SyncStatus {
   const { store } = facts;
   let state: SyncPhase;
   let error: string | null = null;
+  let stalled = false;
   if (facts.session === "signed-out") state = "signed-out";
   else if (facts.session === "expired") state = "auth-expired";
   else if (!facts.started) state = "offline";
@@ -113,9 +117,10 @@ export function deriveStatus(facts: EngineFacts): SyncStatus {
     }
     // Workers another tab keeps alive may still sync for this one; otherwise say so, instead
     // of "offline" for good.
-    if (facts.stalled && state !== "synced" && state !== "syncing" && state !== "error") {
+    if (facts.stalled && state !== "synced" && state !== "syncing") {
       state = "error";
       error = STALLED_MESSAGE;
+      stalled = true;
     }
   }
   return {
@@ -136,6 +141,7 @@ export function deriveStatus(facts: EngineFacts): SyncStatus {
       facts.session === "signed-in" &&
       state !== "error" &&
       !syncedSince(store.lastSyncedAt, facts.openedAt),
+    stalled,
   };
 }
 

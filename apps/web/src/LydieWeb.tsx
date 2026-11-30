@@ -1,5 +1,6 @@
 import { LydieApp } from "@lydie/app";
 import type { Host } from "@lydie/app";
+import { getInjectedPlatform } from "@lydie/platform";
 import { HostedBanner } from "@lydie/plugin-account";
 import type { WebStoreOpenError } from "@lydie/store/web";
 import { Button, EmptyState, ErrorState, LoadingState } from "@lydie/ui";
@@ -10,7 +11,10 @@ import { bootLabel, bootOnce, onBootProgress } from "./boot.ts";
 import { NoWorkspaceError } from "./desktop.ts";
 import { DesktopStart } from "./DesktopStart.tsx";
 import { EMBED, onDatabaseLost, stealDatabase } from "./early.ts";
+import { reloadAllTabs } from "./reload-tabs.ts";
 import { OtherTabError } from "./single-tab.ts";
+
+const SLOW_OPEN_MS = 20_000;
 
 // Only after the database failed to open: it brings the database driver, which a desktop window
 // never loads otherwise.
@@ -68,14 +72,34 @@ export function LydieWeb() {
     if (boot_.state !== "loading") removeBootShell();
   }, [boot_.state]);
 
+  // Opening takes a second or two. Much longer means another tab holds the database and has
+  // stopped answering (it is frozen, asleep or stuck): only reloading the tabs frees it.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (boot_.state !== "loading") return;
+    const timer = setTimeout(() => setSlow(true), SLOW_OPEN_MS);
+    return () => clearTimeout(timer);
+  }, [boot_.state]);
+
   // The frame from public/boot-shell.js shows meanwhile; the label only appears if it takes a while.
   if (boot_.state === "loading") {
     return (
-      <div className="fixed inset-x-0 top-10 bottom-1.5 flex items-center justify-center">
+      <div className="fixed inset-x-0 top-10 bottom-1.5 flex flex-col items-center justify-center gap-4">
         <LoadingState
           label={boot_.label}
           className="animate-[boot-label_200ms_ease-out_1.5s_both] motion-reduce:animate-none"
         />
+        {slow && !getInjectedPlatform()?.services && (
+          <div className="flex max-w-sm flex-col items-center gap-3 text-center">
+            <p className="text-sm text-gray-600">
+              This is taking longer than it should. Another Lydie tab in this browser has probably
+              stopped responding and is holding your notes.
+            </p>
+            <Button size="sm" variant="secondary" onPress={() => reloadAllTabs()}>
+              Reload Lydie tabs
+            </Button>
+          </div>
+        )}
       </div>
     );
   }

@@ -41,8 +41,10 @@ dialog (`account.handoff`: choose a new or existing hosted workspace → dry-run
 `localEntry()` in `sign-up.ts`; in a hosted one the sync state with a details popover: pending changes, last synced,
 retry time, Retry now, Sign in again, refused changes with dismiss), the Account settings page,
 and `HostedBanner` (session ended / no longer a member: the workspace is missing from the
-account's list, checked on open, focus, every minute and when a change is refused), which the web
-app renders under the content. Offline has no banner: nothing is at risk, and the status item
+account's list, checked on open, focus, every minute and when a change is refused; sync stuck
+behind another tab, `SyncDetails.stuck`, with "Reload Lydie tabs" where `sync.reloadTabs`
+exists, which the status popover also offers in place of Retry now), which the web app renders
+under the content. Offline has no banner: nothing is at risk, and the status item
 says so (the shell shows it in the tab row while the sidebar is collapsed).
 
 The Account page opens with the avatar (`AvatarCard.tsx`, `AvatarEditor` from the UI package):

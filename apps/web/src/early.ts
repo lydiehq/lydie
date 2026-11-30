@@ -7,6 +7,7 @@ import { getInjectedPlatform } from "@lydie/platform";
 import type { WebStore } from "@lydie/store/web";
 import { parseScope, readProviderReturn } from "@lydie/sync";
 
+import { listenForReloadAll } from "./reload-tabs.ts";
 import { urlNamesHosted } from "./routes.ts";
 import { holdSingleTabLock, multiTabSupported } from "./single-tab.ts";
 import { databaseWorkerUrl, watchWorkerBuild } from "./worker-build.ts";
@@ -88,6 +89,9 @@ export function expectedLocalDatabase(options: { benchmark: boolean }): string |
 export function startEarly(options: { benchmark: boolean }): void {
   if (early || getInjectedPlatform()?.services) return;
   preloadDatabaseFiles();
+  // Before the database opens, which another tab may be blocking: "Reload Lydie tabs" reaches
+  // this one too.
+  listenForReloadAll();
   // Before the database opens: a tab on an older build steps aside for this one.
   if (multiTabSupported()) watchWorkerBuild({ worker: databaseWorkerUrl() });
   // A tab coming back from a provider sign-in takes the database too: the person is looking at it,

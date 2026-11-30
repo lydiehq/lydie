@@ -379,7 +379,10 @@ AccountApi { apiUrl, scope, wanted, state: Observable<AccountState>, signIn /* r
   (workspace.export) */, handoff: { plan, run /* outcome.renamed: local → hosted ids that
   changed */, changedSince?(since) /* pages here the cloud may lack */, discard?() /* a move:
   forgets the local workspace after a complete run; browser workspaces only */ } | null,
-  sync: { details: Observable<SyncDetails>, retry() } | null, webUrl(path) }
+  sync: { details: Observable<SyncDetails>, retry(), reloadTabs?() /* web: reload the app in
+  every tab of this browser, what frees a stuck sync */ } | null, webUrl(path) }
+SyncDetails += { stuck? /* sync cannot start: another tab of this browser probably stopped
+  responding and holds what sync needs */ }
 CollabApi { open(docId) → CollabSession { ydoc, awareness, user, state, loaded, release() } }
 VaultApi { folder, mcp: { status, setEnabled } | null, settings: { get, current, set(FolderSettingsPatch),
   subscribe } | null }   // a folder workspace (desktop); FolderSettings, McpServerStatus

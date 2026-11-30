@@ -41,6 +41,15 @@ composition root.
   worker reloads, so the tab that started last wins. A reload that comes back on yet another
   build does not reload again. Tabs from before this existed do not listen: the first deploy
   with it still needs them reloaded by hand.
+- A tab that stops answering (stuck in a worker call, frozen, asleep) while it holds one of
+  PowerSync's cross-tab locks blocks every other tab: they cannot sync, or not even open the
+  database (PowerSync issues #1231, #1130, #785; reproduced in Chromium, LYD-477). Taking the
+  lock over is not safe (a frozen tab may be mid-write), so the way out is the one people found
+  by hand, every tab reloading: `src/reload-tabs.ts` (`listenForReloadAll`, started by `early.ts`
+  before the database opens; `reloadAllTabs`). It is offered as "Reload Lydie tabs" by the
+  account plugin when sync is stuck (`SyncDetails.stuck`, `sync.reloadTabs`) and by the loading
+  screen when opening takes over 20 s (`LydieWeb.tsx`, not in Electron). A frozen tab gets the
+  message when it wakes.
 - Browsers without PowerSync multi-tab support (Safari, iOS, Android) hold a Web Lock: a second tab
   shows "Lydie is open in another tab" with "Use Lydie here" (`src/single-tab.ts`). A page coming
   back from a provider sign-in (`?login=`) takes the lock over at once: the tab that left may
