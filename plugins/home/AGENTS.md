@@ -35,7 +35,7 @@ home page; click opens here, Mod-click in a new tab). It answers "where was I" a
   hand-off gives the page the hosted workspace's derived id (`@lydie/sync`), so it is found there too.
 - **Bring your notes in** (`ImportSuggestions.tsx`): while the workspace is new (its Getting
   started page exists and is not in the trash), one row per `importer` contribution by `order`
-  ("Import from Notion"), which opens it in Settings (`settings` overlay, page `import-export`,
+  ("Import from Notion", its `icon` on a tile centred on the icon column), which opens it in Settings (`settings` overlay, page `import-export`,
   path the importer's id). Each row has a "Dismiss" button (shown on hover or focus); dismissals
   are per device and workspace (storage key `importsDismissed:<workspaceId>`), and the section is
   gone once all are. The same card sits under the title of the Getting started page itself (a

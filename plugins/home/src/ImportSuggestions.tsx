@@ -62,8 +62,10 @@ export function ImportSuggestions({ variant }: Props) {
               onClick={() => open(importer)}
               className={`flex h-full w-full min-w-0 items-center gap-2.5 rounded-lg px-3 pr-10 text-left ${focusRingInsetClass}`}
             >
-              <span className="flex shrink-0 text-gray-500">
-                {importer.icon ?? <FileImportRegular className="size-4" />}
+              {/* The source's mark on a tile, drawn as the document icons are; centred on the
+                  16 px icon column of the rows around it, so the titles line up. */}
+              <span className="-mx-1 flex size-6 shrink-0 items-center justify-center rounded-md bg-paper text-[15px] text-gray-900 shadow-surface">
+                {importer.icon ?? <FileImportRegular />}
               </span>
               <span className="shrink-0 font-medium text-gray-900">
                 Import from {importer.name}

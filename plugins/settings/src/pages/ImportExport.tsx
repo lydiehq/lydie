@@ -3,6 +3,7 @@ import type { AppApi, ImporterDef } from "@lydie/plugin-api";
 import { useHostedQuery } from "@lydie/plugin-api/hosted";
 import {
   Button,
+  FileImportRegular,
   Select,
   SelectItem,
   SettingsCard,
@@ -193,7 +194,11 @@ function Importers({ path, navigate }: SettingsPageProps) {
         {importers.map((importer) => (
           <SettingsListItem
             key={`${importer.pluginId}:${importer.id}`}
-            icon={importer.icon}
+            icon={
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-paper text-lg text-gray-900 shadow-surface">
+                {importer.icon ?? <FileImportRegular />}
+              </span>
+            }
             title={importer.name}
             meta={importer.description}
             trailing={
