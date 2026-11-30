@@ -132,9 +132,7 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   workspace id; new accounts and cloud workspaces get a random doodle as their `image` from the
   core, so the seeded one is only a fallback), `AvatarEditor` (`AvatarEditor.tsx`: a picture at
   96 px with "Choose a doodle" and "Draw your own"; props `seed`, `image`, `shape`, `title`,
-  `description`, `onSave(image)` (a rejection keeps the editor open), `readOnly`, `share`
-  (`{ label, onShare(drawing) }`: a checkbox under a drawing, off by default; `onShare` gets the
-  strokes, pen and shape after the picture is saved); the
+  `description`, `onSave(image)` (a rejection keeps the editor open), `readOnly`; the
   account's avatar and a workspace's picture), `BotAvatar` (an agent: an MCP client, API token or the CLI;
   `logo` if it has one, else a hand-drawn sparkle in a pen on the people's paper,
   `agentScribbleFor(seed)`, one of `AGENT_SCRIBBLES` (one sparkle, or a big and a small one), so it
