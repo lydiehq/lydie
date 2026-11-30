@@ -560,7 +560,7 @@ function ChoiceFilter({
                 properties={target.properties}
                 filter={filter}
                 onChange={onChange}
-                className="w-[560px] max-w-[90vw] p-3"
+                className="w-[640px] max-w-[90vw] p-3"
                 empty="No rules yet: every page is offered."
               />
             </div>
