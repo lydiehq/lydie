@@ -294,9 +294,10 @@ hairline, for a value lifted out of its place to be edited (`EditorPopover` in p
 cells and properties).
 
 Raised things on a page take `surface-depth`: a hairline border and a layered drop, with no rim (of
-the shell, only the active tab's top edge catches the light, `--depth-shine`). `shadow-popover`,
-`shadow-dialog` and the editor's callouts carry a rim, their top edge catching the light
-(`--depth-rim`, strongest in dark mode). Raised controls (secondary buttons, the switch handle) add `surface-sheen`, their face
+the shell, only the active tab's top edge catches the light, `--depth-shine`). `shadow-dialog` and
+the editor's callouts carry a rim, their top edge catching the light (`--depth-rim`, strongest in
+dark mode); popovers and menus (`shadow-popover`) do not. A focused or hovered menu item is
+`bg-gray-950/6` (`dropdownItemStyles`), an overlay, so it shows on `elevated` in both themes. Raised controls (secondary buttons, the switch handle) add `surface-sheen`, their face
 lit from above (dark mode only); cards do not, as a page would show the band.
 
 Write light-mode classes only; `dark.css` makes the colours follow the theme. Under `.dark` the
