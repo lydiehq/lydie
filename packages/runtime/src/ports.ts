@@ -321,6 +321,9 @@ export type ViewQuery = {
   properties: readonly DatabaseProperty[];
   // Rollup target properties of other databases, by id.
   targets: readonly DatabaseProperty[];
+  // Every property of the other collections whose formulas or rollups a rollup reads, at any hop
+  // (`resolveSchemas`): those targets are evaluated in their own collection. Absent: none.
+  schemas?: readonly DatabaseProperty[];
   databaseFilter: Database["config"]["filter"];
   // Row templates (the database's `templateIds`): never part of a view. Absent: none.
   templateIds?: readonly string[];

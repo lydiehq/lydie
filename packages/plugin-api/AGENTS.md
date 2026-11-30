@@ -132,6 +132,15 @@ DocumentSlotDef { id, slot: "actions" | "top" | "header" | "body", order?, compo
 //   inside the doc view: actions at the right of the top bar, before the ••• menu (Share); top slots above the title, header slots under it (properties); body slots replace the
 //   editor and chain (return `fallback` for documents a slot does not handle, e.g. non-databases).
 //   The doc view renders them with <DocumentSlots slot docId tab? fallback? />.
+useDocumentHead() → DocumentHead { collapsed, setCollapsed(collapsed) } | null   // (src/document-head.tsx)
+//   the doc view's head (cover, icon, title, "top" and "header" slots), for a body slot to fold
+//   away so the body gets the tab. Provided by the doc view (`DocumentHeadProvider`) only where
+//   the page does not scroll and its body fills it (a collection's own page: the views scroll
+//   inside); null elsewhere, and the slot lays itself out as a page of text. The state is the
+//   view's (per tab, kept with the tab, unfolded for a page opened anew); the slot only asks.
+//   Whatever moves with the head (the body's own part of it, a title that takes its place) uses
+//   DOCUMENT_HEAD_TRANSITION (classes: 240 ms ease-out, none with reduced motion) /
+//   DOCUMENT_HEAD_TRANSITION_MS, so they move as one.
 AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, side?, state?,
   after? /* a page being created: the open waits for it, dropped if it fails */,
   focus? /* split only; false: the pane it was opened from stays the focused one */ }),
@@ -338,6 +347,7 @@ pageRowViewParams(definition, { title }) → DatabaseViewParams | null   // the 
 useMembers() → Map<userId, WorkspaceMemberRow>
 PropertyEditor({ property: PropertyLike, value, related?, initialText?, rowId?, onChange(value),
   onClose("commit" | "cancel" | "tab" | "shiftTab") })   // per-type editors, shared by every plugin
+  // (the relation picker offers only the pages `relation.filter` matches, with "Show all")
 EditorPopover({ anchor, label, cover /* anchor height */, onClose, fill?, strong?, nonModal? })
   // the popover an editor opens in, over the value (it pops out of its cell or row, as in Notion);
   // fill: as wide as the anchor (text fields), else the editor's own width (pickers). The table

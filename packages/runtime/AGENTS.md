@@ -121,6 +121,19 @@ runView(rows, { config, database? }, window, ctx): ViewResult   // the reference
 matchFilter, matchCondition, sortRank, groupKeys, groupRank, groupCmp, allGroupKeys, groupList,
 countKey, bucketOf, cellValue, computeCells, rollupValue, formulaValue, rowScope, needsEvaluation,
 resolveScalar, scalarsOf, dateKey, asciiLower, toViewRow; type ViewContext, RowDoc, PropertyLike, ViewSpec
+// Rollups of formulas and rollups (LYD-487): the target is evaluated in the related collection
+// (ViewContext.schemas, by database id), up to MAX_HOPS (3) relations away, with a cycle guard
+// (ViewContext.depth/chain): past it, or on a cycle, the value is null and relations read empty.
+rollupTarget(relation, targetId, ctx), isComputed(type), MAX_HOPS
+// What every engine loads, hop by hop (database/related.ts): engines pass only "load these ids".
+planRelated(properties, { targets, schemas }) → RelatedPlan   // relations each hop follows, from
+//   the relations themselves, rollups and what formulas read (refsIn)
+resolveSchemas(properties, targets, loadProperties) → DatabaseProperty[]  // ViewQuery.schemas
+loadRelated(rows, plan, load) → Map<id, RowDoc>   // one load (live docs among ids) per hop
+queryRelated(q: ViewQuery, rows, load), queryContext(q, related): ViewContext, schemaMap(props)
+// What SQL computes (LYD-486): rollupPlan(p, ctx) → RollupPlan | null (null: JavaScript only),
+// canCompileCondition(plan, op), canCompileGroup(plan); needsEvaluation(spec, properties,
+// { targets, schemas }) says per filter, sort and group whether a view must run in JavaScript.
 evaluate(expr, scope), DateValue, LinkValue, parseDate, addDuration, equals, compare, truthy,
 isEmptyValue, toJson, toText, EvalError       // Bases expression evaluator (formulas, raw filters)
 definitionOf(tx, id), queryView(ctx, def, config, window, today), requireDatabase(tx, id)

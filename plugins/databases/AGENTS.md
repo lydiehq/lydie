@@ -1,9 +1,12 @@
 # AGENTS.md - @lydie/plugin-databases
 
 Built-in plugin "Collections" (called databases in the code, contract and folders): a collection is a
-page whose sub-pages share properties and views. Any page with sub-pages can become one and be turned
-back. Its views show on its own page (under the page's text) and inline (`![[Name.base]]` /
-`![[Name.base#View]]` in any document).
+page whose sub-pages share properties and views. A collection is made as one ("New collection", the
+slash item "Collection", "New sheet", a CSV import) and stays one: nothing in the UI turns a page
+into a collection or a collection back into a page (decided Nov 2026, LYD-489). The operations
+`database.create { documentId }` and `database.delete` remain for agents and the API, and the open
+page follows them. Its views show on its own page (under the page's text) and inline
+(`![[Name.base]]` / `![[Name.base#View]]` in any document).
 
 A **sheet** is a collection whose rows are records (`isSheet(definition.database.config)`,
 `rows: "records"` in the contract): the same properties, views and operations, but a row has no
@@ -14,8 +17,7 @@ page body. What differs here:
   wide as the name, renamed on Enter or blur, selected when the tab opens with `focusTitle`) and
   lets the bar and the views start at the tab's left edge (`SHEET_COLUMN`, `SHEET_TABLE_INSET`).
 - "New sheet" (`databases.newSheet`) makes one at the top level. There is no turning a sheet into
-  a page or a collection of pages, or back: "Turn back into page" and "Edit description" are not
-  offered for it.
+  a page or a collection of pages, or back, and "Edit description" is not offered for it.
 - "Open" on a row still opens it in the panel or a tab; the editor-view plugin shows a record as
   its name and values, without an editor.
 - Not done yet: one `.csv` per sheet in a folder (rows are still Markdown files there), links to a
@@ -52,13 +54,31 @@ Licence: AGPL-3.0-only.
 - `documents` body slot `database` (`CollectionPage.tsx`): a collection's page shows its own text
   (the slot's `fallback` editor) above `DatabaseScreen` when it has any, with "Hide description"
   / "Show description" per tab; without one the views follow the title, and "Edit description"
-  in the page's menu (`databases.describe`, tab state `DESCRIBING_KEY`) opens it. The views then
-  keep at least 70vh and scroll inside; the page scrolls past the description. A collection's own
-  page is laid out as a sheet, not as a page of text: full width unless its frontmatter says
-  `full-width: false` (`pageFullWidthOf(properties, true)`), and the doc view gives it a smaller
-  title with 28 px above it (where page-decor's "Add icon" / "Add cover" show) and 3rem of padding (`--page-pad`, which the insets below follow). The editor is rendered in the
-  same place for plain pages and collections (wrappers with `contents`), so turning a page into a
-  collection or back never remounts it: keep it that way, a remount shows a stale body.
+  in the page's menu (`databases.describe`, tab state `DESCRIBING_KEY`) opens it (and unfolds
+  the head). A collection's own page is laid out as a sheet, not as a page of text: full width
+  unless its frontmatter says `full-width: false` (`pageFullWidthOf(properties, true)`), and the
+  doc view gives it a smaller title 12 px under the page's bar (page-decor's "Add icon" / "Add
+  cover" show on hover at the right of the title's line) and 3rem of padding (`--page-pad`,
+  which the insets below follow). The editor is rendered in the same place for plain pages and
+  collections (wrappers with `contents`), so an agent turning a page into a collection or back
+  (`database.create { documentId }`, `database.delete`) never remounts it: keep it that way, a
+  remount shows a stale body.
+- The head folds as the views scroll (LYD-489). The page does not scroll: it fills the tab, the
+  head (the doc view's title and decor, then the description, at most 35vh and scrolling
+  inside) on top and the views (`data-testid="collection-views"`) in the rest, scrolling inside.
+  A view scrolled down past 12 px folds the head away (`useDocumentHead` from the plugin API:
+  the doc view keeps the state per tab, `head:collapsed`, and folds its part; the description
+  folds here with the same timing, `DOCUMENT_HEAD_TRANSITION`); the views grow into the room.
+  Folded, the collection's icon and name show at the left of the bar of views (`FoldedTitle.tsx`,
+  growing out of a 0-wide grid column, as a sheet's name sits there), and pressing it unfolds
+  the head. Pulling a view back past its top unfolds it too: 40 px more of upward wheel or touch
+  once the scroller has rested at its top for 250 ms, so the flick that reached the top does
+  not. One capture-phase `scroll` listener on the views hears every view's scrollers (table,
+  board columns, list, calendar); horizontal scrolling, scrolls nobody asked for (a scroller's
+  first, unless a wheel down just came) and the resize while the head moves (320 ms) never
+  fold or unfold (`collapse-model.ts`, pure and tested). Not on a sheet (no head) or inline.
+  Where the doc view offers no head to fold, the page scrolls past the description and the views
+  keep at least 70vh, as before.
 - On its own page the bar of views (tabs and toolbar) and the chips keep to the title's column
   (`pageColumnClass(fullWidth)`: as wide as the text, or the full-width page's), so the bar never
   stretches past the title; the views start at the column's left edge and run to the right edge
@@ -82,9 +102,7 @@ Licence: AGPL-3.0-only.
   below runs on to the right when it is wider, so a board's columns are not cut at the text's
   edge); events kept inside the embed (Cmd+Z runs the app's undo).
 - Commands: "New collection" (`databases.new`, bound to `database.create`: top level, unique title,
-  opened with its title selected for naming); "Turn into collection" (`databases.fromPage`, args: the document id or
-  `{ documentId }`, default the open page; also run by the properties plugin); "Turn back into page"
-  (`databases.toPage`, `database.delete`); "Import CSV as collection…" (`databases.importCsv`: a
+  opened with its title selected for naming); "Import CSV as collection…" (`databases.importCsv`: a
   file picker for .csv/.tsv/.txt, then a top-level collection titled after the file, unique, made
   by `database.create`, `database.changeSchema` and `database.writeRows` in one
   `backend.transaction`, one undo step, and opened); "Export view as CSV" (`databases.exportCsv`,
@@ -111,7 +129,8 @@ Licence: AGPL-3.0-only.
   shown inline.
 - No sidebar section of its own: collections are found in the tree, where they are pages
   (a "Collections" list beside it was removed as redundant).
-- Document menu: "Turn into collection" / "Turn back into page".
+- Document menu: "Edit description" (`databases.describe`) on a collection of pages. No "Turn
+  into collection" / "Turn back into page" (removed: collections are made, not converted).
 - Slash items (`slash.ts`): "Collection" (a child collection of this page, embedded here) and
   "View of a collection…" (overlay `databases.pick`, then an embed). "database" still finds them.
 - No row-template UI for now: the data layer still has them (`config.templateIds`, left out of
@@ -233,10 +252,13 @@ Licence: AGPL-3.0-only.
   and visibility in one popover, a search icon that the field grows out of (width, 200 ms) and
   shrinks back into, New; keep the
   toolbar to these, new settings go inside Display; row height and board column colours have no
-  UI), `ViewChips.tsx`, `FilterBuilder.tsx` (advanced) over
+  UI), `ViewChips.tsx`, `FilterBuilder.tsx` (advanced; its `FilterEditor` takes any properties, filter and onChange, so relation settings reuse it) over
   `filter-model.ts` (pure, tested), `PropertyMenu.tsx` (column settings; `TypePicker`: every type in a grouped
   two-column list, used to add a property in one click and to change a type; type config: relation target
-  with "Also show on {Collection}" on by default, rollup, formula editor with the contract's parser,
+  with "Also show on {Collection}" on by default and "Offer" (`relation.filter`, LYD-485: which
+  pages the picker offers, edited with `FilterEditor` over the other collection's properties;
+  choices only, linked pages stay), rollup (its target: any property of the related collection
+  but the rollup itself, formulas and rollups included, LYD-487), formula editor with the contract's parser,
   number format).
 - `table/`: the table on the grid engine (`@lydie/plugin-api/grid`). `TableView.tsx` wires the
   engine's interaction store (active cell, range, editing, picked rows, drags, resize) to the data
@@ -317,8 +339,8 @@ chip, invisible hit areas) and takes the shared recipes (`buttonStyles`, `Checkb
 
 ## Tests
 
-`bun test` (DOM preload from `@lydie/ui`'s `test/setup.ts`, see `bunfig.toml`): filter model, chips
-model, overlays, implied values, slash items, cell values (paste parsing, fill), calendar arithmetic,
+`bun test` (DOM preload from `@lydie/ui`'s `test/setup.ts`, see `bunfig.toml`): the head's fold
+(`collapse-model`), filter model, chips model, overlays, implied values, slash items, cell values (paste parsing, fill), calendar arithmetic,
 columns/items/summaries/windowing, CSV import/export (`table-import`, `table-export`, `table-plan`). End to end:
 `apps/web/e2e/databases.e2e.ts` and `databases-perf.e2e.ts` (`bun run test:e2e:databases` in
 `apps/web`).

@@ -10,6 +10,7 @@ import {
   DefinitionInput,
   FilterNode,
   GroupKey,
+  PageLayouts,
   PropertyConfigInput,
   PropertyKeyName,
   PropertyReference,
@@ -99,20 +100,22 @@ export const databaseUpdate = defineOperation({
   id: "database.update",
   summary: "Update database settings",
   description:
-    "Sets the filter applied to every view, the row templates and the connector rows are synced " +
-    "from (source; null disconnects, the rows stay).",
+    "Sets the filter applied to every view, the row templates, the connector rows are synced " +
+    "from (source; null disconnects, the rows stay) and the page layouts (which properties a " +
+    "page pins, shows and hides, picked by a select or status value; null: every property shown).",
   input: z.object({
     id: Uuid,
     filter: FilterNode.nullable().optional(),
     templateIds: z.array(Uuid).optional(),
     source: DatabaseSource.nullable().optional(),
+    pageLayouts: PageLayouts.nullable().optional(),
   }),
   output: Database,
   ...write,
   destructive: false,
   idempotent: true,
   rest: { method: "PATCH", path: "/databases/{id}" },
-  mcp: { none: "The database-wide filter and row templates are set in the app." },
+  mcp: { none: "The database-wide filter, row templates and page layouts are set in the app." },
   cli: { command: ["db", "update"], args: ["id"] },
 });
 

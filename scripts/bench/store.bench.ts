@@ -422,6 +422,38 @@ describe(`store with ${NOTES} notes, ${ROWS} database rows, ${PROJECTS} related 
     }
   });
 
+  it("runs views filtered and sorted by a rollup", async () => {
+    const TODAY = "2026-06-15";
+    const p = seed.properties;
+    // Rollups compile to SQL (LYD-486): a correlated subquery per row over the relation's ids.
+    record(
+      "view sorted + filtered by a sum rollup, window 100",
+      await measure(
+        (i) =>
+          store.queryView({
+            databaseId: seed.databaseId,
+            view: {
+              config: {
+                filter: {
+                  type: "condition",
+                  propertyId: p.project_budget!,
+                  op: "gt",
+                  value: 100 + (i % 5),
+                },
+                sorts: [{ propertyId: p.project_budget!, direction: "desc" }],
+              },
+            },
+            window: { limit: 100 },
+            me: seed.me,
+            today: TODAY,
+          }),
+        10,
+        2,
+      ),
+      150,
+    );
+  });
+
   it("runs database views", async () => {
     const TODAY = "2026-06-15";
     const view = (viewId: string, window: ViewWindowInput = { limit: 100 }, extra = {}) =>

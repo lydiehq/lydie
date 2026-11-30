@@ -13,6 +13,7 @@ import {
 } from "@lydie/plugin-api/databases";
 import type {
   DatabaseProperty,
+  FilterNode,
   PropertyConfig,
   PropertyType,
   RollupFunction,
@@ -30,8 +31,15 @@ import {
 import { useState } from "react";
 
 import { useViewContext } from "./context.tsx";
-import { addCondition, defaultCondition, fromRoot, toRoot } from "./filter-model.ts";
-import { MenuButtonItem, PanelSection } from "./ui.tsx";
+import {
+  addCondition,
+  countConditions,
+  defaultCondition,
+  fromRoot,
+  toRoot,
+} from "./filter-model.ts";
+import { FilterEditor } from "./FilterBuilder.tsx";
+import { MenuButtonItem, PanelSection, PopoverButton } from "./ui.tsx";
 import { allColumns, withColumn } from "./view-model.ts";
 
 const TYPE_GROUPS: readonly { title: string; types: readonly PropertyType[] }[] = [
@@ -418,6 +426,8 @@ function RelationSettings({
       .updateProperty({ id: property.id, config }, { scope: tabId ?? app.historyScope() })
       .catch(fail);
   const pickTarget = (databaseId: string) => {
+    // The same collection again keeps the settings (and the filter, which names its properties).
+    if (relation && databaseId === relation.databaseId) return;
     const next: PropertyConfig = {
       ...property.config,
       relation: {
@@ -481,6 +491,87 @@ function RelationSettings({
           Also show on {other}
         </Switch>
       )}
+      {relation && (
+        <ChoiceFilter
+          databaseId={relation.databaseId}
+          other={other}
+          filter={relation.filter ?? null}
+          onChange={(filter, coalesce) =>
+            void app.backend.ops.database
+              .updateProperty(
+                {
+                  id: property.id,
+                  config: { ...property.config, relation: { ...relation, filter } },
+                },
+                {
+                  scope: tabId ?? app.historyScope(),
+                  label: "Limit choices",
+                  ...(coalesce ? { coalesce: `${property.id}:${coalesce}` } : {}),
+                },
+              )
+              .catch(fail)
+          }
+        />
+      )}
+    </div>
+  );
+}
+
+// "Limit choices": which pages of the other collection the picker offers, as a filter over that
+// collection's properties (`relation.filter`). Values already set are kept.
+function ChoiceFilter({
+  databaseId,
+  other,
+  filter,
+  onChange,
+}: {
+  databaseId: string;
+  other: string;
+  filter: FilterNode | null;
+  onChange: (filter: FilterNode | null, coalesce?: string) => void;
+}) {
+  const target = useDatabase(databaseId).definition;
+  const rules = countConditions(filter);
+  return (
+    <div className="flex items-center gap-2" data-testid="relation-choices">
+      <span className="grow text-sm text-gray-800">
+        Offer
+        <span className="block text-xs text-gray-500">
+          {rules === 0
+            ? `Every page in ${other}`
+            : `Pages in ${other} matching ${rules} ${rules === 1 ? "rule" : "rules"}`}
+        </span>
+      </span>
+      {target && (
+        <PopoverButton
+          label="Limit choices"
+          button={rules === 0 ? "Limit…" : "Edit…"}
+          variant="secondary"
+          size="xs"
+          placement="right top"
+        >
+          {() => (
+            <div className="flex flex-col">
+              <p className="px-3 pt-3 text-xs text-gray-500">
+                Only pages in {other} that match are offered when picking a value. Pages already
+                linked stay linked.
+              </p>
+              <FilterEditor
+                properties={target.properties}
+                filter={filter}
+                onChange={onChange}
+                className="w-[640px] max-w-[90vw] p-3"
+                empty="No rules yet: every page is offered."
+              />
+            </div>
+          )}
+        </PopoverButton>
+      )}
+      {rules > 0 && (
+        <Button variant="ghost" size="xs" onPress={() => onChange(null)}>
+          Clear
+        </Button>
+      )}
     </div>
   );
 }
@@ -535,11 +626,15 @@ function RollupSettings({
         selectedKey={rollup?.targetPropertyId ?? null}
         onSelectionChange={(key) => key && set({ targetPropertyId: String(key) })}
       >
-        {(target?.properties ?? []).map((p) => (
-          <SelectItem key={p.id} id={p.id}>
-            {p.name}
-          </SelectItem>
-        ))}
+        {/* Formulas and rollups of the related collection count too (LYD-487); a rollup of a
+            relation to its own collection cannot roll up itself. */}
+        {(target?.properties ?? [])
+          .filter((p) => p.id !== property.id)
+          .map((p) => (
+            <SelectItem key={p.id} id={p.id}>
+              {p.name}
+            </SelectItem>
+          ))}
       </Select>
       <Select
         aria-label="Rollup function"

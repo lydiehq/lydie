@@ -2711,6 +2711,17 @@
                   "one",
                   "many"
                 ]
+              },
+              "filter": {
+                "description": "Limits the pages offered when picking a value: a filter over the related database's properties.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/FilterNode"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -2735,6 +2746,124 @@
               "relationPropertyId",
               "targetPropertyId",
               "function"
+            ]
+          },
+          "FilterNode": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/FilterCondition"
+              },
+              {
+                "$ref": "#/$defs/FilterExpression"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "group"
+                  },
+                  "combinator": {
+                    "type": "string",
+                    "enum": [
+                      "and",
+                      "or",
+                      "not"
+                    ]
+                  },
+                  "children": {
+                    "type": "array",
+                    "items": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/$defs/FilterCondition"
+                        },
+                        {
+                          "$ref": "#/$defs/FilterExpression"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "group"
+                            },
+                            "combinator": {
+                              "type": "string",
+                              "enum": [
+                                "and",
+                                "or",
+                                "not"
+                              ]
+                            },
+                            "children": {
+                              "type": "array",
+                              "items": {
+                                "oneOf": [
+                                  {
+                                    "$ref": "#/$defs/FilterCondition"
+                                  },
+                                  {
+                                    "$ref": "#/$defs/FilterExpression"
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "const": "group"
+                                      },
+                                      "combinator": {
+                                        "type": "string",
+                                        "enum": [
+                                          "and",
+                                          "or",
+                                          "not"
+                                        ]
+                                      },
+                                      "children": {
+                                        "type": "array",
+                                        "items": {
+                                          "oneOf": [
+                                            {
+                                              "$ref": "#/$defs/FilterCondition"
+                                            },
+                                            {
+                                              "$ref": "#/$defs/FilterExpression"
+                                            }
+                                          ]
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "combinator",
+                                      "children"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "combinator",
+                            "children"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "type",
+                  "combinator",
+                  "children"
+                ],
+                "additionalProperties": false
+              }
             ]
           },
           "RollupFunction": {
@@ -2762,6 +2891,156 @@
               "percentChecked",
               "percentUnchecked"
             ]
+          },
+          "FilterCondition": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "condition"
+              },
+              "propertyId": {
+                "$ref": "#/$defs/PropertyRef"
+              },
+              "op": {
+                "$ref": "#/$defs/FilterOp"
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "$ref": "#/$defs/RelativeDate"
+                      },
+                      {
+                        "$ref": "#/$defs/MeValue"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "$ref": "#/$defs/RelativeDate"
+                        },
+                        {
+                          "$ref": "#/$defs/MeValue"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "propertyId",
+              "op"
+            ],
+            "additionalProperties": false
+          },
+          "FilterExpression": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "expression"
+              },
+              "expression": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "type",
+              "expression"
+            ],
+            "additionalProperties": false
+          },
+          "FilterOp": {
+            "type": "string",
+            "enum": [
+              "eq",
+              "neq",
+              "contains",
+              "notContains",
+              "startsWith",
+              "endsWith",
+              "lt",
+              "lte",
+              "gt",
+              "gte",
+              "between",
+              "in",
+              "notIn",
+              "isEmpty",
+              "isNotEmpty"
+            ]
+          },
+          "RelativeDate": {
+            "type": "object",
+            "properties": {
+              "relative": {
+                "type": "string",
+                "enum": [
+                  "today",
+                  "now"
+                ]
+              },
+              "amount": {
+                "type": "integer"
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "minute",
+                  "hour",
+                  "day",
+                  "week",
+                  "month",
+                  "year"
+                ]
+              }
+            },
+            "required": [
+              "relative"
+            ],
+            "additionalProperties": false
+          },
+          "MeValue": {
+            "type": "object",
+            "properties": {
+              "me": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": [
+              "me"
+            ],
+            "additionalProperties": false
           }
         }
       },

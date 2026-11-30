@@ -1,7 +1,7 @@
 // Collections (databases in the code) in a real browser: create one, add properties and pages,
 // edit cells from the keyboard, filter (chips) / sort / group, personal view changes and "Save for
 // everyone", switch views, drag on the board, move on the calendar, inline embeds and "View of a
-// collection…", turning a page into a collection and back, the properties panel, sheets, undo/redo
+// collection…", a page an agent turns into a collection, the properties panel, sheets, undo/redo
 // across all of it, and reload. Elements are found by role, label or test id. Run:
 // `bun run test:e2e:databases` (builds `.e2e/databases` first).
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
@@ -693,7 +693,9 @@ describe("one way in", () => {
     );
   });
 
-  test("turn a page with sub-pages into a collection and back; its text stays", async () => {
+  // Collections are made as collections: the UI never turns a page into one or back. Agents and the
+  // API still can (`database.create { documentId }`, `database.delete`), and the open page follows.
+  test("a page an agent turns into a collection and back keeps its text", async () => {
     await newPage("Reading list");
     await page.keyboard.type("Books to read this year", { delay: 5 });
     const docId = await api<string>(`(host) => host.app.activeTab().path.slice(3)`);
@@ -702,21 +704,104 @@ describe("one way in", () => {
       docId,
     );
     await page.waitForTimeout(600);
-    // The command other plugins run with the document id.
-    await api(`(host, id) => host.app.runCommand("databases.fromPage", id)`, docId);
+    // Nothing in the page's menu turns it into a collection.
+    await focused().getByRole("button", { name: "Page options" }).click();
+    await page.getByRole("menu").waitFor();
+    expect(await page.getByRole("menuitem", { name: /collection/i }).count()).toBe(0);
+    await page.keyboard.press("Escape");
+
+    await api(
+      `(host, documentId) => host.backend.ops.database.create({ workspaceId: host.backend.info.workspaceId, documentId }, { scope: host.app.historyScope() })`,
+      docId,
+    );
     await database().waitFor();
     await rowNamed("Dune").waitFor();
     await focused()
       .getByTestId("collection-description")
       .getByText("Books to read this year")
       .waitFor();
+    // Nor back into a page.
+    await focused().getByRole("button", { name: "Page options" }).click();
+    await page.getByRole("menu").waitFor();
+    expect(await page.getByRole("menuitem", { name: /into page/i }).count()).toBe(0);
+    await page.keyboard.press("Escape");
 
-    await api(`(host) => host.app.runCommand("databases.toPage")`);
+    await api(
+      `(host, id) => host.backend.ops.database.delete({ id }, { scope: host.app.historyScope() })`,
+      docId,
+    );
     await until(async () => (await database().count()) === 0, 3000, "a page again");
     await focused().locator("[data-doc-content]").getByText("Books to read this year").waitFor();
-    // Undo turns it into a collection again.
-    await undo();
-    await database().waitFor();
+  });
+});
+
+describe("the collection page's head", () => {
+  // LYD-489: the page fills the tab; scrolling a view folds the title, decor and description
+  // away, and the collection's name in the bar of views (or a pull past the top) unfolds them.
+  test("folds as a view scrolls, unfolds from its name or a pull past the top", async () => {
+    const id = await api<string>(
+      `async (host) => {
+        const ops = host.backend.ops;
+        const workspaceId = host.app.workspace.workspaceId;
+        const d = await ops.database.create({ workspaceId, parentId: null, title: "Long list" });
+        const databaseId = d.database.id;
+        const rows = Array.from({ length: 150 }, (_, i) => ({ title: "Item " + String(i + 1).padStart(3, "0") }));
+        await ops.database.writeRows({ databaseId, rows });
+        await ops.doc.updateBody({ id: databaseId, markdown: "What the list is for." });
+        host.app.openDoc(databaseId);
+        return databaseId;
+      }`,
+    );
+    await rowNamed("Item 001").waitFor();
+    const view = focused().locator(`[data-testid=doc-view][data-doc-id="${id}"]`);
+    const folded = focused().locator("[data-testid=doc-view][data-head-collapsed]");
+    const name = focused().getByTestId("folded-title").getByRole("button");
+    await focused()
+      .getByTestId("collection-description")
+      .getByText("What the list is for.")
+      .waitFor();
+    // The page itself does not scroll: the views fill it and scroll inside.
+    const before = (await grid().boundingBox())!;
+    const tab = (await view.boundingBox())!;
+    expect(Math.abs(before.y + before.height - (tab.y + tab.height))).toBeLessThan(48);
+    expect(await folded.count()).toBe(0);
+
+    // A wheel down in the table folds the head; the table grows into the room.
+    await page.mouse.move(before.x + 200, before.y + 200);
+    await page.mouse.wheel(0, 300);
+    await folded.waitFor();
+    const head = focused().locator("[data-doc-head]");
+    await until(async () => (await head.boundingBox())!.height < 1, 3000, "title folded");
+    await name.filter({ hasText: "Long list" }).waitFor();
+    await page.waitForTimeout(400);
+    const after = (await grid().boundingBox())!;
+    expect(after.y).toBeLessThan(before.y - 40);
+    await page.screenshot({ path: "/tmp/lydie-databases-e2e-head-folded.png" });
+
+    // The very last page can be scrolled to.
+    for (let i = 0; i < 30; i++) await page.mouse.wheel(0, 3000);
+    await rowNamed("Item 150").waitFor();
+    const last = (await rowNamed("Item 150").boundingBox())!;
+    expect(last.y + last.height).toBeLessThanOrEqual(after.y + after.height + 1);
+
+    // The name in the bar unfolds it, and the place in the table stays.
+    await name.click();
+    await until(async () => (await folded.count()) === 0, 3000, "unfolded by the name");
+    await until(async () => (await head.boundingBox())!.height > 30, 3000, "title back");
+    await rowNamed("Item 150").waitFor();
+
+    // Scrolling down folds it again; back at the top it stays folded, a pull past it unfolds.
+    await page.mouse.move(before.x + 200, before.y + 200);
+    await page.mouse.wheel(0, -100000);
+    await page.waitForTimeout(400);
+    await page.mouse.wheel(0, 200);
+    await folded.waitFor();
+    await page.mouse.wheel(0, -100000);
+    await page.waitForTimeout(500);
+    expect(await folded.count()).toBe(1);
+    await page.mouse.wheel(0, -60);
+    await until(async () => (await folded.count()) === 0, 3000, "unfolded by a pull");
+    await page.screenshot({ path: "/tmp/lydie-databases-e2e-head-unfolded.png" });
   });
 });
 
@@ -773,43 +858,40 @@ describe("inline collections and properties", () => {
     await page.getByRole("dialog", { name: "Edit Points" }).getByRole("textbox").fill("4");
     await page.keyboard.press("Enter");
     await panel.getByText("4", { exact: true }).waitFor();
-    // No free add: "Add property" explains collections and offers to make the parent one.
+    // "Add property" adds a key to this page alone; Trips stays a page.
     await panel.getByRole("button", { name: "Add property" }).click();
-    const prompt = page.getByRole("dialog", { name: "Add property" });
-    await prompt.getByText("Properties are shared by the pages of a collection.").waitFor();
-    await prompt
-      .getByText("Trips will show its 2 sub-pages as a collection. Its text stays.")
-      .waitFor();
-    await prompt.getByLabel("Property name").fill("Due");
-    await prompt.getByRole("button", { name: "Date", exact: true }).click();
-    await prompt.getByRole("button", { name: "Make Trips a collection" }).click();
-    // The page's keys became the collection's (same keys: Porto's value shows as it was).
+    const form = page.getByRole("dialog", { name: "Add property" });
+    await form.getByText("Adds a property to this page only.").waitFor();
+    await form.getByRole("button", { name: "Move to a collection…" }).waitFor();
+    await form.getByLabel("Property name").fill("Due");
+    await form.getByRole("button", { name: "Date", exact: true }).click();
+    await form.getByRole("button", { name: "Add property" }).click();
     await panel.getByRole("button", { name: "Due settings" }).waitFor();
-    await panel.getByRole("button", { name: "Mood settings" }).waitFor();
-    expect(await panel.getByRole("region", { name: /^Not in / }).count()).toBe(0);
-    expect(await value(ids.trips, "Porto", "Points")).toBe(5);
+    expect(
+      await api(
+        `async (host, id) => (await host.backend.query("database.get", { id })).length`,
+        ids.trips,
+      ),
+    ).toBe(0);
     await page.screenshot({ path: "/tmp/lydie-databases-e2e-properties.png" });
-    // One undo step.
-    await undo();
-    await until(
-      async () => (await panel.getByRole("button", { name: "Due settings" }).count()) === 0,
-      3000,
-      "collection undone",
-    );
-    await panel.getByRole("button", { name: "Mood settings" }).waitFor();
-    await redo();
-    await panel.getByRole("button", { name: "Due settings" }).waitFor();
 
-    // A key the collection does not list shows under "Not in Trips", one click from joining it.
+    // Made a collection by an agent (the API): a key the collection does not list shows under
+    // "Not in Trips", one click from joining it (same key: Porto's value shows as it was).
     await api(
-      `async (host, id) => { await host.backend.ops.doc.setProperties({ id, set: { Rating: 4 } }); }`,
-      ids.lisbon,
+      `(host, documentId) => host.backend.ops.database.create({ workspaceId: host.backend.info.workspaceId, documentId })`,
+      ids.trips,
     );
     const stray = panel.getByRole("region", { name: "Not in Trips" });
-    await stray.getByRole("button", { name: "Rating settings" }).waitFor();
-    await stray.getByRole("button", { name: "Add Rating to collection" }).click();
-    await until(async () => (await stray.count()) === 0, 3000, "key added to the collection");
-    await panel.getByRole("button", { name: "Rating settings" }).waitFor();
+    await stray.getByRole("button", { name: "Points settings" }).waitFor();
+    await stray.getByRole("button", { name: "Add Points to collection" }).click();
+    await stray.getByRole("button", { name: "Mood settings" }).waitFor();
+    await until(
+      async () => (await stray.getByRole("button", { name: "Points settings" }).count()) === 0,
+      3000,
+      "key added to the collection",
+    );
+    await panel.getByRole("button", { name: "Points settings" }).waitFor();
+    expect(await value(ids.trips, "Porto", "Points")).toBe(5);
 
     // A row made in the table shows its collection's properties.
     await createDatabase();
@@ -859,7 +941,7 @@ describe("sheets", () => {
     const pageBar = await focused().getByTestId("page-bar").boundingBox();
     expect(bar!.y - (pageBar!.y + pageBar!.height)).toBeLessThan(16);
 
-    // A sheet is not turned into a page, and has no description to edit.
+    // No collection is turned into a page from the UI, and a sheet has no description to edit.
     await focused().getByRole("button", { name: "Page options" }).click();
     await page.getByRole("menu").waitFor();
     expect(await page.getByRole("menuitem", { name: "Turn back into page" }).count()).toBe(0);

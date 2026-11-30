@@ -17,6 +17,8 @@ export {
   allGroupKeys,
   asciiLower,
   bucketOf,
+  canCompileCondition,
+  canCompileGroup,
   cellValue,
   computeCells,
   countKey,
@@ -27,10 +29,14 @@ export {
   groupKeys,
   groupList,
   groupRank,
+  isComputed,
   matchCondition,
   matchFilter,
+  MAX_HOPS,
   needsEvaluation,
   resolveScalar,
+  rollupPlan,
+  rollupTarget,
   rollupValue,
   rowScope,
   runView,
@@ -38,4 +44,21 @@ export {
   sortRank,
   toViewRow,
 } from "./view.ts";
-export type { Computed, PropertyLike, Rank, RowDoc, ViewContext, ViewSpec } from "./view.ts";
+export type {
+  Computed,
+  PropertyLike,
+  Rank,
+  RollupPlan,
+  RowDoc,
+  ViewContext,
+  ViewSpec,
+} from "./view.ts";
+export {
+  loadRelated,
+  planRelated,
+  queryContext,
+  queryRelated,
+  resolveSchemas,
+  schemaMap,
+} from "./related.ts";
+export type { RelatedPlan } from "./related.ts";

@@ -27,6 +27,7 @@ import { useViewContext, useViewOverlay, ViewProvider } from "./context.tsx";
 import { setExportTarget } from "./export-target.ts";
 import { withSearch } from "./filter-model.ts";
 import { FilterUiProvider, isFilterKey, useFilterUi } from "./filter-ui.tsx";
+import { FoldedTitle } from "./FoldedTitle.tsx";
 import { ListView } from "./ListView.tsx";
 import { overlayStorageKey, pruneOverlay } from "./overlay.ts";
 import { PageSheetHost } from "./PageSheet.tsx";
@@ -46,8 +47,12 @@ export function DatabaseScreen({
   embedKey = null,
   fullWidth = false,
   card,
+  pageHead,
 }: {
   definition: DatabaseDefinition;
+  // On a collection's own page whose head folds away as the views scroll: whether it is folded
+  // (the page's name then shows at the left of the bar, and unfolds it).
+  pageHead?: { folded: boolean; unfold: () => void } | undefined;
   compact?: boolean;
   // Inline, a chart named by the embed shows as a dashboard card: this header, then the chart,
   // without tabs, toolbar or chips (its settings are on the collection's page).
@@ -138,6 +143,7 @@ export function DatabaseScreen({
               compact={compact}
               sheet={sheet}
               fullWidth={fullWidth}
+              pageHead={compact || sheet ? undefined : pageHead}
               stateKey={stateKey}
               search={search}
               onSearch={setSearch}
@@ -192,6 +198,7 @@ function Screen({
   compact,
   sheet,
   fullWidth,
+  pageHead,
   stateKey,
   search,
   onSearch,
@@ -202,6 +209,7 @@ function Screen({
   compact: boolean;
   sheet: boolean;
   fullWidth: boolean;
+  pageHead: { folded: boolean; unfold: () => void } | undefined;
   stateKey: string;
   search: string;
   onSearch: (q: string) => void;
@@ -236,6 +244,13 @@ function Screen({
               <SheetTitle id={ctx.definition.database.id} />
               <span aria-hidden className="h-4 w-px bg-gray-950/10" />
             </div>
+          )}
+          {pageHead && (
+            <FoldedTitle
+              id={ctx.definition.database.id}
+              folded={pageHead.folded}
+              onUnfold={pageHead.unfold}
+            />
           )}
           <ViewTabs
             definition={ctx.definition}

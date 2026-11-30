@@ -3058,7 +3058,7 @@
       "patch": {
         "operationId": "database.update",
         "summary": "Update database settings",
-        "description": "Sets the filter applied to every view, the row templates and the connector rows are synced from (source; null disconnects, the rows stay).",
+        "description": "Sets the filter applied to every view, the row templates, the connector rows are synced from (source; null disconnects, the rows stay) and the page layouts (which properties a page pins, shows and hides, picked by a select or status value; null: every property shown).",
         "tags": [
           "database"
         ],
@@ -3102,6 +3102,16 @@
                     "anyOf": [
                       {
                         "$ref": "#/components/schemas/DatabaseSourceInput"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "pageLayouts": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/PageLayoutsInput"
                       },
                       {
                         "type": "null"
@@ -7455,6 +7465,9 @@
           "rows": {
             "$ref": "#/components/schemas/DatabaseRows"
           },
+          "pageLayouts": {
+            "$ref": "#/components/schemas/PageLayouts"
+          },
           "filter": {
             "default": null,
             "anyOf": [
@@ -7506,6 +7519,9 @@
         "properties": {
           "rows": {
             "$ref": "#/components/schemas/DatabaseRows"
+          },
+          "pageLayouts": {
+            "$ref": "#/components/schemas/PageLayoutsInput"
           },
           "filter": {
             "default": null,
@@ -8729,6 +8745,147 @@
         ],
         "additionalProperties": false
       },
+      "PageLayout": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "match": {
+            "default": [],
+            "description": "Option names of the `by` property that pick this layout. Empty: the layout for pages no other layout matches.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pinned": {
+            "default": [],
+            "description": "Shown first, in a compact row.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PropertyRef"
+            }
+          },
+          "hidden": {
+            "default": [],
+            "description": "Shown only after \"more\".",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PropertyRef"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "match",
+          "pinned",
+          "hidden"
+        ],
+        "additionalProperties": false
+      },
+      "PageLayoutInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "match": {
+            "default": [],
+            "description": "Option names of the `by` property that pick this layout. Empty: the layout for pages no other layout matches.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pinned": {
+            "default": [],
+            "description": "Shown first, in a compact row.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PropertyRef"
+            }
+          },
+          "hidden": {
+            "default": [],
+            "description": "Shown only after \"more\".",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PropertyRef"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "PageLayouts": {
+        "type": "object",
+        "properties": {
+          "by": {
+            "default": null,
+            "description": "The select or status property whose value picks a page's layout; null: the first.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PropertyRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "layouts": {
+            "default": [],
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageLayout"
+            }
+          }
+        },
+        "required": [
+          "by",
+          "layouts"
+        ],
+        "additionalProperties": false
+      },
+      "PageLayoutsInput": {
+        "type": "object",
+        "properties": {
+          "by": {
+            "default": null,
+            "description": "The select or status property whose value picks a page's layout; null: the first.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PropertyRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "layouts": {
+            "default": [],
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageLayoutInput"
+            }
+          }
+        }
+      },
       "Properties": {
         "type": "object",
         "propertyNames": {
@@ -9038,6 +9195,17 @@
               "one",
               "many"
             ]
+          },
+          "filter": {
+            "description": "Limits the pages offered when picking a value: a filter over the related database's properties.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilterNode"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -9077,6 +9245,17 @@
             "enum": [
               "one",
               "many"
+            ]
+          },
+          "filter": {
+            "description": "Limits the pages offered when picking a value: a filter over the related database's properties.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilterNode"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         },
