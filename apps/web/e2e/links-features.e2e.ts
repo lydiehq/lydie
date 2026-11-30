@@ -385,11 +385,17 @@ describe("link preview and menu", () => {
   });
 
   test("dragging an uploaded image by the picture moves it, without a copy", async () => {
+    // Listen first: Playwright turns on file chooser interception with a round trip it does not
+    // wait for, so a listener added just before Enter can miss the dialog on a slow machine.
+    const chooser = page.waitForEvent("filechooser");
+    chooser.catch(() => {}); // awaited below; this only keeps an early failure from going unhandled
     await note("Pictures", "before");
     await page.keyboard.press("Enter");
     await page.keyboard.type("/image", { delay: 20 });
-    await page.getByRole("listbox", { name: "Insert block" }).waitFor();
-    const chooser = page.waitForEvent("filechooser");
+    await page
+      .getByRole("listbox", { name: "Insert block" })
+      .getByRole("option", { name: /Image or file/, selected: true })
+      .waitFor();
     await page.keyboard.press("Enter");
     await (
       await chooser
