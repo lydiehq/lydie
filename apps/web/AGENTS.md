@@ -32,6 +32,15 @@ composition root.
   (`deleteWebDatabaseFiles`; a hosted window does it at once). The next local window mints a new
   workspace; its record names its database (`db`) when the first name is still waiting to be
   deleted. Attachment bytes stay (content-addressed, shared with hosted windows).
+- Where PowerSync shares its workers between tabs (Chromium, Firefox), tabs share them only when
+  they load the same worker file (`assets/worker-<hash>.js`). A tab on an older build (kept by
+  the service worker, or open since before a deploy) keeps its own workers, which hold the
+  database's locks and the sync stream: a tab on the new build then never syncs and its sidebar
+  can stay empty until the old tab is gone. `src/worker-build.ts` (started by `early.ts`, before
+  the database opens) announces each tab's worker on a BroadcastChannel; a tab hearing another
+  worker reloads, so the tab that started last wins. A reload that comes back on yet another
+  build does not reload again. Tabs from before this existed do not listen: the first deploy
+  with it still needs them reloaded by hand.
 - Browsers without PowerSync multi-tab support (Safari, iOS, Android) hold a Web Lock: a second tab
   shows "Lydie is open in another tab" with "Use Lydie here" (`src/single-tab.ts`). A page coming
   back from a provider sign-in (`?login=`) takes the lock over at once: the tab that left may
