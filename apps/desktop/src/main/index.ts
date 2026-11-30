@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { Worker } from "node:worker_threads";
 
@@ -18,6 +19,8 @@ import { saveExportDialog } from "./export-dialog.ts";
 import { registerHandlers } from "./handlers.ts";
 import { HostedManager } from "./hosted.ts";
 import { checkDownloadUrl, createOriginPolicy } from "./ipc-validation.ts";
+import { parseLaunchArgs } from "./launch-args.ts";
+import type { LaunchArgs } from "./launch-args.ts";
 import { reportMeasurements } from "./measure.ts";
 import { applyMenu, attachEditContextMenu, defaultMenu, setDockMenu } from "./menus.ts";
 import { handleAppScheme, registerAppScheme } from "./protocol.ts";
@@ -52,22 +55,35 @@ registerAppScheme();
 
 // `restoring`: the folder is the last workspace, not one the user asked for; if it cannot be opened,
 // the start screen shows instead of an error.
-type LaunchRequest = {
-  folder?: string;
-  deepLink?: string;
-  diagnostics: boolean;
-  restoring?: boolean;
+type LaunchRequest = LaunchArgs & { restoring?: boolean };
+
+const isDirectory = (path: string) => {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
 };
 
-function parseArgs(argv: readonly string[]): LaunchRequest {
-  const request: LaunchRequest = { diagnostics: !!process.env.LYDIE_DIAGNOSTICS };
-  for (const arg of argv) {
-    if (arg.startsWith("--open-folder=")) request.folder = arg.slice("--open-folder=".length);
-    else if (arg === "--diagnostics") request.diagnostics = true;
-    else if (arg.startsWith(`${DEEP_LINK_SCHEME}://`)) request.deepLink = arg;
-  }
-  request.diagnostics &&= diagnosticsAllowed;
+// The first launch's `process.argv`, or a second instance's argv and working directory (Windows
+// and Linux deliver deep links and folders this way; macOS uses `open-url`/`open-file`).
+function parseArgs(argv: readonly string[], cwd = process.cwd()): LaunchRequest {
+  const request: LaunchRequest = parseLaunchArgs(argv, {
+    scheme: DEEP_LINK_SCHEME,
+    defaultApp: !!process.defaultApp,
+    cwd,
+    isDirectory,
+  });
+  request.diagnostics =
+    (request.diagnostics || !!process.env.LYDIE_DIAGNOSTICS) && diagnosticsAllowed;
   return request;
+}
+
+// Shows a window in front, also when it was minimized.
+function bringToFront(win: BrowserWindow) {
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -87,7 +103,7 @@ async function start() {
     const target = windows?.focused() ?? windows?.all()[0];
     if (target) {
       windows?.send(target, "deep-links:open", url);
-      target.win.focus();
+      if (!background) bringToFront(target.win);
     } else {
       pendingLinks.push(url);
     }
@@ -104,7 +120,15 @@ async function start() {
     if (openFolder) openFolder(path);
     else pendingFolders.push(path);
   });
-  if (app.isPackaged) app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
+  if (app.isPackaged) {
+    // Windows starts `Lydie.exe -- "<link>"`: after `--` Chromium reads no switches, so a link
+    // can never pass one.
+    if (process.platform === "win32") {
+      app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME, process.execPath, ["--"]);
+    } else {
+      app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
+    }
+  }
 
   await app.whenReady();
   // Unpackaged runs are Electron.app, whose Dock icon is Electron's: show Lydie's instead.
@@ -259,7 +283,7 @@ async function start() {
   };
   // A launch or Dock click without a folder reopens the last workspace.
   const withRestore = async (request: LaunchRequest): Promise<LaunchRequest> => {
-    if (request.folder || request.diagnostics) return request;
+    if (request.folder || request.diagnostics || request.newWindow) return request;
     const folder = store.folderToRestore(await hosted.prefersSynced().catch(() => false));
     return folder ? { ...request, folder, restoring: true } : request;
   };
@@ -406,13 +430,21 @@ async function start() {
   });
   updater.startAutomaticChecks();
 
-  app.on("browser-window-created", (_event, win) => attachEditContextMenu(win));
+  app.on("browser-window-created", (_event, win) => {
+    attachEditContextMenu(win);
+  });
 
-  app.on("second-instance", (_event, argv) => {
-    const request = parseArgs(argv);
-    if (request.folder) void openLaunchRequest(request);
+  // Lydie started again: on Windows and Linux that is how a deep link, a folder from the file
+  // manager or the jump list's New Window arrives; on any system, a plain start brings it forward.
+  app.on("second-instance", (_event, argv, workingDirectory) => {
+    const request = parseArgs(argv, workingDirectory);
+    if (request.folder || request.newWindow) void openLaunchRequest(request);
     else if (request.deepLink) deliverLink(request.deepLink);
-    else (windows?.focused() ?? windows?.all()[0])?.win.focus();
+    else {
+      const target = windows?.focused() ?? windows?.lastFocused("app") ?? windows?.all()[0];
+      if (target) bringToFront(target.win);
+      else void withRestore({ diagnostics: false }).then(openLaunchRequest);
+    }
   });
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
