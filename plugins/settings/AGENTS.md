@@ -16,7 +16,7 @@ Licence: AGPL-3.0-only.
 - Every user-visible action is an operation (contract or hosted API).
 - Select elements in tests by role, label or test id, never by styling classes.
 - Permissions: `account`, `vault`, `device` and `plugins` (account and workspace pages, the
-  folder's settings and MCP server, the app lock, privacy mode and quick-capture shortcut, turning
+  folder's settings and MCP server, the app lock, privacy mode, quick-capture shortcut and app updates, turning
   plugins on and off). Settings → Plugins lists what every plugin declares and why one did not start.
 
 ## What it does
@@ -80,7 +80,11 @@ Code made 14 changes in 6 pages" (`activity/sessions.ts`), expandable; Undo, for
 signed-in person's agent ran (`history.listSessions`), asks "Undo 5 changes by Claude Code?",
 counting what the undo acts on (the session's journal entries not undone yet,
 `undoableSessions`; not the summary's activity count), runs `history.undoSession` and says how
-many changes were undone and why any were skipped, then reloads), About. Command: "Export
+many changes were undone and why any were skipped, then reloads), About (version, licence,
+source; with `app.updater`, an Updates row, `pages/UpdatesRow.tsx`: where the updater is,
+"Check for updates" (which also downloads what it finds, as the background check does),
+"Restart to update" once downloaded, a "Download" link to the release for a build that cannot
+install it; a background check's error shows only after the person checked). Command: "Export
 workspace" (`settings.export`).
 
 Theme commands: "Switch to light/dark theme", "Use system theme", and "Toggle dark mode"
@@ -98,5 +102,6 @@ new documents at the top level.
 
 `bun test` (navigation, search, deep links, the phone's list and back button, shortcut recording and conflicts; the activity
 page's wording, date groups, session folding and filters, and `pages/Activity.test.tsx` against a
-fake backend: sessions and Undo, hosted reads, an older server, retry; `import-summary.test.ts`).
+fake backend: sessions and Undo, hosted reads, an older server, retry; `import-summary.test.ts`; `pages/UpdatesRow.test.tsx`: check, download, restart, the release
+link, quiet errors).
 End-to-end: `apps/web/e2e/settings-team.e2e.ts`.
