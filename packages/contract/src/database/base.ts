@@ -4,7 +4,8 @@
 // `file.inFolder`), formulas, display names, and per view: type, name, filters, order, sort,
 // groupBy, groupOrder, limit, columnSize, summaries, rowHeight, card image settings, list markers.
 // What Bases cannot express lives under `lydie:` keys (top level and per view): stable ids,
-// property types and options, relations, rollups, sub-grouping, hidden columns, calendar settings.
+// property types and options, relations, rollups, sub-grouping, hidden columns, calendar settings,
+// and `rows: records` for a sheet.
 // Keys Lydie does not know are kept (`config.extra`) and written back.
 //
 // Precedence when reading: native keys win. Lydie-only details are used where they still agree
@@ -166,6 +167,7 @@ export function toBaseObject(def: BaseDefinition, options: ToBaseOptions = {}): 
   out.views = def.views.map((v) => viewToBase(v, def, mapping, refOf));
 
   const lydie: Obj = { version: BASE_FORMAT_VERSION, id: def.id };
+  if (def.config.rows === "records") lydie.rows = "records";
   if (def.config.templateIds.length > 0) lydie.templates = [...def.config.templateIds];
   if (def.config.filter) lydie.filter = clone(def.config.filter);
   lydie.properties = def.properties.map((p) => {
@@ -439,6 +441,7 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
       ? lydie.templates.filter((t) => typeof t === "string")
       : [],
     extra,
+    ...(lydie.rows === "records" ? { rows: "records" } : {}),
   });
 
   const usedViewIds = new Set<string>();

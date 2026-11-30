@@ -1,5 +1,6 @@
 import { definePlugin, docIdOf, useQuery, useWorkspace } from "@lydie/plugin-api";
 import type { AppApi, OpenOptions } from "@lydie/plugin-api";
+import { isSheet } from "@lydie/plugin-api/databases";
 import type { Editor } from "@lydie/plugin-api/editor";
 import { FileImportRegular, FileRegular, PickerDialog, Table2Regular } from "@lydie/plugin-api/ui";
 import { useState } from "react";
@@ -39,6 +40,17 @@ async function createCollection(app: AppApi, parentId: string | null) {
     { scope: app.historyScope(), label: "New collection" },
   );
   return { id: created.database.id, title };
+}
+
+// A sheet: a collection whose rows have a name and values but no page (`rows: "records"`). Its
+// name is in its bar (`SheetTitle`), which selects it when the sheet opens with `focusTitle`.
+async function createSheet(app: AppApi) {
+  const title = await uniqueTitle(app, "Untitled sheet");
+  const created = await app.backend.ops.database.create(
+    { workspaceId: app.workspace.workspaceId, parentId: null, title, rows: "records" },
+    { scope: app.historyScope(), label: "New sheet" },
+  );
+  return created.database.id;
 }
 
 // A new collection opens with its title focused; the placeholder name is selected so typing
@@ -221,6 +233,18 @@ export const databasesPlugin = definePlugin({
     });
 
     ctx.commands.register({
+      id: "databases.newSheet",
+      title: "New sheet",
+      icon: <Table2Regular />,
+      group: "Collection",
+      async run({ app }) {
+        await createSheet(app)
+          .then((id) => app.openDoc(id, { state: { focusTitle: true } }))
+          .catch(fail(app, "Could not create the sheet"));
+      },
+    });
+
+    ctx.commands.register({
       id: "databases.importCsv",
       title: "Import CSV as collection…",
       icon: <FileImportRegular />,
@@ -251,6 +275,11 @@ export const databasesPlugin = definePlugin({
 
     const databases = watchDatabases(ctx.app);
     const isCollection = (id: string | null) => databases.get(id) !== undefined;
+    // A sheet's rows are not pages and it has no text, so it is not turned into a page or described.
+    const isPagesCollection = (id: string | null) => {
+      const database = databases.get(id);
+      return database !== undefined && !isSheet(database.config);
+    };
 
     // Also run by other plugins (the properties panel) with the document id.
     ctx.commands.register({
@@ -277,10 +306,10 @@ export const databasesPlugin = definePlugin({
       group: "Collection",
       bindable: false,
       scope: "document",
-      when: (app) => isCollection(currentDocId(app)),
+      when: (app) => isPagesCollection(currentDocId(app)),
       async run({ app, args }) {
         const id = docIdArg(args) ?? currentDocId(app);
-        if (!id || !isCollection(id)) return;
+        if (!id || !isPagesCollection(id)) return;
         await turnIntoPage(app, id).catch(fail(app, "Could not turn the collection into a page"));
       },
     });
@@ -320,7 +349,7 @@ export const databasesPlugin = definePlugin({
       icon: <FileRegular />,
       group: "database",
       order: 20,
-      when: (doc) => isCollection(doc.id),
+      when: (doc) => isPagesCollection(doc.id),
       run: (doc, app) =>
         turnIntoPage(app, doc.id).catch(fail(app, "Could not turn the collection into a page")),
     });
@@ -331,7 +360,7 @@ export const databasesPlugin = definePlugin({
       icon: <FileRegular />,
       group: "database",
       order: 10,
-      when: (doc) => isCollection(doc.id),
+      when: (doc) => isPagesCollection(doc.id),
       run: (doc, app) => {
         const state = { [DESCRIBING_KEY]: true, [DESCRIPTION_COLLAPSED_KEY]: false };
         const tab = app.activeTab();
