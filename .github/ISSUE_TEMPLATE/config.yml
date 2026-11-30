@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Suggest an idea
+    url: https://github.com/lydiehq/lydie/discussions/new?category=ideas
+    about: Ideas and feature requests go to Discussions, where others can join in.
+  - name: Ask a question
+    url: https://github.com/lydiehq/lydie/discussions/new?category=q-a
+    about: Questions about using Lydie.
+  - name: Something else
+    url: https://lydie.co/support
+    about: Account, billing or anything private, by email.

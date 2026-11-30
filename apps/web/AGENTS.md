@@ -104,7 +104,9 @@ app (the marketing site's home page, which paints a captured copy of the shell f
   only one lazy chunk uses stays out of the startup. A module that does something when imported
   (registers a global, starts a fetch) must be listed there instead. `createIcon` (`@lydie/ui`) is
   marked `/* @__NO_SIDE_EFFECTS__ */`, so icons nothing uses are dropped.
-- `src/plugins.ts`: settings, team, sharing and publishing are `lazyPlugin`s (`src/lazy-plugin.ts`):
+- `src/plugins.ts`: `pluginsFor(services)` is the set `boot.ts` starts: plugins that are not out
+  yet (`ADMIN_ONLY`: chats) only for a Lydie admin (`AccountUser.admin`) and in the end-to-end
+  builds (`VITE_LYDIE_E2E`). Settings, team, sharing and publishing are `lazyPlugin`s (`src/lazy-plugin.ts`):
   id, name and permissions up front (the entry is what the host sees: the plugin gets the app its
   entry's permissions allow, and a loaded plugin that declares others is warned about), code in
   their own chunks, loaded once the page is idle (or when activated, if that is first), activated
