@@ -44,6 +44,7 @@ export const TYPE_LABELS: Record<PropertyType, string> = {
   updatedTime: "Updated",
   createdBy: "Created by",
   updatedBy: "Updated by",
+  button: "Button",
 };
 
 // Plain-text glyphs, for places that cannot draw an icon. The UI uses TYPE_ICONS / TypeIcon.
@@ -69,6 +70,7 @@ export const TYPE_GLYPHS: Record<PropertyType, string> = {
   updatedTime: "◷",
   createdBy: "👤",
   updatedBy: "👤",
+  button: "⚡",
 };
 
 // Types a user can pick when adding a property (title is fixed; computed people/time types too).
@@ -93,6 +95,7 @@ export const ADDABLE_TYPES: readonly PropertyType[] = [
   "updatedTime",
   "createdBy",
   "updatedBy",
+  "button",
 ];
 
 // Types a page outside a database can hold (stored, no schema).
@@ -152,6 +155,8 @@ export function rowValue(property: PropertyLike, row: ViewRow): unknown {
     case "rollup":
     case "formula":
       return row.computed[property.id] ?? null;
+    case "button":
+      return null;
     default:
       return row.properties[property.key] ?? null;
   }

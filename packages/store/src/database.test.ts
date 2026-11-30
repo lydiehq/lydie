@@ -598,8 +598,20 @@ describe("database view parity (SQL vs JavaScript)", () => {
         type: "formula",
         config: { expression: "if(Estimate, Estimate * 2, 0) + Tags.length" },
       });
+      // A button has no value: sorting, grouping or filtering by one runs in JavaScript.
+      await runtime.ops.database.addProperty({
+        databaseId: db,
+        id: "01934000-0000-0000-0000-0000000b0770",
+        name: "Finish",
+        type: "button",
+        config: { button: { actions: [{ type: "setValues", values: { Status: "Done" } }] } },
+      });
     }
+    const button = "01934000-0000-0000-0000-0000000b0770";
     const configs: ViewConfigInput[] = [
+      { sorts: [{ propertyId: button }, { propertyId: P.title.id }] },
+      { groupBy: { propertyId: button, direction: "asc" } },
+      { filter: { type: "condition", propertyId: button, op: "isEmpty" } },
       {
         sorts: [
           { propertyId: "01934000-0000-0000-0000-0000000c02d6", direction: "desc" },

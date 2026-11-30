@@ -498,5 +498,3 @@ export async function runActions(
 export function enabledAutomations(config: { automations?: Automation[] | undefined }) {
   return (config.automations ?? []).filter((a) => a.enabled !== false);
 }
-
-export { localDate as automationLocalDate };
