@@ -697,3 +697,89 @@ describe("row templates (LYD-209)", () => {
     expect((await f.ops.database.listTemplates({ databaseId: f.db })).templates).toHaveLength(1);
   });
 });
+
+describe("sheets (rows that are records)", () => {
+  it("creates a sheet, and a collection of pages has no rows key", async () => {
+    const { ops } = setup();
+    const sheet = await ops.database.create({ workspaceId: WS, title: "Budget", rows: "records" });
+    expect(sheet.database.config.rows).toBe("records");
+    const pages = await ops.database.create({ workspaceId: WS, title: "Tasks" });
+    expect(pages.database.config).toEqual({
+      filter: null,
+      source: null,
+      templateIds: [],
+      extra: {},
+    });
+    const listed = await ops.database.list({ workspaceId: WS });
+    expect(listed.databases.find((d) => d.id === sheet.database.id)?.config.rows).toBe("records");
+  });
+
+  it("does not turn a page with sub-pages into a sheet", async () => {
+    const { ops } = setup();
+    const page = await ops.doc.create({ workspaceId: WS, title: "Notes" });
+    await expect(
+      ops.database.create({ workspaceId: WS, documentId: page.id, rows: "records" }),
+    ).rejects.toThrow("A sheet starts empty");
+  });
+
+  it("writes rows without a body and refuses one", async () => {
+    const { ops, ports } = setup();
+    const sheet = await ops.database.create({ workspaceId: WS, title: "Budget", rows: "records" });
+    const id = sheet.database.id;
+    const amount = await ops.database.addProperty({
+      databaseId: id,
+      name: "Amount",
+      type: "number",
+    });
+    const written = await ops.database.writeRows({
+      databaseId: id,
+      rows: [{ values: { Name: "Flights", Amount: 420 } }],
+    });
+    const row = await ops.doc.get({ id: written.rows[0]!.id });
+    expect(row.document.title).toBe("Flights");
+    expect(row.document.properties[amount.key]).toBe(420);
+    expect(await ports.db.read((tx) => tx.bodies.get(row.document.id))).toBeNull();
+    await expect(
+      ops.database.writeRows({
+        databaseId: id,
+        rows: [{ title: "Hotel", markdown: "Two nights" }],
+      }),
+    ).rejects.toThrow("its rows have no body");
+  });
+
+  it("leaves a template's body out of a new row", async () => {
+    const { ops, ports } = setup();
+    const sheet = await ops.database.create({ workspaceId: WS, title: "Budget", rows: "records" });
+    const template = await ops.doc.create({ workspaceId: WS, title: "Trip", markdown: "Notes" });
+    const row = await ops.database.createRow({
+      databaseId: sheet.database.id,
+      templateId: template.id,
+      title: "Lisbon",
+    });
+    expect(await ports.db.read((tx) => tx.bodies.get(row.id))).toBeNull();
+  });
+
+  it("keeps rows: records through a .base file", async () => {
+    const { ops } = setup();
+    const def = await ops.database.create({ workspaceId: WS, title: "Budget", rows: "records" });
+    const text = toBase({
+      id: def.database.id,
+      config: def.database.config,
+      properties: def.properties,
+      views: def.views,
+    });
+    expect(text).toContain("rows: records");
+    const read = fromBase(text, { newId: () => "unused" });
+    expect(read.definition.config.rows).toBe("records");
+    // A collection of pages writes no such key.
+    const pages = await ops.database.create({ workspaceId: WS, title: "Tasks" });
+    const plain = toBase({
+      id: pages.database.id,
+      config: pages.database.config,
+      properties: pages.properties,
+      views: pages.views,
+    });
+    expect(plain).not.toContain("rows:");
+    expect(fromBase(plain, { newId: () => "unused" }).definition.config.rows).toBeUndefined();
+  });
+});

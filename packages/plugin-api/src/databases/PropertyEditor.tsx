@@ -156,7 +156,12 @@ function TextEditor({ property, value, initialText, onChange, onClose }: Propert
     const el = ref.current;
     if (!el) return;
     el.style.height = "0px";
-    el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
+    // The field is border-box and `scrollHeight` leaves out its borders: without them the box is
+    // 2px short of its text and shows a scrollbar. It scrolls only once it reaches the cap.
+    const borders = el.offsetHeight - el.clientHeight;
+    const height = el.scrollHeight + borders;
+    el.style.height = `${Math.min(height, 240)}px`;
+    el.style.overflowY = height > 240 ? "auto" : "hidden";
   }, [text]);
   const commit = () => {
     if (done.current) return;

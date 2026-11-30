@@ -1579,7 +1579,7 @@
       "post": {
         "operationId": "database.create",
         "summary": "Create a database",
-        "description": "Creates a database: a document whose children are its rows. With documentId, turns an existing document into a database (its children become rows). Starts with a title property and one view.",
+        "description": "Creates a database: a document whose children are its rows. With documentId, turns an existing document into a database (its children become rows). Starts with a title property and one view. With rows \"records\" it is a sheet: its rows have a title and values but no body and no sub-pages.",
         "tags": [
           "database"
         ],
@@ -1651,6 +1651,11 @@
                   "viewType": {
                     "default": "table",
                     "$ref": "#/components/schemas/ViewType"
+                  },
+                  "rows": {
+                    "default": "pages",
+                    "description": "What a row is: \"pages\" (each row is a page) or \"records\" (a sheet: rows without a body). Not with documentId.",
+                    "$ref": "#/components/schemas/DatabaseRows"
                   },
                   "titlePropertyId": {
                     "$ref": "#/components/schemas/Uuid"
@@ -2480,7 +2485,7 @@
       "post": {
         "operationId": "database.writeRows",
         "summary": "Write database rows",
-        "description": "Creates, updates and deletes rows in one step. A row without id is created; with id it is updated (title renames it); delete: true moves it to the trash. values are keyed by property id, frontmatter key or name; relation values are row ids; select values are option names (new names become options); uniqueId values are numbers (pass 12 or \"LYD-12\"; new rows get the next number). unset clears properties. markdown sets the row's page content.",
+        "description": "Creates, updates and deletes rows in one step. A row without id is created; with id it is updated (title renames it); delete: true moves it to the trash. values are keyed by property id, frontmatter key or name; relation values are row ids; select values are option names (new names become options); uniqueId values are numbers (pass 12 or \"LYD-12\"; new rows get the next number). unset clears properties. markdown sets the row's page content (not in a sheet, whose rows have none).",
         "tags": [
           "database"
         ],
@@ -7447,6 +7452,9 @@
       "DatabaseConfig": {
         "type": "object",
         "properties": {
+          "rows": {
+            "$ref": "#/components/schemas/DatabaseRows"
+          },
           "filter": {
             "default": null,
             "anyOf": [
@@ -7496,6 +7504,9 @@
       "DatabaseConfigInput": {
         "type": "object",
         "properties": {
+          "rows": {
+            "$ref": "#/components/schemas/DatabaseRows"
+          },
           "filter": {
             "default": null,
             "anyOf": [
@@ -7710,6 +7721,13 @@
           "deletedAt"
         ],
         "additionalProperties": false
+      },
+      "DatabaseRows": {
+        "type": "string",
+        "enum": [
+          "pages",
+          "records"
+        ]
       },
       "DatabaseSource": {
         "type": "object",

@@ -1,8 +1,8 @@
 // Collections (databases in the code) in a real browser: create one, add properties and pages,
 // edit cells from the keyboard, filter (chips) / sort / group, personal view changes and "Save for
 // everyone", switch views, drag on the board, move on the calendar, inline embeds and "View of a
-// collection…", turning a page into a collection and back, the properties panel, undo/redo across
-// all of it, and reload. Elements are found by role, label or test id. Run:
+// collection…", turning a page into a collection and back, the properties panel, sheets, undo/redo
+// across all of it, and reload. Elements are found by role, label or test id. Run:
 // `bun run test:e2e:databases` (builds `.e2e/databases` first).
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -822,5 +822,68 @@ describe("inline collections and properties", () => {
     await page.getByRole("dialog", { name: "Edit Points" }).getByRole("textbox").fill("42");
     await page.keyboard.press("Enter");
     await rowPanel.getByText("42").waitFor();
+  });
+});
+
+describe("sheets", () => {
+  test("New sheet: named in its bar, no page head, rows open without a body", async () => {
+    await api(`(host) => host.app.runCommand("databases.newSheet")`);
+    await database().waitFor();
+    const id = (await database().getAttribute("data-database-id"))!;
+
+    // The sheet's name is in the bar of views, selected, so typing names it.
+    const name = focused().getByLabel("Sheet name");
+    await until(
+      async () => await name.evaluate((el) => el === document.activeElement),
+      3000,
+      "name focus",
+    );
+    await page.keyboard.type("Budget", { delay: 5 });
+    await page.keyboard.press("Enter");
+    await until(
+      async () =>
+        (await api<string>(
+          `async (host, id) => (await host.backend.query("doc.get", { id }))[0].document.title`,
+          id,
+        )) === "Budget",
+      3000,
+      "renamed",
+    );
+
+    // No page head and no description: the bar is the first thing under the page's bar.
+    await focused().locator("[data-testid=doc-view] [data-sheet]").waitFor();
+    expect(await focused().getByLabel("Title", { exact: true }).count()).toBe(0);
+    expect(await focused().getByTestId("collection-description").count()).toBe(0);
+    expect(await focused().locator("[data-doc-content]").count()).toBe(0);
+    const bar = await name.boundingBox();
+    const pageBar = await focused().getByTestId("page-bar").boundingBox();
+    expect(bar!.y - (pageBar!.y + pageBar!.height)).toBeLessThan(16);
+
+    // A sheet is not turned into a page, and has no description to edit.
+    await focused().getByRole("button", { name: "Page options" }).click();
+    await page.getByRole("menu").waitFor();
+    expect(await page.getByRole("menuitem", { name: "Turn back into page" }).count()).toBe(0);
+    expect(await page.getByRole("menuitem", { name: "Edit description" }).count()).toBe(0);
+    await page.keyboard.press("Escape");
+
+    await addProperty("Amount", "# Number");
+    await addRow("Flights");
+    await addRow("Hotel");
+    const config = await api<{ rows?: string }>(
+      `async (host, id) => (await host.backend.ops.database.get({ id })).database.config`,
+      id,
+    );
+    expect(config.rows).toBe("records");
+
+    // A row opened as a page: its name and its values, and no editor.
+    await cell("Flights", 0).click({ modifiers: ["ControlOrMeta"] });
+    await page.keyboard.press(`${MOD}+Enter`);
+    await focused().locator("[data-record]").waitFor();
+    const values = focused().getByTestId("properties");
+    await values.getByRole("button", { name: "Edit Amount" }).click();
+    await page.getByRole("dialog", { name: "Edit Amount" }).getByRole("textbox").fill("420");
+    await page.keyboard.press("Enter");
+    await values.getByText("420").waitFor();
+    expect(await focused().locator("[data-doc-content]").count()).toBe(0);
   });
 });

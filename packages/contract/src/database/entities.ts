@@ -499,6 +499,14 @@ export const DatabaseView = z
   .meta({ id: "DatabaseView" });
 export type DatabaseView = z.infer<typeof DatabaseView>;
 
+// What a row is. "pages" (the default, and what an absent value means): every row is a page with
+// a body and sub-pages of its own. "records": a sheet, whose rows have a title and values only.
+// A record is still a document under the database, so membership and queries are the same; it
+// takes no body and no sub-pages. Set when the database is created; after that only a whole
+// definition (`database.setDefinition`, a .base file's `lydie.rows`) carries it.
+export const DatabaseRows = z.enum(["pages", "records"]).meta({ id: "DatabaseRows" });
+export type DatabaseRows = z.infer<typeof DatabaseRows>;
+
 // Where a database's rows come from besides being written here: a connector (a feed such as a
 // Letterboxd diary, or a lookup such as Open Library) and its settings. The connector is a client
 // feature; the contract only stores which one and its settings (`.base`: `lydie.source`). Settings
@@ -520,6 +528,8 @@ export type DatabaseSource = z.infer<typeof DatabaseSource>;
 
 export const DatabaseConfig = z
   .object({
+    // Absent: "pages" (so configs written before sheets read as they were).
+    rows: DatabaseRows.optional(),
     // Filter applied to every view (Bases top-level `filters`, minus the folder membership).
     filter: FilterNode.nullable().default(null),
     // The connector rows are synced from, if any.
@@ -531,6 +541,11 @@ export const DatabaseConfig = z
   })
   .meta({ id: "DatabaseConfig" });
 export type DatabaseConfig = z.infer<typeof DatabaseConfig>;
+
+// True for a sheet: a database whose rows are records.
+export function isSheet(config: Pick<DatabaseConfig, "rows"> | null | undefined): boolean {
+  return config?.rows === "records";
+}
 
 // id = the database document's id. Deleting it (database.delete) turns the database back into a
 // page; the rows stay as its child pages and the definitions stay for database.restore.
