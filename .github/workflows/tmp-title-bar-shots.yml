@@ -1,0 +1,46 @@
+# TEMPORARY (removed before merge): screenshots of the desktop title bar on Windows and Linux.
+name: Title bar screenshots (temporary)
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shots:
+    if: github.head_ref == 'feat/desktop-win-linux-title-bar' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - run: bun install --frozen-lockfile
+      - name: Build the web app and the shell
+        run: |
+          bun --filter=@lydie/web run build:e2e:desktop
+          cd apps/desktop && bunx electron-vite build
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb openbox imagemagick
+      - name: Screenshots (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1280x800x24" bash -c "openbox & sleep 2; bun .github/tmp-title-bar-shots.ts"
+      - name: Screenshots (Windows)
+        if: runner.os == 'Windows'
+        run: bun .github/tmp-title-bar-shots.ts
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: title-bar-shots-${{ runner.os }}
+          path: title-bar-shots/
