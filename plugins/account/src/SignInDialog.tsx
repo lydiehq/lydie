@@ -7,6 +7,7 @@ import type { FormEvent } from "react";
 import { continueAfterSignIn } from "./after-sign-in.ts";
 import {
   authMessage,
+  errorMessage,
   failureOf,
   providerMessage,
   TWO_FACTOR_REQUIRED,
@@ -46,11 +47,21 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
 
   if (!api) return null;
 
+  // The dialog closes first, so nothing after that may fail onto it: `continueAfterSignIn` reports
+  // its own failures, and a hosted window that does not open says so in a toast.
   const signedIn = async (how: "sign-in" | "sign-up") => {
     close();
     // A hosted window opened without a session: now it can open what it was meant to.
     if (api.wanted) {
-      await api.openScope(api.wanted);
+      const wanted = api.wanted;
+      await api.openScope(wanted).catch((error: unknown) =>
+        app.notify({
+          kind: "error",
+          title: "Signed in, but the workspace did not open",
+          description: errorMessage(error),
+          action: { label: "Try again", onPress: () => void api.openScope(wanted) },
+        }),
+      );
       return;
     }
     await continueAfterSignIn(app, api, { then: options.then ?? null, how });
