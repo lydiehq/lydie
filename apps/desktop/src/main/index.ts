@@ -8,7 +8,7 @@ import extractWorkerPath from "@lydie/bridge-fs/extract-worker?modulePath";
 import { createMcpControl } from "@lydie/mcp-local";
 import { DEFAULT_QUICK_CAPTURE, QUICK_CAPTURE_ACTION } from "@lydie/platform";
 import type { AppInfo, Capabilities, OperatingSystem, WorkspaceScope } from "@lydie/platform";
-import { app, BrowserWindow, dialog, globalShortcut, Menu, shell } from "electron";
+import { app, BrowserWindow, dialog, globalShortcut, Menu, session, shell } from "electron";
 
 import { APP_SCHEME, DEEP_LINK_SCHEME, DIAGNOSTICS_HOST, WEB_HOST } from "../shared/bootstrap.ts";
 import { agentsFromEnv, chatHost, createAgents, registerAgentsService } from "./agents.ts";
@@ -34,6 +34,7 @@ import { SecretStore, secureStorageExpected } from "./secrets.ts";
 import { hardenSessions } from "./security.ts";
 import { ServiceRegistry } from "./services.ts";
 import { ShortcutRegistry } from "./shortcuts.ts";
+import { spellCheckerLanguages } from "./spellcheck.ts";
 import { StateStore } from "./state-store.ts";
 import { loadTrackpad } from "./trackpad.ts";
 import { createUpdater } from "./updater.ts";
@@ -146,6 +147,17 @@ async function start() {
   }
 
   await app.whenReady();
+  // Windows and Linux check spelling with Hunspell, in the OS locale's language only by default:
+  // use every preferred system language that has a dictionary. Chromium downloads each one from
+  // its CDN the first time (no text is sent). macOS uses the system's spellchecker.
+  if (process.platform !== "darwin") {
+    const ses = session.defaultSession;
+    const languages = spellCheckerLanguages(
+      app.getPreferredSystemLanguages(),
+      ses.availableSpellCheckerLanguages,
+    );
+    if (languages.length) ses.setSpellCheckerLanguages(languages);
+  }
   // Unpackaged runs are Electron.app, whose Dock icon is Electron's: show Lydie's instead.
   if (!app.isPackaged && !background) app.dock?.setIcon(join(mainDir, "../../build/icon.png"));
 
