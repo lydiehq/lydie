@@ -357,11 +357,13 @@ export class HostedManager {
           ...(this.options.packaged ? { workerUrl: unpackedAsar } : {}),
         });
       },
-      createRuntime: ({ store, actor }) =>
+      createRuntime: ({ store, actor, versions }) =>
         createRuntime<Operations>({
           ...store.ports,
           registry: handledOperations(),
           blob,
+          // Version history is the server's.
+          versions,
           events: hub.port,
           extract: markdownExtract,
           actor,

@@ -7,6 +7,7 @@ import {
   CheckboxRegular,
   CircleChevronDownRegular,
   CircleUserRegular,
+  FlashRegular,
   FormulaRegular,
   HashtagRegular,
   LinkRegular,
@@ -44,6 +45,7 @@ export const TYPE_ICONS: Record<PropertyType, Icon> = {
   updatedTime: TimeRegular,
   createdBy: CircleUserRegular,
   updatedBy: CircleUserRegular,
+  button: FlashRegular,
 };
 
 export function TypeIcon({ type, ...props }: IconProps & { type: PropertyType }) {

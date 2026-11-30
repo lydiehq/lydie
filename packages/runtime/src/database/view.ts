@@ -1,7 +1,10 @@
 // The database view engine in plain JavaScript: filter, sort, group and window a database's rows,
-// and compute relation, rollup and formula cells. It defines the semantics; @lydie/store's SQL
-// engine must give identical results (store/src/parity.test.ts checks), and falls back to this
-// engine when a view filters, sorts or groups by a formula or rollup.
+// and compute relation, rollup and formula cells. It defines the semantics; SQL engines such as
+// @lydie/store's must give identical results (store/src/database.test.ts checks), and fall back
+// to this engine when a view filters, sorts or groups by a formula, or by a rollup `rollupPlan`
+// does not compile.
+// A rollup may read a formula or rollup of the related collection: it is evaluated there, up to
+// MAX_HOPS relations from the view's rows, with a cycle guard (related.ts loads those rows).
 //
 // Semantics, per property type:
 // - Text compares are exact for eq/neq/in and ASCII-case-insensitive for contains/startsWith/
@@ -41,6 +44,8 @@ import {
   DateValue,
   EvalError,
   evaluate,
+  fileField,
+  FileValue,
   isEmptyValue,
   LinkValue,
   parseDate,
@@ -64,10 +69,18 @@ export type RowDoc = {
 
 export type ViewContext = {
   properties: readonly PropertyLike[];
-  // Live documents that relations point at, by id.
+  // Live documents that relations point at, by id: every hop the view needs (related.ts).
   related: ReadonlyMap<string, RowDoc>;
   // Rollup target properties (they belong to other databases), by id.
   targets: ReadonlyMap<string, PropertyLike>;
+  // The properties of other collections, by database id: those a rollup reads a formula or
+  // rollup of (that target is evaluated in its own collection, LYD-487), and those whose pages a
+  // formula reads as files (`link.asFile().properties`, typed by them). Absent: none.
+  schemas?: ReadonlyMap<string, readonly PropertyLike[]>;
+  // Hops from the view's rows to these rows, and the rollups being evaluated on the way (the
+  // cycle guard). Absent: the view's own rows.
+  depth?: number;
+  chain?: ReadonlySet<string>;
   // The signed-in user's id, for { me: true }.
   me: string | null;
   now: number;
@@ -88,6 +101,7 @@ const TEXT = new Set([
   "status",
   "createdBy",
   "updatedBy",
+  "button",
 ]);
 const DATES = new Set(["date", "createdTime", "updatedTime"]);
 
@@ -106,6 +120,7 @@ export function cellValue(row: RowDoc, p: PropertyLike): unknown {
       return row.updatedBy ?? null;
     case "formula":
     case "rollup":
+    case "button":
       return null;
   }
   const raw = row.properties[p.key];
@@ -180,7 +195,14 @@ const hasTime = (v: unknown) => typeof v === "string" && v.length > 10;
 
 export type Computed = Map<string, Value>;
 
+// How far rollups reach: a rollup of a rollup of a rollup reads rows three relations away. Past
+// that (and on a cycle) a rollup is null and a relation reads as empty.
+export const MAX_HOPS = 3;
+
+export const isComputed = (type: string) => type === "formula" || type === "rollup";
+
 function relatedOf(row: RowDoc, p: PropertyLike, ctx: ViewContext): RowDoc[] {
+  if ((ctx.depth ?? 0) >= MAX_HOPS) return [];
   const ids = cellValue(row, p);
   if (!Array.isArray(ids)) return [];
   return ids.flatMap((id) => {
@@ -189,16 +211,44 @@ function relatedOf(row: RowDoc, p: PropertyLike, ctx: ViewContext): RowDoc[] {
   });
 }
 
+// A rollup's target and the schema of the collection it belongs to (the relation's), as every
+// engine resolves them.
+export function rollupTarget(
+  relation: PropertyLike,
+  targetId: string,
+  ctx: Pick<ViewContext, "targets" | "schemas">,
+): { target: PropertyLike | undefined; schema: readonly PropertyLike[] | undefined } {
+  const databaseId = relation.config.relation?.databaseId;
+  const schema = databaseId ? ctx.schemas?.get(databaseId) : undefined;
+  return { target: schema?.find((x) => x.id === targetId) ?? ctx.targets.get(targetId), schema };
+}
+
 export function rollupValue(row: RowDoc, p: PropertyLike, ctx: ViewContext): Value {
   const config = p.config.rollup;
   if (!config) return null;
+  const depth = ctx.depth ?? 0;
+  if (depth >= MAX_HOPS || ctx.chain?.has(p.id)) return null;
   const relation = ctx.properties.find((x) => x.id === config.relationPropertyId);
   if (!relation) return null;
   const docs = relatedOf(row, relation, ctx);
   if (config.function === "count") return docs.length;
-  const target = ctx.targets.get(config.targetPropertyId);
+  const { target, schema } = rollupTarget(relation, config.targetPropertyId, ctx);
   if (!target) return null;
-  const values = docs.map((d) => cellValue(d, target) as Value);
+  let values: Value[];
+  if (isComputed(target.type)) {
+    // A formula or rollup of the related collection, evaluated there: its own properties, and
+    // its own relations one hop further.
+    if (!schema) return null;
+    const sub: ViewContext = {
+      ...ctx,
+      properties: schema,
+      depth: depth + 1,
+      chain: new Set([...(ctx.chain ?? []), p.id]),
+    };
+    values = docs.map((d) =>
+      toJson(target.type === "rollup" ? rollupValue(d, target, sub) : formulaValue(d, target, sub)),
+    ) as Value[];
+  } else values = docs.map((d) => cellValue(d, target) as Value);
   const flat = values.flatMap((v) => (Array.isArray(v) ? v : empty(v) ? [] : [v]));
   const numbers = flat.filter((v): v is number => typeof v === "number");
   const n = docs.length;
@@ -280,61 +330,126 @@ function parseCached(source: string): Expr | null {
   return e;
 }
 
+// Types a formula reads as `note.x` (stored) or as `formula.x` (computed or columns).
+export const STORED_SKIP: ReadonlySet<string> = new Set(["title", "createdTime", "updatedTime"]);
+export const FORMULA_LIKE: ReadonlySet<string> = new Set([
+  "formula",
+  "rollup",
+  "createdBy",
+  "updatedBy",
+]);
+
+// A stored property's value as a formula reads it: dates as dates, relations as links to the
+// related pages that are loaded (each can be opened as a file, one hop further).
+function noteValue(row: RowDoc, p: PropertyLike, ctx: ViewContext): Value {
+  const v = cellValue(row, p);
+  if (p.type === "date") return typeof v === "string" ? parseDate(v) : null;
+  if (p.type === "relation") return linksOf(row, p, ctx);
+  return (v ?? null) as Value;
+}
+
+function linksOf(row: RowDoc, relation: PropertyLike, ctx: ViewContext): LinkValue[] {
+  const docs = relatedOf(row, relation, ctx);
+  if (docs.length === 0) return [];
+  const databaseId = relation.config.relation?.databaseId;
+  const schema = databaseId ? ctx.schemas?.get(databaseId) : undefined;
+  let sub: ViewContext | undefined;
+  return docs.map(
+    (d) =>
+      new LinkValue(d.id, d.title, () =>
+        pageFile(
+          d,
+          schema,
+          (sub ??= { ...ctx, properties: schema ?? [], depth: (ctx.depth ?? 0) + 1 }),
+        ),
+      ),
+  );
+}
+
+// A page as Bases' file type, in `ctx` (where it is a row): its properties typed by `schema`
+// when known, as stored otherwise; its links are its relations.
+export function pageFile(
+  row: RowDoc,
+  schema: readonly PropertyLike[] | undefined,
+  ctx: ViewContext,
+): FileValue {
+  let properties: Record<string, Value> | undefined;
+  const byKey = () => {
+    const out = new Map<string, PropertyLike>();
+    for (const p of schema ?? []) {
+      if (!FORMULA_LIKE.has(p.type) && !STORED_SKIP.has(p.type)) out.set(p.key, p);
+    }
+    return out;
+  };
+  return new FileValue({
+    id: row.id,
+    name: row.title,
+    ctime: row.createdAt || null,
+    mtime: row.updatedAt || null,
+    properties() {
+      if (properties) return properties;
+      const keys = byKey();
+      properties = {};
+      for (const [key, raw] of Object.entries(row.properties)) {
+        if (raw === undefined) continue;
+        const p = keys.get(key);
+        properties[key] = p ? noteValue(row, p, ctx) : (raw as Value);
+      }
+      return properties;
+    },
+    tags() {
+      const tags = row.properties.tags;
+      return Array.isArray(tags) ? (tags as Value[]) : typeof tags === "string" ? [tags] : [];
+    },
+    links() {
+      return (schema ?? [])
+        .filter((p) => p.type === "relation")
+        .flatMap((p) => linksOf(row, p, ctx));
+    },
+  });
+}
+
 // A Bases scope over one row: note properties typed by the schema, file.*, formula.*.
 export function rowScope(row: RowDoc, ctx: ViewContext): Scope {
   const byKey = new Map<string, PropertyLike>();
   const formulas = new Map<string, PropertyLike>();
   for (const p of ctx.properties) {
-    if (
-      p.type === "formula" ||
-      p.type === "rollup" ||
-      p.type === "createdBy" ||
-      p.type === "updatedBy"
-    ) {
-      formulas.set(p.key, p);
-    } else if (p.type !== "title" && p.type !== "createdTime" && p.type !== "updatedTime") {
-      byKey.set(p.key, p);
-    }
+    if (FORMULA_LIKE.has(p.type)) formulas.set(p.key, p);
+    else if (!STORED_SKIP.has(p.type)) byKey.set(p.key, p);
   }
   const computing = new Set<string>();
+  let self: FileValue | undefined;
+  const me = () => (self ??= pageFile(row, ctx.properties, ctx));
   const scope: Scope = {
     now: ctx.now,
     today: ctx.today,
     note(name) {
       const p = byKey.get(name);
-      const raw = row.properties[name];
-      if (!p) return (raw ?? null) as Value;
-      const v = cellValue(row, p);
-      if (p.type === "date") return typeof v === "string" ? parseDate(v) : null;
-      if (p.type === "relation") {
-        return relatedOf(row, p, ctx).map((d) => new LinkValue(d.id, d.title));
-      }
-      return (v ?? null) as Value;
+      if (!p) return (row.properties[name] ?? null) as Value;
+      return noteValue(row, p, ctx);
     },
     file(name) {
-      switch (name) {
-        case "name":
-        case "basename":
-          return row.title;
-        case "ctime":
-          return parseDate(row.createdAt);
-        case "mtime":
-          return parseDate(row.updatedAt);
-        case "properties":
-          return row.properties as Value;
-        case "tags": {
-          const tags = row.properties.tags;
-          return Array.isArray(tags) ? (tags as Value[]) : [];
-        }
-        default:
-          return null;
+      return fileField(me(), name);
+    },
+    self: me,
+    // A loaded page by id or title (`file("Atlas")`); its properties as stored.
+    fileOf(name) {
+      if ((ctx.depth ?? 0) >= MAX_HOPS) return null;
+      const sub = { ...ctx, properties: [], depth: (ctx.depth ?? 0) + 1 };
+      const byId = ctx.related.get(name);
+      if (byId) return pageFile(byId, undefined, sub);
+      const lower = name.toLowerCase();
+      for (const d of ctx.related.values()) {
+        if (d.title.toLowerCase() === lower) return pageFile(d, undefined, sub);
       }
+      return null;
     },
     formula(name) {
       const p = formulas.get(name);
       if (!p) return null;
       if (p.type === "createdBy") return row.createdBy ?? null;
       if (p.type === "updatedBy") return row.updatedBy ?? null;
+      if (p.type === "button") return null;
       if (p.type === "rollup") return rollupValue(row, p, ctx);
       if (computing.has(name)) throw new EvalError(`Formula "${name}" refers to itself`);
       const e = parseCached(p.config.expression ?? "");
@@ -837,25 +952,149 @@ export function toViewRow(
   };
 }
 
-// Properties a view reads through formulas or rollups for filtering, sorting or grouping: the
-// SQL engine cannot evaluate those and falls back to `runView`.
-export function needsEvaluation(spec: ViewSpec, properties: readonly PropertyLike[]): boolean {
-  const computed = new Set(
-    properties.filter((p) => p.type === "formula" || p.type === "rollup").map((p) => p.id),
-  );
+// ---- What SQL can compute (LYD-486)
+
+// How the SQL engines compute a rollup, or null when only `rollupValue` can. Both SQL engines
+// compile from this, so they agree on what they take.
+// - source: what the target reads as. "list" (items, all text), "checkbox", "column" (a document
+//   column: text, never a number), "scalar" (a stored value: text, number, or a hand-edited
+//   boolean that reads as 1/0), "count" (no target: the count of related rows), or "none" (no
+//   relation or target: the value is always null).
+// - result: "number" (a number or null) or "text" (a string or null).
+export type RollupPlan = {
+  relation: PropertyLike;
+  target: PropertyLike | null;
+  fn: NonNullable<PropertyLike["config"]["rollup"]>["function"];
+  source: "list" | "checkbox" | "column" | "scalar" | "count" | "none";
+  result: "number" | "text";
+};
+
+const COLUMN_TYPES = new Set(["title", "createdTime", "updatedTime", "createdBy", "updatedBy"]);
+const COUNTS = new Set([
+  "count",
+  "countValues",
+  "countUnique",
+  "countEmpty",
+  "countNotEmpty",
+  "percentEmpty",
+  "percentNotEmpty",
+  "sum",
+  "average",
+  "min",
+  "max",
+  "range",
+  "checked",
+  "unchecked",
+  "percentChecked",
+  "percentUnchecked",
+]);
+
+export function rollupPlan(
+  p: PropertyLike,
+  ctx: Pick<ViewContext, "properties" | "targets" | "schemas">,
+): RollupPlan | null {
+  const config = p.config.rollup;
+  if (p.type !== "rollup") return null;
+  const none = (fn: RollupPlan["fn"]): RollupPlan => ({
+    relation: p,
+    target: null,
+    fn,
+    source: "none",
+    result: "number",
+  });
+  if (!config) return none("count");
+  const fn = config.function;
+  const relation = ctx.properties.find((x) => x.id === config.relationPropertyId);
+  if (!relation) return none(fn);
+  // A relation stored in another type of property: rare, and not worth a second compiler.
+  if (relation.type !== "relation") return null;
+  if (fn === "count") return { relation, target: null, fn, source: "count", result: "number" };
+  const { target } = rollupTarget(relation, config.targetPropertyId, ctx);
+  if (!target) return { relation, target: null, fn, source: "none", result: "number" };
+  // A button has no value; JavaScript reads it as empty.
+  if (isComputed(target.type) || target.type === "button") return null;
+  const source = LIST.has(target.type)
+    ? "list"
+    : target.type === "checkbox"
+      ? "checkbox"
+      : COLUMN_TYPES.has(target.type)
+        ? "column"
+        : "scalar";
+  if (fn === "earliest" || fn === "latest") {
+    // Only where every value is text: a stored scalar may hold numbers, which these return as
+    // numbers, and checkboxes give booleans.
+    return source === "list" || source === "column"
+      ? { relation, target, fn, source, result: "text" }
+      : null;
+  }
+  // A range of dates counts days between parsed dates: JavaScript's date parsing only.
+  if (fn === "range" && DATES.has(target.type)) return null;
+  if (!COUNTS.has(fn)) return null;
+  return { relation, target, fn, source, result: "number" };
+}
+
+// Operators a compiled rollup condition takes. A number value under contains, startsWith or
+// endsWith compares its text, which SQL spells differently ("5.0"): JavaScript only.
+const NUMBER_OPS = new Set(["eq", "neq", "lt", "lte", "gt", "gte", "between", "in", "notIn"]);
+const TEXT_OPS = new Set([...NUMBER_OPS, "contains", "notContains", "startsWith", "endsWith"]);
+const EMPTY_OPS = new Set(["isEmpty", "isNotEmpty"]);
+
+// Grouping spells a number as its key (String(n)). SQL spells integers the same way, but not
+// every fraction (SQLite's printf is not correctly rounded at 17 digits): group by integer
+// results and text only.
+const INTEGERS = new Set([
+  "count",
+  "countValues",
+  "countUnique",
+  "countEmpty",
+  "countNotEmpty",
+  "checked",
+  "unchecked",
+]);
+
+export function canCompileGroup(plan: RollupPlan): boolean {
+  return plan.source === "none" || plan.result === "text" || INTEGERS.has(plan.fn);
+}
+
+export function canCompileCondition(plan: RollupPlan, op: string): boolean {
+  if (EMPTY_OPS.has(op)) return true;
+  if (plan.source === "none") return true;
+  return plan.result === "number" ? NUMBER_OPS.has(op) : TEXT_OPS.has(op);
+}
+
+// Whether a view filters, sorts or groups by something SQL cannot evaluate: a formula, a rollup
+// without a plan (or a condition its plan cannot take), or a raw Bases expression. The SQL
+// engines then fall back to `runView` over every row.
+export function needsEvaluation(
+  spec: ViewSpec,
+  properties: readonly PropertyLike[],
+  lookup: Pick<ViewContext, "targets" | "schemas"> = { targets: new Map() },
+): boolean {
+  const ctx = { ...lookup, properties };
+  const byId = new Map(properties.map((p) => [p.id, p]));
+  const compiles = (id: string, use: "sort" | "group" | { op: string }) => {
+    const p = byId.get(id);
+    // A button has no value: views are not meant to use one, and SQL never sees it.
+    if (p?.type === "button") return false;
+    if (!p || !isComputed(p.type)) return true;
+    const plan = rollupPlan(p, ctx);
+    if (!plan) return false;
+    if (use === "sort") return true;
+    return use === "group" ? canCompileGroup(plan) : canCompileCondition(plan, use.op);
+  };
   const inFilter = (n: FilterNode | null | undefined): boolean => {
     if (!n) return false;
     if (n.type === "group") return n.children.some(inFilter);
     if (n.type === "expression") return true;
-    return computed.has(n.propertyId);
+    return !compiles(n.propertyId, { op: n.op });
   };
   const c = spec.config;
   return (
     inFilter(spec.database?.filter) ||
     inFilter(c.filter) ||
-    c.sorts.some((s) => computed.has(s.propertyId)) ||
-    (!!c.groupBy && computed.has(c.groupBy.propertyId)) ||
-    (!!c.subGroupBy && computed.has(c.subGroupBy.propertyId))
+    c.sorts.some((s) => !compiles(s.propertyId, "sort")) ||
+    (!!c.groupBy && !compiles(c.groupBy.propertyId, "group")) ||
+    (!!c.subGroupBy && !compiles(c.subGroupBy.propertyId, "group"))
   );
 }
 

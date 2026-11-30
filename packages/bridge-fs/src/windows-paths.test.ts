@@ -7,14 +7,8 @@ import path from "node:path";
 
 import { fileNameFor } from "@lydie/contract";
 
-import {
-  canonicalFolder,
-  isInside,
-  isPlainRelativePath,
-  isWindowsSafeName,
-  relativeKey,
-  retryLocked,
-} from "./fs.ts";
+import { canonicalFolder, isInside, relativeKey, retryLocked } from "./node-files.ts";
+import { isPlainRelativePath, isWindowsSafeName } from "./paths.ts";
 import { cleanup, openTestVault, tempDir, writeFixture } from "./test-utils.ts";
 import type { Vault } from "./vault.ts";
 

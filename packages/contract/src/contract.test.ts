@@ -72,8 +72,10 @@ describe("parity", () => {
     }
   });
 
+  // Raised from 55,000 when a relation's choices got a filter (LYD-485): change_database_schema
+  // carries the filter schema since.
   it("keeps the agent tool list small", () => {
-    expect(JSON.stringify({ tools: toMcpTools(operations) }).length).toBeLessThan(55_000);
+    expect(JSON.stringify({ tools: toMcpTools(operations) }).length).toBeLessThan(57_000);
   });
 
   it("declares only known events", () => {

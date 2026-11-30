@@ -3,6 +3,7 @@
 //   for 2.0.0), carrying this version and a zip per architecture with the right size and sha512;
 // - a dmg and a zip per architecture, each with its blockmap, named "-unsigned" unless --signed;
 // - app-update.yml in each app: the GitHub repository (or generic URL) and the channel;
+// - `lydie.signed` in each app's package.json, which decides whether the updater installs;
 // - the code signature: valid for every build; with --signed also Developer ID, Gatekeeper and a
 //   stapled notarisation ticket.
 //
@@ -94,6 +95,13 @@ for (const arch of arches) {
   } else {
     problems.push(`${arch}: no app-update.yml, the updater would be disabled`);
   }
+  // The updater installs in place only when the packaged package.json says the build is signed
+  // (canInstallUpdates): a signed build saying otherwise would never update itself.
+  const packaged = readAsarFile(join(app, "Contents", "Resources", "app.asar"), "package.json");
+  const marked = packaged
+    ? (JSON.parse(packaged) as { lydie?: { signed?: boolean } }).lydie?.signed
+    : undefined;
+  check(marked === signed, `${arch}: package.json has lydie.signed ${marked}, expected ${signed}`);
 
   const run = (command: string, ...args: string[]) => {
     const result = spawnSync(command, args, { encoding: "utf8" });
@@ -113,6 +121,23 @@ for (const arch of arches) {
   } else {
     check(/Signature=adhoc/.test(details), `${arch}: expected an ad-hoc signature`);
   }
+}
+
+// A file at the top of an asar archive, or null. The archive starts with two pickles: the size of
+// the header pickle, then the header (its payload size, the JSON's length, the JSON); file data
+// follows it, at each entry's `offset`.
+function readAsarFile(archive: string, name: string): string | null {
+  if (!existsSync(archive)) return null;
+  const bytes = readFileSync(archive);
+  const headerSize = bytes.readUInt32LE(4);
+  const jsonLength = bytes.readUInt32LE(12);
+  const header = JSON.parse(bytes.subarray(16, 16 + jsonLength).toString("utf8")) as {
+    files: Record<string, { offset?: string; size?: number }>;
+  };
+  const entry = header.files[name];
+  if (entry?.offset === undefined || entry.size === undefined) return null;
+  const start = 8 + headerSize + Number(entry.offset);
+  return bytes.subarray(start, start + entry.size).toString("utf8");
 }
 
 if (problems.length > 0) {

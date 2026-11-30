@@ -13,7 +13,7 @@ import { join } from "node:path";
 
 import { addAttachment, collectBlobs } from "@lydie/runtime";
 
-import { sha256 } from "./fs.ts";
+import { sha256 } from "./hash.ts";
 import { cleanup, openTestVault, tempDir, writeFixture } from "./test-utils.ts";
 
 afterEach(cleanup);

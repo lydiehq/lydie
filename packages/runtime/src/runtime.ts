@@ -25,7 +25,21 @@ import { z } from "zod";
 
 import { activityDrafts, writeActivity } from "./activity.ts";
 import type { ActivityDraft, ActivityHint } from "./activity.ts";
-import { indexBody } from "./handlers/doc.ts";
+import {
+  AUTOMATION_KEY,
+  automationMarkOf,
+  enabledAutomations,
+  MAX_AUTOMATION_DEPTH,
+  runActions,
+  triggers,
+} from "./database/automations.ts";
+import type {
+  ActionSource,
+  AutomationBy,
+  AutomationMark,
+  RowChange,
+} from "./database/automations.ts";
+import { docPrepares, indexBody } from "./handlers/doc.ts";
 import { coreHandlers } from "./handlers/index.ts";
 import { createHistory, touchesOf } from "./history.ts";
 import type { History, HistoryStep } from "./history.ts";
@@ -40,7 +54,7 @@ import type {
   HistoryRow,
   Ids,
   Search,
-  Versions,
+  VersionsPort,
 } from "./ports.ts";
 import { forgetRelationKeys } from "./property-links.ts";
 import { extract as defaultExtract } from "./text.ts";
@@ -54,7 +68,7 @@ type BaseContext = {
   search: Search;
   blob: Blob | undefined;
   exports: Exports | undefined;
-  versions: Versions | undefined;
+  versions: VersionsPort | undefined;
   ids: Ids;
   extract: Extract;
   /** @deprecated Use `extract(markdown).links`. */
@@ -63,12 +77,19 @@ type BaseContext = {
 
 export type QueryContext = BaseContext & {
   tx: DbRead;
+  // What the operation's prepare step returned (`Prepare`), if it has one.
+  prepared?: unknown;
   // How far a long query has got (workspace.export), from `ExecuteOptions.onProgress`.
   progress?: (progress: { done: number; total: number }) => void;
 };
 
 export type MutationContext = BaseContext & {
   tx: DbTx;
+  // What the operation's prepare step returned (`Prepare`), if it has one.
+  prepared?: unknown;
+  // The change was made where the data is kept (a hosted restore through `VersionsPort.restore`):
+  // it is journaled here but not queued for upload, which would make it again.
+  ranRemotely?(): void;
   // One timestamp per transaction, so every row it touches agrees.
   now: string;
   // `actorRef(actor)`, for `createdBy`/`updatedBy`.
@@ -111,6 +132,15 @@ export type MutationContext = BaseContext & {
   ): Promise<unknown>;
   // Run after the transaction commits (side effects that cannot roll back, e.g. deleting bytes).
   afterCommit(fn: () => void | Promise<void>): void;
+  // A page was added to a collection or its values changed: the collection's automations may
+  // run once the operation's own work is done (see `database/automations.ts`).
+  rowChanged?(change: RowChange): void;
+  // Runs a button's actions on a page as steps of this operation (composite only).
+  runActions?(
+    by: AutomationBy,
+    source: ActionSource,
+    actions: readonly import("@lydie/contract").AutomationAction[],
+  ): Promise<{ changed: string[]; created: string[] }>;
 };
 
 export type Handler<O extends AnyOperation> = (
@@ -119,6 +149,22 @@ export type Handler<O extends AnyOperation> = (
 ) => Promise<z.input<O["output"]>>;
 
 export type Handlers<R extends Registry> = { [K in keyof R]?: Handler<R[K]> };
+
+// Work an operation does before its transaction, so the database is not held while a provider
+// reads its own storage or the network (version history). Its result is `ctx.prepared`. Inside
+// `runtime.transaction` and composite steps it runs in the open transaction instead.
+export type PrepareContext = {
+  versions: VersionsPort | undefined;
+  now: string;
+  read<T>(fn: (tx: DbRead) => Promise<T>): Promise<T>;
+};
+
+export type Prepare<O extends AnyOperation> = (
+  ctx: PrepareContext,
+  input: ParsedInputOf<O>,
+) => Promise<unknown>;
+
+export type Prepares<R extends Registry> = { [K in keyof R]?: Prepare<R[K]> };
 
 type Namespaces<R> = keyof R & string extends infer K
   ? K extends `${infer N}.${string}`
@@ -158,6 +204,10 @@ export type ExecuteOptions = {
   label?: string;
   // Progress of a long query (workspace.export: entries written of all entries).
   onProgress?: (progress: { done: number; total: number }) => void;
+  // This is an entry of an operation log being replayed (the hosted core applying an upload):
+  // what its input says automations did on the device that made it is trusted, and they are not
+  // run again (their steps are entries of the log too).
+  replay?: boolean;
 };
 
 export type RuntimeConfig<R extends Registry = Operations> = {
@@ -169,7 +219,7 @@ export type RuntimeConfig<R extends Registry = Operations> = {
   // Where workspace.export puts the zip.
   exports?: Exports;
   // Version history of bodies (doc.listVersions, doc.getVersion, doc.restoreVersion).
-  versions?: Versions;
+  versions?: VersionsPort;
   events?: Events;
   clock?: Clock;
   ids?: Ids;
@@ -233,10 +283,34 @@ type Frame = {
   events: LydieEvent[];
   entries: HistoryRow[];
   afterCommit: (() => void | Promise<void>)[];
+  replay: boolean;
+  automations: AutomationState;
+};
+
+// Automations set off during a transaction (database/automations.ts). Each top-level operation
+// runs the ones its changes set off once its own work is done, then those their changes set off.
+type AutomationState = {
+  queue: QueuedAutomation[];
+  // While an automation's or a button's actions run: whose, and how deep the chain is.
+  current: AutomationRun | null;
+  draining: boolean;
+  // Automation and page pairs that ran in this top-level operation (each runs once per page).
+  done: Set<string>;
+};
+type AutomationRun = { by: AutomationBy; depth: number; chain: readonly string[] };
+type QueuedAutomation = {
+  automation: import("@lydie/contract").Automation;
+  databaseId: string;
+  rowId: string;
+  depth: number;
+  chain: readonly string[];
 };
 
 // Handlers are checked per operation at the type level; here they are called generically.
 type LooseHandler = (ctx: QueryContext | MutationContext, input: unknown) => Promise<unknown>;
+type LoosePrepare = (ctx: PrepareContext, input: unknown) => Promise<unknown>;
+// A prepare step's result; absent: not run yet.
+type Prepared = { value: unknown } | undefined;
 
 export function createRuntime<R extends Registry = Operations>(
   config: RuntimeConfig<R>,
@@ -248,6 +322,12 @@ export function createRuntime<R extends Registry = Operations>(
   >;
   const missing = Object.keys(registry).filter((id) => !handlers[id]);
   if (missing.length > 0) throw new Error(`No handler for ${missing.join(", ")}`);
+  // A prepare step belongs to the core handler: a backend that replaces the handler (the hosted
+  // core's doc.restoreVersion) does its own work.
+  const corePrepares = docPrepares as Record<string, LoosePrepare | undefined>;
+  const coreByName = coreHandlers as Record<string, LooseHandler | undefined>;
+  const prepareOf = (id: string): LoosePrepare | undefined =>
+    handlers[id] === coreByName[id] ? corePrepares[id] : undefined;
 
   const clock = config.clock ?? { now: () => new Date() };
   const ids = config.ids ?? { uuid };
@@ -295,15 +375,60 @@ export function createRuntime<R extends Registry = Operations>(
     return { op, handler };
   }
 
-  // Runs one mutation inside an open transaction and journals it.
+  // Runs an operation's prepare step, if it has one, reading through `read`: its own read
+  // transaction before the operation's, or the open transaction when there is no before.
+  async function prepare(
+    id: string,
+    input: unknown,
+    now: string,
+    read: <T>(fn: (tx: DbRead) => Promise<T>) => Promise<T>,
+  ): Promise<Prepared> {
+    const run = prepareOf(id);
+    if (!run) return undefined;
+    return { value: await run({ versions: config.versions, now, read }, input) };
+  }
+
+  // The same before a transaction opens; the scopes are checked first, since the step may
+  // already change something elsewhere (a hosted restore).
+  function prepareBefore(
+    op: AnyOperation,
+    rawInput: unknown,
+    scopes: readonly Scope[] | "*",
+  ): Promise<Prepared> {
+    if (!prepareOf(op.id)) return Promise.resolve(undefined);
+    checkScopes(op, scopes);
+    const input = parseInput(op, rawInput);
+    return prepare(op.id, input, clock.now().toISOString(), (fn) => config.db.read(fn));
+  }
+
+  type ApplyOptions = {
+    rewrite?: SchemaRewrite | undefined;
+    undo?: boolean | undefined;
+    prepared?: Prepared;
+  };
+
+  // Runs one mutation inside an open transaction and journals it. A top-level one (not a step of
+  // a composite or of an automation) then runs the automations its changes set off.
   async function apply(
     frame: Frame,
     id: string,
     rawInput: unknown,
-    applyOptions: { rewrite?: SchemaRewrite | undefined; undo?: boolean | undefined } = {},
+    applyOptions: ApplyOptions = {},
     // Run by a composite, whose own scopes were checked: a narrow scope (inbox:write) authorises
     // the steps its operation takes on the caller's behalf.
     step = false,
+  ): Promise<unknown> {
+    const result = await applyOne(frame, id, rawInput, applyOptions, step);
+    if (!step) await drainAutomations(frame);
+    return result;
+  }
+
+  async function applyOne(
+    frame: Frame,
+    id: string,
+    rawInput: unknown,
+    applyOptions: ApplyOptions,
+    step: boolean,
   ): Promise<unknown> {
     const { op, handler } = lookup(id);
     if (op.kind !== "mutation") {
@@ -316,10 +441,20 @@ export function createRuntime<R extends Registry = Operations>(
     let pinned: Record<string, unknown> = {};
     let firstWorkspace: string | null = null;
     let journaled: Record<string, unknown> | undefined;
+    let remote = false;
+    const prepared =
+      applyOptions.prepared ?? (await prepare(id, input, frame.now, (fn) => fn(frame.tx)));
     const emitted: { event: LydieEvent; hint: ActivityHint | undefined }[] = [];
+    const changes: RowChange[] = [];
+    // A replayed entry says what automations did where it was made.
+    const replayed = frame.replay ? automationMarkOf(rawInput) : null;
     const ctx: MutationContext = {
       ...base(frame.actor, frame.sessionId),
       tx: frame.tx,
+      ...(prepared ? { prepared: prepared.value } : {}),
+      ranRemotely() {
+        remote = true;
+      },
       now: frame.now,
       actorRef: actorRef(frame.actor),
       operationId,
@@ -367,29 +502,53 @@ export function createRuntime<R extends Registry = Operations>(
       afterCommit(fn) {
         frame.afterCommit.push(fn);
       },
+      rowChanged(change) {
+        changes.push(change);
+      },
+      runActions(by, source, actions) {
+        if (!op.composite) {
+          throw new LydieError("internal", `${op.id} is not composite and cannot run actions`);
+        }
+        return runAutomated(frame, { by, depth: 0, chain: [] }, source, actions);
+      },
     };
     const result = parseOutput(op, await handler(ctx, input));
+    // A step an automation or a button took is labelled so, in the activity log and the journal.
+    const by = frame.automations.current?.by ?? replayed?.by;
     // Only this operation's own events: a composite's steps record theirs in their own `apply`.
     // Titles are read now; the rows are written together when the transaction's work is done.
     if (frame.activity) {
       const recorded = emitted.filter(({ hint }) => !hint?.quiet);
-      frame.drafts.push(...(await activityDrafts(frame.tx, recorded)));
+      const drafts = await activityDrafts(frame.tx, recorded);
+      frame.drafts.push(
+        ...(by
+          ? drafts.map((d) => ({ ...d, data: { ...d.data, automation: { ...by } } }))
+          : drafts),
+      );
     }
+    let mark: AutomationMark | null = null;
+    if (changes.length > 0 && !applyOptions.undo && !replayed && frame.actor.type !== "system") {
+      mark = await offerToAutomations(frame, changes);
+    }
+    if (by && !replayed) mark = { ...mark, by };
+    if (mark) pinned = { ...pinned, [AUTOMATION_KEY]: mark };
     if (op.composite) return result;
 
     const recorded = { ...(input as Record<string, unknown>), ...pinned };
     parseInput(op, recorded);
     const workspaceId = firstWorkspace ?? workspaceOf(recorded, result);
-    await frame.tx.oplog.append({
-      id: operationId,
-      operation: op.id,
-      input: recorded,
-      actor: frame.actor,
-      sessionId: frame.sessionId,
-      workspaceId,
-      createdAt: frame.now,
-      version: LYDIE_VERSION,
-    });
+    if (!remote) {
+      await frame.tx.oplog.append({
+        id: operationId,
+        operation: op.id,
+        input: recorded,
+        actor: frame.actor,
+        sessionId: frame.sessionId,
+        workspaceId,
+        createdAt: frame.now,
+        version: LYDIE_VERSION,
+      });
+    }
     const inverse = op.undo === "inverse" ? steps.reverse() : null;
     const entry: HistoryRow = {
       id: operationId,
@@ -411,6 +570,116 @@ export function createRuntime<R extends Registry = Operations>(
     return result;
   }
 
+  // The changes an operation reported, offered to their collections' automations: those they set
+  // off are queued. Returns what to pin into the operation's logged input (null: no collection
+  // involved has automations).
+  async function offerToAutomations(
+    frame: Frame,
+    changes: readonly RowChange[],
+  ): Promise<AutomationMark | null> {
+    const store = frame.tx.databases;
+    if (!store) return null;
+    const run = frame.automations.current;
+    const depth = run?.depth ?? 0;
+    const chain = run?.chain ?? [];
+    const now = new Date(frame.now);
+    const when = { me: personOf(frame.actor), now: now.getTime(), today: automationToday(now) };
+    let offered = false;
+    const stopped: { id: string; name: string }[] = [];
+    for (const databaseId of new Set(changes.map((c) => c.databaseId))) {
+      const database = await store.get(databaseId);
+      if (!database || database.deletedAt) continue;
+      const automations = enabledAutomations(database.config);
+      if (automations.length === 0) continue;
+      offered = true;
+      const properties = await store.properties(databaseId);
+      for (const change of changes) {
+        if (change.databaseId !== databaseId) continue;
+        for (const automation of automations) {
+          if (!triggers(automation, change, properties, when)) continue;
+          // An automation never sets itself off again within one chain.
+          if (chain.includes(automation.id)) continue;
+          if (depth >= MAX_AUTOMATION_DEPTH) {
+            if (!stopped.some((s) => s.id === automation.id)) {
+              stopped.push({ id: automation.id, name: automation.name });
+            }
+            continue;
+          }
+          frame.automations.queue.push({
+            automation,
+            databaseId,
+            rowId: change.rowId,
+            depth,
+            chain,
+          });
+        }
+      }
+    }
+    if (!offered) return null;
+    return { ran: true, ...(stopped.length > 0 ? { stopped } : {}) };
+  }
+
+  // Runs actions as steps of the frame's current operation, labelled with whose they are.
+  async function runAutomated(
+    frame: Frame,
+    run: AutomationRun,
+    source: ActionSource,
+    actions: readonly import("@lydie/contract").AutomationAction[],
+  ) {
+    const previous = frame.automations.current;
+    frame.automations.current = run;
+    try {
+      return await runActions(actions, source, {
+        tx: frame.tx,
+        now: frame.now,
+        me: personOf(frame.actor),
+        exec: (id, input) => apply(frame, id, input, {}, true),
+      });
+    } finally {
+      frame.automations.current = previous;
+    }
+  }
+
+  // Runs the automations a top-level operation set off, and those their changes set off, in order.
+  async function drainAutomations(frame: Frame): Promise<void> {
+    const state = frame.automations;
+    if (state.draining || state.queue.length === 0) return;
+    state.draining = true;
+    try {
+      for (let item = state.queue.shift(); item; item = state.queue.shift()) {
+        const { automation, databaseId, rowId } = item;
+        const key = `${automation.id}:${rowId}`;
+        if (state.done.has(key)) continue;
+        state.done.add(key);
+        const row = await frame.tx.docs.get(rowId);
+        if (!row || row.deletedAt || row.parentId !== databaseId) continue;
+        const properties = (await frame.tx.databases?.properties(databaseId)) ?? [];
+        try {
+          await runAutomated(
+            frame,
+            {
+              by: { kind: "automation", id: automation.id, name: automation.name },
+              depth: item.depth + 1,
+              chain: [...item.chain, automation.id],
+            },
+            { properties, row },
+            automation.actions,
+          );
+        } catch (error) {
+          if (!(error instanceof LydieError)) throw error;
+          throw new LydieError(error.code, `Automation "${automation.name}": ${error.message}`, {
+            ...(error.hint ? { hint: error.hint } : {}),
+            ...(error.details !== undefined ? { details: error.details } : {}),
+          });
+        }
+      }
+    } finally {
+      state.queue.length = 0;
+      state.done.clear();
+      state.draining = false;
+    }
+  }
+
   function newFrame(tx: DbTx, options: ExecuteOptions | undefined): Frame {
     const actor = options?.actor ?? config.actor;
     const frame: Frame = {
@@ -426,6 +695,8 @@ export function createRuntime<R extends Registry = Operations>(
       events: [],
       entries: [],
       afterCommit: [],
+      replay: options?.replay ?? false,
+      automations: { queue: [], current: null, draining: false, done: new Set() },
     };
     frame.tx = frameTx(tx, frame);
     return frame;
@@ -483,9 +754,15 @@ export function createRuntime<R extends Registry = Operations>(
     limit: config.historyLimit ?? 200,
     coalesceMs: config.coalesceMs ?? 1500,
     async run(step, scope) {
+      // Inverses with a prepare step (a hosted restore) do it before the transaction, in order.
+      const prepared: Prepared[] = [];
+      for (const s of step.inverse) {
+        const { op } = lookup(s.op);
+        prepared.push(await prepareBefore(op, s.input, config.scopes ?? "*"));
+      }
       const { frame } = await inTransaction({ scope }, async (f) => {
-        for (const s of step.inverse) {
-          await apply(f, s.op, s.input, { rewrite: s.rewrite, undo: true });
+        for (const [i, s] of step.inverse.entries()) {
+          await apply(f, s.op, s.input, { rewrite: s.rewrite, undo: true, prepared: prepared[i] });
         }
         await f.tx.history?.markUndone(step.entryIds, f.now);
       });
@@ -495,20 +772,29 @@ export function createRuntime<R extends Registry = Operations>(
 
   async function execute(id: string, rawInput: unknown, options?: ExecuteOptions) {
     const { op, handler } = lookup(id);
+    const scopes = options?.scopes ?? config.scopes ?? "*";
     if (op.kind === "query") {
-      checkScopes(op, options?.scopes ?? config.scopes ?? "*");
+      checkScopes(op, scopes);
       const input = parseInput(op, rawInput);
       const actor = options?.actor ?? config.actor;
       const progress = options?.onProgress ? { progress: options.onProgress } : {};
+      const prepared = await prepareBefore(op, input, scopes);
+      const before = prepared ? { prepared: prepared.value } : {};
       return config.db.read(async (tx) =>
         parseOutput(
           op,
-          await handler({ ...base(actor, options?.sessionId ?? null), tx, ...progress }, input),
+          await handler(
+            { ...base(actor, options?.sessionId ?? null), tx, ...progress, ...before },
+            input,
+          ),
         ),
       );
     }
     preExtract(rawInput);
-    const { result, frame } = await inTransaction(options, (f) => apply(f, id, rawInput));
+    const prepared = await prepareBefore(op, rawInput, scopes);
+    const { result, frame } = await inTransaction(options, (f) =>
+      apply(f, id, rawInput, { prepared }),
+    );
     if (options?.history !== false) {
       const step = stepOf(frame, options?.label ?? op.summary, options);
       if (step) history.record(step);
@@ -527,9 +813,12 @@ export function createRuntime<R extends Registry = Operations>(
           const { op, handler } = lookup(id);
           if (op.kind === "mutation") return apply(f, id, input);
           checkScopes(op, f.scopes);
+          const parsed = parseInput(op, input);
+          const prepared = await prepare(id, parsed, f.now, (fn) => fn(f.tx));
+          const before = prepared ? { prepared: prepared.value } : {};
           return parseOutput(
             op,
-            await handler({ ...base(f.actor, f.sessionId), tx: f.tx }, parseInput(op, input)),
+            await handler({ ...base(f.actor, f.sessionId), tx: f.tx, ...before }, parsed),
           );
         }),
       ),
@@ -691,6 +980,19 @@ function parseOutput(op: AnyOperation, output: unknown): unknown {
     });
   }
   return result.data;
+}
+
+// The person behind an actor: an agent acts for one; the system for nobody.
+function personOf(actor: Actor): string | null {
+  if (actor.type === "user") return actor.id;
+  if (actor.type === "agent") return actor.onBehalfOf;
+  return null;
+}
+
+// The day an automation runs, on the device that runs it.
+function automationToday(now: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
 function workspaceOf(input: Record<string, unknown>, output: unknown): string | null {

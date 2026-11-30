@@ -41,11 +41,12 @@ if (choice.scope.kind === "hosted") {
     secrets: platform.secrets,
     session,
     openStore: ({ dbFilename, mode }) => openWebStore({ dbFilename, mode }),
-    createRuntime: ({ store, actor }) =>
+    createRuntime: ({ store, actor, versions }) =>
       createRuntime<Operations>({
         ...store.ports,
         registry: handledOperations(),
         blob,
+        versions, // version history is the server's (createHostedVersions)
         events: hub.port,
         extract: markdownExtract,
         actor,

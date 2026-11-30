@@ -3,6 +3,7 @@
 // when grouped. A row's title is a link to its page.
 import { docPath, PageLink } from "@lydie/plugin-api";
 import {
+  ButtonValue,
   isEmptyValue,
   PropertyValueView,
   relatedRows,
@@ -247,6 +248,13 @@ const ListRow = memo(function ListRow({
           <span className="ml-auto flex min-w-0 items-center gap-3 overflow-hidden">
             {columns.slice(1).map((c) => {
               const value = rowValue(c.property, row);
+              if (c.property.type === "button") {
+                return (
+                  <span key={c.property.id} className="flex max-w-48 min-w-0 shrink-0">
+                    <ButtonValue property={c.property} rowId={row.id} />
+                  </span>
+                );
+              }
               if (isEmptyValue(value)) return null;
               return (
                 <span

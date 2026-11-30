@@ -1,11 +1,12 @@
 // Properties belong to collections: a page in one shows its own keys the collection does not list
 // (and can add them under the same key); a page outside one keeps its frontmatter, and "Add
-// property" turns the parent into a collection (one undo step) or moves the page into one.
+// property" adds a key to that page alone or moves the page into a collection. A page is never
+// turned into a collection from here.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { BackendProvider, HostProvider, setConnectedPages } from "@lydie/plugin-api";
 import type { Backend, HostBridge, LiveState } from "@lydie/plugin-api";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
 import { PropertiesPanel } from "./PropertiesPanel.tsx";
 
@@ -167,7 +168,7 @@ describe("a page outside a collection", () => {
     expect(screen.queryByRole("button", { name: "full-width settings" })).toBeNull();
   });
 
-  test("keeps its frontmatter editable and offers no free add", async () => {
+  test("keeps its frontmatter editable", async () => {
     rows[`doc.get:${PAGE}`] = [
       { document: document(PAGE, "Loose", null, { Points: 3 }), body: null },
     ];
@@ -181,13 +182,9 @@ describe("a page outside a collection", () => {
     expect(executed.map((e) => [e.id, e.input])).toEqual([
       ["doc.setProperties", { id: PAGE, set: { Points: 5 }, unset: [] }],
     ]);
-    // "Add property" explains collections instead of adding a key.
-    await press(screen.getByRole("button", { name: "Add property" }));
-    expect(screen.getByText("Properties are shared by the pages of a collection.")).toBeDefined();
-    expect(screen.queryByLabelText("Property name")).toBeNull();
   });
 
-  test("with a parent: makes the parent a collection with this page's keys, one undo step", async () => {
+  test("with a parent: adds a key to this page, never makes the parent a collection", async () => {
     rows[`doc.get:${PAGE}`] = [
       {
         document: document(PAGE, "Loose", PARENT, { Tags: ["a", "b"], Points: 3 }),
@@ -201,50 +198,16 @@ describe("a page outside a collection", () => {
     ];
     show(PAGE);
     await press(screen.getByRole("button", { name: "Add property" }));
-    expect(
-      screen.getByText("Trips will show its 2 sub-pages as a collection. Its text stays."),
-    ).toBeDefined();
+    expect(screen.getByText("Adds a property to this page only.")).toBeDefined();
+    expect(screen.queryByText(/a collection$/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Move to a collection…" })).toBeDefined();
     fireEvent.change(screen.getByLabelText("Property name"), { target: { value: "Due" } });
     await press(screen.getByRole("button", { name: "Date" }));
-    await press(screen.getByRole("button", { name: "Make Trips a collection" }));
-    await waitFor(() => expect(transactions[0]?.ops.length).toBe(4));
-    expect(executed).toEqual([]);
-    expect(transactions).toEqual([
-      {
-        label: "Make Trips a collection",
-        ops: [
-          { id: "database.create", input: { workspaceId: "ws", documentId: PARENT } },
-          {
-            id: "database.addProperty",
-            input: {
-              databaseId: PARENT,
-              name: "Tags",
-              key: "Tags",
-              type: "multiSelect",
-              config: {
-                options: [
-                  { name: "a", color: "default" },
-                  { name: "b", color: "default" },
-                ],
-              },
-            },
-          },
-          {
-            id: "database.addProperty",
-            input: {
-              databaseId: PARENT,
-              name: "Points",
-              key: "Points",
-              type: "number",
-              config: {},
-            },
-          },
-          {
-            id: "database.addProperty",
-            input: { databaseId: PARENT, name: "Due", type: "date", config: {} },
-          },
-        ],
-      },
+    const dialog = screen.getByRole("dialog", { name: "Add property" });
+    await press(within(dialog).getByRole("button", { name: "Add property" }));
+    expect(transactions).toEqual([]);
+    expect(executed.map((e) => [e.id, e.input])).toEqual([
+      ["doc.setProperties", { id: PAGE, set: { Due: null }, unset: [] }],
     ]);
   });
 
@@ -260,8 +223,9 @@ describe("a page outside a collection", () => {
     try {
       show(PAGE);
       await press(screen.getByRole("button", { name: "Add property" }));
-      expect(screen.getByText("Adds a key to this page's frontmatter.")).toBeDefined();
-      expect(screen.queryByText("Properties are shared by the pages of a collection.")).toBeNull();
+      expect(screen.getByText("Adds a property to this page only.")).toBeDefined();
+      // A collection would mean nothing to the repository.
+      expect(screen.queryByRole("button", { name: "Move to a collection…" })).toBeNull();
       fireEvent.change(screen.getByLabelText("Property name"), { target: { value: "sidebar" } });
       await press(screen.getByRole("button", { name: "Checkbox" }));
       const dialog = screen.getByRole("dialog", { name: "Add property" });

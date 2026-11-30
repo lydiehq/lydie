@@ -1,4 +1,6 @@
-import { createHash, randomBytes } from "node:crypto";
+// The files port on a directory of this disk: `node:fs` and @parcel/watcher (FSEvents, inotify,
+// ReadDirectoryChangesW). The default for `openVault`.
+import { randomBytes } from "node:crypto";
 import { realpathSync } from "node:fs";
 import {
   lstat,
@@ -14,49 +16,107 @@ import {
 } from "node:fs/promises";
 import path, { basename, dirname, join } from "node:path";
 
-import { TEMP_MARKER } from "./paths.ts";
+import watcher from "@parcel/watcher";
+
+import type { VaultChange, VaultDirEntry, VaultFiles, VaultPath } from "./files.ts";
+import { isPlainRelativePath, TEMP_MARKER } from "./paths.ts";
+import { IGNORED } from "./watch.ts";
 
 // `path`, `path.win32` or `path.posix`: tests pass `win32` to check the Windows rules anywhere.
 type PlatformPath = typeof path.posix;
 
-export function sha256(data: Uint8Array | string): string {
-  return createHash("sha256").update(data).digest("hex");
-}
+// Test hook: runs after the temp file is complete and before it replaces the target, so a test can
+// simulate a crash at the worst moment. Paths are absolute.
+export type WriteHooks = { beforeRename?(temp: string, target: string): void | Promise<void> };
 
-const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+export type NodeVaultFilesOptions = { hooks?: WriteHooks };
 
-// Text of a UTF-8 file, keeping a BOM (offsets in @lydie/markdown are into this string). null when
-// the bytes are not valid UTF-8: such files are never indexed and never written.
-export function decodeUtf8(bytes: Uint8Array): string | null {
-  try {
-    return decoder.decode(bytes);
-  } catch {
-    return null;
-  }
-}
-
-export type FileRead = {
-  text: string | null;
-  bytes: Uint8Array;
-  hash: string;
-  mtime: number;
-  size: number;
-};
-
-export async function readFileState(path: string): Promise<FileRead | null> {
-  try {
-    const [bytes, info] = await Promise.all([readFile(path), stat(path)]);
-    return {
-      text: decodeUtf8(bytes),
-      bytes,
-      hash: sha256(bytes),
-      mtime: Math.floor(info.mtimeMs),
-      size: info.size,
-    };
-  } catch (error) {
-    if (isMissing(error)) return null;
-    throw error;
-  }
+// `root`: the folder's absolute (real) path.
+export function nodeVaultFiles(root: string, options: NodeVaultFilesOptions = {}): VaultFiles {
+  const abs = (path: VaultPath) => (path === "" ? root : join(root, path));
+  return {
+    async stat(path) {
+      try {
+        const info = await lstat(abs(path));
+        return {
+          kind: info.isFile() ? "file" : info.isDirectory() ? "dir" : "other",
+          mtime: Math.floor(info.mtimeMs),
+          size: info.size,
+        };
+      } catch (error) {
+        if (isMissing(error)) return null;
+        throw error;
+      }
+    },
+    async list(dir) {
+      try {
+        const dirents = await readdir(abs(dir), { withFileTypes: true });
+        return dirents.map((d): VaultDirEntry => ({
+          name: d.name,
+          kind: d.isFile() ? "file" : d.isDirectory() ? "dir" : "other",
+        }));
+      } catch (error) {
+        if (isMissing(error) || (error as NodeJS.ErrnoException).code === "EACCES") return null;
+        throw error;
+      }
+    },
+    async read(path) {
+      try {
+        const full = abs(path);
+        const [bytes, info] = await Promise.all([readFile(full), stat(full)]);
+        return { bytes, mtime: Math.floor(info.mtimeMs), size: info.size };
+      } catch (error) {
+        if (isMissing(error)) return null;
+        throw error;
+      }
+    },
+    async readText(path) {
+      try {
+        return await readFile(abs(path), "utf8");
+      } catch (error) {
+        if (isMissing(error)) return null;
+        throw error;
+      }
+    },
+    write: (path, data) => atomicWrite(abs(path), data, options.hooks),
+    move: (from, to) => move(abs(from), abs(to)),
+    remove: (path, removeOptions) => remove(abs(path), removeOptions),
+    removeIfEmpty: (dir) => removeIfEmpty(abs(dir)),
+    async mkdir(path) {
+      await mkdir(abs(path), { recursive: true });
+    },
+    contains: async (path, containsOptions) =>
+      (await resolveInside(root, path, containsOptions)) !== null,
+    async watch(listener) {
+      const subscription = await watcher.subscribe(
+        root,
+        (error, events) => {
+          if (error) {
+            listener([{ type: "rescan" }]);
+            return;
+          }
+          const changes: VaultChange[] = [];
+          for (const event of events) {
+            // Vault-relative with forward slashes, whatever the OS reported.
+            const rel = relativeKey(root, event.path);
+            if (rel === null || rel === "") continue;
+            // On Windows a ":" is a drive or an alternate data stream of another file, never a
+            // name: such a path is not a key.
+            if (process.platform === "win32" && rel.includes(":")) continue;
+            changes.push({ type: event.type, path: rel });
+          }
+          if (changes.length) listener(changes);
+        },
+        // On Windows the default probes for Watchman first, which prints an error when it is not
+        // installed; the native backend is what is used anyway.
+        {
+          ignore: IGNORED,
+          ...(process.platform === "win32" ? { backend: "windows" as const } : {}),
+        },
+      );
+      return { close: () => subscription.unsubscribe() };
+    },
+  };
 }
 
 export function isMissing(error: unknown): boolean {
@@ -64,7 +124,7 @@ export function isMissing(error: unknown): boolean {
   return code === "ENOENT" || code === "ENOTDIR";
 }
 
-export async function exists(path: string): Promise<boolean> {
+async function exists(path: string): Promise<boolean> {
   try {
     await lstat(path);
     return true;
@@ -74,23 +134,10 @@ export async function exists(path: string): Promise<boolean> {
   }
 }
 
-export async function isDirectory(path: string): Promise<boolean> {
-  try {
-    return (await lstat(path)).isDirectory();
-  } catch (error) {
-    if (isMissing(error)) return false;
-    throw error;
-  }
-}
-
-// Test hook: runs after the temp file is complete and before it replaces the target, so a test can
-// simulate a crash at the worst moment.
-export type WriteHooks = { beforeRename?(temp: string, target: string): void | Promise<void> };
-
 // Writes `data` next to `target` under a hidden temp name, flushes it, then renames it over the
 // target. A crash at any point leaves either the old or the new file, never a partial one.
-// Leftover temp files are hidden (never indexed) and removed by `removeTempFiles`. Resolves the
-// written file's mtime and size (a rename keeps them), as `readFileState` would report them.
+// Leftover temp files are hidden (never indexed) and removed by the next full scan. Resolves the
+// written file's mtime and size (a rename keeps them), as `stat` would report them.
 export async function atomicWrite(
   target: string,
   data: Uint8Array | string,
@@ -124,9 +171,7 @@ export async function atomicWrite(
   return { mtime: Math.floor(info.mtimeMs), size: info.size };
 }
 
-// Moves a file or folder, creating the destination's parent. Refuses to overwrite. Returns false
-// when there is nothing at `from` (another program moved or deleted it first).
-export async function move(from: string, to: string): Promise<boolean> {
+async function move(from: string, to: string): Promise<boolean> {
   if (from === to) return true;
   if (!(await exists(from))) return false;
   // A case-only rename on a case-insensitive disk: `to` "exists" because it is `from`.
@@ -175,8 +220,7 @@ const LOCK_DELAYS = [10, 20, 40, 80, 150, 250, 450];
 
 export type RetryOptions = { platform?: NodeJS.Platform; delays?: readonly number[] };
 
-// Removes `dir` if it is empty (ignoring .DS_Store). Returns whether it is gone.
-export async function removeIfEmpty(dir: string): Promise<boolean> {
+async function removeIfEmpty(dir: string): Promise<boolean> {
   try {
     const names = await readdir(dir);
     if (names.some((n) => n !== ".DS_Store")) return false;
@@ -187,13 +231,6 @@ export async function removeIfEmpty(dir: string): Promise<boolean> {
     if (isMissing(error)) return true;
     return false;
   }
-}
-
-// Deletes temp files left by an interrupted `atomicWrite` in `dir` (not recursive).
-export async function removeTempFiles(dir: string, names: readonly string[]): Promise<void> {
-  await Promise.all(
-    names.filter((n) => n.includes(TEMP_MARKER)).map((n) => rm(join(dir, n), { force: true })),
-  );
 }
 
 // ---- Paths from untrusted data (`.lydie/` travels with a shared vault)
@@ -225,30 +262,6 @@ export function relativeKey(
   const rel = relativeIn(root, absolute, paths);
   if (rel === null || paths.sep === "/") return rel;
   return rel.split(paths.sep).join("/");
-}
-
-// Names Windows cannot hold or reads as something else: a ":" (a drive, or an alternate data
-// stream of another file), a device name ("CON", "nul.md"), a trailing dot or space (dropped,
-// so the name would be another file's). They are refused in paths from data on Windows only:
-// elsewhere they are ordinary names.
-const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i;
-export function isWindowsSafeName(name: string): boolean {
-  return !name.includes(":") && !WINDOWS_RESERVED.test(name.trimEnd()) && !/[. ]$/.test(name);
-}
-
-// A plain vault-relative path: forward slashes, no empty, `.` or `..` segments, not absolute, no
-// backslashes, NUL or a drive letter, and on Windows no name it would read as another file.
-export function isPlainRelativePath(
-  value: unknown,
-  platform: NodeJS.Platform = process.platform,
-): value is string {
-  if (typeof value !== "string" || value === "" || value.length > 4096) return false;
-  if (/[\\\0]/.test(value) || /^[a-z]:/i.test(value) || value.startsWith("/")) return false;
-  return value
-    .split("/")
-    .every(
-      (p) => p !== "" && p !== "." && p !== ".." && (platform !== "win32" || isWindowsSafeName(p)),
-    );
 }
 
 // The real path of a folder, used as its identity (the database and the MCP token are found by
