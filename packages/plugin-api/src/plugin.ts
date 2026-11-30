@@ -8,7 +8,13 @@
 // run in the page itself.
 import type { ChildEntry, OperationId, TabPath, TabState } from "@lydie/contract";
 import type { AnyExtension, Editor, JSONContent, SlashCommandItem } from "@lydie/editor";
-import type { AppLock, DownloadOptions, DownloadResult, FileFilter } from "@lydie/platform";
+import type {
+  AppLock,
+  DownloadOptions,
+  DownloadResult,
+  FileFilter,
+  Updater,
+} from "@lydie/platform";
 import type { ConfirmOptions } from "@lydie/ui";
 import type { ComponentType, ReactNode } from "react";
 
@@ -22,6 +28,8 @@ export type {
   DownloadOptions,
   DownloadProgress,
   DownloadResult,
+  UpdateState,
+  Updater,
 } from "@lydie/platform";
 
 export type Disposable = () => void;
@@ -482,7 +490,8 @@ export type AppApi = {
     filters?: FileFilter[];
   }): Promise<boolean>;
   editor: EditorFacilities;
-  // The next three need the "device" permission; without it they are absent.
+  // `shortcuts`, `appLock`, `updater` and `screenCapture` need the "device" permission; without it
+  // they are absent.
   // System-wide shortcuts the shell owns (desktop only; absent elsewhere). The quick-capture
   // accelerator uses Electron's syntax ("CommandOrControl+Shift+Space"), null when off.
   shortcuts?: {
@@ -501,6 +510,10 @@ export type AppApi = {
       url: string,
     ): Promise<{ status: number; contentType: string | null; text: string; url: string }>;
   };
+  // The app's updater ("device"; absent where the shell has none: the browser, development
+  // builds). @lydie/platform's: a state with `onStateChange`, `check`, `download` and
+  // `restartToUpdate`.
+  updater?: Updater;
   // Privacy mode (desktop only; absent elsewhere): keeps the app's windows out of screenshots,
   // screen recordings, screen sharing and window previews. `supported` is false on Linux.
   screenCapture?: {
@@ -582,8 +595,8 @@ export type PluginContext = {
 // "account": the hosted account (`services.account`: sign-in, workspaces, hosted operations) and
 //   renaming the workspace (`services.renameWorkspace`).
 // "vault": the open folder (`services.vault`: its settings, the local MCP server).
-// "device": the app lock, privacy mode and system-wide shortcuts (`appLock`, `screenCapture`,
-//   `shortcuts`).
+// "device": the app lock, privacy mode, system-wide shortcuts and app updates (`appLock`,
+//   `screenCapture`, `shortcuts`, `updater`).
 // "plugins": turning plugins on and off (`plugins.setEnabled`).
 // "agents": starting coding agents on this device and talking to them (`services.agents`).
 export type PluginPermission = "account" | "vault" | "device" | "plugins" | "agents";

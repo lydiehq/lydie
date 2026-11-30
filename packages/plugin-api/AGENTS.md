@@ -83,7 +83,7 @@ definePlugin({ id, name, description?, essential?, permissions?, activate(ctx) �
 //   already started is not started. activate throwing removes everything it registered.
 PluginPermission = "account" | "vault" | "device" | "plugins" | "agents"   // what the plugin's app may reach:
 //   account → services.account, services.renameWorkspace; vault → services.vault; device →
-//   appLock, screenCapture, shortcuts; plugins → plugins.setEnabled (throws without); agents →
+//   appLock, screenCapture, shortcuts, updater; plugins → plugins.setEnabled (throws without); agents →
 //   services.agents. Without the
 //   permission the member is absent. services.collab and services.about are everyone's.
 ctx: { plugin, app /* this plugin's */, fail(error) /* a lazily loaded plugin could not start:
@@ -163,6 +163,9 @@ AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, si
   //   reads and writes (`plugin:shared:<key>`), for a setting one plugin writes for another
   shortcuts?: { quickCapture(), setQuickCapture(accelerator | null) },   // desktop only
   appLock?: AppLock   // @lydie/platform's; the lock screen is the shell's, desktop only
+  updater?: Updater   // @lydie/platform's (state, onStateChange, check, download, restartToUpdate;
+  //   UpdateState "available" has releaseUrl and installable); absent where the shell has none
+  //   (`capabilities.updater` false: the browser, development builds)
   screenCapture?: { state() → { blocked, supported }, setBlocked(blocked) },   // privacy mode, desktop only
   net?: { getText(url) → { status, contentType, text, url } } }   // an https GET by the shell, outside
   //   CORS (desktop only; @lydie/platform `Net`): feeds without CORS headers. Everyone's, no permission
