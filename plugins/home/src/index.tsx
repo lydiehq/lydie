@@ -7,6 +7,7 @@ import { HomeLink } from "./HomeLink.tsx";
 import { HomeView } from "./HomeView.tsx";
 import { recentKey, recordOpen } from "./recents.ts";
 import type { Opened } from "./recents.ts";
+import { WelcomeImports } from "./WelcomeImports.tsx";
 
 export const homePlugin = definePlugin({
   id: "home",
@@ -22,6 +23,8 @@ export const homePlugin = definePlugin({
     });
     // Above the documents (10).
     ctx.sidebar.register({ id: "home", order: 2, component: HomeLink });
+    // Ways to import, under the title of the Getting started page a new workspace opens on.
+    ctx.documents.register({ id: "home.imports", slot: "header", component: WelcomeImports });
     ctx.commands.register({
       id: "home.open",
       title: "Go to home",

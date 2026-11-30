@@ -45,7 +45,8 @@ connected OAuth apps with Disconnect, hosted API URL, personal API tokens of the
 create with access (read and write, read only, or add to the inbox only: `inbox:write`) and
 expiry, secret shown once and filled into the configs, revoke), Import and export
 (`pages/ImportExport.tsx`, `/settings/import-export`; Import: the `importer` contributions by
-`order`, each with Import, which opens `ImportDialog.tsx` in the page (not an overlay): the
+`order`, each with Import, which opens `ImportDialog.tsx` in the page (not an overlay; the open
+importer is the page's path, `/settings/import-export/notion`, so Home can open one directly): the
 importer's instructions, a drop zone and "Choose file…", reading with progress (Stop), a summary
 (`import-summary.ts`: pages, collections with their pages, files and their size) with what did not
 carry over, then `runImport` with a progress bar per phase (Stop keeps what was written), and the
