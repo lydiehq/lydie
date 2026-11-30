@@ -15,6 +15,13 @@ old app (v1) is at the `v1` tag.
   so macOS asks you to confirm the first time; the release notes say how.
 - **Browser**: [app.lydie.co](https://app.lydie.co), no account needed.
 
+## Community
+
+- **Questions, ideas and your setups**: [GitHub Discussions](https://github.com/lydiehq/lydie/discussions).
+  The [roadmap](https://github.com/lydiehq/lydie/discussions/34) is pinned there.
+- **Bugs**: [open an issue](https://github.com/lydiehq/lydie/issues).
+- **Reddit**: [r/lydie](https://www.reddit.com/r/lydie/).
+
 ## Running
 
 Requires [Bun](https://bun.sh) 1.4 or later.
