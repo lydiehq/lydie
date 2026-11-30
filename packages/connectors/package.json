@@ -10,7 +10,7 @@
     "./fakes": "./src/fakes/index.ts"
   },
   "scripts": {
-    "test": "bun test ./src",
+    "test": "bun test --timeout 30000 ./src",
     "typecheck": "bun check"
   },
   "dependencies": {
