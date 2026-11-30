@@ -443,7 +443,129 @@ describe("link preview and menu", () => {
     expect(await blocks()).toEqual(["before", "after one", "pic", "after two"]);
     expect(await editor.locator("img").count()).toBe(1);
   });
+
+  // Uploads files through the slash menu's "Image or file" into a new note.
+  async function upload(
+    title: string,
+    files: { name: string; mimeType: string; buffer: Buffer }[],
+  ) {
+    const chooser = page.waitForEvent("filechooser");
+    chooser.catch(() => {});
+    await note(title, "before");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("/image", { delay: 20 });
+    await page
+      .getByRole("listbox", { name: "Insert block" })
+      .getByRole("option", { name: /Image or file/, selected: true })
+      .waitFor();
+    await page.keyboard.press("Enter");
+    await (await chooser).setFiles(files);
+  }
+
+  test("an uploaded PDF shows its pages, not a page that does not exist", async () => {
+    await upload("Papers", [
+      { name: "spec.pdf", mimeType: "application/pdf", buffer: pdfWithPages(2) },
+    ]);
+    const editor = activeEditor(page);
+    const embed = editor.locator("[data-testid=file-embed][data-kind=pdf]");
+    await embed.waitFor();
+    expect(await embed.innerText()).toMatch(/spec\.pdf\s*PDF · \d+ B/);
+    expect(await embed.getByRole("link", { name: "Download" }).getAttribute("download")).toBe(
+      "spec.pdf",
+    );
+    expect(await editor.innerText()).not.toContain("does not exist yet");
+
+    const viewer = embed.getByTestId("pdf-viewer");
+    await until(async () => (await viewer.getAttribute("data-pages")) === "2", 15_000, "opened");
+    const first = viewer.locator("[data-testid=pdf-page][data-page='1'][data-drawn]");
+    await first.waitFor({ timeout: 15_000 });
+    // pdf.js drew the page's text: dark pixels on the white page.
+    const inked = await first.locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
+      const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+      let dark = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i]! < 100 && data[i + 3]! > 0) dark++;
+      return dark;
+    });
+    expect(inked).toBeGreaterThan(50);
+    await shot("pdf");
+  });
+
+  test("other files show a card or a player, and a missing file says so", async () => {
+    await upload("Files", [
+      { name: "notes.zip", mimeType: "application/zip", buffer: Buffer.alloc(2048, 1) },
+      { name: "tone.wav", mimeType: "audio/wav", buffer: silentWav() },
+    ]);
+    const editor = activeEditor(page);
+    const card = editor.locator("[data-testid=file-embed][data-kind=file]");
+    await card.waitFor();
+    expect(await card.innerText()).toMatch(/notes\.zip\s*ZIP · 2 KB/);
+    expect(await card.getByRole("link", { name: "Download" }).getAttribute("download")).toBe(
+      "notes.zip",
+    );
+    const audio = editor.locator("[data-testid=file-embed][data-kind=audio] audio[controls]");
+    await audio.waitFor();
+    expect(await audio.getAttribute("src")).toMatch(/^blob:/);
+    await shot("file-card");
+
+    await note("Missing file", "![[gone.pdf]]");
+    const missing = activeEditor(page).locator("[data-testid=file-embed][data-kind=missing]");
+    await missing.waitFor();
+    expect(await missing.innerText()).toBe("File not found: gone.pdf");
+    expect(await activeEditor(page).getByRole("button", { name: "Create note" }).count()).toBe(0);
+
+    // A page whose title looks like a file name is still a page.
+    await note("Notes 1.2", "versioned text");
+    await note("Versions", "![[Notes 1.2]]");
+    await activeEditor(page).getByTestId("embed").getByText("versioned text").waitFor();
+  });
 });
+
+// A PDF of `pages` US-letter pages, each with a line of large text, with a correct xref table.
+function pdfWithPages(pages: number): Buffer {
+  const objects: string[] = [];
+  const kids = Array.from({ length: pages }, (_, i) => `${4 + i * 2} 0 R`).join(" ");
+  objects.push("<< /Type /Catalog /Pages 2 0 R >>");
+  objects.push(`<< /Type /Pages /Kids [${kids}] /Count ${pages} >>`);
+  objects.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+  for (let i = 0; i < pages; i++) {
+    const stream = `BT /F1 48 Tf 72 640 Td (Page ${i + 1} of the spec) Tj ET`;
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`,
+    );
+    objects.push(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+  }
+  let body = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objects.forEach((object, i) => {
+    offsets.push(body.length);
+    body += `${i + 1} 0 obj\n${object}\nendobj\n`;
+  });
+  const xref = body.length;
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) body += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(body, "latin1");
+}
+
+// A tenth of a second of 8 kHz mono silence.
+function silentWav(): Buffer {
+  const samples = 800;
+  const wav = Buffer.alloc(44 + samples);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(36 + samples, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(8000, 24);
+  wav.writeUInt32LE(8000, 28);
+  wav.writeUInt16LE(1, 32);
+  wav.writeUInt16LE(8, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(samples, 40);
+  wav.fill(128, 44);
+  return wav;
+}
 
 // A 240×120 teal PNG.
 const PNG =

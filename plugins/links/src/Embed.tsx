@@ -1,5 +1,5 @@
 // `![[note]]`, `![[note#heading]]`, `![[note#^block]]` (read-only transclusion with an "open"
-// affordance) and `![[image.png]]` (an attachment) inside the editor.
+// affordance), `![[image.png]]` and `![[spec.pdf]]` (attachments, FileEmbed) inside the editor.
 import {
   DocIcon,
   docPath,
@@ -12,6 +12,8 @@ import {
 import type { OpenMode } from "@lydie/plugin-api";
 import { Button, buttonStyles, ExternalLinkRegular } from "@lydie/plugin-api/ui";
 
+import { FileEmbed } from "./FileEmbed.tsx";
+import { mayNameFile, surelyFile } from "./files.ts";
 import { useResolved } from "./LinkCard.tsx";
 import { MiniDoc } from "./MiniDoc.tsx";
 import { createNoteFor, follow } from "./open.ts";
@@ -60,8 +62,26 @@ export function EmbedBlock({ target, sourceId }: { target: string; sourceId?: st
   const app = useApp();
   const link = parseWikiTarget(target);
   const image = isImageTarget(link.target);
-  const resolved = useResolved(image ? null : link.target, sourceId ?? null);
+  // A name that may be a file ("spec.pdf", also "Notes 1.2") is looked up among the workspace's
+  // files first; it is a page only when no file has it and it is not surely a file name.
+  const fileName = !image && mayNameFile(link.target) ? link.target : null;
+  const file = useAttachmentNamed(fileName);
+  const surely = fileName !== null && surelyFile(fileName);
+  const asPage = !image && !(fileName && (file.attachment || file.isLoading || surely));
+  const resolved = useResolved(asPage ? link.target : null, sourceId ?? null);
   if (image) return <ImageEmbed target={link.target} />;
+  if (file.attachment) return <FileEmbed attachment={file.attachment} fragment={link.heading} />;
+  if (fileName && file.isLoading) return <div className="h-10" aria-busy="true" />;
+  if (surely)
+    return (
+      <div
+        data-testid="file-embed"
+        data-kind="missing"
+        className="my-1 rounded-md bg-gray-50 px-3 py-2 text-xs text-gray-500"
+      >
+        File not found: {link.target}
+      </div>
+    );
   return (
     <div
       data-testid="embed"
