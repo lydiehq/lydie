@@ -66,7 +66,7 @@ const child = spawn(executable, [`--open-folder=${folder}`, ...extraArgs], {
     LYDIE_DISABLE_UPDATER: "1",
     LYDIE_MEASURE: "1",
     // Time between the measurement and quitting, for the watcher check below.
-    LYDIE_MEASURE_IDLE_MS: "20000",
+    LYDIE_MEASURE_IDLE_MS: "25000",
     LYDIE_MEASURE_QUIT: "1",
   },
   stdio: ["ignore", "pipe", "pipe"],
@@ -130,10 +130,23 @@ async function waitFor(what: string, ok: () => boolean) {
 }
 
 await waitFor("the folder was indexed into its database", () => databaseText().includes(indexed));
-writeFileSync(join(folder, "Watched.md"), `# Watched\n\n${watched}\n`);
-await waitFor("a note written later reached the database (file watcher)", () =>
-  databaseText().includes(watched),
-);
+// The bridge subscribes to the watcher once the whole folder is indexed, a moment after the first
+// note is in. A note written before that is not watched for, so write one every few seconds until
+// one arrives.
+const written: string[] = [];
+let lastWrite = 0;
+await waitFor("a note written later reached the database (file watcher)", () => {
+  const text = databaseText();
+  if (written.some((marker) => text.includes(marker))) return true;
+  if (Date.now() - lastWrite > 3000) {
+    const marker = `${watched}n${written.length + 1}`;
+    writeFileSync(join(folder, `Watched ${written.length + 1}.md`), `# Watched\n\n${marker}\n`);
+    written.push(marker);
+    lastWrite = Date.now();
+  }
+  return false;
+});
+console.log(`[smoke] notes written for the watcher: ${written.length}`);
 
 let measurement: { workspaceReadyAt: number | null; firstRowAt: number | null } | null = null;
 await waitFor("the window reported its workspace (LYDIE_MEASURE)", () => {
