@@ -154,12 +154,33 @@ export async function planFromEntries(
     nodes.delete(only.key);
   }
 
-  // The tables of inline databases, from the pages that show them.
+  // The tables of inline databases, from the pages that show them. The rows of one are in a folder
+  // with no page of its own, the database (also when the rows have no properties besides their
+  // title, so no row says it is one). An empty one has no folder: a database of the table's
+  // columns, under the page that shows it.
   const inlineTable = new Map<Node, CollectionTable>();
-  for (const node of nodes.values()) {
-    for (const table of node.info?.inline ?? []) {
+  const emptyInline = new Map<string, Node>();
+  for (const node of [...nodes.values()]) {
+    for (const [index, table] of (node.info?.inline ?? []).entries()) {
       const row = table.rows.map((p) => nodeOfPath.get(p)).find(Boolean);
-      if (row?.parent?.database && !row.parent.info) inlineTable.set(row.parent, table);
+      if (row?.parent && !row.parent.info && row.parent !== node) {
+        row.parent.database = true;
+        inlineTable.set(row.parent, table);
+      } else if (table.rows.length === 0 && node.info) {
+        const database: Node = {
+          key: `inline:${node.key}:${String(index)}`,
+          id: newImportId(),
+          title: table.title || "Untitled",
+          parent: node,
+          info: null,
+          children: [],
+          database: true,
+        };
+        nodes.set(database.key, database);
+        node.children.push(database);
+        inlineTable.set(database, table);
+        emptyInline.set(`${node.info.path}#${String(index)}`, database);
+      }
     }
   }
 
@@ -295,6 +316,8 @@ export async function planFromEntries(
                   const row = nodeOfPath.get(path);
                   return row?.parent?.database ? row.parent.id : null;
                 },
+                emptyDatabaseAt: (index) =>
+                  emptyInline.get(`${info.path}#${String(index)}`)?.id ?? null,
                 fileOf: (path) => fileOf(path, node.id),
                 warn: (message) => warn(message, node.title),
               })

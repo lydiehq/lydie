@@ -20,6 +20,7 @@ function prepare(html: string, overrides: Partial<BodyContext> = {}) {
     pageOf: (path) => (path.endsWith("Plan 22222222222222222222222222222222.html") ? PAGE : null),
     pageOfNotionId: (id) => (id === "22222222222222222222222222222222" ? PAGE : null),
     databaseOfRow: (path) => (path.includes("Tasks 33333333333333333333333333333333/") ? DB : null),
+    emptyDatabaseAt: () => null,
     fileOf: (path) => (path.endsWith("cat.jpg") || path.endsWith("spec.pdf") ? FILE : null),
     warn: (message) => warnings.push(message),
     ...overrides,
@@ -58,12 +59,14 @@ describe("prepareBody", () => {
     );
   });
 
-  test("toggles fold; toggle headings are headings", () => {
+  test("toggles are toggles; a toggle heading's line is the heading", () => {
     const { out } = prepare(
-      '<ul class="toggle"><li><details open=""><summary>Details</summary><p>Hidden</p></details></li></ul><details open=""><summary style="font-weight:600;font-size:1.5em;line-height:1.3;margin:0">Section</summary><p>Under it</p></details>',
+      '<ul class="toggle"><li><details open=""><summary>Some <strong>details</strong></summary><p>Hidden</p></details></li></ul><details open=""><summary style="font-weight:600;font-size:1.5em;line-height:1.3;margin:0">Section</summary><p>Under it</p></details><details><summary><h3>Small</h3></summary></details>',
     );
     expect(out).toBe(
-      '<div data-type="callout" data-kind="note" data-fold="-" data-title="Details"><div data-callout-content=""><p>Hidden</p></div></div><h2>Section</h2><p>Under it</p>',
+      '<div data-type="callout" data-kind="toggle" data-fold="-"><div data-callout-content=""><p>Some <strong>details</strong></p><p>Hidden</p></div></div>' +
+        '<div data-type="callout" data-kind="toggle" data-fold="-"><div data-callout-content=""><h2>Section</h2><p>Under it</p></div></div>' +
+        '<div data-type="callout" data-kind="toggle" data-fold="-"><div data-callout-content=""><h3>Small</h3></div></div>',
     );
   });
 
@@ -103,6 +106,17 @@ describe("prepareBody", () => {
     expect(out).toBe(
       `<div data-type="embed" data-target="lydie-file:${FILE}"></div><p><em>A cat</em></p><img src="https://example.com/dog.png" alt=""><div data-type="embed" data-target="lydie-file:${FILE}"></div><p><a href="https://w.wiki/Wz6">https://w.wiki/Wz6</a></p>`,
     );
+  });
+
+  test("an empty inline database is an embed of the collection made for it", () => {
+    const { out, warnings } = prepare(
+      '<p>Before</p><div class="collection-content"><h4 class="collection-title">Reading</h4><table class="collection-content"><thead><tr><th>Name</th></tr></thead><tbody></tbody></table></div>',
+      { emptyDatabaseAt: (index) => (index === 0 ? DB : null) },
+    );
+    expect(out).toBe(
+      `<p>Before</p><div data-type="embed" data-target="lydie-import:${DB}.base"></div>`,
+    );
+    expect(warnings).toEqual([]);
   });
 
   test("inline databases are embeds of the imported collection", () => {
