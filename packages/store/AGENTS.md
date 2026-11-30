@@ -248,6 +248,12 @@ suites; `web.test.ts` covers its failure path with PowerSync's Node driver stand
 - `vfs: "auto"` is PowerSync's SimpleOpfsVFS: two OPFS files, `powersync/<dbFilename>/database` and
   `.../journal` (rollback journal, `journal_mode = TRUNCATE`), held by one worker (nested in a shared
   worker where the browser allows it; otherwise `readwrite-unsafe` handles or close-and-reopen).
+  Chromium has no `Worker` inside shared workers (checked in 158), so there every tab runs its own
+  database worker with `readwrite-unsafe` handles and the tabs take turns through the Web Lock
+  `db-lock-<dbFilename>`. A tab that stops answering while holding it blocks the others (LYD-477;
+  the web app offers "Reload Lydie tabs"). The other OPFS VFSs are worse at this (PowerSync #785,
+  #1231); IndexedDB (`IDBBatchAtomicVFS`) runs in one shared worker but is slower and would need
+  the databases migrated.
 - PowerSync 2.7.0 bug: SQLite rolls back an interrupted write (tab or browser killed mid-write, a write
   that failed on a full disk) at the next open, before the connection is in TRUNCATE mode, so it
   deletes the journal; the VFS answers SQLITE_IOERR_DELETE and every open fails with "disk I/O
