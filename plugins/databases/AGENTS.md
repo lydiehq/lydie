@@ -5,6 +5,22 @@ page whose sub-pages share properties and views. Any page with sub-pages can bec
 back. Its views show on its own page (under the page's text) and inline (`![[Name.base]]` /
 `![[Name.base#View]]` in any document).
 
+A **sheet** is a collection whose rows are records (`isSheet(definition.database.config)`,
+`rows: "records"` in the contract): the same properties, views and operations, but a row has no
+page body. What differs here:
+
+- Its page has no page head: `CollectionPage.tsx` returns the views alone, and `DatabaseScreen`
+  (`sheet`, never in an embed) puts the name in the bar of views (`SheetTitle.tsx`: an input as
+  wide as the name, renamed on Enter or blur, selected when the tab opens with `focusTitle`) and
+  lets the bar and the views start at the tab's left edge (`SHEET_COLUMN`, `SHEET_TABLE_INSET`).
+- "New sheet" (`databases.newSheet`) makes one at the top level. There is no turning a sheet into
+  a page or a collection of pages, or back: "Turn back into page" and "Edit description" are not
+  offered for it.
+- "Open" on a row still opens it in the panel or a tab; the editor-view plugin shows a record as
+  its name and values, without an editor.
+- Not done yet: one `.csv` per sheet in a folder (rows are still Markdown files there), links to a
+  row, "row" instead of "page" in the labels, sheets in the tree's and slash menu's "new" lists.
+
 User-facing words: collection (never "database"), page (never "row"), properties, views, filter,
 sort, group / sub-group, summary. Code names (`database.*` operations, `data-testid`s,
 component names) stay as they are.

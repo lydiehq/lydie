@@ -292,7 +292,7 @@ setConnectedPages(owner, Map<docId, DocumentMark>), useConnectedPage(id)   // th
 //   connected folder (not its root), apart from the icon marks: the properties panel adds keys to
 //   such a page's own frontmatter instead of offering a collection
 DocIcon({ properties, id?, hasChildren?, className? }) (page icon, an emoji or a doodle, else v1's document icons:
-  a page with lines, a shorter page with another popping out with `hasChildren`, a small table for a collection with `id`), useIsDatabase(id), useDatabaseIds(),
+  a page with lines, a shorter page with another popping out with `hasChildren`, a small table for a collection with `id`), useIsDatabase(id), useDatabaseIds(), useIsSheet(id), useSheetIds() (`sheets.ts`: databases whose rows are records),
   pageIconOf(properties), PageIcon({ icon, size?, className? }) (draws the icon text: an emoji as
   is, `doodle:star:blue` as the doodle; show an icon with it, never as bare text),
   fillPageIcon(element, icon) (the same into a DOM element), PAGE_ICON_KEY "icon", PAGE_COVER_KEY "cover",
@@ -350,7 +350,7 @@ PropertyLike { id, name, type, key, config, databaseId? }; rowValue(property, ro
   isEditableType, isListType, convertPageValue, VIEW_LABELS, VIEW_ICONS (per view type: the
   collection's view tabs and the sidebar tree)
 // re-exported from the contract: operatorsFor, groupable, sortable, convertValue, checkValue,
-// parseExpression, ExpressionError, tryParseExpression, isStoredType, isUuid, normalizeId, COLORS, PROPERTY_TYPES,
+// parseExpression, ExpressionError, tryParseExpression, isStoredType, isSheet, isUuid, normalizeId, COLORS, PROPERTY_TYPES,
 // VIEW_TYPES, ROLLUP_FUNCTIONS, SUMMARY_FUNCTIONS, LIST_TYPES, STORED_TYPES + database entity types
 ```
 

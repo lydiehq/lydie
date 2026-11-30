@@ -64,6 +64,11 @@ Loads the body with `useQuery("doc.get", { includeBody })`, converts with `app.e
   (`pageColumnClass`); page options stop there on purpose: text size and font are not per page.
   A collection's own page (`useIsDatabase`) gets `data-collection` on the view: `--page-pad:
   3rem` for the full-width padding, the title smaller and closer to the bar.
+  A sheet's page (`useIsSheet`) has no head at all: under the bar only the body slot, in a
+  `data-sheet` box (no title, "top" or "header" slots, no editor; the databases plugin shows the
+  name in its bar of views). A sheet's row (`useIsSheet(parentId)`) is `RecordBody`: the title and
+  the "header" slot (its values) in a `data-record` scroller, with no editor and no collab session,
+  so nothing is typed into a body it does not have.
   Toggling glides (300 ms, ease-in-out): `useWidthTransition` sets `data-width-transition` on the
   view while it runs, only for a toggle on the same page, so opening another page snaps.
 - **Breadcrumbs** (`Breadcrumbs.tsx`, as in v1): a bar above the page, parents › title, centred

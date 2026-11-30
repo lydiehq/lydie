@@ -18,6 +18,7 @@ import {
   useBackend,
   useContributions,
   useIsDatabase,
+  useIsSheet,
   useOps,
   useQuery,
   useQuerySelect,
@@ -107,6 +108,9 @@ export function DocView({ tab }: ViewProps) {
   // A collection's own page: full width unless it says no, with a smaller head, so its views
   // get the window (`--page-pad` is the full-width padding everything in the page lines up on).
   const collection = useIsDatabase(entry?.document.id);
+  // A sheet's page is its views and nothing else; a sheet's row has a name and values, no body.
+  const sheet = useIsSheet(entry?.document.id);
+  const record = useIsSheet(entry?.document.parentId);
   const fullWidth = pageFullWidthOf(entry?.document.properties, collection);
   const shownId = entry?.document.id;
   useEffect(() => {
@@ -124,7 +128,10 @@ export function DocView({ tab }: ViewProps) {
     bar,
     surface,
     underlay,
-    pageCoverOf(entry?.document.properties) !== null && !entry?.document.deletedAt,
+    pageCoverOf(entry?.document.properties) !== null &&
+      !entry?.document.deletedAt &&
+      !sheet &&
+      !record,
     bare ? NO_TINT : setTabTint,
   );
   if (!route) return null;
@@ -212,14 +219,53 @@ export function DocView({ tab }: ViewProps) {
           This document is in the trash.
         </StatusBanner>
       )}
-      <DocEditor
-        entry={entry}
-        tabId={tab.id}
-        heading={route.heading ?? null}
-        blockId={route.blockId ?? null}
-        active={tab.isActive}
-        fullWidth={fullWidth}
-      />
+      {sheet ? (
+        <div className="flex min-h-0 grow flex-col" data-sheet="">
+          <DocumentSlots slot="body" docId={entry.document.id} fallback={null} />
+        </div>
+      ) : record ? (
+        <RecordBody entry={entry} tabId={tab.id} active={tab.isActive} />
+      ) : (
+        <DocEditor
+          entry={entry}
+          tabId={tab.id}
+          heading={route.heading ?? null}
+          blockId={route.blockId ?? null}
+          active={tab.isActive}
+          fullWidth={fullWidth}
+        />
+      )}
+    </div>
+  );
+}
+
+// A row of a sheet: its name and its values (the "header" slot, where a page's properties are).
+// No editor is made for it, so nothing can be written into a body it does not have.
+function RecordBody({
+  entry,
+  tabId,
+  active,
+}: {
+  entry: DocWithBody;
+  tabId: string;
+  active: boolean;
+}) {
+  const app = useApp();
+  const readTabState = useTabStateSnapshot();
+  const titleRef = useRef<HTMLTextAreaElement>(null);
+  const id = entry.document.id;
+  return (
+    <div data-scroll-root="" className="flex min-h-0 grow flex-col overflow-y-auto" data-record="">
+      <div className={`${pageColumnClass(false)} pt-12 pb-16`}>
+        <TitleField
+          id={id}
+          inputRef={titleRef}
+          title={entry.document.title}
+          autoFocus={active && readTabState("focusTitle") === true}
+          onDone={() => app.setTabState(tabId, { focusTitle: null })}
+        />
+        <DocumentSlots slot="header" docId={id} />
+      </div>
     </div>
   );
 }
