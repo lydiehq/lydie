@@ -268,6 +268,7 @@ export const databasesPlugin = definePlugin({
       id: "csv",
       name: "CSV",
       description: "A spreadsheet saved as CSV or TSV: each file becomes a collection.",
+      icon: <Table2Regular />,
       order: 30,
       accept: [".csv", ".tsv"],
       read: async (files) => (await import("./table-plan.ts")).csvImportPlan(files),
