@@ -13,16 +13,9 @@ export function UpdatesRow({ updater }: Props) {
   );
   const [asked, setAsked] = useState(false);
 
-  // A check from here also downloads what it finds, as the background check does.
   const checkNow = async () => {
     setAsked(true);
-    try {
-      await updater.check();
-      const found = updater.state();
-      if (found.status === "available" && found.installable) await updater.download();
-    } catch {
-      // The updater's state says what went wrong.
-    }
+    await checkAndDownload(updater);
   };
 
   return (
@@ -32,6 +25,18 @@ export function UpdatesRow({ updater }: Props) {
       </span>
     </SettingsRow>
   );
+}
+
+// A check from here also downloads what it finds, as the background check does. Outside the
+// component: React Compiler does not take a conditional inside try/catch.
+async function checkAndDownload(updater: Updater) {
+  try {
+    await updater.check();
+    const found = updater.state();
+    if (found.status === "available" && found.installable) await updater.download();
+  } catch {
+    // The updater's state says what went wrong.
+  }
 }
 
 function describe(state: UpdateState, asked: boolean): string {
