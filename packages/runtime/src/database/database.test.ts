@@ -704,7 +704,12 @@ describe("sheets (rows that are records)", () => {
     const sheet = await ops.database.create({ workspaceId: WS, title: "Budget", rows: "records" });
     expect(sheet.database.config.rows).toBe("records");
     const pages = await ops.database.create({ workspaceId: WS, title: "Tasks" });
-    expect(pages.database.config).toEqual({ filter: null, templateIds: [], extra: {} });
+    expect(pages.database.config).toEqual({
+      filter: null,
+      source: null,
+      templateIds: [],
+      extra: {},
+    });
     const listed = await ops.database.list({ workspaceId: WS });
     expect(listed.databases.find((d) => d.id === sheet.database.id)?.config.rows).toBe("records");
   });
