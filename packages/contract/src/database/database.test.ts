@@ -543,6 +543,24 @@ describe(".base files", () => {
     expect(checkValue({ type: "button" }, "x").ok).toBe(false);
   });
 
+  it("keeps the default template in the lydie block", () => {
+    const base = definition();
+    const def = { ...base, config: { ...base.config, defaultTemplateId: id(60) } };
+    const text = toBase(def, { folder: "Tasks" });
+    const yaml = parseYaml(text) as { lydie: Record<string, unknown> };
+    expect(yaml.lydie.defaultTemplate).toBe(id(60));
+    const read = fromBase(text, { newId });
+    expect(read.definition.config).toEqual(def.config);
+    expect(toBase({ id: def.id, ...read.definition }, { folder: "Tasks" })).toBe(text);
+    // Without one, the config has none.
+    expect(
+      fromBase(toBase(base, { folder: "Tasks" }), { newId }).definition.config,
+    ).not.toHaveProperty("defaultTemplateId");
+    // A default that is not one of the templates (a hand edit) is dropped.
+    yaml.lydie.defaultTemplate = id(61);
+    expect(fromBaseObjectText(yaml).definition.config).not.toHaveProperty("defaultTemplateId");
+  });
+
   it("picks a page's layout by its value", () => {
     const layouts = {
       by: "kind",

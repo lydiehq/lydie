@@ -1058,10 +1058,21 @@ export const databaseHandlers: Handlers<Operations> = {
         collectionProperties(ctx, id),
       ));
     if (automations) ctx.pin({ automations });
+    const templateIds = input.templateIds ?? database.config.templateIds;
+    if (input.defaultTemplateId && !templateIds.includes(input.defaultTemplateId)) {
+      throw new LydieError("invalid_input", "The default template must be one of the templates");
+    }
+    const requested =
+      input.defaultTemplateId === undefined
+        ? database.config.defaultTemplateId
+        : (input.defaultTemplateId ?? undefined);
+    // A page that stops being a template stops being the default.
+    const defaultTemplateId = requested && templateIds.includes(requested) ? requested : undefined;
     const config: DatabaseConfig = {
       ...database.config,
       ...(filter !== undefined ? { filter } : {}),
       ...(input.templateIds !== undefined ? { templateIds: input.templateIds } : {}),
+      ...(defaultTemplateId ? { defaultTemplateId } : {}),
       ...(input.source !== undefined ? { source: input.source } : {}),
       ...(pageLayouts ? { pageLayouts } : {}),
       ...(automations ? { automations } : {}),
@@ -1069,12 +1080,14 @@ export const databaseHandlers: Handlers<Operations> = {
     if (input.pageLayouts === null) delete config.pageLayouts;
     // None is stored as none (configs without automations stay as they were).
     if (input.automations === null || automations?.length === 0) delete config.automations;
+    if (!defaultTemplateId) delete config.defaultTemplateId;
     if (JSON.stringify(config) === JSON.stringify(database.config)) return database;
     await dbs(ctx.tx).update(database.id, { config, ...stamp(ctx) });
     ctx.inverse("database.update", {
       id: database.id,
       filter: database.config.filter,
       templateIds: database.config.templateIds,
+      defaultTemplateId: database.config.defaultTemplateId ?? null,
       source: database.config.source ?? null,
       pageLayouts: database.config.pageLayouts ?? null,
       automations: database.config.automations ?? null,

@@ -103,7 +103,9 @@ export const databaseUpdate = defineOperation({
   id: "database.update",
   summary: "Update database settings",
   description:
-    "Sets the filter applied to every view, the row templates, the connector rows are synced " +
+    "Sets the filter applied to every view, the row templates and the default one (used by the " +
+    "app's New; null clears it; it must be one of the templates, and leaving it out of " +
+    "templateIds clears it), the connector rows are synced " +
     "from (source; null disconnects, the rows stay) and the page layouts (which properties a " +
     "page pins, shows and hides, picked by a select or status value; null: every property " +
     "shown) and the automations (when a page is added or a value changes, set values or add a " +
@@ -112,6 +114,7 @@ export const databaseUpdate = defineOperation({
     id: Uuid,
     filter: FilterNode.nullable().optional(),
     templateIds: z.array(Uuid).optional(),
+    defaultTemplateId: Uuid.nullable().optional(),
     source: DatabaseSource.nullable().optional(),
     pageLayouts: PageLayouts.nullable().optional(),
     automations: z

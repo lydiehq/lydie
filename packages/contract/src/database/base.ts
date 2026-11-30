@@ -180,6 +180,7 @@ export function toBaseObject(def: BaseDefinition, options: ToBaseOptions = {}): 
   const lydie: Obj = { version: BASE_FORMAT_VERSION, id: def.id };
   if (def.config.rows === "records") lydie.rows = "records";
   if (def.config.templateIds.length > 0) lydie.templates = [...def.config.templateIds];
+  if (def.config.defaultTemplateId) lydie.defaultTemplate = def.config.defaultTemplateId;
   if (def.config.filter) lydie.filter = clone(def.config.filter);
   if (def.config.source) lydie.source = clone(def.config.source);
   if (def.config.pageLayouts) lydie.pageLayouts = clone(def.config.pageLayouts);
@@ -477,11 +478,18 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
   }
   if (Object.keys(extraProperties).length > 0) extra.properties = extraProperties;
 
+  const templateIds: string[] = Array.isArray(lydie.templates)
+    ? lydie.templates.filter((t): t is string => typeof t === "string")
+    : [];
+  // Only one of the templates can be the default; anything else (a hand edit) is dropped.
+  const defaultTemplate =
+    typeof lydie.defaultTemplate === "string" && templateIds.includes(lydie.defaultTemplate)
+      ? { defaultTemplateId: lydie.defaultTemplate }
+      : {};
   const config: DatabaseConfig = DatabaseConfigSchema.parse({
     filter: dbFilter,
-    templateIds: Array.isArray(lydie.templates)
-      ? lydie.templates.filter((t) => typeof t === "string")
-      : [],
+    templateIds,
+    ...defaultTemplate,
     source: readSource(lydie.source),
     extra,
     ...(lydie.rows === "records" ? { rows: "records" } : {}),

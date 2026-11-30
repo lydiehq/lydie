@@ -703,6 +703,9 @@ export const DatabaseConfig = z
     source: DatabaseSource.nullable().default(null),
     // Documents new rows can be created from (their properties and body are copied).
     templateIds: z.array(Uuid).default([]),
+    // The template the app's "New" uses (one of templateIds). Absent: a blank page. API and MCP
+    // createRow calls do not apply it; they pass templateId themselves.
+    defaultTemplateId: Uuid.optional(),
     // Top-level .base keys Lydie does not use (and `properties:` entries for unknown refs).
     extra: z.record(z.string(), z.unknown()).default({}),
   })
