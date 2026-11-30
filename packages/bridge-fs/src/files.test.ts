@@ -1,7 +1,7 @@
 // The files port's contract, against each implementation: they must agree, since the bridge
 // cannot tell them apart.
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 
 import type { VaultChange, VaultFiles } from "./files.ts";
@@ -119,4 +119,19 @@ describe.each(implementations)("%s files", (_name, make) => {
     await new Promise((r) => setTimeout(r, 100));
     expect(seen.filter((c) => c.type !== "rescan" && c.path === "After.md")).toEqual([]);
   });
+});
+
+test("node files: contains holds for a root given through a link", async () => {
+  // Another spelling of the same folder than the native realpath gives (a link here; on Windows
+  // also an 8.3 short name such as RUNNER~1).
+  const base = tempDir();
+  const real = join(base, "vault");
+  mkdirSync(real);
+  const link = join(base, "link");
+  symlinkSync(real, link, "junction");
+  const files = nodeVaultFiles(link);
+  await files.write("attachments/a.png", "a");
+  expect(await files.contains("attachments/a.png")).toBe(true);
+  expect(await files.contains("attachments/new/b.png", { followLast: false })).toBe(true);
+  expect(await files.contains("../x")).toBe(false);
 });

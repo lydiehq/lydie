@@ -34,6 +34,18 @@ export type NodeVaultFilesOptions = { hooks?: WriteHooks };
 // `root`: the folder's absolute (real) path.
 export function nodeVaultFiles(root: string, options: NodeVaultFilesOptions = {}): VaultFiles {
   const abs = (path: VaultPath) => (path === "" ? root : join(root, path));
+  // Containment compares against the root as the native realpath gives it, as it gives the
+  // paths below: on Windows a root from JavaScript's realpath can keep an 8.3 short name
+  // ("RUNNER~1") that the native one expands.
+  let realRoot: string | undefined;
+  const resolvedRoot = async () => {
+    try {
+      return (realRoot ??= await realpath(root));
+    } catch (error) {
+      if (isMissing(error)) return root;
+      throw error;
+    }
+  };
   return {
     async stat(path) {
       try {
@@ -86,7 +98,7 @@ export function nodeVaultFiles(root: string, options: NodeVaultFilesOptions = {}
       await mkdir(abs(path), { recursive: true });
     },
     contains: async (path, containsOptions) =>
-      (await resolveInside(root, path, containsOptions)) !== null,
+      (await resolveInside(await resolvedRoot(), path, containsOptions)) !== null,
     async watch(listener) {
       const subscription = await watcher.subscribe(
         root,
