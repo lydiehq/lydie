@@ -103,7 +103,11 @@ created it and stopped. A window that opens signed in on such a device (`how: "s
 themselves only for a folder of an account with no cloud workspace. A workspace the steps
 created is chosen from then on, so a retry never makes a second one. A folder window stays as it
 is. The browser copy is forgotten only when the plan left nothing behind, which excludes pages the
-target already had (LYD-423).
+target already had (LYD-423). `continueAfterSignIn` never rejects and never stays silent: the
+sign-in dialog has closed by then, so a failure (or a workspace list the core did not answer) is
+an error toast with "Try again". An email sign-up skips the list and the count (a new account has
+neither) and goes straight to the move; the device's own questions (pages changed, the dry run)
+time out instead of holding the move up.
 
 Anyone can create a Lydie Cloud account: signed out, every entry point offers sign in, and the
 sign-in dialog switches to "Create an account".
