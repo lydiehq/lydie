@@ -2,7 +2,10 @@
 // registry's commands that act on the open document (the rest, such as "Collapse all documents",
 // belong to the palette). Ranking (fuzzy, recently used first) is the editor view's.
 import {
+  attachmentRefusal,
+  contentTypeOfFile,
   definePlugin,
+  describeSkippedFiles,
   docIdOf,
   docPickerItem,
   fuzzyScore,
@@ -108,23 +111,33 @@ function pickFiles(accept: string): Promise<File[]> {
   });
 }
 
-// Adds files as attachments and embeds them (`![[name.png]]`, as Obsidian does).
+// Adds files as attachments and embeds them (`![[name.png]]`, as Obsidian does). In a cloud
+// workspace, files of a type its core refuses are skipped and named in one toast.
 export async function uploadInto(app: AppApi, editor: Editor, files: readonly File[]) {
   const pos = editor.state.selection.from;
   const embeds = [];
+  const skipped: string[] = [];
+  const hosted = app.workspace.mode === "synced";
   for (const file of files) {
+    const contentType = contentTypeOfFile(file.name, file.type);
+    if (attachmentRefusal({ name: file.name, contentType }, { hosted, importing: false })) {
+      skipped.push(file.name);
+      continue;
+    }
     const attachment = await app.backend.attachments.add(
       {
         workspaceId: app.workspace.workspaceId,
         documentId: activeDocId(app),
         filename: file.name,
-        contentType: file.type || "application/octet-stream",
+        contentType,
         data: new Uint8Array(await file.arrayBuffer()),
       },
       { scope: app.historyScope() },
     );
     embeds.push({ type: "embed", attrs: { target: attachment.filename } });
   }
+  const message = describeSkippedFiles(skipped);
+  if (message) app.notify({ title: message, kind: "warning" });
   if (embeds.length && !editor.isDestroyed)
     editor.chain().focus().insertContentAt(pos, embeds).run();
 }

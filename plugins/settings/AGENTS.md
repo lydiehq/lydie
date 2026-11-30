@@ -48,7 +48,7 @@ expiry, secret shown once and filled into the configs, revoke), Import and expor
 `order`, each with Import, which opens `ImportDialog.tsx` in the page (not an overlay): the
 importer's instructions, a drop zone and "Choose file…", reading with progress (Stop), a summary
 (`import-summary.ts`: pages, collections with their pages, files and their size) with what did not
-carry over, then `runImport` with a progress bar per phase (Stop keeps what was written), and the
+carry over (files the workspace cannot attach are skipped after reading and named once), then `runImport` with a progress bar per phase (Stop keeps what was written), and the
 result with "Open" (closes Settings, opens the root page); a cloud workspace is told the pages
 upload in the background. Export: "Export workspace" runs `workspace.export` through `export.ts`, on the
 hosted API for synced workspaces (`account.callContract`), else the window's runtime; a local

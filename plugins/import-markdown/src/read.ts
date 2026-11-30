@@ -3,6 +3,7 @@
 // "Projects/Projects.md") is that page's content. Frontmatter becomes properties. Other files
 // are attachments, and embeds and images that point at them are pointed at what is uploaded.
 
+import { contentTypeOfFile } from "@lydie/plugin-api";
 import type { JSONContent } from "@lydie/plugin-api";
 import { isUuid } from "@lydie/plugin-api/databases";
 import type { PropertyValue } from "@lydie/plugin-api/databases";
@@ -17,20 +18,6 @@ import type {
 } from "@lydie/plugin-api/import";
 
 const NOTE = /\.(md|markdown)$/i;
-
-const TYPES: Record<string, string> = {
-  png: "image/png",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  gif: "image/gif",
-  webp: "image/webp",
-  svg: "image/svg+xml",
-  pdf: "application/pdf",
-  mp4: "video/mp4",
-  mp3: "audio/mpeg",
-  txt: "text/plain",
-  csv: "text/csv",
-};
 
 const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const dirname = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
@@ -193,7 +180,7 @@ export async function planFromEntries(
       file = {
         id: newImportId(),
         name: basename(entry.path),
-        contentType: TYPES[extension(entry.path)] ?? "application/octet-stream",
+        contentType: contentTypeOfFile(entry.path),
         pageId,
         size: entry.size,
         read: entry.read,

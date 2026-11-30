@@ -57,6 +57,15 @@ export { GETTING_STARTED_TITLE, gettingStartedId, parseActorRef } from "@lydie/c
 // Who did something, as the ref that filters take (`activity.list`'s `actors`); every kind of
 // activity row, and which of them are changes to the workspace itself (hosted workspaces).
 export { ACTIVITY_TYPES, actorRef, isWorkspaceActivityType } from "@lydie/contract";
+// Which files can be attachments (a cloud workspace's core accepts only some types), a file's
+// type from its name when the browser does not say, and the one line naming skipped files.
+export {
+  attachmentRefusal,
+  contentTypeOfFile,
+  describeSkippedFiles,
+  isAttachableContentType,
+} from "@lydie/contract";
+export type { AttachmentRefusal } from "@lydie/contract";
 export type { AnyExtension, Editor, JSONContent, SlashCommandItem } from "@lydie/editor";
 // Threads: rows to threads, authorship, and finding a quoted passage in a text.
 export { assembleThreads, describeQuote, findQuote, sameAuthor } from "@lydie/contract";

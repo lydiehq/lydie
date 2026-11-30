@@ -527,6 +527,10 @@ importLink(pageId), importDatabaseEmbed(pageId), importFileRef(fileId)   // plac
 //   [[importLink(id)|alias]], ![[importDatabaseEmbed(id)]], ![[importFileRef(id)]]
 newImportId()   // version 7 UUID
 
+skipUnattachable(plan, { hosted }) → ImportPlan   // drops files the workspace won't take (shortcuts,
+//   programs, scripts; in a cloud workspace also types the core refuses) with one warning naming
+//   them; OS files go silently. The import dialog calls it after reading; runImport calls it again
+//   (no second warning). The type rules are @lydie/contract's `attachment-types.ts`, re-exported.
 runImport(app, plan, { onProgress?({ phase, done, total }), signal? }) → ImportResult
 //   { rootId, rootTitle, pages, databases, files, failedFiles, warnings, stopped }
 //   phases: pages (all created, no bodies), databases (database.create on every one, then
