@@ -147,6 +147,68 @@ describe("two-way relations", () => {
   });
 });
 
+describe("page layouts", () => {
+  it("name properties by id, follow option renames and undo", async () => {
+    const f = await fixture();
+    const layoutId = "01964000-0000-7000-8000-000000000001";
+    const updated = await f.ops.database.update({
+      id: f.db,
+      pageLayouts: {
+        by: "Status",
+        layouts: [
+          {
+            id: layoutId,
+            name: "Started",
+            match: ["In progress"],
+            pinned: ["Due", "Owner"],
+            hidden: ["Owner", "Tags"],
+          },
+        ],
+      },
+    });
+    expect(updated.config.pageLayouts).toEqual({
+      by: f.status.id,
+      layouts: [
+        {
+          id: layoutId,
+          name: "Started",
+          match: ["In progress"],
+          pinned: [f.due.id, f.owner.id],
+          // Pinned wins over hidden.
+          hidden: [f.tags.id],
+        },
+      ],
+    });
+    const option = f.status.config.options!.find((o) => o.name === "In progress")!;
+    await f.ops.database.updateOption({
+      propertyId: f.status.id,
+      optionId: option.id,
+      name: "Doing",
+    });
+    const renamed = (await f.ops.database.get({ id: f.db })).database.config.pageLayouts;
+    expect(renamed?.layouts[0]?.match).toEqual(["Doing"]);
+    await f.runtime.history.undo();
+    expect((await f.ops.database.get({ id: f.db })).database.config.pageLayouts).toEqual(
+      updated.config.pageLayouts,
+    );
+    await f.ops.database.update({ id: f.db, pageLayouts: null });
+    expect((await f.ops.database.get({ id: f.db })).database.config).not.toHaveProperty(
+      "pageLayouts",
+    );
+    await f.runtime.history.undo();
+    expect((await f.ops.database.get({ id: f.db })).database.config.pageLayouts).toEqual(
+      updated.config.pageLayouts,
+    );
+  });
+
+  it("are picked by a select or status property", async () => {
+    const f = await fixture();
+    await expect(
+      f.ops.database.update({ id: f.db, pageLayouts: { by: "Estimate", layouts: [] } }),
+    ).rejects.toThrow("select or status");
+  });
+});
+
 describe("a relation's choices", () => {
   it("are limited by a filter over the other database, stored with ids", async () => {
     const f = await fixture();

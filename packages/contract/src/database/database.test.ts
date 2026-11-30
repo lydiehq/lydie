@@ -11,7 +11,13 @@ import {
 import { fromBase, toBase } from "./base-file.ts";
 import { toBaseObject } from "./base.ts";
 import type { BaseDefinition } from "./base.ts";
-import { DatabaseConfig, ViewConfig, ViewConfigPatch, viewTypeOf } from "./entities.ts";
+import {
+  DatabaseConfig,
+  pageLayoutOf,
+  ViewConfig,
+  ViewConfigPatch,
+  viewTypeOf,
+} from "./entities.ts";
 import type { FilterNode, PropertyInput, ViewInput } from "./entities.ts";
 import { parseExpression, printExpression, refsIn } from "./expression.ts";
 import { conditionExpr, exprCondition, fromBaseFilter, toBaseFilterRoot } from "./filters.ts";
@@ -368,6 +374,48 @@ describe(".base files", () => {
     const read = fromBaseObjectText(yaml);
     expect(read.definition.config.source).toBeNull();
     expect(read.definition.views.length).toBe(def.views.length);
+  });
+
+  it("keeps page layouts in the lydie block", () => {
+    const base = definition();
+    const pageLayouts = {
+      by: base.properties[1]!.id,
+      layouts: [
+        { id: id(900), name: "Bug", match: ["Bug"], pinned: [base.properties[1]!.id], hidden: [] },
+        { id: id(901), name: "Other", match: [], pinned: [], hidden: [base.properties[2]!.id] },
+      ],
+    };
+    const def = { ...base, config: { ...base.config, pageLayouts } };
+    const text = toBase(def, { folder: "Tasks" });
+    const yaml = parseYaml(text) as { lydie: Record<string, unknown> };
+    expect(yaml.lydie.pageLayouts).toEqual(pageLayouts);
+    expect(fromBase(text, { newId }).definition.config.pageLayouts).toEqual(pageLayouts);
+    // Without any, the config has none (not an empty set).
+    expect(
+      fromBase(toBase(base, { folder: "Tasks" }), { newId }).definition.config,
+    ).not.toHaveProperty("pageLayouts");
+    // Layouts that do not parse are dropped, not the file.
+    yaml.lydie.pageLayouts = { layouts: "nope" };
+    const read = fromBaseObjectText(yaml);
+    expect(read.definition.config).not.toHaveProperty("pageLayouts");
+    expect(read.definition.views.length).toBe(def.views.length);
+  });
+
+  it("picks a page's layout by its value", () => {
+    const layouts = {
+      by: "kind",
+      layouts: [
+        { id: id(1), name: "Default", match: [], pinned: [], hidden: [] },
+        { id: id(2), name: "Bug", match: ["Bug", "Crash"], pinned: [], hidden: [] },
+      ],
+    };
+    expect(pageLayoutOf(layouts, "Crash")?.name).toBe("Bug");
+    expect(pageLayoutOf(layouts, ["Idea", "Bug"])?.name).toBe("Bug");
+    expect(pageLayoutOf(layouts, "Idea")?.name).toBe("Default");
+    expect(pageLayoutOf(layouts, null)?.name).toBe("Default");
+    expect(pageLayoutOf({ ...layouts, by: null }, "Bug")?.name).toBe("Default");
+    expect(pageLayoutOf({ by: null, layouts: [] }, "Bug")).toBeNull();
+    expect(pageLayoutOf(undefined, "Bug")).toBeNull();
   });
 
   it("prefers edits made in Obsidian over the lydie block", () => {

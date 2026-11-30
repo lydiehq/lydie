@@ -11,6 +11,7 @@ import {
 import type {
   Color,
   Database,
+  DatabaseConfig,
   DatabaseDefinition,
   DatabaseProperty,
   DatabaseView,
@@ -36,6 +37,7 @@ import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import type { ActivityHint } from "../activity.ts";
 import {
   resolveFilterRefs,
+  resolvePageLayouts,
   resolver,
   resolveView,
   resolveViewConfig,
@@ -1002,13 +1004,18 @@ export const databaseHandlers: Handlers<Operations> = {
 
   async "database.update"(ctx, input) {
     const { database } = await requireDatabase(ctx.tx, input.id);
-    const filter = resolveFilterRefs(input.filter, await dbs(ctx.tx).properties(database.id));
+    const properties = await dbs(ctx.tx).properties(database.id);
+    const filter = resolveFilterRefs(input.filter, properties);
     if (filter !== input.filter) ctx.pin({ filter });
-    const config = {
-      ...database.config,
+    const pageLayouts = input.pageLayouts && resolvePageLayouts(input.pageLayouts, properties);
+    if (pageLayouts) ctx.pin({ pageLayouts });
+    const { pageLayouts: _previous, ...rest } = database.config;
+    const config: DatabaseConfig = {
+      ...(input.pageLayouts === null ? rest : database.config),
       ...(filter !== undefined ? { filter } : {}),
       ...(input.templateIds !== undefined ? { templateIds: input.templateIds } : {}),
       ...(input.source !== undefined ? { source: input.source } : {}),
+      ...(pageLayouts ? { pageLayouts } : {}),
     };
     if (JSON.stringify(config) === JSON.stringify(database.config)) return database;
     await dbs(ctx.tx).update(database.id, { config, ...stamp(ctx) });
@@ -1017,6 +1024,7 @@ export const databaseHandlers: Handlers<Operations> = {
       filter: database.config.filter,
       templateIds: database.config.templateIds,
       source: database.config.source ?? null,
+      pageLayouts: database.config.pageLayouts ?? null,
     });
     changed(ctx, database.workspaceId, database.id, "database");
     return { ...database, config, ...stamp(ctx) };
@@ -1449,6 +1457,7 @@ export const databaseHandlers: Handlers<Operations> = {
         }
         return null;
       });
+      await renameLayoutMatch(ctx, p, option.name, name);
     }
     await setOptions(
       ctx,
@@ -2002,6 +2011,33 @@ async function optionProperty(ctx: MutationContext, id: string): Promise<Databas
   if (!OPTION_TYPES.includes(p.type))
     throw new LydieError("invalid_input", `${p.name} has no options`);
   return p;
+}
+
+// Page layouts name the options of the property picking them: a renamed option keeps its pages'
+// layout.
+async function renameLayoutMatch(
+  ctx: MutationContext,
+  p: DatabaseProperty,
+  from: string,
+  to: string,
+) {
+  const database = await dbs(ctx.tx).get(p.databaseId);
+  const layouts = database?.config.pageLayouts;
+  if (!database || layouts?.by !== p.id) return;
+  if (!layouts.layouts.some((l) => l.match.includes(from))) return;
+  const pageLayouts = {
+    ...layouts,
+    layouts: layouts.layouts.map((l) => ({
+      ...l,
+      match: [...new Set(l.match.map((m) => (m === from ? to : m)))],
+    })),
+  };
+  await dbs(ctx.tx).update(database.id, {
+    config: { ...database.config, pageLayouts },
+    ...stamp(ctx),
+  });
+  ctx.inverse("database.update", { id: database.id, pageLayouts: layouts });
+  changed(ctx, database.workspaceId, database.id, "database");
 }
 
 async function setOptions(ctx: MutationContext, p: DatabaseProperty, options: SelectOption[]) {

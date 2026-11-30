@@ -5,7 +5,7 @@
 // groupBy, groupOrder, limit, columnSize, summaries, rowHeight, card image settings, list markers.
 // What Bases cannot express lives under `lydie:` keys (top level and per view): stable ids,
 // property types and options, relations, rollups, sub-grouping, hidden columns, calendar settings,
-// and `rows: records` for a sheet.
+// page layouts, and `rows: records` for a sheet.
 // Keys Lydie does not know are kept (`config.extra`) and written back.
 //
 // Precedence when reading: native keys win. Lydie-only details are used where they still agree
@@ -19,6 +19,7 @@ import type {
   DefinitionInput,
   FilterNode,
   GroupBy,
+  PageLayouts,
   PropertyConfig,
   PropertyInput,
   PropertyType,
@@ -32,6 +33,7 @@ import type {
 import {
   DatabaseConfig as DatabaseConfigSchema,
   DatabaseSource as DatabaseSourceSchema,
+  PageLayouts as PageLayoutsSchema,
   PROPERTY_TYPES,
   ViewConfig as ViewConfigSchema,
 } from "./entities.ts";
@@ -173,6 +175,7 @@ export function toBaseObject(def: BaseDefinition, options: ToBaseOptions = {}): 
   if (def.config.templateIds.length > 0) lydie.templates = [...def.config.templateIds];
   if (def.config.filter) lydie.filter = clone(def.config.filter);
   if (def.config.source) lydie.source = clone(def.config.source);
+  if (def.config.pageLayouts) lydie.pageLayouts = clone(def.config.pageLayouts);
   lydie.properties = def.properties.map((p) => {
     const { extra: _extra, expression: _expression, ...config } = p.config;
     return { id: p.id, ref: propertyRefString(p), type: p.type, ...clone(config) };
@@ -186,6 +189,14 @@ export function toBaseObject(def: BaseDefinition, options: ToBaseOptions = {}): 
 function readSource(value: unknown): DatabaseSource | null {
   const parsed = DatabaseSourceSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
+}
+
+// `lydie.pageLayouts` as written by `toBase`; a hand edit that no longer parses drops the layouts
+// (every property shows) rather than failing the whole file.
+function readPageLayouts(value: unknown): { pageLayouts?: PageLayouts } {
+  if (value === undefined) return {};
+  const parsed = PageLayoutsSchema.safeParse(value);
+  return parsed.success ? { pageLayouts: parsed.data } : {};
 }
 
 function viewToBase(
@@ -453,6 +464,7 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
     source: readSource(lydie.source),
     extra,
     ...(lydie.rows === "records" ? { rows: "records" } : {}),
+    ...readPageLayouts(lydie.pageLayouts),
   });
 
   const usedViewIds = new Set<string>();

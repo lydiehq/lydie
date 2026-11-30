@@ -43,6 +43,17 @@ A `documents` header slot (`properties`), hidden on collection pages. Four situa
   and the inferred type (a list's values become its options), so every page's existing values under
   that key show without being rewritten. Keys the collection fixes (title `name`, `ctime`, `mtime`)
   or reserved prefixes (`file.` …) get no such action (`canAdopt`).
+  **Page layouts** (LYD-488, `Layouts.tsx`): the collection's `config.pageLayouts` decides per page
+  which properties are pinned (a compact row of cells above the header, shown while the rest is
+  collapsed; computed values are then still read), shown, or hidden behind "N more properties".
+  A page's layout is picked by the value of one select or status property (`by`;
+  `pageLayoutOf` in the contract: the layout whose `match` has the value, else the one with no
+  `match`, else the first), so the kind of page is an ordinary value. "Layout" beside the header
+  (quiet until hovered, or naming the page's layout when there are several) opens the editor:
+  the layouts, name, "Pages pick a layout by", "Used when {Kind} is" (an option belongs to one
+  layout), "Use for this page" (sets the value), and Pinned / Shown / Hidden per property; each
+  change is one `database.update { pageLayouts }`. Without layouts every property shows; the first
+  edit saves a "Default" layout.
 - **A page shared without its collection** (LYD-247: a guest receives the page and the collection's
   `database_properties`, not the collection or its views; `database.properties` live query): the
   definitions in order, values edited by key with `doc.setProperties`, no schema editing, no "Add
@@ -90,6 +101,7 @@ and formulas are not suggested (their settings point at other properties).
 
 - `PropertiesPanel.tsx`: the slot, the four situations, `PropertyRow`, property menus.
 - `MoveToCollection.tsx`: "Move to a collection…", `notifyFailure`, `TYPES_KEY`.
+- `Layouts.tsx`: page layouts: `layoutOfPage`, `placeProperties`, `LayoutButton`, `LayoutEditor`.
 - `PropertyForm.tsx`: name + type + catalogue suggestions.
 - `ui.tsx`: the tree-row classes, `IconBox`, `TypeGrid`, menu parts.
 - `collection.ts` (pure): stray keys, `canAdopt`, `adoptedProperty`, catalogue helpers.
@@ -98,7 +110,7 @@ and formulas are not suggested (their settings point at other properties).
 ## Tests
 
 `bun test`: `infer.test.ts`, `collection.test.ts`, `PropertyEditor.test.tsx` (the shared editors
-in a DOM), `SharedRow.test.tsx` (LYD-247) and `Collections.test.tsx` (fake backend: nothing for a
+in a DOM), `SharedRow.test.tsx` (LYD-247), `Layouts.test.tsx` (pinned/hidden by a page's kind, the editor) and `Collections.test.tsx` (fake backend: nothing for a
 loose page without frontmatter, frontmatter editable, a key added to a loose page (never its parent
 made a collection), move into a collection, a key added to a connected folder's page (no move),
 "Not in …" and "Add to collection", catalogue suggestions). End to end: the "properties panel" test in

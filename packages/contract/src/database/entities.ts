@@ -533,10 +533,62 @@ export const DatabaseSource = z
   .meta({ id: "DatabaseSource" });
 export type DatabaseSource = z.infer<typeof DatabaseSource>;
 
+// How a page of the database lays out its properties (LYD-488): some pinned in a compact row at
+// the top that stays when the properties are collapsed, some hidden behind "more", the rest in
+// order. Pages of different kinds (a bug, a feature) get different layouts by the value of one
+// select or status property (`PageLayouts.by`), so the kind is an ordinary value in the file.
+export const PageLayout = z
+  .object({
+    id: Uuid,
+    name: z.string().trim().min(1).max(200),
+    match: z
+      .array(z.string())
+      .default([])
+      .describe(
+        "Option names of the `by` property that pick this layout. Empty: the layout for pages no other layout matches.",
+      ),
+    pinned: z.array(PropertyReference).default([]).describe("Shown first, in a compact row."),
+    hidden: z.array(PropertyReference).default([]).describe('Shown only after "more".'),
+  })
+  .meta({ id: "PageLayout" });
+export type PageLayout = z.infer<typeof PageLayout>;
+
+export const PageLayouts = z
+  .object({
+    by: PropertyReference.nullable()
+      .default(null)
+      .describe(
+        "The select or status property whose value picks a page's layout; null: the first.",
+      ),
+    layouts: z.array(PageLayout).max(20).default([]),
+  })
+  .meta({ id: "PageLayouts" });
+export type PageLayouts = z.infer<typeof PageLayouts>;
+
+// The layout a page uses: the first whose `match` has the page's `by` value (any of them for a
+// list), else the first with no `match`, else the first. null when the database has none.
+export function pageLayoutOf(
+  layouts: PageLayouts | null | undefined,
+  value: unknown,
+): PageLayout | null {
+  const all = layouts?.layouts ?? [];
+  if (all.length === 0) return null;
+  if (layouts?.by) {
+    const values = (Array.isArray(value) ? value : [value]).filter(
+      (v): v is string => typeof v === "string" && v !== "",
+    );
+    const matched = all.find((l) => l.match.some((m) => values.includes(m)));
+    if (matched) return matched;
+  }
+  return all.find((l) => l.match.length === 0) ?? all[0]!;
+}
+
 export const DatabaseConfig = z
   .object({
     // Absent: "pages" (so configs written before sheets read as they were).
     rows: DatabaseRows.optional(),
+    // Absent: every property shown, in order.
+    pageLayouts: PageLayouts.optional(),
     // Filter applied to every view (Bases top-level `filters`, minus the folder membership).
     filter: FilterNode.nullable().default(null),
     // The connector rows are synced from, if any.

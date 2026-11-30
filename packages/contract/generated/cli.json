@@ -1576,7 +1576,7 @@
       ],
       "operation": "database.update",
       "summary": "Update database settings",
-      "description": "Sets the filter applied to every view, the row templates and the connector rows are synced from (source; null disconnects, the rows stay).",
+      "description": "Sets the filter applied to every view, the row templates, the connector rows are synced from (source; null disconnects, the rows stay) and the page layouts (which properties a page pins, shows and hides, picked by a select or status value; null: every property shown).",
       "readOnly": false,
       "destructive": false,
       "args": [
@@ -1607,6 +1607,13 @@
         {
           "key": "source",
           "name": "source",
+          "type": "json",
+          "required": false,
+          "nullable": true
+        },
+        {
+          "key": "pageLayouts",
+          "name": "page-layouts",
           "type": "json",
           "required": false,
           "nullable": true
