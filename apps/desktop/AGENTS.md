@@ -181,6 +181,8 @@ bun run test:e2e          # trackpad addon + electron-vite build, then bun test 
                           # optimistic.e2e.ts: input → next paint for rename/move/cell edit in the
                           #   real window, quick-capture rebinding (LYDIE_WEB_URL)
                           # swipe.e2e.ts: two-finger swipes through the trackpad addon (macOS)
+                          # second-instance.e2e.ts: Lydie started again opens a folder path,
+                          #   a new window (--new-window), or nothing
                           # chat.e2e.ts: the home page's box, a message to a scripted agent (LYDIE_AGENTS),
                           #   the chat in the sidebar and not among the notes, a page the agent
                           #   writes opening beside the chat (through the chat's MCP server), a
