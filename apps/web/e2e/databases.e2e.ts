@@ -1,8 +1,9 @@
 // Collections (databases in the code) in a real browser: create one, add properties and pages,
 // edit cells from the keyboard, filter (chips) / sort / group, personal view changes and "Save for
 // everyone", switch views, drag on the board, move on the calendar, inline embeds and "View of a
-// collection…", a page an agent turns into a collection, the properties panel, sheets, undo/redo
-// across all of it, and reload. Elements are found by role, label or test id. Run:
+// collection…", a page an agent turns into a collection, the properties panel, sheets, automations
+// and buttons, undo/redo across all of it, and reload. Elements are found by role, label or test
+// id. Run:
 // `bun run test:e2e:databases` (builds `.e2e/databases` first).
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -967,5 +968,127 @@ describe("sheets", () => {
     await page.keyboard.press("Enter");
     await values.getByText("420").waitFor();
     expect(await focused().locator("[data-doc-content]").count()).toBe(0);
+  });
+});
+
+describe("automations and buttons", () => {
+  // Pictures of the panel, the editor and a button in the table (LYD-501).
+  const shots = process.env.LYDIE_E2E_SHOTS ?? tmpdir();
+  const localToday = () =>
+    page.evaluate(() => {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    });
+
+  async function setStatus(title: string, status: string) {
+    await cell(title, 1).click();
+    await page.getByRole("combobox", { name: "Status" }).fill(status);
+    await page.keyboard.press("Enter");
+    await editorClosed();
+  }
+
+  async function pick(select: Locator, option: string) {
+    await select.click();
+    await page.getByRole("option", { name: option, exact: true }).click();
+    await until(async () => (await page.getByRole("listbox").count()) === 0, 3000, "list closed");
+  }
+
+  test("an automation sets a date when Status becomes Done, undone with it", async () => {
+    const id = await createDatabase();
+    await addProperty("Status", "◐ Status");
+    await addProperty("Completed", "▦ Date");
+    for (const title of ["Alpha", "Beta"]) await addRow(title);
+    const today = await localToday();
+
+    // From the Status column: "Add automation when this changes" starts one on Status → Done.
+    await grid().getByRole("button", { name: "Status property" }).click();
+    await page.getByRole("button", { name: "Add automation when this changes" }).click();
+    const dialog = page.getByRole("dialog", { name: "Automations" });
+    await dialog.getByText("New automation").waitFor();
+    const line = dialog.getByTestId("action-value").first();
+    await pick(line.getByRole("button", { name: /Property to set/ }), "Completed");
+    await pick(line.getByRole("button", { name: /How Completed is set/ }), "A day from today");
+    await dialog.getByLabel("Name").fill("Close when done");
+    await expect(dialog.getByTestId("automation-preview").textContent()).resolves.toBe(
+      "When Status changes to Done, set Completed to today.",
+    );
+    await page.screenshot({ path: join(shots, "automations-editor.png") });
+    await dialog.getByRole("button", { name: "Create automation" }).click();
+    await dialog.getByTestId("automation").waitFor();
+    expect(await texts(dialog.getByTestId("automation-summary"))).toEqual([
+      "When Status changes to Done, set Completed to today",
+    ]);
+    await page.screenshot({ path: join(shots, "automations-panel.png") });
+    await dialog.getByRole("button", { name: "Done", exact: true }).click();
+    await until(async () => (await dialog.count()) === 0, 3000, "dialog closed");
+
+    // The page's own menu reaches the same list.
+    await focused().getByRole("button", { name: "Page options" }).first().click();
+    await page.getByRole("menuitem", { name: "Automations…" }).click();
+    await dialog.getByTestId("automation").waitFor();
+    await dialog.getByRole("button", { name: "Done", exact: true }).click();
+    await until(async () => (await dialog.count()) === 0, 3000, "dialog closed");
+
+    await setStatus("Alpha", "In progress");
+    expect(await value(id, "Alpha", "Completed")).toBeNull();
+    await setStatus("Alpha", "Done");
+    await until(async () => (await value(id, "Alpha", "Completed")) === today, 3000, "date set");
+    await cell("Alpha", 2).getByText(/\d{4}/).waitFor();
+    // One undo step takes back the change and what the automation did.
+    await undo();
+    await until(
+      async () => (await value(id, "Alpha", "Status")) === "In progress",
+      3000,
+      "undo status",
+    );
+    expect(await value(id, "Alpha", "Completed")).toBeNull();
+    await redo();
+    await until(async () => (await value(id, "Alpha", "Completed")) === today, 3000, "redo");
+  });
+
+  test("a button marks a page done; pressing it does not start editing", async () => {
+    const id = await createDatabase();
+    await addProperty("Status", "◐ Status");
+    await addProperty("Completed", "▦ Date");
+    for (const title of ["Alpha", "Beta"]) await addRow(title);
+    const today = await localToday();
+    await api(
+      `async (host, id) => {
+        const props = (await host.backend.query("database.get", { id }))[0].properties;
+        const p = (name) => props.find((x) => x.name === name).id;
+        await host.backend.ops.database.update({
+          id,
+          automations: [{
+            id: host.backend.newId(),
+            name: "Close when done",
+            trigger: { type: "valueChanged", propertyId: p("Status"), to: { op: "eq", value: "Done" } },
+            actions: [{ type: "setValues", values: { [p("Completed")]: { today: true } } }],
+          }],
+        });
+      }`,
+      id,
+    );
+
+    // A new button opens its settings: one action, Status set to Done (its first suggestion).
+    await addProperty("Finish", "⚡ Button");
+    const dialog = page.getByRole("dialog", { name: "Button" });
+    await dialog.getByRole("button", { name: "Add action" }).click();
+    await dialog.getByLabel("Label").fill("Mark done");
+    await dialog.getByText("Set Status to Done.").waitFor();
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await until(async () => (await dialog.count()) === 0, 3000, "dialog closed");
+
+    const button = cell("Beta", 3).getByTestId("button-value");
+    await until(async () => (await button.textContent())?.trim() === "Mark done", 3000, "label");
+    await page.screenshot({ path: join(shots, "automations-button.png") });
+    await button.click();
+    await until(async () => (await value(id, "Beta", "Status")) === "Done", 3000, "pressed");
+    // The button's change set off the automation, in the same step.
+    await until(async () => (await value(id, "Beta", "Completed")) === today, 3000, "automation");
+    expect(await page.getByRole("dialog", { name: /^Edit / }).count()).toBe(0);
+    expect(await value(id, "Alpha", "Status")).toBeNull();
+    await undo();
+    await until(async () => (await value(id, "Beta", "Status")) === null, 3000, "undo press");
+    expect(await value(id, "Beta", "Completed")).toBeNull();
   });
 });

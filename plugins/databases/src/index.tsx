@@ -2,7 +2,13 @@ import { definePlugin, docIdOf, useQuery, useWorkspace } from "@lydie/plugin-api
 import type { AppApi, OpenOptions } from "@lydie/plugin-api";
 import { isSheet } from "@lydie/plugin-api/databases";
 import type { Editor } from "@lydie/plugin-api/editor";
-import { FileImportRegular, FileRegular, PickerDialog, Table2Regular } from "@lydie/plugin-api/ui";
+import {
+  FileImportRegular,
+  FileRegular,
+  FlashRegular,
+  PickerDialog,
+  Table2Regular,
+} from "@lydie/plugin-api/ui";
 import { useState } from "react";
 
 import {
@@ -13,7 +19,7 @@ import {
 } from "./CollectionPage.tsx";
 import { exportOpenView, hasOpenView } from "./export-target.ts";
 import { InlineDatabase, isBaseTarget } from "./InlineDatabase.tsx";
-import { preloadDatabaseViews } from "./lazy.tsx";
+import { AutomationsOverlay, preloadDatabaseViews } from "./lazy.tsx";
 import { collectionSlashItems } from "./slash.ts";
 import { watchDatabases } from "./watch.ts";
 
@@ -179,6 +185,8 @@ export const databasesPlugin = definePlugin({
       component: InlineDatabase,
     });
     ctx.overlays.register({ id: "databases.pick", component: CollectionPicker });
+    // Props: `AutomationsProps` (AutomationsDialog.tsx).
+    ctx.overlays.register({ id: "databases.automations", component: AutomationsOverlay });
     const app = ctx.app;
     ctx.editor.register({
       slashItems: collectionSlashItems({
@@ -292,6 +300,17 @@ export const databasesPlugin = definePlugin({
         if (tab && docIdOf(tab.path) === doc.id) app.setTabState(tab.id, state);
         else app.openDoc(doc.id, { state });
       },
+    });
+
+    // Automations are the collection's, not a view's: here, not on the views' toolbar.
+    ctx.documentMenu.register({
+      id: "databases.automations",
+      label: "Automations…",
+      icon: <FlashRegular />,
+      group: "database",
+      order: 20,
+      when: (doc) => databases.get(doc.id) !== undefined,
+      run: (doc, app) => app.overlays.open("databases.automations", { databaseId: doc.id }),
     });
 
     return () => databases.stop();
