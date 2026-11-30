@@ -2,8 +2,7 @@
 // one shows the collection's properties (values by property id through database operations), plus
 // its own frontmatter keys the collection does not list. A page outside a collection keeps showing
 // and editing the frontmatter it has (types read from the values, doc.setProperties by key), and
-// "Add property" leads to a collection instead of adding a free key, except in a connected folder,
-// where the frontmatter is the file's own and a key goes on that page alone.
+// "Add property" adds a key to that page alone, or moves the page into a collection.
 import { useApp, useConnectedPage, useOps, useQuery, userPropertyEntries } from "@lydie/plugin-api";
 import type { Document, DocumentSlotProps } from "@lydie/plugin-api";
 import {
@@ -48,13 +47,8 @@ import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { adoptedProperty, canAdopt, NEW_PROPERTY_TYPES, strayEntries } from "./collection.ts";
-import {
-  CollectionPrompt,
-  MoveToCollection,
-  notifyFailure,
-  TYPES_KEY,
-} from "./CollectionPrompt.tsx";
 import { freeKey, initialValue, pageProperty, retype } from "./infer.ts";
+import { MoveToCollection, notifyFailure, TYPES_KEY } from "./MoveToCollection.tsx";
 import { PropertyForm } from "./PropertyForm.tsx";
 import {
   focusable,
@@ -503,7 +497,7 @@ function sharedValue(property: DatabaseProperty, doc: Document): unknown {
 }
 
 // ---- A page outside a collection: its frontmatter keys, kept editable (vaults come with
-// frontmatter). New properties come from a collection, so "Add property" explains that.
+// frontmatter). "Add property" adds a key to this page alone (or moves it into a collection).
 
 function PageProperties({
   doc,
@@ -559,27 +553,26 @@ function PageProperties({
             })}
           </dl>
           <AddPropertyTrigger>
-            {(close) =>
-              connected ? (
-                <AddToPage
-                  keys={keys}
-                  onAdd={(key, type) => {
-                    close();
-                    remember(key, type);
-                    set({ [key]: initialValue(type) }, [], "Add property");
-                  }}
-                />
-              ) : (
-                <CollectionPrompt
-                  doc={doc}
-                  onDone={close}
-                  onMove={() => {
-                    close();
-                    setMoving(true);
-                  }}
-                />
-              )
-            }
+            {(close) => (
+              <AddToPage
+                keys={keys}
+                onAdd={(key, type) => {
+                  close();
+                  remember(key, type);
+                  set({ [key]: initialValue(type) }, [], "Add property");
+                }}
+                // A connected folder's frontmatter is its file's own: a collection would mean
+                // nothing to the repository.
+                {...(connected
+                  ? {}
+                  : {
+                      onMove: () => {
+                        close();
+                        setMoving(true);
+                      },
+                    })}
+              />
+            )}
           </AddPropertyTrigger>
           {moving && <MoveToCollection doc={doc} onClose={() => setMoving(false)} />}
         </>
@@ -588,19 +581,22 @@ function PageProperties({
   );
 }
 
-// A page in a connected folder (a GitHub repository): its frontmatter is its file's own, set file
-// by file for whatever builds the site there (`sidebar`, `showTitle`), so a new key goes on this
-// page alone. A collection would mean nothing to the repository.
+// A page outside a collection: a new key goes in this page's own frontmatter (Lydie works on
+// folders of Markdown, where that is what a property is). Pages that should share properties go
+// in a collection: `onMove` offers that, except where a collection means nothing (a connected
+// folder's files).
 function AddToPage({
   keys,
   onAdd,
+  onMove,
 }: {
   keys: readonly string[];
   onAdd: (key: string, type: PropertyType) => void;
+  onMove?: () => void;
 }) {
   return (
     <div className="flex w-72 flex-col" data-testid="add-to-page">
-      <p className="px-1 pt-1 pb-3 text-sm text-gray-800">Adds a key to this page's frontmatter.</p>
+      <p className="px-1 pt-1 pb-3 text-sm text-gray-800">Adds a property to this page only.</p>
       <PropertyForm
         types={PAGE_TYPES}
         collectionId={null}
@@ -608,6 +604,14 @@ function AddToPage({
         submitLabel="Add property"
         onSubmit={(property) => onAdd(freeKey(keys, property.name), property.type)}
       />
+      {onMove && (
+        <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-gray-950/6 pt-1.5 pl-1">
+          <p className="text-xs text-gray-500">Shared by a set of pages?</p>
+          <Button variant="ghost" size="xs" onPress={onMove}>
+            Move to a collection…
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

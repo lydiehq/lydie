@@ -1,9 +1,12 @@
 # AGENTS.md - @lydie/plugin-databases
 
 Built-in plugin "Collections" (called databases in the code, contract and folders): a collection is a
-page whose sub-pages share properties and views. Any page with sub-pages can become one and be turned
-back. Its views show on its own page (under the page's text) and inline (`![[Name.base]]` /
-`![[Name.base#View]]` in any document).
+page whose sub-pages share properties and views. A collection is made as one ("New collection", the
+slash item "Collection", "New sheet", a CSV import) and stays one: nothing in the UI turns a page
+into a collection or a collection back into a page (decided Nov 2026, LYD-489). The operations
+`database.create { documentId }` and `database.delete` remain for agents and the API, and the open
+page follows them. Its views show on its own page (under the page's text) and inline
+(`![[Name.base]]` / `![[Name.base#View]]` in any document).
 
 A **sheet** is a collection whose rows are records (`isSheet(definition.database.config)`,
 `rows: "records"` in the contract): the same properties, views and operations, but a row has no
@@ -14,8 +17,7 @@ page body. What differs here:
   wide as the name, renamed on Enter or blur, selected when the tab opens with `focusTitle`) and
   lets the bar and the views start at the tab's left edge (`SHEET_COLUMN`, `SHEET_TABLE_INSET`).
 - "New sheet" (`databases.newSheet`) makes one at the top level. There is no turning a sheet into
-  a page or a collection of pages, or back: "Turn back into page" and "Edit description" are not
-  offered for it.
+  a page or a collection of pages, or back, and "Edit description" is not offered for it.
 - "Open" on a row still opens it in the panel or a tab; the editor-view plugin shows a record as
   its name and values, without an editor.
 - Not done yet: one `.csv` per sheet in a folder (rows are still Markdown files there), links to a
@@ -82,9 +84,7 @@ Licence: AGPL-3.0-only.
   below runs on to the right when it is wider, so a board's columns are not cut at the text's
   edge); events kept inside the embed (Cmd+Z runs the app's undo).
 - Commands: "New collection" (`databases.new`, bound to `database.create`: top level, unique title,
-  opened with its title selected for naming); "Turn into collection" (`databases.fromPage`, args: the document id or
-  `{ documentId }`, default the open page; also run by the properties plugin); "Turn back into page"
-  (`databases.toPage`, `database.delete`); "Import CSV as collection…" (`databases.importCsv`: a
+  opened with its title selected for naming); "Import CSV as collection…" (`databases.importCsv`: a
   file picker for .csv/.tsv/.txt, then a top-level collection titled after the file, unique, made
   by `database.create`, `database.changeSchema` and `database.writeRows` in one
   `backend.transaction`, one undo step, and opened); "Export view as CSV" (`databases.exportCsv`,
@@ -111,7 +111,8 @@ Licence: AGPL-3.0-only.
   shown inline.
 - No sidebar section of its own: collections are found in the tree, where they are pages
   (a "Collections" list beside it was removed as redundant).
-- Document menu: "Turn into collection" / "Turn back into page".
+- Document menu: "Edit description" (`databases.describe`) on a collection of pages. No "Turn
+  into collection" / "Turn back into page" (removed: collections are made, not converted).
 - Slash items (`slash.ts`): "Collection" (a child collection of this page, embedded here) and
   "View of a collection…" (overlay `databases.pick`, then an embed). "database" still finds them.
 - No row-template UI for now: the data layer still has them (`config.templateIds`, left out of
