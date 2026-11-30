@@ -55,6 +55,8 @@ export * from "./icons/CollapseArrow";
 export * from "./icons/CollectionItemIcon";
 export * from "./icons/DocumentThumbnailIcon";
 export * from "./icons/GitHubIcon";
+export * from "./icons/MarkdownIcon";
+export * from "./icons/NotionIcon";
 export * from "./icons/mingcute";
 export * from "./identity/Avatar";
 export * from "./identity/AvatarEditor";

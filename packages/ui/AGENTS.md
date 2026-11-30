@@ -245,6 +245,8 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   CollapseArrow: v1's filled caret (the tree's and the properties panel's expand/collapse).
   Plus ~100 vendored MingCute icons (`src/icons/mingcute.tsx`,
   `AddRegular`, `FileRegular`, `Search2Regular`, `Heading1Regular`, …; types `Icon`, `IconProps`).
+  Brand marks, filled in `currentColor` at 1em: `GitHubIcon` (connected folders), `NotionIcon`
+  and `MarkdownIcon` (the importers; paths from Simple Icons, CC0).
   The drag grip is `DotsVerticalRegular` turned 90°. `@lydie/editor`'s callout inlines MingCute's
   "information" and "right" paths (it cannot import this package).
 - **CSS**: `@lydie/ui/styles.css` (theme tokens: neutral oklch grays, `surface` and `elevated`,

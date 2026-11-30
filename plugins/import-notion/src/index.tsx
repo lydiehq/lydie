@@ -1,4 +1,5 @@
 import { definePlugin } from "@lydie/plugin-api";
+import { NotionIcon } from "@lydie/plugin-api/ui";
 
 function Instructions() {
   return (
@@ -26,6 +27,7 @@ export const importNotionPlugin = definePlugin({
       id: "notion",
       name: "Notion",
       description: "Pages, databases, files and the links between them, from a Notion export.",
+      icon: <NotionIcon />,
       order: 10,
       accept: [".zip", ".html"],
       instructions: <Instructions />,
