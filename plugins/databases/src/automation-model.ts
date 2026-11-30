@@ -194,7 +194,7 @@ export type ValueKind = "value" | "clear" | "today" | "now" | "me" | "copy" | "a
 export const VALUE_KIND_LABELS: Record<ValueKind, string> = {
   value: "A value",
   clear: "Empty",
-  today: "A day from today",
+  today: "Relative to today",
   now: "Now",
   me: "Whoever made the change",
   copy: "A value of the page",

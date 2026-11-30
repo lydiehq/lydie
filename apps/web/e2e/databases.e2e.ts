@@ -1007,7 +1007,7 @@ describe("automations and buttons", () => {
     await dialog.getByText("New automation").waitFor();
     const line = dialog.getByTestId("action-value").first();
     await pick(line.getByRole("button", { name: /Property to set/ }), "Completed");
-    await pick(line.getByRole("button", { name: /How Completed is set/ }), "A day from today");
+    await pick(line.getByRole("button", { name: /How Completed is set/ }), "Relative to today");
     await dialog.getByLabel("Name").fill("Close when done");
     await expect(dialog.getByTestId("automation-preview").textContent()).resolves.toBe(
       "When Status changes to Done, set Completed to today.",
