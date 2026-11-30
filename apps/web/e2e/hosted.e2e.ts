@@ -95,11 +95,24 @@ async function signInDialog(page: Page, email: string, mode: "sign-in" | "sign-u
     .click();
 }
 
+// The sidebar has no sign-in button in a local window: the command palette's "Sign in".
+async function openSignIn(page: Page) {
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press(`${MOD}+k`);
+  const palette = page.getByRole("combobox", { name: "Command palette" });
+  await palette.fill("Sign in");
+  await page
+    .getByRole("option", { name: /^Sign in/ })
+    .first()
+    .waitFor();
+  await palette.press("Enter");
+}
+
 // Local notes → sign up: they move to a new cloud workspace by themselves (no steps to tap
 // through) and the window reopens on it.
 async function signUpAndHandOff(page: Page, email: string) {
   await resetLimits();
-  await page.getByRole("button", { name: "Sign in to Lydie Cloud" }).click();
+  await openSignIn(page);
   await signInDialog(page, email, "sign-up");
   await waitForHosted(page);
 }
@@ -221,7 +234,7 @@ describe.skipIf(!up)("hosted mode", () => {
     await createPage(a, "Packing list", "Passport, charger.");
     await a.waitForTimeout(600);
     await resetLimits();
-    await a.getByRole("button", { name: "Sign in to Lydie Cloud" }).click();
+    await openSignIn(a);
     await signInDialog(a, email, "sign-in");
     await waitForHosted(a);
     await item(a, "Packing list").waitFor({ timeout: 30_000 });
@@ -984,7 +997,6 @@ describe.skipIf(!up)("publishing", () => {
     destinations.push({ stop: () => void github.stop(true) });
     const a = await newPage();
     await resetLimits();
-    await a.getByRole("button", { name: "Sign in to Lydie Cloud" }).click();
     await signUpAndHandOff(a, uniqueEmail("gh"));
 
     const settings = await openSettingsPage(a, "Publishing");

@@ -1,8 +1,8 @@
 // The web app's Content-Security-Policy, served by the dev and preview servers (vite.config.ts) and,
 // with the same directives, by whatever hosts the build. It mirrors the desktop renderer's policy
 // (apps/desktop/src/main/security.ts) except where the browser needs more: connect-src names the
-// hosted core's origins instead of any https/wss, and frame-ancestors lets the marketing site frame
-// the app.
+// hosted core's origins and the lookup connectors' APIs instead of any https/wss, and
+// frame-ancestors lets the marketing site frame the app.
 export type CspOptions = {
   // Origins the page talks to besides its own: the hosted API and its sync (https and wss) and
   // collab (wss) services. Downloads and attachments are links on the API.
@@ -13,9 +13,23 @@ export type CspOptions = {
   dev?: boolean;
 };
 
+// The lookup connectors' APIs (plugins/connectors: Open Library; Wikipedia and Wikidata for
+// films), which the page calls itself. Feeds without CORS headers go through the desktop app's
+// `net` and need nothing here.
+export const CONNECTOR_ORIGINS = [
+  "https://openlibrary.org",
+  "https://en.wikipedia.org",
+  "https://www.wikidata.org",
+] as const;
+
 export function contentSecurityPolicy(options: CspOptions): string {
   const script = ["'self'", "'wasm-unsafe-eval'", ...(options.dev ? ["'unsafe-inline'"] : [])];
-  const connect = ["'self'", ...options.connect, ...(options.dev ? ["ws:"] : [])];
+  const connect = [
+    "'self'",
+    ...options.connect,
+    ...CONNECTOR_ORIGINS,
+    ...(options.dev ? ["ws:"] : []),
+  ];
   return [
     "default-src 'self'",
     // 'wasm-unsafe-eval' is for SQLite's WASM build.

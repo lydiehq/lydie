@@ -37,8 +37,9 @@ account's cloud workspaces; "New cloud workspace…", "Open folder…" where `op
 after the settings plugin's row: sign in, or "Sign out" as the last row; every action row
 has an icon), the hand-off
 dialog (`account.handoff`: choose a new or existing hosted workspace → dry-run summary → progress
-→ "Open"; reopening switches the window's scope), the sidebar status item (in a local window "Sign in to Lydie Cloud" while signed out, from
-`localEntry()` in `sign-up.ts`; in a hosted one the sync state with a details popover: pending changes, last synced,
+→ "Open"; reopening switches the window's scope), the sidebar status item (nothing in a local window, where signing in and copying to the cloud are
+in Settings and the command palette, except "Sign in to open your workspace" when the window was
+meant to open a cloud one; in a hosted one the sync state with a details popover: pending changes, last synced,
 retry time, Retry now, Sign in again, refused changes with dismiss), the Account settings page,
 and `HostedBanner` (session ended / no longer a member: the workspace is missing from the
 account's list, checked on open, focus, every minute and when a change is refused), which the web

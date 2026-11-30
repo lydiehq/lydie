@@ -34,7 +34,7 @@ Licence: AGPL-3.0-only.
 openNodeStore({ path, mode?: "local" | "synced", watchThrottleMs?, historyRetention?,
   activityRetentionDays?, maintenanceDelayMs? }): Promise<Store>
 readSchemaVersion(path): number                 // read without PowerSync (pre-open check)
-createDirectoryBlob(dir): Blob                  // content-addressed files <dir>/<ab>/<sha256>
+createDirectoryBlob(dir): Blob                  // content-addressed files <dir>/<ab>/<sha256>, with list()
 // "@lydie/store/web" — OPFS via wa-sqlite
 openWebStore({ dbFilename, mode?, vfs?, attempts?, retryDelayMs? }): Promise<Store & { persistent: boolean }>
   // vfs: WASQLiteVFS.InMemoryVfs: in memory on purpose; persistent false, no schema-version key

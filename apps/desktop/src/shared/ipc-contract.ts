@@ -8,6 +8,7 @@ import type {
   FileStat,
   FolderRef,
   MenuItem,
+  NetResponse,
   PickedFile,
   RecentFolder,
   ScreenCaptureState,
@@ -243,6 +244,8 @@ export const invokeContract = {
   ),
 
   "shell:open-external": channel()(z.object({ url: z.string().max(8192) }).strict()),
+  // platform.net (main/net-get.ts): an https GET outside the page's CORS rules, for feeds.
+  "net:get-text": channel<NetResponse>()(z.object({ url: z.string().max(8192) }).strict()),
   "app:set-color-scheme": channel()(
     z.object({ scheme: z.enum(["light", "dark", "system"]) }).strict(),
   ),

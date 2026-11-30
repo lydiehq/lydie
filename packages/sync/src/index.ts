@@ -54,11 +54,18 @@ export {
   hostedDatabaseName,
   parseScope,
   readProviderReturn,
+  acceptProviderReturn,
+  beginProviderSignIn,
+  PROVIDER_STATE_PARAM,
+  PROVIDER_SIGN_IN_TTL_MS,
+  MAX_PENDING_SIGN_INS,
   TWO_FACTOR_REQUIRED,
   withoutProviderReturn,
 } from "./session.ts";
 export type {
+  AcceptedProviderReturn,
   AuthProvider,
+  PendingSignInStorage,
   ScopeChoice,
   SecondFactor,
   Session,

@@ -257,4 +257,26 @@ describe("collab provider", () => {
     two.release();
     await waitFor(() => !collab.status.get().documents["doc-8"], { what: "dispose" });
   });
+
+  // The server handles a document's close after the hooks of the messages before it; a provider
+  // for the same document attaching meanwhile had its authentication dropped by the closing
+  // connection and never synced (a collection's page panel closed and opened again). Each
+  // provider is now a session of its own there.
+  test("a document closed and opened again at once syncs, with slow server hooks", async () => {
+    const s = await startTestCollabServer(0, { messageDelayMs: 30 });
+    cleanups.push(() => s.stop());
+    const bob = client(s, "bob").open("doc-10");
+    await bob.whenSynced();
+    bob.ydoc.getText("body").insert(0, "hello");
+    await bob.whenSynced();
+    const collab = client(s, "alice");
+    const one = collab.open("doc-10");
+    await one.whenSynced();
+    one.release();
+    const two = collab.open("doc-10");
+    await two.whenSynced(3000);
+    expect(text(two)).toBe("hello");
+    bob.ydoc.getText("body").insert(5, " again");
+    await waitFor(() => text(two) === "hello again", { what: "a later edit" });
+  });
 });

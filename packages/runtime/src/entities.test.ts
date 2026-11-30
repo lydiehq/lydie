@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { actorRef, parseActorRef } from "@lydie/contract";
 
 import { addAttachment, sha256Hex } from "./attachments.ts";
+import { collectBlobs } from "./blob-gc.ts";
 import { createMemoryPorts } from "./memory/index.ts";
 import { createRuntime } from "./runtime.ts";
 import { extract } from "./text.ts";
@@ -99,6 +100,8 @@ describe("trash", () => {
     const { purgedIds } = await ops.trash.empty({ workspaceId: WS });
     expect(purgedIds.sort()).toEqual([doc.id, one.id, two.id].sort());
     expect(ports.state.attachments.size).toBe(0);
+    expect(ports.blob.size).toBe(1);
+    await collectBlobs(ports, { graceMs: 0 });
     expect(ports.blob.size).toBe(0);
   });
 });
@@ -133,11 +136,14 @@ describe("attachments", () => {
     expect(await ports.blob.get(a.sha256)).toEqual(data);
     await ops.attachment.delete({ id: b.id });
     await ops.attachment.purge({ id: b.id });
-    expect(await ports.blob.get(a.sha256)).toBeNull();
     expect(ports.events.published.at(-1)).toMatchObject({
       type: "attachment.purged",
       data: { bytesRemoved: true },
     });
+    // Released, not deleted: collectBlobs deletes them.
+    expect(await ports.blob.get(a.sha256)).toEqual(data);
+    await collectBlobs(ports, { graceMs: 0 });
+    expect(await ports.blob.get(a.sha256)).toBeNull();
   });
 
   it("rejects attachments on trashed or foreign documents", async () => {

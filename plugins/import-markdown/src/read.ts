@@ -243,10 +243,19 @@ export async function planFromEntries(
       title: node.title,
       markdown: "",
     };
+    let text: string | null = null;
     if (node.note) {
       context.onProgress({ done: done++, total: withNotes, label: "Reading notes" });
+      try {
+        text = await node.note.text();
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        warnings.push({ source: node.title, message: `Could not be read: ${reason}` });
+      }
+    }
+    if (node.note && text !== null) {
       const noteDir = dirname(node.note.path);
-      const { properties, body } = context.app.editor.splitFrontmatter(await node.note.text());
+      const { properties, body } = context.app.editor.splitFrontmatter(text);
       const kept: Record<string, PropertyValue> = {};
       for (const [key, value] of Object.entries(properties ?? {})) {
         // A Lydie export's own id: the imported page gets a new one.

@@ -489,7 +489,8 @@ const GroupView = memo(function GroupView({
       <div
         data-testid="tab-group-card"
         className={clsx(
-          "surface-depth relative min-h-0 grow overflow-hidden rounded-lg bg-surface",
+          // As round as the tabs (TAB_CORNER), so the card and its active tab read as one shape.
+          "surface-depth relative min-h-0 grow overflow-hidden rounded-[10px] bg-surface",
           tabsAtEdge && activeTabId !== null && tabIds[0] === activeTabId && "rounded-tl-none",
         )}
         // In a corner of the window, the card follows its curve (`--corner-bl` and `--corner-br`

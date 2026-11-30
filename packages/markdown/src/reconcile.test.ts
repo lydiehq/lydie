@@ -68,6 +68,24 @@ describe("reconcile", () => {
     expect(same(apply(editor, r.steps), r.parse.doc)).toBe(true);
   });
 
+  test("an image among blocks, as the editor has it, keeps the steps' positions the editor's", () => {
+    const base = "intro\n\n![A](a.png)\n\nafter\n";
+    const disk = "intro\n\n![A](a.png)\n\nAFTER\n";
+    const image = schema.nodes.image.create({ src: "a.png", alt: "A" });
+    const editor = schema.nodes.doc.create(null, [
+      schema.nodes.paragraph.create(null, schema.text("intro")),
+      image,
+      schema.nodes.paragraph.create(null, schema.text("after")),
+    ]);
+    const r = reconcile({ base, disk, doc: editor });
+    expect(r.status).toBe("clean");
+    if (r.status !== "clean") return;
+    expect(r.source).toBe(disk);
+    const next = apply(editor, r.steps);
+    expect(next.child(1)).toBe(image);
+    expect(next.child(2).textContent).toBe("AFTER");
+  });
+
   test("no change on disk gives no steps", () => {
     const base = "a\n\nb\n";
     const editor = replaceText(parse(base).doc, 0, '"a"', '"x"');

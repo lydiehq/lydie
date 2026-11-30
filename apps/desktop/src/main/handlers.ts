@@ -13,6 +13,7 @@ import type { DownloadTracker } from "./downloads.ts";
 import { checkDownloadUrl, checkExternalUrl, checkSender, parseInput } from "./ipc-validation.ts";
 import type { OriginPolicy, ParsedInput } from "./ipc-validation.ts";
 import { applyMenu, popupMenu } from "./menus.ts";
+import { netGetText } from "./net-get.ts";
 import type { SecretStore } from "./secrets.ts";
 import type { ServiceRegistry } from "./services.ts";
 import type { ShortcutRegistry } from "./shortcuts.ts";
@@ -206,6 +207,7 @@ export function registerHandlers(deps: HandlerDeps) {
   handle("menu:popup", ({ items, position }, context) => popupMenu(context.win, items, position));
 
   handle("shell:open-external", ({ url }) => shell.openExternal(checkExternalUrl(url).toString()));
+  handle("net:get-text", ({ url }) => netGetText(url));
   // App-wide: native menus and dialogs, and new windows' background, follow the app's theme.
   handle("app:set-color-scheme", ({ scheme }) => {
     nativeTheme.themeSource = scheme;

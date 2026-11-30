@@ -285,11 +285,9 @@ export async function purgeAttachmentRow(ctx: MutationContext, id: string): Prom
   const row = await attachments.get(id);
   if (!row) return;
   await attachments.purge(id);
+  // `bytesRemoved`: no row uses these bytes any more. They are not deleted here (an upload of the
+  // same bytes may be reusing them right now); `collectBlobs` deletes them once that stays true.
   const bytesRemoved = (await attachments.countBySha256(row.sha256)) === 0;
-  if (bytesRemoved && ctx.blob) {
-    const blob = ctx.blob;
-    ctx.afterCommit(() => blob.delete(row.sha256));
-  }
   ctx.emit(
     "attachment.purged",
     row.workspaceId,

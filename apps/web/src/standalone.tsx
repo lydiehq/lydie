@@ -2,7 +2,12 @@
 // signed-in state, and an inline sign-in / sign-up form. No workspace is opened for them.
 import { LYDIE_VERSION } from "@lydie/contract";
 import { createApiCaller } from "@lydie/sdk";
-import { createSession, readProviderReturn, withoutProviderReturn } from "@lydie/sync";
+import {
+  acceptProviderReturn,
+  beginProviderSignIn,
+  createSession,
+  withoutProviderReturn,
+} from "@lydie/sync";
 import { Button, TextField } from "@lydie/ui";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { FormEvent } from "react";
@@ -17,12 +22,18 @@ export const session = createSession({
 });
 
 // Back from signing in with Google on this page: the token becomes the session (the page then
-// renders signed in); an error code is shown by the form. Resolves to that code or null.
+// renders signed in); an error code is shown by the form. Resolves to that code or null. Only a
+// sign-in this browser started counts, and never over a signed-in session (see acceptProviderReturn).
 const providerReturn: Promise<string | null> = (async () => {
   const here = new URL(window.location.href);
-  const returned = readProviderReturn(here);
+  if (!here.searchParams.has("login") && !here.searchParams.has("login_error")) return null;
+  const current = await session.load().catch(() => session.state.get());
+  const returned = acceptProviderReturn(here, localStorage, {
+    signedIn: current.status === "signed-in",
+  });
   if (!returned) return null;
   window.history.replaceState(window.history.state, "", withoutProviderReturn(here).toString());
+  if ("ignored" in returned) return null;
   if ("error" in returned) return returned.error;
   try {
     await session.signInWithToken(returned.token);
@@ -100,7 +111,11 @@ export function AuthForm({ initialMode = "sign-up" }: { initialMode?: "sign-in" 
       {/* Comes back to this page (the invitation or consent request) signed in. */}
       <Button
         variant="secondary"
-        onPress={() => window.location.assign(session.socialUrl("google", window.location.href))}
+        onPress={() =>
+          window.location.assign(
+            session.socialUrl("google", beginProviderSignIn(localStorage, window.location.href)),
+          )
+        }
       >
         Continue with Google
       </Button>

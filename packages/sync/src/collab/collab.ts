@@ -334,6 +334,11 @@ export function createCollab(options: CollabOptions): Collab {
     const provider = new HocuspocusProvider({
       websocketProvider: ws,
       name: entry.id,
+      // Each provider is its own session on the server (`documentName\0sessionId`). Without it a
+      // document closed and opened again at once raced there: the close is handled after the hooks
+      // of the messages before it, the new provider's authentication reached the closing
+      // connection and was dropped, and the document never synced.
+      sessionAwareness: true,
       document: entry.ydoc,
       awareness: entry.awareness,
       token: async () => (await getToken()).token,

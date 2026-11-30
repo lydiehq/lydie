@@ -422,6 +422,10 @@ export const ViewLayout = z
       .optional()
       .describe("board: the card image"),
     coverFit: z.enum(["cover", "contain"]).optional(),
+    coverStyle: z
+      .enum(["flat", "book", "cassette"])
+      .optional()
+      .describe("board: the card image drawn flat (default), as a book or as a video cassette"),
     coverAspectRatio: z.number().min(0.1).max(10).optional(),
     markers: z.enum(["bullet", "number", "none"]).optional().describe("list"),
     calendarPropertyId: PropertyReference.optional().describe(
@@ -495,10 +499,31 @@ export const DatabaseView = z
   .meta({ id: "DatabaseView" });
 export type DatabaseView = z.infer<typeof DatabaseView>;
 
+// Where a database's rows come from besides being written here: a connector (a feed such as a
+// Letterboxd diary, or a lookup such as Open Library) and its settings. The connector is a client
+// feature; the contract only stores which one and its settings (`.base`: `lydie.source`). Settings
+// are kept with the database (in the folder, synced), so they never hold secrets.
+export const DatabaseSource = z
+  .object({
+    connector: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9-]{0,63}$/)
+      .describe('The connector\'s id, e.g. "letterboxd" or "open-library".'),
+    settings: z
+      .record(z.string().min(1).max(64), z.string().max(2000))
+      .refine((s) => Object.keys(s).length <= 20, "At most 20 settings")
+      .default({})
+      .describe("The connector's settings, e.g. { username }. Never secrets."),
+  })
+  .meta({ id: "DatabaseSource" });
+export type DatabaseSource = z.infer<typeof DatabaseSource>;
+
 export const DatabaseConfig = z
   .object({
     // Filter applied to every view (Bases top-level `filters`, minus the folder membership).
     filter: FilterNode.nullable().default(null),
+    // The connector rows are synced from, if any.
+    source: DatabaseSource.nullable().default(null),
     // Documents new rows can be created from (their properties and body are copied).
     templateIds: z.array(Uuid).default([]),
     // Top-level .base keys Lydie does not use (and `properties:` entries for unknown refs).

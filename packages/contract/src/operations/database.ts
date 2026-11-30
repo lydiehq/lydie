@@ -4,6 +4,7 @@ import {
   Database,
   DatabaseDefinition,
   DatabaseProperty,
+  DatabaseSource,
   DatabaseView,
   DefinitionInput,
   FilterNode,
@@ -91,11 +92,14 @@ export const databaseCreate = defineOperation({
 export const databaseUpdate = defineOperation({
   id: "database.update",
   summary: "Update database settings",
-  description: "Sets the filter applied to every view and the row templates.",
+  description:
+    "Sets the filter applied to every view, the row templates and the connector rows are synced " +
+    "from (source; null disconnects, the rows stay).",
   input: z.object({
     id: Uuid,
     filter: FilterNode.nullable().optional(),
     templateIds: z.array(Uuid).optional(),
+    source: DatabaseSource.nullable().optional(),
   }),
   output: Database,
   ...write,

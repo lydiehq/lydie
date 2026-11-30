@@ -1,6 +1,17 @@
 import { createHash, randomBytes } from "node:crypto";
-import { lstat, mkdir, open, readdir, readFile, rename, rm, rmdir, stat } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import {
+  lstat,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  rmdir,
+  stat,
+} from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 
 import { TEMP_MARKER } from "./paths.ts";
 
@@ -147,4 +158,51 @@ export async function removeTempFiles(dir: string, names: readonly string[]): Pr
   await Promise.all(
     names.filter((n) => n.includes(TEMP_MARKER)).map((n) => rm(join(dir, n), { force: true })),
   );
+}
+
+// ---- Paths from untrusted data (`.lydie/` travels with a shared vault)
+
+// Whether `target` is `root` or below it (both absolute, `root` a real path). The same rule as
+// apps/desktop's workspace-fs.ts.
+export function isInside(root: string, target: string): boolean {
+  const rel = relative(root, target);
+  return rel === "" || (!rel.startsWith(`..${sep}`) && rel !== ".." && !isAbsolute(rel));
+}
+
+// A plain vault-relative path: forward slashes, no empty, `.` or `..` segments, not absolute, no
+// backslashes, NUL or a drive letter.
+export function isPlainRelativePath(path: unknown): path is string {
+  if (typeof path !== "string" || path === "" || path.length > 4096) return false;
+  if (/[\\\0]/.test(path) || /^[a-z]:/i.test(path) || isAbsolute(path)) return false;
+  return path.split("/").every((p) => p !== "" && p !== "." && p !== "..");
+}
+
+// The absolute path of vault-relative `path` with every existing component's symlinks resolved,
+// or null when it is not a plain relative path or resolves outside `root` (a real path). The
+// target need not exist; its nearest existing ancestor must resolve inside the vault. With
+// `followLast: false` a symlink in the last component is not followed (for removing or replacing
+// the entry itself): only its parent must resolve inside.
+export async function resolveInside(
+  root: string,
+  path: string,
+  { followLast = true }: { followLast?: boolean } = {},
+): Promise<string | null> {
+  if (!isPlainRelativePath(path)) return null;
+  const parts = path.split("/");
+  const last = followLast ? null : parts.pop()!;
+  const missing: string[] = [];
+  let probe = join(root, ...parts);
+  for (;;) {
+    try {
+      const real = await realpath(probe);
+      const abs = join(real, ...missing.reverse());
+      if (!isInside(root, abs)) return null;
+      return last === null ? abs : join(abs, last);
+    } catch (error) {
+      if (!isMissing(error)) throw error;
+      if (probe === root) return null;
+      missing.push(basename(probe));
+      probe = dirname(probe);
+    }
+  }
 }

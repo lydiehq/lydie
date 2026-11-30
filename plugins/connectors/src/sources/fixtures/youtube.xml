@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+ <link rel="self" href="http://www.youtube.com/feeds/videos.xml?channel_id=UCexampleexampleexample"/>
+ <id>yt:channel:exampleexampleexample</id>
+ <yt:channelId>exampleexampleexample</yt:channelId>
+ <title>Example Channel</title>
+ <link rel="alternate" href="https://www.youtube.com/channel/UCexampleexampleexample"/>
+ <author>
+  <name>Example Channel</name>
+  <uri>https://www.youtube.com/channel/UCexampleexampleexample</uri>
+ </author>
+ <published>2017-04-07T18:17:23+00:00</published>
+ <entry>
+  <id>yt:video:aaaaaaaaaaa</id>
+  <yt:videoId>aaaaaaaaaaa</yt:videoId>
+  <yt:channelId>UCexampleexampleexample</yt:channelId>
+  <title>The wild world of tech in 2027...</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=aaaaaaaaaaa"/>
+  <author>
+   <name>Example Channel</name>
+   <uri>https://www.youtube.com/channel/UCexampleexampleexample</uri>
+  </author>
+  <published>2026-11-27T16:08:25+00:00</published>
+  <updated>2026-11-28T07:59:19+00:00</updated>
+  <media:group>
+   <media:title>The wild world of tech in 2027...</media:title>
+   <media:content url="https://www.youtube.com/v/aaaaaaaaaaa?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i4.ytimg.com/vi/aaaaaaaaaaa/hqdefault.jpg" width="480" height="360"/>
+   <media:description>Ten trends to watch.
+
+Links below.</media:description>
+   <media:community>
+    <media:starRating count="22630" average="5.00" min="1" max="5"/>
+    <media:statistics views="1346503"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:bbbbbbbbbbb</id>
+  <title>A short without a thumbnail</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/bbbbbbbbbbb"/>
+  <published>2026-11-26T10:00:00+00:00</published>
+  <media:group>
+   <media:content url="https://www.youtube.com/v/bbbbbbbbbbb?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+  </media:group>
+ </entry>
+</feed>

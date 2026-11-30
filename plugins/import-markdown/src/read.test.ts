@@ -41,6 +41,24 @@ function context(): ImportReadContext {
 }
 
 describe("planFromEntries", () => {
+  test("a note that cannot be read is a warning; its page comes along empty", async () => {
+    const [ok, tooLarge] = entries({ "Vault/A.md": "Fine.\n", "Vault/B.md": "x" });
+    const failing = {
+      ...tooLarge!,
+      text: async () => {
+        throw new Error("Vault/B.md is too large to import as a page (more than 50 MB).");
+      },
+    };
+    const plan = await planFromEntries([ok!, failing], context(), "Markdown");
+    const b = plan.pages.find((p) => p.title === "B");
+    expect(b?.markdown).toBe("");
+    expect(plan.pages.find((p) => p.title === "A")?.markdown).toBe("Fine.\n");
+    expect(plan.warnings).toContainEqual({
+      source: "B",
+      message: "Could not be read: Vault/B.md is too large to import as a page (more than 50 MB).",
+    });
+  });
+
   test("folders, folder notes, frontmatter and files", async () => {
     const plan = await planFromEntries(
       entries({

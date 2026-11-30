@@ -1,6 +1,7 @@
 // Workspace export (`workspace.export`, backups): the workspace as the folder format
 // (@lydie/contract's `planFolder`), read through the ports, and zipped as a stream. The hosted core
 // runs the same code over its Postgres ports, so a hosted export and a local one are the same files.
+import { localDay } from "@lydie/contract";
 import type { DatabaseDefinition, Document, FolderSections } from "@lydie/contract";
 import { Zip, ZipDeflate, ZipPassThrough } from "fflate";
 
@@ -149,9 +150,9 @@ export function zipStream(entries: AsyncIterable<ExportEntry>): ReadableStream<U
   });
 }
 
-// "Notes 2026-11-15.zip": the workspace's name (made safe for a file name) and the day.
+// "Notes 2026-11-15.zip": the workspace's name (made safe for a file name) and the local day.
 export function exportFilename(name: string, now: Date): string {
   // oxlint-disable-next-line no-control-regex
   const safe = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "-").trim() || "Lydie";
-  return `${safe} ${now.toISOString().slice(0, 10)}.zip`;
+  return `${safe} ${localDay(now)}.zip`;
 }

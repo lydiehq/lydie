@@ -154,6 +154,7 @@ export function serveVault(
       },
       settings: () => vault.settings(),
       setSettings: (patch) => vault.setSettings(patch),
+      versionHistory: () => vault.versionHistoryState(),
       mcpStatus: () => options.mcp?.status() ?? NO_MCP,
       // Agents' operations, like the windows', wait for the index.
       mcpSetEnabled: async ({ enabled }) => {
@@ -182,6 +183,10 @@ export function serveVault(
       settings: (_params, emit) => {
         emit(vault.settings());
         return vault.onSettings(emit);
+      },
+      versionHistory: (_params, emit) => {
+        emit(vault.versionHistoryState());
+        return vault.onVersionHistory(emit);
       },
       mcp: (_params, emit) => {
         if (!options.mcp) {

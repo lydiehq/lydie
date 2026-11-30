@@ -876,6 +876,8 @@ active. */
     border-radius: 10px;
     border: 1px solid color-mix(in oklab, var(--callout-color) 25%, transparent);
     background-color: color-mix(in oklab, var(--callout-color) 6%, transparent);
+    /* The same rim as a raised card's top edge (`--depth-rim`). */
+    box-shadow: inset 0 1px 0 var(--depth-rim);
     padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
 
     &:is([data-kind="tip"], [data-kind="success"], [data-kind="check"], [data-kind="done"]) {

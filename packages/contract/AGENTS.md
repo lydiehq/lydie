@@ -189,6 +189,13 @@ A database is a document; its live children are the rows; every row is an ordina
 | title, createdTime, updatedTime, createdBy, updatedBy | document columns                                                                | not stored                  |
 | formula, rollup                                       | computed                                                                        | (formula in the .base file) |
 
+`config.source` (`DatabaseSource { connector, settings }`, null by default) is the connector a
+collection's pages are synced from (plugins/connectors: "letterboxd", "rss", "open-library",
+"wikipedia-films"). Set and cleared with `database.update({ source })` (undoable); written to the
+`.base` file as `lydie.source`, and a `lydie.source` that does not parse reads back as null. The
+contract only stores it: what a connector does is client code, and settings are not secret
+(they sync and sit in the folder).
+
 `key` is the frontmatter key (default: the name as typed); renaming a property changes only its display
 name (`displayName` in the .base file). Rows store option _names_ (readable files); renaming an option
 rewrites the rows that use it in one undoable step. Deleting a property keeps the values in the rows.
@@ -208,7 +215,7 @@ rewrites the rows that use it in one undoable step. Deleting a property keeps th
   (unresolved links stay as written). Write row values on `doc.propertiesChanged`.
 - `toBase`/`fromBase`/`frontmatterBlock`/`planFolder` come from `@lydie/contract/files`.
 - Native Bases keys hold what Obsidian understands; Lydie-only settings live under `lydie:` (top level:
-  `version`, `id`, `templates`, `filter`, `properties` with ids, types, options, relations, rollups,
+  `version`, `id`, `templates`, `filter`, `source`, `properties` with ids, types, options, relations, rollups,
   number formats; per view: `id`, `type: calendar`, `filter`, `columns` (hidden/all), `groupBy` extras,
   `subGroupBy`, `layout` extras, `cover`). Unknown keys are kept. Native keys win when they disagree.
 - Inline databases: an embed `![[Tasks.base]]` (first view) or `![[Tasks.base#View name]]`; the

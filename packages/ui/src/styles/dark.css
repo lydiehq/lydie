@@ -21,15 +21,18 @@
   .dark {
     color-scheme: dark;
 
-    --color-surface: #111111;
-    --color-elevated: #1c1c1c;
-    --color-paper: #262626;
-    --color-canvas: #161616;
+    /* The window behind the cards (canvas) is the darkest, the cards (surface) lighter, and what
+       floats over them (elevated) lighter again. The ramp's low end sits just above the surface,
+       as gray-50 sits just below white in light mode. */
+    --color-surface: #171717;
+    --color-elevated: #212121;
+    --color-paper: #2a2a2a;
+    --color-canvas: #121212;
 
-    --color-gray-50: #151515;
-    --color-gray-100: #191919;
-    --color-gray-200: #252525;
-    --color-gray-300: #333333;
+    --color-gray-50: #1b1b1b;
+    --color-gray-100: #1f1f1f;
+    --color-gray-200: #292929;
+    --color-gray-300: #353535;
     --color-gray-400: #616161;
     --color-gray-500: #8c8c8c;
     --color-gray-600: #a5a5a5;
@@ -40,13 +43,17 @@
 
     --surface-ring: rgb(255 255 255 / 0.08);
 
-    /* surface-depth: the hairline carries the edge; the drop is darker to show at all. */
+    /* surface-depth: the hairline carries the edge; the drop is darker to show at all. The rim
+       is for popovers, dialogs and callouts, not cards (only the active tab's top shines). */
     --depth-border: rgb(255 255 255 / 0.07);
-    --depth-near: rgb(0 0 0 / 0.4);
-    --depth-middle: rgb(0 0 0 / 0.25);
-    --depth-far: rgb(0 0 0 / 0.12);
-    --depth-highlight: rgb(255 255 255 / 0.02);
+    --depth-near: rgb(0 0 0 / 0.5);
+    --depth-middle: rgb(0 0 0 / 0.32);
+    --depth-far: rgb(0 0 0 / 0.2);
+    /* No inner ring: it sat just inside the border and read as a second one. */
+    --depth-highlight: transparent;
     --depth-shine: rgb(255 255 255 / 0.16);
+    --depth-rim: rgb(255 255 255 / 0.09);
+    --depth-sheen: rgb(255 255 255 / 0.045);
 
     --color-red-50: color-mix(in oklab, var(--color-red-500) 10%, var(--color-surface));
     --color-red-100: color-mix(in oklab, var(--color-red-500) 16%, var(--color-surface));

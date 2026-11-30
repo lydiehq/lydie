@@ -208,8 +208,10 @@ describe("attachments and uploads", () => {
     await store.uploads.set(a.id, "uploaded");
     expect(await store.uploads.list({ state: "uploaded" })).toHaveLength(1);
     expect((await store.query(queries.attachments(WS))).map((x) => x.filename)).toEqual(["b.txt"]);
+    expect(await blob.list!()).toEqual([{ key: a.sha256, modifiedAt: expect.any(Number) }]);
     await blob.delete(a.sha256);
     expect(await blob.get(a.sha256)).toBeNull();
+    expect(await blob.list!()).toEqual([]);
   });
 });
 

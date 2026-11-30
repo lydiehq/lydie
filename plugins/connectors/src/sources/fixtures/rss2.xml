@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?><rss xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:atom="http://www.w3.org/2005/Atom" version="2.0" xmlns:media="http://search.yahoo.com/mrss/" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+    <channel>
+        <title><![CDATA[Example News - Technology]]></title>
+        <description><![CDATA[Example News - Technology]]></description>
+        <link>https://news.example.com/technology</link>
+        <image>
+            <url>https://news.example.com/img/logo_120x60.gif</url>
+            <title>Example News</title>
+            <link>https://news.example.com/technology</link>
+        </image>
+        <generator>RSS for Node</generator>
+        <lastBuildDate>Sat, 28 Nov 2026 23:15:35 GMT</lastBuildDate>
+        <atom:link href="https://news.example.com/technology/rss.xml" rel="self" type="application/rss+xml"/>
+        <ttl>15</ttl>
+        <item>
+            <title><![CDATA[Pensions service still down after 'cyber incident']]></title>
+            <description><![CDATA[A former chief technology officer says the department <b>may</b> have been hit by hackers.]]></description>
+            <link>https://news.example.com/articles/cm1wrgqyq4d8o?at_medium=RSS&amp;at_campaign=rss</link>
+            <guid isPermaLink="false">https://news.example.com/articles/cm1wrgqyq4d8o#0</guid>
+            <pubDate>Sat, 28 Nov 2026 16:01:09 GMT</pubDate>
+            <media:thumbnail width="240" height="134" url="https://img.example.com/240/cpsprodpb/1a2b/live/pensions.jpg"/>
+        </item>
+        <item>
+            <title>Tom &#038; Jerry&#8217;s &quot;AI&quot; remake &amp;amp; more</title>
+            <link>https://news.example.com/articles/tom-and-jerry</link>
+            <dc:creator><![CDATA[Ana Writer]]></dc:creator>
+            <pubDate>Fri, 27 Nov 2026 08:30:00 +0000</pubDate>
+            <description>&lt;p&gt;Short summary.&lt;/p&gt;</description>
+            <content:encoded><![CDATA[<p><img src="https://img.example.com/tom-jerry.jpg" alt="Tom &amp; Jerry" width="600"/></p>
+<p>First paragraph with a <a href="https://example.com">link</a>.</p>
+<p>Second paragraph &amp; the end.</p>]]></content:encoded>
+        </item>
+        <item>
+            <title>No date on this one</title>
+            <link>https://news.example.com/articles/undated</link>
+            <description>Plain text, no markup.</description>
+        </item>
+        <item>
+            <title>Relative link</title>
+            <link>/articles/relative</link>
+            <guid isPermaLink="false">relative-1</guid>
+            <pubDate>Thu, 26 Nov 2026 12:00:00 GMT</pubDate>
+        </item>
+        <item>
+            <title><![CDATA[]]></title>
+            <link>https://news.example.com/articles/untitled</link>
+        </item>
+        <item>
+            <title>Episode 12: Old links</title>
+            <link>https://news.example.com/podcast/12</link>
+            <guid isPermaLink="true">https://news.example.com/podcast/12</guid>
+            <pubDate>not a date</pubDate>
+            <enclosure url="https://cdn.example.com/podcast/12.mp3" length="12345678" type="audio/mpeg"/>
+            <itunes:image href="https://cdn.example.com/podcast/12.jpg"/>
+        </item>
+        <item>
+            <title><![CDATA[Pensions service still down after 'cyber incident']]></title>
+            <description><![CDATA[Updated copy of the same story.]]></description>
+            <link>https://news.example.com/articles/cm1wrgqyq4d8o?at_medium=RSS&amp;at_campaign=rss</link>
+            <guid isPermaLink="false">https://news.example.com/articles/cm1wrgqyq4d8o#1</guid>
+            <pubDate>Sat, 28 Nov 2026 18:01:09 GMT</pubDate>
+        </item>
+    </channel>
+</rss>

@@ -86,6 +86,8 @@ createCollab({ api | token, persistence, url?, user?, reconnect?, compactEvery?,
   // pagehide or when the page is hidden; compactEvery counts those appends
   // gate: a document is edited and persisted locally at once and connects only after its gate
   // (the server has it); so pages created offline or a moment ago are never refused or lost
+  // providers use Hocuspocus' sessionAwareness (each one its own session on the server), so a
+  // document closed and opened again at once never reaches the closing connection
   // { open(docId): CollabDocument, status, setUser(user), pushPending(timeoutMs?), close() }
 CollabDocument { id, ydoc, awareness, state: Observable<CollabDocState>, loaded, whenSynced(ms?), release() }
 CollabDocState { status: loading|offline|connecting|syncing|synced|unavailable|auth-expired, readOnly,

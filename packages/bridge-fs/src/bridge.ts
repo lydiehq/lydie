@@ -11,7 +11,7 @@
 //           database (create, write, rename/move with link rewriting, trash, restore, purge).
 //   merge   open documents (S2): external edits are reconciled with the editor's state.
 import { realpathSync } from "node:fs";
-import { mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import { join, posix } from "node:path";
 
 import { fromFileValue, isLydieError, toFileValue } from "@lydie/contract";
@@ -36,10 +36,11 @@ import {
   propertyLinks,
   relationKeysOf,
   resolveLink,
+  scheduleBlobCollection,
   targetKey,
   uuid,
 } from "@lydie/runtime";
-import type { DbRead, Extracted, LinkRow, Runtime } from "@lydie/runtime";
+import type { BlobEntry, DbRead, Extracted, LinkRow, Runtime } from "@lydie/runtime";
 import type { FileIndexEntry, Store } from "@lydie/store";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 
@@ -62,6 +63,7 @@ import {
   move,
   readFileState,
   removeIfEmpty,
+  resolveInside,
   sha256,
 } from "./fs.ts";
 import type { FileRead, WriteHooks } from "./fs.ts";
@@ -225,7 +227,12 @@ export class Bridge {
   private _linkFormat: LinkFormat;
   private watcher: FolderWatcher | null = null;
   private readonly sessions = new Map<string, Session>();
-  private readonly purgedBytes = new Map<string, string>();
+  // Bytes no attachment uses any more, by SHA-256: their file in the vault and when they were
+  // released. The blob collector deletes them (Blob.list/delete); a new attachment with the same
+  // bytes takes the file back (placeAttachment). In memory only: after a restart such a file stays
+  // in the attachments folder as an ordinary file.
+  private readonly purgedBytes = new Map<string, { path: string; at: number }>();
+  private blobCollection: { stop(): Promise<void> } | null = null;
   // Properties of each live database (id = its document), for typing row values and rollups.
   private readonly schemas = new Map<string, DatabaseProperty[]>();
   // Databases whose .base file must be (re)written, with the file name it had before a move.
@@ -491,6 +498,12 @@ export class Bridge {
     }
     // Closed while indexing (a window that went away at once).
     if (this.closed) return report;
+    // Deletes bytes no attachment uses (staged uploads that never became one, purged files):
+    // now and every few minutes.
+    this.blobCollection = scheduleBlobCollection(
+      { db: this.store.ports.db, blob: this.blob },
+      { onError: (error) => this.onError(error) },
+    );
     if (options.watch) {
       this.watcher = await watchFolder(
         this.root,
@@ -514,6 +527,8 @@ export class Bridge {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    await this.blobCollection?.stop();
+    this.blobCollection = null;
     await this.watcher?.close();
     this.watcher = null;
     await this.queue.idle();
@@ -2624,9 +2639,9 @@ export class Bridge {
       if (!row) {
         const gone = records[id];
         delete records[id];
-        // Blob.delete runs after this (after commit) and needs to know where the bytes were.
+        // The blob collector deletes the file later and needs to know where the bytes were.
         if (gone && !Object.values(records).some((r) => r.sha256 === gone.sha256)) {
-          this.purgedBytes.set(gone.sha256, gone.path);
+          this.purgedBytes.set(gone.sha256, { path: gone.path, at: Date.now() });
         }
         continue;
       }
@@ -2639,28 +2654,68 @@ export class Bridge {
 
   // Bytes of a new attachment go from the staging area to the attachments folder under its file
   // name; bytes already in the vault (same SHA-256) are reused, not copied.
+  // Only into a folder that resolves inside the vault (the folder setting travels with the vault,
+  // and the folder may be a symlink); otherwise the bytes stay staged.
   private async placeAttachment(row: Attachment): Promise<string> {
+    const staged = this.stagingPath(row.sha256);
     const known = this.attachmentPath(row.sha256);
-    if (known && (await exists(join(this.root, known)))) return known;
-    const folder = this.attachmentsFolder || "attachments";
+    const released = this.purgedBytes.get(row.sha256)?.path;
+    for (const path of [known, released]) {
+      if (!path || !(await this.blobFile(path))) continue;
+      // A copy staged meanwhile is not needed: the bytes are in the vault.
+      this.purgedBytes.delete(row.sha256);
+      await rm(staged, { force: true });
+      return path;
+    }
+    const configured = this.attachmentsFolder || "attachments";
+    let folder = configured;
+    if (!(await this.resolveVault(`${folder}/x`))) folder = "attachments";
     const dot = row.filename.lastIndexOf(".");
     const stem = fileNameFor(dot > 0 ? row.filename.slice(0, dot) : row.filename);
     const ext = dot > 0 ? row.filename.slice(dot).replace(/[^.\w-]/g, "") : "";
     let name = `${stem}${ext}`;
     for (let i = 1; await exists(join(this.root, folder, name)); i++) name = `${stem} ${i}${ext}`;
     const path = `${folder}/${name}`;
-    const staged = this.stagingPath(row.sha256);
-    if (await exists(staged)) await move(staged, join(this.root, path));
+    const target = await this.resolveVault(path, { followLast: false });
+    if (!target) {
+      console.warn(`[bridge-fs] attachments folder ${configured} is outside the vault`);
+    } else if (await exists(staged)) {
+      await move(staged, target);
+    }
     return path;
   }
 
+  // Blob keys are SHA-256 hex (the contract's attachment schema); anything else names no file.
   private stagingPath(sha256: string): string {
+    if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error(`Not a blob key: ${sha256}`);
     return join(this.root, META_DIR, "staging", sha256);
+  }
+
+  // A vault-relative path from data (attachments.json, settings) as an absolute path, or null when
+  // it resolves outside the vault, symlinks included (see resolveInside).
+  private resolveVault(path: string, options?: { followLast?: boolean }): Promise<string | null> {
+    return resolveInside(this.root, path, options);
+  }
+
+  // The attachment file at `path` if it is a regular file inside the vault (a symlink is
+  // followed only when its target is inside too).
+  private async blobFile(path: string): Promise<string | null> {
+    const abs = await this.resolveVault(path);
+    return abs && (await exists(abs)) ? abs : null;
   }
 
   private attachmentPath(sha256: string): string | null {
     for (const r of Object.values(this.meta.files.attachments))
       if (r.sha256 === sha256) return r.path;
+    return null;
+  }
+
+  // Where the bytes are in the vault: an attachment's file, or a released one not deleted yet.
+  private async vaultBytes(sha256: string): Promise<string | null> {
+    for (const path of [this.attachmentPath(sha256), this.purgedBytes.get(sha256)?.path]) {
+      const abs = path ? await this.blobFile(path) : null;
+      if (abs) return abs;
+    }
     return null;
   }
 
@@ -2674,8 +2729,7 @@ export class Bridge {
       });
     },
     get: async (key: string): Promise<Uint8Array | null> => {
-      const path = this.attachmentPath(key);
-      for (const candidate of [path ? join(this.root, path) : null, this.stagingPath(key)]) {
+      for (const candidate of [await this.vaultBytes(key), this.stagingPath(key)]) {
         if (!candidate) continue;
         const state = await readFileState(candidate);
         if (state) return state.bytes;
@@ -2685,17 +2739,32 @@ export class Bridge {
     delete: async (key: string): Promise<void> => {
       await this.queue.run(async () => {
         const used = Object.values(this.meta.files.attachments).some((r) => r.sha256 === key);
-        const path = this.purgedBytes.get(key);
-        this.purgedBytes.delete(key);
-        if (path && !used) await rm(join(this.root, path), { force: true });
+        const path = this.purgedBytes.get(key)?.path;
+        // The entry itself: a symlink is removed, never what it points to.
+        const target = path && !used ? await this.resolveVault(path, { followLast: false }) : null;
+        if (target) await rm(target, { force: true });
         await rm(this.stagingPath(key), { force: true });
+        // Only once the file is gone, so a failed delete is tried again.
+        this.purgedBytes.delete(key);
       });
     },
-    has: async (key: string): Promise<boolean> => {
-      const path = this.attachmentPath(key);
-      return (
-        (path !== null && (await exists(join(this.root, path)))) || exists(this.stagingPath(key))
-      );
+    has: async (key: string): Promise<boolean> =>
+      (await this.vaultBytes(key)) !== null || exists(this.stagingPath(key)),
+    // Staged bytes (by mtime) and released vault files (by release time): what the collector may
+    // delete. Attachment files in use are not listed; they are the user's files.
+    list: async (): Promise<BlobEntry[]> => {
+      const out = new Map<string, BlobEntry>();
+      const staging = join(this.root, META_DIR, "staging");
+      for (const name of await readdir(staging).catch(() => [] as string[])) {
+        if (!/^[0-9a-f]{64}$/.test(name)) continue;
+        const info = await stat(join(staging, name)).catch(() => null);
+        if (info?.isFile()) out.set(name, { key: name, modifiedAt: info.mtimeMs });
+      }
+      for (const [key, { at }] of this.purgedBytes) {
+        const staged = out.get(key);
+        out.set(key, { key, modifiedAt: Math.max(at, staged?.modifiedAt ?? 0) });
+      }
+      return [...out.values()];
     },
   };
 

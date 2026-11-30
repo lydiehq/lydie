@@ -383,7 +383,71 @@ describe("link preview and menu", () => {
     await embed.getByRole("link", { name: "Open Embedded" }).click();
     await until(async () => (await focusedTitle()) === "Embedded", 3000, "opened");
   });
+
+  test("dragging an uploaded image by the picture moves it, without a copy", async () => {
+    // Listen first: Playwright turns on file chooser interception with a round trip it does not
+    // wait for, so a listener added just before Enter can miss the dialog on a slow machine.
+    const chooser = page.waitForEvent("filechooser");
+    chooser.catch(() => {}); // awaited below; this only keeps an early failure from going unhandled
+    await note("Pictures", "before");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("/image", { delay: 20 });
+    await page
+      .getByRole("listbox", { name: "Insert block" })
+      .getByRole("option", { name: /Image or file/, selected: true })
+      .waitFor();
+    await page.keyboard.press("Enter");
+    await (
+      await chooser
+    ).setFiles({
+      name: "pic.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(PNG, "base64"),
+    });
+    const editor = activeEditor(page);
+    const picture = editor.locator("img[alt='pic.png']");
+    await picture.waitFor();
+    await until(
+      async () =>
+        await picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0),
+      5000,
+      "image loaded",
+    );
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.type("after one");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("after two");
+
+    // Top-level blocks: the embed by its target, the rest by their text.
+    const blocks = () =>
+      editor.evaluate((root) =>
+        [...(root.querySelector(".ProseMirror") ?? root).children].map((block) =>
+          block.querySelector("[data-type=embed]") || block.matches("[data-type=embed]")
+            ? "pic"
+            : (block.textContent ?? ""),
+        ),
+      );
+    expect(await blocks()).toEqual(["before", "pic", "after one", "after two"]);
+
+    // A native drag from the picture itself (not the block handle) to just below "after one".
+    const from = (await picture.boundingBox())!;
+    const to = (await editor.getByText("after one").boundingBox())!;
+    const x = from.x + from.width / 2;
+    const startY = from.y + from.height / 2;
+    const endY = to.y + to.height - 2;
+    await page.mouse.move(x, startY);
+    await page.mouse.down();
+    for (let i = 1; i <= 10; i++) await page.mouse.move(x, startY + ((endY - startY) * i) / 10);
+    await page.mouse.up();
+    await until(async () => (await blocks()).indexOf("pic") === 2, 3000, "moved");
+    expect(await blocks()).toEqual(["before", "after one", "pic", "after two"]);
+    expect(await editor.locator("img").count()).toBe(1);
+  });
 });
+
+// A 240×120 teal PNG.
+const PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAPAAAAB4CAIAAABD1OhwAAAA+UlEQVR42u3SAQkAAAzDsEm51Em/jXMCUVCaaeGNSIChwdBgaDA0hgZDg6HB0GBoDA2GBkODocHQGBoMDYYGQ4OhMTQYGgwNhgZDY2gwNBgaDA2GxtBgaDA0GBoMjaHB0GBoMDSGBkODocHQYGgMDYYGQ4OhwdAYGgwNhgZDg6ExNBgaDA2GBkNjaDA0GBoMDYbG0GBoMDQYGgyNocHQYGgwNBgaQ4OhwdBgaAwNhgZDg6HB0BgaDA2GBkODoTE0GBoMDYYGQ2NoMDQYGgwNhsbQYGgwNBgaDI2hwdBgaDA0GBpDg6HB0GBoDK0ChgZDg6HB0BgaDA23LE9Gl2OWx85OAAAAAElFTkSuQmCC";
 
 describe("slash menu", () => {
   test("filters fuzzily, inserts blocks, and lists the recently used first", async () => {
