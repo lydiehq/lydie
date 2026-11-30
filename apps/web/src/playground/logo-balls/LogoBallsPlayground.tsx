@@ -58,8 +58,8 @@ export function LogoBallsPlayground() {
         <div className="flex flex-col gap-1">
           <h1 className="text-lg font-medium text-gray-900">Logo balls</h1>
           <p className="text-sm text-gray-500">
-            The loader&apos;s mark, many times over: flat to look at, tumbling like balls. Drag one
-            to throw it.
+            The mark, many times over: every ball is the logo, turning as it rolls. Drag one to
+            throw it.
           </p>
         </div>
         <label className="flex items-center gap-3 text-sm text-gray-600">

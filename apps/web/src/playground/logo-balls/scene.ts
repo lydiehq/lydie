@@ -1,23 +1,24 @@
 import RAPIER from "@dimforge/rapier3d-compat";
-import { MARK_BALL } from "@lydie/ui";
 import {
-  InstancedBufferAttribute,
+  BufferAttribute,
+  BufferGeometry,
+  Color,
   InstancedMesh,
   Matrix4,
+  MeshBasicMaterial,
   OrthographicCamera,
-  PlaneGeometry,
   Quaternion,
   Scene,
-  ShaderMaterial,
+  SRGBColorSpace,
   Vector3,
   WebGLRenderer,
 } from "three";
 
-// The falling marks. Flat to look at: every ball is painted the way the loader paints its one
-// (`RollingMark`), a disc in one colour with the slab's cut across it, so only the cut moving
-// tells that it turns. Underneath they are real balls on a board that leans back from the viewer:
-// they stay in one layer, and rolling down or along the board turns them over, which is the
-// loader's roll.
+import { markBallMesh } from "./mark-ball.ts";
+
+// The falling marks. Flat to look at: each is the mark's solid ball (`mark-ball.ts`) drawn in one
+// colour with no light, always facing the viewer, so every one is the mark. They move in the
+// plane only and turn only within it, as they roll and knock each other.
 
 export const MAX_BALLS = 180;
 
@@ -27,9 +28,6 @@ const HEIGHT = 12;
 const RADIUS = 0.5;
 const POUR_PER_SECOND = 40;
 const STEP = 1 / 60;
-// Drawn a little larger than the ball, so the rim has room to fade out.
-const QUAD = 1.08;
-
 export type BallsScene = {
   setCount: (count: number) => void;
   drop: () => void;
@@ -39,64 +37,17 @@ export type BallsScene = {
 
 type Ball = { body: RAPIER.RigidBody };
 
-// Any CSS colour (oklch included) as sRGB numbers.
-function cssColor(value: string): [number, number, number] {
+// Any CSS colour (oklch included) as three.js understands it.
+function cssColor(value: string): Color {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (!ctx) return [1, 1, 1];
+  if (!ctx) return new Color(1, 1, 1);
   ctx.fillStyle = value;
   ctx.fillRect(0, 0, 1, 1);
   const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
-  return [(r ?? 255) / 255, (g ?? 255) / 255, (b ?? 255) / 255];
+  return new Color().setRGB((r ?? 255) / 255, (g ?? 255) / 255, (b ?? 255) / 255, SRGBColorSpace);
 }
-
-// The slab's normal with the mark upright: from the band's frame (tilt undone, y down) to the
-// screen with y up.
-const REST = (() => {
-  const [x, y, z] = MARK_BALL.n;
-  const ct = Math.cos(MARK_BALL.tilt);
-  const st = Math.sin(MARK_BALL.tilt);
-  return new Vector3(x * ct + y * st, x * st - y * ct, z);
-})();
-
-// `RollingMark`'s paint, per fragment: distances in pixels to the rim and to the slab, joined
-// with a rounded corner, and half a pixel of fade.
-const FRAGMENT = /* glsl */ `
-  uniform vec3 uColor;
-  uniform float uPixels;
-  uniform float uOffset;
-  uniform float uWidth;
-  uniform float uRound;
-  varying vec2 vAt;
-  varying vec3 vSlab;
-  void main() {
-    float rr = dot(vAt, vAt);
-    float z = sqrt(max(0.0, 1.0 - rr));
-    float zz = max(z, 0.02);
-    float dr = (1.0 - sqrt(rr)) * uPixels;
-    float gl = max(length(vSlab.xy - vSlab.z * vAt / zz), 1e-6);
-    float ds = ((abs(dot(vec3(vAt, z), vSlab) - uOffset) - uWidth / 2.0) / gl) * uPixels;
-    float k = uRound * uPixels;
-    float sd = dr > k && ds > k
-      ? min(dr, ds)
-      : k - length(max(vec2(k - dr, k - ds), 0.0));
-    float alpha = clamp(sd + 0.5, 0.0, 1.0);
-    if (alpha <= 0.0) discard;
-    gl_FragColor = vec4(uColor, alpha);
-  }
-`;
-
-const VERTEX = /* glsl */ `
-  attribute vec3 slab;
-  varying vec2 vAt;
-  varying vec3 vSlab;
-  void main() {
-    vAt = position.xy * ${QUAD.toFixed(2)};
-    vSlab = slab;
-    gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
-  }
-`;
 
 export async function createBallsScene(
   canvas: HTMLCanvasElement,
@@ -104,73 +55,50 @@ export async function createBallsScene(
 ): Promise<BallsScene> {
   await RAPIER.init();
 
-  const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: true });
+  const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(2, devicePixelRatio));
   const scene = new Scene();
   const camera = new OrthographicCamera(-WIDTH / 2, WIDTH / 2, HEIGHT, 0, -10, 10);
 
-  const material = new ShaderMaterial({
-    vertexShader: VERTEX,
-    fragmentShader: FRAGMENT,
-    transparent: true,
+  const mesh = markBallMesh();
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new BufferAttribute(mesh.positions, 3));
+  geometry.setIndex(new BufferAttribute(mesh.indices, 1));
+  // No light and no depth: balls never overlap, and one colour hides which part is in front.
+  const material = new MeshBasicMaterial({
+    // The canvas's text colour, so the page decides it.
+    color: cssColor(getComputedStyle(canvas).color),
     depthTest: false,
     depthWrite: false,
-    uniforms: {
-      // The canvas's text colour, so the page decides it.
-      uColor: { value: cssColor(getComputedStyle(canvas).color) },
-      uPixels: { value: 1 },
-      uOffset: { value: MARK_BALL.d },
-      uWidth: { value: MARK_BALL.w },
-      uRound: { value: MARK_BALL.k },
-    },
   });
-  const geometry = new PlaneGeometry(2, 2);
-  const slabs = new InstancedBufferAttribute(new Float32Array(MAX_BALLS * 3), 3);
-  geometry.setAttribute("slab", slabs);
   const instances = new InstancedMesh(geometry, material, MAX_BALLS);
   instances.frustumCulled = false;
   instances.count = 0;
   scene.add(instances);
 
-  // Gravity pulls down and, more gently, into the board behind the balls.
-  const world = new RAPIER.World({ x: 0, y: -24, z: -5 });
+  const world = new RAPIER.World({ x: 0, y: -24, z: 0 });
   world.timestep = STEP;
-  const Rule = RAPIER.CoefficientCombineRule;
-  const wall = (
-    [hx, hy, hz]: [number, number, number],
-    [x, y, z]: [number, number, number],
-    friction = 0.2,
-    rule = Rule.Average,
-  ) =>
+  const wall = ([hx, hy, hz]: [number, number, number], [x, y, z]: [number, number, number]) =>
     world.createCollider(
-      RAPIER.ColliderDesc.cuboid(hx, hy, hz)
-        .setTranslation(x, y, z)
-        .setFriction(friction)
-        .setFrictionCombineRule(rule),
+      RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setFriction(0.6),
     );
   const T = 1;
   const TALL = HEIGHT * 3;
   wall([WIDTH / 2 + T, T, 2], [0, -T, 0]);
   wall([T, TALL, 2], [-WIDTH / 2 - T, TALL, 0]);
   wall([T, TALL, 2], [WIDTH / 2 + T, TALL, 0]);
-  // The board grips, so a ball moving over it rolls; the pane in front only keeps them in.
-  wall([WIDTH, TALL, T], [0, TALL, -RADIUS - T], 1.2, Rule.Max);
-  wall([WIDTH, TALL, T], [0, TALL, RADIUS + 0.02 + T], 0, Rule.Min);
 
   const balls: Ball[] = [];
   let wanted = Math.min(MAX_BALLS, initial.count);
   let pour = 0;
 
   const spin = () => (Math.random() - 0.5) * 12;
-  const randomTurn = () => {
-    const q = new Quaternion(
-      Math.random() - 0.5,
-      Math.random() - 0.5,
-      Math.random() - 0.5,
-      Math.random() - 0.5,
-    ).normalize();
-    return { x: q.x, y: q.y, z: q.z, w: q.w };
-  };
+  const turned = (angle: number) => ({
+    x: 0,
+    y: 0,
+    z: Math.sin(angle / 2),
+    w: Math.cos(angle / 2),
+  });
   const release = (body: RAPIER.RigidBody) => {
     body.setTranslation(
       {
@@ -180,17 +108,20 @@ export async function createBallsScene(
       },
       true,
     );
-    body.setRotation(randomTurn(), true);
+    body.setRotation(turned(Math.random() * Math.PI * 2), true);
     body.setLinvel({ x: 0, y: -4, z: 0 }, true);
-    body.setAngvel({ x: spin(), y: spin(), z: spin() }, true);
+    body.setAngvel({ x: 0, y: 0, z: spin() }, true);
   };
   const add = () => {
     const body = world.createRigidBody(
-      RAPIER.RigidBodyDesc.dynamic().setLinearDamping(0.05).setAngularDamping(0.25),
+      RAPIER.RigidBodyDesc.dynamic()
+        .enabledTranslations(true, true, false)
+        .enabledRotations(false, false, true)
+        .setLinearDamping(0.05)
+        .setAngularDamping(0.3),
     );
-    // Slippery against each other, so they do not stop one another turning.
     world.createCollider(
-      RAPIER.ColliderDesc.ball(RADIUS).setRestitution(0.35).setFriction(0.15),
+      RAPIER.ColliderDesc.ball(RADIUS).setRestitution(0.35).setFriction(0.6),
       body,
     );
     balls.push({ body });
@@ -243,15 +174,15 @@ export async function createBallsScene(
     const height = canvas.clientHeight;
     if (!width || !height) return;
     renderer.setSize(width, height, false);
-    material.uniforms.uPixels!.value = (renderer.domElement.height / HEIGHT) * RADIUS;
   };
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
   resize();
 
   const matrix = new Matrix4();
+  const position = new Vector3();
   const rotation = new Quaternion();
-  const normal = new Vector3();
+  const scale = new Vector3(RADIUS, RADIUS, RADIUS);
   let last = performance.now();
   let owed = 0;
   let raf = 0;
@@ -290,14 +221,11 @@ export async function createBallsScene(
     balls.forEach((ball, index) => {
       const p = ball.body.translation();
       const q = ball.body.rotation();
-      // Only the position goes to the quad: it always faces the viewer. The turn goes to the cut.
-      matrix.makeScale(RADIUS * QUAD, RADIUS * QUAD, 1).setPosition(p.x, p.y, 0);
-      instances.setMatrixAt(index, matrix);
-      normal.copy(REST).applyQuaternion(rotation.set(q.x, q.y, q.z, q.w));
-      slabs.setXYZ(index, normal.x, normal.y, normal.z);
+      position.set(p.x, p.y, 0);
+      rotation.set(q.x, q.y, q.z, q.w);
+      instances.setMatrixAt(index, matrix.compose(position, rotation, scale));
     });
     instances.instanceMatrix.needsUpdate = true;
-    slabs.needsUpdate = true;
 
     renderer.render(scene, camera);
   };
@@ -316,7 +244,7 @@ export async function createBallsScene(
       for (const { body } of balls) {
         const v = body.linvel();
         body.setLinvel({ x: v.x + spin() * 0.6, y: v.y + 8 + Math.random() * 8, z: v.z }, true);
-        body.setAngvel({ x: spin(), y: spin(), z: spin() }, true);
+        body.setAngvel({ x: 0, y: 0, z: spin() }, true);
       }
     },
     dispose() {

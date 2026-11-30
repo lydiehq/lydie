@@ -22,9 +22,8 @@ function turn(v: Vec, a: Vec, th: number): Vec {
   return [0, 1, 2].map((i) => v[i]! * c + x[i]! * s + a[i]! * d * (1 - c)) as Vec;
 }
 
-// In the band's own frame (the mark's tilt undone), unit radius, y down, z towards the viewer:
-// the ball minus the slab |p·n - d| < w / 2, its edges rounded by k.
-export const MARK_BALL = (() => {
+// In the band's own frame (the mark's tilt undone), unit radius, y down, z towards the viewer.
+const BALL = (() => {
   const band = MARK_SHAPE.bands[0]!;
   // The flat band is a parabola and the slab projects to an ellipse; nudging the slab up and
   // widening it a little makes the two overlap at rest.
@@ -48,9 +47,9 @@ function paint(ctx: CanvasRenderingContext2D, img: ImageData, n: Vec, color: str
   const px = img.data;
   px.fill(0);
   const R = S / 2;
-  const k = MARK_BALL.k * R;
-  const ct = Math.cos(MARK_BALL.tilt);
-  const st = Math.sin(MARK_BALL.tilt);
+  const k = BALL.k * R;
+  const ct = Math.cos(BALL.tilt);
+  const st = Math.sin(BALL.tilt);
   const lim = (1 + 1 / R) ** 2;
   for (let j = 0; j < S; j++) {
     const Y = (j + 0.5 - R) / R;
@@ -65,8 +64,7 @@ function paint(ctx: CanvasRenderingContext2D, img: ImageData, n: Vec, color: str
       const dr = (1 - Math.sqrt(rr)) * R;
       const zz = Math.max(z, 0.02);
       const gl = Math.hypot(n[0] - (n[2] * x) / zz, n[1] - (n[2] * y) / zz) || 1e-6;
-      const ds =
-        ((Math.abs(x * n[0] + y * n[1] + z * n[2] - MARK_BALL.d) - MARK_BALL.w / 2) / gl) * R;
+      const ds = ((Math.abs(x * n[0] + y * n[1] + z * n[2] - BALL.d) - BALL.w / 2) / gl) * R;
       const sd =
         dr > k && ds > k
           ? Math.min(dr, ds)
@@ -94,12 +92,12 @@ export function RollingMark({ size = 16, className }: { size?: number; className
     const img = ctx.createImageData(pixels, pixels);
     const color = getComputedStyle(canvas).color;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      paint(ctx, img, MARK_BALL.n, color);
+      paint(ctx, img, BALL.n, color);
       return;
     }
     let raf = 0;
     const frame = (now: number) => {
-      paint(ctx, img, turn(MARK_BALL.n, [1, 0, 0], ((now / ROLL_MS) % 1) * Math.PI * 2), color);
+      paint(ctx, img, turn(BALL.n, [1, 0, 0], ((now / ROLL_MS) % 1) * Math.PI * 2), color);
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);

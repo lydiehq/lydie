@@ -226,11 +226,10 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   "Empty states" (`src/playground/empty-states/`) shows every empty-state drawing from `@lydie/ui`
   with the text it has in the app, in `EmptyState` or alone, light or dark, at panel and page
   sizes, and the collection view drawings at menu size. "Logo balls" (`src/playground/logo-balls/`)
-  drops the loader's mark many times over into a flat box. Each one is painted like `RollingMark`
-  (a shader with the same maths: one colour, no light, `MARK_BALL` from `@lydie/ui`), so only the
-  cut moving shows that it turns. Rapier moves them as real balls in one layer on a board that
-  leans back, which is what makes them roll over; three.js draws them. Both are dev dependencies
-  of this app only.
+  drops the mark many times over into a flat box. Each ball is the mark as a solid (`mark-ball.ts`:
+  the band cut straight through a ball, exactly the mark from the front) drawn in one colour with
+  no light, always facing the viewer. Rapier moves them in the plane and turns them only within
+  it; three.js draws them. Both are dev dependencies of this app only.
 - Pages outside the app, lazy-loaded (`App.tsx`), sharing one session and an inline sign-in form
   (`src/standalone.tsx`): `/invite?token=` (accept an invitation), `/s/<slug>` (a public page) and
   `/oauth/consent?request=` (an app asks to use the hosted MCP server: client, scopes in plain
