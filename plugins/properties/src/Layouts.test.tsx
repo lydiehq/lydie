@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { BackendProvider, HostProvider } from "@lydie/plugin-api";
 import type { Backend, HostBridge, LiveState } from "@lydie/plugin-api";
-import type { PageLayouts } from "@lydie/plugin-api/databases";
+import type { DatabaseProperty, PageLayouts, PropertyType } from "@lydie/plugin-api/databases";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
 import { placeProperties, withPlacement } from "./Layouts.tsx";
@@ -18,7 +18,7 @@ const DB = "01934000-0000-0000-0000-000000000000";
 const BUG = "01960000-0000-0000-0000-000000000001";
 const OTHER = "01960000-0000-0000-0000-000000000002";
 
-const prop = (id: string, name: string, type: string, config = {}) => ({
+const prop = (id: string, name: string, type: PropertyType, config = {}): DatabaseProperty => ({
   id,
   workspaceId: "ws",
   databaseId: DB,
