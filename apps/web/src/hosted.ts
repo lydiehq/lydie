@@ -486,5 +486,6 @@ export function collabApi(collab: Collab, user: { name: string; color: string })
         release: () => doc.release(),
       };
     },
+    prefetch: (documentId) => collab.warm(documentId),
   };
 }

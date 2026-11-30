@@ -164,7 +164,7 @@ function QuickSwitcher({ close }: { close: () => void; props: unknown }) {
       items={items}
       onHighlight={(item) => {
         if (parsed.kind === "docs" && item.id !== "create") {
-          void prefetchDoc(app.backend, item.id);
+          void prefetchDoc(app.backend, item.id, app.services?.collab);
         }
       }}
       isLoading={isLoading}

@@ -288,10 +288,13 @@ PageLink({ path, title?, onOpen?(mode), ...<a> props }), pageLinkProps(app, path
 //   (`modeFor`) in the desktop app. No buttons inside a link: stretch the link over a row or card
 //   (`before:absolute before:inset-0`, or `absolute inset-0`) and lift the buttons above it.
 //   Pickers (palette, quick switcher, Home's find box) and links in the editor keep `modeFor`.
-prefetchDoc(backend, id) → void | Promise<void>   // (src/prefetch.ts) starts the live queries the
+prefetchDoc(backend, id, collab?) → void | Promise<void>   // (src/prefetch.ts) starts the live queries the
 //   doc view and its slots read (body, row, collection and the page's row view, links, the pages
 //   it embeds, access, the pages above); they
-//   keep their results for the backend's linger. The doc view's `preload`.
+//   keep their results for the backend's linger. The doc view's `preload`. With `collab`
+//   (`app.services?.collab`, always pass it) a hosted page's collaborative body too
+//   (`CollabApi.prefetch`, and the editor's collaboration chunk): waited for only when the page's
+//   access row is here, so a page just made is not held.
 useDocPrefetch(id | null) → { onMouseEnter, onMouseLeave, onMouseDown }   // spread on whatever
 //   opens a document on click: fetches after a 60 ms rest and on the press (tree rows, breadcrumbs)
 docPickerItem({ id, title, properties? }, extra?) → PickerItem   // a document as a PickerDialog row
@@ -413,7 +416,9 @@ AccountApi { apiUrl, scope, wanted, state: Observable<AccountState>, signIn /* r
   every tab of this browser, what frees a stuck sync */ } | null, webUrl(path) }
 SyncDetails += { stuck? /* sync cannot start: another tab of this browser probably stopped
   responding and holds what sync needs */ }
-CollabApi { open(docId) → CollabSession { ydoc, awareness, user, state, loaded, release() } }
+CollabApi { open(docId) → CollabSession { ydoc, awareness, user, state, loaded, release() },
+  prefetch?(docId) → void | Promise<void> /* fetches a body ahead of `open` and keeps it a few
+  seconds; nothing when it is here, else a promise for when it is (`prefetchDoc` calls it) */ }
 VaultApi { folder, mcp: { status, setEnabled } | null, settings: { get, current, set(FolderSettingsPatch),
   subscribe } | null }   // a folder workspace (desktop); FolderSettings, McpServerStatus
 AgentsApi { list() → AgentInfo[] { id, name, keyName, hasKey, signIn, options: ChatOption[] { id,
