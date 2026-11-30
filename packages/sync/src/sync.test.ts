@@ -59,12 +59,19 @@ describe("status model", () => {
     expect(deriveStatus({ ...facts, store: offline, stalled: true })).toMatchObject({
       state: "error",
       error: STALLED_MESSAGE,
+      stalled: true,
       // Nothing is on its way: the tree shows what this device has instead of skeletons.
       awaitingFirstSync: false,
     });
-    expect(deriveStatus({ ...facts, store: offline }).state).toBe("offline");
+    expect(deriveStatus({ ...facts, store: offline })).toMatchObject({
+      state: "offline",
+      stalled: false,
+    });
     // Shared workers another tab started may sync for this one.
-    expect(deriveStatus({ ...facts, stalled: true }).state).toBe("synced");
+    expect(deriveStatus({ ...facts, stalled: true })).toMatchObject({
+      state: "synced",
+      stalled: false,
+    });
     expect(deriveStatus({ ...facts, stalled: true, session: "expired" }).state).toBe(
       "auth-expired",
     );
@@ -171,9 +178,13 @@ describe("hosted sync engine", () => {
     await createDoc(store, { workspaceId: "ws-1", title: "Written meanwhile" });
     await waitFor(() => core.applied.length === 1, { what: "upload without PowerSync" });
     await waitFor(() => sync.status.get().state === "error", { what: "stalled" });
-    expect(sync.status.get()).toMatchObject({ error: STALLED_MESSAGE, awaitingFirstSync: false });
+    expect(sync.status.get()).toMatchObject({
+      error: STALLED_MESSAGE,
+      stalled: true,
+      awaitingFirstSync: false,
+    });
     await sync.stop();
-    expect(sync.status.get().state).toBe("offline");
+    expect(sync.status.get()).toMatchObject({ state: "offline", stalled: false });
   });
 
   test("uploads as soon as an operation is queued, and reports pending counts", async () => {
