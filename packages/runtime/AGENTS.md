@@ -131,6 +131,9 @@ planRelated(properties, { targets, schemas }) → RelatedPlan   // relations eac
 resolveSchemas(properties, targets, loadProperties) → DatabaseProperty[]  // ViewQuery.schemas
 loadRelated(rows, plan, load) → Map<id, RowDoc>   // one load (live docs among ids) per hop
 queryRelated(q: ViewQuery, rows, load), queryContext(q, related): ViewContext, schemaMap(props)
+// What SQL computes (LYD-486): rollupPlan(p, ctx) → RollupPlan | null (null: JavaScript only),
+// canCompileCondition(plan, op), canCompileGroup(plan); needsEvaluation(spec, properties,
+// { targets, schemas }) says per filter, sort and group whether a view must run in JavaScript.
 evaluate(expr, scope), DateValue, LinkValue, parseDate, addDuration, equals, compare, truthy,
 isEmptyValue, toJson, toText, EvalError       // Bases expression evaluator (formulas, raw filters)
 definitionOf(tx, id), queryView(ctx, def, config, window, today), requireDatabase(tx, id)

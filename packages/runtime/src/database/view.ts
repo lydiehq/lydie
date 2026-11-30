@@ -1,7 +1,8 @@
 // The database view engine in plain JavaScript: filter, sort, group and window a database's rows,
-// and compute relation, rollup and formula cells. It defines the semantics; @lydie/store's SQL
-// engine must give identical results (store/src/parity.test.ts checks), and falls back to this
-// engine when a view filters, sorts or groups by a formula or rollup.
+// and compute relation, rollup and formula cells. It defines the semantics; SQL engines such as
+// @lydie/store's must give identical results (store/src/database.test.ts checks), and fall back
+// to this engine when a view filters, sorts or groups by a formula, or by a rollup `rollupPlan`
+// does not compile.
 // A rollup may read a formula or rollup of the related collection: it is evaluated there, up to
 // MAX_HOPS relations from the view's rows, with a cycle guard (related.ts loads those rows).
 //
@@ -881,25 +882,146 @@ export function toViewRow(
   };
 }
 
-// Properties a view reads through formulas or rollups for filtering, sorting or grouping: the
-// SQL engine cannot evaluate those and falls back to `runView`.
-export function needsEvaluation(spec: ViewSpec, properties: readonly PropertyLike[]): boolean {
-  const computed = new Set(
-    properties.filter((p) => p.type === "formula" || p.type === "rollup").map((p) => p.id),
-  );
+// ---- What SQL can compute (LYD-486)
+
+// How the SQL engines compute a rollup, or null when only `rollupValue` can. Both SQL engines
+// compile from this, so they agree on what they take.
+// - source: what the target reads as. "list" (items, all text), "checkbox", "column" (a document
+//   column: text, never a number), "scalar" (a stored value: text, number, or a hand-edited
+//   boolean that reads as 1/0), "count" (no target: the count of related rows), or "none" (no
+//   relation or target: the value is always null).
+// - result: "number" (a number or null) or "text" (a string or null).
+export type RollupPlan = {
+  relation: PropertyLike;
+  target: PropertyLike | null;
+  fn: NonNullable<PropertyLike["config"]["rollup"]>["function"];
+  source: "list" | "checkbox" | "column" | "scalar" | "count" | "none";
+  result: "number" | "text";
+};
+
+const COLUMN_TYPES = new Set(["title", "createdTime", "updatedTime", "createdBy", "updatedBy"]);
+const COUNTS = new Set([
+  "count",
+  "countValues",
+  "countUnique",
+  "countEmpty",
+  "countNotEmpty",
+  "percentEmpty",
+  "percentNotEmpty",
+  "sum",
+  "average",
+  "min",
+  "max",
+  "range",
+  "checked",
+  "unchecked",
+  "percentChecked",
+  "percentUnchecked",
+]);
+
+export function rollupPlan(
+  p: PropertyLike,
+  ctx: Pick<ViewContext, "properties" | "targets" | "schemas">,
+): RollupPlan | null {
+  const config = p.config.rollup;
+  if (p.type !== "rollup") return null;
+  const none = (fn: RollupPlan["fn"]): RollupPlan => ({
+    relation: p,
+    target: null,
+    fn,
+    source: "none",
+    result: "number",
+  });
+  if (!config) return none("count");
+  const fn = config.function;
+  const relation = ctx.properties.find((x) => x.id === config.relationPropertyId);
+  if (!relation) return none(fn);
+  // A relation stored in another type of property: rare, and not worth a second compiler.
+  if (relation.type !== "relation") return null;
+  if (fn === "count") return { relation, target: null, fn, source: "count", result: "number" };
+  const { target } = rollupTarget(relation, config.targetPropertyId, ctx);
+  if (!target) return { relation, target: null, fn, source: "none", result: "number" };
+  if (isComputed(target.type)) return null;
+  const source = LIST.has(target.type)
+    ? "list"
+    : target.type === "checkbox"
+      ? "checkbox"
+      : COLUMN_TYPES.has(target.type)
+        ? "column"
+        : "scalar";
+  if (fn === "earliest" || fn === "latest") {
+    // Only where every value is text: a stored scalar may hold numbers, which these return as
+    // numbers, and checkboxes give booleans.
+    return source === "list" || source === "column"
+      ? { relation, target, fn, source, result: "text" }
+      : null;
+  }
+  // A range of dates counts days between parsed dates: JavaScript's date parsing only.
+  if (fn === "range" && DATES.has(target.type)) return null;
+  if (!COUNTS.has(fn)) return null;
+  return { relation, target, fn, source, result: "number" };
+}
+
+// Operators a compiled rollup condition takes. A number value under contains, startsWith or
+// endsWith compares its text, which SQL spells differently ("5.0"): JavaScript only.
+const NUMBER_OPS = new Set(["eq", "neq", "lt", "lte", "gt", "gte", "between", "in", "notIn"]);
+const TEXT_OPS = new Set([...NUMBER_OPS, "contains", "notContains", "startsWith", "endsWith"]);
+const EMPTY_OPS = new Set(["isEmpty", "isNotEmpty"]);
+
+// Grouping spells a number as its key (String(n)). SQL spells integers the same way, but not
+// every fraction (SQLite's printf is not correctly rounded at 17 digits): group by integer
+// results and text only.
+const INTEGERS = new Set([
+  "count",
+  "countValues",
+  "countUnique",
+  "countEmpty",
+  "countNotEmpty",
+  "checked",
+  "unchecked",
+]);
+
+export function canCompileGroup(plan: RollupPlan): boolean {
+  return plan.source === "none" || plan.result === "text" || INTEGERS.has(plan.fn);
+}
+
+export function canCompileCondition(plan: RollupPlan, op: string): boolean {
+  if (EMPTY_OPS.has(op)) return true;
+  if (plan.source === "none") return true;
+  return plan.result === "number" ? NUMBER_OPS.has(op) : TEXT_OPS.has(op);
+}
+
+// Whether a view filters, sorts or groups by something SQL cannot evaluate: a formula, a rollup
+// without a plan (or a condition its plan cannot take), or a raw Bases expression. The SQL
+// engines then fall back to `runView` over every row.
+export function needsEvaluation(
+  spec: ViewSpec,
+  properties: readonly PropertyLike[],
+  lookup: Pick<ViewContext, "targets" | "schemas"> = { targets: new Map() },
+): boolean {
+  const ctx = { ...lookup, properties };
+  const byId = new Map(properties.map((p) => [p.id, p]));
+  const compiles = (id: string, use: "sort" | "group" | { op: string }) => {
+    const p = byId.get(id);
+    if (!p || !isComputed(p.type)) return true;
+    const plan = rollupPlan(p, ctx);
+    if (!plan) return false;
+    if (use === "sort") return true;
+    return use === "group" ? canCompileGroup(plan) : canCompileCondition(plan, use.op);
+  };
   const inFilter = (n: FilterNode | null | undefined): boolean => {
     if (!n) return false;
     if (n.type === "group") return n.children.some(inFilter);
     if (n.type === "expression") return true;
-    return computed.has(n.propertyId);
+    return !compiles(n.propertyId, { op: n.op });
   };
   const c = spec.config;
   return (
     inFilter(spec.database?.filter) ||
     inFilter(c.filter) ||
-    c.sorts.some((s) => computed.has(s.propertyId)) ||
-    (!!c.groupBy && computed.has(c.groupBy.propertyId)) ||
-    (!!c.subGroupBy && computed.has(c.subGroupBy.propertyId))
+    c.sorts.some((s) => !compiles(s.propertyId, "sort")) ||
+    (!!c.groupBy && !compiles(c.groupBy.propertyId, "group")) ||
+    (!!c.subGroupBy && !compiles(c.subGroupBy.propertyId, "group"))
   );
 }
 

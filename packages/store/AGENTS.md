@@ -188,10 +188,20 @@ fallback.
 
 `views.ts` compiles a view to one statement over `doc_props`: a materialised CTE of the filtered rows
 (list values exploded through `json_each` when grouping by them) with group keys/ranks and sort keys,
-then `GROUP BY` counts and the ordered window in one `UNION ALL`. Relation titles, rollups and formulas
-are computed in JS for the window after one batched read of the related rows. Views that filter, sort or
-group by a formula, a rollup or a raw Bases expression run `runView` (JS) over every row instead. The
-semantics are @lydie/runtime's `runView`; `database.test.ts` checks 126 view cases against it. Why a
+then `GROUP BY` counts and the ordered window in one `UNION ALL`. Rollups a view filters, sorts or
+groups by compile too when @lydie/runtime's `rollupPlan` admits them (LYD-486: counting, numeric and
+checkbox functions of a stored property or column, earliest/latest of a list or column; groups by
+integer and text results only): one correlated subquery per row over the relation's ids joined to the
+live documents, in a materialised `ru` CTE joined by id. Relation titles, rollups and formulas are
+computed in JS for the window after one batched read per hop of the related rows (`queryRelated`;
+rollups of formulas and rollups reach up to three hops, LYD-487). Views that filter, sort or group by a
+formula, a rollup `rollupPlan` leaves to JavaScript, or a raw Bases expression run `runView` (JS) over
+every row instead (`needsEvaluation`). The semantics are @lydie/runtime's `runView`; `database.test.ts`
+checks 130 view cases and 517 rollup cases against it (452 of them compiled). Known difference: SQLite
+sums fractions with compensation, so a sum or average can differ from JS in the last bit. Bench
+(`view sorted + filtered by a sum rollup`): 33 → 10 ms at 5k rows, 43 → 16 ms at 10k.
+`liveView` resolves `ViewQuery.schemas` with `resolveSchemas` and re-runs when rows of any collection a
+rollup reaches change. Why a
 derived JSONB table: reading `json_extract` through PowerSync's views was 2–3× slower (prototype:
 3.8 ms vs 9.8 ms for the same grouped window of 5k rows).
 

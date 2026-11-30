@@ -4,11 +4,20 @@
 //
 // What runs where:
 // - SQL: filters, sorts, grouping (incl. exploding list values), group counts, the window, and
-//   calendar ranges, for every stored type and the document columns.
+//   calendar ranges, for every stored type and the document columns; and filters, sorts and
+//   groups by rollups that @lydie/runtime's `rollupPlan` admits (LYD-486): a rollup of a stored
+//   property or a document column, with a counting, numeric (sum, average, min, max, range of
+//   numbers) or checkbox function, or earliest/latest of a list or a column. Each is one
+//   correlated subquery per row (the `ru` CTE, computed once). Grouping takes the integer and
+//   text ones only (`canCompileGroup`: SQL cannot spell every fraction as String() does).
 // - JavaScript, over the window only: relation titles, rollups and formulas, after one batched
 //   read per hop of the related rows (`queryRelated`, never one query per row).
-// - JavaScript over all rows: views that filter, sort or group by a formula or rollup, or use a
-//   raw Bases expression filter (`needsEvaluation`). Measured in the bench.
+// - JavaScript over all rows (`needsEvaluation`): views that filter, sort or group by a formula,
+//   by a rollup of a formula or rollup (LYD-487), by median/showOriginal/showUnique, by the
+//   earliest/latest of a stored value or a date range, by a number rollup's text (contains,
+//   startsWith, endsWith), or use a raw Bases expression filter. Measured in the bench.
+// One known difference: SQLite (3.43+) adds with compensation, so a sum or average of fractions
+// can differ from JavaScript's in the last bit, which only matters for an exact comparison.
 import type {
   DatabaseProperty,
   FilterNode,
@@ -27,10 +36,12 @@ import {
   queryContext,
   queryRelated,
   resolveScalar,
+  rollupPlan,
   runView,
   scalarsOf,
+  schemaMap,
 } from "@lydie/runtime";
-import type { RowDoc, ViewContext, ViewQuery } from "@lydie/runtime";
+import type { RollupPlan, RowDoc, ViewContext, ViewQuery } from "@lydie/runtime";
 
 type Row = Record<string, unknown>;
 export type Read = (sql: string, params: unknown[]) => Promise<Row[]>;
@@ -109,7 +120,197 @@ function dateKey(p: DatabaseProperty, withTime: boolean): Frag {
   return sql`(CASE WHEN typeof(${v}) = 'text' AND ${v} <> '' THEN ${cut} END)`;
 }
 
-type Ctx = Pick<ViewContext, "me" | "now" | "today">;
+// ---- Rollups (LYD-486)
+
+// A rollup the view filters, sorts or groups by: its plan (runtime's rollupPlan) and the column of
+// the `ru` CTE that holds its value for each row.
+type Rollup = { plan: RollupPlan; v: Frag };
+
+type Ctx = Pick<ViewContext, "me" | "now" | "today"> & {
+  rollups?: ReadonlyMap<string, Rollup>;
+};
+
+// The text JavaScript's String() gives an item of a list (itemText): numbers as written in the
+// JSON (`->` keeps the literal JSON.stringify wrote), booleans as 1/0.
+const itemKey = (item: string, doc: string) =>
+  raw(
+    `(CASE ${item}.type WHEN 'text' THEN ${item}.value WHEN 'true' THEN '1' WHEN 'false' THEN '0' ` +
+      `ELSE (${doc}.props -> ${item}.fullkey) END)`,
+  );
+
+// The value of a rollup for the row `d`, as rollupValue computes it, in one correlated subquery
+// over the relation's ids joined to the live documents they name (ids that name no live
+// document are skipped; an id listed twice counts twice). A number or NULL, or text or NULL for
+// earliest/latest.
+function rollupValueSql(plan: RollupPlan): Frag {
+  if (plan.source === "none") return raw("NULL");
+  const from = sql`json_each(d.props, ${pathOf(plan.relation.key)}) AS ri
+    JOIN doc_props r ON r.id = ri.value AND r.deleted_at IS NULL`;
+  const agg = (e: Frag) => sql`(SELECT ${e} FROM ${from})`;
+  const ratio = (k: Frag) =>
+    agg(sql`(CASE WHEN count(*) = 0 THEN NULL ELSE CAST(${k} AS REAL) / count(*) END)`);
+  const t = plan.target;
+  const fn = plan.fn;
+  if (plan.source === "count" || !t) return agg(raw("count(*)"));
+  const tp = pathOf(t.key);
+  if (plan.source === "list") {
+    const items = sql`json_each(r.props, ${tp})`;
+    const n = sql`(SELECT count(*) FROM ${items} WHERE type <> 'null')`;
+    const overItems = (e: Frag) =>
+      sql`(SELECT ${e} FROM ${from} JOIN json_each(r.props, ${tp}) AS it WHERE it.type <> 'null')`;
+    switch (fn) {
+      case "countValues":
+        return agg(sql`coalesce(sum(${n}), 0)`);
+      case "countUnique":
+        return overItems(sql`count(DISTINCT ${itemKey("it", "r")})`);
+      case "countEmpty":
+        return agg(sql`count(CASE WHEN ${n} = 0 THEN 1 END)`);
+      case "countNotEmpty":
+        return agg(sql`count(CASE WHEN ${n} > 0 THEN 1 END)`);
+      case "percentEmpty":
+        return ratio(sql`count(CASE WHEN ${n} = 0 THEN 1 END)`);
+      case "percentNotEmpty":
+        return ratio(sql`count(CASE WHEN ${n} > 0 THEN 1 END)`);
+      case "earliest":
+        return overItems(sql`min(${itemKey("it", "r")})`);
+      case "latest":
+        return overItems(sql`max(${itemKey("it", "r")})`);
+    }
+  } else if (plan.source === "checkbox") {
+    // cellValue: no stored value is null (empty, not a value); any other is `=== true`.
+    const on = sql`(json_type(r.props, ${tp}) IS 'true')`;
+    const set = sql`(coalesce(json_type(r.props, ${tp}), 'null') <> 'null')`;
+    switch (fn) {
+      case "countValues":
+      case "countNotEmpty":
+        return agg(sql`count(CASE WHEN ${set} THEN 1 END)`);
+      case "countUnique":
+        return agg(sql`count(DISTINCT CASE WHEN ${set} THEN ${on} END)`);
+      case "countEmpty":
+        return agg(sql`count(CASE WHEN NOT ${set} THEN 1 END)`);
+      case "percentEmpty":
+        return ratio(sql`count(CASE WHEN NOT ${set} THEN 1 END)`);
+      case "percentNotEmpty":
+        return ratio(sql`count(CASE WHEN ${set} THEN 1 END)`);
+      case "checked":
+        return agg(sql`count(CASE WHEN ${on} THEN 1 END)`);
+      case "unchecked":
+        return agg(sql`count(CASE WHEN NOT ${on} THEN 1 END)`);
+      case "percentChecked":
+        return ratio(sql`count(CASE WHEN ${on} THEN 1 END)`);
+      case "percentUnchecked":
+        return ratio(sql`count(CASE WHEN NOT ${on} THEN 1 END)`);
+    }
+  } else {
+    // A stored scalar reads like cellValue: `->>` gives booleans as 1/0 and lists or objects as
+    // JSON text. A document column is text.
+    const column = plan.source === "column" ? COLUMNS[t.type]!.replace("d.", "r.") : null;
+    const v = column ? raw(column) : sql`(r.props ->> ${tp})`;
+    const type = sql`json_type(r.props, ${tp})`;
+    const numeric = column ? raw("0") : sql`${type} IN ('integer', 'real', 'true', 'false')`;
+    const filled = sql`(${v} IS NOT NULL AND ${v} <> '')`;
+    const key = column
+      ? sql`NULLIF(${v}, '')`
+      : sql`(CASE WHEN ${type} = 'text' THEN NULLIF(${v}, '') WHEN ${type} = 'true' THEN '1'
+          WHEN ${type} = 'false' THEN '0' WHEN ${type} IN ('integer', 'real', 'array', 'object')
+          THEN (r.props -> ${tp}) END)`;
+    const num = sql`(CASE WHEN ${numeric} THEN ${v} END)`;
+    switch (fn) {
+      case "countValues":
+      case "countNotEmpty":
+        return agg(sql`count(CASE WHEN ${filled} THEN 1 END)`);
+      case "countUnique":
+        return agg(sql`count(DISTINCT ${key})`);
+      case "countEmpty":
+        return agg(sql`count(CASE WHEN NOT ${filled} THEN 1 END)`);
+      case "percentEmpty":
+        return ratio(sql`count(CASE WHEN NOT ${filled} THEN 1 END)`);
+      case "percentNotEmpty":
+        return ratio(sql`count(CASE WHEN ${filled} THEN 1 END)`);
+      case "sum":
+        return column ? raw("0") : agg(sql`total(${num})`);
+      case "average":
+        return column ? raw("NULL") : agg(sql`avg(${num})`);
+      case "min":
+        return column ? raw("NULL") : agg(sql`min(${num})`);
+      case "max":
+        return column ? raw("NULL") : agg(sql`max(${num})`);
+      case "range":
+        return column ? raw("NULL") : agg(sql`max(${num}) - min(${num})`);
+      case "earliest":
+        return agg(sql`min(${key})`);
+      case "latest":
+        return agg(sql`max(${key})`);
+    }
+  }
+  // Functions with no value for this kind of target (sum of a list is 0, its average null).
+  switch (fn) {
+    case "sum":
+    case "checked":
+      return raw("0");
+    case "unchecked":
+      return agg(raw("count(*)"));
+    case "percentChecked":
+      return ratio(raw("0"));
+    case "percentUnchecked":
+      return ratio(raw("count(*)"));
+    default:
+      return raw("NULL");
+  }
+}
+
+// A condition on a rollup, as matchCondition reads a rollup's value (a number or text).
+function rollupCondition(
+  { plan, v }: Rollup,
+  op: string,
+  filterValue: FilterValue | undefined,
+  ctx: Ctx,
+): Frag {
+  const not = (inner: Frag) => sql`(NOT coalesce(${inner}, 0))`;
+  const text = plan.result === "text";
+  const empty = text ? sql`(${v} IS NULL OR ${v} = '')` : sql`(${v} IS NULL)`;
+  if (op === "isEmpty") return empty;
+  if (op === "isNotEmpty") return sql`(NOT ${empty})`;
+  if (op === "neq") return not(rollupCondition({ plan, v }, "eq", filterValue, ctx));
+  if (op === "notContains") return not(rollupCondition({ plan, v }, "contains", filterValue, ctx));
+  if (op === "notIn") return not(rollupCondition({ plan, v }, "in", filterValue, ctx));
+  const targets = scalarsOf(filterValue).map((s) => resolveScalar(s, ctx));
+  const first = targets[0];
+  if (first === undefined || first === null || plan.source === "none") return raw("0");
+  if (text) return sql`(${v} IS NOT NULL AND ${textCondition(v, op, targets)})`;
+  const n = (x: unknown) => {
+    const value = filterNumber(plan.relation, x);
+    return Number.isNaN(value) ? null : value;
+  };
+  const cmp = { eq: "=", lt: "<", lte: "<=", gt: ">", gte: ">=" }[op as "eq"];
+  if (cmp) return sql`(${v} ${raw(cmp)} ${n(first)})`;
+  if (op === "between") {
+    const second = targets[1];
+    if (second === undefined || second === null) return raw("0");
+    return sql`(${v} >= ${n(first)} AND ${v} <= ${n(second)})`;
+  }
+  if (op === "in") {
+    const set = targets.map(n).filter((x) => x !== null);
+    return set.length
+      ? sql`(${v} IN (${join(
+          set.map((x) => sql`${x}`),
+          ", ",
+        )}))`
+      : raw("0");
+  }
+  return raw("0");
+}
+
+function rollupSortKey({ plan, v }: Rollup): [Frag, Frag] {
+  if (plan.result === "text") {
+    return [sql`(${v} IS NULL OR ${v} = '')`, sql`NULLIF(lower(${v}), '')`];
+  }
+  return [sql`(${v} IS NULL)`, v];
+}
+
+// A rollup's group key: the integer's text, or the text (canCompileGroup admits no other).
+const rollupGroupKey = ({ plan, v }: Rollup): Frag =>
+  plan.result === "text" ? sql`NULLIF(${v}, '')` : sql`CAST(${v} AS TEXT)`;
 
 function condition(
   p: DatabaseProperty,
@@ -117,6 +318,8 @@ function condition(
   filterValue: FilterValue | undefined,
   ctx: Ctx,
 ): Frag {
+  const rollup = ctx.rollups?.get(p.id);
+  if (rollup) return rollupCondition(rollup, op, filterValue, ctx);
   const not = (inner: Frag) => sql`(NOT coalesce(${inner}, 0))`;
   if (op === "isEmpty") return emptiness(p);
   if (op === "isNotEmpty") return sql`(NOT ${emptiness(p)})`;
@@ -175,8 +378,16 @@ function condition(
       )}))`;
     return raw("0");
   }
-  const s = text(p);
-  const needle = String(first);
+  return textCondition(text(p), op, targets);
+}
+
+// What matchCondition does with a value's text.
+function textCondition(
+  s: Frag,
+  op: string,
+  targets: readonly (string | number | boolean | null)[],
+): Frag {
+  const needle = String(targets[0]);
   switch (op) {
     case "eq":
       return sql`(${s} = ${needle})`;
@@ -274,10 +485,12 @@ type Grouping = {
 };
 
 // The group key of a row (exploding lists through a join), its tier and rank (runView's groupRank).
-function grouping(g: GroupBy, p: DatabaseProperty, alias: string): Grouping {
+function grouping(g: GroupBy, p: DatabaseProperty, alias: string, rollup?: Rollup): Grouping {
   let key: Frag;
   let joinFrag: Frag | null = null;
-  if (LIST.has(p.type)) {
+  if (rollup) {
+    key = rollupGroupKey(rollup);
+  } else if (LIST.has(p.type)) {
     joinFrag = sql`LEFT JOIN json_each(d.props, ${pathOf(p.key)}) AS ${raw(alias)}`;
     key = raw(`CAST(${alias}.value AS TEXT)`);
   } else if (p.type === "checkbox") {
@@ -325,17 +538,59 @@ function grouping(g: GroupBy, p: DatabaseProperty, alias: string): Grouping {
 export type CompiledView = { sql: string; params: unknown[] };
 
 // The statement: kind 0 rows are (group, subGroup, count) for every group, kind 1 rows the window.
+// The rollups a view filters, sorts or groups by, each with its `ru` column. Callers check
+// `needsEvaluation` first, so every one has a plan.
+function viewRollups(q: ViewQuery): Map<string, Rollup> {
+  const lookup = {
+    properties: q.properties,
+    targets: new Map(q.targets.map((t) => [t.id, t])),
+    schemas: schemaMap(q.schemas ?? []),
+  };
+  const used = new Set<string>();
+  const visit = (n: FilterNode | null | undefined) => {
+    if (!n) return;
+    if (n.type === "group") n.children.forEach(visit);
+    else if (n.type === "condition") used.add(n.propertyId);
+  };
+  visit(q.databaseFilter);
+  visit(q.config.filter);
+  for (const s of q.config.sorts) used.add(s.propertyId);
+  if (q.config.groupBy) used.add(q.config.groupBy.propertyId);
+  if (q.config.subGroupBy) used.add(q.config.subGroupBy.propertyId);
+  const out = new Map<string, Rollup>();
+  for (const p of q.properties) {
+    if (p.type !== "rollup" || !used.has(p.id)) continue;
+    const plan = rollupPlan(p, lookup);
+    if (plan) out.set(p.id, { plan, v: raw(`ru.ru${out.size}`) });
+  }
+  return out;
+}
+
 export function compileView(q: ViewQuery): CompiledView {
-  const ctx: Ctx = { me: q.me, now: Date.parse(q.now), today: q.today };
+  const rollups = viewRollups(q);
+  const ctx: Ctx = { me: q.me, now: Date.parse(q.now), today: q.today, rollups };
   const c = q.config;
   const prop = (id: string | undefined) => q.properties.find((p) => p.id === id);
   const gp = c.groupBy ? prop(c.groupBy.propertyId) : undefined;
   const sgp = c.subGroupBy ? prop(c.subGroupBy.propertyId) : undefined;
-  const g = gp && c.groupBy ? grouping(c.groupBy, gp, "gj") : null;
-  const sg = sgp && c.subGroupBy ? grouping(c.subGroupBy, sgp, "sgj") : null;
+  const g = gp && c.groupBy ? grouping(c.groupBy, gp, "gj", rollups.get(gp.id)) : null;
+  const sg = sgp && c.subGroupBy ? grouping(c.subGroupBy, sgp, "sgj", rollups.get(sgp.id)) : null;
   const sorts = c.sorts.flatMap((s) => {
     const p = prop(s.propertyId);
-    return p ? [{ p, scalar: scalarSort(p), desc: s.direction === "desc" }] : [];
+    if (!p) return [];
+    const rollup = rollups.get(p.id);
+    // A rollup's value is one column already: ordering derives [emptiness, key] from it.
+    const key = rollup
+      ? (v: Frag = rollup.v) => rollupSortKey({ plan: rollup.plan, v })
+      : (v?: Frag) => sortKey(p, v);
+    return [
+      {
+        value: rollup ? rollup.v : value(p),
+        key,
+        scalar: !!rollup || scalarSort(p),
+        desc: s.direction === "desc",
+      },
+    ];
   });
 
   const where: Frag[] = [sql`d.parent_id = ${q.databaseId}`, raw("d.deleted_at IS NULL")];
@@ -354,13 +609,16 @@ export function compileView(q: ViewQuery): CompiledView {
     sg ? sql`${sg.key} AS sg` : raw("NULL AS sg"),
     ...sorts.map((s, i) => {
       const n = raw(String(i));
-      if (s.scalar) return sql`${value(s.p)} AS s${n}`;
-      const [empty, key] = sortKey(s.p);
+      if (s.scalar) return sql`${s.value} AS s${n}`;
+      const [empty, key] = s.key();
       return sql`${empty} AS e${n}, ${key} AS k${n}`;
     }),
   ];
   const joins = [g?.join, sg?.join].filter((j): j is Frag => !!j);
-  let inner = sql`SELECT ${join(cols, ", ")} FROM doc_props d ${join(joins, " ")} WHERE ${join(where, " AND ")}`;
+  // Rollups are computed once per row of the database, in `ru` (materialized, so SQLite does not
+  // copy the correlated subqueries into every place that reads them), then joined by id.
+  const from = rollups.size ? raw("ru CROSS JOIN doc_props d ON d.id = ru.id") : raw("doc_props d");
+  let inner = sql`SELECT ${join(cols, ", ")} FROM ${from} ${join(joins, " ")} WHERE ${join(where, " AND ")}`;
   // An explicit group order hides the groups it does not list.
   const hidden: Frag[] = [];
   if (g && c.groupBy?.order) hidden.push(sql`${g.rank(raw("g"))} IS NOT NULL`);
@@ -375,7 +633,7 @@ export function compileView(q: ViewQuery): CompiledView {
     if (g) parts.push(g.tier(col("g")), sql`${g.rank(col("g"))}${raw(dir(c.groupBy))}`);
     sorts.forEach((s, i) => {
       const desc = raw(s.desc ? " DESC" : "");
-      const [empty, key] = s.scalar ? sortKey(s.p, col(`s${i}`)) : [col(`e${i}`), col(`k${i}`)];
+      const [empty, key] = s.scalar ? s.key(col(`s${i}`)) : [col(`e${i}`), col(`k${i}`)];
       parts.push(empty, sql`${key}${desc}`);
     });
     parts.push(col("sort_key"), col("id"));
@@ -387,6 +645,15 @@ export function compileView(q: ViewQuery): CompiledView {
   };
 
   const ctes = [sql`f AS MATERIALIZED (${inner})`];
+  if (rollups.size) {
+    const values = [...rollups.values()].map(
+      (r, i) => sql`${rollupValueSql(r.plan)} AS ru${raw(String(i))}`,
+    );
+    ctes.unshift(
+      sql`ru AS MATERIALIZED (SELECT d.id AS id, ${join(values, ", ")} FROM doc_props d
+        WHERE d.parent_id = ${q.databaseId} AND d.deleted_at IS NULL)`,
+    );
+  }
   let source = "f";
   if (c.limit !== null) {
     ctes.push(sql`o AS MATERIALIZED (SELECT * FROM f ORDER BY ${order("f")} LIMIT ${c.limit})`);
@@ -465,8 +732,12 @@ export async function runViewQuery(read: Read, q: ViewQuery): Promise<ViewResult
     config: q.config,
     database: { filter: q.databaseFilter, templateIds: q.templateIds ?? [] },
   };
+  const lookup = {
+    targets: new Map(q.targets.map((t) => [t.id, t])),
+    schemas: schemaMap(q.schemas ?? []),
+  };
   const load = (ids: string[]) => liveDocs(read, ids);
-  if (needsEvaluation(spec, q.properties)) {
+  if (needsEvaluation(spec, q.properties, lookup)) {
     const rows = (
       await read(
         `SELECT ${ROW_COLUMNS} FROM doc_props WHERE parent_id = ? AND deleted_at IS NULL`,

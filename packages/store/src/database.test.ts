@@ -7,7 +7,9 @@ import type {
   FilterNode,
   GroupBy,
   PropertyValue,
+  RollupFunction,
   ViewConfigInput,
+  ViewRow,
   ViewWindowInput,
 } from "@lydie/contract";
 import { createRuntime } from "@lydie/runtime";
@@ -134,6 +136,253 @@ async function scenario(runtime: Runtime) {
     .as({ type: "agent", id: "a1", app: "claude", onBehalfOf: ME })
     .database.createRow({ databaseId: db, title: "From agent" });
   return { db, P, projects, budget };
+}
+
+// Rollups over the projects (LYD-486), added to `scenario`: every function SQL computes, over a
+// number, a checkbox, a list and the title, plus some only JavaScript computes; tasks that point
+// at a trashed project, at an id that names nothing, at one project twice, and at one by a
+// scalar id.
+async function rollupScenario(runtime: Runtime, s: Awaited<ReturnType<typeof scenario>>) {
+  const { ops } = runtime;
+  const projectsDb = s.projects.database.id;
+  const add = (
+    name: string,
+    type: Parameters<typeof ops.database.addProperty>[0]["type"],
+    config = {},
+  ) => ops.database.addProperty({ databaseId: projectsDb, name, type, config });
+  const active = await add("Active", "checkbox");
+  const labels = await add("Labels", "multiSelect", { options: [{ name: "x" }, { name: "Y" }] });
+  const code = await add("Code", "text");
+  const title = (await ops.database.get({ id: projectsDb })).properties.find(
+    (p) => p.type === "title",
+  )!;
+  const projects = (
+    await ops.database.query({
+      databaseId: projectsDb,
+      view: { type: "table", config: { sorts: [{ propertyId: title.id }] } },
+    })
+  ).rows;
+  const [atlas, boreal, cirrus] = projects.map((r) => r.id);
+  const set = (id: string, values: Record<string, PropertyValue>) =>
+    ops.database.setValues({ databaseId: projectsDb, rowIds: [id], set: values });
+  await set(atlas!, { [active.id]: true, [labels.id]: ["x", "Y"], [code.id]: "A-1" });
+  await set(boreal!, { [active.id]: false, [labels.id]: ["Y"], [code.id]: "" });
+  await set(cirrus!, { [labels.id]: [], [code.id]: "C-3" });
+  // Hand-edited values: a number as text, a boolean in a text property, a number in a list.
+  await ops.doc.setProperties({ id: cirrus!, set: { Budget: "12", Labels: 5 } });
+  const delta = await ops.database.createRow({
+    databaseId: projectsDb,
+    title: "delta",
+    values: { [s.budget.id]: 2.5, [active.id]: true, [code.id]: "A-1" },
+  });
+  await ops.doc.setProperties({ id: delta.id, set: { Code: true } });
+  const gone = await ops.database.createRow({
+    databaseId: projectsDb,
+    title: "Gone",
+    values: { [s.budget.id]: 1000, [active.id]: true, [labels.id]: ["x"] },
+  });
+  await ops.doc.delete({ id: gone.id });
+  const tasks = (
+    await ops.database.query({
+      databaseId: s.db,
+      view: { type: "table", config: { sorts: [{ propertyId: s.P.title.id }] } },
+      window: { limit: 100 },
+    })
+  ).rows;
+  await ops.doc.setProperties({ id: tasks[0]!.id, set: { Project: [atlas!, atlas!, gone.id] } });
+  await ops.doc.setProperties({
+    id: tasks[1]!.id,
+    set: { Project: ["not-an-id", "01930000-0000-7000-8000-00000000dead", delta.id] },
+  });
+  await ops.doc.setProperties({ id: tasks[2]!.id, set: { Project: delta.id } });
+  await ops.doc.setProperties({ id: tasks[4]!.id, set: { Project: [gone.id] } });
+  await ops.doc.setProperties({ id: tasks[5]!.id, set: { Project: [cirrus!, delta.id, boreal!] } });
+
+  // Rollups of computed targets (LYD-487), in JavaScript in every engine: a formula of the
+  // projects, a rollup of the projects over their tasks (two hops: back to the tasks), and a
+  // formula that reads that rollup.
+  const taskEstimate = await ops.database.addProperty({
+    databaseId: projectsDb,
+    name: "Task estimate",
+    type: "rollup",
+    config: {
+      rollup: {
+        relationPropertyId: s.P.project.config.relation!.reversePropertyId!,
+        targetPropertyId: s.P.estimate.id,
+        function: "sum",
+      },
+    },
+  });
+  const weight = await add("Weight", "formula", { expression: "Budget * 2" });
+  const mixed = await add("Mixed", "formula", {
+    expression: 'if(Budget, formula["Task estimate"] * 100 + Budget, 0)',
+  });
+
+  const R: Record<string, string> = {};
+  const rollup = async (name: string, target: { id: string }, fn: string) => {
+    const p = await ops.database.addProperty({
+      databaseId: s.db,
+      name,
+      type: "rollup",
+      config: {
+        rollup: {
+          relationPropertyId: s.P.project.id,
+          targetPropertyId: target.id,
+          function: fn as RollupFunction,
+        },
+      },
+    });
+    R[name] = p.id;
+  };
+  for (const fn of [
+    "count",
+    "sum",
+    "average",
+    "min",
+    "max",
+    "range",
+    "countValues",
+    "countUnique",
+    "countEmpty",
+    "countNotEmpty",
+    "percentEmpty",
+    "percentNotEmpty",
+    "checked",
+    "unchecked",
+    "median",
+    "showOriginal",
+    "earliest",
+  ]) {
+    await rollup(`budget ${fn}`, s.budget, fn);
+  }
+  for (const fn of [
+    "checked",
+    "unchecked",
+    "percentChecked",
+    "percentUnchecked",
+    "countUnique",
+    "countEmpty",
+    "sum",
+  ]) {
+    await rollup(`active ${fn}`, active, fn);
+  }
+  for (const fn of ["countValues", "countUnique", "countEmpty", "earliest", "latest", "sum"]) {
+    await rollup(`labels ${fn}`, labels, fn);
+  }
+  for (const fn of ["earliest", "latest", "countUnique", "percentChecked", "average"]) {
+    await rollup(`title ${fn}`, title, fn);
+  }
+  for (const fn of ["countUnique", "percentEmpty", "countValues", "latest"]) {
+    await rollup(`code ${fn}`, code, fn);
+  }
+  await rollup("weight sum", weight, "sum");
+  await rollup("task estimate sum", taskEstimate, "sum");
+  await rollup("mixed max", mixed, "max");
+  return R;
+}
+
+// The view cases over those rollups: filters, sorts (both directions, empties last), groups with
+// windows, and mixes, including some that only JavaScript runs.
+function rollupCases(P: Awaited<ReturnType<typeof scenario>>["P"], R: Record<string, string>) {
+  const c = (propertyId: string, op: string, value?: unknown): FilterNode =>
+    ({
+      type: "condition",
+      propertyId,
+      op,
+      ...(value === undefined ? {} : { value }),
+    }) as FilterNode;
+  const numbers = Object.keys(R).filter(
+    (k) => !/earliest|latest|showOriginal/.test(k) || k === "budget earliest",
+  );
+  const texts = ["labels earliest", "labels latest", "title earliest", "title latest"];
+  const cases: { config: ViewConfigInput; window: ViewWindowInput }[] = [];
+  const byTitle = { propertyId: P.title.id };
+  for (const name of numbers) {
+    const id = R[name]!;
+    for (const filter of [
+      c(id, "gt", 10),
+      c(id, "lte", 0),
+      c(id, "eq", 47),
+      c(id, "eq", "0.5"),
+      c(id, "between", [0.5, 100]),
+      c(id, "in", [2, 147, "x"]),
+      c(id, "notIn", [0, 1]),
+      c(id, "neq", 40),
+      c(id, "isEmpty"),
+      c(id, "isNotEmpty"),
+    ]) {
+      cases.push({ config: { filter, sorts: [byTitle] }, window: {} });
+    }
+    cases.push({ config: { sorts: [{ propertyId: id }, byTitle] }, window: {} });
+    cases.push({ config: { sorts: [{ propertyId: id, direction: "desc" }] }, window: {} });
+  }
+  for (const name of texts) {
+    const id = R[name]!;
+    for (const filter of [
+      c(id, "eq", "Atlas"),
+      c(id, "contains", "a"),
+      c(id, "notContains", "y"),
+      c(id, "startsWith", "b"),
+      c(id, "endsWith", "S"),
+      c(id, "gt", "Boreal"),
+      c(id, "in", ["x", "Y"]),
+      c(id, "isEmpty"),
+      c(id, "isNotEmpty"),
+    ]) {
+      cases.push({ config: { filter, sorts: [byTitle] }, window: {} });
+    }
+    cases.push({ config: { sorts: [{ propertyId: id }] }, window: {} });
+    cases.push({ config: { sorts: [{ propertyId: id, direction: "desc" }, byTitle] }, window: {} });
+  }
+  for (const name of [
+    "budget count",
+    "budget countUnique",
+    "active checked",
+    "labels countValues",
+    "title earliest",
+    "labels latest",
+    "title countUnique",
+  ]) {
+    const id = R[name]!;
+    for (const window of [{}, { offset: 2, limit: 4 }, { group: "1" }, { group: null }]) {
+      cases.push({ config: { groupBy: { propertyId: id, direction: "asc" } }, window });
+    }
+    cases.push({
+      config: {
+        groupBy: { propertyId: id, direction: "desc", hideEmpty: true },
+        sorts: [{ propertyId: R["budget sum"]!, direction: "desc" }],
+      },
+      window: {},
+    });
+  }
+  cases.push({
+    config: {
+      filter: {
+        type: "group",
+        combinator: "and",
+        children: [c(R["budget sum"]!, "gt", 0), c(R["active percentChecked"]!, "lt", 1)],
+      },
+      groupBy: { propertyId: R["budget count"]!, direction: "asc", order: ["2", "1", null] },
+      subGroupBy: { propertyId: P.done.id, direction: "asc" },
+      sorts: [{ propertyId: R["title latest"]!, direction: "desc" }],
+      limit: 9,
+    },
+    window: { offset: 1, limit: 5 },
+  });
+  // Only JavaScript: a median, a list of values, the earliest of numbers, a number's text, and
+  // grouping by a sum.
+  cases.push({ config: { sorts: [{ propertyId: R["budget median"]! }] }, window: {} });
+  cases.push({ config: { filter: c(R["budget showOriginal"]!, "contains", "40") }, window: {} });
+  cases.push({
+    config: { filter: c(R["budget sum"]!, "contains", "4"), sorts: [byTitle] },
+    window: {},
+  });
+  cases.push({
+    config: { groupBy: { propertyId: R["budget sum"]!, direction: "asc" } },
+    window: {},
+  });
+  cases.push({ config: { filter: c(R["code latest"]!, "isNotEmpty") }, window: {} });
+  return cases;
 }
 
 async function both() {
@@ -376,6 +625,63 @@ describe("database view parity (SQL vs JavaScript)", () => {
       );
     }
   });
+
+  it("agrees on rollups computed in SQL (LYD-486)", async () => {
+    const { memory, sqlite, store, db, P, projects, budget } = await both();
+    const s = { db, P, projects, budget };
+    const R = await rollupScenario(memory, s);
+    expect(await rollupScenario(sqlite, s)).toEqual(R);
+    // Statements with rollups compiled (the `ru` CTE), through the store's own views.
+    let compiled = 0;
+    const getAll = store.db.getAll.bind(store.db);
+    (store.db as { getAll: typeof getAll }).getAll = ((sql: string, params?: unknown[]) => {
+      if (sql.includes("ru AS MATERIALIZED")) compiled++;
+      return getAll(sql, params);
+    }) as typeof getAll;
+    const summary = (r: { total: number; groups: unknown; rows: ViewRow[] }) => ({
+      total: r.total,
+      groups: r.groups,
+      rows: r.rows.map((x) => `${x.title}|${x.group}|${x.subGroup}`),
+    });
+    const cases = rollupCases(P, R);
+    for (const { config, window } of cases) {
+      const input = {
+        databaseId: db,
+        view: { type: "table" as const, config },
+        window,
+        today: TODAY,
+      };
+      const [expected, actual] = await Promise.all([
+        memory.ops.database.query(input),
+        sqlite.ops.database.query(input),
+      ]);
+      if (JSON.stringify(summary(actual)) !== JSON.stringify(summary(expected))) {
+        console.log("MISMATCH", JSON.stringify({ config, window }));
+      }
+      expect({ config, window, result: summary(actual) }).toEqual({
+        config,
+        window,
+        result: summary(expected),
+      });
+      expect(actual).toEqual(expected);
+      const { viewType: _, ...viaStore } = await store.queryView({ ...input, me: ME });
+      const { hasMore: __, ...plain } = expected;
+      expect(viaStore).toEqual(plain);
+    }
+    // Most cases ran in SQL; the JavaScript-only ones at the end did not.
+    console.log(`rollup views: ${cases.length} cases, ${compiled} compiled to SQL`);
+    // The rollups of computed targets have values (not all empty).
+    const all = await sqlite.ops.database.query({ databaseId: db, window: { limit: 100 } });
+    const valuesOf = (name: string) => all.rows.map((r) => r.computed[R[name]!]);
+    expect(
+      valuesOf("task estimate sum").filter((v) => typeof v === "number" && v !== 0).length,
+    ).toBeGreaterThan(5);
+    // Atlas listed twice: 2 × 100 × 2.
+    expect(valuesOf("weight sum")).toContain(400);
+    expect(valuesOf("mixed max").some((v) => typeof v === "number" && v > 100)).toBe(true);
+    expect(compiled).toBeGreaterThan(cases.length * 0.8);
+    expect(compiled).toBeLessThan(cases.length);
+  }, 30_000);
 
   it("agrees on every database operation's results", async () => {
     const { memory, sqlite, db, P } = await both();
