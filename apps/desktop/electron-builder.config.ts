@@ -205,15 +205,16 @@ const config: Configuration = {
     synopsis: "Notes and documents in Markdown",
     description: "Lydie: a writing app for a folder of Markdown files, or a synced workspace.",
     maintainer: "Lydie",
-    // "New Window" in the dock's and launcher's menu: a new window in the running app.
-    desktop: newWindowAction("/opt/Lydie/lydie"),
     target: [
       { target: "AppImage", arch: ["x64", "arm64"] },
       { target: "deb", arch: ["x64", "arm64"] },
     ],
     artifactName: "Lydie-${version}-${arch}.${ext}",
   },
-  deb: { packageName: "lydie" },
+  // "New Window" in the dock's and launcher's menu: a new window in the running app. Set per
+  // target, not under `linux`: electron-builder merges a target's options into `linux` by
+  // reference, so an AppImage override would change the .deb's entry too.
+  deb: { packageName: "lydie", desktop: newWindowAction("/opt/Lydie/lydie") },
   // The AppImage starts through AppRun (with electron-builder's default --no-sandbox), and tools
   // that integrate it rewrite each Exec to the AppImage's path.
   appImage: { desktop: newWindowAction("AppRun --no-sandbox") },
