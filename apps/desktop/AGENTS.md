@@ -210,6 +210,9 @@ releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no fe
 - The default menu (`defaultMenu` in `main/menus.ts`) leaves Mod+key combinations to the page
   where the app uses them as Notion does: its View menu has zoom and full screen but no Reload
   (Mod+R fills right in a database table); Reload is in the Developer menu on Mod+Shift+R.
+  Its Help menu sends the feedback plugin's commands (`feedback.bug`, `feedback.idea`,
+  `feedback.email`) as menu actions to the last focused app window, reopening the last workspace
+  when there is none, as quick capture does.
 - Swipes: Chromium drops scroll phases before the page sees a wheel event, so two-finger swipes
   come from the trackpad addon (`native/trackpad.mm`, loaded by `main/trackpad.ts`, as Linear's
   desktop app does). An AppKit local monitor per app window reports every scroll that has a phase,

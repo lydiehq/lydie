@@ -6,6 +6,7 @@ import { connectorsPlugin } from "@lydie/plugin-connectors";
 import { databasesPlugin } from "@lydie/plugin-databases";
 import { documentTreePlugin } from "@lydie/plugin-document-tree";
 import { editorViewPlugin } from "@lydie/plugin-editor-view";
+import { feedbackPlugin } from "@lydie/plugin-feedback";
 import { homePlugin } from "@lydie/plugin-home";
 import { importMarkdownPlugin } from "@lydie/plugin-import-markdown";
 import { importNotionPlugin } from "@lydie/plugin-import-notion";
@@ -112,5 +113,6 @@ export const plugins = [
   sharingPlugin,
   publishingPlugin,
   changelogPlugin,
+  feedbackPlugin,
   ...devPlugins,
 ];
