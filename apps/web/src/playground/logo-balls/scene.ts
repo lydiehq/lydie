@@ -1,51 +1,37 @@
 import RAPIER from "@dimforge/rapier3d-compat";
+import { MARK_BALL } from "@lydie/ui";
 import {
-  BoxGeometry,
-  BufferAttribute,
-  BufferGeometry,
-  Color,
-  DirectionalLight,
-  EdgesGeometry,
+  InstancedBufferAttribute,
   InstancedMesh,
-  LineBasicMaterial,
-  LineSegments,
   Matrix4,
-  Mesh,
-  MeshStandardMaterial,
-  PCFShadowMap,
-  PerspectiveCamera,
-  Plane,
+  OrthographicCamera,
   PlaneGeometry,
-  PMREMGenerator,
   Quaternion,
-  Raycaster,
   Scene,
-  ShadowMaterial,
-  Vector2,
+  ShaderMaterial,
   Vector3,
   WebGLRenderer,
 } from "three";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 
-import { markBallMesh } from "./mark-ball.ts";
-import type { MarkBallShape } from "./mark-ball.ts";
+// The falling marks. Flat to look at: every ball is painted the way the loader paints its one
+// (`RollingMark`), a disc in one colour with the slab's cut across it, so only the cut moving
+// tells that it turns. Underneath they are real balls on a board that leans back from the viewer:
+// they stay in one layer, and rolling down or along the board turns them over, which is the
+// loader's roll.
 
-// The falling marks: one instanced mesh, a ball collider each, in an open box. Plain three.js and
-// Rapier, kept out of React; the component only passes settings in.
+export const MAX_BALLS = 180;
 
-export const MAX_BALLS = 250;
-
+// The box, in ball diameters: what the canvas shows, open at the top.
+const WIDTH = 16;
+const HEIGHT = 12;
 const RADIUS = 0.5;
-// The box, inside: width, height, depth.
-const BOX = { w: 8, h: 6, d: 4.5 };
-const POUR_PER_SECOND = 45;
+const POUR_PER_SECOND = 40;
 const STEP = 1 / 60;
+// Drawn a little larger than the ball, so the rim has room to fade out.
+const QUAD = 1.08;
 
 export type BallsScene = {
   setCount: (count: number) => void;
-  setColors: (colors: string[]) => void;
-  setShape: (shape: MarkBallShape) => void;
   drop: () => void;
   shake: () => void;
   dispose: () => void;
@@ -53,124 +39,129 @@ export type BallsScene = {
 
 type Ball = { body: RAPIER.RigidBody };
 
-// Any CSS colour (oklch included) as three.js understands it.
-function cssColor(value: string): Color {
+// Any CSS colour (oklch included) as sRGB numbers.
+function cssColor(value: string): [number, number, number] {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (!ctx) return new Color(value);
+  if (!ctx) return [1, 1, 1];
   ctx.fillStyle = value;
   ctx.fillRect(0, 0, 1, 1);
   const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
-  return new Color().setRGB((r ?? 0) / 255, (g ?? 0) / 255, (b ?? 0) / 255, "srgb");
+  return [(r ?? 255) / 255, (g ?? 255) / 255, (b ?? 255) / 255];
 }
+
+// The slab's normal with the mark upright: from the band's frame (tilt undone, y down) to the
+// screen with y up.
+const REST = (() => {
+  const [x, y, z] = MARK_BALL.n;
+  const ct = Math.cos(MARK_BALL.tilt);
+  const st = Math.sin(MARK_BALL.tilt);
+  return new Vector3(x * ct + y * st, x * st - y * ct, z);
+})();
+
+// `RollingMark`'s paint, per fragment: distances in pixels to the rim and to the slab, joined
+// with a rounded corner, and half a pixel of fade.
+const FRAGMENT = /* glsl */ `
+  uniform vec3 uColor;
+  uniform float uPixels;
+  uniform float uOffset;
+  uniform float uWidth;
+  uniform float uRound;
+  varying vec2 vAt;
+  varying vec3 vSlab;
+  void main() {
+    float rr = dot(vAt, vAt);
+    float z = sqrt(max(0.0, 1.0 - rr));
+    float zz = max(z, 0.02);
+    float dr = (1.0 - sqrt(rr)) * uPixels;
+    float gl = max(length(vSlab.xy - vSlab.z * vAt / zz), 1e-6);
+    float ds = ((abs(dot(vec3(vAt, z), vSlab) - uOffset) - uWidth / 2.0) / gl) * uPixels;
+    float k = uRound * uPixels;
+    float sd = dr > k && ds > k
+      ? min(dr, ds)
+      : k - length(max(vec2(k - dr, k - ds), 0.0));
+    float alpha = clamp(sd + 0.5, 0.0, 1.0);
+    if (alpha <= 0.0) discard;
+    gl_FragColor = vec4(uColor, alpha);
+  }
+`;
+
+const VERTEX = /* glsl */ `
+  attribute vec3 slab;
+  varying vec2 vAt;
+  varying vec3 vSlab;
+  void main() {
+    vAt = position.xy * ${QUAD.toFixed(2)};
+    vSlab = slab;
+    gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+  }
+`;
 
 export async function createBallsScene(
   canvas: HTMLCanvasElement,
-  initial: { count: number; colors: string[]; shape: MarkBallShape },
+  initial: { count: number },
 ): Promise<BallsScene> {
   await RAPIER.init();
 
-  const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
+  const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: true });
   renderer.setPixelRatio(Math.min(2, devicePixelRatio));
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = PCFShadowMap;
-
   const scene = new Scene();
-  const pmrem = new PMREMGenerator(renderer);
-  const room = new RoomEnvironment();
-  const environment = pmrem.fromScene(room, 0.04);
-  scene.environment = environment.texture;
-  scene.environmentIntensity = 0.55;
+  const camera = new OrthographicCamera(-WIDTH / 2, WIDTH / 2, HEIGHT, 0, -10, 10);
 
-  const camera = new PerspectiveCamera(32, 1, 0.1, 200);
-  const target = new Vector3(0, BOX.h * 0.42, 0);
-  const controls = new OrbitControls(camera, canvas);
-  controls.target.copy(target);
-  controls.enableDamping = true;
-  controls.enablePan = false;
-  controls.maxPolarAngle = Math.PI * 0.495;
-  controls.minDistance = 8;
-  controls.maxDistance = 60;
-  camera.position.set(0, BOX.h * 0.75, 20);
-
-  const sun = new DirectionalLight(0xffffff, 2.4);
-  sun.position.set(5, 14, 7);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.left = -9;
-  sun.shadow.camera.right = 9;
-  sun.shadow.camera.top = 9;
-  sun.shadow.camera.bottom = -9;
-  sun.shadow.camera.near = 1;
-  sun.shadow.camera.far = 40;
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.03;
-  scene.add(sun);
-
-  // The page shows through: the floor only takes shadows, the box is its edges.
-  const floor = new Mesh(new PlaneGeometry(60, 60), new ShadowMaterial({ opacity: 0.16 }));
-  floor.rotation.x = -Math.PI / 2;
-  floor.receiveShadow = true;
-  scene.add(floor);
-
-  const line = cssColor(getComputedStyle(canvas).color);
-  const boxGeometry = new BoxGeometry(BOX.w, BOX.h, BOX.d);
-  const edges = new LineSegments(
-    new EdgesGeometry(boxGeometry),
-    new LineBasicMaterial({ color: line, transparent: true, opacity: 0.45 }),
-  );
-  edges.position.y = BOX.h / 2;
-  scene.add(edges);
-
-  const geometries = new Map<MarkBallShape, BufferGeometry>();
-  const geometryFor = (shape: MarkBallShape) => {
-    let geometry = geometries.get(shape);
-    if (!geometry) {
-      const mesh = markBallMesh(shape);
-      geometry = new BufferGeometry();
-      geometry.setAttribute("position", new BufferAttribute(mesh.positions, 3));
-      geometry.setAttribute("normal", new BufferAttribute(mesh.normals, 3));
-      geometry.setIndex(new BufferAttribute(mesh.indices, 1));
-      geometries.set(shape, geometry);
-    }
-    return geometry;
-  };
-  const material = new MeshStandardMaterial({ roughness: 0.38, metalness: 0 });
-  const instances = new InstancedMesh(geometryFor(initial.shape), material, MAX_BALLS);
-  instances.castShadow = true;
-  instances.receiveShadow = true;
-  // Instances move every frame; the box is always in view.
+  const material = new ShaderMaterial({
+    vertexShader: VERTEX,
+    fragmentShader: FRAGMENT,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      // The canvas's text colour, so the page decides it.
+      uColor: { value: cssColor(getComputedStyle(canvas).color) },
+      uPixels: { value: 1 },
+      uOffset: { value: MARK_BALL.d },
+      uWidth: { value: MARK_BALL.w },
+      uRound: { value: MARK_BALL.k },
+    },
+  });
+  const geometry = new PlaneGeometry(2, 2);
+  const slabs = new InstancedBufferAttribute(new Float32Array(MAX_BALLS * 3), 3);
+  geometry.setAttribute("slab", slabs);
+  const instances = new InstancedMesh(geometry, material, MAX_BALLS);
   instances.frustumCulled = false;
   instances.count = 0;
   scene.add(instances);
 
-  const world = new RAPIER.World({ x: 0, y: -22, z: 0 });
+  // Gravity pulls down and, more gently, into the board behind the balls.
+  const world = new RAPIER.World({ x: 0, y: -24, z: -5 });
   world.timestep = STEP;
-  const wall = (hx: number, hy: number, hz: number, x: number, y: number, z: number) =>
+  const Rule = RAPIER.CoefficientCombineRule;
+  const wall = (
+    [hx, hy, hz]: [number, number, number],
+    [x, y, z]: [number, number, number],
+    friction = 0.2,
+    rule = Rule.Average,
+  ) =>
     world.createCollider(
-      RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setFriction(0.7),
+      RAPIER.ColliderDesc.cuboid(hx, hy, hz)
+        .setTranslation(x, y, z)
+        .setFriction(friction)
+        .setFrictionCombineRule(rule),
     );
-  const T = 0.5;
-  wall(BOX.w / 2 + T, T, BOX.d / 2 + T, 0, -T, 0);
-  wall(T, BOX.h / 2, BOX.d / 2 + T, -BOX.w / 2 - T, BOX.h / 2, 0);
-  wall(T, BOX.h / 2, BOX.d / 2 + T, BOX.w / 2 + T, BOX.h / 2, 0);
-  wall(BOX.w / 2, BOX.h / 2, T, 0, BOX.h / 2, -BOX.d / 2 - T);
-  wall(BOX.w / 2, BOX.h / 2, T, 0, BOX.h / 2, BOX.d / 2 + T);
-  // The table around the box, for what gets thrown out.
-  wall(30, T, 30, 0, -T - 0.001, 0);
+  const T = 1;
+  const TALL = HEIGHT * 3;
+  wall([WIDTH / 2 + T, T, 2], [0, -T, 0]);
+  wall([T, TALL, 2], [-WIDTH / 2 - T, TALL, 0]);
+  wall([T, TALL, 2], [WIDTH / 2 + T, TALL, 0]);
+  // The board grips, so a ball moving over it rolls; the pane in front only keeps them in.
+  wall([WIDTH, TALL, T], [0, TALL, -RADIUS - T], 1.2, Rule.Max);
+  wall([WIDTH, TALL, T], [0, TALL, RADIUS + 0.02 + T], 0, Rule.Min);
 
   const balls: Ball[] = [];
   let wanted = Math.min(MAX_BALLS, initial.count);
-  let colors = initial.colors.map(cssColor);
   let pour = 0;
 
-  const paint = (index: number) => {
-    instances.setColorAt(index, colors[index % colors.length] ?? new Color("#888"));
-    if (instances.instanceColor) instances.instanceColor.needsUpdate = true;
-  };
-
-  const spin = () => (Math.random() - 0.5) * 8;
+  const spin = () => (Math.random() - 0.5) * 12;
   const randomTurn = () => {
     const q = new Quaternion(
       Math.random() - 0.5,
@@ -180,96 +171,69 @@ export async function createBallsScene(
     ).normalize();
     return { x: q.x, y: q.y, z: q.z, w: q.w };
   };
-  const above = () => ({
-    x: (Math.random() - 0.5) * (BOX.w - 2.4 * RADIUS),
-    y: BOX.h + 1.5 + Math.random() * 3,
-    z: (Math.random() - 0.5) * (BOX.d - 2.4 * RADIUS),
-  });
-
-  const add = () => {
-    const body = world.createRigidBody(
-      RAPIER.RigidBodyDesc.dynamic()
-        .setTranslation(0, 0, 0)
-        .setLinearDamping(0.05)
-        .setAngularDamping(0.35),
-    );
-    world.createCollider(
-      RAPIER.ColliderDesc.ball(RADIUS).setRestitution(0.4).setFriction(0.6),
-      body,
-    );
-    balls.push({ body });
-    release(body);
-    paint(balls.length - 1);
-  };
   const release = (body: RAPIER.RigidBody) => {
-    body.setTranslation(above(), true);
+    body.setTranslation(
+      {
+        x: (Math.random() - 0.5) * (WIDTH - 2.4 * RADIUS),
+        y: HEIGHT + 1 + Math.random() * 4,
+        z: 0,
+      },
+      true,
+    );
     body.setRotation(randomTurn(), true);
     body.setLinvel({ x: 0, y: -4, z: 0 }, true);
     body.setAngvel({ x: spin(), y: spin(), z: spin() }, true);
   };
+  const add = () => {
+    const body = world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic().setLinearDamping(0.05).setAngularDamping(0.25),
+    );
+    // Slippery against each other, so they do not stop one another turning.
+    world.createCollider(
+      RAPIER.ColliderDesc.ball(RADIUS).setRestitution(0.35).setFriction(0.15),
+      body,
+    );
+    balls.push({ body });
+    release(body);
+  };
 
-  // Grabbing: the ball follows the pointer on a plane facing the camera, by its velocity, so it
-  // still pushes the others and keeps its speed when let go.
-  const raycaster = new Raycaster();
-  const pointer = new Vector2();
-  const dragPlane = new Plane();
-  const dragTo = new Vector3();
+  // Grabbing: the ball follows the pointer by its velocity, so it still pushes the others and
+  // keeps its speed when let go.
+  const dragTo = { x: 0, y: 0 };
   let grabbed: Ball | null = null;
-
   const aim = (event: PointerEvent) => {
     const rect = canvas.getBoundingClientRect();
-    pointer.set(
-      ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      -((event.clientY - rect.top) / rect.height) * 2 + 1,
-    );
-    raycaster.setFromCamera(pointer, camera);
+    dragTo.x = ((event.clientX - rect.left) / rect.width - 0.5) * WIDTH;
+    dragTo.y = (1 - (event.clientY - rect.top) / rect.height) * HEIGHT;
   };
   const ballAt = (): Ball | null => {
-    const { origin, direction } = raycaster.ray;
-    let best: Ball | null = null;
-    let nearest = Infinity;
-    const centre = new Vector3();
     for (const ball of balls) {
       const p = ball.body.translation();
-      centre.set(p.x - origin.x, p.y - origin.y, p.z - origin.z);
-      const along = centre.dot(direction);
-      if (along < 0 || along > nearest) continue;
-      if (centre.lengthSq() - along * along <= RADIUS * RADIUS) {
-        nearest = along;
-        best = ball;
-      }
+      if (Math.hypot(p.x - dragTo.x, p.y - dragTo.y) <= RADIUS) return ball;
     }
-    return best;
+    return null;
   };
   const onDown = (event: PointerEvent) => {
     if (event.button !== 0) return;
     aim(event);
-    const ball = ballAt();
-    if (!ball) return;
-    grabbed = ball;
-    const p = ball.body.translation();
-    dragTo.set(p.x, p.y, p.z);
-    dragPlane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(new Vector3()), dragTo);
-    ball.body.enableCcd(true);
-    controls.enabled = false;
+    grabbed = ballAt();
+    if (!grabbed) return;
+    grabbed.body.enableCcd(true);
     canvas.setPointerCapture(event.pointerId);
     canvas.style.cursor = "grabbing";
   };
   const onMove = (event: PointerEvent) => {
     aim(event);
-    if (grabbed) raycaster.ray.intersectPlane(dragPlane, dragTo);
-    else canvas.style.cursor = ballAt() ? "grab" : "";
+    if (!grabbed) canvas.style.cursor = ballAt() ? "grab" : "";
   };
   const onUp = (event: PointerEvent) => {
     if (!grabbed) return;
     grabbed.body.enableCcd(false);
     grabbed = null;
-    controls.enabled = true;
     canvas.releasePointerCapture(event.pointerId);
     canvas.style.cursor = "";
   };
-  // Capture phase, so a grab is decided before the orbit controls see the press.
-  canvas.addEventListener("pointerdown", onDown, { capture: true });
+  canvas.addEventListener("pointerdown", onDown);
   canvas.addEventListener("pointermove", onMove);
   canvas.addEventListener("pointerup", onUp);
   canvas.addEventListener("pointercancel", onUp);
@@ -279,21 +243,15 @@ export async function createBallsScene(
     const height = canvas.clientHeight;
     if (!width || !height) return;
     renderer.setSize(width, height, false);
-    camera.aspect = width / height;
-    // Far enough back that the box fits, whichever side is the tight one.
-    const fit = Math.max(1, (BOX.w + 2) / (BOX.h + 3) / camera.aspect);
-    const distance = 20 * fit;
-    camera.position.sub(controls.target).setLength(distance).add(controls.target);
-    camera.updateProjectionMatrix();
+    material.uniforms.uPixels!.value = (renderer.domElement.height / HEIGHT) * RADIUS;
   };
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
   resize();
 
   const matrix = new Matrix4();
-  const position = new Vector3();
   const rotation = new Quaternion();
-  const scale = new Vector3(RADIUS, RADIUS, RADIUS);
+  const normal = new Vector3();
   let last = performance.now();
   let owed = 0;
   let raf = 0;
@@ -319,8 +277,10 @@ export async function createBallsScene(
     while (owed >= STEP) {
       if (grabbed) {
         const p = grabbed.body.translation();
-        const v = new Vector3(dragTo.x - p.x, dragTo.y - p.y, dragTo.z - p.z).multiplyScalar(14);
-        grabbed.body.setLinvel(v.clampLength(0, 45), true);
+        const vx = (dragTo.x - p.x) * 14;
+        const vy = (dragTo.y - p.y) * 14;
+        const scale = Math.min(1, 45 / (Math.hypot(vx, vy) || 1));
+        grabbed.body.setLinvel({ x: vx * scale, y: vy * scale, z: grabbed.body.linvel().z }, true);
       }
       world.step();
       owed -= STEP;
@@ -329,16 +289,16 @@ export async function createBallsScene(
     instances.count = balls.length;
     balls.forEach((ball, index) => {
       const p = ball.body.translation();
-      // Rolled off the table: back to the top.
-      if (p.y < -5 || Math.abs(p.x) > 29 || Math.abs(p.z) > 29) release(ball.body);
       const q = ball.body.rotation();
-      position.set(p.x, p.y, p.z);
-      rotation.set(q.x, q.y, q.z, q.w);
-      instances.setMatrixAt(index, matrix.compose(position, rotation, scale));
+      // Only the position goes to the quad: it always faces the viewer. The turn goes to the cut.
+      matrix.makeScale(RADIUS * QUAD, RADIUS * QUAD, 1).setPosition(p.x, p.y, 0);
+      instances.setMatrixAt(index, matrix);
+      normal.copy(REST).applyQuaternion(rotation.set(q.x, q.y, q.z, q.w));
+      slabs.setXYZ(index, normal.x, normal.y, normal.z);
     });
     instances.instanceMatrix.needsUpdate = true;
+    slabs.needsUpdate = true;
 
-    controls.update();
     renderer.render(scene, camera);
   };
   raf = requestAnimationFrame(frame);
@@ -346,13 +306,6 @@ export async function createBallsScene(
   return {
     setCount(count) {
       wanted = Math.max(0, Math.min(MAX_BALLS, Math.round(count)));
-    },
-    setColors(next) {
-      colors = next.map(cssColor);
-      balls.forEach((_, index) => paint(index));
-    },
-    setShape(shape) {
-      instances.geometry = geometryFor(shape);
     },
     drop() {
       for (const ball of balls) world.removeRigidBody(ball.body);
@@ -362,32 +315,20 @@ export async function createBallsScene(
     shake() {
       for (const { body } of balls) {
         const v = body.linvel();
-        body.setLinvel(
-          { x: v.x + spin() * 0.5, y: v.y + 6 + Math.random() * 5, z: v.z + spin() * 0.5 },
-          true,
-        );
-        body.setAngvel({ x: spin() * 2, y: spin() * 2, z: spin() * 2 }, true);
+        body.setLinvel({ x: v.x + spin() * 0.6, y: v.y + 8 + Math.random() * 8, z: v.z }, true);
+        body.setAngvel({ x: spin(), y: spin(), z: spin() }, true);
       }
     },
     dispose() {
       cancelAnimationFrame(raf);
       observer.disconnect();
-      canvas.removeEventListener("pointerdown", onDown, { capture: true });
+      canvas.removeEventListener("pointerdown", onDown);
       canvas.removeEventListener("pointermove", onMove);
       canvas.removeEventListener("pointerup", onUp);
       canvas.removeEventListener("pointercancel", onUp);
-      controls.dispose();
       world.free();
-      for (const geometry of geometries.values()) geometry.dispose();
+      geometry.dispose();
       material.dispose();
-      boxGeometry.dispose();
-      edges.geometry.dispose();
-      edges.material.dispose();
-      floor.geometry.dispose();
-      floor.material.dispose();
-      environment.dispose();
-      room.dispose();
-      pmrem.dispose();
       renderer.dispose();
     },
   };
