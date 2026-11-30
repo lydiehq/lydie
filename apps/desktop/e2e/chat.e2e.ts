@@ -285,7 +285,9 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
     );
     const after = (await small.boundingBox())!;
     expect(Math.round(after.width - before.width)).toBe(60);
-    expect(Math.round(after.height - before.height)).toBe(40);
+    // It grows as far as the window lets it (the dock keeps 96 px free): CI's window is short.
+    const room = (await page.evaluate(() => window.innerHeight)) - 96 - before.height;
+    expect(Math.round(after.height - before.height)).toBe(Math.min(40, Math.round(room)));
     expect(Math.round(after.x + after.width)).toBe(Math.round(before.x + before.width));
 
     // Closed to its bar, opened again, and back to a tab.
