@@ -139,6 +139,11 @@ export async function createHostedBackendParts<R>(
         api: session.api,
         persistence: options.yjs(user, store),
         gate: (docId, signal) => whenServerHas(store, docId, signal),
+        signedIn: {
+          get: () => session.state.get().status === "signed-in",
+          subscribe: (listener) =>
+            session.state.subscribe((next) => listener(next.status === "signed-in")),
+        },
         user: collabUser,
         ...(options.WebSocketPolyfill ? { WebSocketPolyfill: options.WebSocketPolyfill } : {}),
       })
