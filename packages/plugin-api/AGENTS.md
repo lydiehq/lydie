@@ -52,7 +52,9 @@ type Backend = {
   query(name, params): Promise<Row[]>;  // the same queries, once
   history: { undo(scope?), redo(scope?), canUndo, canRedo, state(scope) /* sync, stable */, subscribe };
   status: { get, subscribe, dismissRejected? };   // BackendStatus below
-  attachments: { add({ workspaceId, documentId?, filename, contentType, data }), url(id) };
+  attachments: { add({ workspaceId, documentId?, filename, contentType, data }), url(id),
+    read?(id) /* the bytes when on this device, else null: for viewers that read the file, since
+    a page's CSP does not let it fetch `blob:` URLs */ };
   layouts: { load(id), save(id, layout) };
   documents?: { open(id) → DocumentSession, conflicts(), resolveConflict(id) };  // Electron folder
   //   windows only: the file bridge's editing sessions. DocumentSession { source, update(doc),
@@ -312,6 +314,10 @@ useAttachmentNamed(filename | null) → { attachment | null, isLoading }   // by
   // caller renders only when its own attachment changes
 useAttachmentUrl(id | url | null) → URL | null   // an http(s) URL as is, else the attachment's URL
   // for this id only (null while it loads); object URLs are revoked on change and unmount
+useAttachmentBytes(id | null) → { bytes: Uint8Array | null | undefined, retry() }   // undefined
+  // while loading; null when they cannot be had, asked for again when the browser is back online
+  // or on retry();
+  // loadAttachmentBytes(backend.attachments, id): `read`, else a fetch of the server's signed link
 decodeEntities(text, names = HTML_ENTITIES) → string   // character references and named
   // entities without a DOM; a reference that is no character becomes U+FFFD (XML_ENTITIES for XML)
 COVER_COLORS (name → class, type CoverColor; solid 400-600 shades, the same in both

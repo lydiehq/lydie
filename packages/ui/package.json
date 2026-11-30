@@ -23,6 +23,7 @@
     "@pierre/words": "0.3.0",
     "clsx": "^2.1.1",
     "motion": "catalog:",
+    "pdfjs-dist": "^6.5.438",
     "react-aria": "catalog:",
     "react-aria-components": "catalog:",
     "react-stately": "catalog:",

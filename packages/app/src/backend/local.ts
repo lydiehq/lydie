@@ -484,6 +484,9 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
         if (!found) return backend.remoteAttachmentUrl(id);
         return URL.createObjectURL(new Blob([found.data as BlobPart], { type: found.contentType }));
       },
+      async read(id) {
+        return (await backend.readAttachment(id))?.data ?? null;
+      },
     },
     remoteAttachmentUrl: async (id) =>
       options.resolveRemoteUrl ? options.resolveRemoteUrl(id) : null,

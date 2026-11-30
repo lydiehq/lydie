@@ -45,6 +45,7 @@ export type {
   Actor,
   ActorRef,
   HistorySession,
+  Attachment,
 } from "@lydie/contract";
 // Ids, in either spelling.
 export { normalizeId } from "@lydie/contract";
