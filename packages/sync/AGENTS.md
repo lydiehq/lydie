@@ -97,7 +97,12 @@ createCollab({ api | token, persistence, url?, user?, reconnect?, compactEvery?,
   // (the server has it); so pages created offline or a moment ago are never refused or lost
   // providers use Hocuspocus' sessionAwareness (each one its own session on the server), so a
   // document closed and opened again at once never reaches the closing connection
-  // { open(docId): CollabDocument, status, setUser(user), pushPending(timeoutMs?), close() }
+  // { open(docId): CollabDocument, warm(docId, holdMs?), status, setUser(user), pushPending(timeoutMs?), close() }
+  // warm: opens a document ahead of its being asked for and holds it `holdMs` (10 s), so an
+  // `open` then finds it loaded. Returns nothing when its body is here (a copy stored on this
+  // device, or the server's has arrived), else a promise for when it is; a document the server
+  // lacks (gated) does not resolve it, so callers bound the wait. Hover prefetch and the apps'
+  // background fetch of likely pages (`apps/web/src/warm-bodies.ts`) use it.
 CollabDocument { id, ydoc, awareness, state: Observable<CollabDocState>, loaded, whenSynced(ms?), release() }
 CollabDocState { status: loading|offline|connecting|syncing|synced|unavailable|auth-expired, readOnly,
   level, unsyncedChanges, reason, lastSyncedAt }

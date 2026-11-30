@@ -48,6 +48,7 @@ import {
 import type { ProviderReturn } from "./hosted.ts";
 import { createWebPlatform } from "./platform.ts";
 import { decideScope, linkedScope } from "./scope.ts";
+import { warmBodies } from "./warm-bodies.ts";
 import { takeWelcome } from "./welcome.ts";
 
 // Forgets this browser's workspace: the next local window makes a new one, in a new database.
@@ -416,6 +417,7 @@ async function composeHosted(options: {
   });
   // Connecting must not hold up the first paint: everything reads the local database.
   void parts.start().catch((error: unknown) => console.warn("Sync did not start", error));
+  if (parts.collab) warmBodies(backend, parts.collab);
   parts.needsReopen.subscribe((reopen) => {
     if (reopen) window.location.reload();
   });

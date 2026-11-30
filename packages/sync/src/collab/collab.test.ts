@@ -288,6 +288,40 @@ describe("collab provider", () => {
     expect(await s.text("doc-ended")).toBe("kept");
   });
 
+  test("warm fetches a document ahead of its opening and holds it; a stored copy is here at once", async () => {
+    const s = await server();
+    const writer = client(s, "alice").open("warm-doc");
+    await writer.loaded;
+    writer.ydoc.getText("body").insert(0, "written elsewhere");
+    await writer.whenSynced();
+
+    // Nothing on this device: the body comes from the server, and an open then finds it.
+    const persistence = createMemoryYjsPersistence();
+    const bob = client(s, "bob", persistence);
+    const waiting = bob.warm("warm-doc", 200);
+    expect(waiting).toBeInstanceOf(Promise);
+    await waiting;
+    expect(bob.warm("warm-doc", 200)).toBeUndefined();
+    const opened = bob.open("warm-doc");
+    expect(status(opened)).not.toBe("loading");
+    expect(text(opened)).toBe("written elsewhere");
+    opened.release();
+    // Let go after the hold, with the copy written.
+    await waitFor(() => bob.status.get().documents["warm-doc"] === undefined);
+    expect((await persistence.load("warm-doc")).length).toBeGreaterThan(0);
+
+    // With a copy on the device the wait ends when it is read, before any connection.
+    let open!: () => void;
+    const gated = new Promise<void>((resolve) => (open = resolve));
+    const later = client(s, "bob", persistence, undefined, () => gated);
+    await later.warm("warm-doc", 200);
+    const local = later.open("warm-doc");
+    expect(status(local)).toBe("offline");
+    expect(text(local)).toBe("written elsewhere");
+    local.release();
+    open();
+  });
+
   test("handles share one Y.Doc; the connection closes after the last release", async () => {
     const s = await server();
     const collab = client(s, "alice");

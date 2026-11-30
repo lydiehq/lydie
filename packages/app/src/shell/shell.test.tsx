@@ -1095,6 +1095,24 @@ describe("shell", () => {
     expect(prefetchDoc(backend, child.id)).toBeUndefined();
   });
 
+  test("prefetchDoc starts the collaborative body, and does not wait for one the server lacks", async () => {
+    const { backend } = await setup();
+    const doc = await backend.ops.doc.create({ workspaceId: WS, title: "New here" });
+    const asked: string[] = [];
+    // No access row has synced down for this page (it was made here): its body never "arrives".
+    const collab = {
+      open: () => {
+        throw new Error("not opened");
+      },
+      prefetch: (id: string) => {
+        asked.push(id);
+        return new Promise<void>(() => {});
+      },
+    };
+    await prefetchDoc(backend, doc.id, collab);
+    expect(asked).toEqual([doc.id]);
+  });
+
   test("prefetchDoc holds a collection page's row view: relation titles paint with the page", async () => {
     const { backend } = await setup();
     const projects = await backend.ops.database.create({ workspaceId: WS, title: "Projects" });

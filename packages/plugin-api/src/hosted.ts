@@ -271,6 +271,10 @@ export type CollabSession = {
 export type CollabApi = {
   // One session per document; call `release` when done (the pool shares sessions).
   open(documentId: string): CollabSession;
+  // Fetches a document's body ahead of its being opened and keeps it for a few seconds, so an
+  // `open` then finds it loaded. Nothing when the body is here, else a promise for when it is; a
+  // page the server does not have yet (just created) does not resolve it, so bound the wait.
+  prefetch?(documentId: string): void | Promise<void>;
 };
 
 // ---- Host facts
