@@ -1,4 +1,5 @@
 import { accountPlugin } from "@lydie/plugin-account";
+import type { HostServices, PluginDef } from "@lydie/plugin-api";
 import { backlinksPlugin } from "@lydie/plugin-backlinks";
 import { changelogPlugin } from "@lydie/plugin-changelog";
 import { chatsPlugin } from "@lydie/plugin-chats";
@@ -26,6 +27,17 @@ import { versionsPlugin } from "@lydie/plugin-versions";
 import { widgetsPlugin } from "@lydie/plugin-widgets";
 
 import { lazyPlugin } from "./lazy-plugin.ts";
+
+// Not out yet: loaded only for a Lydie admin (`AccountUser.admin`), and in the end-to-end builds.
+// For everyone else they are not started and not listed in Settings → Plugins.
+const ADMIN_ONLY = new Set([chatsPlugin.id]);
+
+export function pluginsFor(services: HostServices): PluginDef[] {
+  if (import.meta.env.VITE_LYDIE_E2E === "1") return plugins;
+  const state = services.account?.state.get();
+  const admin = state !== undefined && state.status !== "signed-out" && state.user.admin === true;
+  return admin ? plugins : plugins.filter((plugin) => !ADMIN_ONLY.has(plugin.id));
+}
 
 // Their own chunks: the settings window and the hosted team, sharing and publishing UIs.
 const settingsPlugin = lazyPlugin(
@@ -81,7 +93,7 @@ const devPlugins = import.meta.env.DEV
   : [];
 
 // The built-in feature set, in activation order.
-export const plugins = [
+export const plugins: PluginDef[] = [
   documentTreePlugin,
   editorViewPlugin,
   linksPlugin,

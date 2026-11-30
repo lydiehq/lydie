@@ -29,6 +29,8 @@ export type AccountUser = {
   image: string | null;
   // Two-step verification is on: a password sign-in also asks for a code.
   twoFactorEnabled?: boolean;
+  // A Lydie admin: sees features that are not out yet (the chats plugin).
+  admin?: boolean;
 };
 
 // "expired": the server refused the stored session; edits keep queueing until the user signs in.

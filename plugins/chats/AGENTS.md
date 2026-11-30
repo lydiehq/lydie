@@ -4,6 +4,10 @@ Built-in plugin: chats with agents. A chat is a conversation with a coding agent
 computer and works on the workspace through Lydie's MCP tools. It is not a page: it has no body
 and no properties, it is not in the document tree, and the shell keeps it apart from the notes.
 
+Not out yet: the web app starts it only for a Lydie admin (`AccountUser.admin`, from the core's
+session) and in the end-to-end builds (`pluginsFor` in `apps/web/src/plugins.ts`). For everyone
+else it is not started and not listed in Settings → Plugins.
+
 Licence: AGPL-3.0-only.
 
 ## May depend on
