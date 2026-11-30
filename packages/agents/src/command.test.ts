@@ -51,6 +51,14 @@ describe("resolveCommand on Windows", () => {
     expect(
       resolveCommand("codex", { env: { PATH: `"${npmDir}";` }, platform: "win32", isExecutable }),
     ).toBe(`${npmDir}\\codex.cmd`);
+    // A copy of the environment with PATH set again: the exact name wins.
+    expect(
+      resolveCommand("codex", {
+        env: { Path: "C:\\Windows", PATH: npmDir },
+        platform: "win32",
+        isExecutable,
+      }),
+    ).toBe(`${npmDir}\\codex.cmd`);
   });
 
   it("takes a name that has its extension, and paths", () => {
@@ -74,7 +82,8 @@ describe("resolveCommand on Windows", () => {
   });
 });
 
-describe("resolveCommand on macOS and Linux", () => {
+// Execute bits on real files: not a thing on Windows.
+describe.skipIf(process.platform === "win32")("resolveCommand on macOS and Linux", () => {
   it("finds an executable on PATH, in order, and skips files that are not executable", () => {
     const dir = mkdtempSync(join(tmpdir(), "lydie-command-"));
     const first = join(dir, "a");

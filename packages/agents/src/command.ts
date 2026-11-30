@@ -35,9 +35,10 @@ function defaultIsExecutable(platform: CommandPlatform) {
 }
 
 // Environment variable names are case-insensitive on Windows, and `process.env` copies keep
-// whatever case they were given ("Path" is common).
+// whatever case they were given ("Path" is common). An exact name wins: `{ ...process.env, PATH }`
+// has both, and the one added last is meant.
 function envValue(env: NodeJS.ProcessEnv, name: string, platform: CommandPlatform) {
-  if (platform !== "win32") return env[name];
+  if (platform !== "win32" || env[name] !== undefined) return env[name];
   const key = Object.keys(env).find((k) => k.toUpperCase() === name);
   return key === undefined ? undefined : env[key];
 }
