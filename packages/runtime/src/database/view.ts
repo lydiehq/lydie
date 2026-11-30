@@ -44,6 +44,8 @@ import {
   DateValue,
   EvalError,
   evaluate,
+  fileField,
+  FileValue,
   isEmptyValue,
   LinkValue,
   parseDate,
@@ -71,8 +73,9 @@ export type ViewContext = {
   related: ReadonlyMap<string, RowDoc>;
   // Rollup target properties (they belong to other databases), by id.
   targets: ReadonlyMap<string, PropertyLike>;
-  // The properties of other collections a rollup reads a formula or rollup of, by database id:
-  // that target is evaluated in its own collection (LYD-487). Absent: none.
+  // The properties of other collections, by database id: those a rollup reads a formula or
+  // rollup of (that target is evaluated in its own collection, LYD-487), and those whose pages a
+  // formula reads as files (`link.asFile().properties`, typed by them). Absent: none.
   schemas?: ReadonlyMap<string, readonly PropertyLike[]>;
   // Hops from the view's rows to these rows, and the rollups being evaluated on the way (the
   // cycle guard). Absent: the view's own rows.
@@ -325,55 +328,119 @@ function parseCached(source: string): Expr | null {
   return e;
 }
 
+// Types a formula reads as `note.x` (stored) or as `formula.x` (computed or columns).
+export const STORED_SKIP: ReadonlySet<string> = new Set(["title", "createdTime", "updatedTime"]);
+export const FORMULA_LIKE: ReadonlySet<string> = new Set([
+  "formula",
+  "rollup",
+  "createdBy",
+  "updatedBy",
+]);
+
+// A stored property's value as a formula reads it: dates as dates, relations as links to the
+// related pages that are loaded (each can be opened as a file, one hop further).
+function noteValue(row: RowDoc, p: PropertyLike, ctx: ViewContext): Value {
+  const v = cellValue(row, p);
+  if (p.type === "date") return typeof v === "string" ? parseDate(v) : null;
+  if (p.type === "relation") return linksOf(row, p, ctx);
+  return (v ?? null) as Value;
+}
+
+function linksOf(row: RowDoc, relation: PropertyLike, ctx: ViewContext): LinkValue[] {
+  const docs = relatedOf(row, relation, ctx);
+  if (docs.length === 0) return [];
+  const databaseId = relation.config.relation?.databaseId;
+  const schema = databaseId ? ctx.schemas?.get(databaseId) : undefined;
+  let sub: ViewContext | undefined;
+  return docs.map(
+    (d) =>
+      new LinkValue(d.id, d.title, () =>
+        pageFile(
+          d,
+          schema,
+          (sub ??= { ...ctx, properties: schema ?? [], depth: (ctx.depth ?? 0) + 1 }),
+        ),
+      ),
+  );
+}
+
+// A page as Bases' file type, in `ctx` (where it is a row): its properties typed by `schema`
+// when known, as stored otherwise; its links are its relations.
+export function pageFile(
+  row: RowDoc,
+  schema: readonly PropertyLike[] | undefined,
+  ctx: ViewContext,
+): FileValue {
+  let properties: Record<string, Value> | undefined;
+  const byKey = () => {
+    const out = new Map<string, PropertyLike>();
+    for (const p of schema ?? []) {
+      if (!FORMULA_LIKE.has(p.type) && !STORED_SKIP.has(p.type)) out.set(p.key, p);
+    }
+    return out;
+  };
+  return new FileValue({
+    id: row.id,
+    name: row.title,
+    ctime: row.createdAt || null,
+    mtime: row.updatedAt || null,
+    properties() {
+      if (properties) return properties;
+      const keys = byKey();
+      properties = {};
+      for (const [key, raw] of Object.entries(row.properties)) {
+        if (raw === undefined) continue;
+        const p = keys.get(key);
+        properties[key] = p ? noteValue(row, p, ctx) : (raw as Value);
+      }
+      return properties;
+    },
+    tags() {
+      const tags = row.properties.tags;
+      return Array.isArray(tags) ? (tags as Value[]) : typeof tags === "string" ? [tags] : [];
+    },
+    links() {
+      return (schema ?? [])
+        .filter((p) => p.type === "relation")
+        .flatMap((p) => linksOf(row, p, ctx));
+    },
+  });
+}
+
 // A Bases scope over one row: note properties typed by the schema, file.*, formula.*.
 export function rowScope(row: RowDoc, ctx: ViewContext): Scope {
   const byKey = new Map<string, PropertyLike>();
   const formulas = new Map<string, PropertyLike>();
   for (const p of ctx.properties) {
-    if (
-      p.type === "formula" ||
-      p.type === "rollup" ||
-      p.type === "createdBy" ||
-      p.type === "updatedBy"
-    ) {
-      formulas.set(p.key, p);
-    } else if (p.type !== "title" && p.type !== "createdTime" && p.type !== "updatedTime") {
-      byKey.set(p.key, p);
-    }
+    if (FORMULA_LIKE.has(p.type)) formulas.set(p.key, p);
+    else if (!STORED_SKIP.has(p.type)) byKey.set(p.key, p);
   }
   const computing = new Set<string>();
+  let self: FileValue | undefined;
+  const me = () => (self ??= pageFile(row, ctx.properties, ctx));
   const scope: Scope = {
     now: ctx.now,
     today: ctx.today,
     note(name) {
       const p = byKey.get(name);
-      const raw = row.properties[name];
-      if (!p) return (raw ?? null) as Value;
-      const v = cellValue(row, p);
-      if (p.type === "date") return typeof v === "string" ? parseDate(v) : null;
-      if (p.type === "relation") {
-        return relatedOf(row, p, ctx).map((d) => new LinkValue(d.id, d.title));
-      }
-      return (v ?? null) as Value;
+      if (!p) return (row.properties[name] ?? null) as Value;
+      return noteValue(row, p, ctx);
     },
     file(name) {
-      switch (name) {
-        case "name":
-        case "basename":
-          return row.title;
-        case "ctime":
-          return parseDate(row.createdAt);
-        case "mtime":
-          return parseDate(row.updatedAt);
-        case "properties":
-          return row.properties as Value;
-        case "tags": {
-          const tags = row.properties.tags;
-          return Array.isArray(tags) ? (tags as Value[]) : [];
-        }
-        default:
-          return null;
+      return fileField(me(), name);
+    },
+    self: me,
+    // A loaded page by id or title (`file("Atlas")`); its properties as stored.
+    fileOf(name) {
+      if ((ctx.depth ?? 0) >= MAX_HOPS) return null;
+      const sub = { ...ctx, properties: [], depth: (ctx.depth ?? 0) + 1 };
+      const byId = ctx.related.get(name);
+      if (byId) return pageFile(byId, undefined, sub);
+      const lower = name.toLowerCase();
+      for (const d of ctx.related.values()) {
+        if (d.title.toLowerCase() === lower) return pageFile(d, undefined, sub);
       }
+      return null;
     },
     formula(name) {
       const p = formulas.get(name);

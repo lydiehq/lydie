@@ -626,6 +626,95 @@ describe("database view parity (SQL vs JavaScript)", () => {
     }
   });
 
+  it("agrees on formulas that read linked pages (LYD-500)", async () => {
+    const { memory, sqlite, db, P, projects } = await both();
+    const projectsDb = projects.database.id;
+    const reverse = (await memory.ops.database.get({ id: projectsDb })).properties.find(
+      (p) => p.id === P.project.config.relation!.reversePropertyId,
+    )!;
+    const tasksOf = `note[${JSON.stringify(reverse.key)}]`;
+    const formulas = [
+      {
+        databaseId: projectsDb,
+        id: "01934000-0000-0000-0000-0000000f0501",
+        name: "Open estimate",
+        expression: `${tasksOf}.filter(!value.asFile().properties.Done).map(value.asFile().properties.Estimate).reduce(acc + value, 0)`,
+      },
+      {
+        databaseId: db,
+        id: "01934000-0000-0000-0000-0000000f0502",
+        name: "Project budget",
+        expression: "Project.map(value.asFile().properties.Budget).sum()",
+      },
+      {
+        // Two hops: the tasks of this task's project.
+        databaseId: db,
+        id: "01934000-0000-0000-0000-0000000f0503",
+        name: "Siblings",
+        expression: `Project.map(value.asFile().properties[${JSON.stringify(reverse.key)}].length).sum()`,
+      },
+    ];
+    for (const runtime of [memory, sqlite]) {
+      for (const f of formulas) {
+        await runtime.ops.database.addProperty({
+          databaseId: f.databaseId,
+          id: f.id,
+          name: f.name,
+          type: "formula",
+          config: { expression: f.expression },
+        });
+      }
+    }
+    const [, budget, siblings] = formulas.map((f) => f.id) as [string, string, string];
+    const cases: { databaseId: string; config: ViewConfigInput; window?: ViewWindowInput }[] = [
+      { databaseId: projectsDb, config: { sorts: [{ propertyId: formulas[0]!.id }] } },
+      { databaseId: db, config: {}, window: { limit: 100 } },
+      { databaseId: db, config: {}, window: { offset: 5, limit: 10 } },
+      {
+        databaseId: db,
+        config: {
+          filter: { type: "condition", propertyId: budget, op: "gt", value: 10 },
+          sorts: [{ propertyId: siblings, direction: "desc" }, { propertyId: P.title.id }],
+        },
+      },
+      {
+        databaseId: db,
+        config: {
+          filter: {
+            type: "expression",
+            expression: "Project.filter(value.asFile().properties.Budget < 50).length > 0",
+          },
+        },
+      },
+      {
+        databaseId: db,
+        config: { groupBy: { propertyId: siblings, direction: "asc" } },
+        window: { offset: 0, limit: 5, group: "13" },
+      },
+    ];
+    for (const { databaseId, config, window } of cases) {
+      const input = {
+        databaseId,
+        view: { type: "table" as const, config },
+        ...(window ? { window } : {}),
+        today: TODAY,
+      };
+      expect(await sqlite.ops.database.query(input)).toEqual(
+        await memory.ops.database.query(input),
+      );
+    }
+    // The formulas have values, not all empty.
+    const all = await sqlite.ops.database.query({ databaseId: db, window: { limit: 100 } });
+    expect(
+      all.rows.some((r) => typeof r.computed[budget] === "number" && r.computed[budget] > 0),
+    ).toBe(true);
+    expect(
+      all.rows.some((r) => typeof r.computed[siblings] === "number" && r.computed[siblings] > 1),
+    ).toBe(true);
+    const open = await sqlite.ops.database.query({ databaseId: projectsDb });
+    expect(open.rows.some((r) => r.computed[formulas[0]!.id] !== 0)).toBe(true);
+  });
+
   it("agrees on rollups computed in SQL (LYD-486)", async () => {
     const { memory, sqlite, store, db, P, projects, budget } = await both();
     const s = { db, P, projects, budget };

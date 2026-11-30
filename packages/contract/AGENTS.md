@@ -94,7 +94,13 @@ InverseStep { op, input }, HistoryEntry, HistorySession, Warning, BodyEdit
 // .base files: toBaseObject, fromBaseObject, effectiveColumns, BASE_FORMAT_VERSION; the text
 //   (toBase / fromBase) is in `@lydie/contract/files`, below
 // Bases expressions: parseExpression, tryParseExpression, printExpression, refOf, refsIn, refExpr,
-//   refString, parseRefString, quote, ExpressionError, type Expr (+ node types), PropertyRef
+//   refString, parseRefString, quote, ExpressionError, type Expr (+ node types), PropertyRef.
+//   map/filter/reduce take their expression as an unevaluated argument (`value`, `index`,
+//   `acc` are locals there, not properties; reduce's start value is outside them)
+// FORMULA_FUNCTIONS (FormulaFunction { name, group, kind: function | method | field, signature,
+//   description, example, result, lydie? }), FORMULA_GROUPS: the functions formulas can use, as
+//   data. The formula editor lists them; @lydie/runtime's formula-functions.test.ts evaluates
+//   every example, so add a function here and in the evaluator together (LYD-500)
 // Filters ⇄ Bases statements: toBaseFilter(Root), fromBaseFilter, conditionExpr, exprCondition,
 //   propertyRef, propertyRefString, ME_TOKEN ("@me"), rollupFormula
 // Values: checkValue, convertValue (type changes), toFileValue / fromFileValue (ids ⇄ links),

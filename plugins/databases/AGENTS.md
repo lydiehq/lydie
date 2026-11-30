@@ -259,7 +259,13 @@ Licence: AGPL-3.0-only.
   pages the picker offers, edited with `FilterEditor` over the other collection's properties;
   choices only, linked pages stay), rollup (its target: any property of the related collection
   but the rollup itself, formulas and rollups included, LYD-487), formula editor with the contract's parser,
-  number format).
+  number format). The formula editor's "Functions" panel (LYD-500, `formula-reference.ts`, pure
+  and tested) lists the collection's properties (as the evaluator reads them: `note.X`,
+  `formula.X` for formulas, rollups and authors, `file.name`/`ctime`/`mtime`) and the contract's
+  `FORMULA_FUNCTIONS` by group, searchable; hovering or focusing an item shows its signature,
+  description and example (a relation's example uses a property of the linked collection), and a
+  click inserts it at the cursor (inside the parentheses of a call that takes arguments). Add
+  functions in the contract, never here.
 - `table/`: the table on the grid engine (`@lydie/plugin-api/grid`). `TableView.tsx` wires the
   engine's interaction store (active cell, range, editing, picked rows, drags, resize) to the data
   window (`useDatabaseView`, which paints `setValues`/`rename` optimistically) and carries out

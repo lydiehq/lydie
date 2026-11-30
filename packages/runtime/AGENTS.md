@@ -134,8 +134,10 @@ queryRelated(q: ViewQuery, rows, load), queryContext(q, related): ViewContext, s
 // What SQL computes (LYD-486): rollupPlan(p, ctx) → RollupPlan | null (null: JavaScript only),
 // canCompileCondition(plan, op), canCompileGroup(plan); needsEvaluation(spec, properties,
 // { targets, schemas }) says per filter, sort and group whether a view must run in JavaScript.
-evaluate(expr, scope), DateValue, LinkValue, parseDate, addDuration, equals, compare, truthy,
-isEmptyValue, toJson, toText, EvalError       // Bases expression evaluator (formulas, raw filters)
+evaluate(expr, scope), DateValue, LinkValue, FileValue, parseDate, addDuration, equals, compare,
+truthy, isEmptyValue, toJson, toText, EvalError, MAX_LIST, MAX_TEXT, MAX_STEPS
+                                              // Bases expression evaluator (formulas, raw filters)
+pageFile(row, schema, ctx)                    // a page as Bases' file type (see "Formulas")
 definitionOf(tx, id), queryView(ctx, def, config, window, today), requireDatabase(tx, id)
 targetKey(target)                             // link target → title key; "X.base" → "x"
 
@@ -179,6 +181,57 @@ openLayoutController({ persist: { load, save }, ... })   // restores (invalid �
 //   a version 1 layout (route objects) is upgraded to paths
 parseLayout(value): Layout | null
 ```
+
+## Formulas (`database/evaluate.ts`, LYD-500)
+
+- Formulas are Obsidian Bases expressions, written into `.base` files that Obsidian also
+  evaluates: implement Bases' functions with Bases' names before anything of Lydie's own. Every
+  function is listed in the contract's `FORMULA_FUNCTIONS` (the formula editor's reference);
+  `formula-functions.test.ts` evaluates each entry's example, so add both together.
+- They always run in JavaScript (the SQL engines compile rollups only; a view that filters,
+  sorts or groups by a formula falls back to `runView`), so tests here cover every engine.
+- An error (unknown function, wrong type) makes that cell null. Bounds per evaluation (a formula
+  and the formulas it reads): lists of `MAX_LIST` (10,000) items, text of `MAX_TEXT` (100,000)
+  characters, `MAX_STEPS` (200,000) evaluation steps; past them the cell is null.
+- Values from linked pages: a relation reads as `LinkValue`s that carry their page
+  (`link.file()`); `link.asFile()` / `file(link)` give a `FileValue` whose `properties` are the
+  linked page's stored values, typed by its collection's schema (dates as dates, relations as
+  links, one hop further). `note.Tasks.filter(!value.asFile().properties.Done)
+  .map(value.asFile().properties.Estimate).sum()` (or `.reduce(acc + value, 0)`).
+- Loading (`related.ts`): a formula that reads a relation loads its pages (every relation is
+  followed anyway). When it also opens pages (`asFile`, `linksTo`, `file(…)`), the planner asks
+  for the related collection's schema (`resolveSchemas`) and follows that collection's
+  relations whose key the formula names (`.Project`, `["Project"]`), one batched read per hop, up
+  to `MAX_HOPS`. A page beyond the loaded hops reads as no page (null).
+- Dates are UTC, as everywhere in the evaluator; `format()` takes Moment tokens (YYYY YY Q MMMM
+  MMM MM M Do DD D dddd ddd dd d HH H hh h mm m ss s SSS A a X x, `[text]`), `relative()` reads
+  like Moment's `fromNow()`.
+
+Parity with Bases (help.obsidian.md/bases/functions, checked Nov 2026; added in LYD-500 marked +):
+
+| Bases                                                                                                                             | Lydie                                                                                 |
+| --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Global: `if date now today duration number list min max link`                                                                     | yes                                                                                   |
+| Global: `file()` +, `escapeHTML()` +                                                                                              | yes; `file("Name")` finds a loaded page by id or title                                |
+| Global: `html image icon`                                                                                                         | no: cells show values, not rendered HTML, images or icons                             |
+| Global: `random()`                                                                                                                | no: views would sort and filter differently on every read and page                    |
+| Any: `isTruthy isType toString`                                                                                                   | yes (`isType("file")` +)                                                              |
+| Date: `year … millisecond`, `date() time() format() isEmpty()`                                                                    | yes; `format` tokens +                                                                |
+| Date: `relative()` +                                                                                                              | yes                                                                                   |
+| String: `length contains containsAll containsAny startsWith endsWith isEmpty lower title trim repeat reverse slice split replace` | yes, with text patterns; `upper()` is Lydie's own                                     |
+| String: regular expression patterns (`replace(/x/g, …)`, `split(/,/)`)                                                            | no: the parser has no regex literals (`/` is division)                                |
+| Number: `abs ceil floor round toFixed isEmpty`                                                                                    | yes                                                                                   |
+| List: `length contains* filter map reduce flat isEmpty join reverse slice sort unique`                                            | yes                                                                                   |
+| List: `mean median stddev` + (Bases 1.10), `sum min max` + (Bases' summary expressions)                                           | yes, over the list's numbers                                                          |
+| Link: `asFile()` +, `linksTo()` +                                                                                                 | yes; links are a page's relations                                                     |
+| URL type                                                                                                                          | URLs are text                                                                         |
+| File: `name basename properties tags ctime mtime ext`                                                                             | yes (`ext` is "md")                                                                   |
+| File: `links` +, `asLink()` +, `hasLink()` +, `hasProperty()` +, `hasTag()` +                                                     | yes; links are relations, not body links (not loaded with views)                      |
+| File: `path folder size embeds backlinks file`                                                                                    | null: a page has no path, folder or size in a view                                    |
+| File: `inFolder()`                                                                                                                | not in formulas; a `.base` filter `file.inFolder(…)` is read as the collection itself |
+| Object: `isEmpty keys values`                                                                                                     | yes                                                                                   |
+| Regexp: `matches()`                                                                                                               | no (no regex literals)                                                                |
+| `this`                                                                                                                            | no: there is no embedding page in a view's context                                    |
 
 ## Undo, history and sessions
 

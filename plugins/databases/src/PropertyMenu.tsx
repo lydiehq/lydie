@@ -21,6 +21,7 @@ import type {
 import {
   Button,
   DownRegular,
+  SearchField,
   Select,
   SelectItem,
   Switch,
@@ -28,7 +29,7 @@ import {
   TextField,
   UpRegular,
 } from "@lydie/plugin-api/ui";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useViewContext } from "./context.tsx";
 import {
@@ -39,6 +40,13 @@ import {
   toRoot,
 } from "./filter-model.ts";
 import { FilterEditor } from "./FilterBuilder.tsx";
+import {
+  insertItem,
+  referenceItems,
+  relationExample,
+  searchReference,
+} from "./formula-reference.ts";
+import type { ReferenceItem } from "./formula-reference.ts";
 import { MenuButtonItem, PanelSection, PopoverButton } from "./ui.tsx";
 import { allColumns, withColumn } from "./view-model.ts";
 
@@ -651,27 +659,9 @@ function RollupSettings({
   );
 }
 
-const FORMULA_FUNCTIONS = [
-  "if(cond, a, b)",
-  "now()",
-  "today()",
-  "date(text)",
-  "number(x)",
-  "min(a, b)",
-  "max(a, b)",
-  "duration(text)",
-  ".contains(x)",
-  ".lower()",
-  ".upper()",
-  ".trim()",
-  ".round(n)",
-  ".toFixed(n)",
-  ".join(sep)",
-  ".slice(a, b)",
-  ".replace(a, b)",
-];
-
-// The formula editor: an Obsidian Bases expression, checked with the contract's parser as you type.
+// The formula editor: an Obsidian Bases expression, checked with the contract's parser as you type,
+// with a reference of the collection's properties and the functions (LYD-500) that inserts at
+// the cursor.
 export function FormulaEditor({
   property,
   onSave,
@@ -680,7 +670,14 @@ export function FormulaEditor({
   onSave: (config: PropertyConfig) => void;
 }) {
   const { definition } = useViewContext();
-  const [text, setText] = useState(property.config.expression ?? "");
+  const saved = property.config.expression ?? "";
+  const [text, setText] = useState(saved);
+  const [open, setOpen] = useState(!saved.trim());
+  const [query, setQuery] = useState("");
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
+  // The selection as last seen in the field (null: never focused, insert at the end).
+  const selection = useRef<{ start: number; end: number } | null>(null);
   let error: string | null = null;
   if (text.trim()) {
     try {
@@ -689,64 +686,118 @@ export function FormulaEditor({
       error = e instanceof Error ? e.message : String(e);
     }
   }
-  const insert = (snippet: string) =>
-    setText((t) => `${t}${t && !t.endsWith(" ") ? " " : ""}${snippet}`);
-  const refFor = (p: DatabaseProperty) =>
-    p.type === "title"
-      ? "file.name"
-      : /^[\p{L}_][\p{L}\p{N}_]*$/u.test(p.key)
-        ? p.key
-        : `note[${JSON.stringify(p.key)}]`;
+  const items = referenceItems(definition.properties, property.id);
+  const groups = searchReference(items, query);
+  const active =
+    groups.flatMap((g) => g.items).find((i) => i.id === activeId) ?? groups[0]?.items[0] ?? null;
+  const insert = (item: ReferenceItem) => {
+    const at = selection.current ?? { start: text.length, end: text.length };
+    const next = insertItem(text, at.start, at.end, item);
+    setText(next.text);
+    selection.current = { start: next.caret, end: next.caret };
+    requestAnimationFrame(() => {
+      field.current?.focus();
+      field.current?.setSelectionRange(next.caret, next.caret);
+    });
+  };
   return (
     <div className="flex flex-col gap-1" data-testid="formula-editor">
       <TextArea
+        ref={field}
         aria-label="Formula"
         aria-invalid={error !== null}
         value={text}
         rows={3}
+        spellCheck={false}
         onChange={(event) => setText(event.target.value)}
+        onSelect={(event) => {
+          const el = event.currentTarget;
+          selection.current = { start: el.selectionStart, end: el.selectionEnd };
+        }}
         className="font-mono text-xs"
       />
       <p role="status" className={`text-xs ${error ? "text-red-600" : "text-gray-500"}`}>
         {error ?? (text.trim() ? "Valid formula" : "Write an expression, e.g. Price * Quantity")}
       </p>
-      <Button
-        size="sm"
-        isDisabled={error !== null}
-        onPress={() => onSave({ ...property.config, expression: text })}
-        className="self-end"
-      >
-        Save formula
-      </Button>
-      <details className="text-xs">
-        <summary className="cursor-pointer text-gray-600">Properties and functions</summary>
-        <div className="flex flex-wrap gap-1 pt-1">
-          {definition.properties
-            .filter((p) => p.id !== property.id)
-            .map((p) => (
-              <Button
-                key={p.id}
-                variant="secondary"
-                size="xs"
-                onPress={() => insert(refFor(p))}
-                className="font-mono font-normal"
-              >
-                {refFor(p)}
-              </Button>
+      <div className="flex items-center justify-between gap-2">
+        <Button
+          variant="ghost"
+          size="xs"
+          aria-expanded={open}
+          onPress={() => setOpen(!open)}
+          className="font-normal text-gray-600"
+        >
+          Functions
+          {open ? <UpRegular aria-hidden /> : <DownRegular aria-hidden />}
+        </Button>
+        <Button
+          size="sm"
+          isDisabled={error !== null || text === saved}
+          onPress={() => onSave({ ...property.config, expression: text })}
+        >
+          Save formula
+        </Button>
+      </div>
+      {open && (
+        <div
+          className="flex flex-col rounded-lg border border-gray-100"
+          data-testid="formula-reference"
+        >
+          <SearchField
+            size="sm"
+            aria-label="Search functions and properties"
+            placeholder="Search"
+            value={query}
+            onChange={setQuery}
+            className="p-1 pb-0"
+          />
+          <div className="max-h-52 overflow-y-auto">
+            {groups.map((g) => (
+              <PanelSection key={g.group} title={g.group}>
+                {g.items.map((item) => (
+                  // Hover or focus picks the item the line below describes.
+                  <div
+                    key={item.id}
+                    onMouseEnter={() => setActiveId(item.id)}
+                    onFocus={() => setActiveId(item.id)}
+                  >
+                    <MenuButtonItem onPress={() => insert(item)}>
+                      <span className="shrink-0 font-mono text-xs">
+                        {item.kind === "function" || item.kind === "method"
+                          ? `${item.label}()`
+                          : item.label}
+                      </span>
+                      <span className="truncate text-xs text-gray-500">{item.description}</span>
+                    </MenuButtonItem>
+                  </div>
+                ))}
+              </PanelSection>
             ))}
-          {FORMULA_FUNCTIONS.map((f) => (
-            <Button
-              key={f}
-              variant="secondary"
-              size="xs"
-              onPress={() => insert(f)}
-              className="font-mono font-normal text-blue-700"
-            >
-              {f}
-            </Button>
-          ))}
+            {groups.length === 0 && (
+              <p className="px-3 py-2 text-xs text-gray-500">Nothing matches</p>
+            )}
+          </div>
+          {active && <ReferenceDetail item={active} />}
         </div>
-      </details>
+      )}
+    </div>
+  );
+}
+
+// The item under the pointer or focus: its signature, what it does and an example.
+function ReferenceDetail({ item }: { item: ReferenceItem }) {
+  const { definition: target } = useDatabase(item.relationTo ?? null);
+  const example = item.relationTo
+    ? relationExample(item.signature, target?.properties ?? null)
+    : item.example;
+  return (
+    <div
+      className="flex flex-col gap-0.5 border-t border-gray-100 px-2.5 py-2 text-xs"
+      data-testid="formula-reference-detail"
+    >
+      <code className="font-mono text-gray-900">{item.signature}</code>
+      <p className="text-gray-600">{item.description}</p>
+      <code className="font-mono break-all text-gray-500">{example}</code>
     </div>
   );
 }
