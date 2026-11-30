@@ -22,7 +22,7 @@ import type { FilterNode, PropertyInput, ViewInput } from "./entities.ts";
 import { parseExpression, printExpression, refsIn } from "./expression.ts";
 import { conditionExpr, exprCondition, fromBaseFilter, toBaseFilterRoot } from "./filters.ts";
 import type { FilterMapping } from "./filters.ts";
-import { operatorsFor } from "./types.ts";
+import { groupable, operatorsFor, sortable } from "./types.ts";
 import { checkValue, convertValue, fromFileValue, toFileValue } from "./values.ts";
 
 const id = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, "0")}`;
@@ -466,6 +466,81 @@ describe(".base files", () => {
     const read = fromBaseObjectText(yaml);
     expect(read.definition.config).not.toHaveProperty("pageLayouts");
     expect(read.definition.views.length).toBe(def.views.length);
+  });
+
+  it("keeps automations and button properties in the lydie block", () => {
+    const base = definition();
+    const status = base.properties[1]!.id;
+    const due = base.properties[4]!.id;
+    const automations = DatabaseConfig.parse({
+      automations: [
+        {
+          id: id(910),
+          name: "Close when done",
+          trigger: { type: "valueChanged", propertyId: status, to: { op: "eq", value: "Done" } },
+          actions: [{ type: "setValues", values: { [due]: { today: true } } }],
+        },
+        {
+          id: id(911),
+          name: "Log new pages",
+          enabled: false,
+          trigger: { type: "pageAdded" },
+          actions: [
+            {
+              type: "addPage",
+              databaseId: id(90),
+              title: "Log: {Name}",
+              values: { [id(92)]: { copy: status } },
+              linkBack: id(91),
+            },
+          ],
+        },
+      ],
+    }).automations!;
+    const button: PropertyInput = {
+      id: id(912),
+      name: "Mark done",
+      type: "button",
+      key: "mark_done",
+      config: {
+        button: {
+          label: "Done",
+          actions: [{ type: "setValues", on: "page", values: { [status]: "Done" } }],
+        },
+      },
+    };
+    const def = {
+      ...base,
+      properties: [...base.properties, button],
+      config: { ...base.config, automations },
+    };
+    const text = toBase(def, { folder: "Tasks", resolveProperty });
+    const yaml = parseYaml(text) as { lydie: Record<string, unknown>; formulas: object };
+    expect(yaml.lydie.automations).toEqual(automations);
+    // Obsidian sees an empty formula column, not an unknown type.
+    expect(yaml.formulas).toMatchObject({ mark_done: "null" });
+    const read = fromBase(text, { newId });
+    expect(read.warnings).toEqual([]);
+    expect(read.definition.config.automations).toEqual(automations);
+    expect(read.definition.properties.find((p) => p.id === button.id)).toEqual(button);
+    expect(toBase({ id: def.id, ...read.definition }, { folder: "Tasks", resolveProperty })).toBe(
+      text,
+    );
+    // Without any, the config has none; one that does not parse is skipped with a warning.
+    expect(
+      fromBase(toBase(base, { folder: "Tasks" }), { newId }).definition.config,
+    ).not.toHaveProperty("automations");
+    yaml.lydie.automations = [{ id: "nope" }, automations[0]];
+    const partly = fromBaseObjectText(yaml);
+    expect(partly.definition.config.automations).toEqual([automations[0]!]);
+    expect(partly.warnings).toEqual(["Skipped an automation that could not be read"]);
+  });
+
+  it("gives a button no value, sort, group or filter", () => {
+    expect(operatorsFor("button")).toEqual([]);
+    expect(groupable("button")).toBe(false);
+    expect(sortable("button")).toBe(false);
+    expect(checkValue({ type: "button" }, "x").ok).toBe(false);
   });
 
   it("picks a page's layout by its value", () => {

@@ -216,6 +216,30 @@ contract only stores it: what a connector does is client code, and settings are 
 name (`displayName` in the .base file). Rows store option _names_ (readable files); renaming an option
 rewrites the rows that use it in one undoable step. Deleting a property keeps the values in the rows.
 
+### Automations and buttons (LYD-501)
+
+- `DatabaseConfig.automations?: Automation[]` (at most `MAX_AUTOMATIONS`, 50; absent = none):
+  `{ id, name, enabled (default true), trigger, actions (1..10) }`. `AutomationTrigger`:
+  `{ type: "pageAdded" }` | `{ type: "valueChanged", propertyId, to?: { op, value? } }` (`to`: only
+  when the new value matches, as a filter condition). `AutomationAction`: `setValues { on?: "page" |
+  { relationPropertyId }, values }` | `addPage { databaseId, title? ("{Property}" fills in a value),
+  values?, linkBack? (a relation of the new page's collection) }`. `AutomationValue`: a
+  `PropertyValue`, `{ now }`, `{ today, amount?, unit? }`, `{ me }`, `{ copy: ref }` (a value of the
+  page that set it off), `{ add: n }`. Strict, flat schemas (no recursion, no defaults but `enabled`).
+- Set with `database.update({ automations })` (all of them; null clears), not an MCP tool. Inputs name
+  properties by id, key or name; stored configs hold ids.
+- `button` property type: no value (not stored, never sorted, grouped or filtered: `operatorsFor` is
+  empty), `config.button = ButtonConfig { label?, actions }`. `database.pressButton { propertyId,
+  rowId }` → `{ changed, created }` (composite; REST `POST /database-rows/{rowId}/press`, CLI
+  `db row press`). Not an MCP tool: the tool list is at its budget and agents can set the same values
+  with `write_database_rows`. For the same reason `change_database_schema` takes
+  `PropertyConfigAgentInput` (no `button`); a config without it keeps the button's actions.
+- `.base`: `lydie.automations` (one that does not parse is skipped with a warning); a button is a
+  `formulas` entry of `null` (an empty column in Obsidian) plus its config in `lydie.properties`.
+- Activity: `ActivityData.automation?: AutomationRef { kind: automation | button, id, name }` on
+  changes an automation or a button made.
+- What runs them, and how a replay of the log treats them: @lydie/runtime's AGENTS.md, "Automations".
+
 ### Databases on disk (for the file bridge)
 
 - A database is a folder of rows plus `<Folder>/<Folder>.base` (inside the folder, so moving the

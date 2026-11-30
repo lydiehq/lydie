@@ -67,3 +67,20 @@ export {
   schemaMap,
 } from "./related.ts";
 export type { RelatedPlan } from "./related.ts";
+export {
+  AUTOMATION_KEY,
+  automationMarkOf,
+  MAX_AUTOMATION_DEPTH,
+  resolveActions,
+  resolveAutomations,
+  runActions,
+  titleFrom,
+  triggers,
+} from "./automations.ts";
+export type {
+  ActionContext,
+  ActionSource,
+  AutomationBy,
+  AutomationMark,
+  RowChange,
+} from "./automations.ts";

@@ -1576,7 +1576,7 @@
       ],
       "operation": "database.update",
       "summary": "Update database settings",
-      "description": "Sets the filter applied to every view, the row templates, the connector rows are synced from (source; null disconnects, the rows stay) and the page layouts (which properties a page pins, shows and hides, picked by a select or status value; null: every property shown).",
+      "description": "Sets the filter applied to every view, the row templates, the connector rows are synced from (source; null disconnects, the rows stay) and the page layouts (which properties a page pins, shows and hides, picked by a select or status value; null: every property shown) and the automations (when a page is added or a value changes, set values or add a page; run inside the operation that set them off, by whoever made it).",
       "readOnly": false,
       "destructive": false,
       "args": [
@@ -1617,6 +1617,14 @@
           "type": "json",
           "required": false,
           "nullable": true
+        },
+        {
+          "key": "automations",
+          "name": "automations",
+          "type": "json",
+          "required": false,
+          "nullable": true,
+          "description": "The collection's automations, all of them (null: none)."
         }
       ]
     },
@@ -2738,6 +2746,37 @@
       "command": [
         "db",
         "row",
+        "press"
+      ],
+      "operation": "database.pressButton",
+      "summary": "Press a button",
+      "description": "Runs a button property's actions on one row, in one step: values set on the row or the rows it links to, rows added in a database. Automations those changes set off run too.",
+      "readOnly": false,
+      "destructive": false,
+      "args": [
+        {
+          "key": "rowId",
+          "name": "rowId",
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "description": "The row it is pressed on."
+        },
+        {
+          "key": "propertyId",
+          "name": "propertyId",
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "description": "The button property."
+        }
+      ],
+      "flags": []
+    },
+    {
+      "command": [
+        "db",
+        "row",
         "mv"
       ],
       "operation": "database.moveRow",
@@ -2949,7 +2988,7 @@
       ],
       "operation": "database.changeSchema",
       "summary": "Change a database's properties",
-      "description": "Adds, changes and removes properties in one step. update can rename (name), change the type (values are converted), the frontmatter key or the config (options, relation, number format, formula expression). Removed properties keep their values in the rows.",
+      "description": "Adds, changes and removes properties in one step. update can rename (name), change the type (values are converted), the frontmatter key or the config (options, relation, number format, formula expression; a button's actions are set in the app). Removed properties keep their values in the rows.",
       "readOnly": false,
       "destructive": true,
       "args": [

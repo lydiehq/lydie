@@ -35,6 +35,7 @@ import type {
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 
 import type { ActivityHint } from "../activity.ts";
+import { resolveActions, resolveAutomations } from "../database/automations.ts";
 import {
   resolveFilterRefs,
   resolvePageLayouts,
@@ -259,7 +260,24 @@ async function normaliseConfig(
     delete out.range;
   }
   if (type !== "uniqueId" || !out.prefix) delete out.prefix;
+  if (type === "button") {
+    const button = out.button ?? { actions: [] };
+    const properties = await dbs(ctx.tx).properties(databaseId);
+    out.button = {
+      ...(button.label ? { label: button.label } : {}),
+      actions: await resolveActions(button.actions, properties, (id) =>
+        collectionProperties(ctx, id),
+      ),
+    };
+  } else delete out.button;
   return out;
+}
+
+// A live collection's properties, for rules that name another collection's (null: none such).
+async function collectionProperties(ctx: MutationContext, id: string) {
+  const database = await dbs(ctx.tx).get(id);
+  if (!database || database.deletedAt) return null;
+  return dbs(ctx.tx).properties(id);
 }
 
 function uniqueKey(wanted: string, taken: ReadonlySet<string>): string {
@@ -275,7 +293,7 @@ function takenKeys(
   excludeId?: string,
 ): Set<string> {
   const formulaLike = (t: PropertyType) =>
-    t === "formula" || t === "rollup" || t === "createdBy" || t === "updatedBy";
+    t === "formula" || t === "rollup" || t === "createdBy" || t === "updatedBy" || t === "button";
   return new Set(
     properties
       .filter(
@@ -794,6 +812,18 @@ async function setValues(
     viaRewrite.set(key, batch);
   }
   const updated = await writeRows(ctx, own);
+  // Values people and agents set may set off automations; restored ones (undo) and rewrites do not.
+  if (!input.exact && !activeRewrites.has(ctx)) {
+    for (const id of updated) {
+      const { doc, next } = own.get(id)!;
+      ctx.rowChanged?.({
+        databaseId: doc.parentId!,
+        rowId: id,
+        before: doc.properties,
+        after: next,
+      });
+    }
+  }
   for (const { rewrite, rows } of viaRewrite.values()) {
     updated.push(...(await rewriting(ctx, rewrite, () => writeRows(ctx, rows))));
   }
@@ -1022,14 +1052,23 @@ export const databaseHandlers: Handlers<Operations> = {
     if (filter !== input.filter) ctx.pin({ filter });
     const pageLayouts = input.pageLayouts && resolvePageLayouts(input.pageLayouts, properties);
     if (pageLayouts) ctx.pin({ pageLayouts });
-    const { pageLayouts: _previous, ...rest } = database.config;
+    const automations =
+      input.automations &&
+      (await resolveAutomations(input.automations, properties, (id) =>
+        collectionProperties(ctx, id),
+      ));
+    if (automations) ctx.pin({ automations });
     const config: DatabaseConfig = {
-      ...(input.pageLayouts === null ? rest : database.config),
+      ...database.config,
       ...(filter !== undefined ? { filter } : {}),
       ...(input.templateIds !== undefined ? { templateIds: input.templateIds } : {}),
       ...(input.source !== undefined ? { source: input.source } : {}),
       ...(pageLayouts ? { pageLayouts } : {}),
+      ...(automations ? { automations } : {}),
     };
+    if (input.pageLayouts === null) delete config.pageLayouts;
+    // None is stored as none (configs without automations stay as they were).
+    if (input.automations === null || automations?.length === 0) delete config.automations;
     if (JSON.stringify(config) === JSON.stringify(database.config)) return database;
     await dbs(ctx.tx).update(database.id, { config, ...stamp(ctx) });
     ctx.inverse("database.update", {
@@ -1038,6 +1077,7 @@ export const databaseHandlers: Handlers<Operations> = {
       templateIds: database.config.templateIds,
       source: database.config.source ?? null,
       pageLayouts: database.config.pageLayouts ?? null,
+      automations: database.config.automations ?? null,
     });
     changed(ctx, database.workspaceId, database.id, "database");
     return { ...database, config, ...stamp(ctx) };
@@ -1293,9 +1333,13 @@ export const databaseHandlers: Handlers<Operations> = {
     const p = await requireProperty(ctx.tx, input.id);
     await requireDatabase(ctx.tx, p.databaseId);
     const store = dbs(ctx.tx);
-    let config = input.config
-      ? await normaliseConfig(ctx, p.databaseId, p.type, input.config, p.id)
-      : p.config;
+    // A config without the button (change_database_schema cannot set one) keeps its actions.
+    const given =
+      input.config && p.type === "button" && !input.config.button && p.config.button
+        ? { ...input.config, button: p.config.button }
+        : input.config;
+    let config = given ? await normaliseConfig(ctx, p.databaseId, p.type, given, p.id) : p.config;
+    if (p.type === "button" && given) ctx.pin({ config });
     // Turning a relation two-way creates the other side.
     const relation = config.relation;
     if (p.type === "relation" && relation?.twoWay && !p.config.relation?.twoWay) {
@@ -1704,6 +1748,20 @@ export const databaseHandlers: Handlers<Operations> = {
     // Undoing (or redoing) a schema rewrite: every row again, as that rewrite.
     if (ctx.rewrite) return rewriting(ctx, ctx.rewrite, () => setValues(ctx, input));
     return setValues(ctx, input);
+  },
+
+  async "database.pressButton"(ctx, input) {
+    const p = await requireProperty(ctx.tx, input.propertyId);
+    if (p.type !== "button") throw new LydieError("invalid_input", `${p.name} is not a button`);
+    const row = await requireLive(ctx.tx, input.rowId);
+    if (row.parentId !== p.databaseId) {
+      throw new LydieError("invalid_input", `${row.id} is not a row of ${p.name}'s database`);
+    }
+    await requireDatabase(ctx.tx, p.databaseId);
+    const properties = await dbs(ctx.tx).properties(p.databaseId);
+    const by = { kind: "button" as const, id: p.id, name: p.config.button?.label || p.name };
+    if (!ctx.runActions) return { changed: [], created: [] };
+    return ctx.runActions(by, { properties, row }, p.config.button?.actions ?? []);
   },
 
   async "database.moveRow"(ctx, input) {

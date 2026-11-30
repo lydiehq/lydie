@@ -97,6 +97,16 @@ export const ActivitySubject = z
   .meta({ id: "ActivitySubject" });
 export type ActivitySubject = z.infer<typeof ActivitySubject>;
 
+// An automation of a collection, or a button property (its id), by its name at the time.
+export const AutomationRef = z
+  .object({
+    kind: z.enum(["automation", "button"]),
+    id: Uuid,
+    name: z.string(),
+  })
+  .meta({ id: "AutomationRef" });
+export type AutomationRef = z.infer<typeof AutomationRef>;
+
 const Role = z.enum(["owner", "admin", "member", "guest"]);
 const Level = z.enum(["view", "comment", "edit", "full"]);
 const Visibility = z.enum(["open", "closed", "private"]);
@@ -170,6 +180,9 @@ export const ActivityData = z
         "doc.deleted, doc.restored, doc.purged: documents affected (subtree included); " +
           "publication.published, .unpublished: documents published or taken down.",
       ),
+    automation: AutomationRef.optional().describe(
+      "A change an automation or a button made, on behalf of the actor: which one.",
+    ),
   })
   .meta({ id: "ActivityData" });
 export type ActivityData = z.infer<typeof ActivityData>;
