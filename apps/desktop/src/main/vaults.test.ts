@@ -29,7 +29,8 @@ afterEach(async () => {
 });
 
 function setup() {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "lydie-vaults-")));
+  // Native, as the app resolves folders: on Windows it expands 8.3 names (RUNNER~1) in the temp path.
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), "lydie-vaults-")));
   dirs.push(base);
   const folder = join(base, "vault");
   mkdirSync(folder);
