@@ -3,7 +3,7 @@
 // runtime's events port. Used by the desktop main process, the CLI and the local MCP server.
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { mkdir, readdir, stat } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -41,7 +41,12 @@ import {
   obsidianDefaults,
   SettingsError,
 } from "./settings.ts";
-import type { FolderSettings, FolderSettingsPatch, VersionHistory } from "./settings.ts";
+import type {
+  FolderSettings,
+  FolderSettingsPatch,
+  VersionHistory,
+  VersionHistoryState,
+} from "./settings.ts";
 import { createFileVersionStore } from "./version-store.ts";
 import type { WatchOptions } from "./watch.ts";
 
@@ -110,8 +115,17 @@ export type Vault = {
   setSettings(patch: FolderSettingsPatch): Promise<FolderSettings>;
   onSettings(listener: (settings: FolderSettings) => void): () => void;
   // What keeps version history right now. It differs from `settings().versionHistory` when git is
-  // asked for but this device has no git or the folder is not a repository: snapshots then.
+  // asked for but this device has not opted in for this folder (`gitNeedsConsent`), has no git, or
+  // the folder is not a repository: snapshots then.
   versionHistory(): VersionHistory;
+  // The folder keeps history in git but this device has not turned that on: git runs programs the
+  // repository names, and the repository came with the folder. Ask ("This folder keeps history in
+  // git. Turn it on on this device?"); `setSettings({ versionHistory: "git" })` is the yes, which
+  // is remembered on this device (beside the database, never in the folder).
+  gitNeedsConsent(): boolean;
+  // Both of the above, and every change of them (opening finished, a setting changed).
+  versionHistoryState(): VersionHistoryState;
+  onVersionHistory(listener: (state: VersionHistoryState) => void): () => void;
   // Every operation's events, after its files landed.
   subscribe(listener: (events: readonly LydieEvent[]) => void): () => void;
   close(): Promise<void>;
@@ -148,6 +162,29 @@ export function runnableOperations(): Operations {
   return Object.fromEntries(
     Object.entries(operations).filter(([id]) => Object.hasOwn(coreHandlers, id)),
   ) as Operations;
+}
+
+// What this device decided for a folder, beside its database (so never in the folder, which travels).
+// Git history runs only for the workspace id it was turned on for: a different folder at the same
+// path is asked again.
+type DeviceState = { version: 1; gitHistory?: { workspaceId: string; at: string } };
+
+async function readDeviceState(path: string): Promise<DeviceState> {
+  try {
+    const value = JSON.parse(await readFile(path, "utf8")) as DeviceState;
+    if (value && typeof value === "object" && value.version === 1) return value;
+  } catch {}
+  return { version: 1 };
+}
+
+async function writeDeviceState(path: string, state: DeviceState): Promise<void> {
+  if (!state.gitHistory) {
+    await rm(path, { force: true });
+    return;
+  }
+  const temp = `${path}.${process.pid}.tmp`;
+  await writeFile(temp, `${JSON.stringify(state, null, 2)}\n`);
+  await rename(temp, path);
 }
 
 // Files the system drops into folders, which do not make a folder someone's notes.
@@ -187,7 +224,26 @@ export async function openVault(options: OpenVaultOptions): Promise<Vault> {
     onError: report,
   });
   const snapshots = createSnapshotVersions(versionStore);
+  const devicePath = `${databasePath.replace(/\.sqlite$/, "")}.device.json`;
+  let device = await readDeviceState(devicePath);
+  const gitAllowed = () => device.gitHistory?.workspaceId === config!.workspaceId;
   let git: GitVersions | null = null;
+  const historyListeners = new Set<(state: VersionHistoryState) => void>();
+  let historyState: VersionHistoryState = { active: "off", gitNeedsConsent: false };
+  // The state as it is now; listeners hear it when it differs from what they last heard.
+  function currentHistory(): VersionHistoryState {
+    const active = versionHistory;
+    const gitNeedsConsent = settings.versionHistory === "git" && !gitAllowed();
+    if (historyState.active !== active || historyState.gitNeedsConsent !== gitNeedsConsent) {
+      historyState = { active, gitNeedsConsent };
+    }
+    return historyState;
+  }
+  function emitHistory(): void {
+    const before = historyState;
+    const now = currentHistory();
+    if (now !== before) for (const listener of historyListeners) listener(now);
+  }
   let versionHistory: VersionHistory = "off";
   const provider = (): Versions | null =>
     versionHistory === "git" ? git : versionHistory === "snapshots" ? snapshots : null;
@@ -240,8 +296,10 @@ export async function openVault(options: OpenVaultOptions): Promise<Vault> {
 
   // `init`: make the folder a repository if it is not one. Only when someone turns git on, never
   // on open (a folder copied to a device without its `.git`).
+  // Git only runs once this device opted in (`gitAllowed`); setSettings records that first.
   async function useVersionHistory(wanted: VersionHistory, init: boolean): Promise<void> {
     if (wanted === "git" && !git) {
+      if (!gitAllowed()) throw new SettingsError("versionHistory", "not turned on on this device");
       if (!(await gitAvailable())) {
         throw new SettingsError("versionHistory", "git is not installed on this device");
       }
@@ -275,11 +333,16 @@ export async function openVault(options: OpenVaultOptions): Promise<Vault> {
     index = done;
     if (closing) return done;
     try {
-      await useVersionHistory(settings.versionHistory, false);
+      // A folder that says git, on a device that never said yes: snapshots, and `gitNeedsConsent`.
+      await useVersionHistory(
+        settings.versionHistory === "git" && !gitAllowed() ? "snapshots" : settings.versionHistory,
+        false,
+      );
     } catch (error) {
       report(error);
       versionHistory = "snapshots";
     }
+    emitHistory();
     if (fresh && options.gettingStarted) {
       const workspaceId = config!.workspaceId;
       try {
@@ -326,22 +389,39 @@ export async function openVault(options: OpenVaultOptions): Promise<Vault> {
       if (stored.newNoteLocation === "folder" && !next.newNoteFolder) {
         throw new SettingsError("newNoteFolder", "required when new notes go to a folder");
       }
-      // Before the setting is stored: turning git on fails when it cannot work here.
-      if (next.versionHistory !== settings.versionHistory) {
-        await useVersionHistory(next.versionHistory, true);
+      // Asking for git on this device is its opt-in, also when the folder already says git.
+      const optIn = patch.versionHistory === "git" && !gitAllowed();
+      const before = device;
+      if (optIn) {
+        const at = new Date().toISOString();
+        device = { ...device, gitHistory: { workspaceId: config!.workspaceId, at } };
+      } else if (next.versionHistory !== "git" && device.gitHistory) {
+        // Choosing something else on this device takes the opt-in back.
+        device = { version: 1 };
       }
+      // Before the setting is stored: turning git on fails when it cannot work here.
+      if (optIn || next.versionHistory !== settings.versionHistory) {
+        try {
+          await useVersionHistory(next.versionHistory, true);
+        } catch (error) {
+          device = before;
+          throw error;
+        }
+      }
+      if (device !== before) await writeDeviceState(devicePath, device);
       await saveWorkspaceConfig(folder, stored);
       config = stored;
-      const before = settings;
+      const previous = settings;
       settings = next;
       if (
-        before.attachmentsFolder !== next.attachmentsFolder ||
-        JSON.stringify(before.exclude) !== JSON.stringify(next.exclude)
+        previous.attachmentsFolder !== next.attachmentsFolder ||
+        JSON.stringify(previous.exclude) !== JSON.stringify(next.exclude)
       ) {
         await bridge.setExclusions(next.attachmentsFolder, next.exclude);
       }
       bridge.setLinkFormat(next.linkFormat);
       for (const listener of settingsListeners) listener(next);
+      emitHistory();
       return next;
     });
     settingsQueue = run.catch(() => {});
@@ -370,6 +450,12 @@ export async function openVault(options: OpenVaultOptions): Promise<Vault> {
       return () => settingsListeners.delete(listener);
     },
     versionHistory: () => versionHistory,
+    gitNeedsConsent: () => currentHistory().gitNeedsConsent,
+    versionHistoryState: currentHistory,
+    onVersionHistory(listener) {
+      historyListeners.add(listener);
+      return () => historyListeners.delete(listener);
+    },
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

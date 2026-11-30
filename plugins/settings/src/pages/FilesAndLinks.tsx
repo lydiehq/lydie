@@ -1,4 +1,4 @@
-import { useApp } from "@lydie/plugin-api";
+import { useApp, useObservable } from "@lydie/plugin-api";
 import type { FolderSettings, FolderSettingsPatch } from "@lydie/plugin-api/hosted";
 import {
   Button,
@@ -27,6 +27,8 @@ export function FilesAndLinksPage() {
   const vault = app.services?.vault;
   const [settings, setSettings] = useState<FolderSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // What keeps history on this device, which can differ from the folder's setting.
+  const history = useObservable(vault?.settings?.versionHistory);
 
   useEffect(() => {
     if (!vault?.settings) return;
@@ -61,6 +63,15 @@ export function FilesAndLinksPage() {
     setSettings(await vault.settings.set(patch));
   };
   const editable = Boolean(vault.settings && settings);
+  // Git can refuse (not installed on this device): say so, the setting stays.
+  const saveVersionHistory = (versionHistory: FolderSettings["versionHistory"]) =>
+    void save({ versionHistory }).catch((e: unknown) =>
+      app.notify({
+        title: "Could not change version history",
+        description: e instanceof Error ? e.message : String(e),
+        kind: "error",
+      }),
+    );
 
   return (
     <SettingsSections>
@@ -169,17 +180,10 @@ export function FilesAndLinksPage() {
               aria-label="Keep versions with"
               className="w-56"
               isDisabled={!editable}
-              selectedKey={settings?.versionHistory ?? "snapshots"}
+              // What this device uses: snapshots while the folder's git waits for a yes here.
+              selectedKey={history?.active ?? settings?.versionHistory ?? "snapshots"}
               onSelectionChange={(key) =>
-                // Git can refuse (not installed on this device): say so, the setting stays.
-                void save({ versionHistory: key as FolderSettings["versionHistory"] }).catch(
-                  (e: unknown) =>
-                    app.notify({
-                      title: "Could not change version history",
-                      description: e instanceof Error ? e.message : String(e),
-                      kind: "error",
-                    }),
-                )
+                saveVersionHistory(key as FolderSettings["versionHistory"])
               }
             >
               {Object.entries(VERSION_HISTORIES).map(([id, label]) => (
@@ -189,6 +193,22 @@ export function FilesAndLinksPage() {
               ))}
             </Select>
           </SettingsRow>
+          {history?.gitNeedsConsent && (
+            <SettingsCardBlock className="flex items-center justify-between gap-4">
+              <div className="flex min-w-0 flex-col gap-1">
+                <p className="text-sm text-gray-900">
+                  This folder keeps its history in git. Use git on this device?
+                </p>
+                <p className="text-xs text-gray-500">
+                  Lydie then runs git in this folder and commits your notes as you work. Until then,
+                  snapshots keep the history here.
+                </p>
+              </div>
+              <Button size="sm" isDisabled={!editable} onPress={() => saveVersionHistory("git")}>
+                Use git
+              </Button>
+            </SettingsCardBlock>
+          )}
         </SettingsCard>
       </SettingsSection>
     </SettingsSections>

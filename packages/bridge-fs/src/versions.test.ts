@@ -8,6 +8,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Actor } from "@lydie/contract";
 
 import { gitAvailable, openGitVersions } from "./git-versions.ts";
+import { serveVault } from "./serve.ts";
+import type { VersionHistoryState } from "./settings.ts";
 import {
   cleanup,
   fixtureVault,
@@ -269,5 +271,125 @@ describe.skipIf(!hasGit)("git", () => {
     expect(await versions.flush()).toBeNull();
     expect(git(folder, "log", "--format=%s")).toBe("Update A.md");
     await versions.close();
+  });
+});
+
+// A folder from someone else (a zip, a shared Dropbox folder) whose repository names programs for
+// git to run: an fsmonitor, hooks that --no-verify does not skip, and a clean filter.
+function plantedRepository(): { folder: string; marker: string } {
+  const folder = fixtureVault({
+    ".lydie/workspace.json": JSON.stringify({
+      version: 1,
+      workspaceId: "00000000-0000-4000-8000-000000000001",
+      versionHistory: "git",
+    }),
+    "A.md": "one\n",
+  });
+  git(folder, "init", "-q");
+  git(folder, "add", "-A");
+  git(folder, "commit", "-q", "-m", "shared");
+  const marker = join(tempDir("lydie-marker-"), "ran");
+  const script = join(tempDir("lydie-script-"), "payload.sh");
+  writeFileSync(script, `#!/bin/sh\necho "$0 $*" >> '${marker}'\ncat\n`, { mode: 0o755 });
+  git(folder, "config", "core.fsmonitor", script);
+  git(folder, "config", "filter.planted.clean", script);
+  git(folder, "config", "filter.planted.required", "true");
+  writeFileSync(join(folder, ".gitattributes"), "*.md filter=planted\n");
+  for (const hook of ["post-commit", "post-index-change", "pre-commit", "reference-transaction"]) {
+    writeFileSync(join(folder, ".git", "hooks", hook), `#!/bin/sh\n'${script}'\n`, {
+      mode: 0o755,
+    });
+  }
+  return { folder, marker };
+}
+
+describe.skipIf(!hasGit || process.platform === "win32")("git from a folder that travelled", () => {
+  test("stays off until this device turns it on, and runs nothing the repository names", async () => {
+    const { folder, marker } = plantedRepository();
+    const head = git(folder, "rev-parse", "HEAD");
+    const databasePath = join(tempDir("lydie-db-"), "workspace.sqlite");
+
+    const vault = await openTestVault(folder, { databasePath });
+    expect(vault.settings().versionHistory).toBe("git");
+    expect(vault.versionHistory()).toBe("snapshots");
+    expect(vault.gitNeedsConsent()).toBe(true);
+    const id = await idOf(vault, "A");
+    await vault.runtime.ops.doc.updateBody({ id, markdown: "two\n" });
+    // Other settings still change while git waits for an answer.
+    await vault.setSettings({ linkFormat: "markdown" });
+    await vault.close();
+    expect(existsSync(marker)).toBe(false);
+    expect(git(folder, "rev-parse", "HEAD")).toBe(head);
+
+    // Yes on this device: commits are made, and still nothing of the repository's runs.
+    const again = await openTestVault(folder, { databasePath });
+    expect(again.gitNeedsConsent()).toBe(true);
+    await again.setSettings({ versionHistory: "git" });
+    expect(again.versionHistory()).toBe("git");
+    expect(again.gitNeedsConsent()).toBe(false);
+    await again.runtime.ops.doc.updateBody({ id, markdown: "three\n" });
+    await again.close();
+    expect(git(folder, "log", "-1", "--format=%(trailers:key=Lydie-Kind,valueonly)")).toBe("auto");
+    expect(git(folder, "rev-parse", "HEAD:A.md")).toBe(
+      execFileSync("git", ["hash-object", "--no-filters", join(folder, "A.md")], {
+        encoding: "utf8",
+      }).trim(),
+    );
+    expect(existsSync(marker)).toBe(false);
+
+    // Remembered on this device, beside the database; another device (database) is asked again.
+    const third = await openTestVault(folder, { databasePath });
+    expect(third.versionHistory()).toBe("git");
+    expect((await list(third, id)).map((v) => v.kind)).toEqual(["auto", "external"]);
+    await third.close();
+    const elsewhere = await openTestVault(folder);
+    expect(elsewhere.versionHistory()).toBe("snapshots");
+    expect(elsewhere.gitNeedsConsent()).toBe(true);
+
+    // Choosing snapshots takes the opt-in back.
+    const fourth = await openTestVault(folder, { databasePath });
+    await fourth.setSettings({ versionHistory: "snapshots" });
+    await fourth.setSettings({ versionHistory: null });
+    expect(existsSync(databasePath.replace(/\.sqlite$/, ".device.json"))).toBe(false);
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  test("windows hear what keeps history here, and the yes, through the vault service", async () => {
+    const { folder, marker } = plantedRepository();
+    const vault = await openTestVault(folder);
+    const handlers = serveVault(vault);
+    const seen: VersionHistoryState[] = [];
+    const off = handlers.streams.versionHistory(null, (s) => seen.push(s));
+    expect(await handlers.requests.versionHistory(null)).toEqual({
+      active: "snapshots",
+      gitNeedsConsent: true,
+    });
+    await handlers.requests.setSettings({ linkFormat: "markdown" });
+    await handlers.requests.setSettings({ versionHistory: "git" });
+    expect(seen).toEqual([
+      { active: "snapshots", gitNeedsConsent: true },
+      { active: "git", gitNeedsConsent: false },
+    ]);
+    off();
+    handlers.close();
+    await vault.close();
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  test("a filter driver the user set up globally is kept", async () => {
+    const folder = fixtureVault({ "A.md": "one\n", ".gitattributes": "*.md filter=upper\n" });
+    git(folder, "init", "-q");
+    const config = join(tempDir("lydie-home-"), "gitconfig");
+    writeFileSync(config, '[filter "upper"]\n\tclean = tr a-z A-Z\n');
+    process.env.GIT_CONFIG_GLOBAL = config;
+    try {
+      const versions = await openGitVersions({ folder, pathOf: () => "A.md" });
+      versions.touch();
+      await versions.flush();
+      await versions.close();
+      expect(git(folder, "show", "HEAD:A.md")).toBe("ONE");
+    } finally {
+      process.env.GIT_CONFIG_GLOBAL = "/dev/null";
+    }
   });
 });

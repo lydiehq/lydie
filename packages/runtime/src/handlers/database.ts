@@ -962,6 +962,7 @@ export const databaseHandlers: Handlers<Operations> = {
       config: {
         ...(records ? { rows: "records" as const } : {}),
         filter: null,
+        source: null,
         templateIds: [],
         extra: {},
       },
@@ -1002,6 +1003,7 @@ export const databaseHandlers: Handlers<Operations> = {
       ...database.config,
       ...(filter !== undefined ? { filter } : {}),
       ...(input.templateIds !== undefined ? { templateIds: input.templateIds } : {}),
+      ...(input.source !== undefined ? { source: input.source } : {}),
     };
     if (JSON.stringify(config) === JSON.stringify(database.config)) return database;
     await dbs(ctx.tx).update(database.id, { config, ...stamp(ctx) });
@@ -1009,6 +1011,7 @@ export const databaseHandlers: Handlers<Operations> = {
       id: database.id,
       filter: database.config.filter,
       templateIds: database.config.templateIds,
+      source: database.config.source ?? null,
     });
     changed(ctx, database.workspaceId, database.id, "database");
     return { ...database, config, ...stamp(ctx) };

@@ -27,6 +27,9 @@ export class ApiError extends Error {
 
 export const isApiError = (error: unknown): error is ApiError => error instanceof ApiError;
 
+// What a request refused locally after the session ended carries: the core's own 401 body.
+const SESSION_ENDED: ErrorBody = { code: "unauthenticated", message: "Sign in first" };
+
 export type ApiClientOptions = {
   // e.g. "https://api.lydie.co" or "http://localhost:4100" (no trailing slash needed).
   baseUrl: string;
@@ -37,6 +40,10 @@ export type ApiClientOptions = {
   version?: string;
   // Called on every 401 from an authenticated request.
   onUnauthorized?: () => void;
+  // True once the server has refused the session: an authenticated request then fails at once
+  // with the same "auth" error, without going to the server, until the person signs in again.
+  // Without it every poller in an open window would keep collecting 401s.
+  ended?: () => boolean;
 };
 
 export type RequestOptions = {
@@ -74,6 +81,9 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 
   async function send(method: string, path: string, req: RequestOptions = {}) {
     const auth = req.auth ?? true;
+    if (auth && options.ended?.()) {
+      throw new ApiError("auth", `${method} ${path}: the session has ended`, 401, SESSION_ENDED);
+    }
     const token = auth ? options.token() : null;
     const headers: Record<string, string> = { ...req.headers };
     if (token) headers.authorization = `Bearer ${token}`;

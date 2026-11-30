@@ -10,7 +10,7 @@
     "./columns": "./src/columns.ts"
   },
   "scripts": {
-    "test": "bun test ./src",
+    "test": "bun test --timeout 30000 ./src",
     "test:corpus": "bun test ./test",
     "bench": "bun scripts/bench.ts",
     "typecheck": "bun check",

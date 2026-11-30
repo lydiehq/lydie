@@ -9,18 +9,23 @@ import {
   rowValue,
   useDatabaseView,
 } from "@lydie/plugin-api/databases";
-import type { ViewRow } from "@lydie/plugin-api/databases";
+import type { ViewLayout, ViewRow } from "@lydie/plugin-api/databases";
 import { AddRegular, Button, EmptyState, Skeleton } from "@lydie/plugin-api/ui";
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { FRESH_ROW, useAgentRows, useFreshRow, useFreshStyle } from "./AgentRun.tsx";
+import { ObjectCover } from "./Card.tsx";
 import { useViewContext } from "./context.tsx";
+import { ROW_OBJECT } from "./CoverObject.tsx";
+import type { CoverStyle } from "./CoverObject.tsx";
 import { barWidth, PLACEHOLDERS } from "./skeleton.tsx";
 import { groupLabel, placeholderItems, tableItems, visibleColumns } from "./view-model.ts";
 import type { Column } from "./view-model.ts";
-import { visibleRange, windowFor } from "./virtual.ts";
+import { prefixSums, visibleColumns as visibleSpan, visibleRange, windowFor } from "./virtual.ts";
 
-const ROW = 36;
+const BASE_ROW = 36;
+// Rows with a book or a cassette at the start (`layout.cover` + `layout.coverStyle`).
+const OBJECT_ROW = 84;
 
 export function useVirtualScroll() {
   const ref = useRef<HTMLDivElement>(null);
@@ -76,7 +81,25 @@ export function ListView({ maxHeight }: { maxHeight?: number | undefined }) {
     [shape, grouped, view.config.groupBy?.collapsed],
   );
   const columns = useMemo(() => visibleColumns(definition, view), [definition, view]);
-  const range = visibleRange(scrollTop, height, ROW, items.length);
+  const layout = view.config.layout;
+  const markers = layout.markers ?? "none";
+  // A list draws its image only as an object (no flat crop in a line): a book unless a cassette.
+  const object: { cover: NonNullable<ViewLayout["cover"]>; style: CoverStyle } | null = layout.cover
+    ? { cover: layout.cover, style: layout.coverStyle === "cassette" ? "cassette" : "book" }
+    : null;
+  const rowHeight = object ? OBJECT_ROW : BASE_ROW;
+  // Group headings and "New" stay a line tall; only page rows grow to hold an object.
+  const tops = useMemo(
+    () =>
+      rowHeight === BASE_ROW
+        ? null
+        : prefixSums(items.map((item) => (item.kind === "row" ? rowHeight : BASE_ROW))),
+    [items, rowHeight],
+  );
+  const range = tops
+    ? visibleSpan(tops, scrollTop, height, 8)
+    : visibleRange(scrollTop, height, rowHeight, items.length);
+  const topOf = (i: number) => (tops ? tops[i]! : i * rowHeight);
   let first = Number.POSITIVE_INFINITY;
   let last = 0;
   for (let i = range.start; i < range.end; i++) {
@@ -100,7 +123,6 @@ export function ListView({ maxHeight }: { maxHeight?: number | undefined }) {
         : { total: result.total, groups: result.groups, pending: false },
     );
   }, [result]);
-  const markers = view.config.layout.markers ?? "none";
 
   return (
     <div
@@ -113,16 +135,16 @@ export function ListView({ maxHeight }: { maxHeight?: number | undefined }) {
       style={maxHeight ? { maxHeight } : undefined}
       data-testid="list-view"
     >
-      <div className="relative" style={{ height: items.length * ROW }}>
+      <div className="relative" style={{ height: tops ? tops.at(-1)! : items.length * rowHeight }}>
         {items.slice(range.start, range.end).map((item, i) => {
-          const top = (range.start + i) * ROW;
+          const top = topOf(range.start + i);
           if (item.kind === "group") {
             return (
               <div
                 key={`g:${JSON.stringify(item.group.key)}`}
                 role="presentation"
                 className="absolute inset-x-0 flex items-end px-3 pb-1 text-sm font-medium text-gray-800"
-                style={{ top, height: ROW }}
+                style={{ top, height: BASE_ROW }}
               >
                 {groupLabel(item.group.key, groupProperty)}
                 <span className="ml-2 text-xs font-normal text-gray-500">{item.group.count}</span>
@@ -134,7 +156,7 @@ export function ListView({ maxHeight }: { maxHeight?: number | undefined }) {
               <div
                 key={`a:${JSON.stringify(item.group ?? "all")}`}
                 className="absolute inset-x-0 flex items-center px-3"
-                style={{ top, height: ROW }}
+                style={{ top, height: BASE_ROW }}
               >
                 <Button
                   variant="ghost"
@@ -161,6 +183,8 @@ export function ListView({ maxHeight }: { maxHeight?: number | undefined }) {
               marker={markers}
               columns={columns}
               top={top}
+              height={rowHeight}
+              object={object}
             />
           );
         })}
@@ -180,12 +204,16 @@ const ListRow = memo(function ListRow({
   marker,
   columns,
   top,
+  height,
+  object,
 }: {
   row: ViewRow | undefined;
   index: number;
   marker: string;
   columns: readonly Column[];
   top: number;
+  height: number;
+  object: { cover: NonNullable<ViewLayout["cover"]>; style: CoverStyle } | null;
 }) {
   const fresh = useFreshRow(row);
   const arrival = useFreshStyle(fresh);
@@ -193,14 +221,20 @@ const ListRow = memo(function ListRow({
     <div
       role="listitem"
       data-fresh={fresh || undefined}
-      className={`absolute inset-x-0 flex items-center gap-3 border-b border-gray-100 px-3 hover:bg-gray-50 ${fresh ? FRESH_ROW : ""}`}
-      style={{ top, height: ROW, ...arrival }}
+      className={`group/object absolute inset-x-0 flex items-center gap-3 border-b border-gray-100 px-3 hover:bg-gray-50 ${fresh ? FRESH_ROW : ""}`}
+      style={{ top, height, ...arrival }}
     >
       {marker !== "none" && (
         <span className="w-6 text-right text-xs text-gray-400">
           {marker === "number" ? `${index + 1}.` : "•"}
         </span>
       )}
+      {object &&
+        (row ? (
+          <ObjectCover row={row} cover={object.cover} style={object.style} size="row" />
+        ) : (
+          <div className="shrink-0" style={{ width: ROW_OBJECT.width }} />
+        ))}
       {row ? (
         <>
           <PageLink

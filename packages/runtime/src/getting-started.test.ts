@@ -1,7 +1,8 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, setSystemTime } from "bun:test";
 
 import { gettingStartedId, starterId } from "@lydie/contract";
 
+import { exportFilename } from "./export.ts";
 import { createGettingStarted } from "./getting-started.ts";
 import { createMemoryPorts } from "./memory/index.ts";
 import { createRuntime } from "./runtime.ts";
@@ -75,5 +76,23 @@ describe("createGettingStarted (LYD-313)", () => {
     );
     expect(runtime.history.canUndo()).toBe(false);
     await runtime.ops.doc.get({ id: gettingStartedId(WS), includeBody: false });
+  });
+
+  it("dates from today's local day, not the UTC day (and so does the export's file name)", async () => {
+    const tz = process.env.TZ;
+    process.env.TZ = "America/Los_Angeles";
+    // 20:00 on 14 November in Los Angeles is already 15 November in UTC.
+    const evening = new Date("2026-11-15T04:00:00Z");
+    setSystemTime(evening);
+    try {
+      expect(exportFilename("Notes", evening)).toBe("Notes 2026-11-14.zip");
+      const runtime = setup();
+      await createGettingStarted(runtime.ops, { workspaceId: WS, mode: "browser" });
+      const book = await runtime.ops.doc.get({ id: starterId(WS, "book-1"), includeBody: false });
+      expect(book.document.properties).toEqual({ status: "Done", finished: "2026-11-02" });
+    } finally {
+      setSystemTime();
+      process.env.TZ = tz;
+    }
   });
 });

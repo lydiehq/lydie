@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/" xml:lang="en-US">
+  <id>tag:code.example.com,2008:https://code.example.com/acme/tool/releases</id>
+  <link type="text/html" rel="alternate" href="https://code.example.com/acme/tool/releases"/>
+  <link type="application/atom+xml" rel="self" href="https://code.example.com/acme/tool/releases.atom"/>
+  <title>Release notes from tool</title>
+  <updated>2026-11-19T07:40:45Z</updated>
+  <entry>
+    <id>tag:code.example.com,2008:Repository/357728969/v1.4.5</id>
+    <updated>2026-11-19T08:48:44Z</updated>
+    <link rel="alternate" type="text/html" href="https://code.example.com/acme/tool/releases/tag/v1.4.5"/>
+    <title>Tool v1.4.5</title>
+    <content type="html">&lt;p&gt;To install Tool v1.4.5&lt;/p&gt;
+&lt;div class=&quot;highlight&quot;&gt;&lt;pre&gt;curl -fsSL https://tool.example.com/install &lt;span class=&quot;pl-k&quot;&gt;|&lt;/span&gt; bash&lt;/pre&gt;&lt;/div&gt;
+&lt;h3&gt;&lt;a href=&quot;https://tool.example.com/blog/v1.4.5&quot; rel=&quot;nofollow&quot;&gt;Read v1.4.5&#39;s release notes&lt;/a&gt;&lt;/h3&gt;</content>
+    <author>
+      <name>octo-cat</name>
+    </author>
+    <media:thumbnail height="30" width="30" url="https://avatars.example.com/u/709451?s=60&amp;v=4"/>
+  </entry>
+  <entry>
+    <id>urn:uuid:1225c695-cfb8-4ebb-aaaa-80da344efa6a</id>
+    <title type="html">Q&amp;amp;A: &lt;em&gt;feeds&lt;/em&gt;</title>
+    <link rel="self" href="https://code.example.com/entries/2.atom"/>
+    <link href="https://code.example.com/posts/q-and-a"/>
+    <published>2026-11-10T09:00:00+13:00</published>
+    <updated>2026-11-12T10:00:00Z</updated>
+    <summary type="text">A summary only.</summary>
+    <author><name>Ana Writer</name><email>ana@example.com</email></author>
+  </entry>
+  <entry>
+    <id>tag:code.example.com,2026:no-dates</id>
+    <title>No dates, relative link</title>
+    <link rel="alternate" href="/posts/no-dates"/>
+  </entry>
+  <entry>
+    <id>https://code.example.com/posts/id-only</id>
+    <title>Only an id</title>
+    <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Inline <strong>XHTML</strong> content.</p></div></content>
+  </entry>
+</feed>

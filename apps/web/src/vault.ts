@@ -5,7 +5,12 @@ import type { McpStatus, VaultServiceContract } from "@lydie/bridge-fs/service";
 import { serviceClient, toPlatformError } from "@lydie/platform";
 import type { ServiceChannel, ServiceDefinition } from "@lydie/platform";
 import type { Observable } from "@lydie/plugin-api";
-import type { FolderSettings, McpServerStatus, VaultApi } from "@lydie/plugin-api/hosted";
+import type {
+  FolderSettings,
+  McpServerStatus,
+  VaultApi,
+  VersionHistoryState,
+} from "@lydie/plugin-api/hosted";
 
 const OFF: McpServerStatus = { running: false, url: null, tokenPath: null, error: null };
 
@@ -26,6 +31,7 @@ async function folderSettings(
   };
   // The stream sends the current settings, then every change (from any window).
   client.subscribe("settings", null, update, () => {});
+  const versionHistory = await historyState(client);
   return {
     get: async () => {
       update(await client.request("settings", null));
@@ -41,6 +47,36 @@ async function folderSettings(
         throw new Error(toPlatformError(error).detail);
       }
     },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    ...(versionHistory ? { versionHistory } : {}),
+  };
+}
+
+// What keeps version history on this device; null when the vault service predates it.
+async function historyState(
+  client: ReturnType<typeof serviceClient<VaultServiceContract>>,
+): Promise<Observable<VersionHistoryState> | null> {
+  let current: VersionHistoryState;
+  try {
+    current = await client.request("versionHistory", null);
+  } catch {
+    return null;
+  }
+  const listeners = new Set<() => void>();
+  client.subscribe(
+    "versionHistory",
+    null,
+    (next) => {
+      current = next;
+      for (const listener of [...listeners]) listener();
+    },
+    () => {},
+  );
+  return {
+    get: () => current,
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

@@ -1,6 +1,7 @@
 import type { Attachment } from "@lydie/contract";
+import { useEffect, useState } from "react";
 
-import { useQuerySelect, useWorkspace } from "./react.tsx";
+import { useBackend, useQuerySelect, useWorkspace } from "./react.tsx";
 
 // The workspace's attachments by lowercased file name (the first of a name wins), built once per
 // `attachment.list` result and shared, so a page with many images or covers looks each up rather
@@ -39,4 +40,57 @@ export function useAttachmentNamed(filename: string | null): {
   return found === LOADING
     ? { attachment: null, isLoading: true }
     : { attachment: found, isLoading: false };
+}
+
+function revokeIfObjectUrl(url: string | null) {
+  if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
+}
+
+// Asks for an attachment's URL and hands it to `onUrl`; the returned function cancels. An object
+// URL is revoked on cancel, also when it arrives after the cancel (nobody else will). The effect
+// behind `useAttachmentUrl`, separate so it can be tested without a DOM.
+export function loadAttachmentUrl(
+  resolve: (attachmentId: string) => Promise<string | null>,
+  attachmentId: string,
+  onUrl: (url: string | null) => void,
+): () => void {
+  let live = true;
+  let made: string | null = null;
+  void resolve(attachmentId).then(
+    (url) => {
+      if (!live) return revokeIfObjectUrl(url);
+      made = url;
+      onUrl(url);
+    },
+    () => {
+      if (live) onUrl(null);
+    },
+  );
+  return () => {
+    live = false;
+    revokeIfObjectUrl(made);
+  };
+}
+
+const isHttpUrl = (value: string) => /^https?:\/\//i.test(value);
+
+// A URL for `src`: an http(s) URL as is, otherwise the URL of the attachment with that id (null
+// while it loads or when its bytes are not on this device). The URL is for the current `ref`
+// only: a changed ref shows null until its own URL arrives, and an object URL is revoked once
+// it is no longer shown or the component unmounts.
+export function useAttachmentUrl(ref: string | null): string | null {
+  const backend = useBackend();
+  const id = ref && !isHttpUrl(ref) ? ref : null;
+  const [made, setMade] = useState<{ id: string; url: string | null } | null>(null);
+  useEffect(() => {
+    if (!id) return;
+    return loadAttachmentUrl(
+      (attachmentId) => backend.attachments.url(attachmentId),
+      id,
+      (url) => setMade({ id, url }),
+    );
+  }, [backend, id]);
+  if (!ref) return null;
+  if (!id) return ref;
+  return made?.id === id ? made.url : null;
 }

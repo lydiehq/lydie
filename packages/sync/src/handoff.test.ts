@@ -461,7 +461,12 @@ describe("hand-off", () => {
         properties: Array<{ id: string; type: string; key: string; config: unknown }>;
         views: Array<{ id: string; type: string; name: string; config: unknown }>;
       };
-      expect(definition.config).toEqual({ filter: null, templateIds: [template.id], extra: {} });
+      expect(definition.config).toEqual({
+        filter: null,
+        source: null,
+        templateIds: [template.id],
+        extra: {},
+      });
       expect(definition.properties.map((x) => [x.id, x.type, x.key])).toEqual([
         [p.name, "title", "name"],
         [p.status, "select", "status"],

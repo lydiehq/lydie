@@ -21,6 +21,7 @@ import type { DragEvent } from "react";
 import { useAgentRows } from "../AgentRun.tsx";
 import { Card } from "../Card.tsx";
 import { useViewContext } from "../context.tsx";
+import { OBJECT_COVER_HEIGHT } from "../CoverObject.tsx";
 import {
   BOARD_CARD,
   BOARD_COLUMN,
@@ -269,7 +270,12 @@ function BoardColumn({
     view.config.layout.colorColumns && option
       ? OPTION_COLORS[option.color]
       : `${BOARD_COLUMN_BG} data-drop-target:bg-gray-950/[0.06]`;
-  const coverHeight = view.config.layout.cover ? 120 : 0;
+  const viewLayout = view.config.layout;
+  const coverHeight = !viewLayout.cover
+    ? 0
+    : viewLayout.coverStyle === "book" || viewLayout.coverStyle === "cassette"
+      ? OBJECT_COVER_HEIGHT
+      : 120;
   const manual = view.config.sorts.length === 0;
   const layout = useMemo(
     () =>

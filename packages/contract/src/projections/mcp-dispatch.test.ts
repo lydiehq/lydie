@@ -257,3 +257,30 @@ describe("document links", () => {
     expect(JSON.stringify(deleted)).not.toContain('"url"');
   });
 });
+
+describe("what the directories check in a tool list", () => {
+  const tools = createMcpDispatcher(operations).tools;
+
+  it("gives every tool an annotations.title, the same as its title", () => {
+    for (const tool of tools) expect(tool.annotations.title, tool.name).toBe(tool.title);
+  });
+
+  it("states a type on every top-level parameter, without a bare $ref", () => {
+    for (const tool of tools) {
+      const properties = (tool.inputSchema.properties ?? {}) as Record<
+        string,
+        Record<string, unknown>
+      >;
+      for (const [key, schema] of Object.entries(properties)) {
+        expect(schema.$ref, `${tool.name}.${key}`).toBeUndefined();
+        const typed = schema.type ?? schema.anyOf ?? schema.oneOf ?? schema.enum ?? schema.const;
+        expect(typed, `${tool.name}.${key}`).toBeDefined();
+      }
+      // Every ref left points to a definition the tool carries.
+      const defs = (tool.inputSchema.$defs ?? {}) as Record<string, unknown>;
+      for (const [, name] of JSON.stringify(tool.inputSchema).matchAll(/"#\/\$defs\/([^"]+)"/g)) {
+        expect(defs[name!], `${tool.name} → ${name}`).toBeDefined();
+      }
+    }
+  });
+});

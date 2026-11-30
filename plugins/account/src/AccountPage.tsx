@@ -22,7 +22,8 @@ export function AccountPage() {
   const { api, state } = useAccount();
   const details = useObservable(api?.sync?.details);
   if (!api) return <EmptyState title="Accounts are not available in this window" />;
-  if (state.status === "signed-out") {
+  // An expired session shows as signed out.
+  if (state.status !== "signed-in") {
     return (
       <EmptyState
         title="Not signed in"
@@ -61,19 +62,7 @@ export function AccountPage() {
               {state.user.email}
             </span>
           </SettingsRow>
-          <SettingsRow
-            label={state.status === "expired" ? "Session expired" : "Signed in"}
-            description={
-              state.status === "expired"
-                ? "Changes are kept on this device until you sign in again."
-                : undefined
-            }
-          >
-            {state.status === "expired" && (
-              <Button size="sm" onPress={() => app.overlays.open("account.signIn")}>
-                Sign in again
-              </Button>
-            )}
+          <SettingsRow label="Signed in">
             <Button size="sm" variant="secondary" onPress={() => void api.signOut()}>
               Sign out
             </Button>

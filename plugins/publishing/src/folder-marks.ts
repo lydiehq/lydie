@@ -51,6 +51,8 @@ export function watchFolderMarks(app: AppApi): () => void {
   if (!account || account.scope.kind !== "hosted") return () => {};
   let stopped = false;
   refresh = async () => {
+    // Session ended or signed out: the marks stay as they were until the next sign-in.
+    if (account.state.get().status !== "signed-in") return;
     try {
       const { publications } = await account.call("publication.list", {
         workspaceId: app.workspace.workspaceId,
@@ -65,8 +67,16 @@ export function watchFolderMarks(app: AppApi): () => void {
   void refresh();
   const timer = setInterval(refreshFolderMarks, 60_000);
   window.addEventListener("focus", refreshFolderMarks);
+  // Signed in again: catch up at once instead of on the next minute.
+  let was = account.state.get().status;
+  const offState = account.state.subscribe(() => {
+    const now = account.state.get().status;
+    if (now === "signed-in" && was !== "signed-in") refreshFolderMarks();
+    was = now;
+  });
   return () => {
     stopped = true;
+    offState();
     refresh = null;
     clearInterval(timer);
     window.removeEventListener("focus", refreshFolderMarks);

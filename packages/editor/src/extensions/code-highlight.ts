@@ -200,13 +200,15 @@ export function applyCodeHighlight(
     addDecorations.push(...built.decorations);
     addBlocks.push(built.block);
   }
+  // Read before add/remove: they null the entries of the array they are given that belong inside
+  // a child node (a code block in a callout, a list, a blockquote), so it is not usable after.
+  const stale = value.stale || addBlocks.some((d) => (d.spec as BlockSpec).guess?.stale === true);
   // In document order, as changedTextblocks gives them: DecorationSet#add walks the document once
   // and drops node decorations that come out of order.
   if (removeDecorations.length) decorations = decorations.remove(removeDecorations);
   if (addDecorations.length) decorations = decorations.add(doc, addDecorations);
   if (removeBlocks.length) blocks = blocks.remove(removeBlocks);
   if (addBlocks.length) blocks = blocks.add(doc, addBlocks);
-  const stale = value.stale || addBlocks.some((d) => (d.spec as BlockSpec).guess?.stale === true);
   return { decorations, blocks, stale };
 }
 

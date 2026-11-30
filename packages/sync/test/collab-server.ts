@@ -33,7 +33,13 @@ export type TestCollabServer = {
 };
 
 // Tokens are "<user>" or "<user>#<anything>"; access is per (user, document), default "edit".
-export async function startTestCollabServer(port = 0): Promise<TestCollabServer> {
+// `messageDelayMs`: each incoming message waits this long in a `beforeHandleMessage` hook, as the
+// core's access checks make it wait, so a document's messages are handled some time after they
+// arrive.
+export async function startTestCollabServer(
+  port = 0,
+  options: { messageDelayMs?: number } = {},
+): Promise<TestCollabServer> {
   const stored = new Map<string, Uint8Array>();
   const access = new Map<string, Level>();
   const staleTokens = new Set<string>();
@@ -52,6 +58,13 @@ export async function startTestCollabServer(port = 0): Promise<TestCollabServer>
       connectionConfig.readOnly = level === "view" || level === "comment";
       return { user, level };
     },
+    ...(options.messageDelayMs
+      ? {
+          async beforeHandleMessage() {
+            await new Promise((resolve) => setTimeout(resolve, options.messageDelayMs));
+          },
+        }
+      : {}),
     async onLoadDocument({ documentName, document }) {
       const state = stored.get(documentName);
       if (state) Y.applyUpdate(document, state);

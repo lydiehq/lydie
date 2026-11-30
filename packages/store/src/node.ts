@@ -4,7 +4,7 @@
 /// <reference path="./better-sqlite3.d.ts" />
 // Node driver: Electron main, CLI, local MCP server and tests. Uses better-sqlite3 in a worker thread.
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { Worker } from "node:worker_threads";
 
@@ -114,6 +114,20 @@ export function createDirectoryBlob(dir: string): Blob {
       } catch {
         return false;
       }
+    },
+    // Keys with their files' mtimes; temporary files of interrupted writes are not keys.
+    async list() {
+      const out: { key: string; modifiedAt: number }[] = [];
+      const shards = await readdir(dir, { withFileTypes: true }).catch(() => []);
+      for (const shard of shards) {
+        if (!shard.isDirectory()) continue;
+        for (const name of await readdir(join(dir, shard.name))) {
+          if (!/^[0-9a-zA-Z_-]{8,128}$/.test(name) || name.slice(0, 2) !== shard.name) continue;
+          const info = await stat(join(dir, shard.name, name)).catch(() => null);
+          if (info?.isFile()) out.push({ key: name, modifiedAt: info.mtimeMs });
+        }
+      }
+      return out;
     },
   };
 }

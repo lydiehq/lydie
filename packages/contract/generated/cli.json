@@ -817,7 +817,7 @@
       ],
       "operation": "attachment.create",
       "summary": "Add an attachment",
-      "description": "Records an attachment whose bytes are already stored under their SHA-256 (the Blob port locally, an upload URL when hosted). Several attachments may share the same bytes.",
+      "description": "Records an attachment whose bytes are already stored under their SHA-256 (the Blob port locally, an upload URL when hosted). Several attachments may share the same bytes. To show it in a document, write `![[<filename>]]` in the body (as the app does), or `![alt](attachment:<id>)` to point at this attachment by id.",
       "readOnly": false,
       "destructive": false,
       "args": [
@@ -1576,7 +1576,7 @@
       ],
       "operation": "database.update",
       "summary": "Update database settings",
-      "description": "Sets the filter applied to every view and the row templates.",
+      "description": "Sets the filter applied to every view, the row templates and the connector rows are synced from (source; null disconnects, the rows stay).",
       "readOnly": false,
       "destructive": false,
       "args": [
@@ -1603,6 +1603,13 @@
           "type": "json",
           "required": false,
           "nullable": false
+        },
+        {
+          "key": "source",
+          "name": "source",
+          "type": "json",
+          "required": false,
+          "nullable": true
         }
       ]
     },

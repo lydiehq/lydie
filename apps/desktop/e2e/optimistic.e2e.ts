@@ -352,6 +352,11 @@ describe.skipIf(!existsSync(join(webBuild, "index.html")))("desktop optimistic p
     await setup.getByRole("alert").filter({ hasText: "at least 4" }).waitFor();
     await setup.getByLabel("PIN or password").fill("2468");
     await setup.getByLabel("Again").fill("2468");
+    // No idle lock: a CI runner has no real input, so the system idle time is always past the
+    // default 5 minutes and the 15 s idle check would lock the app at a random point.
+    await setup.getByRole("button", { name: /Lock when idle/ }).click();
+    await page.getByRole("option", { name: "Never" }).click();
+    await page.getByRole("listbox").waitFor({ state: "detached" });
     // No Touch ID prompt in a test run.
     const touch = setup.getByRole("switch", { name: "Unlock with Touch ID" });
     if ((await touch.count()) > 0 && (await touch.isChecked())) await touch.click({ force: true });

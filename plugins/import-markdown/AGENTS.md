@@ -34,7 +34,8 @@ Licence: AGPL-3.0-only.
 - Other files are attachments. Embeds (`![[photo.png]]`) and images alone in a paragraph
   (`![](assets/photo.png)`) that resolve to one, by path from the top, path from the note, or a
   name found once, become embeds of `importFileRef` (`rewriteAttachments`). Links between notes
-  stay as written and resolve by title.
+  stay as written and resolve by title. Types come from the contract's shared table
+  (`contentTypeOfFile`); shortcuts, programs and OS files are left out (`skipUnattachable`).
 - `.base` and `.canvas` files are left out with a warning.
 
 ## Tests

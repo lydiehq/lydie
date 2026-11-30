@@ -6,40 +6,21 @@ import {
   PageLink,
   useApp,
   useAttachmentNamed,
-  useBackend,
+  useAttachmentUrl,
   useQuery,
 } from "@lydie/plugin-api";
 import type { OpenMode } from "@lydie/plugin-api";
 import { Button, buttonStyles, ExternalLinkRegular } from "@lydie/plugin-api/ui";
-import { useEffect, useState } from "react";
 
 import { useResolved } from "./LinkCard.tsx";
 import { MiniDoc } from "./MiniDoc.tsx";
 import { createNoteFor, follow } from "./open.ts";
 import { isExternalHref, isImageTarget, parseWikiTarget, sectionOf } from "./targets.ts";
 
-function useAttachmentUrl(filename: string): { url: string | null; missing: boolean } {
-  const backend = useBackend();
+function useAttachmentNamedUrl(filename: string): { url: string | null; missing: boolean } {
   const { attachment, isLoading } = useAttachmentNamed(filename || null);
-  const [url, setUrl] = useState<{ id: string; url: string | null } | null>(null);
-  useEffect(() => {
-    if (!attachment) return;
-    let live = true;
-    let made: string | null = null;
-    void backend.attachments.url(attachment.id).then((u) => {
-      made = u;
-      if (live) setUrl({ id: attachment.id, url: u });
-      else if (u?.startsWith("blob:")) URL.revokeObjectURL(u);
-    });
-    return () => {
-      live = false;
-      if (made?.startsWith("blob:")) URL.revokeObjectURL(made);
-    };
-  }, [backend, attachment]);
-  return {
-    url: attachment && url?.id === attachment.id ? url.url : null,
-    missing: !isLoading && !attachment,
-  };
+  const url = useAttachmentUrl(attachment?.id ?? null);
+  return { url: attachment ? url : null, missing: !isLoading && !attachment };
 }
 
 // Heights of the images shown so far: an attachment's URL is made asynchronously, and a page
@@ -48,7 +29,7 @@ const imageHeights = new Map<string, number>();
 
 function ImageEmbed({ target }: { target: string }) {
   const external = isExternalHref(target);
-  const local = useAttachmentUrl(external ? "" : target);
+  const local = useAttachmentNamedUrl(external ? "" : target);
   const src = external ? target : local.url;
   const height = imageHeights.get(target);
   if (!src) {

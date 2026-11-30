@@ -1414,6 +1414,15 @@ export const FolderOpenRegular = createIcon("FolderOpenRegular", [
   ],
 ]);
 
+export const ComputerRegular = createIcon("ComputerRegular", [
+  [
+    "path",
+    {
+      fill: "currentColor",
+      d: "M15 18v1h1c.271.018.511.096.707.293.655.655.162 1.65-.707 1.707H8c-.869-.057-1.362-1.052-.707-1.707.196-.197.436-.275.707-.293h1v-1H4.943c-1.1-.063-1.88-.843-1.943-1.943V4.943c.034-.593.275-1.131.745-1.508.352-.282.753-.409 1.198-.435h14.114l.401.046c.9.21 1.49.995 1.542 1.897v11.114c-.063 1.1-.843 1.88-1.943 1.943Zm-4 0v1h2v-1ZM5.006 5.006v10.988h13.988V5.006Z",
+    },
+  ],
+]);
 export const CloudRegular = createIcon("CloudRegular", [
   [
     "path",

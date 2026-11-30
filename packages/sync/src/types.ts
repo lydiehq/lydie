@@ -30,6 +30,7 @@ export type BlobPort = {
   get(key: string): Promise<Uint8Array | null>;
   delete(key: string): Promise<void>;
   has?(key: string): Promise<boolean>;
+  list?(): Promise<{ key: string; modifiedAt: number }[]>;
 };
 
 export type Listener<T> = (value: T) => void;

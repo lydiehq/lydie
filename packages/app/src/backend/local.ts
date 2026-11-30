@@ -19,7 +19,7 @@ import type {
   LiveState,
   OperationOptions,
 } from "@lydie/plugin-api";
-import { addAttachment, uuid } from "@lydie/runtime";
+import { addAttachment, BLOB_GRACE_MS, scheduleBlobCollection, uuid } from "@lydie/runtime";
 import type { Blob as BlobPort, Events, Runtime } from "@lydie/runtime";
 import { queries } from "@lydie/store";
 import type { LiveQuery, Store, StoreQuery } from "@lydie/store";
@@ -197,6 +197,7 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
     for (const listener of [...changed]) listener(events);
   };
   const offEvents = options.events?.subscribe(signalChange);
+  const blobCollection = collectReleasedBlobs(options, info.mode);
 
   // Optimistic paint: renames and moves patch the cached results of the live queries that show
   // them before the database round trip (a worker hop and a re-query on the web); the store's
@@ -504,11 +505,54 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
     },
     async close() {
       offEvents?.();
+      await blobCollection?.stop();
       changed.clear();
       registry.close();
     },
   };
   return backend;
+}
+
+// Deletes attachment bytes this database released (`attachment.purged` with `bytesRemoved`) once
+// no row has used them for the grace period (see `collectBlobs`). Only those keys: the blob store
+// may be shared with databases this one cannot see (the browser's attachments folder holds the
+// bytes of every local and synced database), so "not referenced here" does not mean unused.
+// Released keys are remembered in memory, so bytes released just before a reload stay. A synced
+// database leaves its bytes to the server and the sync peer.
+function collectReleasedBlobs(
+  options: LocalBackendOptions,
+  mode: BackendInfo["mode"],
+): { stop(): Promise<void> } | null {
+  const { blob, events, store } = options;
+  if (mode !== "local" || !blob?.list || !events) return null;
+  const released = new Map<string, number>();
+  let gc: ReturnType<typeof scheduleBlobCollection> | null = null;
+  const off = events.subscribe((batch) => {
+    for (const event of batch) {
+      if (event.type !== "attachment.purged") continue;
+      const data = event.data as { sha256: string; bytesRemoved: boolean };
+      if (data.bytesRemoved) released.set(data.sha256, Date.now());
+    }
+    if (released.size === 0 || gc) return;
+    gc = scheduleBlobCollection(
+      { db: store.ports.db, blob },
+      {
+        keys: () => {
+          const cutoff = Date.now() - BLOB_GRACE_MS;
+          return [...released].filter(([, at]) => at <= cutoff).map(([key]) => key);
+        },
+        onResult: (result) => {
+          for (const key of [...result.deleted, ...result.referenced]) released.delete(key);
+        },
+      },
+    );
+  });
+  return {
+    async stop() {
+      off();
+      await gc?.stop();
+    },
+  };
 }
 
 // Windows of a database view come and go as a list scrolls; each live one re-runs on every

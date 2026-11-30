@@ -6,6 +6,7 @@
 import type { AppApi } from "@lydie/plugin-api";
 import type { AccountApi, HostedWorkspaceSummary } from "@lydie/plugin-api/hosted";
 
+import { errorMessage } from "./format.ts";
 import type { HandoffProps } from "./HandoffDialog.tsx";
 import { readCloud, readCopied } from "./local-notice.ts";
 
@@ -74,14 +75,74 @@ function defaultCloud(
   );
 }
 
+export type ContinueOptions = {
+  then: "handoff" | null;
+  how: "sign-in" | "sign-up" | "start";
+  // How long a question the device asks itself (pages changed here, the dry run) may take before
+  // it is answered "unknown". Tests shorten it.
+  waitMs?: number;
+};
+
 // What the device knows for `afterSignIn`, then doing what it says. `how: "start"` is a window
 // opening signed in, on a device that never got to a cloud workspace: only a move is carried
 // out (a sign-up whose move was interrupted, or whose page was closed first), nothing is asked.
-export async function continueAfterSignIn(
+// Never rejects and never stays silent: the sign-in dialog has closed by the time this runs, so
+// a failure here is a toast with "Try again", not an error on a dialog nobody sees.
+export function continueAfterSignIn(
   app: AppApi,
   api: AccountApi,
-  options: { then: "handoff" | null; how: "sign-in" | "sign-up" | "start" },
+  options: ContinueOptions,
 ): Promise<void> {
+  const again = () => void continueAfterSignIn(app, api, options);
+  return decideAndDo(app, api, options).then(
+    (outcome) => {
+      if (outcome !== "unlisted") return;
+      app.notify({
+        kind: "error",
+        title: "Signed in, but Lydie Cloud did not answer",
+        description: "Your notes are still here. Try again to move them to Lydie Cloud.",
+        action: { label: "Try again", onPress: again },
+        duration: Infinity,
+      });
+    },
+    (error: unknown) => {
+      console.error("After signing in", error);
+      app.notify({
+        kind: "error",
+        title: "Signed in, but setting up Lydie Cloud stopped",
+        description: errorMessage(error),
+        action: { label: "Try again", onPress: again },
+        duration: Infinity,
+      });
+    },
+  );
+}
+
+// `work`, or `fallback` when it fails or takes longer than `ms`.
+function within<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(fallback);
+      },
+    );
+  });
+}
+
+const WAIT_MS = 8000;
+
+async function decideAndDo(
+  app: AppApi,
+  api: AccountApi,
+  options: ContinueOptions,
+): Promise<"done" | "unlisted"> {
+  const wait = options.waitMs ?? WAIT_MS;
   const local = api.localWorkspaces().find((w) => w.current);
   const handoff = api.scope.kind === "local" ? api.handoff : null;
   const canHandoff = handoff !== null;
@@ -89,26 +150,39 @@ export async function continueAfterSignIn(
   const seen = readCloud(app);
   const copied = local ? readCopied(app, local.id) : null;
   const remembered = copied?.workspaceId ?? seen?.workspaceId ?? null;
-  const [workspaces, changed] = handoff
-    ? await Promise.all([
-        // Once more on a failure: on a phone the first request after the page came back from a
-        // sign-in is the one most likely to meet a flaky network.
-        api
-          .workspaces()
-          .catch(() => api.workspaces())
-          .catch(() => null),
-        // Since a cloud workspace was last open on this device.
-        handoff.changedSince?.(seen?.at ?? null).catch(() => null) ?? null,
-      ])
-    : [null, null];
+  // An account made a moment ago has no cloud workspace: nothing to list or count first.
+  const fresh = options.how === "sign-up";
+  const [workspaces, changed] = !handoff
+    ? [null, null]
+    : fresh
+      ? [[], null]
+      : await Promise.all([
+          // Once more on a failure: on a phone the first request after the page came back from
+          // a sign-in is the one most likely to meet a flaky network.
+          within(
+            api.workspaces().catch(() => api.workspaces()),
+            wait * 2,
+            null,
+          ),
+          // Since a cloud workspace was last open on this device. A local database that does not
+          // answer must not hold up the rest.
+          handoff.changedSince ? within(handoff.changedSince(seen?.at ?? null), wait, null) : null,
+        ]);
+  // Signed in from a local window just now, and where to go is unknown: say so, instead of a
+  // toast that says all is well. (A window starting offline just stays as it is.)
+  if (handoff && workspaces === null && options.how !== "start" && options.then !== "handoff") {
+    return "unlisted";
+  }
   // A device that never got to a cloud workspace, and an account whose own one is empty: a move
   // that created it and stopped there. The dry run says how many pages it has.
   let empty: string | null = null;
   const own = workspaces?.length ? defaultCloud(workspaces, remembered) : null;
   if (handoff && moves && remembered === null && own && own.role !== "guest") {
-    const planned = await handoff
-      .plan({ workspaceId: own.id, workspaceName: own.name })
-      .catch(() => null);
+    const planned = await within(
+      handoff.plan({ workspaceId: own.id, workspaceName: own.name }),
+      wait,
+      null,
+    );
     if (planned?.summary.targetDocuments === 0) empty = own.id;
   }
   const next = afterSignIn({
@@ -140,4 +214,5 @@ export async function continueAfterSignIn(
   } else {
     app.notify({ title: options.how === "sign-up" ? "Account created" : "Signed in" });
   }
+  return "done";
 }

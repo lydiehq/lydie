@@ -30,9 +30,9 @@ export const buttonStyles = tv({
       // label; hover and press dim it a little.
       primary:
         "border border-transparent bg-gray-800 text-surface hover:bg-gray-700 pressed:bg-gray-600 dark:bg-white dark:hover:bg-gray-950 dark:pressed:bg-gray-900 disabled:opacity-40",
-      // Raised on a hairline border that strengthens on hover.
+      // Raised on a hairline border that strengthens on hover, its face lit from above.
       secondary:
-        "surface-depth bg-elevated text-gray-900 not-data-current:hover:border-gray-950/12 disabled:bg-gray-100 disabled:text-gray-500",
+        "surface-depth surface-sheen bg-elevated text-gray-900 not-data-current:hover:border-gray-950/12 disabled:bg-gray-100 disabled:text-gray-500",
       // Selected (`data-current`) is a flat grey; hover is fainter, or every hovered item of the
       // set would look selected.
       ghost:

@@ -3,10 +3,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { addAttachment } from "@lydie/runtime";
+import { addAttachment, collectBlobs } from "@lydie/runtime";
 
 import { cleanup, fixtureVault, openTestVault, snapshot } from "./test-utils.ts";
 import type { Vault } from "./vault.ts";
+
+const HOUR = 3_600_000;
 
 afterEach(cleanup);
 
@@ -299,7 +301,49 @@ describe("attachments", () => {
       await vault.runtime.ops.attachment.delete({ id });
       await vault.runtime.ops.attachment.purge({ id });
     }
+    // Released, not deleted yet: the collector deletes them after a grace period.
+    expect(snapshot(folder)).toEqual({ "Note.md": "n\n", "attachments/photo.png": "PNGDATA" });
+    const gc = { db: vault.store.ports.db, blob: vault.blob };
+    expect((await collectBlobs(gc)).deleted).toEqual([]);
+    expect((await collectBlobs(gc, { now: Date.now() + HOUR })).deleted).toEqual([a.sha256]);
     expect(snapshot(folder)).toEqual({ "Note.md": "n\n" });
+  });
+
+  test("bytes purged and added again before the collector runs are kept", async () => {
+    const folder = fixtureVault({ "Note.md": "n\n" });
+    const vault = await openTestVault(folder);
+    const input = {
+      workspaceId: vault.workspaceId,
+      filename: "photo.png",
+      contentType: "image/png",
+      data: new TextEncoder().encode("PNGDATA"),
+    };
+    const a = await addAttachment(vault.runtime, vault.blob, input);
+    await vault.runtime.ops.attachment.delete({ id: a.id });
+    await vault.runtime.ops.attachment.purge({ id: a.id });
+    const b = await addAttachment(vault.runtime, vault.blob, { ...input, filename: "again.png" });
+    await vault.bridge.idle();
+    // The released file is taken back, not copied.
+    expect(snapshot(folder)).toEqual({ "Note.md": "n\n", "attachments/photo.png": "PNGDATA" });
+    expect(JSON.parse(read(folder, ".lydie/attachments.json"))[b.id].path).toBe(
+      "attachments/photo.png",
+    );
+    const gc = { db: vault.store.ports.db, blob: vault.blob };
+    expect((await collectBlobs(gc, { now: Date.now() + HOUR })).deleted).toEqual([]);
+    expect(await vault.blob.get(b.sha256)).toEqual(input.data);
+    expect(existsSync(join(folder, ".lydie", "staging", b.sha256))).toBe(false);
+  });
+
+  test("the collector deletes staged bytes no attachment uses", async () => {
+    const folder = fixtureVault({ "Note.md": "n\n" });
+    const vault = await openTestVault(folder);
+    const key = "f".repeat(64);
+    await vault.blob.put(key, new TextEncoder().encode("orphan"));
+    const gc = { db: vault.store.ports.db, blob: vault.blob };
+    expect(await vault.blob.list!()).toEqual([{ key, modifiedAt: expect.any(Number) }]);
+    expect((await collectBlobs(gc)).deleted).toEqual([]);
+    expect((await collectBlobs(gc, { now: Date.now() + HOUR })).deleted).toEqual([key]);
+    expect(await vault.blob.has!(key)).toBe(false);
   });
 });
 

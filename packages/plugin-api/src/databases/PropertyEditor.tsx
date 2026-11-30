@@ -2,7 +2,13 @@
 // Editors for one property value, by type. Rendered inside a popover by the caller (a table cell,
 // the properties panel, a card). `onChange` writes (an operation); `onClose` tells the caller why
 // editing ended so a grid can move on (Enter, Tab) or stay (Escape).
-import { COLORS, convertValue } from "@lydie/contract";
+import {
+  attachmentRefusal,
+  COLORS,
+  contentTypeOfFile,
+  convertValue,
+  describeSkippedFiles,
+} from "@lydie/contract";
 import type { Color, PropertyValue, RelatedRow, SelectOption } from "@lydie/contract";
 import {
   AttachmentRegular,
@@ -788,13 +794,19 @@ function FilesEditor({ property, value, onChange, onClose }: PropertyEditorProps
             const file = event.target.files?.[0];
             if (!file) return;
             setError(null);
+            const contentType = contentTypeOfFile(file.name, file.type);
+            const hosted = backend.info.mode === "synced";
+            if (attachmentRefusal({ name: file.name, contentType }, { hosted, importing: false })) {
+              setError(describeSkippedFiles([file.name]));
+              return;
+            }
             void file
               .arrayBuffer()
               .then((buffer) =>
                 backend.attachments.add({
                   workspaceId: backend.info.workspaceId,
                   filename: file.name,
-                  contentType: file.type || "application/octet-stream",
+                  contentType,
                   data: new Uint8Array(buffer),
                 }),
               )

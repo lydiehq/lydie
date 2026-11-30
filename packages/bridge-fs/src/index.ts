@@ -32,6 +32,8 @@ export type {
   LinkFormat,
   LinkPath,
   NewNoteLocation,
+  VersionHistory,
+  VersionHistoryState,
 } from "./settings.ts";
 export type { McpControl, VaultHandlers } from "./serve.ts";
 export { VAULT_SERVICE, vaultService } from "./service.ts";

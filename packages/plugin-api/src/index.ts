@@ -18,6 +18,7 @@ export * from "./keys.ts";
 export * from "./fuzzy.ts";
 export * from "./dates.ts";
 export * from "./paths.ts";
+export * from "./entities.ts";
 export * from "./routes.ts";
 export * from "./placement.ts";
 export * from "./trash.ts";
@@ -48,6 +49,8 @@ export type {
 } from "@lydie/contract";
 // Ids, in either spelling.
 export { normalizeId } from "@lydie/contract";
+// The attachment an image or link points at by id (`attachment:<id>`, an API attachment URL).
+export { attachmentIdIn } from "@lydie/contract";
 // Pages by path.
 export { docIdOf, docPath, HOME_PATH, parseDocPath } from "@lydie/contract";
 // The Getting started page a new workspace starts with (its id is derived from the workspace id).
@@ -55,6 +58,15 @@ export { GETTING_STARTED_TITLE, gettingStartedId, parseActorRef } from "@lydie/c
 // Who did something, as the ref that filters take (`activity.list`'s `actors`); every kind of
 // activity row, and which of them are changes to the workspace itself (hosted workspaces).
 export { ACTIVITY_TYPES, actorRef, isWorkspaceActivityType } from "@lydie/contract";
+// Which files can be attachments (a cloud workspace's core accepts only some types), a file's
+// type from its name when the browser does not say, and the one line naming skipped files.
+export {
+  attachmentRefusal,
+  contentTypeOfFile,
+  describeSkippedFiles,
+  isAttachableContentType,
+} from "@lydie/contract";
+export type { AttachmentRefusal } from "@lydie/contract";
 export type { AnyExtension, Editor, JSONContent, SlashCommandItem } from "@lydie/editor";
 // Threads: rows to threads, authorship, and finding a quoted passage in a text.
 export { assembleThreads, describeQuote, findQuote, sameAuthor } from "@lydie/contract";
