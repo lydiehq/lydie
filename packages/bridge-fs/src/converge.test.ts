@@ -10,7 +10,7 @@ import {
   renameSync,
   writeFileSync,
 } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 
@@ -38,7 +38,7 @@ function mdFiles(root: string): string[] {
       if (d.name.startsWith(".")) continue;
       const path = join(dir, d.name);
       if (d.isDirectory()) walk(path);
-      else if (d.name.endsWith(".md")) out.push(relative(root, path));
+      else if (d.name.endsWith(".md")) out.push(relative(root, path).split(sep).join("/"));
     }
   };
   walk(root);
