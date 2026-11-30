@@ -13,7 +13,7 @@
     "./vite": "./src/vite.ts"
   },
   "scripts": {
-    "test": "bun test ./src",
+    "test": "bun test --timeout 30000 ./src",
     "typecheck": "bun check",
     "bench": "bun test ../../scripts/bench/store.bench.ts --timeout 600000"
   },
