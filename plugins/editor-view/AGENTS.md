@@ -80,8 +80,9 @@ Loads the body with `useQuery("doc.get", { includeBody })`, converts with `app.e
   follow) turns by `data-over-cover` (the cover's `data-cover-tone`, dark until known) once the
   edge passes the bar's middle. There is no fade over the cover. A colour cover
   (`data-cover-color`) tints the tab (`useSetTabTint`, not in a host's panel) with its computed
-  background, mixed toward the card's colour as the edge crosses the bar, so tab and cover read
-  as one and part smoothly. Pulled past the top (macOS rubber-banding), the gap above a colour
+  background while any of the cover still reaches the card's top, mixed toward the card's colour
+  only over its last 12 px (`TINT_FADE`), so the tab is always the colour that touches it (faded
+  by the edge's way through the bar, it stood dimmed over a strip of the full colour). Pulled past the top (macOS rubber-banding), the gap above a colour
   cover shows its colour: an underlay behind the scroll container (content above the top is not
   drawn, so the cover cannot run on upward), as tall as the cover is on screen less
   `UNDERLAY_SLACK`, so it stays behind the cover when it follows scrolling a frame late. It sets `--page-bar-overlay` (the bar's height) meanwhile, which the

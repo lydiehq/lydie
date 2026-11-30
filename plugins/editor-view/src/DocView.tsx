@@ -238,6 +238,9 @@ const BAR_OVERLAY = { "--page-bar-overlay": "2.25rem" } as CSSProperties;
 // How far short of the cover's bottom edge the underlay stops: more than a frame of fast scrolling.
 const UNDERLAY_SLACK = 60;
 
+// Over how many px of the cover left at the card's top the tab fades back to the card's colour.
+const TINT_FADE = 12;
+
 // A host's panel has no tab of its own to tint.
 const NO_TINT = () => {};
 
@@ -259,8 +262,9 @@ type CoverGeometry = {
 // Scrolling is followed without a render, from `scrollTop` alone: the bar's surface (`surface`, a
 // layer under its controls) moves with the cover's bottom edge as it passes through the bar, so
 // the bar is the page's colour exactly where the cover has gone; the ink turns once the edge
-// passes the bar's middle; and over the same stretch a colour cover's tab fades from the cover's
-// colour to the card's (`setTint`). The editor's own changes are skipped: they never move the cover.
+// passes the bar's middle; and a colour cover's tab takes the cover's colour while the cover still
+// reaches the top, fading to the card's over its last few px (`setTint`). The editor's own changes
+// are skipped: they never move the cover.
 //
 // Pulled past the top (macOS rubber-banding), the scroll container's content moves down and what is
 // behind the container shows above the cover; content above the top is not drawn, so the cover
@@ -310,12 +314,16 @@ function useCoverBar(
       const over = edge > barHeight / 2;
       if (over) b.dataset.overCover = tone;
       else delete b.dataset.overCover;
-      if (!color || edge === 0) return tint(null);
-      const share = Math.round((edge / barHeight) * 100);
+      // The tab is what touches it at the card's top: the cover's colour while any of the cover
+      // is there, fading only over its last TINT_FADE px. Faded by the edge's way through the bar,
+      // it stood dimmed over a strip of the full colour.
+      const reach = bottom - scroller.scrollTop;
+      if (!color || reach <= 0) return tint(null);
+      const share = Math.round(Math.min(1, reach / TINT_FADE) * 100);
       tint({
         color:
           share === 100 ? color : `color-mix(in srgb, ${color} ${share}%, var(--color-surface))`,
-        ...(over ? { tone } : {}),
+        ...(share > 50 ? { tone } : {}),
       });
     };
     const measure = () => {
@@ -835,7 +843,7 @@ function DocEditor({
         />
       )}
       <DocumentSlots slot="top" docId={id} />
-      {/* The body's column (editor-content.css: 680px blocks, 1rem padding; full width: 5rem
+      {/* The body's column (editor-content.css: 720px blocks, 1rem padding; full width: 5rem
           padding), so the text lines up. */}
       <div className={`${pageColumnClass(fullWidth)} pt-12 in-data-collection:pt-7`}>
         <TitleField
