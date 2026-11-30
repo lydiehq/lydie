@@ -61,12 +61,18 @@ whenServerHas(store, docId, signal)   // resolves once the page's access row has
 
 // Sync engine
 createHostedSync({ store, api, session, blob?, put?, backoff?, powersync? }): HostedSync
+  // powersync: { retryDelayMs?, crudUploadThrottleMs?, connectTimeoutMs? (30 s) } | false
+  // start() starts uploading before PowerSync connects (uploads go to the API). A connect that
+  // has not returned after connectTimeoutMs means PowerSync's workers are stuck (it does not
+  // wait for the network): the status is "error" with STALLED_MESSAGE and `stalled: true`
+  // unless PowerSync syncs anyway, so the window shows what it has instead of "offline" and
+  // skeletons for good, and the web app can offer to reload its tabs.
   // { connector, attachments, status: Observable<SyncStatus>, rejected, warnings, dismissRejected(ids?),
   //   start(), stop(), flush() }
   // rejected changes are saved in store.meta ("sync_rejected") and come back after a restart
   // until dismissed (LYD-188)
 SyncStatus { state: signed-out|auth-expired|offline|connecting|syncing|synced|error, pendingOperations,
-  pendingUploads, uploading, conflicts, rejected, lastSyncedAt, error, retryAt,
+  pendingUploads, uploading, conflicts, rejected, lastSyncedAt, error, retryAt, stalled,
   awaitingFirstSync /* signed in, not "error", and no full sync since the engine was created
     (PowerSync's lastSyncedAt is older): the window's data may not be here yet */ }
 toBackendStatus(status) -> plugin-api BackendStatus shape; deriveStatus(facts)

@@ -104,10 +104,16 @@ export function SyncDetailsBody({ details }: { details: SyncDetails }) {
             Sign in
           </Button>
         )}
-        {(details.state === "error" || details.state === "offline" || details.retryAt) && (
-          <Button size="xs" variant="secondary" onPress={() => api?.sync?.retry()}>
-            Retry now
+        {details.stuck && api?.sync?.reloadTabs ? (
+          <Button size="xs" variant="secondary" onPress={() => api.sync?.reloadTabs?.()}>
+            Reload Lydie tabs
           </Button>
+        ) : (
+          (details.state === "error" || details.state === "offline" || details.retryAt) && (
+            <Button size="xs" variant="secondary" onPress={() => api?.sync?.retry()}>
+              Retry now
+            </Button>
+          )
         )}
       </div>
     </div>

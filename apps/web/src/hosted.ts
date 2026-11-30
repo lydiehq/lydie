@@ -34,6 +34,7 @@ import type {
   SyncStatus,
 } from "@lydie/sync";
 
+import { reloadAllTabs } from "./reload-tabs.ts";
 import { rememberWelcome } from "./welcome.ts";
 
 // Where the hosted API is. A relative value (e.g. "/__core") is resolved against the page, so a
@@ -179,6 +180,7 @@ export function syncDetails(sync: HostedSync): Observable<SyncDetails> {
       lastSyncedAt: status.lastSyncedAt,
       error: status.error,
       retryAt: status.retryAt,
+      stuck: status.stalled,
     };
     last = { status, rejected, value };
     return value;
@@ -383,6 +385,7 @@ export function createAccount(options: AccountOptions): AccountApi {
       ? {
           details: syncDetails(options.sync),
           retry: () => void options.sync?.flush().catch(() => {}),
+          reloadTabs: reloadAllTabs,
         }
       : null,
     webUrl: (path) =>
