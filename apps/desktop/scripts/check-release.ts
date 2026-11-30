@@ -11,7 +11,7 @@
 //   notarisation ticket);
 // - win: an NSIS installer per arch with its blockmap, named "-unsigned" unless --signed;
 // - linux: an AppImage and a .deb per arch; the .deb's desktop entry (lydie.desktop: Exec,
-//   the lydie:// handler, StartupWMClass, category) and icons.
+//   the lydie:// handler, StartupWMClass, category, the New Window action) and icons.
 //
 // bun scripts/check-release.ts [--platform mac|win|linux] [--arch arm64,x64] [--signed]
 import { spawnSync } from "node:child_process";
@@ -235,6 +235,9 @@ function checkDebContents(arch: string, deb: string) {
       "Icon=lydie",
       "StartupWMClass=lydie",
       "Categories=Office;",
+      "Actions=new-window;",
+      "[Desktop Action new-window]",
+      "Exec=/opt/Lydie/lydie --new-window",
     ]) {
       check(entry.split("\n").includes(line), `${deb}: lydie.desktop has no "${line}"`);
     }

@@ -62,6 +62,13 @@ const iconPng = join(import.meta.dirname, "build", "icon.png");
 const linuxIcons = join(import.meta.dirname, "build", "icons");
 const entitlements = join(import.meta.dirname, "build", "entitlements.mac.plist");
 
+function newWindowAction(exec: string) {
+  return {
+    entry: { Actions: "new-window;" },
+    desktopActions: { "new-window": { Name: "New Window", Exec: `${exec} --new-window` } },
+  };
+}
+
 function publish(): Configuration["publish"] {
   if (updateUrl) return { provider: "generic", url: updateUrl, channel };
   if (updateRepo === "none") return null;
@@ -198,6 +205,8 @@ const config: Configuration = {
     synopsis: "Notes and documents in Markdown",
     description: "Lydie: a writing app for a folder of Markdown files, or a synced workspace.",
     maintainer: "Lydie",
+    // "New Window" in the dock's and launcher's menu: a new window in the running app.
+    desktop: newWindowAction("/opt/Lydie/lydie"),
     target: [
       { target: "AppImage", arch: ["x64", "arm64"] },
       { target: "deb", arch: ["x64", "arm64"] },
@@ -205,6 +214,9 @@ const config: Configuration = {
     artifactName: "Lydie-${version}-${arch}.${ext}",
   },
   deb: { packageName: "lydie" },
+  // The AppImage starts through AppRun (with electron-builder's default --no-sandbox), and tools
+  // that integrate it rewrite each Exec to the AppImage's path.
+  appImage: { desktop: newWindowAction("AppRun --no-sandbox") },
   publish: publish(),
 };
 

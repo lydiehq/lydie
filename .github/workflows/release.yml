@@ -384,6 +384,15 @@ jobs:
           appimage="release/Lydie-$VERSION-${{ matrix.appimage }}.AppImage"
           chmod +x "$appimage"
           xvfb-run -a bun apps/desktop/scripts/smoke.ts "$appimage"
+          # Its desktop entry, as AppImage integration tools install it.
+          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/$appimage" --appimage-extract lydie.desktop >/dev/null)
+          entry="$RUNNER_TEMP/squashfs-root/lydie.desktop"
+          cat "$entry"
+          for line in 'Exec=AppRun --no-sandbox %U' 'StartupWMClass=lydie' 'Actions=new-window;' \
+            'Exec=AppRun --no-sandbox --new-window'; do
+            grep -qxF "$line" "$entry" || { echo "::error::lydie.desktop in the AppImage has no \"$line\""; exit 1; }
+          done
+          grep -q '^MimeType=.*x-scheme-handler/lydie;' "$entry"
 
       - name: Remove the .deb
         run: |
