@@ -68,6 +68,9 @@ const config: Configuration = {
   productName: "Lydie",
   copyright: "Copyright © Lydie",
   directories: { output: "dist", buildResources: "resources" },
+  // Read by the updater (canInstallUpdates in src/main/update-feed.ts): an unsigned macOS build
+  // cannot install an update, so it offers the release page instead of downloading.
+  extraMetadata: { lydie: { signed: hasCertificate } },
   // The diagnostic page (out/renderer) is development-only and stays out of the package.
   files: [
     "package.json",

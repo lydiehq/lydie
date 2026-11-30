@@ -418,7 +418,17 @@ export type UpdateState =
   | { readonly status: "disabled"; readonly reason: string }
   | { readonly status: "idle" }
   | { readonly status: "checking" }
-  | { readonly status: "available"; readonly version: string }
+  | {
+      readonly status: "available";
+      readonly version: string;
+      // The release's page, for reading its notes or downloading it by hand; null when the feed
+      // has none (a generic feed).
+      readonly releaseUrl: string | null;
+      // Whether this build can install it in place. A macOS build without a Developer ID
+      // signature cannot (Squirrel.Mac installs only an update signed like the running app): it
+      // does not download, and the person installs the release by hand.
+      readonly installable: boolean;
+    }
   | { readonly status: "not-available" }
   | {
       readonly status: "downloading";

@@ -28,6 +28,7 @@ src/main/windows.ts           WindowManager: one window per scope, bounds, title
 src/main/downloads.ts         Electron-free: which `will-download` items are the windows' own `downloads:save`
 src/main/{security,protocol,asset-path,menus,secrets,state-store,measure}.ts
 src/main/updater.ts           electron-updater behind the platform Updater; background checks, install on quit
+                              (unsigned macOS builds only check: `canInstallUpdates`)
 src/main/update-feed.ts       Electron-free: which release a build updates from (channel, GitHub Atom feed)
 src/main/trackpad.ts          loads the trackpad addon; converts its scroll events for the page
 native/trackpad.mm            the trackpad addon (Objective-C++, Node-API): scroll phases for swipes
@@ -322,11 +323,18 @@ How to cut a release, the signing secrets and the channels are in `client/RELEAS
   used: it would move an alpha build to whatever release is newest, stable included.
 - Signing: with `CSC_LINK` the build uses the hardened runtime, `build/entitlements.mac.plist` and
   notarises (APPLE_API_* required); without it, ad-hoc and every artifact name ends in `-unsigned`.
+- Which builds install updates: `extraMetadata` writes `lydie: { signed }` into the packaged
+  package.json, and `canInstallUpdates` (update-feed.ts) reads it on macOS. An unsigned macOS
+  build cannot install an update (Squirrel.Mac wants the running app's signature), so it never
+  downloads one: its "available" state has `installable: false` and the release page
+  (`releaseUrl`), and `download()` rejects. `check()` does nothing once an update is downloaded
+  (checking again would report it as "available", and `restart` installs only from "downloaded").
+- The UI: the changelog plugin's sidebar footer pill ("Restart to update", or "Update available"
+  linking to the release) and Settings → About's Updates row, both over `app.updater`.
 - Cross-arch packaging: Bun installs only the host's `@parcel/watcher-<os>-<arch>`, so packaging
   x64 on arm64 needs `bun install --os=darwin --cpu='*'`; `after-pack.ts` keeps each app's own.
 
 ## Not done yet
 
-There is no update UI ("restart to update"), Windows and Linux
-releases, IME/spellcheck checks on Windows and Linux. Tracked in the Lydie issues (LYD-68 and
-follow-ups).
+Windows and Linux releases, IME/spellcheck checks on Windows and Linux. A signed macOS release
+(needed for updates to install in place). Tracked in the Lydie issues (LYD-68 and follow-ups).
