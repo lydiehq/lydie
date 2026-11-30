@@ -107,6 +107,22 @@ two in step.
 - Errors are `ChatState.error` with a kind: `not-installed` (the command is not on the PATH),
   `auth` (ACP's -32000: the message says how to sign in), `failed`.
 
+## Starting an agent's process (`src/command.ts`)
+
+- `resolveCommand` looks the command up on the PATH of the agent's environment before anything
+  starts; nothing found is `not-installed`. On macOS and Linux that is an executable file;
+  `terminalEnv` puts the login shell's PATH (`$SHELL -ilc`) in front, the same on both.
+- Windows: `terminalEnv` is `process.env` as it is (a GUI app there gets the user's PATH). Names
+  are tried with each PATHEXT extension (`npx` → `npx.cmd`), `Path`/`PATHEXT` in any case. npm
+  installs (`npx`, `claude`, `codex`, `gemini`) are `.cmd` shims, which `spawn` cannot start
+  without a shell, so `launchFor` runs a `.cmd`/`.bat` as `cmd.exe /d /s /c "…"` with
+  `windowsVerbatimArguments` and every argument quoted and caret-escaped (twice: a shim's `%*` is
+  parsed again), as cross-spawn does. `.ps1` scripts are not started (not in PATHEXT). No
+  console window (`windowsHide`).
+- Stopping kills the whole tree: on macOS and Linux the agent is its own process group
+  (`detached`) and gets SIGTERM as a group (npx starts the adapter as its child); on Windows,
+  `taskkill /pid <pid> /T /F`.
+
 ## Rules
 
 - Nothing here knows Electron, the database or the runtime: the host passes them in as `ChatHost`.
@@ -116,7 +132,8 @@ two in step.
 
 ## Tests
 
-`bun --filter=@lydie/agents run test`: the file store, and the manager against
+`bun --filter=@lydie/agents run test`: command resolution with fake Windows PATHs and cmd
+escaping (`command.test.ts`), the file store, and the manager against
 `test/fake-agent.ts`, a scripted ACP agent run with Bun (`rewrite @Page` edits the page it is pointed at; chats listed, renamed, removed and still
 there after a restart; streaming, tool calls, permissions, cancelling, a crash, not signed in, not
 installed, a page written through MCP: `write <title>` makes a real `create_doc` call). The desktop app's `src/main/agents.test.ts` and `e2e/chat.e2e.ts` use the same agent.
