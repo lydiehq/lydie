@@ -10,8 +10,7 @@
 //   write   handleEvents(): for every document an operation touched, make the file match the
 //           database (create, write, rename/move with link rewriting, trash, restore, purge).
 //   merge   open documents (S2): external edits are reconciled with the editor's state.
-import { realpathSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat } from "node:fs/promises";
 import { join, posix } from "node:path";
 
 import { fromFileValue, isLydieError, toFileValue } from "@lydie/contract";
@@ -58,10 +57,12 @@ import { defaultExtractWorker, ExtractPool } from "./extract-pool.ts";
 import type { ExtractWorker } from "./extract-pool.ts";
 import {
   atomicWrite,
+  canonicalFolder,
   exists,
   isDirectory,
   move,
   readFileState,
+  remove,
   removeIfEmpty,
   resolveInside,
   sha256,
@@ -264,7 +265,7 @@ export class Bridge {
   private _status: VaultStatus;
 
   constructor(private readonly options: BridgeOptions) {
-    this.root = realpathSync(options.root);
+    this.root = canonicalFolder(options.root);
     this.workspaceId = options.workspaceId;
     this.store = options.store;
     this.attachmentsFolder = options.attachmentsFolder;
@@ -1356,7 +1357,7 @@ export class Bridge {
       if (!name.endsWith(BASE_EXT) || join(dir, name) === canonical) continue;
       const other = await readFile(join(dir, name), "utf8").catch(() => null);
       if (name === previousName || (other !== null && baseIdOf(other) === id)) {
-        await rm(join(dir, name), { force: true });
+        await remove(join(dir, name));
       }
     }
   }
@@ -1575,6 +1576,9 @@ export class Bridge {
         continue;
       }
       if (path.split("/").some(isHiddenName)) continue;
+      // Keys use "/" only. On Windows a "\" or ":" would be read as a separator or a drive, and
+      // could reach outside the folder ("a\..\..\x"); no file there has one in its name.
+      if (process.platform === "win32" && /[\\:]/.test(path)) continue;
       if (path.endsWith(BASE_EXT)) {
         if (path.includes("/")) baseFolders.add(parentKey(path));
         continue;
@@ -2520,8 +2524,8 @@ export class Bridge {
   private async purgeEntry(entry: Entry): Promise<void> {
     const affected = this.subtree(entry.key);
     if (entry.trashed) {
-      await rm(this.absFile(entry.key), { force: true });
-      if (entry.dir) await rm(this.abs(entry.key), { recursive: true, force: true });
+      await remove(this.absFile(entry.key));
+      if (entry.dir) await remove(this.abs(entry.key), { recursive: true });
       await this.removeEmptyTrashFolders(parentKey(entry.key));
     }
     for (const e of affected) {
@@ -2664,7 +2668,7 @@ export class Bridge {
       if (!path || !(await this.blobFile(path))) continue;
       // A copy staged meanwhile is not needed: the bytes are in the vault.
       this.purgedBytes.delete(row.sha256);
-      await rm(staged, { force: true });
+      await remove(staged);
       return path;
     }
     const configured = this.attachmentsFolder || "attachments";
@@ -2742,8 +2746,8 @@ export class Bridge {
         const path = this.purgedBytes.get(key)?.path;
         // The entry itself: a symlink is removed, never what it points to.
         const target = path && !used ? await this.resolveVault(path, { followLast: false }) : null;
-        if (target) await rm(target, { force: true });
-        await rm(this.stagingPath(key), { force: true });
+        if (target) await remove(target);
+        await remove(this.stagingPath(key));
         // Only once the file is gone, so a failed delete is tried again.
         this.purgedBytes.delete(key);
       });

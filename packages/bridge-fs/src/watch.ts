@@ -2,10 +2,9 @@
 // shell does. Events are coalesced into batches of vault-relative paths. A batch that only removes
 // things is held a little longer, so the other half of a rename (another program's move, a git
 // checkout) lands in the same batch and the bridge can pair them.
-import { relative, sep } from "node:path";
-
 import watcher from "@parcel/watcher";
 
+import { relativeKey } from "./fs.ts";
 import { TEMP_MARKER } from "./paths.ts";
 
 export type WatchBatch = { paths: Set<string>; rescan: boolean };
@@ -68,10 +67,11 @@ export async function watchFolder(
         return;
       }
       for (const event of events) {
-        const rel = relative(root, event.path);
-        if (rel === "" || rel.startsWith("..")) continue;
+        // Vault-relative with forward slashes, whatever the OS reported.
+        const rel = relativeKey(root, event.path);
+        if (rel === null || rel === "") continue;
         if (paths.size === 0 && !rescan) firstAt = Date.now();
-        paths.add(sep === "/" ? rel : rel.split(sep).join("/"));
+        paths.add(rel);
         if (event.type !== "delete") onlyDeletes = false;
       }
       schedule();

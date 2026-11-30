@@ -2,7 +2,6 @@
 // with @lydie/markdown's extractor and the vault as its Blob port, and the file bridge as the
 // runtime's events port. Used by the desktop main process, the CLI and the local MCP server.
 import { createHash } from "node:crypto";
-import { realpathSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -25,6 +24,7 @@ import { Bridge } from "./bridge.ts";
 import type { IndexReport, VaultStatus } from "./bridge.ts";
 import { extractBody } from "./content.ts";
 import type { ExtractWorker } from "./extract-pool.ts";
+import { canonicalFolder } from "./fs.ts";
 import type { WriteHooks } from "./fs.ts";
 import {
   gitAvailable,
@@ -145,7 +145,7 @@ export function defaultDataDir(): string {
 
 // The database of a folder lives outside it (plan §1), keyed by the folder's real path.
 export function databasePathFor(folder: string, dataDir: string): string {
-  const hash = createHash("sha256").update(realpathSync(folder)).digest("hex").slice(0, 24);
+  const hash = createHash("sha256").update(canonicalFolder(folder)).digest("hex").slice(0, 24);
   return join(dataDir, "workspaces", `${hash}.sqlite`);
 }
 
@@ -195,7 +195,7 @@ async function isEmptyFolder(folder: string): Promise<boolean> {
 }
 
 export async function openVault(options: OpenVaultOptions): Promise<Vault> {
-  const folder = realpathSync(resolve(options.folder));
+  const folder = canonicalFolder(options.folder);
   if (!(await stat(folder)).isDirectory()) throw new Error(`Not a folder: ${folder}`);
 
   // `.lydie/workspace.json` is the only file Lydie writes on first open: it fixes the workspace id
