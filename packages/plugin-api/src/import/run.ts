@@ -11,6 +11,7 @@ import type { PropertyValue } from "@lydie/contract";
 import type { AppApi } from "../plugin.ts";
 import { IMPORT_FILE_PREFIX, IMPORT_LINK_PREFIX, newImportId } from "./plan.ts";
 import type { ImportPage, ImportPlan, ImportProperty, ImportWarning } from "./plan.ts";
+import { skipUnattachable } from "./skip.ts";
 
 export type ImportPhase = "pages" | "databases" | "bodies" | "files" | "values";
 
@@ -146,9 +147,12 @@ function message(error: unknown): string {
 
 export async function runImport(
   app: Pick<AppApi, "backend" | "workspace">,
-  plan: ImportPlan,
+  input: ImportPlan,
   options: RunImportOptions = {},
 ): Promise<ImportResult> {
+  // Usually done when the plan was reviewed; again here for callers that did not, since a cloud
+  // workspace takes the files locally and only its core refuses them, later, one by one.
+  const plan = skipUnattachable(input, { hosted: app.workspace.mode === "synced" });
   const { backend } = app;
   const workspaceId = app.workspace.workspaceId;
   const signal = options.signal;

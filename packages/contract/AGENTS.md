@@ -321,6 +321,9 @@ each link as written, with `target` (the live document it resolves to, with its 
   adds `url` to every object in a result with a UUID `id` and a string `title` (`withDocUrls`;
   never inside a document's `properties`), in the object's own `workspaceId`, else the call's.
   Output schemas declare `url` on the same objects. Hosted passes it; locally there is no link.
+- `attachment-types.ts`: which files can be attachments. `ATTACHMENT_CONTENT_TYPES` is the hosted
+  core's allowlist (the core imports it), `contentTypeOfFile` types a file by its name when the
+  browser does not, and `attachmentRefusal`/`describeSkippedFiles` say what an import skips and how.
 - `webDocUrl(webUrl, workspace, { id, title })` (`src/web-url.ts`): a hosted document's link,
   `<webUrl>/w/<slug or id>/d/<title>-<id as 32 hex digits>`; `docUrlSegment(id, title)` is the
   `d/…` part, which @lydie/app's `appUrl` uses too. Build document links with these, never by hand.
