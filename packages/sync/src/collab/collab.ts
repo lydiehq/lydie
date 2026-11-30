@@ -97,6 +97,10 @@ export type CollabOptions = {
   // a page created offline, or a moment ago, is never refused and none of its edits are dropped.
   // Without it documents connect at once.
   gate?: (docId: string, signal: AbortSignal) => Promise<void>;
+  // Whether the session that tokens come from is signed in. With it, a refused token stops the
+  // retries until it is true again (signed in again), and then every document reconnects. Without
+  // it, a document keeps retrying with backoff.
+  signedIn?: Observable<boolean>;
 };
 
 export type Collab = {
@@ -131,6 +135,9 @@ type Entry = {
   closing: boolean;
   tokenRetries: number;
   retryTimer: ReturnType<typeof setTimeout> | null;
+  // Past its gate, but the socket could not be had because the session had ended: attached when
+  // the session is back.
+  waitingForSession: boolean;
   offUpdate: () => void;
   // Aborted when the entry is disposed (stops waiting for the gate).
   abort: AbortController;
@@ -360,8 +367,11 @@ export function createCollab(options: CollabOptions): Collab {
         getToken().then(
           () => void entry.provider?.sendToken(),
           (error: unknown) => {
-            if (isApiError(error) && error.kind === "auth") setConnection("auth-expired");
-            else refresh(entry, { reason: messageOf(error) });
+            if (isApiError(error) && error.kind === "auth") {
+              setConnection("auth-expired");
+              // The session ended: wait for the next sign-in (`resume`) instead of asking again.
+              if (options.signedIn) return;
+            } else refresh(entry, { reason: messageOf(error) });
             // Try again on the next failure callback.
             if (entry.provider && !entry.closing) {
               entry.provider.permissionDeniedHandler(messageOf(error));
@@ -435,6 +445,7 @@ export function createCollab(options: CollabOptions): Collab {
       closing: false,
       tokenRetries: 0,
       retryTimer: null,
+      waitingForSession: false,
       offUpdate: () => {},
       abort: new AbortController(),
     };
@@ -473,7 +484,10 @@ export function createCollab(options: CollabOptions): Collab {
         () =>
           ensureSocket().then(
             (ws) => attach(entry, ws),
-            () => refresh(entry),
+            () => {
+              if (connection === "auth-expired") entry.waitingForSession = true;
+              refresh(entry);
+            },
           ),
         // Aborted (released before the server had it): stays local; pushed when next opened.
         () => {},
@@ -552,6 +566,37 @@ export function createCollab(options: CollabOptions): Collab {
     }
   }
 
+  // Signed in again after the session ended: fresh tokens, and every document that was refused
+  // (or never got its socket) connects again.
+  function resume() {
+    if (closed || connection !== "auth-expired") return;
+    token = null;
+    connection = socket ? (socket.status === "connected" ? "connected" : "connecting") : "idle";
+    for (const entry of entries.values()) {
+      if (entry.closing || entry.state.get().status === "unavailable") continue;
+      entry.tokenRetries = 0;
+      if (entry.retryTimer) clearTimeout(entry.retryTimer);
+      entry.retryTimer = null;
+      if (entry.provider) {
+        void entry.provider.sendToken();
+      } else if (entry.waitingForSession) {
+        entry.waitingForSession = false;
+        ensureSocket().then(
+          (ws) => attach(entry, ws),
+          () => {
+            if (connection === "auth-expired") entry.waitingForSession = true;
+            refresh(entry);
+          },
+        );
+      }
+      refresh(entry, {}, false);
+    }
+    publish();
+  }
+  const offSignedIn = options.signedIn?.subscribe((signedIn) => {
+    if (signedIn) resume();
+  });
+
   return {
     status,
     open(docId) {
@@ -590,6 +635,7 @@ export function createCollab(options: CollabOptions): Collab {
     },
     async close() {
       closed = true;
+      offSignedIn?.();
       globalThis.removeEventListener?.("pagehide", flushAll);
       globalThis.document?.removeEventListener("visibilitychange", onVisibility);
       if (idleTimer) clearTimeout(idleTimer);

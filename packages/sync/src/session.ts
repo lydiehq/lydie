@@ -188,7 +188,9 @@ export type SessionOptions = {
 export type Session = {
   readonly state: Observable<SessionState>;
   readonly baseUrl: string;
-  // Authenticated client for the core's API (`/v1/...`). A 401 marks the session expired.
+  // Authenticated client for the core's API (`/v1/...`). A 401 marks the session expired, and
+  // while it is expired authenticated requests fail at once (an "auth" ApiError) without the
+  // network, so pollers in an open window stop reaching the server until the next sign-in.
   readonly api: ApiClient;
   token(): string | null;
   user(): SessionUser | null;
@@ -266,6 +268,8 @@ export function createSession(options: SessionOptions): Session {
     ...(options.fetch ? { fetch: options.fetch } : {}),
     ...(options.version ? { version: options.version } : {}),
     onUnauthorized: () => markExpired(),
+    // Refused once: nothing more goes to the server with it until the next sign-in.
+    ended: () => state.get().status === "expired",
   });
 
   function markExpired() {
