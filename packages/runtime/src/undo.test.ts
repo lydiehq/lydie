@@ -195,7 +195,55 @@ const databaseScenarios: Record<string, Scenario> = {
           filter: { type: "condition", propertyId: t.estimate.id, op: "gt", value: 1 },
           templateIds: [t.a.id],
           source: { connector: "letterboxd", settings: { username: "dave" } },
+          automations: [
+            {
+              id: "00000000-0000-7000-8000-00000000a002",
+              name: "New pages start",
+              trigger: { type: "pageAdded" },
+              actions: [{ type: "setValues", values: { Status: "Not started" } }],
+            },
+          ],
         });
+    },
+  },
+  "database.pressButton": {
+    // The button sets values and adds a page; the values it sets set off an automation.
+    async arrange(ctx) {
+      const t = await tasksDb(ctx);
+      await ctx.ops.database.update({
+        id: t.db,
+        automations: [
+          {
+            id: "00000000-0000-7000-8000-00000000a001",
+            name: "Estimate when done",
+            trigger: {
+              type: "valueChanged",
+              propertyId: "Status",
+              to: { op: "eq", value: "Done" },
+            },
+            actions: [{ type: "setValues", values: { Estimate: { add: 1 } } }],
+          },
+        ],
+      });
+      const button = await ctx.ops.database.addProperty({
+        databaseId: t.db,
+        name: "Finish",
+        type: "button",
+        config: {
+          button: {
+            actions: [
+              { type: "setValues", values: { Status: "Done", Due: { today: true } } },
+              {
+                type: "addPage",
+                databaseId: t.projects.database.id,
+                title: "From {Name}",
+                linkBack: "Tasks",
+              },
+            ],
+          },
+        },
+      });
+      return () => ctx.ops.database.pressButton({ propertyId: button.id, rowId: t.a.id });
     },
   },
   "database.delete": {

@@ -36,7 +36,7 @@ createRuntime<R = Operations>(config: {
   db: Db; search: Search; actor: Actor;
   scopes?: Scope[] | "*";            // default "*"
   blob?: Blob; events?: Events; clock?: Clock; ids?: Ids;
-  versions?: Versions;               // version history of bodies (see "Version history")
+  versions?: VersionsPort;           // version history of bodies (see "Version history")
   registry?: R; handlers?: Handlers<R>;  // merged over coreHandlers; every op must have one
   extract?: Extract;                 // body analysis; pass @lydie/markdown's. Default: regex fallback
   extractLinks?: (md) => ExtractedLink[];   // deprecated, links only
@@ -47,7 +47,8 @@ runtime.ops.doc.move({ id, parentId, afterId? })    // typed, one function per o
 runtime.execute(id, input, options?: ExecuteOptions)
   // ExecuteOptions: { actor?, scopes?, sessionId?, scope? (undo stack, default "default"),
   //                   history?: boolean (false: not on an undo stack),
-  //                   activity?: boolean (false: nothing in the activity log), coalesce?: string, label? }
+  //                   activity?: boolean (false: nothing in the activity log), coalesce?: string, label?,
+  //                   replay?: boolean (an uploaded log entry: trust its automation marks) }
 runtime.as(actor, scopes?, { sessionId?, scope?, ... }?)  // e.g. an MCP session; own undo scope
 runtime.transaction(label, async (ops) => { ... }, options?)  // one DB transaction, one undo step
 runtime.reindexBodies(workspaceId, { batchSize? (100) }?) → { documents }
@@ -110,21 +111,39 @@ bodyVersion, applyEdits, extract, extractLinks, linkKey, uuid, createUuidGenerat
 type Extract = (markdown) => { links: ExtractedLink[]; blocks: ExtractedBlock[]; headings; tags; text }
 type ExtractedLink = { kind, syntax, target, heading, blockId, sourceBlockId }
 type Handler<O>, Handlers<R>, MutationContext, QueryContext, OpsProxy<R>, Runtime<R>, History, HistoryStep
+type Prepare<O>, Prepares<R>, PrepareContext { versions, now, read(fn) }   // see "Version history"
 // MutationContext: { tx, now, actor, actorRef, sessionId, operationId, groupId, search, blob, ids,
 //   extract, emit(type, ws, data), pin(values), inverse(op, input), exec(op, input) (composite only),
-//   afterCommit(fn) }; emit takes an optional 4th `ActivityHint` (see "Activity")
+//   afterCommit(fn), prepared?, ranRemotely?() }; emit takes an optional 4th `ActivityHint`
+//   (see "Activity"); QueryContext has `prepared?` too
 
 // Databases (src/database/, handlers/database.ts)
 runView(rows, { config, database? }, window, ctx): ViewResult   // the reference view engine (JS)
 matchFilter, matchCondition, sortRank, groupKeys, groupRank, groupCmp, allGroupKeys, groupList,
 countKey, bucketOf, cellValue, computeCells, rollupValue, formulaValue, rowScope, needsEvaluation,
 resolveScalar, scalarsOf, dateKey, asciiLower, toViewRow; type ViewContext, RowDoc, PropertyLike, ViewSpec
-evaluate(expr, scope), DateValue, LinkValue, parseDate, addDuration, equals, compare, truthy,
-isEmptyValue, toJson, toText, EvalError       // Bases expression evaluator (formulas, raw filters)
+// Rollups of formulas and rollups (LYD-487): the target is evaluated in the related collection
+// (ViewContext.schemas, by database id), up to MAX_HOPS (3) relations away, with a cycle guard
+// (ViewContext.depth/chain): past it, or on a cycle, the value is null and relations read empty.
+rollupTarget(relation, targetId, ctx), isComputed(type), MAX_HOPS
+// What every engine loads, hop by hop (database/related.ts): engines pass only "load these ids".
+planRelated(properties, { targets, schemas }) → RelatedPlan   // relations each hop follows, from
+//   the relations themselves, rollups and what formulas read (refsIn)
+resolveSchemas(properties, targets, loadProperties) → DatabaseProperty[]  // ViewQuery.schemas
+loadRelated(rows, plan, load) → Map<id, RowDoc>   // one load (live docs among ids) per hop
+queryRelated(q: ViewQuery, rows, load), queryContext(q, related): ViewContext, schemaMap(props)
+// What SQL computes (LYD-486): rollupPlan(p, ctx) → RollupPlan | null (null: JavaScript only),
+// canCompileCondition(plan, op), canCompileGroup(plan); needsEvaluation(spec, properties,
+// { targets, schemas }) says per filter, sort and group whether a view must run in JavaScript.
+evaluate(expr, scope), DateValue, LinkValue, FileValue, parseDate, addDuration, equals, compare,
+truthy, isEmptyValue, toJson, toText, EvalError, MAX_LIST, MAX_TEXT, MAX_STEPS
+                                              // Bases expression evaluator (formulas, raw filters)
+pageFile(row, schema, ctx)                    // a page as Bases' file type (see "Formulas")
 definitionOf(tx, id), queryView(ctx, def, config, window, today), requireDatabase(tx, id)
 targetKey(target)                             // link target → title key; "X.base" → "x"
 
-// Ports (types): Db { read, write }, DbRead { docs, bodies, links, blocks?, attachments?,
+// Ports (types): Versions, VersionsPort (+ restore?), RestoredVersion, BodyChange,
+//   Db { read, write }, DbRead { docs, bodies, links, blocks?, attachments?,
 //   history?, activity?, databases? }, DatabasesRead { get, list, properties, property, views, view, query? },
 //   DatabasesWrite { insert, update, insertProperty, updateProperty, insertView, updateView },
 //   DatabasePatch, PropertyPatch, ViewPatch, ViewQuery; docs.getMany? / docs.updateMany? (bulk)
@@ -163,6 +182,57 @@ openLayoutController({ persist: { load, save }, ... })   // restores (invalid �
 //   a version 1 layout (route objects) is upgraded to paths
 parseLayout(value): Layout | null
 ```
+
+## Formulas (`database/evaluate.ts`, LYD-500)
+
+- Formulas are Obsidian Bases expressions, written into `.base` files that Obsidian also
+  evaluates: implement Bases' functions with Bases' names before anything of Lydie's own. Every
+  function is listed in the contract's `FORMULA_FUNCTIONS` (the formula editor's reference);
+  `formula-functions.test.ts` evaluates each entry's example, so add both together.
+- They always run in JavaScript (the SQL engines compile rollups only; a view that filters,
+  sorts or groups by a formula falls back to `runView`), so tests here cover every engine.
+- An error (unknown function, wrong type) makes that cell null. Bounds per evaluation (a formula
+  and the formulas it reads): lists of `MAX_LIST` (10,000) items, text of `MAX_TEXT` (100,000)
+  characters, `MAX_STEPS` (200,000) evaluation steps; past them the cell is null.
+- Values from linked pages: a relation reads as `LinkValue`s that carry their page
+  (`link.file()`); `link.asFile()` / `file(link)` give a `FileValue` whose `properties` are the
+  linked page's stored values, typed by its collection's schema (dates as dates, relations as
+  links, one hop further). `note.Tasks.filter(!value.asFile().properties.Done)
+  .map(value.asFile().properties.Estimate).sum()` (or `.reduce(acc + value, 0)`).
+- Loading (`related.ts`): a formula that reads a relation loads its pages (every relation is
+  followed anyway). When it also opens pages (`asFile`, `linksTo`, `file(…)`), the planner asks
+  for the related collection's schema (`resolveSchemas`) and follows that collection's
+  relations whose key the formula names (`.Project`, `["Project"]`), one batched read per hop, up
+  to `MAX_HOPS`. A page beyond the loaded hops reads as no page (null).
+- Dates are UTC, as everywhere in the evaluator; `format()` takes Moment tokens (YYYY YY Q MMMM
+  MMM MM M Do DD D dddd ddd dd d HH H hh h mm m ss s SSS A a X x, `[text]`), `relative()` reads
+  like Moment's `fromNow()`.
+
+Parity with Bases (help.obsidian.md/bases/functions, checked Nov 2026; added in LYD-500 marked +):
+
+| Bases                                                                                                                             | Lydie                                                                                 |
+| --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Global: `if date now today duration number list min max link`                                                                     | yes                                                                                   |
+| Global: `file()` +, `escapeHTML()` +                                                                                              | yes; `file("Name")` finds a loaded page by id or title                                |
+| Global: `html image icon`                                                                                                         | no: cells show values, not rendered HTML, images or icons                             |
+| Global: `random()`                                                                                                                | no: views would sort and filter differently on every read and page                    |
+| Any: `isTruthy isType toString`                                                                                                   | yes (`isType("file")` +)                                                              |
+| Date: `year … millisecond`, `date() time() format() isEmpty()`                                                                    | yes; `format` tokens +                                                                |
+| Date: `relative()` +                                                                                                              | yes                                                                                   |
+| String: `length contains containsAll containsAny startsWith endsWith isEmpty lower title trim repeat reverse slice split replace` | yes, with text patterns; `upper()` is Lydie's own                                     |
+| String: regular expression patterns (`replace(/x/g, …)`, `split(/,/)`)                                                            | no: the parser has no regex literals (`/` is division)                                |
+| Number: `abs ceil floor round toFixed isEmpty`                                                                                    | yes                                                                                   |
+| List: `length contains* filter map reduce flat isEmpty join reverse slice sort unique`                                            | yes                                                                                   |
+| List: `mean median stddev` + (Bases 1.10), `sum min max` + (Bases' summary expressions)                                           | yes, over the list's numbers                                                          |
+| Link: `asFile()` +, `linksTo()` +                                                                                                 | yes; links are a page's relations                                                     |
+| URL type                                                                                                                          | URLs are text                                                                         |
+| File: `name basename properties tags ctime mtime ext`                                                                             | yes (`ext` is "md")                                                                   |
+| File: `links` +, `asLink()` +, `hasLink()` +, `hasProperty()` +, `hasTag()` +                                                     | yes; links are relations, not body links (not loaded with views)                      |
+| File: `path folder size embeds backlinks file`                                                                                    | null: a page has no path, folder or size in a view                                    |
+| File: `inFolder()`                                                                                                                | not in formulas; a `.base` filter `file.inFolder(…)` is read as the collection itself |
+| Object: `isEmpty keys values`                                                                                                     | yes                                                                                   |
+| Regexp: `matches()`                                                                                                               | no (no regex literals)                                                                |
+| `this`                                                                                                                            | no: there is no embedding page in a view's context                                    |
 
 ## Undo, history and sessions
 
@@ -255,6 +325,58 @@ properties) are operations and do go on the stack; typing in a title should pass
 - View semantics live in `database/view.ts` (top comment); @lydie/store's SQL must match them
   (`store/src/database.test.ts` runs 126 view cases on both).
 - Link targets `X.base` resolve to the document titled X (inline databases, `![[Tasks.base#View]]`).
+
+## Automations and buttons (`database/automations.ts`, LYD-501)
+
+Not a mechanism of their own (plan §4, "One mechanism per job"): rules kept on a collection
+(`config.automations`, a button property's `config.button`) that the runtime carries out as
+operations. When a top-level operation has done its own work, the automations its changes set off
+run their actions as further steps of it (`database.setValues`, `database.createRow`, through
+`apply`): one transaction and undo step, the same actor and session, each step logged and
+journaled. So they behave the same in the app, the desktop, the CLI, agents' MCP calls and on the
+hosted core (which runs these handlers).
+
+- Triggers: handlers report changes with `ctx.rowChanged(RowChange)`: `database.setValues` (not
+  `exact`, not a schema rewrite), `doc.create` under a collection and `doc.move` into one (page
+  added; its own values are not changes, so a duplicate does not count as one). Undo/redo, the
+  system actor (the file bridge reading a file edited in Obsidian) and edits outside operations set
+  nothing off. `doc.setProperties` on a row (a page of a collection the caller cannot see) does not
+  either.
+- `offerToAutomations` (runtime.ts) decides at once which enabled automations a change sets off
+  (`triggers`: page added, or the value changed and matches `to` via `matchCondition`) and queues
+  them; `drainAutomations` runs the queue after the top-level operation (each automation once per
+  page per operation), then what their steps set off. Loops: an automation never sets itself off
+  again within one chain, and a chain stops `MAX_AUTOMATION_DEPTH` (3) automations deep; the
+  automations it stopped are recorded, not thrown. An action's error fails the operation, prefixed
+  `Automation "<name>":`. What an action names that is gone (a deleted property, a collection in
+  the trash, a page no longer linked) is skipped.
+- `{ now }` and `{ today }` are the transaction's timestamp in the device's local time; `{ me }` is
+  the person (an agent's `onBehalfOf`). Resolved values go into the steps' inputs, so the log
+  replays them exactly.
+- Pinned into logged inputs under `AUTOMATION_KEY` ("automation", outside the input schemas):
+  `{ by: { kind, id, name } }` on a step an automation or button took (the activity log labels
+  those rows, `ActivityData.automation`; they never coalesce with the person's own), `{ ran: true }`
+  on a step whose changes were offered to automations, `stopped` past the depth limit.
+  `ExecuteOptions.replay` (the hosted core applying an upload) trusts these marks: an entry
+  marked `ran` or `by` sets nothing off, because the steps the device's automations took are
+  entries of the log too; without the mark (the device's collection had no automations) the core
+  runs its own. Without `replay` the marks are ignored, so a caller cannot use them to skip
+  automations. Ids an action mints are pinned by its steps as usual.
+- `database.update { automations }` and a button's config are resolved by `resolveAutomations` /
+  `resolveActions` (ids for names; values checked against types: a date for `now`/`today`, a
+  number for `add`, a person for `me`, `checkValue` for literals; ids of deleted properties pass
+  through, for undo).
+- Renaming an option (`database.updateOption`) renames it in the collection's automations too
+  (`renameAutomationValues`: triggers on that property, values its page actions set), in the same
+  undo step. Buttons and actions on other collections' pages keep the old name (follow-up).
+- `database.pressButton` (composite) runs the button's actions with `ctx.runActions`, labelled
+  `kind: "button"`.
+- Views: a button has no value (`cellValue` null); a view that sorts, filters or groups by one runs
+  in JavaScript (`needsEvaluation`), so the SQL engines never see it.
+- Tests: `database/automations.test.ts` (each trigger and action, `to`, linked pages, addPage with
+  linkBack, undo, loops and depth, disabled, agents, the system actor, buttons, determinism and a
+  replay of the log with and without `replay`), undo scenarios for `database.pressButton` and
+  `database.update`.
 
 ## Notes from LYD-169/170/171, LYD-200 and the store bug round
 
@@ -369,12 +491,31 @@ properties) are operations and do go on the stack; typing in a title should pass
 - `Versions { list, get, record?, checkpoint? }` is the port behind `doc.listVersions`,
   `doc.getVersion` and `doc.restoreVersion`. One provider per backend; the handlers never know
   which. Without the port those operations are "not supported by this backend".
+  `createRuntime({ versions })` takes a `VersionsPort` (`Versions` plus an optional `restore`,
+  kept apart so providers typed `Required<Versions>` need nothing new).
+- The port is never called inside a database transaction (LYD-328): the three operations have
+  a prepare step (`docPrepares` in `handlers/doc.ts`, `Prepare`/`PrepareContext`) that runs
+  before the runtime opens its transaction, checks the document in its own read and calls the
+  provider; the handler uses `ctx.prepared`. Snapshots kept in the same database (the browser's
+  workspace, @lydie/store) would otherwise wait for the runtime's own transaction, which holds
+  the browser's one connection, and a hosted provider would hold it over the network. Undo runs
+  the prepare steps of a step's inverses before its transaction too. Inside
+  `runtime.transaction` and composite steps (`history.undoSession`) the step runs in the open
+  transaction instead. A prepare step belongs to the core handler: a backend that replaces the
+  handler (the hosted core's `doc.restoreVersion`) does not get it. On the core, list and get
+  now read the document, then call collab, outside a transaction.
+- `VersionsPort.restore(documentId, versionId)` (a hosted workspace): the provider restores where
+  the versions are kept and returns doc.restoreVersion's output (null: not found).
+  doc.restoreVersion then writes no body, calls `ctx.ranRemotely()` (journaled, not queued for
+  upload, which would restore twice), emits `doc.bodyUpdated` with the server's version and
+  records `doc.restoreVersion { versionId: previousVersionId }` as its inverse, as the core does.
+  Test: "restores through a provider that keeps versions elsewhere" in `versions.test.ts`.
 - Every body write (`writeBody`: doc.create with a body, doc.updateBody, doc.restoreVersion) calls
   `record({ documentId, workspaceId, before, after, actor, at, restoredFrom? })` after commit.
 - `doc.restoreVersion` is an ordinary body write: `checkpoint` first (so the body it replaces is a
-  version, `previousVersionId`), then the write, with `doc.updateBody` as its inverse. It runs
-  `checkpoint` inside the transaction, so a provider must not wait there for anything that needs
-  the database.
+  version, `previousVersionId`), then the write, with `doc.updateBody` as its inverse. The
+  checkpoint is in the prepare step; a body that changed between it and the write gets
+  `previousVersionId: null` (its `record` keeps the replaced body as `before_write`).
 - `createSnapshotVersions(store: VersionStore, { windowMs?, keep?, days?, ids? })` is the provider
   for backends with no history of their own. A version is the body at the end of a round of edits
   by one author (10 minutes from its start); the newest version follows the body until the author
@@ -382,8 +523,10 @@ properties) are operations and do go on the stack; typing in a title should pass
   `before_write`. Pruned like the hosted core: the newest 50, plus the newest of each day for 30
   days (`pruneVersions`).
 - `VersionStore { list, read, save }` is where snapshots are kept: `createMemoryVersionStore()`
-  here, files in @lydie/bridge-fs. `createMemoryPorts()` returns `versions` (snapshots in memory).
-- Tests: `versions.test.ts`; the undo scenario for `doc.restoreVersion` in `undo.test.ts`.
+  here, files in @lydie/bridge-fs, the `document_versions` table in @lydie/store (`store.versions`,
+  browser workspaces). `createMemoryPorts()` returns `versions` (snapshots in memory).
+- Tests: `versions.test.ts` (including "calls the provider outside the database's
+  transactions"); the undo scenario for `doc.restoreVersion` in `undo.test.ts`.
 
 ## Threads (`handlers/thread.ts`)
 

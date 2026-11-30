@@ -1,0 +1,480 @@
+// The bridge on in-memory files (`memory-files.ts`): the main paths of the other suites (index,
+// operations → files, external changes with and without the watcher, merges and conflicts,
+// databases, the rebuild rule) with no folder on disk. The vault's `folder` names a path that does
+// not exist, so anything that reached around the files port would fail or create it.
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { existsSync, rmSync } from "node:fs";
+import { join } from "node:path";
+
+import { addAttachment, collectBlobs } from "@lydie/runtime";
+import { parse as parseYaml } from "yaml";
+
+import { sha256 } from "./hash.ts";
+import { memoryVaultFiles } from "./memory-files.ts";
+import type { MemoryVaultFiles } from "./memory-files.ts";
+import { TEMP_MARKER } from "./paths.ts";
+import { cleanup, openTestVault, tempDir, waitFor, workspaceOf } from "./test-utils.ts";
+import type { OpenVaultOptions, Vault } from "./vault.ts";
+
+let nowhere = "";
+
+afterEach(async () => {
+  await cleanup();
+  // Nothing was written where the vault says it is.
+  if (nowhere) expect(existsSync(nowhere)).toBe(false);
+  nowhere = "";
+});
+
+async function openMemoryVault(
+  files: MemoryVaultFiles,
+  options: Partial<OpenVaultOptions> = {},
+): Promise<Vault> {
+  nowhere ||= join(tempDir(), "not-on-disk");
+  return openTestVault(nowhere, { files, ...options });
+}
+
+async function idOf(vault: Vault, title: string): Promise<string | undefined> {
+  const tree = await vault.store.listTree(vault.workspaceId, { includeDeleted: true });
+  return tree.find((t) => t.title === title)?.id;
+}
+
+async function titles(vault: Vault): Promise<string[]> {
+  const tree = await vault.store.listTree(vault.workspaceId);
+  return tree.map((t) => `${"  ".repeat(t.depth)}${t.title}`);
+}
+
+const HOUR = 3_600_000;
+
+const text = async (files: MemoryVaultFiles, path: string) => files.readText(path);
+
+describe("index", () => {
+  test("maps files and folders to documents, frontmatter to properties, links to targets", async () => {
+    const files = memoryVaultFiles({
+      "Home.md": "# Home\n\nSee [[Idea#Why|why]] and [md](Projects/Plan.md).\n",
+      "Projects/Plan.md": "---\nstatus: active\nnested: {a: 1}\n---\nThe plan\n",
+      "Projects/Idea.md": "An idea\n\n## Why\n",
+      "Empty folder/": "",
+      ".obsidian/app.json": "{}",
+      "node_modules/x/README.md": "nope",
+      "attachments/notes.md": "not a document",
+      [`.Home.md${TEMP_MARKER}1234`]: "left by a crash",
+    });
+    const vault = await openMemoryVault(files);
+    const ws = await workspaceOf(vault);
+    expect(ws.map((d) => `${"  ".repeat(d.depth)}${d.title}`)).toEqual([
+      "Empty folder",
+      "Home",
+      "Projects",
+      "  Idea",
+      "  Plan",
+    ]);
+    const plan = ws.find((d) => d.title === "Plan")!;
+    const idea = ws.find((d) => d.title === "Idea")!;
+    expect(plan.properties).toEqual({ status: "active" });
+    expect(plan.body).toBe("The plan\n");
+    expect(ws.find((d) => d.title === "Home")!.links).toEqual(
+      [
+        `link|markdown|Projects/Plan.md|${plan.id}|||`,
+        `link|wikilink|Idea|${idea.id}|Why||`,
+      ].sort(),
+    );
+    // Leftovers of interrupted writes are removed on open; workspace.json is written.
+    expect(
+      Object.keys(files.snapshot({ lydie: true })).filter((p) => p.includes(TEMP_MARKER)),
+    ).toEqual([]);
+    expect(JSON.parse((await text(files, ".lydie/workspace.json"))!).workspaceId).toBe(
+      vault.workspaceId,
+    );
+  });
+
+  test("reopening reads only what changed; a rename while closed keeps the id", async () => {
+    const files = memoryVaultFiles({ "A.md": "a\n", "B.md": "b\n", "Old.md": "old\n" });
+    const databasePath = join(tempDir(), "db.sqlite");
+    let vault = await openMemoryVault(files, { databasePath });
+    expect(vault.index.read).toBe(3);
+    const id = await idOf(vault, "Old");
+    await vault.close();
+
+    vault = await openMemoryVault(files, { databasePath });
+    expect(vault.index).toMatchObject({ read: 0, created: 0, updated: 0, removed: 0 });
+    await vault.close();
+
+    await files.write("B.md", "b changed\n");
+    await files.move("Old.md", "Moved.md");
+    vault = await openMemoryVault(files, { databasePath });
+    expect(vault.index).toMatchObject({ read: 2, moved: 1 });
+    expect(await idOf(vault, "Moved")).toBe(id);
+    expect((await vault.store.getDoc((await idOf(vault, "B"))!))!.body!.markdown).toBe(
+      "b changed\n",
+    );
+  });
+
+  test("deleting the database and reopening gives the same workspace and writes nothing", async () => {
+    const files = memoryVaultFiles({
+      "Inbox.md": "Links: [[Alpha]], [[Projects/Beta]]\n",
+      "Alpha.md": "---\ntags: [x]\n---\nalpha\n",
+      "Projects/Beta.md": "beta\n",
+      "Archive/Old.md": "old\n",
+    });
+    const vault = await openMemoryVault(files);
+    const ops = vault.runtime.ops;
+    await ops.doc.rename({ id: (await idOf(vault, "Alpha"))!, title: "Alpha prime" });
+    const created = await ops.doc.create({
+      workspaceId: vault.workspaceId,
+      parentId: (await idOf(vault, "Projects"))!,
+      title: "New",
+      markdown: "[[Inbox]]\n",
+    });
+    await ops.doc.create({ workspaceId: vault.workspaceId, parentId: created.id, title: "Child" });
+    await ops.doc.delete({ id: (await idOf(vault, "Old"))! });
+    const before = await workspaceOf(vault);
+    const disk = files.snapshot({ lydie: true });
+    await vault.close();
+    rmSync(vault.databasePath);
+
+    const rebuilt = await openMemoryVault(files);
+    expect(rebuilt.workspaceId).toBe(vault.workspaceId);
+    expect(await workspaceOf(rebuilt)).toEqual(before);
+    expect(files.snapshot({ lydie: true })).toEqual(disk);
+  });
+});
+
+describe("operations → files", () => {
+  test("create, body, properties and a folder note", async () => {
+    const files = memoryVaultFiles({ "Untitled.md": "x\n", "Parent.md": "p\n" });
+    const vault = await openMemoryVault(files);
+    const ops = vault.runtime.ops;
+    const doc = await ops.doc.create({
+      workspaceId: vault.workspaceId,
+      title: "New note",
+      properties: { status: "draft" },
+      markdown: "Body\n",
+    });
+    expect(await text(files, "New note.md")).toBe(`---\nid: ${doc.id}\nstatus: draft\n---\nBody\n`);
+    const untitled = await ops.doc.create({ workspaceId: vault.workspaceId });
+    expect(vault.bridge.pathOf(untitled.id)).toBe("Untitled 1.md");
+    await ops.doc.create({
+      workspaceId: vault.workspaceId,
+      parentId: (await idOf(vault, "Parent"))!,
+      title: "Kid",
+    });
+    expect(await files.stat("Parent/Kid.md")).toMatchObject({ kind: "file" });
+
+    await ops.doc.updateBody({ id: doc.id, edits: [{ oldStr: "Body", newStr: "Edited" }] });
+    await ops.doc.setProperties({ id: doc.id, set: { status: "done" } });
+    expect(await text(files, "New note.md")).toBe(
+      `---\nid: ${doc.id}\nstatus: done\n---\nEdited\n`,
+    );
+
+    // Nothing is written when nothing changed.
+    const before = (await files.stat("New note.md"))!.mtime;
+    await ops.doc.updateBody({ id: doc.id, markdown: "Edited\n" });
+    expect((await files.stat("New note.md"))!.mtime).toBe(before);
+  });
+
+  test("rename and move rewrite links in other files", async () => {
+    const files = memoryVaultFiles({
+      "Target.md": "t\n",
+      "Links.md": "* [[Target]] and ![[Target]]\n* [md](Target.md) and [rel](./A/Note.md)\n",
+      "A/Note.md": "[up](../B/Other.md)\n",
+      "A/Note/Child.md": "child\n",
+      "B/Other.md": "o\n",
+      "C/.keep": "",
+    });
+    const vault = await openMemoryVault(files);
+    const ops = vault.runtime.ops;
+    await ops.doc.rename({ id: (await idOf(vault, "Target"))!, title: "New target" });
+    const note = (await idOf(vault, "Note"))!;
+    await ops.doc.move({ id: note, parentId: (await idOf(vault, "C"))! });
+    expect(files.snapshot()).toEqual({
+      "B/Other.md": "o\n",
+      "C/.keep": "",
+      "C/Note.md": "[up](../B/Other.md)\n",
+      "C/Note/Child.md": "child\n",
+      "Links.md":
+        "* [[New target]] and ![[New target]]\n* [md](New%20target.md) and [rel](./C/Note.md)\n",
+      "New target.md": "t\n",
+    });
+    expect(vault.bridge.pathOf((await idOf(vault, "Child"))!)).toBe("C/Note/Child.md");
+    // A folder without a note is a document of its own: it stays.
+    expect(await files.stat("A")).toMatchObject({ kind: "dir" });
+  });
+
+  test("delete moves to .trash, restore moves back, purge deletes", async () => {
+    const files = memoryVaultFiles({ "Keep.md": "k\n", "Gone.md": "g\n", "Gone/Kid.md": "kid\n" });
+    const vault = await openMemoryVault(files);
+    const id = (await idOf(vault, "Gone"))!;
+    await vault.runtime.ops.doc.delete({ id });
+    expect(files.snapshot()).toEqual({
+      ".trash/Gone.md": "g\n",
+      ".trash/Gone/Kid.md": "kid\n",
+      "Keep.md": "k\n",
+    });
+    expect(JSON.parse((await text(files, ".lydie/trash.json"))!)[id]).toMatchObject({
+      key: ".trash/Gone",
+      title: "Gone",
+    });
+    await vault.runtime.ops.doc.restore({ id });
+    expect(files.snapshot()).toEqual({
+      "Gone.md": "g\n",
+      "Gone/Kid.md": "kid\n",
+      "Keep.md": "k\n",
+    });
+    await vault.runtime.ops.doc.delete({ id });
+    await vault.runtime.ops.doc.purge({ id });
+    expect(files.snapshot()).toEqual({ "Keep.md": "k\n" });
+  });
+
+  test("attachments land in the attachments folder once per content", async () => {
+    const files = memoryVaultFiles({ "Note.md": "n\n" });
+    const vault = await openMemoryVault(files);
+    const data = new TextEncoder().encode("PNGDATA");
+    const add = (filename: string) =>
+      addAttachment(vault.runtime, vault.blob, {
+        workspaceId: vault.workspaceId,
+        filename,
+        contentType: "image/png",
+        data,
+      });
+    const a = await add("photo.png");
+    const b = await add("copy.png");
+    expect(files.snapshot()).toEqual({ "Note.md": "n\n", "attachments/photo.png": "PNGDATA" });
+    expect(await vault.blob.get(a.sha256)).toEqual(data);
+    for (const id of [a.id, b.id]) {
+      await vault.runtime.ops.attachment.delete({ id });
+      await vault.runtime.ops.attachment.purge({ id });
+    }
+    // Released, not deleted yet: the collector deletes them after a grace period.
+    expect(files.snapshot()).toEqual({ "Note.md": "n\n", "attachments/photo.png": "PNGDATA" });
+    const gc = { db: vault.store.ports.db, blob: vault.blob };
+    expect((await collectBlobs(gc)).deleted).toEqual([]);
+    expect((await collectBlobs(gc, { now: Date.now() + HOUR })).deleted).toEqual([a.sha256]);
+    expect(files.snapshot()).toEqual({ "Note.md": "n\n" });
+  });
+
+  test("released bytes added again are taken back; orphaned staged bytes are collected", async () => {
+    const files = memoryVaultFiles({ "Note.md": "n\n" });
+    const vault = await openMemoryVault(files);
+    const input = {
+      workspaceId: vault.workspaceId,
+      filename: "photo.png",
+      contentType: "image/png",
+      data: new TextEncoder().encode("PNGDATA"),
+    };
+    const a = await addAttachment(vault.runtime, vault.blob, input);
+    await vault.runtime.ops.attachment.delete({ id: a.id });
+    await vault.runtime.ops.attachment.purge({ id: a.id });
+    const b = await addAttachment(vault.runtime, vault.blob, { ...input, filename: "again.png" });
+    await vault.bridge.idle();
+    expect(files.snapshot()).toEqual({ "Note.md": "n\n", "attachments/photo.png": "PNGDATA" });
+    const gc = { db: vault.store.ports.db, blob: vault.blob };
+    expect((await collectBlobs(gc, { now: Date.now() + HOUR })).deleted).toEqual([]);
+    expect(await vault.blob.get(b.sha256)).toEqual(input.data);
+
+    const key = "f".repeat(64);
+    await vault.blob.put(key, new TextEncoder().encode("orphan"));
+    expect(await files.stat(`.lydie/staging/${key}`)).toMatchObject({ kind: "file" });
+    expect(await vault.blob.list!()).toEqual([{ key, modifiedAt: expect.any(Number) }]);
+    expect((await collectBlobs(gc, { now: Date.now() + HOUR })).deleted).toEqual([key]);
+    expect(await files.stat(`.lydie/staging/${key}`)).toBeNull();
+  });
+
+  test("attachment paths from the folder's metadata stay inside it", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const secret = "secret\n";
+    const record = (path: string) => ({
+      path,
+      workspaceId: "01900000-0000-7000-8000-000000000001",
+      documentId: null,
+      filename: "x",
+      contentType: "application/octet-stream",
+      size: secret.length,
+      sha256: sha256(secret),
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      deletedAt: null,
+      createdBy: null,
+      updatedBy: null,
+    });
+    const files = memoryVaultFiles({
+      "Note.md": "n\n",
+      ".lydie/workspace.json": JSON.stringify({
+        version: 1,
+        workspaceId: "01900000-0000-7000-8000-000000000001",
+        attachmentsFolder: "../outside",
+      }),
+      ".lydie/attachments.json": JSON.stringify({
+        "01900000-0000-7000-8000-0000000000a1": record("attachments/../../outside/x"),
+        "01900000-0000-7000-8000-0000000000a2": record(".git/config"),
+      }),
+    });
+    const vault = await openMemoryVault(files);
+    expect(await vault.blob.get(sha256(secret))).toBeNull();
+    expect(warn.mock.calls.filter(([m]) => String(m).includes("attachments.json"))).toHaveLength(2);
+    // An attachments folder outside the vault falls back to the default.
+    await addAttachment(vault.runtime, vault.blob, {
+      workspaceId: vault.workspaceId,
+      filename: "photo.png",
+      contentType: "image/png",
+      data: new TextEncoder().encode("PNGDATA"),
+    });
+    expect(await text(files, "attachments/photo.png")).toBe("PNGDATA");
+    warn.mockRestore();
+  });
+});
+
+describe("external changes", () => {
+  test("create, modify, delete, rename and folder moves (rescan)", async () => {
+    const files = memoryVaultFiles({
+      "A.md": "a\n",
+      "B.md": "b\n",
+      "Old.md": "body\n",
+      "Ref.md": "[[Old]]\n",
+      "Projects/One.md": "1\n",
+      "Archive/x.md": "x\n",
+    });
+    const vault = await openMemoryVault(files);
+    const old = await idOf(vault, "Old");
+    const one = await idOf(vault, "One");
+    await files.write("C.md", "---\nk: v\n---\nnew [[A]]\n");
+    await files.write("A.md", "a changed\n");
+    await files.remove("B.md");
+    await files.move("Old.md", "New.md");
+    await files.move("Projects", "Archive/Old projects");
+    await vault.bridge.rescan([
+      "C.md",
+      "A.md",
+      "B.md",
+      "Old.md",
+      "New.md",
+      "Projects",
+      "Archive/Old projects",
+    ]);
+    expect(await titles(vault)).toEqual([
+      "A",
+      "Archive",
+      "  Old projects",
+      "    One",
+      "  x",
+      "C",
+      "New",
+      "Ref",
+    ]);
+    expect(await idOf(vault, "New")).toBe(old);
+    expect(await idOf(vault, "One")).toBe(one);
+    expect((await vault.store.backlinks(old!)).map((b) => b.targetRef)).toEqual(["Old"]);
+    const c = await vault.store.getDoc((await idOf(vault, "C"))!);
+    expect(c?.document.properties).toEqual({ k: "v" });
+    expect((await vault.store.getDoc((await idOf(vault, "A"))!))?.body?.markdown).toBe(
+      "a changed\n",
+    );
+    expect(vault.runtime.history.canUndo()).toBe(false);
+  });
+
+  test("the watcher reports another program's changes, and not the bridge's own", async () => {
+    const files = memoryVaultFiles({ "Keep.md": "keep\n", "Note.md": "first\n" });
+    const vault = await openMemoryVault(files, { watch: { debounceMs: 20, renameWindowMs: 100 } });
+    expect(files.watching).toBe(true);
+    const changes: string[][] = [];
+    vault.bridge.onExternalChange((c) => changes.push(c.ids));
+    const id = (await idOf(vault, "Note"))!;
+    const keep = (await idOf(vault, "Keep"))!;
+
+    await vault.runtime.ops.doc.updateBody({ id: keep, markdown: "kept\n" });
+    await vault.bridge.idle();
+    expect(changes).toEqual([]);
+
+    await files.write("Note.md", "second\n");
+    await waitFor(
+      async () => (await vault.store.getDoc(id))?.body?.markdown,
+      (b) => b === "second\n",
+    );
+    expect((await vault.store.getDoc(id))?.body?.markdown).toBe("second\n");
+
+    await files.move("Note.md", "Folder/Moved.md");
+    await waitFor(
+      async () => (await vault.store.getDoc(id))?.document.title,
+      (t) => t === "Moved",
+    );
+    expect(vault.bridge.pathOf(id)).toBe("Folder/Moved.md");
+
+    await files.remove("Keep.md");
+    await waitFor(
+      () => idOf(vault, "Keep").then(async (x) => x && (await vault.store.getDoc(x))),
+      (x) => !x,
+    );
+    expect(await titles(vault)).toEqual(["Folder", "  Moved"]);
+    await vault.bridge.idle();
+    await vault.close();
+    expect(files.watching).toBe(false);
+  });
+
+  test("an operation racing an unprocessed external edit is merged", async () => {
+    const files = memoryVaultFiles({ "Note.md": "Top.\n\nBottom.\n" });
+    const vault = await openMemoryVault(files);
+    const id = (await idOf(vault, "Note"))!;
+    await files.write("Note.md", "Top, edited on disk.\n\nBottom.\n");
+    await vault.runtime.ops.doc.updateBody({
+      id,
+      edits: [{ oldStr: "Bottom.", newStr: "Bottom, by an agent." }],
+    });
+    expect(await text(files, "Note.md")).toBe("Top, edited on disk.\n\nBottom, by an agent.\n");
+    expect((await vault.store.getDoc(id))?.body?.markdown).toBe(
+      "Top, edited on disk.\n\nBottom, by an agent.\n",
+    );
+  });
+
+  test("a conflicting edit keeps both versions and flags the document", async () => {
+    const files = memoryVaultFiles({ "Note.md": "Line.\n" });
+    const vault = await openMemoryVault(files);
+    const id = (await idOf(vault, "Note"))!;
+    await files.write("Note.md", "Line from disk.\n");
+    await vault.runtime.ops.doc.updateBody({ id, markdown: "Line from the agent.\n" });
+    const snap = files.snapshot();
+    expect(snap["Note.md"]).toBe("Line from disk.\n");
+    const copy = Object.keys(snap).find((p) => p.startsWith("Note.conflict-"))!;
+    expect(snap[copy]).toBe("Line from the agent.\n");
+    expect((await vault.store.getDoc(id))?.body?.markdown).toBe("Line from disk.\n");
+    const flagged = await vault.store.conflicts.list(vault.workspaceId);
+    expect(flagged.map((c) => [c.id, c.kind])).toEqual([[id, "file"]]);
+  });
+});
+
+describe("databases", () => {
+  test("a database is a folder with its .base file; renaming it renames both", async () => {
+    const files = memoryVaultFiles({ "Home.md": "Embedded: ![[Tasks.base]]\n" });
+    const vault = await openMemoryVault(files);
+    const ops = vault.runtime.ops;
+    const tasks = await ops.database.create({ workspaceId: vault.workspaceId, title: "Tasks" });
+    const status = await ops.database.addProperty({
+      databaseId: tasks.database.id,
+      name: "Status",
+      type: "select",
+      config: { options: [{ name: "Todo", color: "gray" }] },
+    });
+    await ops.database.createRow({
+      databaseId: tasks.database.id,
+      title: "Read it",
+      values: { [status.id]: "Todo" },
+    });
+    const base = parseYaml((await text(files, "Tasks/Tasks.base"))!) as { lydie: { id: string } };
+    expect(base.lydie.id).toBe(tasks.database.id);
+    expect(await text(files, "Tasks/Read it.md")).toContain("Status: Todo\n");
+
+    await ops.doc.rename({ id: tasks.database.id, title: "Chores" });
+    expect(Object.keys(files.snapshot())).toEqual([
+      "Chores/Chores.base",
+      "Chores/Read it.md",
+      "Home.md",
+    ]);
+    expect(await text(files, "Home.md")).toBe("Embedded: ![[Chores.base]]\n");
+    expect(await text(files, "Chores/Chores.base")).toContain('file.inFolder("Chores")');
+
+    // Deleting the .base elsewhere turns the folder back into a page.
+    await files.remove("Chores/Chores.base");
+    await vault.bridge.rescan(["Chores/Chores.base"]);
+    const { databases } = await vault.runtime.ops.database.list({ workspaceId: vault.workspaceId });
+    expect(databases).toEqual([]);
+    expect(await files.stat("Chores/Read it.md")).toMatchObject({ kind: "file" });
+  });
+});

@@ -19,6 +19,8 @@ export type ResolvedFeed = {
   readonly url: string;
   // The channel name without the platform: "alpha" reads alpha-mac.yml on macOS (channelFileName).
   readonly channel: string;
+  // The release's page on GitHub: its notes, and its files for installing by hand.
+  readonly releaseUrl: string;
 };
 
 // The channel file electron-updater reads on a platform and architecture, as electron-builder
@@ -120,6 +122,16 @@ export function pickReleaseTag(tags: readonly string[], currentVersion: string):
   return best?.tag ?? null;
 }
 
+// Whether a build can install an update in place. Squirrel.Mac installs only an update whose
+// signature satisfies the running app's designated requirement, and an ad-hoc signature's is its
+// exact code hash, so a macOS build without a Developer ID never can. electron-builder writes
+// `lydie.signed` into the packaged package.json (electron-builder.config.ts).
+export function canInstallUpdates(platform: string, packageJson: unknown): boolean {
+  if (platform !== "darwin") return true;
+  const lydie = (packageJson as { lydie?: { signed?: unknown } } | null)?.lydie;
+  return lydie?.signed === true;
+}
+
 export type FetchText = (url: string) => Promise<string>;
 
 // The feed for a `provider: github` app-update.yml, or null when the channel has no release yet.
@@ -135,7 +147,11 @@ export async function resolveGithubFeed(
   const host = config.host || "github.com";
   const base = `https://${host}/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/releases`;
   const channel = channelOf(current);
-  if (channel === "latest") return { url: `${base}/latest/download`, channel };
+  if (channel === "latest") {
+    return { url: `${base}/latest/download`, channel, releaseUrl: `${base}/latest` };
+  }
   const tag = pickReleaseTag(releaseTagsFromAtom(await fetchText(`${base}.atom`)), currentVersion);
-  return tag ? { url: `${base}/download/${encodeURIComponent(tag)}`, channel } : null;
+  if (!tag) return null;
+  const path = encodeURIComponent(tag);
+  return { url: `${base}/download/${path}`, channel, releaseUrl: `${base}/tag/${path}` };
 }

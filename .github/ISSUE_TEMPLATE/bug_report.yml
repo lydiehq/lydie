@@ -1,0 +1,36 @@
+name: Bug report
+description: Something in Lydie is broken or does not work as it should.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you saw. Screenshots or a short recording help a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The steps that lead to it, starting from opening the app.
+      placeholder: |
+        1. Open a folder with ...
+        2. Type ...
+        3. ...
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Settings → About. Filled in when you report from the app.
+      placeholder: 2.0.0-alpha.3
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Web or desktop, browser and system, and where the workspace lives (folder, browser or cloud).
+      placeholder: desktop, macOS, folder

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  canInstallUpdates,
   channelFileName,
   channelOf,
   compareVersions,
@@ -164,6 +165,20 @@ describe("pickReleaseTag", () => {
   });
 });
 
+describe("canInstallUpdates", () => {
+  test("a macOS build installs only with a Developer ID signature", () => {
+    expect(canInstallUpdates("darwin", { lydie: { signed: true } })).toBe(true);
+    expect(canInstallUpdates("darwin", { lydie: { signed: false } })).toBe(false);
+    expect(canInstallUpdates("darwin", { name: "@lydie/desktop" })).toBe(false);
+    expect(canInstallUpdates("darwin", null)).toBe(false);
+  });
+
+  test("other platforms install whatever the signature", () => {
+    expect(canInstallUpdates("win32", { lydie: { signed: false } })).toBe(true);
+    expect(canInstallUpdates("linux", {})).toBe(true);
+  });
+});
+
 describe("resolveGithubFeed", () => {
   test("a prerelease reads its channel file from the newest release on its channel", async () => {
     const requested: string[] = [];
@@ -175,6 +190,7 @@ describe("resolveGithubFeed", () => {
     expect(feed).toEqual({
       url: "https://github.com/lydiehq/lydie/releases/download/v2.0.0-alpha.3",
       channel: "alpha",
+      releaseUrl: "https://github.com/lydiehq/lydie/releases/tag/v2.0.0-alpha.3",
     });
   });
 
@@ -185,6 +201,7 @@ describe("resolveGithubFeed", () => {
     expect(feed).toEqual({
       url: "https://github.com/lydiehq/lydie/releases/latest/download",
       channel: "latest",
+      releaseUrl: "https://github.com/lydiehq/lydie/releases/latest",
     });
   });
 

@@ -223,10 +223,13 @@ export type Downloads = {
 };
 
 export type TitleBar = {
-  readonly style: "native" | "hidden-inset";
+  // "hidden-inset": macOS, the traffic lights over the app's top left. "overlay": Windows and
+  // Linux, the system's window buttons drawn over the app's top right (Window Controls Overlay).
+  readonly style: "native" | "hidden-inset" | "overlay";
   // Height the app should give its own title bar area.
   readonly height: number;
-  // Space reserved for OS window buttons (macOS traffic lights on the left). 0 in full screen.
+  // Space reserved for OS window buttons (macOS traffic lights on the left, the overlay's buttons
+  // on the right). 0 in full screen.
   readonly insetLeft: number;
   readonly insetRight: number;
 };
@@ -418,7 +421,17 @@ export type UpdateState =
   | { readonly status: "disabled"; readonly reason: string }
   | { readonly status: "idle" }
   | { readonly status: "checking" }
-  | { readonly status: "available"; readonly version: string }
+  | {
+      readonly status: "available";
+      readonly version: string;
+      // The release's page, for reading its notes or downloading it by hand; null when the feed
+      // has none (a generic feed).
+      readonly releaseUrl: string | null;
+      // Whether this build can install it in place. A macOS build without a Developer ID
+      // signature cannot (Squirrel.Mac installs only an update signed like the running app): it
+      // does not download, and the person installs the release by hand.
+      readonly installable: boolean;
+    }
   | { readonly status: "not-available" }
   | {
       readonly status: "downloading";

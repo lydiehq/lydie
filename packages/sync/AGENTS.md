@@ -55,18 +55,34 @@ formatScope, parseScope, hostedDatabaseName(userId), createScopePreference(kv).{
 createHostedBackendParts({ scope, baseUrl, version, secrets, openStore, createRuntime, blob?,
   yjs?: (user, store) => YjsPersistence /* e.g. store.yjs */, session?, fetch?, put?,
   WebSocketPolyfill? }): Promise<HostedParts<R>>   // collab is gated with whenServerHas
+  // createRuntime({ store, actor, user, versions }): pass `versions` to @lydie/runtime's
+  // createRuntime; it is createHostedVersions(session.api)
+createHostedVersions(api, { timeoutMs? (15 s) }): HostedVersions { list, get, restore }
+  // the runtime's `VersionsPort` in a synced window: GET /v1/documents/{id}/versions[/{v}],
+  // POST …/{v}/restore. The server keeps the versions; a restore is merged into the live
+  // document there (collab) and the runtime writes no body and queues no upload for it. get and
+  // restore answer null on 404; no connection or no answer in time is a LydieError("internal",
+  // VERSIONS_OFFLINE), a 401 "forbidden" (sign in again), other errors keep the server's code
+  // and message. Tests: src/versions.test.ts against the fake core (its `bodies`, `versions`,
+  // `addVersion`: list, get and a restore that keeps the replaced body as before_write)
 whenServerHas(store, docId, signal)   // resolves once the page's access row has synced down
   // { user, session, store, runtime, sync, collab, status, backendStatus, needsReopen, start(), close() }
   // throws SignInRequiredError when signed out
 
 // Sync engine
 createHostedSync({ store, api, session, blob?, put?, backoff?, powersync? }): HostedSync
+  // powersync: { retryDelayMs?, crudUploadThrottleMs?, connectTimeoutMs? (30 s) } | false
+  // start() starts uploading before PowerSync connects (uploads go to the API). A connect that
+  // has not returned after connectTimeoutMs means PowerSync's workers are stuck (it does not
+  // wait for the network): the status is "error" with STALLED_MESSAGE and `stalled: true`
+  // unless PowerSync syncs anyway, so the window shows what it has instead of "offline" and
+  // skeletons for good, and the web app can offer to reload its tabs.
   // { connector, attachments, status: Observable<SyncStatus>, rejected, warnings, dismissRejected(ids?),
   //   start(), stop(), flush() }
   // rejected changes are saved in store.meta ("sync_rejected") and come back after a restart
   // until dismissed (LYD-188)
 SyncStatus { state: signed-out|auth-expired|offline|connecting|syncing|synced|error, pendingOperations,
-  pendingUploads, uploading, conflicts, rejected, lastSyncedAt, error, retryAt,
+  pendingUploads, uploading, conflicts, rejected, lastSyncedAt, error, retryAt, stalled,
   awaitingFirstSync /* signed in, not "error", and no full sync since the engine was created
     (PowerSync's lastSyncedAt is older): the window's data may not be here yet */ }
 toBackendStatus(status) -> plugin-api BackendStatus shape; deriveStatus(facts)

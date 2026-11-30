@@ -151,10 +151,15 @@ LYDIE_USER_DATA=/tmp/lydie-profile /tmp/lydie-old/Lydie.app/Contents/MacOS/Lydie
 ```
 
 A packaged app checks 30 seconds after launch and every 4 hours, downloads an update in the
-background and installs it when it quits (`src/main/updater.ts`); there is no update UI yet.
-electron-updater logs to stdout, so start the app from a terminal to follow it.
+background and installs it when it quits (`src/main/updater.ts`). Once it is downloaded, the
+sidebar footer shows "Restart to update" (the changelog plugin), and Settings → About has the
+update state, "Check for updates" and the same restart. electron-updater logs to stdout, so start
+the app from a terminal to follow it.
 
-Expect an ad-hoc signed app to find and download the update but fail to install it: Squirrel.Mac
-installs only an update whose signature satisfies the running app's designated requirement, and
-an ad-hoc signature's requirement is its exact code hash. This has not been observed yet; only
-Developer ID builds are expected to update in place.
+An unsigned macOS build cannot update in place: Squirrel.Mac installs only an update whose
+signature satisfies the running app's designated requirement, and an ad-hoc signature's
+requirement is its exact code hash. So such a build only checks. electron-builder writes
+`lydie.signed` into the packaged `package.json` (`check-release.ts` verifies it), and without it
+the updater neither downloads nor installs: the footer says "Update available" and links to the
+release page, to install it by hand. To try the restart flow locally, the build has to be signed
+with a Developer ID.

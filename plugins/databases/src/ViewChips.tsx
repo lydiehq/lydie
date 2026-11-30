@@ -257,7 +257,7 @@ function ChipValue({
                   ),
                 )
               }
-              className={dropdownItemStyles({ className: "gap-2 hover:bg-gray-100" })}
+              className={dropdownItemStyles({ className: "gap-2 hover:bg-gray-950/6" })}
             >
               {o.name}
             </Checkbox>

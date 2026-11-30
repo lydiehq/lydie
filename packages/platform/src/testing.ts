@@ -61,6 +61,8 @@ export type TestPlatformControls = {
   deepLink(url: string): void;
   setWindowState(state: Partial<WindowState>): void;
   setUpdateState(state: UpdateState): void;
+  // Every `updater` call, in order: "check", "download", "restartToUpdate".
+  readonly updaterCalls: string[];
   // Sends a trackpad scroll event to `trackpad` listeners (with `capabilities.trackpad`).
   trackpadScroll(event: TrackpadScroll): void;
   readonly applicationMenu: MenuItem[];
@@ -307,6 +309,7 @@ export function createTestPlatform(options: TestPlatformOptions = {}): TestPlatf
     clipboard: { text: "" } as { text: string; html?: string },
     secrets: new Map<string, string>(),
     title: "",
+    updaterCalls: [] as string[],
   };
 
   const test: TestPlatformControls = {
@@ -353,6 +356,9 @@ export function createTestPlatform(options: TestPlatformOptions = {}): TestPlatf
     setUpdateState(state) {
       updateState = state;
       updateChanges.emit(state);
+    },
+    get updaterCalls() {
+      return control.updaterCalls;
     },
     trackpadScroll: (event) => trackpadListeners.emit(event),
     get applicationMenu() {
@@ -503,9 +509,15 @@ export function createTestPlatform(options: TestPlatformOptions = {}): TestPlatf
     updater: {
       state: () => updateState,
       onStateChange: (listener) => updateChanges.add(listener),
-      async check() {},
-      async download() {},
-      restartToUpdate() {},
+      async check() {
+        control.updaterCalls.push("check");
+      },
+      async download() {
+        control.updaterCalls.push("download");
+      },
+      restartToUpdate() {
+        control.updaterCalls.push("restartToUpdate");
+      },
     },
     services: createLocalServiceChannel(),
     async openExternal(url) {

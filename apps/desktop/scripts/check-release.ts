@@ -6,7 +6,8 @@
 //   arch's update file with the right size and sha512; every file a channel file lists is
 //   uploaded; app-update.yml in each packaged app names the feed and the channel; each app keeps
 //   only its own platform's and arch's native binaries (scripts/after-pack.ts);
-// - mac: a dmg and a zip per arch with their blockmaps, named "-unsigned" unless --signed; the code
+// - mac: a dmg and a zip per arch with their blockmaps, named "-unsigned" unless --signed;
+//   `lydie.signed` in each app's package.json, which decides whether the updater installs; the code
 //   signature (valid for every build; with --signed also Developer ID, Gatekeeper and a stapled
 //   notarisation ticket);
 // - win: an NSIS installer per arch with its blockmap, named "-unsigned" unless --signed;
@@ -154,6 +155,33 @@ function checkUpdateConfig(arch: string, resources: string) {
   );
 }
 
+// On macOS the updater installs in place only when the packaged package.json says the build is
+// signed (canInstallUpdates): a signed build saying otherwise would never update itself.
+function checkSignedMark(arch: string, resources: string) {
+  const packaged = readAsarFile(join(resources, "app.asar"), "package.json");
+  const marked = packaged
+    ? (JSON.parse(packaged) as { lydie?: { signed?: boolean } }).lydie?.signed
+    : undefined;
+  check(marked === signed, `${arch}: package.json has lydie.signed ${marked}, expected ${signed}`);
+}
+
+// A file at the top of an asar archive, or null. The archive starts with two pickles: the size of
+// the header pickle, then the header (its payload size, the JSON's length, the JSON); file data
+// follows it, at each entry's `offset`.
+function readAsarFile(archive: string, name: string): string | null {
+  if (!existsSync(archive)) return null;
+  const bytes = readFileSync(archive);
+  const headerSize = bytes.readUInt32LE(4);
+  const jsonLength = bytes.readUInt32LE(12);
+  const header = JSON.parse(bytes.subarray(16, 16 + jsonLength).toString("utf8")) as {
+    files: Record<string, { offset?: string; size?: number }>;
+  };
+  const entry = header.files[name];
+  if (entry?.offset === undefined || entry.size === undefined) return null;
+  const start = 8 + headerSize + Number(entry.offset);
+  return bytes.subarray(start, start + entry.size).toString("utf8");
+}
+
 // after-pack.ts leaves each app only its own native binaries; check it against what is there.
 function checkNativeBinaries(arch: string, resources: string) {
   const modules = join(resources, "app.asar.unpacked", "node_modules");
@@ -289,7 +317,10 @@ for (const arch of arches) {
   if (!resources) continue;
   checkUpdateConfig(arch, resources);
   checkNativeBinaries(arch, resources);
-  if (platform === "mac") checkMacSignature(arch);
+  if (platform === "mac") {
+    checkSignedMark(arch, resources);
+    checkMacSignature(arch);
+  }
 }
 
 if (problems.length > 0) {
