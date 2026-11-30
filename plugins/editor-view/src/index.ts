@@ -17,7 +17,7 @@ export const editorViewPlugin = definePlugin({
       tabTitle: DocTabTitle,
       preload: (path, app) => {
         const id = docIdOf(path);
-        if (id) return prefetchDoc(app.backend, id);
+        if (id) return prefetchDoc(app.backend, id, app.services?.collab);
       },
     });
     registerFind(ctx);

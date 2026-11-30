@@ -312,11 +312,12 @@ function HoverPreview({
   const external = hit.kind === "href" && isExternalHref(hit.href);
   const resolved = useResolved(external ? null : link.target, docId);
   const backend = useBackend();
+  const collab = useApp().services?.collab ?? null;
   const targetId = resolved.state === "found" ? resolved.id : null;
   // The card shows where the link goes; a click often follows.
   useEffect(() => {
-    if (targetId) void prefetchDoc(backend, targetId);
-  }, [backend, targetId]);
+    if (targetId) void prefetchDoc(backend, targetId, collab);
+  }, [backend, collab, targetId]);
   const anchor = useCallback(() => {
     const el = state.anchor.isConnected ? state.anchor : anchorFor(editor, hit);
     return el ? el.getBoundingClientRect() : null;

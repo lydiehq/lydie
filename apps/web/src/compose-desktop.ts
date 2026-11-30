@@ -9,6 +9,7 @@ import type { Composition } from "./compose.ts";
 import { accountClient, desktopAccount, desktopCollab, NoWorkspaceError } from "./desktop.ts";
 import { collabApi } from "./hosted.ts";
 import { createVaultApi } from "./vault.ts";
+import { warmBodies } from "./warm-bodies.ts";
 import { takeWelcome } from "./welcome.ts";
 
 export async function composeDesktop(
@@ -29,7 +30,10 @@ export async function composeDesktop(
     const collab = user
       ? await desktopCollab(client, backend, { id: user.id, name: user.name || user.email })
       : null;
-    if (collab) void collab.pushPending().catch(() => {});
+    if (collab) {
+      void collab.pushPending().catch(() => {});
+      warmBodies(backend, collab);
+    }
     return {
       platform: injected,
       backend,

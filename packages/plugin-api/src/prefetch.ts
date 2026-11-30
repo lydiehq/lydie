@@ -1,3 +1,4 @@
+import { collaborationLoaded, loadCollaboration } from "@lydie/editor";
 // Opening a page before it is asked for: a row under the pointer starts the live queries its page
 // reads, so they hold their results when the view mounts and the page paints whole in one frame.
 // Nothing is kept here: a query that loses its last subscriber keeps running for the backend's
@@ -6,7 +7,8 @@ import { useEffect, useRef } from "react";
 
 import type { Backend, LiveHandle, LiveParams, LiveQueryName } from "./backend.ts";
 import { pageRowViewParams } from "./databases/hooks.ts";
-import { useBackend } from "./react.tsx";
+import type { CollabApi } from "./hosted.ts";
+import { useApp, useBackend } from "./react.tsx";
 
 // How long the pointer rests on a row before its page is fetched: crossing the tree fetches nothing.
 const REST_MS = 60;
@@ -92,13 +94,30 @@ function embedded(backend: Backend, id: string): Waiting {
   return waiting ? waiting.then(next) : next();
 }
 
+// A hosted page's body is a collaborative document, not a row: it is read from this device's copy
+// and, when there is none, fetched from the server. Started at once; waited for only when the
+// server has the page (this person's access to it has synced down), since a page just made here
+// has nothing to wait for. The editor's collaboration code (a chunk of its own) comes along.
+function collaborative(backend: Backend, id: string, collab: CollabApi): Waiting {
+  const arriving = collab.prefetch?.(id);
+  const code = collaborationLoaded() ? undefined : loadCollaboration().then(noop, noop);
+  const access = warm(backend, "doc.access", { id });
+  const next = (): Waiting => (access.getSnapshot().data[0]?.level ? arriving : undefined);
+  const waiting = arriving ? settled(access) : undefined;
+  return all([code, waiting ? waiting.then(next) : next()]);
+}
+
+const noop = () => {};
+
 // Starts what the document view and its slots read for `id`: the body, the page's own row (icon,
 // cover, properties), its collection and its row there, its links, the pages it embeds and the
-// pages above it. Returns nothing when all of it is already here, else a promise for when it is
+// pages above it; with `collab` (a hosted window's `app.services.collab`) the collaborative body
+// too. Returns nothing when all of it is already here, else a promise for when it is
 // (the doc view's `ViewDef.preload`). View windows linger only 1 s, so a slow click after a hover
 // may find the row's view gone: the press starts it again and `preload` waits for it.
-export function prefetchDoc(backend: Backend, id: string): Waiting {
+export function prefetchDoc(backend: Backend, id: string, collab?: CollabApi | null): Waiting {
   return all([
+    collab ? collaborative(backend, id, collab) : undefined,
     settled(warm(backend, "doc.get", { id, includeBody: true })),
     settled(warm(backend, "database.get", { id })),
     embedded(backend, id),
@@ -116,6 +135,7 @@ export function useDocPrefetch(id: string | null): {
   onMouseDown: () => void;
 } {
   const backend = useBackend();
+  const collab = useApp().services?.collab ?? null;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cancel = () => {
     if (timer.current) clearTimeout(timer.current);
@@ -125,12 +145,12 @@ export function useDocPrefetch(id: string | null): {
   return {
     onMouseEnter: () => {
       cancel();
-      if (id) timer.current = setTimeout(() => void prefetchDoc(backend, id), REST_MS);
+      if (id) timer.current = setTimeout(() => void prefetchDoc(backend, id, collab), REST_MS);
     },
     onMouseLeave: cancel,
     onMouseDown: () => {
       cancel();
-      if (id) void prefetchDoc(backend, id);
+      if (id) void prefetchDoc(backend, id, collab);
     },
   };
 }

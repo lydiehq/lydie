@@ -93,6 +93,16 @@ app (the marketing site's home page, which paints a captured copy of the shell f
 - The page brings the app's stylesheet (`@lydie/web/styles.css`); `try.tsx` imports none.
 - Narrow pages (`NARROW`, under 768 px) start with the sidebar collapsed.
 
+## Hosted bodies ahead of time
+
+A hosted page's body is not in the synced metadata: it comes from the collab service the first
+time the page is opened on a device and is stored there from then on. `src/warm-bodies.ts`
+(`warmBodies(backend, collab)`, started by both hosted compositions) fetches the likely ones in
+the background once the window is synced: the workspace's top level, then the 25 most recently
+edited pages, 40 at most, one at a time through `collab.warm` (5 s each at most). Opening any of
+them then reads this device's copy. Hover and press prefetch (`prefetchDoc`) cover the rest
+through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
+
 ## Bundle splitting
 
 - Hosted-only code (the sync engine, the collab pool, the hand-off, Yjs) is reached only through

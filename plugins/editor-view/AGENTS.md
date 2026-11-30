@@ -43,7 +43,8 @@ Loads the body with `useQuery("doc.get", { includeBody })`, converts with `app.e
   a module map that the commands read for `app.activeTab()`.
 - **Slash menu**: the editor's blocks plus every plugin's items, ranked by `slash-ranking.ts` (fuzzy title > keyword, recently used first, registry commands (the slash-menu plugin's document commands) only when typing); uses are stored per device (`slash-recents`).
 - **Preload**: the view's `preload` is `prefetchDoc`, so the host opens a page once its queries
-  have results; breadcrumbs prefetch their page on hover (`useDocPrefetch`). While a hosted
+  have results and, hosted, its collaborative body is loaded (so the live editor is bound in the
+  first paint, never the empty local one); breadcrumbs prefetch their page on hover (`useDocPrefetch`). While a hosted
   window's first download is on its way (`awaitingFirstSync`), a page that is not here shows as
   loading, not as missing.
 - **Hosted body** (as in v1): until the collaborative document is loaded (`useCollabDocument`

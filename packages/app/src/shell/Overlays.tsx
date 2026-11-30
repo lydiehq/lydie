@@ -332,7 +332,11 @@ function CommandPalette({ close }: { close: () => void }) {
       items={items}
       onHighlight={(item) => {
         if (item.id.startsWith(DOC_PREFIX)) {
-          void prefetchDoc(host.backend, item.id.slice(DOC_PREFIX.length));
+          void prefetchDoc(
+            host.backend,
+            item.id.slice(DOC_PREFIX.length),
+            host.app.services?.collab,
+          );
         }
       }}
       isLoading={docs.isLoading}
