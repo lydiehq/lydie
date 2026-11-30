@@ -735,6 +735,76 @@ describe("one way in", () => {
   });
 });
 
+describe("the collection page's head", () => {
+  // LYD-489: the page fills the tab; scrolling a view folds the title, decor and description
+  // away, and the collection's name in the bar of views (or a pull past the top) unfolds them.
+  test("folds as a view scrolls, unfolds from its name or a pull past the top", async () => {
+    const id = await api<string>(
+      `async (host) => {
+        const ops = host.backend.ops;
+        const workspaceId = host.app.workspace.workspaceId;
+        const d = await ops.database.create({ workspaceId, parentId: null, title: "Long list" });
+        const databaseId = d.database.id;
+        const rows = Array.from({ length: 150 }, (_, i) => ({ title: "Item " + String(i + 1).padStart(3, "0") }));
+        await ops.database.writeRows({ databaseId, rows });
+        await ops.doc.updateBody({ id: databaseId, markdown: "What the list is for." });
+        host.app.openDoc(databaseId);
+        return databaseId;
+      }`,
+    );
+    await rowNamed("Item 001").waitFor();
+    const view = focused().locator(`[data-testid=doc-view][data-doc-id="${id}"]`);
+    const folded = focused().locator("[data-testid=doc-view][data-head-collapsed]");
+    const name = focused().getByTestId("folded-title").getByRole("button");
+    await focused()
+      .getByTestId("collection-description")
+      .getByText("What the list is for.")
+      .waitFor();
+    // The page itself does not scroll: the views fill it and scroll inside.
+    const before = (await grid().boundingBox())!;
+    const tab = (await view.boundingBox())!;
+    expect(Math.abs(before.y + before.height - (tab.y + tab.height))).toBeLessThan(48);
+    expect(await folded.count()).toBe(0);
+
+    // A wheel down in the table folds the head; the table grows into the room.
+    await page.mouse.move(before.x + 200, before.y + 200);
+    await page.mouse.wheel(0, 300);
+    await folded.waitFor();
+    const head = focused().locator("[data-doc-head]");
+    await until(async () => (await head.boundingBox())!.height < 1, 3000, "title folded");
+    await name.filter({ hasText: "Long list" }).waitFor();
+    await page.waitForTimeout(400);
+    const after = (await grid().boundingBox())!;
+    expect(after.y).toBeLessThan(before.y - 40);
+    await page.screenshot({ path: "/tmp/lydie-databases-e2e-head-folded.png" });
+
+    // The very last page can be scrolled to.
+    for (let i = 0; i < 30; i++) await page.mouse.wheel(0, 3000);
+    await rowNamed("Item 150").waitFor();
+    const last = (await rowNamed("Item 150").boundingBox())!;
+    expect(last.y + last.height).toBeLessThanOrEqual(after.y + after.height + 1);
+
+    // The name in the bar unfolds it, and the place in the table stays.
+    await name.click();
+    await until(async () => (await folded.count()) === 0, 3000, "unfolded by the name");
+    await until(async () => (await head.boundingBox())!.height > 30, 3000, "title back");
+    await rowNamed("Item 150").waitFor();
+
+    // Scrolling down folds it again; back at the top it stays folded, a pull past it unfolds.
+    await page.mouse.move(before.x + 200, before.y + 200);
+    await page.mouse.wheel(0, -100000);
+    await page.waitForTimeout(400);
+    await page.mouse.wheel(0, 200);
+    await folded.waitFor();
+    await page.mouse.wheel(0, -100000);
+    await page.waitForTimeout(500);
+    expect(await folded.count()).toBe(1);
+    await page.mouse.wheel(0, -60);
+    await until(async () => (await folded.count()) === 0, 3000, "unfolded by a pull");
+    await page.screenshot({ path: "/tmp/lydie-databases-e2e-head-unfolded.png" });
+  });
+});
+
 describe("inline collections and properties", () => {
   test("an inline collection lives in the page; undo inside it", async () => {
     await newPage("Notes with a table");

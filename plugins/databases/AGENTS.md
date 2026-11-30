@@ -54,13 +54,31 @@ Licence: AGPL-3.0-only.
 - `documents` body slot `database` (`CollectionPage.tsx`): a collection's page shows its own text
   (the slot's `fallback` editor) above `DatabaseScreen` when it has any, with "Hide description"
   / "Show description" per tab; without one the views follow the title, and "Edit description"
-  in the page's menu (`databases.describe`, tab state `DESCRIBING_KEY`) opens it. The views then
-  keep at least 70vh and scroll inside; the page scrolls past the description. A collection's own
-  page is laid out as a sheet, not as a page of text: full width unless its frontmatter says
-  `full-width: false` (`pageFullWidthOf(properties, true)`), and the doc view gives it a smaller
-  title with 28 px above it (where page-decor's "Add icon" / "Add cover" show) and 3rem of padding (`--page-pad`, which the insets below follow). The editor is rendered in the
-  same place for plain pages and collections (wrappers with `contents`), so turning a page into a
-  collection or back never remounts it: keep it that way, a remount shows a stale body.
+  in the page's menu (`databases.describe`, tab state `DESCRIBING_KEY`) opens it (and unfolds
+  the head). A collection's own page is laid out as a sheet, not as a page of text: full width
+  unless its frontmatter says `full-width: false` (`pageFullWidthOf(properties, true)`), and the
+  doc view gives it a smaller title 12 px under the page's bar (page-decor's "Add icon" / "Add
+  cover" show on hover at the right of the title's line) and 3rem of padding (`--page-pad`,
+  which the insets below follow). The editor is rendered in the same place for plain pages and
+  collections (wrappers with `contents`), so an agent turning a page into a collection or back
+  (`database.create { documentId }`, `database.delete`) never remounts it: keep it that way, a
+  remount shows a stale body.
+- The head folds as the views scroll (LYD-489). The page does not scroll: it fills the tab, the
+  head (the doc view's title and decor, then the description, at most 35vh and scrolling
+  inside) on top and the views (`data-testid="collection-views"`) in the rest, scrolling inside.
+  A view scrolled down past 12 px folds the head away (`useDocumentHead` from the plugin API:
+  the doc view keeps the state per tab, `head:collapsed`, and folds its part; the description
+  folds here with the same timing, `DOCUMENT_HEAD_TRANSITION`); the views grow into the room.
+  Folded, the collection's icon and name show at the left of the bar of views (`FoldedTitle.tsx`,
+  growing out of a 0-wide grid column, as a sheet's name sits there), and pressing it unfolds
+  the head. Pulling a view back past its top unfolds it too: 40 px more of upward wheel or touch
+  once the scroller has rested at its top for 250 ms, so the flick that reached the top does
+  not. One capture-phase `scroll` listener on the views hears every view's scrollers (table,
+  board columns, list, calendar); horizontal scrolling, scrolls nobody asked for (a scroller's
+  first, unless a wheel down just came) and the resize while the head moves (320 ms) never
+  fold or unfold (`collapse-model.ts`, pure and tested). Not on a sheet (no head) or inline.
+  Where the doc view offers no head to fold, the page scrolls past the description and the views
+  keep at least 70vh, as before.
 - On its own page the bar of views (tabs and toolbar) and the chips keep to the title's column
   (`pageColumnClass(fullWidth)`: as wide as the text, or the full-width page's), so the bar never
   stretches past the title; the views start at the column's left edge and run to the right edge
@@ -321,8 +339,8 @@ chip, invisible hit areas) and takes the shared recipes (`buttonStyles`, `Checkb
 
 ## Tests
 
-`bun test` (DOM preload from `@lydie/ui`'s `test/setup.ts`, see `bunfig.toml`): filter model, chips
-model, overlays, implied values, slash items, cell values (paste parsing, fill), calendar arithmetic,
+`bun test` (DOM preload from `@lydie/ui`'s `test/setup.ts`, see `bunfig.toml`): the head's fold
+(`collapse-model`), filter model, chips model, overlays, implied values, slash items, cell values (paste parsing, fill), calendar arithmetic,
 columns/items/summaries/windowing, CSV import/export (`table-import`, `table-export`, `table-plan`). End to end:
 `apps/web/e2e/databases.e2e.ts` and `databases-perf.e2e.ts` (`bun run test:e2e:databases` in
 `apps/web`).
