@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { openVault } from "./vault.ts";
@@ -20,7 +20,7 @@ const cleanups: (() => Promise<void> | void)[] = [];
 
 export function tempDir(prefix = "lydie-bridge-"): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
-  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  cleanups.push(() => removeDir(dir));
   return dir;
 }
 
@@ -56,6 +56,25 @@ export async function openTestVault(
   return vault;
 }
 
+// On Windows a folder that holds an open file cannot be deleted, and a closed vault's files can
+// stay held for a moment after `close()` resolves (EBUSY in CI).
+async function removeDir(dir: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (process.platform !== "win32" || !["EBUSY", "EPERM", "ENOTEMPTY"].includes(code ?? "")) {
+        throw error;
+      }
+      // A temp folder left behind is better than a test failing on its cleanup.
+      if (attempt === 40) return;
+      await new Promise((done) => setTimeout(done, 50));
+    }
+  }
+}
+
 export async function cleanup(): Promise<void> {
   for (const fn of cleanups.splice(0).reverse()) await fn();
 }
@@ -66,7 +85,7 @@ export function snapshot(root: string, options: { lydie?: boolean } = {}): Recor
   const walk = (dir: string) => {
     for (const d of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, d.name);
-      const rel = relative(root, path);
+      const rel = relative(root, path).split(sep).join("/");
       if (!options.lydie && (rel === ".lydie" || rel.startsWith(".lydie/"))) continue;
       if (d.isDirectory()) walk(path);
       else if (d.isFile()) out[rel] = readFileSync(path, "utf8");
@@ -81,7 +100,7 @@ export function hashes(root: string): Record<string, string> {
   const walk = (dir: string) => {
     for (const d of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, d.name);
-      const rel = relative(root, path);
+      const rel = relative(root, path).split(sep).join("/");
       if (rel === ".lydie" || rel.startsWith(".lydie/")) continue;
       if (d.isDirectory()) walk(path);
       else if (d.isFile()) out[rel] = createHash("sha256").update(readFileSync(path)).digest("hex");

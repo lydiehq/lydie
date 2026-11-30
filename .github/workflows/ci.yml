@@ -89,6 +89,42 @@ jobs:
       - name: bun lint
         run: bun lint --type-aware --no-script
 
+  windows-tests:
+    name: Unit tests (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      # The runner's git turns LF into CRLF on checkout; tests compare files byte for byte.
+      - run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - id: install
+        run: bun install --frozen-lockfile
+
+      # `bun run test` in two steps, so one run reports every failure. Left out until they pass
+      # on Windows: scripts/seed (its cleanup deletes a vault's folder while Windows still holds
+      # a file), @lydie/app (its tests put databases in "/tmp") and @lydie/agents (a test checks
+      # POSIX file modes).
+      - name: Script tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun test ./scripts/check-boundaries.test.ts ./scripts/oxlint-plugin.test.ts
+      - name: Package tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun run --filter='*' --filter='!@lydie/app' --filter='!@lydie/agents' test
+
   web-e2e:
     name: Web end-to-end (Chromium)
     runs-on: ubuntu-latest
@@ -145,10 +181,23 @@ jobs:
           retention-days: 7
 
   desktop-e2e:
-    name: Desktop end-to-end (Electron, macOS)
-    runs-on: macos-latest
+    name: Desktop end-to-end (Electron, ${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            name: macOS
+          - os: ubuntu-latest
+            name: Linux
+          - os: windows-latest
+            name: Windows
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
+      - if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -165,6 +214,35 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      # Builds the web bundle, the native trackpad addon and the Electron app, then runs the suite.
-      - working-directory: apps/desktop
+      # Electron's Chromium sandbox needs unprivileged user namespaces, which Ubuntu's AppArmor
+      # restricts, and a display: xvfb.
+      - name: Linux display and sandbox
+        if: runner.os == 'Linux'
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb libnss3 libgbm1 libasound2t64 libgtk-3-0t64 libxss1
+
+      # Builds the web bundle, the native trackpad addon (macOS) and the Electron app, then runs
+      # the suite. Its folders and screenshots go to the runner's temp folder, uploaded on failure.
+      - if: runner.os != 'Linux'
+        working-directory: apps/desktop
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: bun run test:e2e
+      - if: runner.os == 'Linux'
+        working-directory: apps/desktop
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: xvfb-run --auto-servernum bun run test:e2e
+
+      - name: Upload screenshots
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-e2e-screenshots-${{ matrix.name }}
+          path: ${{ runner.temp }}/lydie-desktop-*.png
+          if-no-files-found: ignore
+          retention-days: 7

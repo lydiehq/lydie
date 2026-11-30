@@ -48,6 +48,11 @@ e2e/                          Playwright-on-Electron tests against the built app
 - The preload imports the contract with `import type` only (zod stays out of the sandboxed bundle).
 - File access goes through `WorkspaceFs` of the calling window. A window can only reach its own
   folder, and only folders the user granted (picker, recent list, command line) can be opened.
+  Workspace paths use forward slashes on every OS (`workspacePathOf` turns watcher paths into
+  them). On Windows, `isInside` ignores case and refuses other drives and shares, a path with a
+  name Windows would read as another file (`:`, `CON`/`nul.md`, a trailing dot or space) is
+  `invalid-path`, and writes, renames and deletes are retried for about a second while another
+  program holds the file. The Windows rules are unit-tested on any OS (`path.win32`, `platform`).
 - Keep `contextIsolation`, `sandbox`, `nodeIntegration: false`, the CSP, the navigation/window.open
   lock and the deny-by-default permission handlers. Allow a permission only with a reason.
 - Pages cannot download (`will-download` is cancelled). The one way in is `downloads:save`

@@ -10,12 +10,12 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 
 import { toPlatformError } from "@lydie/platform";
 import type { PlatformErrorCode } from "@lydie/platform";
 
-import { isInside, WorkspaceFs } from "./workspace-fs.ts";
+import { isInside, retryLocked, WorkspaceFs, workspacePathOf } from "./workspace-fs.ts";
 
 let base: string;
 let root: string;
@@ -53,6 +53,46 @@ describe("isInside", () => {
     expect(isInside("/a/b", "/a/bc")).toBe(false);
     expect(isInside("/a/b", "/a")).toBe(false);
     expect(isInside("/a/b", "/a/b/..foo")).toBe(true);
+  });
+
+  it("holds for Windows paths: case, drives, shares, \\\\?\\ prefixes", () => {
+    const root = "C:\\Users\\ada\\Notes";
+    expect(isInside(root, "c:\\users\\ADA\\notes\\a.md", win32)).toBe(true);
+    expect(isInside(root, "\\\\?\\C:\\Users\\ada\\Notes\\a.md", win32)).toBe(true);
+    expect(isInside(root, "C:\\Users\\ada\\Notes\\..foo", win32)).toBe(true);
+    expect(isInside(root, "C:\\Users\\ada\\Notes2\\a.md", win32)).toBe(false);
+    expect(isInside(root, "C:\\Users\\ada\\Notes\\..\\x", win32)).toBe(false);
+    expect(isInside(root, "D:\\Users\\ada\\Notes\\a.md", win32)).toBe(false);
+    expect(isInside(root, "\\\\server\\share\\a.md", win32)).toBe(false);
+    expect(isInside("\\\\server\\share\\Notes", "\\\\?\\UNC\\server\\share\\Notes\\a", win32)).toBe(
+      true,
+    );
+  });
+});
+
+describe("workspacePathOf", () => {
+  it("turns watcher paths into workspace paths with forward slashes", () => {
+    expect(workspacePathOf("C:\\Notes", "C:\\Notes\\Ideas\\a.md", win32)).toBe("Ideas/a.md");
+    expect(workspacePathOf("C:\\Notes", "c:\\NOTES\\Ideas\\a.md", win32)).toBe("Ideas/a.md");
+    expect(workspacePathOf("C:\\Notes", "C:\\Notes", win32)).toBe("");
+    expect(workspacePathOf("C:\\Notes", "D:\\Notes\\a.md", win32)).toBeNull();
+  });
+});
+
+describe("retryLocked", () => {
+  const locked = (code: string) => Object.assign(new Error(code), { code });
+
+  it("retries a file another program holds on Windows only", async () => {
+    let calls = 0;
+    const flaky = async () => {
+      if (++calls < 3) throw locked("EBUSY");
+      return "ok";
+    };
+    expect(await retryLocked(flaky, "win32", [1, 1, 1])).toBe("ok");
+    expect(calls).toBe(3);
+    calls = 0;
+    expect(await codeOf(retryLocked(flaky, "darwin", [1, 1, 1]))).toBe("unknown");
+    expect(calls).toBe(1);
   });
 });
 
@@ -165,6 +205,26 @@ describe("WorkspaceFs operations", () => {
     });
     await withTrash.delete("notes/a.md", { toTrash: true });
     expect(trashed).toEqual([join(root, "notes", "a.md")]);
+  });
+
+  it("refuses names Windows would read as another file, on Windows", async () => {
+    const windows = await WorkspaceFs.open(root, { platform: "win32" });
+    for (const path of [
+      "a:b.md",
+      "notes/a.md:stream",
+      "CON",
+      "notes/nul.md",
+      "LPT1",
+      "dots.",
+      "space ",
+    ]) {
+      expect(await codeOf(windows.write(path, "x"))).toBe("invalid-path");
+    }
+    expect(await codeOf(windows.write("notes/Console.md", "x"))).toBe("ok");
+    // Elsewhere they are ordinary names (what Windows itself does with one varies by version).
+    if (process.platform !== "win32") {
+      expect(await codeOf(fs.write("notes/CON.md", "x"))).toBe("ok");
+    }
   });
 
   it("refuses to open a file or a relative path as a workspace", async () => {

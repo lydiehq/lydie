@@ -41,12 +41,29 @@ export function relativeKey(from: string, to: string): string {
 }
 
 // A plain vault-relative path: forward slashes, no empty, `.` or `..` segments, not absolute, no
-// backslashes, NUL or a drive letter. Paths from data that travels with the vault
-// (`.lydie/attachments.json`, settings) must be plain before they are used.
-export function isPlainRelativePath(path: unknown): path is string {
+// backslashes, NUL or a drive letter, and on Windows no name it would read as another file.
+// Paths from data that travels with the vault (`.lydie/attachments.json`, settings) must be plain
+// before they are used.
+export function isPlainRelativePath(
+  path: unknown,
+  platform: string | undefined = globalThis.process?.platform,
+): path is string {
   if (typeof path !== "string" || path === "" || path.length > 4096) return false;
   if (/[\\\0]/.test(path) || /^[a-z]:/i.test(path) || path.startsWith("/")) return false;
-  return path.split("/").every((p) => p !== "" && p !== "." && p !== "..");
+  return path
+    .split("/")
+    .every(
+      (p) => p !== "" && p !== "." && p !== ".." && (platform !== "win32" || isWindowsSafeName(p)),
+    );
+}
+
+// Names Windows cannot hold or reads as something else: a ":" (a drive, or an alternate data
+// stream of another file), a device name ("CON", "nul.md"), a trailing dot or space (dropped,
+// so the name would be another file's). They are refused in paths from data on Windows only:
+// elsewhere they are ordinary names.
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i;
+export function isWindowsSafeName(name: string): boolean {
+  return !name.includes(":") && !WINDOWS_RESERVED.test(name.trimEnd()) && !/[. ]$/.test(name);
 }
 
 export function isTrashKey(key: string): boolean {

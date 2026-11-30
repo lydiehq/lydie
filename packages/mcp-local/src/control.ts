@@ -12,10 +12,23 @@ import type { Runtime } from "@lydie/runtime";
 import type { HttpMcpServer } from "./http.ts";
 
 // The token lives in the user's data directory, not in the vault: `.lydie/` is meant to be synced
-// (iCloud, Dropbox, git) and a secret should not travel with it.
+// (iCloud, Dropbox, git) and a secret should not travel with it. Keyed by the folder's real path,
+// as @lydie/bridge-fs's `canonicalFolder` makes it: on Windows the native realpath, which gives
+// the folder's own case ("c:\notes" and "C:\Notes" are one folder).
 export function tokenPathFor(folder: string, dataDir: string): string {
-  const hash = createHash("sha256").update(realpathSync(folder)).digest("hex").slice(0, 24);
+  const hash = createHash("sha256").update(realFolder(folder)).digest("hex").slice(0, 24);
   return join(dataDir, "mcp", `${hash}.token`);
+}
+
+function realFolder(folder: string): string {
+  if (process.platform === "win32") {
+    try {
+      return realpathSync.native(folder);
+    } catch {
+      // Some RAM disks and network drives: the JavaScript implementation below.
+    }
+  }
+  return realpathSync(folder);
 }
 
 export async function loadOrCreateToken(path: string): Promise<string> {

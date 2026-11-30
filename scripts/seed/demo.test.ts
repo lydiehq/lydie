@@ -19,6 +19,7 @@ afterEach(() => {
 });
 
 // Keeps the demo valid as the contract changes, and checks that every link in it resolves.
+// Some 80 documents through a real vault: seconds on a busy CI runner, past the 5 s default.
 test("the demo workspace seeds into a folder", async () => {
   const folder = tempDir();
   const vault = await openVault({ folder, dataDir: tempDir(), watch: false });
@@ -44,4 +45,4 @@ test("the demo workspace seeds into a folder", async () => {
   } finally {
     await vault.close();
   }
-});
+}, 30_000);
