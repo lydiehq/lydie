@@ -108,12 +108,15 @@ function referencedCollections(definition: DatabaseDefinition): string[] {
   return [...ids].sort();
 }
 
+// No default `new Map()` in the parameters: the React Compiler cannot compile that.
+const NONE_FOUND: ReadonlyMap<string, DatabaseDefinition> = new Map();
+
 // Loads each collection with its own live query (one component per collection), so the names
 // stay current; then hands the sentences what they need.
 function WithCollections({
   ids,
   titles,
-  found = new Map(),
+  found = NONE_FOUND,
   children,
 }: {
   ids: readonly string[];
