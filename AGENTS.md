@@ -72,7 +72,12 @@ version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
   check:boundaries and check:generated (`generate --check` in `@lydie/contract` and `@lydie/sdk`).
 - `web-e2e`: `apps/web` `test:e2e` and `test:e2e:links` in Chromium. The databases suites (performance
   budgets) and `test:e2e:settings` (needs a hosted core) are not run.
-- `desktop-e2e`: `apps/desktop` `test:e2e` against the built Electron app on macOS.
+- `windows-tests`: `bun run test` on Windows (git's `core.autocrlf` off, so files are checked out
+  byte for byte).
+- `desktop-e2e`: `apps/desktop` `test:e2e` against the built Electron app on macOS, Linux (under
+  `xvfb-run`, with AppArmor's user-namespace restriction lifted for Chromium's sandbox) and
+  Windows. Suites that cannot run on an OS skip themselves there with `describe.skipIf` and a
+  comment (`swipe.e2e.ts`: macOS only).
 
 ## Tests
 

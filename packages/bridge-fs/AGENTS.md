@@ -61,8 +61,11 @@ runtime does not stop vaults from opening.
   `.lydie/workspace.json` are not indexed. Symlinks are skipped. Files that are not UTF-8 are never
   indexed and never written.
 - **Title = file name.** Renames rename the file (and folder). A title a file cannot hold (`/:*?"<>|#^[]`,
-  a taken name) is turned into a file name, and the title then follows the name, so a rebuild gives
-  the same title. Names are unique case-insensitively, Obsidian style ("Name 1").
+  control characters, leading dots, trailing dots and spaces, a Windows device name such as `CON` or
+  `nul.txt`, which gets a "-") is turned into a file name valid on every OS, and the title then
+  follows the name, so a rebuild gives the same title. Names are unique case-insensitively, Obsidian
+  style ("Name 1"). A file whose name only macOS or Linux allows (`a:b.md`, `CON.md`) is indexed and
+  kept under its name.
 - **Body and properties.** The database body is the file minus its frontmatter (and BOM). Frontmatter
   values the contract can hold (string, number, boolean, null, string list) are `properties`; others
   stay in the file untouched. Property edits rewrite only changed keys (@lydie/markdown `save`). Body
@@ -86,6 +89,16 @@ runtime does not stop vaults from opening.
   `order.json`, `trash.json`, `attachments.json`, `staging/`. All small and vault-relative.
 - **Writes** are atomic (hidden temp file + fsync + rename); leftovers of a crash are deleted on open.
   In local mode the bridge empties the upload queue once an operation's files landed.
+- **Paths** (Windows, `fs.ts`): keys, links and `.lydie/` hold folder-relative paths with forward
+  slashes on every OS; OS paths are made only when touching the disk (`join(root, key)`). Watcher
+  paths go through `relativeKey`, confinement through `isInside` (case-insensitive on Windows,
+  another drive or share is outside, `\\?\` prefixes read as plain paths); both take a path
+  module, so `windows-paths.test.ts` checks the Windows rules with `path.win32` on any OS. On
+  Windows, paths from `.lydie/` refuse names Windows would read as another file (`:`, device
+  names, trailing dot or space), and rescan paths with `\` or `:` are ignored. A folder's identity
+  (database, MCP token) is `canonicalFolder`: the native real path on Windows, so `c:\notes` and
+  `C:\Notes` are one folder. Renames and deletes in the folder (`retryLocked`) are retried for about
+  a second on Windows while another program holds the file (EBUSY, EPERM, EACCES).
 
 ## Databases (`databases.ts`)
 
