@@ -17,6 +17,8 @@ src/shared/ipc-contract.ts    THE contract: every invoke channel (zod input + ou
 src/shared/bootstrap.ts       per-window bootstrap passed to the preload via additionalArguments; scheme names
 src/shared/diagnostics-service.ts  contract of the stand-in "diagnostics" service
 src/main/index.ts             entry: single-instance lock, CLI args, protocol, security, windows, deep links
+src/main/launch-args.ts       Electron-free: what a command line asks to open (links, folders, switches)
+src/main/spellcheck.ts        Electron-free: the spellchecker's languages on Windows and Linux
 src/main/handlers.ts          one ipcMain.handle per contract channel (sender + zod checks in `handle`)
 src/main/ipc-validation.ts    Electron-free: parseInput, checkSender, origin policy, external URL check
 src/main/workspace-fs.ts      Electron-free: file operations confined to the window's folder
@@ -108,9 +110,14 @@ e2e/                          Playwright-on-Electron tests against the built app
   path>/` (`chatsDirectory`, mode 0600): on this device, not in the folder (`.lydie/` is meant to
   be synced), its database or its sync.
 - Each chat's agent is a child process, started in `userData/agents/<chat id>/` (empty: the agent
-  reaches the notes through MCP, not as files) with the login shell's PATH. Agents stop when their
+  reaches the notes through MCP, not as files) with the login shell's PATH (macOS and Linux;
+  Windows uses the app's own environment, which has the user's PATH). Agents stop when their
   vault closes (`VaultManager`'s `onClose`), which the quit path waits for, and after 15 minutes
-  with nothing to do.
+  with nothing to do; stopping one stops everything it started.
+- Windows: npm-installed agents (`npx`, `claude`, `codex`) are `.cmd` shims. `@lydie/agents`
+  finds the command with PATH and PATHEXT and runs a shim through `cmd.exe` with escaped
+  arguments, without a console window; nothing found is "not installed"
+  (`packages/agents/AGENTS.md`, "Starting an agent's process").
 - Each chat gets an MCP server of its own on 127.0.0.1 (`startHttpMcp`, a free port) with a token
   made for it and kept in memory, closed with the agent. The folder's MCP toggle and its token file
   are not touched. The server's sessions are the chat's history sessions.
@@ -175,6 +182,8 @@ bun run test:e2e          # trackpad addon + electron-vite build, then bun test 
                           # optimistic.e2e.ts: input → next paint for rename/move/cell edit in the
                           #   real window, quick-capture rebinding (LYDIE_WEB_URL)
                           # swipe.e2e.ts: two-finger swipes through the trackpad addon (macOS)
+                          # second-instance.e2e.ts: Lydie started again opens a folder path,
+                          #   a new window (--new-window), or nothing
                           # chat.e2e.ts: the home page's box, a message to a scripted agent (LYDIE_AGENTS),
                           #   the chat in the sidebar and not among the notes, a page the agent
                           #   writes opening beside the chat (through the chat's MCP server), a
@@ -190,9 +199,18 @@ bun run typecheck
 ```
 
 Dev ports: web 3000, diagnostic page 5184. Command-line switches: `--open-folder=<path>`,
-`--diagnostics` (unpackaged only), `lydie://…` deep links (`lydie://auth/callback` is the return
+`--diagnostics` (unpackaged only), `--new-window` (the Windows jump list's task), a plain folder
+path or `file://` URI (what Explorer's "Open with" and Linux file managers pass; only existing
+directories), `lydie://…` deep links (`lydie://auth/callback` is the return
 of a Google sign-in in the system browser, taken by `HostedManager.takeSignInLink`, never routed to
-a window; packaged builds only, where the scheme is registered). Environment: `LYDIE_BACKGROUND` (unpackaged only: no Dock icon,
+a window; packaged builds only, where the scheme is registered). macOS delivers links and folders
+in `open-url`/`open-file`; Windows and Linux put them on the command line, at launch and in the
+`second-instance` event's argv (with its working directory), both parsed by `main/launch-args.ts`
+(Electron-free: Chromium's switches are skipped wherever they are, `--` ends them, an unpackaged
+run's first argument is the app path). On Windows the scheme is registered as `Lydie.exe -- "%1"`,
+so a link can never pass a Chromium switch. A second start with nothing to open brings the last
+window forward. Windows' AppUserModelID is `co.lydie.app` (electron-builder's appId;
+`co.lydie.app.dev` unpackaged), Linux's desktop file name `lydie.desktop`. Environment: `LYDIE_BACKGROUND` (unpackaged only: no Dock icon,
 windows shown inactive and never focused, no background throttling; the e2e launches set it through
 `e2e/env.ts`, `LYDIE_E2E_FOREGROUND=1` turns it off to watch a run), `LYDIE_USER_DATA` (profile
 directory; dev uses "Lydie Dev"), `LYDIE_AGENTS` (unpackaged only: the agents chats offer, as JSON), `LYDIE_WEB_URL` (dev UI URL, unpackaged only), `LYDIE_WEB_DIST` (another web build served over
@@ -230,13 +248,29 @@ releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no fe
   window (released when its page reloads or closes) or quick capture. The quick-capture accelerator
   is stored in `state.json` (`quickCapture`, null = off) and registered at startup. Pressing it
   focuses the last focused app window, or reopens the last workspace (below), then sends
-  "quick-capture.open".
+  "quick-capture.open". macOS keeps running with no window open, so quick capture works then too;
+  Windows and Linux quit when the last window closes (`window-all-closed`: with no window and no
+  tray icon there would be no sign Lydie is running, nor a way to quit it), so there it works
+  while a window is open.
 - The default menu (`defaultMenu` in `main/menus.ts`) leaves Mod+key combinations to the page
   where the app uses them as Notion does: its View menu has zoom and full screen but no Reload
   (Mod+R fills right in a database table); Reload is in the Developer menu on Mod+Shift+R.
+  The same menu on every system: macOS's is the application menu; on Windows and Linux each
+  window has it (`applyMenu`, `win.setMenu`) for its accelerators, with the menu bar hidden and
+  not brought back by Alt (`hideMenuBar`; the page draws its own title bar). Electron's default
+  menu (Reload on Ctrl+R) is never used: `Menu.setApplicationMenu` runs before the first window.
+  Off macOS the View menu also has a hidden Ctrl+= for zoom in.
   Its Help menu sends the feedback plugin's commands (`feedback.bug`, `feedback.idea`,
   `feedback.email`) as menu actions to the last focused app window, reopening the last workspace
   when there is none, as quick capture does.
+- "New Window" is on the Dock icon's menu (macOS) and in the taskbar's jump list (Windows,
+  `app.setUserTasks`), which starts Lydie again with `--new-window`.
+- Editable fields get a context menu (`attachEditContextMenu`) with spelling suggestions, "Add
+  to Dictionary" and the edit roles, on every system. Spellchecking is macOS's own there; on
+  Windows and Linux it is Hunspell, set at start to the system's preferred languages that have a
+  dictionary (`main/spellcheck.ts`, at most three). Chromium downloads each dictionary from
+  Google's CDN the first time a language is used (a network call; no text is sent);
+  `session.setSpellCheckerDictionaryDownloadURL` would change where from.
 - Swipes: Chromium drops scroll phases before the page sees a wheel event, so two-finger swipes
   come from the trackpad addon (`native/trackpad.mm`, loaded by `main/trackpad.ts`, as Linear's
   desktop app does). An AppKit local monitor per app window reports every scroll that has a phase,

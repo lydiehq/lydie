@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 // Chats with agents. A chat starts its agent's process on the first message, gives it an MCP
 // server for the workspace (so everything it changes is recorded under an agent session and can
@@ -10,6 +9,7 @@ import { AcpError, AUTH_REQUIRED, connectAcp, methodNotFound } from "./acp.ts";
 import type { AcpConnection } from "./acp.ts";
 import { BUILT_IN_AGENTS } from "./agents.ts";
 import type { AgentDef } from "./agents.ts";
+import { killTree, spawnCommand } from "./command.ts";
 import { terminalEnv } from "./env.ts";
 import { idleChat } from "./service.ts";
 import type {
@@ -268,6 +268,16 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
   });
 }
 
+function notInstalled(def: AgentDef) {
+  return new ChatError(
+    "not-installed",
+    `"${def.command}" was not found on this computer. ` +
+      (def.command === "npx"
+        ? `${def.name} is started with npx: install Node.js (nodejs.org), then try again.`
+        : `Install ${def.name}, then try again.`),
+  );
+}
+
 export function createAgentManager(options: AgentManagerOptions): AgentManager {
   const defs = options.agents ?? BUILT_IN_AGENTS;
   const env = options.env ?? (() => terminalEnv());
@@ -480,7 +490,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
     run.conn.close("The agent was stopped");
     // Agents leave when their stdin ends; the signal is for one that does not.
     run.child.stdin.end();
-    run.child.kill();
+    killTree(run.child);
     run.unfollow();
     await run.mcp.close().catch(() => {});
   }
@@ -600,11 +610,8 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
     const childEnv: NodeJS.ProcessEnv = { ...base, ...def.env };
     if (key && def.keyEnv) childEnv[def.keyEnv] = key;
 
-    const child = spawn(def.command, [...def.args], {
-      cwd,
-      env: childEnv,
-      stdio: ["pipe", "pipe", "pipe"],
-    });
+    const child = spawnCommand(def.command, def.args, { cwd, env: childEnv });
+    if (!child) throw notInstalled(def);
     let stderr = "";
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (chunk: string) => {
@@ -662,17 +669,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
         child.once("spawn", () => resolve());
         child.once("error", (error: NodeJS.ErrnoException) => {
           conn.close(error.message);
-          reject(
-            error.code === "ENOENT"
-              ? new ChatError(
-                  "not-installed",
-                  `"${def.command}" was not found on this computer. ` +
-                    (def.command === "npx"
-                      ? `${def.name} is started with npx: install Node.js (nodejs.org), then try again.`
-                      : `Install ${def.name}, then try again.`),
-                )
-              : error,
-          );
+          reject(error.code === "ENOENT" ? notInstalled(def) : error);
         });
       });
       const init = await withTimeout(
@@ -730,7 +727,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
     } catch (error) {
       conn.close("The agent could not be started");
       child.stdin.end();
-      child.kill();
+      killTree(child);
       await mcp?.close().catch(() => {});
       throw error;
     }
