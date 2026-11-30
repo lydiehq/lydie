@@ -1515,6 +1515,7 @@ export const databaseHandlers: Handlers<Operations> = {
         return null;
       });
       await renameLayoutMatch(ctx, p, option.name, name);
+      await renameAutomationValues(ctx, p, option.name, name);
     }
     await setOptions(
       ctx,
@@ -2108,6 +2109,45 @@ async function renameLayoutMatch(
     ...stamp(ctx),
   });
   ctx.inverse("database.update", { id: database.id, pageLayouts: layouts });
+  changed(ctx, database.workspaceId, database.id, "database");
+}
+
+// Automations name options too ("when Status changes to Done", "set Status to Done"): a renamed
+// option keeps them working. The collection's own automations: triggers on the property, and
+// values its actions set on its pages.
+async function renameAutomationValues(
+  ctx: MutationContext,
+  p: DatabaseProperty,
+  from: string,
+  to: string,
+) {
+  const database = await dbs(ctx.tx).get(p.databaseId);
+  const automations = database?.config.automations;
+  if (!database || !automations?.length) return;
+  const rename = <T>(value: T): T =>
+    (value === from
+      ? to
+      : Array.isArray(value)
+        ? value.map((v: unknown) => (v === from ? to : v))
+        : value) as T;
+  const next = automations.map((a) => ({
+    ...a,
+    trigger:
+      a.trigger.type === "valueChanged" && a.trigger.propertyId === p.id && a.trigger.to
+        ? { ...a.trigger, to: { ...a.trigger.to, value: rename(a.trigger.to.value) } }
+        : a.trigger,
+    actions: a.actions.map((action) =>
+      action.type === "setValues" && (!action.on || action.on === "page") && p.id in action.values
+        ? { ...action, values: { ...action.values, [p.id]: rename(action.values[p.id]!) } }
+        : action,
+    ),
+  }));
+  if (JSON.stringify(next) === JSON.stringify(automations)) return;
+  await dbs(ctx.tx).update(database.id, {
+    config: { ...database.config, automations: next },
+    ...stamp(ctx),
+  });
+  ctx.inverse("database.update", { id: database.id, automations });
   changed(ctx, database.workspaceId, database.id, "database");
 }
 

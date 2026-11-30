@@ -366,6 +366,9 @@ hosted core (which runs these handlers).
   `resolveActions` (ids for names; values checked against types: a date for `now`/`today`, a
   number for `add`, a person for `me`, `checkValue` for literals; ids of deleted properties pass
   through, for undo).
+- Renaming an option (`database.updateOption`) renames it in the collection's automations too
+  (`renameAutomationValues`: triggers on that property, values its page actions set), in the same
+  undo step. Buttons and actions on other collections' pages keep the old name (follow-up).
 - `database.pressButton` (composite) runs the button's actions with `ctx.runActions`, labelled
   `kind: "button"`.
 - Views: a button has no value (`cellValue` null); a view that sorts, filters or groups by one runs

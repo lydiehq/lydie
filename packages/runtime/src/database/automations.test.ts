@@ -275,6 +275,32 @@ describe("automations", () => {
     expect(props(ctx, w.write.id).Project).toEqual([w.atlas.id]);
   });
 
+  it("follows an option renamed, and undoes that with the rename", async () => {
+    const ctx = setup();
+    const w = await workspace(ctx);
+    await automate(ctx, w.db, [
+      whenDone(w, [{ type: "setValues", values: { Status: "Done", Points: 1 } }]),
+    ]);
+    const option = ctx.ports.state.properties
+      .get(w.status.id)!
+      .config.options!.find((o) => o.name === "Done")!;
+    await ctx.ops.database.updateOption({
+      propertyId: w.status.id,
+      optionId: option.id,
+      name: "Shipped",
+    });
+    const [automation] = ctx.ports.state.databases.get(w.db)!.config.automations!;
+    expect(automation!.trigger).toMatchObject({ to: { op: "eq", value: "Shipped" } });
+    expect(automation!.actions[0]).toMatchObject({ values: { [w.status.id]: "Shipped" } });
+    await setStatus(ctx, w, w.write.id, "Shipped");
+    expect(props(ctx, w.write.id).Points).toBe(1);
+    await ctx.runtime.history.undo();
+    await ctx.runtime.history.undo();
+    expect(ctx.ports.state.databases.get(w.db)!.config.automations![0]!.trigger).toMatchObject({
+      to: { value: "Done" },
+    });
+  });
+
   it("skips disabled automations", async () => {
     const ctx = setup();
     const w = await workspace(ctx);
