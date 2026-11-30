@@ -225,7 +225,11 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   icon" has the macOS app icon variants and theme colour (its mark is `MARK_PATH`).
   "Empty states" (`src/playground/empty-states/`) shows every empty-state drawing from `@lydie/ui`
   with the text it has in the app, in `EmptyState` or alone, light or dark, at panel and page
-  sizes, and the collection view drawings at menu size.
+  sizes, and the collection view drawings at menu size. "Logo balls" (`src/playground/logo-balls/`)
+  drops the mark as solid balls into a box: three.js draws them (one instanced mesh) and Rapier
+  moves them (a ball collider each); both are dev dependencies of this app only. `mark-ball.ts`
+  builds the solid two ways: the mark's band cut straight through a ball (exactly the mark from
+  the front), or the loader's flat slab (`MARK_BALL` from `@lydie/ui`).
 - Pages outside the app, lazy-loaded (`App.tsx`), sharing one session and an inline sign-in form
   (`src/standalone.tsx`): `/invite?token=` (accept an invitation), `/s/<slug>` (a public page) and
   `/oauth/consent?request=` (an app asks to use the hosted MCP server: client, scopes in plain

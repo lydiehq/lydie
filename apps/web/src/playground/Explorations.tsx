@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { AvatarsPlayground } from "./avatars/AvatarsPlayground.tsx";
 import { EmptyStatesPlayground } from "./empty-states/EmptyStatesPlayground.tsx";
+import { LogoBallsPlayground } from "./logo-balls/LogoBallsPlayground.tsx";
 import { MacIconPlayground } from "./mac-icon/MacIconPlayground.tsx";
 import { DrawPlayground } from "./scribbles/DrawPlayground.tsx";
 import { ScribblesPlayground } from "./scribbles/ScribblesPlayground.tsx";
@@ -16,6 +17,7 @@ const EXPLORATIONS = [
   { id: "avatars", name: "Avatars", component: AvatarsPlayground },
   { id: "mac-icon", name: "Mac icon", component: MacIconPlayground },
   { id: "empty-states", name: "Empty states", component: EmptyStatesPlayground },
+  { id: "logo-balls", name: "Logo balls", component: LogoBallsPlayground },
 ] as const;
 
 type Id = (typeof EXPLORATIONS)[number]["id"];

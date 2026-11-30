@@ -63,6 +63,7 @@ export * from "./identity/AvatarEditor";
 export * from "./identity/cut";
 export * from "./identity/Doodle";
 export * from "./identity/doodles";
+export { MARK_BALL } from "./identity/RollingMark";
 export * from "./identity/Scribble";
 export * from "./identity/scribbles";
 export * from "./identity/ScribbleCanvas";
