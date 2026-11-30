@@ -223,10 +223,13 @@ export type Downloads = {
 };
 
 export type TitleBar = {
-  readonly style: "native" | "hidden-inset";
+  // "hidden-inset": macOS, the traffic lights over the app's top left. "overlay": Windows and
+  // Linux, the system's window buttons drawn over the app's top right (Window Controls Overlay).
+  readonly style: "native" | "hidden-inset" | "overlay";
   // Height the app should give its own title bar area.
   readonly height: number;
-  // Space reserved for OS window buttons (macOS traffic lights on the left). 0 in full screen.
+  // Space reserved for OS window buttons (macOS traffic lights on the left, the overlay's buttons
+  // on the right). 0 in full screen.
   readonly insetLeft: number;
   readonly insetRight: number;
 };
