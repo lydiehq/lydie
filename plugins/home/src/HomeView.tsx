@@ -31,6 +31,7 @@ import {
 import { useDeferredValue, useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode, Ref } from "react";
 
+import { ImportSuggestions } from "./ImportSuggestions.tsx";
 import { ago, forget, jumpList, rankTitles, recentKey, snippetParts, withKeys } from "./recents.ts";
 import type { Candidate, Opened } from "./recents.ts";
 
@@ -72,6 +73,7 @@ export function HomeView({ tab }: ViewProps) {
           />
         )}
         {!query.trim() && <GettingStarted id={welcomeId} />}
+        {!query.trim() && <NewWorkspaceImports welcomeId={welcomeId} />}
         {!query.trim() && (
           <JumpBackIn
             opened={opened}
@@ -376,6 +378,15 @@ function GettingStarted({ id }: { id: string }) {
       </PageLink>
     </section>
   );
+}
+
+// ---- Bring your notes in: while the workspace is new, that is, while its Getting started page
+// is there (an existing folder or vault opened in Lydie has none).
+
+function NewWorkspaceImports({ welcomeId }: { welcomeId: string }) {
+  const doc = useQuery("doc.get", { id: welcomeId, includeBody: false }).data[0]?.document;
+  if (!doc || doc.deletedAt) return null;
+  return <ImportSuggestions variant="home" />;
 }
 
 // ---- Jump back in

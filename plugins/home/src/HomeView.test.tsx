@@ -13,6 +13,7 @@ import type { Backend, HostBridge, LiveState, TabInfo } from "@lydie/plugin-api"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import { HomeView } from "./HomeView.tsx";
+import { dismissedImportsKey } from "./ImportSuggestions.tsx";
 import { recentKey } from "./recents.ts";
 
 afterEach(cleanup);
@@ -46,6 +47,8 @@ let created: unknown[];
 let tree: ReturnType<typeof doc>[];
 let executed: { id: string; input: unknown }[];
 let menu: unknown[];
+let importers: unknown[];
+let overlays: { id: string; props: unknown }[];
 
 beforeEach(() => {
   rows = {};
@@ -56,6 +59,8 @@ beforeEach(() => {
   tree = [];
   executed = [];
   menu = [];
+  importers = [];
+  overlays = [];
 });
 
 const keyOf = (name: string, params: Record<string, string>) =>
@@ -119,9 +124,14 @@ function hostWith(commandIds: string[]) {
       historyScope: () => "default",
       formatKeybinding: (k: string) => k,
       notify: () => {},
+      overlays: {
+        open: (id: string, props: unknown) => overlays.push({ id, props }),
+        close: () => {},
+      },
     },
     contributions: {
-      list: (kind: string) => (kind === "documentMenu" ? menu : NONE),
+      list: (kind: string) =>
+        kind === "documentMenu" ? menu : kind === "importer" ? importers : NONE,
       subscribe: () => () => {},
     },
     tabs: { get: () => null, subscribe: () => () => {}, setState() {} },
@@ -258,6 +268,53 @@ test("start here: the Getting started page while it exists, not repeated below",
   ];
   show();
   expect(screen.queryByRole("region", { name: "Start here" })).toBeNull();
+});
+
+test("bring your notes in: the importers while the workspace is new, each dismissable", async () => {
+  importers = [
+    {
+      pluginId: "import-markdown",
+      id: "markdown",
+      name: "Markdown files",
+      description: "A folder",
+      order: 20,
+    },
+    {
+      pluginId: "import-notion",
+      id: "notion",
+      name: "Notion",
+      description: "A Notion export",
+      order: 10,
+    },
+  ];
+  // No Getting started page: an existing workspace, nothing offered.
+  show();
+  expect(screen.queryByRole("region", { name: "Bring your notes in" })).toBeNull();
+  cleanup();
+
+  const welcome = gettingStartedId(WS);
+  rows[`doc.get:${welcome}`] = [{ document: doc(welcome, "Getting started"), body: null }];
+  show();
+  const region = () => screen.getByRole("region", { name: "Bring your notes in" });
+  const rowNames = () =>
+    within(region())
+      .getAllByRole("button", { name: /^Import from/ })
+      .map((b) => b.textContent);
+  expect(rowNames()).toEqual([
+    expect.stringContaining("Import from Notion"),
+    expect.stringContaining("Import from Markdown files"),
+  ]);
+  fireEvent.click(within(region()).getByRole("button", { name: /^Import from Notion/ }));
+  expect(overlays).toEqual([{ id: "settings", props: { page: "import-export", path: "notion" } }]);
+
+  // Dismissed on this device, for this workspace.
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss import from Notion" }));
+  await waitFor(() => expect(rowNames().length).toBe(1));
+  expect(stored.get(dismissedImportsKey(WS))).toEqual(["notion"]);
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss import from Markdown files" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("region", { name: "Bring your notes in" })).toBeNull(),
+  );
 });
 
 test("find: titles, then text hits, then create; keyboard and pointer", async () => {
