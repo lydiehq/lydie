@@ -18,6 +18,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -33,7 +34,9 @@ const executable = resolve(executableArg);
 const extraArgs = rest[0] === "--" ? rest.slice(1) : rest;
 const TIMEOUT_MS = 180_000;
 
-const root = mkdtempSync(join(tmpdir(), "lydie-smoke-"));
+// The long path: Windows runners' temp folder is an 8.3 short name (C:\Users\RUNNER~1\...), and
+// the file watcher reports long ones.
+const root = realpathSync.native(mkdtempSync(join(tmpdir(), "lydie-smoke-")));
 const folder = join(root, "Notes");
 const userData = join(root, "profile");
 mkdirSync(folder);

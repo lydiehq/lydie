@@ -54,9 +54,12 @@ if (hasCertificate && !hasNotaryKey) {
 const unsigned = hasCertificate ? "" : "-unsigned";
 const winUnsigned = env.WIN_SIGNED === "true" ? "" : "-unsigned";
 // The app icon, when it has been made (build/icon.icns); Electron's default otherwise. Windows
-// (.ico) and Linux (hicolor sizes) icons are generated from build/icon.png (1024 px).
+// makes its .ico from build/icon.png (1024 px). Linux installs build/icons/<size>.png into the
+// hicolor theme: electron-builder would only copy a single png at its own size. The sizes are
+// made from icon.png (`sips -z <n> <n> build/icon.png --out build/icons/<n>x<n>.png`).
 const icon = join(import.meta.dirname, "build", "icon.icns");
 const iconPng = join(import.meta.dirname, "build", "icon.png");
+const linuxIcons = join(import.meta.dirname, "build", "icons");
 const entitlements = join(import.meta.dirname, "build", "entitlements.mac.plist");
 
 function publish(): Configuration["publish"] {
@@ -190,7 +193,7 @@ const config: Configuration = {
     // `protocols`), and StartupWMClass follows desktopName.
     executableName: "lydie",
     syncDesktopName: true,
-    ...(existsSync(iconPng) ? { icon: iconPng } : {}),
+    ...(existsSync(linuxIcons) ? { icon: linuxIcons } : {}),
     category: "Office",
     synopsis: "Notes and documents in Markdown",
     description: "Lydie: a writing app for a folder of Markdown files, or a synced workspace.",
