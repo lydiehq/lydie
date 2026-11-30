@@ -95,12 +95,43 @@ const files: WorkspaceFiles | null =
       }
     : null;
 
-let windowState: WindowState = bootstrap.window;
+// Window Controls Overlay (Windows, Linux): not in TypeScript's DOM types.
+type ControlsOverlay = EventTarget & {
+  readonly visible: boolean;
+  getTitlebarAreaRect(): DOMRect;
+};
+const controlsOverlay = (navigator as { windowControlsOverlay?: ControlsOverlay })
+  .windowControlsOverlay;
+
+// With the "overlay" title bar, main gives a fixed width for the window buttons; the page knows
+// the real one (it depends on the system, the scale and the page zoom). Measured here, so the
+// app sees one `insetRight`.
+function measured(state: WindowState): WindowState {
+  // 0 from main: full screen, where the system hides the buttons.
+  if (state.titleBar.style !== "overlay" || state.titleBar.insetRight === 0) return state;
+  if (!controlsOverlay?.visible) return state;
+  const rect = controlsOverlay.getTitlebarAreaRect();
+  if (rect.width <= 0) return state;
+  const insetRight = Math.max(0, Math.round(window.innerWidth - rect.right));
+  if (insetRight === state.titleBar.insetRight) return state;
+  return { ...state, titleBar: { ...state.titleBar, insetRight } };
+}
+
+let reported: WindowState = bootstrap.window;
+let windowState: WindowState = measured(reported);
 const windowChanges = listenerSet<WindowState>();
+const updateWindowState = () => {
+  const next = measured(reported);
+  if (JSON.stringify(next) === JSON.stringify(windowState)) return;
+  windowState = next;
+  windowChanges.emit(next);
+};
 on("window:state", (state) => {
-  windowState = state;
-  windowChanges.emit(state);
+  reported = state;
+  windowState = measured(state);
+  windowChanges.emit(windowState);
 });
+controlsOverlay?.addEventListener("geometrychange", updateWindowState);
 
 const lockChanges = listenerSet<AppLockState>();
 on("app-lock:state", (state) => lockChanges.emit(state));
