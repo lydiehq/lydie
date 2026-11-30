@@ -1,6 +1,7 @@
 // An in-memory stand-in for the core's HTTP API, as a `fetch` function, with failure injection.
 // It implements the parts of the protocol @lydie/sync relies on: upload with
-// per-entry results and dedupe by operation id, tokens, attachment uploads, Better Auth sign-in.
+// per-entry results and dedupe by operation id, tokens, attachment uploads, Better Auth sign-in,
+// and version history (list, get, restore as collab does it).
 import { uuidFromBits } from "@lydie/contract";
 
 import type { AppliedOperation, FetchLike } from "../src/types.ts";
@@ -22,6 +23,16 @@ type Hook = (request: {
   | undefined
   | Promise<Response | "network" | "drop-response" | undefined>;
 
+export type FakeVersion = {
+  id: string;
+  documentId: string;
+  kind: "auto" | "before_write" | "restore";
+  authors: string[];
+  restoredFrom: string | null;
+  sizeBytes: number;
+  createdAt: string;
+};
+
 export type FakeCore = {
   fetch: FetchLike;
   // Operation ids in the order the server first applied (or rejected) them.
@@ -42,9 +53,21 @@ export type FakeCore = {
   // Documents prepareUpload accepts (others answer not_found); null accepts all.
   knownDocuments: Set<string> | null;
   tokenCount: { sync: number; collab: number };
+  // The server's bodies and their versions (newest first), by document id. A document with no
+  // entry in `bodies` is not on the server.
+  bodies: Map<string, string>;
+  versions: Map<string, Array<{ version: FakeVersion; markdown: string }>>;
+  // Adds a version holding `markdown` (newest first) and returns it.
+  addVersion(
+    documentId: string,
+    markdown: string,
+    kind?: FakeVersion["kind"],
+    restoredFrom?: string | null,
+  ): FakeVersion;
 };
 
 export function createFakeCore(baseUrl = "http://core.test"): FakeCore {
+  let versionCount = 0;
   const core: FakeCore = {
     fetch: null as unknown as FetchLike,
     ledger: new Map(),
@@ -57,6 +80,23 @@ export function createFakeCore(baseUrl = "http://core.test"): FakeCore {
     blobs: new Map(),
     knownDocuments: null,
     tokenCount: { sync: 0, collab: 0 },
+    bodies: new Map(),
+    versions: new Map(),
+    addVersion(documentId, markdown, kind = "auto", restoredFrom = null) {
+      const list = core.versions.get(documentId) ?? [];
+      const version: FakeVersion = {
+        id: `v${++versionCount}`,
+        documentId,
+        kind,
+        authors: kind === "before_write" ? [] : ["user-1"],
+        restoredFrom,
+        sizeBytes: new TextEncoder().encode(markdown).length,
+        createdAt: new Date(Date.UTC(2026, 10, 30, 10, versionCount)).toISOString(),
+      };
+      list.unshift({ version, markdown });
+      core.versions.set(documentId, list);
+      return version;
+    },
   };
 
   const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
@@ -172,6 +212,30 @@ export function createFakeCore(baseUrl = "http://core.test"): FakeCore {
           expiresAt: new Date(Date.now() + 900_000).toISOString(),
         },
         maxBytes: 1,
+      });
+    }
+    const versions = /^\/v1\/documents\/([^/]+)\/versions(?:\/([^/]+)(\/restore)?)?$/.exec(path);
+    if (versions) {
+      const [, documentId = "", versionId, restore] = versions;
+      if (!core.bodies.has(documentId)) return error(404, "not_found", "No such document");
+      const list = core.versions.get(documentId) ?? [];
+      if (!versionId) {
+        const limit = Number(url.searchParams.get("limit") ?? 50);
+        return json(200, { versions: list.slice(0, limit).map((v) => v.version) });
+      }
+      const found = list.find((v) => v.version.id === versionId);
+      if (!found) return error(404, "not_found", `Version ${versionId} not found`);
+      if (!restore) return json(200, found);
+      // As collab: the body it replaces is kept first, then the restored body as a version.
+      const current = core.bodies.get(documentId)!;
+      const previous =
+        current === found.markdown ? null : core.addVersion(documentId, current, "before_write");
+      core.bodies.set(documentId, found.markdown);
+      const restored = core.addVersion(documentId, found.markdown, "restore", versionId);
+      return json(200, {
+        versionId: restored.id,
+        previousVersionId: previous?.id ?? null,
+        version: `body-${restored.id}`,
       });
     }
     const download = /^\/v1\/attachments\/([^/]+)\/download-url$/.exec(path);

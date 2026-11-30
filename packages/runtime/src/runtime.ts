@@ -25,7 +25,7 @@ import { z } from "zod";
 
 import { activityDrafts, writeActivity } from "./activity.ts";
 import type { ActivityDraft, ActivityHint } from "./activity.ts";
-import { indexBody } from "./handlers/doc.ts";
+import { docPrepares, indexBody } from "./handlers/doc.ts";
 import { coreHandlers } from "./handlers/index.ts";
 import { createHistory, touchesOf } from "./history.ts";
 import type { History, HistoryStep } from "./history.ts";
@@ -40,7 +40,7 @@ import type {
   HistoryRow,
   Ids,
   Search,
-  Versions,
+  VersionsPort,
 } from "./ports.ts";
 import { forgetRelationKeys } from "./property-links.ts";
 import { extract as defaultExtract } from "./text.ts";
@@ -54,7 +54,7 @@ type BaseContext = {
   search: Search;
   blob: Blob | undefined;
   exports: Exports | undefined;
-  versions: Versions | undefined;
+  versions: VersionsPort | undefined;
   ids: Ids;
   extract: Extract;
   /** @deprecated Use `extract(markdown).links`. */
@@ -63,12 +63,19 @@ type BaseContext = {
 
 export type QueryContext = BaseContext & {
   tx: DbRead;
+  // What the operation's prepare step returned (`Prepare`), if it has one.
+  prepared?: unknown;
   // How far a long query has got (workspace.export), from `ExecuteOptions.onProgress`.
   progress?: (progress: { done: number; total: number }) => void;
 };
 
 export type MutationContext = BaseContext & {
   tx: DbTx;
+  // What the operation's prepare step returned (`Prepare`), if it has one.
+  prepared?: unknown;
+  // The change was made where the data is kept (a hosted restore through `VersionsPort.restore`):
+  // it is journaled here but not queued for upload, which would make it again.
+  ranRemotely?(): void;
   // One timestamp per transaction, so every row it touches agrees.
   now: string;
   // `actorRef(actor)`, for `createdBy`/`updatedBy`.
@@ -120,6 +127,22 @@ export type Handler<O extends AnyOperation> = (
 
 export type Handlers<R extends Registry> = { [K in keyof R]?: Handler<R[K]> };
 
+// Work an operation does before its transaction, so the database is not held while a provider
+// reads its own storage or the network (version history). Its result is `ctx.prepared`. Inside
+// `runtime.transaction` and composite steps it runs in the open transaction instead.
+export type PrepareContext = {
+  versions: VersionsPort | undefined;
+  now: string;
+  read<T>(fn: (tx: DbRead) => Promise<T>): Promise<T>;
+};
+
+export type Prepare<O extends AnyOperation> = (
+  ctx: PrepareContext,
+  input: ParsedInputOf<O>,
+) => Promise<unknown>;
+
+export type Prepares<R extends Registry> = { [K in keyof R]?: Prepare<R[K]> };
+
 type Namespaces<R> = keyof R & string extends infer K
   ? K extends `${infer N}.${string}`
     ? N
@@ -169,7 +192,7 @@ export type RuntimeConfig<R extends Registry = Operations> = {
   // Where workspace.export puts the zip.
   exports?: Exports;
   // Version history of bodies (doc.listVersions, doc.getVersion, doc.restoreVersion).
-  versions?: Versions;
+  versions?: VersionsPort;
   events?: Events;
   clock?: Clock;
   ids?: Ids;
@@ -237,6 +260,9 @@ type Frame = {
 
 // Handlers are checked per operation at the type level; here they are called generically.
 type LooseHandler = (ctx: QueryContext | MutationContext, input: unknown) => Promise<unknown>;
+type LoosePrepare = (ctx: PrepareContext, input: unknown) => Promise<unknown>;
+// A prepare step's result; absent: not run yet.
+type Prepared = { value: unknown } | undefined;
 
 export function createRuntime<R extends Registry = Operations>(
   config: RuntimeConfig<R>,
@@ -248,6 +274,12 @@ export function createRuntime<R extends Registry = Operations>(
   >;
   const missing = Object.keys(registry).filter((id) => !handlers[id]);
   if (missing.length > 0) throw new Error(`No handler for ${missing.join(", ")}`);
+  // A prepare step belongs to the core handler: a backend that replaces the handler (the hosted
+  // core's doc.restoreVersion) does its own work.
+  const corePrepares = docPrepares as Record<string, LoosePrepare | undefined>;
+  const coreByName = coreHandlers as Record<string, LooseHandler | undefined>;
+  const prepareOf = (id: string): LoosePrepare | undefined =>
+    handlers[id] === coreByName[id] ? corePrepares[id] : undefined;
 
   const clock = config.clock ?? { now: () => new Date() };
   const ids = config.ids ?? { uuid };
@@ -295,12 +327,42 @@ export function createRuntime<R extends Registry = Operations>(
     return { op, handler };
   }
 
+  // Runs an operation's prepare step, if it has one, reading through `read`: its own read
+  // transaction before the operation's, or the open transaction when there is no before.
+  async function prepare(
+    id: string,
+    input: unknown,
+    now: string,
+    read: <T>(fn: (tx: DbRead) => Promise<T>) => Promise<T>,
+  ): Promise<Prepared> {
+    const run = prepareOf(id);
+    if (!run) return undefined;
+    return { value: await run({ versions: config.versions, now, read }, input) };
+  }
+
+  // The same before a transaction opens; the scopes are checked first, since the step may
+  // already change something elsewhere (a hosted restore).
+  function prepareBefore(
+    op: AnyOperation,
+    rawInput: unknown,
+    scopes: readonly Scope[] | "*",
+  ): Promise<Prepared> {
+    if (!prepareOf(op.id)) return Promise.resolve(undefined);
+    checkScopes(op, scopes);
+    const input = parseInput(op, rawInput);
+    return prepare(op.id, input, clock.now().toISOString(), (fn) => config.db.read(fn));
+  }
+
   // Runs one mutation inside an open transaction and journals it.
   async function apply(
     frame: Frame,
     id: string,
     rawInput: unknown,
-    applyOptions: { rewrite?: SchemaRewrite | undefined; undo?: boolean | undefined } = {},
+    applyOptions: {
+      rewrite?: SchemaRewrite | undefined;
+      undo?: boolean | undefined;
+      prepared?: Prepared;
+    } = {},
     // Run by a composite, whose own scopes were checked: a narrow scope (inbox:write) authorises
     // the steps its operation takes on the caller's behalf.
     step = false,
@@ -316,10 +378,17 @@ export function createRuntime<R extends Registry = Operations>(
     let pinned: Record<string, unknown> = {};
     let firstWorkspace: string | null = null;
     let journaled: Record<string, unknown> | undefined;
+    let remote = false;
+    const prepared =
+      applyOptions.prepared ?? (await prepare(id, input, frame.now, (fn) => fn(frame.tx)));
     const emitted: { event: LydieEvent; hint: ActivityHint | undefined }[] = [];
     const ctx: MutationContext = {
       ...base(frame.actor, frame.sessionId),
       tx: frame.tx,
+      ...(prepared ? { prepared: prepared.value } : {}),
+      ranRemotely() {
+        remote = true;
+      },
       now: frame.now,
       actorRef: actorRef(frame.actor),
       operationId,
@@ -380,16 +449,18 @@ export function createRuntime<R extends Registry = Operations>(
     const recorded = { ...(input as Record<string, unknown>), ...pinned };
     parseInput(op, recorded);
     const workspaceId = firstWorkspace ?? workspaceOf(recorded, result);
-    await frame.tx.oplog.append({
-      id: operationId,
-      operation: op.id,
-      input: recorded,
-      actor: frame.actor,
-      sessionId: frame.sessionId,
-      workspaceId,
-      createdAt: frame.now,
-      version: LYDIE_VERSION,
-    });
+    if (!remote) {
+      await frame.tx.oplog.append({
+        id: operationId,
+        operation: op.id,
+        input: recorded,
+        actor: frame.actor,
+        sessionId: frame.sessionId,
+        workspaceId,
+        createdAt: frame.now,
+        version: LYDIE_VERSION,
+      });
+    }
     const inverse = op.undo === "inverse" ? steps.reverse() : null;
     const entry: HistoryRow = {
       id: operationId,
@@ -483,9 +554,15 @@ export function createRuntime<R extends Registry = Operations>(
     limit: config.historyLimit ?? 200,
     coalesceMs: config.coalesceMs ?? 1500,
     async run(step, scope) {
+      // Inverses with a prepare step (a hosted restore) do it before the transaction, in order.
+      const prepared: Prepared[] = [];
+      for (const s of step.inverse) {
+        const { op } = lookup(s.op);
+        prepared.push(await prepareBefore(op, s.input, config.scopes ?? "*"));
+      }
       const { frame } = await inTransaction({ scope }, async (f) => {
-        for (const s of step.inverse) {
-          await apply(f, s.op, s.input, { rewrite: s.rewrite, undo: true });
+        for (const [i, s] of step.inverse.entries()) {
+          await apply(f, s.op, s.input, { rewrite: s.rewrite, undo: true, prepared: prepared[i] });
         }
         await f.tx.history?.markUndone(step.entryIds, f.now);
       });
@@ -495,20 +572,29 @@ export function createRuntime<R extends Registry = Operations>(
 
   async function execute(id: string, rawInput: unknown, options?: ExecuteOptions) {
     const { op, handler } = lookup(id);
+    const scopes = options?.scopes ?? config.scopes ?? "*";
     if (op.kind === "query") {
-      checkScopes(op, options?.scopes ?? config.scopes ?? "*");
+      checkScopes(op, scopes);
       const input = parseInput(op, rawInput);
       const actor = options?.actor ?? config.actor;
       const progress = options?.onProgress ? { progress: options.onProgress } : {};
+      const prepared = await prepareBefore(op, input, scopes);
+      const before = prepared ? { prepared: prepared.value } : {};
       return config.db.read(async (tx) =>
         parseOutput(
           op,
-          await handler({ ...base(actor, options?.sessionId ?? null), tx, ...progress }, input),
+          await handler(
+            { ...base(actor, options?.sessionId ?? null), tx, ...progress, ...before },
+            input,
+          ),
         ),
       );
     }
     preExtract(rawInput);
-    const { result, frame } = await inTransaction(options, (f) => apply(f, id, rawInput));
+    const prepared = await prepareBefore(op, rawInput, scopes);
+    const { result, frame } = await inTransaction(options, (f) =>
+      apply(f, id, rawInput, { prepared }),
+    );
     if (options?.history !== false) {
       const step = stepOf(frame, options?.label ?? op.summary, options);
       if (step) history.record(step);
@@ -527,9 +613,12 @@ export function createRuntime<R extends Registry = Operations>(
           const { op, handler } = lookup(id);
           if (op.kind === "mutation") return apply(f, id, input);
           checkScopes(op, f.scopes);
+          const parsed = parseInput(op, input);
+          const prepared = await prepare(id, parsed, f.now, (fn) => fn(f.tx));
+          const before = prepared ? { prepared: prepared.value } : {};
           return parseOutput(
             op,
-            await handler({ ...base(f.actor, f.sessionId), tx: f.tx }, parseInput(op, input)),
+            await handler({ ...base(f.actor, f.sessionId), tx: f.tx, ...before }, parsed),
           );
         }),
       ),

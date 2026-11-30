@@ -19,7 +19,7 @@ import type { Operations } from "@lydie/contract";
 import { definePlugin, PageLink, useActiveTab } from "@lydie/plugin-api";
 import type { TabPath } from "@lydie/plugin-api";
 import { sidebarItemStyles } from "@lydie/plugin-api/ui";
-import { createGettingStarted, createRuntime, uuid } from "@lydie/runtime";
+import { createGettingStarted, createRuntime, createSnapshotVersions, uuid } from "@lydie/runtime";
 import { createMemoryPorts } from "@lydie/runtime/memory";
 import { openWebStore, WASQLiteVFS } from "@lydie/store/web";
 import { Button, LydieMark, StatusBanner } from "@lydie/ui";
@@ -123,6 +123,7 @@ async function startTry(about: About): Promise<Host> {
     registry: handledOperations(),
     blob,
     exports: browserExports(() => WORKSPACE_NAME),
+    versions: createSnapshotVersions(store.versions),
     events: hub.port,
     extract: markdownExtract,
     actor: { type: "user", id: "local" },

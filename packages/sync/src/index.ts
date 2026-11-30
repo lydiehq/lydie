@@ -44,6 +44,8 @@ export {
   whenServerHas,
 } from "./hosted.ts";
 export type { HostedParts, HostedPartsOptions } from "./hosted.ts";
+export { createHostedVersions, VERSIONS_OFFLINE } from "./versions.ts";
+export type { HostedVersions, HostedVersionsOptions } from "./versions.ts";
 export { ApiError, createApiClient, isApiError } from "./http.ts";
 export type { ApiClient, ApiClientOptions, ApiErrorKind } from "./http.ts";
 export {
