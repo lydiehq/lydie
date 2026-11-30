@@ -267,7 +267,11 @@ rewrites the rows that use it in one undoable step. Deleting a property keeps th
   `{ oldStr, newStr }` edits are replacements, as before.
 - `database.writeRows` takes `markdown` per row and returns `rows: WrittenRow[]` (id, title,
   uniqueId, action). `ViewResult.hasMore` is set by `database.query`.
-- The tool list drops `annotations.title` (the tool has `title`) and the ±2^53 integer bounds.
+- Tools carry `title` both at the top and as `annotations.title` (Claude's directory portal reads
+  the latter). The tool list drops the ±2^53 integer bounds.
+- Every top-level parameter states its type: a parameter that is only a `$ref` (Uuid, SortKey, an
+  enum) is inlined (`typedParameters`), because Claude's directory portal flags parameters without
+  a `type` and does not follow refs. Nested schemas keep `$defs` (some are recursive).
 
 ## The folder format (`src/folder/`, plan "export guarantee")
 

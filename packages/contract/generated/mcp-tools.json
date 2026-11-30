@@ -10,6 +10,7 @@
         "additionalProperties": false
       },
       "annotations": {
+        "title": "Who am I",
         "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true,
@@ -31,8 +32,9 @@
             "description": "Default: this connection's workspace (whoami)."
           },
           "id": {
-            "description": "Client-minted id. Generated when omitted.",
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "Client-minted id. Generated when omitted."
           },
           "parentId": {
             "default": null,
@@ -52,8 +54,17 @@
             "maxLength": 255
           },
           "properties": {
-            "default": {},
-            "$ref": "#/$defs/Properties"
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "additionalProperties": {
+              "$ref": "#/$defs/PropertyValue"
+            },
+            "description": "Typed frontmatter properties.",
+            "default": {}
           },
           "markdown": {
             "description": "Initial body as Lydie Markdown.",
@@ -73,16 +84,21 @@
             ]
           },
           "afterId": {
-            "description": "Place directly after this sibling.",
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "Place directly after this sibling."
           },
           "beforeId": {
-            "description": "Place directly before this sibling.",
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "Place directly before this sibling."
           },
           "sortKey": {
-            "description": "Explicit fractional key. Overrides afterId/beforeId; recorded by clients so replays converge.",
-            "$ref": "#/$defs/SortKey"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "^[0-9A-Za-z]+$",
+            "description": "Explicit fractional key. Overrides afterId/beforeId; recorded by clients so replays converge."
           }
         },
         "$defs": {
@@ -90,18 +106,6 @@
             "type": "string",
             "pattern": "^[0-9a-f-]{36}$",
             "description": "UUID (lowercase, with hyphens)."
-          },
-          "Properties": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128
-            },
-            "additionalProperties": {
-              "$ref": "#/$defs/PropertyValue"
-            },
-            "description": "Typed frontmatter properties."
           },
           "PropertyValue": {
             "anyOf": [
@@ -124,17 +128,11 @@
                 }
               }
             ]
-          },
-          "SortKey": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 256,
-            "pattern": "^[0-9A-Za-z]+$",
-            "description": "Fractional index key; siblings sort by (sortKey, id)."
           }
         }
       },
       "annotations": {
+        "title": "Create document",
         "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": false,
@@ -155,7 +153,9 @@
         "type": "object",
         "properties": {
           "id": {
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "UUID (lowercase, with hyphens)."
           },
           "parentId": {
             "anyOf": [
@@ -168,16 +168,21 @@
             ]
           },
           "afterId": {
-            "description": "Place directly after this sibling.",
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "Place directly after this sibling."
           },
           "beforeId": {
-            "description": "Place directly before this sibling.",
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "Place directly before this sibling."
           },
           "sortKey": {
-            "description": "Explicit fractional key. Overrides afterId/beforeId; recorded by clients so replays converge.",
-            "$ref": "#/$defs/SortKey"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "^[0-9A-Za-z]+$",
+            "description": "Explicit fractional key. Overrides afterId/beforeId; recorded by clients so replays converge."
           }
         },
         "required": [
@@ -189,17 +194,11 @@
             "type": "string",
             "pattern": "^[0-9a-f-]{36}$",
             "description": "UUID (lowercase, with hyphens)."
-          },
-          "SortKey": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 256,
-            "pattern": "^[0-9A-Za-z]+$",
-            "description": "Fractional index key; siblings sort by (sortKey, id)."
           }
         }
       },
       "annotations": {
+        "title": "Move document",
         "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": true,
@@ -220,19 +219,14 @@
         "type": "object",
         "properties": {
           "id": {
-            "$ref": "#/$defs/Uuid"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "$defs": {
-          "Uuid": {
             "type": "string",
             "pattern": "^[0-9a-f-]{36}$",
             "description": "UUID (lowercase, with hyphens)."
           }
-        }
+        },
+        "required": [
+          "id"
+        ]
       },
       "outputSchema": {
         "type": "object",
@@ -271,6 +265,7 @@
         }
       },
       "annotations": {
+        "title": "Delete document",
         "readOnlyHint": false,
         "destructiveHint": true,
         "idempotentHint": true,
@@ -291,21 +286,17 @@
         "type": "object",
         "properties": {
           "id": {
-            "$ref": "#/$defs/Uuid"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "$defs": {
-          "Uuid": {
             "type": "string",
             "pattern": "^[0-9a-f-]{36}$",
             "description": "UUID (lowercase, with hyphens)."
           }
-        }
+        },
+        "required": [
+          "id"
+        ]
       },
       "annotations": {
+        "title": "Restore document",
         "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": true,
@@ -326,7 +317,9 @@
         "type": "object",
         "properties": {
           "id": {
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "UUID (lowercase, with hyphens)."
           },
           "title": {
             "type": "string",
@@ -334,7 +327,16 @@
             "maxLength": 255
           },
           "properties": {
-            "$ref": "#/$defs/Properties"
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "additionalProperties": {
+              "$ref": "#/$defs/PropertyValue"
+            },
+            "description": "Typed frontmatter properties."
           },
           "unset": {
             "description": "Property keys to remove.",
@@ -364,23 +366,6 @@
           "id"
         ],
         "$defs": {
-          "Uuid": {
-            "type": "string",
-            "pattern": "^[0-9a-f-]{36}$",
-            "description": "UUID (lowercase, with hyphens)."
-          },
-          "Properties": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128
-            },
-            "additionalProperties": {
-              "$ref": "#/$defs/PropertyValue"
-            },
-            "description": "Typed frontmatter properties."
-          },
           "PropertyValue": {
             "anyOf": [
               {
@@ -438,6 +423,7 @@
         }
       },
       "annotations": {
+        "title": "Update document",
         "readOnlyHint": false,
         "destructiveHint": true,
         "idempotentHint": false,
@@ -458,7 +444,9 @@
         "type": "object",
         "properties": {
           "id": {
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "UUID (lowercase, with hyphens)."
           },
           "includeBody": {
             "default": true,
@@ -467,16 +455,10 @@
         },
         "required": [
           "id"
-        ],
-        "$defs": {
-          "Uuid": {
-            "type": "string",
-            "pattern": "^[0-9a-f-]{36}$",
-            "description": "UUID (lowercase, with hyphens)."
-          }
-        }
+        ]
       },
       "annotations": {
+        "title": "Fetch document",
         "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true,
@@ -501,22 +483,18 @@
             "description": "Default: this connection's workspace (whoami)."
           },
           "rootId": {
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "UUID (lowercase, with hyphens)."
           },
           "includeDeleted": {
             "default": false,
             "type": "boolean"
           }
-        },
-        "$defs": {
-          "Uuid": {
-            "type": "string",
-            "pattern": "^[0-9a-f-]{36}$",
-            "description": "UUID (lowercase, with hyphens)."
-          }
         }
       },
       "annotations": {
+        "title": "List documents",
         "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true,
@@ -610,6 +588,7 @@
         }
       },
       "annotations": {
+        "title": "Search documents",
         "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true,
@@ -630,21 +609,17 @@
         "type": "object",
         "properties": {
           "id": {
-            "$ref": "#/$defs/Uuid"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "$defs": {
-          "Uuid": {
             "type": "string",
             "pattern": "^[0-9a-f-]{36}$",
             "description": "UUID (lowercase, with hyphens)."
           }
-        }
+        },
+        "required": [
+          "id"
+        ]
       },
       "annotations": {
+        "title": "List backlinks",
         "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true,
@@ -665,21 +640,17 @@
         "type": "object",
         "properties": {
           "id": {
-            "$ref": "#/$defs/Uuid"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "$defs": {
-          "Uuid": {
             "type": "string",
             "pattern": "^[0-9a-f-]{36}$",
             "description": "UUID (lowercase, with hyphens)."
           }
-        }
+        },
+        "required": [
+          "id"
+        ]
       },
       "annotations": {
+        "title": "List outgoing links",
         "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true,
@@ -700,7 +671,9 @@
         "type": "object",
         "properties": {
           "id": {
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "UUID (lowercase, with hyphens)."
           },
           "limit": {
             "default": 50,
@@ -711,16 +684,10 @@
         },
         "required": [
           "id"
-        ],
-        "$defs": {
-          "Uuid": {
-            "type": "string",
-            "pattern": "^[0-9a-f-]{36}$",
-            "description": "UUID (lowercase, with hyphens)."
-          }
-        }
+        ]
       },
       "annotations": {
+        "title": "List document versions",
         "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true,
@@ -741,7 +708,9 @@
         "type": "object",
         "properties": {
           "id": {
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "UUID (lowercase, with hyphens)."
           },
           "versionId": {
             "type": "string",
@@ -752,16 +721,10 @@
         "required": [
           "id",
           "versionId"
-        ],
-        "$defs": {
-          "Uuid": {
-            "type": "string",
-            "pattern": "^[0-9a-f-]{36}$",
-            "description": "UUID (lowercase, with hyphens)."
-          }
-        }
+        ]
       },
       "annotations": {
+        "title": "Get document version",
         "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true,
@@ -782,7 +745,9 @@
         "type": "object",
         "properties": {
           "id": {
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "UUID (lowercase, with hyphens)."
           },
           "versionId": {
             "type": "string",
@@ -793,16 +758,10 @@
         "required": [
           "id",
           "versionId"
-        ],
-        "$defs": {
-          "Uuid": {
-            "type": "string",
-            "pattern": "^[0-9a-f-]{36}$",
-            "description": "UUID (lowercase, with hyphens)."
-          }
-        }
+        ]
       },
       "annotations": {
+        "title": "Restore document version",
         "readOnlyHint": false,
         "destructiveHint": true,
         "idempotentHint": true,
@@ -827,8 +786,9 @@
             "description": "Default: this connection's workspace (whoami)."
           },
           "id": {
-            "description": "Client-minted id. Generated when omitted.",
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "Client-minted id. Generated when omitted."
           },
           "documentId": {
             "default": null,
@@ -875,6 +835,7 @@
         }
       },
       "annotations": {
+        "title": "Add attachment",
         "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": false,
@@ -895,21 +856,17 @@
         "type": "object",
         "properties": {
           "id": {
-            "$ref": "#/$defs/Uuid"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "$defs": {
-          "Uuid": {
             "type": "string",
             "pattern": "^[0-9a-f-]{36}$",
             "description": "UUID (lowercase, with hyphens)."
           }
-        }
+        },
+        "required": [
+          "id"
+        ]
       },
       "annotations": {
+        "title": "Delete attachment",
         "readOnlyHint": false,
         "destructiveHint": true,
         "idempotentHint": true,
@@ -930,21 +887,17 @@
         "type": "object",
         "properties": {
           "id": {
-            "$ref": "#/$defs/Uuid"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "$defs": {
-          "Uuid": {
             "type": "string",
             "pattern": "^[0-9a-f-]{36}$",
             "description": "UUID (lowercase, with hyphens)."
           }
-        }
+        },
+        "required": [
+          "id"
+        ]
       },
       "annotations": {
+        "title": "Get attachment",
         "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true,
@@ -969,22 +922,18 @@
             "description": "Default: this connection's workspace (whoami)."
           },
           "documentId": {
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "UUID (lowercase, with hyphens)."
           },
           "includeDeleted": {
             "default": false,
             "type": "boolean"
           }
-        },
-        "$defs": {
-          "Uuid": {
-            "type": "string",
-            "pattern": "^[0-9a-f-]{36}$",
-            "description": "UUID (lowercase, with hyphens)."
-          }
         }
       },
       "annotations": {
+        "title": "List attachments",
         "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true,
@@ -1005,7 +954,9 @@
         "type": "object",
         "properties": {
           "documentId": {
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "UUID (lowercase, with hyphens)."
           },
           "kind": {
             "default": "note",
@@ -1040,23 +991,18 @@
             "type": "boolean"
           },
           "id": {
-            "description": "Client-minted id. Generated when omitted.",
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "Client-minted id. Generated when omitted."
           }
         },
         "required": [
           "documentId",
           "body"
-        ],
-        "$defs": {
-          "Uuid": {
-            "type": "string",
-            "pattern": "^[0-9a-f-]{36}$",
-            "description": "UUID (lowercase, with hyphens)."
-          }
-        }
+        ]
       },
       "annotations": {
+        "title": "Leave a note or comment",
         "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": false,
@@ -1077,7 +1023,9 @@
         "type": "object",
         "properties": {
           "threadId": {
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "UUID (lowercase, with hyphens)."
           },
           "body": {
             "type": "string",
@@ -1086,23 +1034,18 @@
             "description": "Markdown."
           },
           "id": {
-            "description": "Client-minted id of the reply. Generated when omitted.",
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "Client-minted id of the reply. Generated when omitted."
           }
         },
         "required": [
           "threadId",
           "body"
-        ],
-        "$defs": {
-          "Uuid": {
-            "type": "string",
-            "pattern": "^[0-9a-f-]{36}$",
-            "description": "UUID (lowercase, with hyphens)."
-          }
-        }
+        ]
       },
       "annotations": {
+        "title": "Reply to a thread",
         "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": false,
@@ -1123,7 +1066,9 @@
         "type": "object",
         "properties": {
           "id": {
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "UUID (lowercase, with hyphens)."
           },
           "resolved": {
             "default": true,
@@ -1132,16 +1077,10 @@
         },
         "required": [
           "id"
-        ],
-        "$defs": {
-          "Uuid": {
-            "type": "string",
-            "pattern": "^[0-9a-f-]{36}$",
-            "description": "UUID (lowercase, with hyphens)."
-          }
-        }
+        ]
       },
       "annotations": {
+        "title": "Resolve a thread",
         "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": true,
@@ -1174,6 +1113,7 @@
         }
       },
       "annotations": {
+        "title": "List session changes",
         "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true,
@@ -1256,6 +1196,7 @@
         }
       },
       "annotations": {
+        "title": "Undo session",
         "readOnlyHint": false,
         "destructiveHint": true,
         "idempotentHint": true,
@@ -1308,8 +1249,9 @@
             }
           },
           "targetId": {
-            "description": "Only changes to this document, file or database.",
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "Only changes to this document, file or database."
           },
           "sessionId": {
             "description": "Only this agent session.",
@@ -1394,15 +1336,11 @@
               "backup.frequencyChanged"
             ],
             "description": "What an activity row stands for: an event type, or a change to the workspace itself (members, teamspaces, sharing, tokens, publishing)."
-          },
-          "Uuid": {
-            "type": "string",
-            "pattern": "^[0-9a-f-]{36}$",
-            "description": "UUID (lowercase, with hyphens)."
           }
         }
       },
       "annotations": {
+        "title": "List workspace activity",
         "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true,
@@ -1427,12 +1365,14 @@
             "description": "Default: this connection's workspace (whoami)."
           },
           "id": {
-            "description": "Client-minted id of the new database document.",
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "Client-minted id of the new database document."
           },
           "documentId": {
-            "description": "Turn this existing document into a database.",
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "Turn this existing document into a database."
           },
           "parentId": {
             "default": null,
@@ -1465,42 +1405,23 @@
             ]
           },
           "afterId": {
-            "description": "Place directly after this sibling.",
-            "$ref": "#/$defs/Uuid"
-          },
-          "beforeId": {
-            "description": "Place directly before this sibling.",
-            "$ref": "#/$defs/Uuid"
-          },
-          "sortKey": {
-            "description": "Explicit fractional key (recorded so replays converge).",
-            "$ref": "#/$defs/SortKey"
-          },
-          "viewType": {
-            "default": "table",
-            "$ref": "#/$defs/ViewType"
-          },
-          "titlePropertyId": {
-            "$ref": "#/$defs/Uuid"
-          },
-          "viewId": {
-            "$ref": "#/$defs/Uuid"
-          }
-        },
-        "$defs": {
-          "Uuid": {
             "type": "string",
             "pattern": "^[0-9a-f-]{36}$",
-            "description": "UUID (lowercase, with hyphens)."
+            "description": "Place directly after this sibling."
           },
-          "SortKey": {
+          "beforeId": {
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "Place directly before this sibling."
+          },
+          "sortKey": {
             "type": "string",
             "minLength": 1,
             "maxLength": 256,
             "pattern": "^[0-9A-Za-z]+$",
-            "description": "Fractional index key; siblings sort by (sortKey, id)."
+            "description": "Explicit fractional key (recorded so replays converge)."
           },
-          "ViewType": {
+          "viewType": {
             "type": "string",
             "enum": [
               "table",
@@ -1508,11 +1429,30 @@
               "list",
               "calendar",
               "chart"
-            ]
+            ],
+            "default": "table"
+          },
+          "titlePropertyId": {
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "UUID (lowercase, with hyphens)."
+          },
+          "viewId": {
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "UUID (lowercase, with hyphens)."
+          }
+        },
+        "$defs": {
+          "Uuid": {
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "UUID (lowercase, with hyphens)."
           }
         }
       },
       "annotations": {
+        "title": "Create database",
         "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": false,
@@ -1533,21 +1473,17 @@
         "type": "object",
         "properties": {
           "id": {
-            "$ref": "#/$defs/Uuid"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "$defs": {
-          "Uuid": {
             "type": "string",
             "pattern": "^[0-9a-f-]{36}$",
             "description": "UUID (lowercase, with hyphens)."
           }
-        }
+        },
+        "required": [
+          "id"
+        ]
       },
       "annotations": {
+        "title": "Get database",
         "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true,
@@ -1574,6 +1510,7 @@
         }
       },
       "annotations": {
+        "title": "List databases",
         "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true,
@@ -1594,7 +1531,9 @@
         "type": "object",
         "properties": {
           "databaseId": {
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "UUID (lowercase, with hyphens)."
           },
           "viewId": {
             "description": "A saved view's id or name.",
@@ -1677,11 +1616,6 @@
           "databaseId"
         ],
         "$defs": {
-          "Uuid": {
-            "type": "string",
-            "pattern": "^[0-9a-f-]{36}$",
-            "description": "UUID (lowercase, with hyphens)."
-          },
           "ViewType": {
             "type": "string",
             "enum": [
@@ -1786,6 +1720,12 @@
                 "additionalProperties": {}
               }
             }
+          },
+          "PropertyRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "A property's id, frontmatter key or name (case-insensitive)."
           },
           "FilterNode": {
             "oneOf": [
@@ -1904,162 +1844,6 @@
                 "additionalProperties": false
               }
             ]
-          },
-          "FilterCondition": {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "condition"
-              },
-              "propertyId": {
-                "$ref": "#/$defs/PropertyRef"
-              },
-              "op": {
-                "$ref": "#/$defs/FilterOp"
-              },
-              "value": {
-                "anyOf": [
-                  {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "boolean"
-                      },
-                      {
-                        "$ref": "#/$defs/RelativeDate"
-                      },
-                      {
-                        "$ref": "#/$defs/MeValue"
-                      }
-                    ]
-                  },
-                  {
-                    "type": "array",
-                    "items": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "boolean"
-                        },
-                        {
-                          "$ref": "#/$defs/RelativeDate"
-                        },
-                        {
-                          "$ref": "#/$defs/MeValue"
-                        }
-                      ]
-                    }
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "type",
-              "propertyId",
-              "op"
-            ],
-            "additionalProperties": false
-          },
-          "PropertyRef": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200,
-            "description": "A property's id, frontmatter key or name (case-insensitive)."
-          },
-          "FilterOp": {
-            "type": "string",
-            "enum": [
-              "eq",
-              "neq",
-              "contains",
-              "notContains",
-              "startsWith",
-              "endsWith",
-              "lt",
-              "lte",
-              "gt",
-              "gte",
-              "between",
-              "in",
-              "notIn",
-              "isEmpty",
-              "isNotEmpty"
-            ]
-          },
-          "RelativeDate": {
-            "type": "object",
-            "properties": {
-              "relative": {
-                "type": "string",
-                "enum": [
-                  "today",
-                  "now"
-                ]
-              },
-              "amount": {
-                "type": "integer"
-              },
-              "unit": {
-                "type": "string",
-                "enum": [
-                  "minute",
-                  "hour",
-                  "day",
-                  "week",
-                  "month",
-                  "year"
-                ]
-              }
-            },
-            "required": [
-              "relative"
-            ],
-            "additionalProperties": false
-          },
-          "MeValue": {
-            "type": "object",
-            "properties": {
-              "me": {
-                "type": "boolean",
-                "const": true
-              }
-            },
-            "required": [
-              "me"
-            ],
-            "additionalProperties": false
-          },
-          "FilterExpression": {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "expression"
-              },
-              "expression": {
-                "type": "string",
-                "minLength": 1
-              }
-            },
-            "required": [
-              "type",
-              "expression"
-            ],
-            "additionalProperties": false
           },
           "GroupByInput": {
             "type": "object",
@@ -2249,6 +2033,93 @@
               }
             }
           },
+          "FilterCondition": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "condition"
+              },
+              "propertyId": {
+                "$ref": "#/$defs/PropertyRef"
+              },
+              "op": {
+                "$ref": "#/$defs/FilterOp"
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "$ref": "#/$defs/RelativeDate"
+                      },
+                      {
+                        "$ref": "#/$defs/MeValue"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "$ref": "#/$defs/RelativeDate"
+                        },
+                        {
+                          "$ref": "#/$defs/MeValue"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "propertyId",
+              "op"
+            ],
+            "additionalProperties": false
+          },
+          "FilterExpression": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "expression"
+              },
+              "expression": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "type",
+              "expression"
+            ],
+            "additionalProperties": false
+          },
           "ChartSettingsInput": {
             "type": "object",
             "properties": {
@@ -2287,6 +2158,69 @@
                 "$ref": "#/$defs/Color"
               }
             }
+          },
+          "FilterOp": {
+            "type": "string",
+            "enum": [
+              "eq",
+              "neq",
+              "contains",
+              "notContains",
+              "startsWith",
+              "endsWith",
+              "lt",
+              "lte",
+              "gt",
+              "gte",
+              "between",
+              "in",
+              "notIn",
+              "isEmpty",
+              "isNotEmpty"
+            ]
+          },
+          "RelativeDate": {
+            "type": "object",
+            "properties": {
+              "relative": {
+                "type": "string",
+                "enum": [
+                  "today",
+                  "now"
+                ]
+              },
+              "amount": {
+                "type": "integer"
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "minute",
+                  "hour",
+                  "day",
+                  "week",
+                  "month",
+                  "year"
+                ]
+              }
+            },
+            "required": [
+              "relative"
+            ],
+            "additionalProperties": false
+          },
+          "MeValue": {
+            "type": "object",
+            "properties": {
+              "me": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": [
+              "me"
+            ],
+            "additionalProperties": false
           },
           "ChartKind": {
             "type": "string",
@@ -2327,6 +2261,7 @@
         }
       },
       "annotations": {
+        "title": "Query database",
         "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true,
@@ -2347,7 +2282,9 @@
         "type": "object",
         "properties": {
           "databaseId": {
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "UUID (lowercase, with hyphens)."
           },
           "rows": {
             "minItems": 1,
@@ -2399,11 +2336,6 @@
           "rows"
         ],
         "$defs": {
-          "Uuid": {
-            "type": "string",
-            "pattern": "^[0-9a-f-]{36}$",
-            "description": "UUID (lowercase, with hyphens)."
-          },
           "RowRef": {
             "type": "string",
             "minLength": 1,
@@ -2499,6 +2431,7 @@
         }
       },
       "annotations": {
+        "title": "Write database rows",
         "readOnlyHint": false,
         "destructiveHint": true,
         "idempotentHint": false,
@@ -2519,7 +2452,9 @@
         "type": "object",
         "properties": {
           "databaseId": {
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "UUID (lowercase, with hyphens)."
           },
           "add": {
             "default": [],
@@ -2593,11 +2528,6 @@
           "databaseId"
         ],
         "$defs": {
-          "Uuid": {
-            "type": "string",
-            "pattern": "^[0-9a-f-]{36}$",
-            "description": "UUID (lowercase, with hyphens)."
-          },
           "PropertyType": {
             "type": "string",
             "enum": [
@@ -2708,6 +2638,17 @@
               }
             }
           },
+          "PropertyRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "A property's id, frontmatter key or name (case-insensitive)."
+          },
+          "Uuid": {
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "UUID (lowercase, with hyphens)."
+          },
           "Color": {
             "type": "string",
             "enum": [
@@ -2812,16 +2753,11 @@
               "percentChecked",
               "percentUnchecked"
             ]
-          },
-          "PropertyRef": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200,
-            "description": "A property's id, frontmatter key or name (case-insensitive)."
           }
         }
       },
       "annotations": {
+        "title": "Change database properties",
         "readOnlyHint": false,
         "destructiveHint": true,
         "idempotentHint": false,
@@ -2842,7 +2778,9 @@
         "type": "object",
         "properties": {
           "databaseId": {
-            "$ref": "#/$defs/Uuid"
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "UUID (lowercase, with hyphens)."
           },
           "add": {
             "default": [],
@@ -2906,11 +2844,6 @@
           "databaseId"
         ],
         "$defs": {
-          "Uuid": {
-            "type": "string",
-            "pattern": "^[0-9a-f-]{36}$",
-            "description": "UUID (lowercase, with hyphens)."
-          },
           "ViewType": {
             "type": "string",
             "enum": [
@@ -3015,6 +2948,11 @@
                 "additionalProperties": {}
               }
             }
+          },
+          "ViewRef": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A view's id or name (case-insensitive)."
           },
           "FilterNode": {
             "oneOf": [
@@ -3134,161 +3072,11 @@
               }
             ]
           },
-          "FilterCondition": {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "condition"
-              },
-              "propertyId": {
-                "$ref": "#/$defs/PropertyRef"
-              },
-              "op": {
-                "$ref": "#/$defs/FilterOp"
-              },
-              "value": {
-                "anyOf": [
-                  {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "boolean"
-                      },
-                      {
-                        "$ref": "#/$defs/RelativeDate"
-                      },
-                      {
-                        "$ref": "#/$defs/MeValue"
-                      }
-                    ]
-                  },
-                  {
-                    "type": "array",
-                    "items": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "boolean"
-                        },
-                        {
-                          "$ref": "#/$defs/RelativeDate"
-                        },
-                        {
-                          "$ref": "#/$defs/MeValue"
-                        }
-                      ]
-                    }
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "type",
-              "propertyId",
-              "op"
-            ],
-            "additionalProperties": false
-          },
           "PropertyRef": {
             "type": "string",
             "minLength": 1,
             "maxLength": 200,
             "description": "A property's id, frontmatter key or name (case-insensitive)."
-          },
-          "FilterOp": {
-            "type": "string",
-            "enum": [
-              "eq",
-              "neq",
-              "contains",
-              "notContains",
-              "startsWith",
-              "endsWith",
-              "lt",
-              "lte",
-              "gt",
-              "gte",
-              "between",
-              "in",
-              "notIn",
-              "isEmpty",
-              "isNotEmpty"
-            ]
-          },
-          "RelativeDate": {
-            "type": "object",
-            "properties": {
-              "relative": {
-                "type": "string",
-                "enum": [
-                  "today",
-                  "now"
-                ]
-              },
-              "amount": {
-                "type": "integer"
-              },
-              "unit": {
-                "type": "string",
-                "enum": [
-                  "minute",
-                  "hour",
-                  "day",
-                  "week",
-                  "month",
-                  "year"
-                ]
-              }
-            },
-            "required": [
-              "relative"
-            ],
-            "additionalProperties": false
-          },
-          "MeValue": {
-            "type": "object",
-            "properties": {
-              "me": {
-                "type": "boolean",
-                "const": true
-              }
-            },
-            "required": [
-              "me"
-            ],
-            "additionalProperties": false
-          },
-          "FilterExpression": {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "expression"
-              },
-              "expression": {
-                "type": "string",
-                "minLength": 1
-              }
-            },
-            "required": [
-              "type",
-              "expression"
-            ],
-            "additionalProperties": false
           },
           "GroupByInput": {
             "type": "object",
@@ -3478,6 +3266,93 @@
               }
             }
           },
+          "FilterCondition": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "condition"
+              },
+              "propertyId": {
+                "$ref": "#/$defs/PropertyRef"
+              },
+              "op": {
+                "$ref": "#/$defs/FilterOp"
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "$ref": "#/$defs/RelativeDate"
+                      },
+                      {
+                        "$ref": "#/$defs/MeValue"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "$ref": "#/$defs/RelativeDate"
+                        },
+                        {
+                          "$ref": "#/$defs/MeValue"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "propertyId",
+              "op"
+            ],
+            "additionalProperties": false
+          },
+          "FilterExpression": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "expression"
+              },
+              "expression": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "type",
+              "expression"
+            ],
+            "additionalProperties": false
+          },
           "ChartSettingsInput": {
             "type": "object",
             "properties": {
@@ -3517,6 +3392,69 @@
               }
             }
           },
+          "FilterOp": {
+            "type": "string",
+            "enum": [
+              "eq",
+              "neq",
+              "contains",
+              "notContains",
+              "startsWith",
+              "endsWith",
+              "lt",
+              "lte",
+              "gt",
+              "gte",
+              "between",
+              "in",
+              "notIn",
+              "isEmpty",
+              "isNotEmpty"
+            ]
+          },
+          "RelativeDate": {
+            "type": "object",
+            "properties": {
+              "relative": {
+                "type": "string",
+                "enum": [
+                  "today",
+                  "now"
+                ]
+              },
+              "amount": {
+                "type": "integer"
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "minute",
+                  "hour",
+                  "day",
+                  "week",
+                  "month",
+                  "year"
+                ]
+              }
+            },
+            "required": [
+              "relative"
+            ],
+            "additionalProperties": false
+          },
+          "MeValue": {
+            "type": "object",
+            "properties": {
+              "me": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": [
+              "me"
+            ],
+            "additionalProperties": false
+          },
           "ChartKind": {
             "type": "string",
             "enum": [
@@ -3552,15 +3490,11 @@
               "pink",
               "red"
             ]
-          },
-          "ViewRef": {
-            "type": "string",
-            "minLength": 1,
-            "description": "A view's id or name (case-insensitive)."
           }
         }
       },
       "annotations": {
+        "title": "Change database views",
         "readOnlyHint": false,
         "destructiveHint": true,
         "idempotentHint": false,
@@ -3645,6 +3579,7 @@
         }
       },
       "annotations": {
+        "title": "Add to inbox",
         "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": false,
