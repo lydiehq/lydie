@@ -156,11 +156,6 @@ jobs:
             name: Windows
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
-    # The suites' folders and screenshots go to the OS temp folder: one place to upload from.
-    env:
-      TMPDIR: ${{ runner.temp }}
-      TEMP: ${{ runner.temp }}
-      TMP: ${{ runner.temp }}
     steps:
       - if: runner.os == 'Windows'
         run: git config --global core.autocrlf false
@@ -191,12 +186,18 @@ jobs:
           sudo apt-get install -y --no-install-recommends xvfb libnss3 libgbm1 libasound2t64 libgtk-3-0t64 libxss1
 
       # Builds the web bundle, the native trackpad addon (macOS) and the Electron app, then runs
-      # the suite.
+      # the suite. Its folders and screenshots go to the runner's temp folder, uploaded on failure.
       - if: runner.os != 'Linux'
         working-directory: apps/desktop
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: bun run test:e2e
       - if: runner.os == 'Linux'
         working-directory: apps/desktop
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: xvfb-run --auto-servernum bun run test:e2e
 
       - name: Upload screenshots
