@@ -626,11 +626,15 @@ function RollupSettings({
         selectedKey={rollup?.targetPropertyId ?? null}
         onSelectionChange={(key) => key && set({ targetPropertyId: String(key) })}
       >
-        {(target?.properties ?? []).map((p) => (
-          <SelectItem key={p.id} id={p.id}>
-            {p.name}
-          </SelectItem>
-        ))}
+        {/* Formulas and rollups of the related collection count too (LYD-487); a rollup of a
+            relation to its own collection cannot roll up itself. */}
+        {(target?.properties ?? [])
+          .filter((p) => p.id !== property.id)
+          .map((p) => (
+            <SelectItem key={p.id} id={p.id}>
+              {p.name}
+            </SelectItem>
+          ))}
       </Select>
       <Select
         aria-label="Rollup function"

@@ -44,9 +44,10 @@ import {
   resolveWindow,
   rowResolver,
 } from "../database/refs.ts";
+import { queryContext, queryRelated, resolveSchemas } from "../database/related.ts";
 import { bucketOf, runView } from "../database/view.ts";
-import type { RowDoc, ViewContext } from "../database/view.ts";
-import type { DatabasesRead, DatabasesWrite, DbRead, DbTx } from "../ports.ts";
+import type { ViewContext } from "../database/view.ts";
+import type { DatabasesRead, DatabasesWrite, DbRead, DbTx, ViewQuery } from "../ports.ts";
 import { placeKey } from "../position.ts";
 import type { Handlers, MutationContext, QueryContext } from "../runtime.ts";
 import { linkKey } from "../text.ts";
@@ -174,6 +175,8 @@ async function normaliseConfig(
   databaseId: string,
   type: PropertyType,
   config: PropertyConfigInput,
+  // The property this config is for, when it has an id yet: a rollup may not read itself.
+  selfId?: string,
 ): Promise<PropertyConfig> {
   const out = { ...config } as PropertyConfig;
   if (OPTION_TYPES.includes(type)) {
@@ -227,6 +230,16 @@ async function normaliseConfig(
         "invalid_input",
         "rollup.targetPropertyId must belong to the related database",
       );
+    }
+    // A rollup of a formula or rollup is evaluated in its collection (LYD-487); one that reads
+    // itself, directly or through the rollup it reads, would never end. Longer cycles are cut
+    // at run time (the value is empty).
+    if (
+      selfId &&
+      (target.id === selfId ||
+        (target.type === "rollup" && target.config.rollup?.targetPropertyId === selfId))
+    ) {
+      throw new LydieError("invalid_input", "A rollup cannot roll up itself");
     }
   } else delete out.rollup;
   if (type === "formula") {
@@ -863,7 +876,7 @@ async function changePropertyType(
     ctx.rewrite?.reason === "type" && ctx.rewrite.propertyId === p.id && input.config !== undefined;
   const normalised = restoring
     ? (input.config as PropertyConfig)
-    : await normaliseConfig(ctx, p.databaseId, input.type, config);
+    : await normaliseConfig(ctx, p.databaseId, input.type, config, p.id);
   const key =
     isStoredType(input.type) === isStoredType(p.type)
       ? p.key
@@ -1205,7 +1218,7 @@ export const databaseHandlers: Handlers<Operations> = {
     if (input.key && taken.has(input.key))
       throw new LydieError("conflict", `Another property uses the key "${input.key}"`);
     if (FILE_KEYS[input.type]) key = FILE_KEYS[input.type]!;
-    let config = await normaliseConfig(ctx, database.id, input.type, input.config);
+    let config = await normaliseConfig(ctx, database.id, input.type, input.config, id);
     const sortKey = placeAmong(all, input);
     const base = {
       workspaceId: doc.workspaceId,
@@ -1281,7 +1294,7 @@ export const databaseHandlers: Handlers<Operations> = {
     await requireDatabase(ctx.tx, p.databaseId);
     const store = dbs(ctx.tx);
     let config = input.config
-      ? await normaliseConfig(ctx, p.databaseId, p.type, input.config)
+      ? await normaliseConfig(ctx, p.databaseId, p.type, input.config, p.id)
       : p.config;
     // Turning a relation two-way creates the other side.
     const relation = config.relation;
@@ -2064,37 +2077,35 @@ export async function queryView(
     const target = await dbs(ctx.tx).property(id);
     if (target && !target.deletedAt) targets.push(target);
   }
+  // The collections whose formulas or rollups those targets are (LYD-487), hop by hop.
+  const schemas = await resolveSchemas(def.properties, targets, async (ids) => {
+    const out: DatabaseProperty[] = [];
+    for (const id of ids) out.push(...(await dbs(ctx.tx).properties(id)));
+    return out;
+  });
   const now = Date.now();
   const me = userOf(ctx);
   const port = dbs(ctx.tx);
-  if (port.query) {
-    return port.query({
-      workspaceId: database.workspaceId,
-      databaseId: database.id,
-      properties: def.properties,
-      targets,
-      databaseFilter: database.config.filter,
-      templateIds: database.config.templateIds,
-      config,
-      window,
-      me,
-      now: new Date(now).toISOString(),
-      today,
-    });
-  }
-  const rows = await ctx.tx.docs.children(database.workspaceId, database.id);
-  const relationKeys = def.properties.filter((p) => p.type === "relation").map((p) => p.key);
-  const ids = rows.flatMap((r) => relationKeys.flatMap((k) => listOf(r.properties[k])));
-  const related = new Map<string, RowDoc>();
-  for (const d of (await loadDocs(ctx.tx, ids)).values()) if (!d.deletedAt) related.set(d.id, d);
-  const vctx: ViewContext = {
+  const query: ViewQuery = {
+    workspaceId: database.workspaceId,
+    databaseId: database.id,
     properties: def.properties,
-    related,
-    targets: new Map(targets.map((t) => [t.id, t])),
+    targets,
+    schemas,
+    databaseFilter: database.config.filter,
+    templateIds: database.config.templateIds,
+    config,
+    window,
     me,
-    now,
+    now: new Date(now).toISOString(),
     today,
   };
+  if (port.query) return port.query(query);
+  const rows = await ctx.tx.docs.children(database.workspaceId, database.id);
+  const related = await queryRelated(query, rows, async (ids) =>
+    [...(await loadDocs(ctx.tx, ids)).values()].filter((d) => !d.deletedAt),
+  );
+  const vctx: ViewContext = { ...queryContext(query, related), now };
   return runView(rows, { config, database: database.config }, window, vctx);
 }
 

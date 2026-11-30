@@ -6,7 +6,7 @@
 // - SQL: filters, sorts, grouping (incl. exploding list values), group counts, the window, and
 //   calendar ranges, for every stored type and the document columns.
 // - JavaScript, over the window only: relation titles, rollups and formulas, after one batched
-//   read of the related rows (never one query per row).
+//   read per hop of the related rows (`queryRelated`, never one query per row).
 // - JavaScript over all rows: views that filter, sort or group by a formula or rollup, or use a
 //   raw Bases expression filter (`needsEvaluation`). Measured in the bench.
 import type {
@@ -24,6 +24,8 @@ import {
   filterNumber,
   groupList,
   needsEvaluation,
+  queryContext,
+  queryRelated,
   resolveScalar,
   runView,
   scalarsOf,
@@ -447,40 +449,13 @@ function toRowDoc(r: Row): RowDoc {
   };
 }
 
-// Live documents relations point at, in one query.
-async function relatedRows(
-  read: Read,
-  rows: readonly RowDoc[],
-  properties: readonly DatabaseProperty[],
-) {
-  const keys = properties.filter((p) => p.type === "relation").map((p) => p.key);
-  const related = new Map<string, RowDoc>();
-  if (keys.length === 0) return related;
-  const ids = new Set<string>();
-  for (const row of rows) {
-    for (const key of keys) {
-      const v = row.properties[key];
-      for (const id of Array.isArray(v) ? v : typeof v === "string" ? [v] : []) ids.add(String(id));
-    }
-  }
-  if (ids.size === 0) return related;
+// Live documents among `ids`, in one query (a hop of `queryRelated`).
+async function liveDocs(read: Read, ids: readonly string[]): Promise<RowDoc[]> {
   const found = await read(
     `SELECT ${ROW_COLUMNS} FROM doc_props WHERE id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL`,
-    [JSON.stringify([...ids])],
+    [JSON.stringify(ids)],
   );
-  for (const r of found) related.set(String(r.id), toRowDoc(r));
-  return related;
-}
-
-function contextOf(q: ViewQuery, related: Map<string, RowDoc>): ViewContext {
-  return {
-    properties: q.properties,
-    related,
-    targets: new Map(q.targets.map((t) => [t.id, t])),
-    me: q.me,
-    now: Date.parse(q.now),
-    today: q.today,
-  };
+  return found.map(toRowDoc);
 }
 
 // Runs a view: SQL when it can, JavaScript over every row when the view filters, sorts or groups by
@@ -490,6 +465,7 @@ export async function runViewQuery(read: Read, q: ViewQuery): Promise<ViewResult
     config: q.config,
     database: { filter: q.databaseFilter, templateIds: q.templateIds ?? [] },
   };
+  const load = (ids: string[]) => liveDocs(read, ids);
   if (needsEvaluation(spec, q.properties)) {
     const rows = (
       await read(
@@ -497,7 +473,7 @@ export async function runViewQuery(read: Read, q: ViewQuery): Promise<ViewResult
         [q.databaseId],
       )
     ).map(toRowDoc);
-    return runView(rows, spec, q.window, contextOf(q, await relatedRows(read, rows, q.properties)));
+    return runView(rows, spec, q.window, queryContext(q, await queryRelated(q, rows, load)));
   }
   const compiled = compileView(q);
   const result = await read(compiled.sql, compiled.params);
@@ -515,12 +491,12 @@ export async function runViewQuery(read: Read, q: ViewQuery): Promise<ViewResult
   const prop = (id: string | undefined) => q.properties.find((p) => p.id === id);
   const gp = q.config.groupBy ? prop(q.config.groupBy.propertyId) : undefined;
   const sgp = q.config.subGroupBy ? prop(q.config.subGroupBy.propertyId) : undefined;
-  const ctx = contextOf(
+  const ctx = queryContext(
     q,
-    await relatedRows(
-      read,
+    await queryRelated(
+      q,
       page.map((e) => e.row),
-      q.properties,
+      load,
     ),
   );
   const rows: ViewRow[] = page.map(({ row, g, sg }) => ({

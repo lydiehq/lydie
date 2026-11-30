@@ -239,7 +239,8 @@ Licence: AGPL-3.0-only.
   two-column list, used to add a property in one click and to change a type; type config: relation target
   with "Also show on {Collection}" on by default and "Offer" (`relation.filter`, LYD-485: which
   pages the picker offers, edited with `FilterEditor` over the other collection's properties;
-  choices only, linked pages stay), rollup, formula editor with the contract's parser,
+  choices only, linked pages stay), rollup (its target: any property of the related collection
+  but the rollup itself, formulas and rollups included, LYD-487), formula editor with the contract's parser,
   number format).
 - `table/`: the table on the grid engine (`@lydie/plugin-api/grid`). `TableView.tsx` wires the
   engine's interaction store (active cell, range, editing, picked rows, drags, resize) to the data

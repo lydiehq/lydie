@@ -2,6 +2,8 @@
 // and compute relation, rollup and formula cells. It defines the semantics; @lydie/store's SQL
 // engine must give identical results (store/src/parity.test.ts checks), and falls back to this
 // engine when a view filters, sorts or groups by a formula or rollup.
+// A rollup may read a formula or rollup of the related collection: it is evaluated there, up to
+// MAX_HOPS relations from the view's rows, with a cycle guard (related.ts loads those rows).
 //
 // Semantics, per property type:
 // - Text compares are exact for eq/neq/in and ASCII-case-insensitive for contains/startsWith/
@@ -64,10 +66,17 @@ export type RowDoc = {
 
 export type ViewContext = {
   properties: readonly PropertyLike[];
-  // Live documents that relations point at, by id.
+  // Live documents that relations point at, by id: every hop the view needs (related.ts).
   related: ReadonlyMap<string, RowDoc>;
   // Rollup target properties (they belong to other databases), by id.
   targets: ReadonlyMap<string, PropertyLike>;
+  // The properties of other collections a rollup reads a formula or rollup of, by database id:
+  // that target is evaluated in its own collection (LYD-487). Absent: none.
+  schemas?: ReadonlyMap<string, readonly PropertyLike[]>;
+  // Hops from the view's rows to these rows, and the rollups being evaluated on the way (the
+  // cycle guard). Absent: the view's own rows.
+  depth?: number;
+  chain?: ReadonlySet<string>;
   // The signed-in user's id, for { me: true }.
   me: string | null;
   now: number;
@@ -180,7 +189,14 @@ const hasTime = (v: unknown) => typeof v === "string" && v.length > 10;
 
 export type Computed = Map<string, Value>;
 
+// How far rollups reach: a rollup of a rollup of a rollup reads rows three relations away. Past
+// that (and on a cycle) a rollup is null and a relation reads as empty.
+export const MAX_HOPS = 3;
+
+export const isComputed = (type: string) => type === "formula" || type === "rollup";
+
 function relatedOf(row: RowDoc, p: PropertyLike, ctx: ViewContext): RowDoc[] {
+  if ((ctx.depth ?? 0) >= MAX_HOPS) return [];
   const ids = cellValue(row, p);
   if (!Array.isArray(ids)) return [];
   return ids.flatMap((id) => {
@@ -189,16 +205,44 @@ function relatedOf(row: RowDoc, p: PropertyLike, ctx: ViewContext): RowDoc[] {
   });
 }
 
+// A rollup's target and the schema of the collection it belongs to (the relation's), as every
+// engine resolves them.
+export function rollupTarget(
+  relation: PropertyLike,
+  targetId: string,
+  ctx: Pick<ViewContext, "targets" | "schemas">,
+): { target: PropertyLike | undefined; schema: readonly PropertyLike[] | undefined } {
+  const databaseId = relation.config.relation?.databaseId;
+  const schema = databaseId ? ctx.schemas?.get(databaseId) : undefined;
+  return { target: schema?.find((x) => x.id === targetId) ?? ctx.targets.get(targetId), schema };
+}
+
 export function rollupValue(row: RowDoc, p: PropertyLike, ctx: ViewContext): Value {
   const config = p.config.rollup;
   if (!config) return null;
+  const depth = ctx.depth ?? 0;
+  if (depth >= MAX_HOPS || ctx.chain?.has(p.id)) return null;
   const relation = ctx.properties.find((x) => x.id === config.relationPropertyId);
   if (!relation) return null;
   const docs = relatedOf(row, relation, ctx);
   if (config.function === "count") return docs.length;
-  const target = ctx.targets.get(config.targetPropertyId);
+  const { target, schema } = rollupTarget(relation, config.targetPropertyId, ctx);
   if (!target) return null;
-  const values = docs.map((d) => cellValue(d, target) as Value);
+  let values: Value[];
+  if (isComputed(target.type)) {
+    // A formula or rollup of the related collection, evaluated there: its own properties, and
+    // its own relations one hop further.
+    if (!schema) return null;
+    const sub: ViewContext = {
+      ...ctx,
+      properties: schema,
+      depth: depth + 1,
+      chain: new Set([...(ctx.chain ?? []), p.id]),
+    };
+    values = docs.map((d) =>
+      toJson(target.type === "rollup" ? rollupValue(d, target, sub) : formulaValue(d, target, sub)),
+    ) as Value[];
+  } else values = docs.map((d) => cellValue(d, target) as Value);
   const flat = values.flatMap((v) => (Array.isArray(v) ? v : empty(v) ? [] : [v]));
   const numbers = flat.filter((v): v is number => typeof v === "number");
   const n = docs.length;
