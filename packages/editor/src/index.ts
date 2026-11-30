@@ -103,6 +103,7 @@ export { Decoration, DecorationSet } from "@tiptap/pm/view";
 export type { EditorView } from "@tiptap/pm/view";
 export { Mapping, Step, StepMap } from "@tiptap/pm/transform";
 export { Fragment, Slice } from "@tiptap/pm/model";
+export { dropPoint } from "@tiptap/pm/transform";
 export type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 export { default as Suggestion } from "@tiptap/suggestion";
 export type { SuggestionOptions, SuggestionProps } from "@tiptap/suggestion";
