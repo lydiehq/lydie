@@ -48,6 +48,35 @@ export type TableHandleProps = {
   onOpenChange: (open: boolean) => void;
 };
 
+// The block handle's menu (a click on the grip, Notion's ⋮⋮ menu). `turnInto` is empty for a
+// block that cannot be turned (a table, an embed); the host draws it as a submenu.
+export type BlockMenuItem = {
+  id: string;
+  label: string;
+  isSelected?: boolean;
+  onAction: () => void;
+};
+
+export type BlockMenuAction = BlockMenuItem & {
+  icon: "duplicate" | "delete" | "move-up" | "move-down";
+  // Keys for the menu to show, e.g. "Mod-d".
+  shortcut?: string;
+  isDisabled?: boolean;
+  destructive?: boolean;
+};
+
+export type BlockMenuProps = {
+  // The grip the menu opens from.
+  trigger: HTMLElement;
+  // What the block is, as the menu names it ("Heading 2", "Embed").
+  label: string;
+  // An embed's target (the text between `![[` and `]]`), so the host can name what it shows.
+  embed: string | null;
+  turnInto: BlockMenuItem[];
+  actions: BlockMenuAction[];
+  onClose: () => void;
+};
+
 export type LydieEditorSlots = {
   renderCodeLanguagePicker?: (props: CodeLanguagePickerProps) => ReactNode;
   renderEmbed?: (props: EmbedRenderProps) => ReactNode;

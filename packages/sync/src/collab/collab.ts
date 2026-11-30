@@ -105,6 +105,12 @@ export type CollabOptions = {
 
 export type Collab = {
   open(docId: string): CollabDocument;
+  // Fetches a document ahead of its being opened and keeps it open for `holdMs` (default 10 s), so
+  // an `open` within that time finds it loaded. Returns nothing when its body is already here
+  // (stored on this device, or synced), else a promise for when it is (or will not come: the
+  // document is unavailable or was let go). A document the server does not have yet never
+  // resolves it before then: callers bound the wait.
+  warm(docId: string, holdMs?: number): void | Promise<void>;
   readonly status: Observable<CollabPoolStatus>;
   setUser(user: CollabUser): void;
   // Connects every document with unacknowledged local edits (from earlier sessions too) until the
@@ -126,6 +132,12 @@ type Entry = {
   provider: HocuspocusProvider | null;
   refs: number;
   loaded: Promise<void>;
+  // The body is here: this device had a copy, or the server's has arrived. `gotBody` says so;
+  // `stopWaiting` resolves `body` without it (the entry is going away).
+  hasBody: boolean;
+  body: Promise<void>;
+  gotBody: () => void;
+  stopWaiting: () => void;
   writes: Promise<void>;
   appended: number;
   // Updates not written yet, and the timer that writes them.
@@ -147,6 +159,8 @@ export function createCollab(options: CollabOptions): Collab {
   const compactEvery = options.compactEvery ?? 200;
   const flushMs = options.flushMs ?? 500;
   const entries = new Map<string, Entry>();
+  // Documents `warm` holds open, each until its timer lets it go.
+  const warmed = new Map<string, { doc: CollabDocument; timer: ReturnType<typeof setTimeout> }>();
   let user = options.user ?? null;
   let socket: HocuspocusProviderWebsocket | null = null;
   let socketUrl = options.url ?? null;
@@ -334,6 +348,7 @@ export function createCollab(options: CollabOptions): Collab {
     persist(entry, () => options.persistence.clear(entry.id));
     entry.dirty = false;
     refresh(entry, { status: "unavailable", reason, readOnly: true });
+    entry.gotBody();
   }
 
   function attach(entry: Entry, ws: HocuspocusProviderWebsocket) {
@@ -380,7 +395,10 @@ export function createCollab(options: CollabOptions): Collab {
         );
       }, delay);
     });
-    provider.on("synced", () => refresh(entry));
+    provider.on("synced", () => {
+      refresh(entry);
+      entry.gotBody();
+    });
     provider.on("unsyncedChanges", ({ number }: { number: number }) => {
       if (number === 0 && provider.isSynced) {
         if (entry.dirty) {
@@ -429,6 +447,7 @@ export function createCollab(options: CollabOptions): Collab {
       },
       jsonEqual,
     );
+    let resolveBody = () => {};
     const entry: Entry = {
       id: docId,
       ydoc,
@@ -437,6 +456,13 @@ export function createCollab(options: CollabOptions): Collab {
       provider: null,
       refs: 0,
       loaded: Promise.resolve(),
+      hasBody: false,
+      body: new Promise<void>((resolve) => (resolveBody = resolve)),
+      gotBody: () => {
+        entry.hasBody = true;
+        resolveBody();
+      },
+      stopWaiting: () => resolveBody(),
       writes: Promise.resolve(),
       appended: 0,
       unwritten: [],
@@ -477,6 +503,7 @@ export function createCollab(options: CollabOptions): Collab {
           },
           FROM_DISK,
         );
+        entry.gotBody();
       }
       refresh(entry, { status: "offline" });
       const gate = options.gate?.(docId, entry.abort.signal) ?? Promise.resolve();
@@ -546,6 +573,7 @@ export function createCollab(options: CollabOptions): Collab {
 
   async function dispose(entry: Entry) {
     entry.closing = true;
+    entry.stopWaiting();
     entry.abort.abort();
     if (entry.retryTimer) clearTimeout(entry.retryTimer);
     await entry.loaded.catch(() => {});
@@ -609,6 +637,22 @@ export function createCollab(options: CollabOptions): Collab {
       }
       return handle(entry);
     },
+    warm(docId, holdMs = 10_000) {
+      if (closed) return;
+      const letGo = () => {
+        const held = warmed.get(docId);
+        if (!held) return;
+        warmed.delete(docId);
+        held.doc.release();
+      };
+      const held = warmed.get(docId);
+      if (held) clearTimeout(held.timer);
+      const doc = held?.doc ?? this.open(docId);
+      warmed.set(docId, { doc, timer: setTimeout(letGo, holdMs) });
+      const entry = entries.get(docId);
+      if (!entry || entry.hasBody) return;
+      return entry.body;
+    },
     setUser(next) {
       user = next;
       for (const entry of entries.values()) entry.awareness.setLocalStateField("user", next);
@@ -640,6 +684,8 @@ export function createCollab(options: CollabOptions): Collab {
       globalThis.document?.removeEventListener("visibilitychange", onVisibility);
       if (idleTimer) clearTimeout(idleTimer);
       if (socketTimer) clearTimeout(socketTimer);
+      for (const held of warmed.values()) clearTimeout(held.timer);
+      warmed.clear();
       await Promise.all([...entries.values()].map((entry) => dispose(entry)));
       socket?.destroy();
       socket = null;

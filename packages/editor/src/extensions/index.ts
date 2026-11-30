@@ -21,6 +21,8 @@ import { RawBlock, RawInline } from "./raw";
 import { SlashCommands } from "./slash-commands";
 import type { SlashCommandItem, SuggestionRender } from "./slash-commands";
 import { TaskItem } from "./task-item";
+import { Toggle } from "./toggle";
+import { isToggle } from "./turn-into";
 import { WikiLink } from "./wiki-link";
 import type { WikiLinkAttrs } from "./wiki-link";
 import { WikiLinkSuggestions } from "./wiki-link-suggestion";
@@ -164,6 +166,7 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
       createSubPage: options.createSubPage ?? null,
       onOpenWikiLink: options.onOpenWikiLink ?? null,
     }),
+    Toggle,
     EscapeSelectsBlock,
     DragFeedback,
     SlashCommands.configure({
@@ -184,8 +187,12 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
     const text = options.placeholder;
     behaviour.push(
       Placeholder.configure({
-        placeholder: ({ node }) =>
-          node.type.name === "heading" ? `Heading ${String(node.attrs.level)}` : text,
+        placeholder: ({ node, pos, editor }) => {
+          if (node.type.name === "heading") return `Heading ${String(node.attrs.level)}`;
+          // A toggle's line (its first block).
+          const $pos = editor.state.doc.resolve(pos);
+          return isToggle($pos.parent) && $pos.index() === 0 ? "Toggle" : text;
+        },
       }),
     );
   }

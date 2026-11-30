@@ -2,7 +2,6 @@
 // with @lydie/markdown's extractor and the vault as its Blob port, and the file bridge as the
 // runtime's events port. Used by the desktop main process, the CLI and the local MCP server.
 import { createHash } from "node:crypto";
-import { realpathSync } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -34,7 +33,7 @@ import {
 } from "./git-versions.ts";
 import type { GitVersions } from "./git-versions.ts";
 import { loadWorkspaceConfig, saveWorkspaceConfig } from "./meta.ts";
-import { nodeVaultFiles } from "./node-files.ts";
+import { canonicalFolder, nodeVaultFiles } from "./node-files.ts";
 import type { WriteHooks } from "./node-files.ts";
 import {
   applyPatch,
@@ -151,7 +150,7 @@ export function defaultDataDir(): string {
 
 // The database of a folder lives outside it (plan §1), keyed by the folder's real path.
 export function databasePathFor(folder: string, dataDir: string): string {
-  return databasePathOf(realpathSync(folder), dataDir);
+  return databasePathOf(canonicalFolder(folder), dataDir);
 }
 
 function databasePathOf(name: string, dataDir: string): string {
@@ -213,7 +212,7 @@ export async function openVault(options: OpenVaultOptions): Promise<Vault> {
     folder = options.folder;
     files = options.files;
   } else {
-    folder = realpathSync(resolve(options.folder));
+    folder = canonicalFolder(options.folder);
     if (!(await stat(folder)).isDirectory()) throw new Error(`Not a folder: ${folder}`);
     files = nodeVaultFiles(folder, options.hooks ? { hooks: options.hooks } : {});
   }

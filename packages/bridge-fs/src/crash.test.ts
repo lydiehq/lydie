@@ -19,7 +19,9 @@ test("a crash between the temp write and the rename leaves the original intact",
     ],
     { encoding: "utf8" },
   );
-  expect(result.signal).toBe("SIGKILL");
+  // Windows has no signals: the process is terminated and exits with a failure status.
+  if (process.platform === "win32") expect(result.status).not.toBe(0);
+  else expect(result.signal).toBe("SIGKILL");
   expect(readFileSync(join(folder, "Note.md"), "utf8")).toBe("original\n");
   const leftovers = readdirSync(folder).filter((n) => n.includes(TEMP_MARKER));
   expect(leftovers).toHaveLength(1);

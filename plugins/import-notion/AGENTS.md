@@ -31,11 +31,14 @@ instructions say how to export from Notion: HTML, everything, subpages.
   `table.properties` (`PropertyCell`: Notion type from `property-row-<type>`, text, options with
   colours, checkbox, links, `<time>`s, people), a database page's `table.collection-content`
   (columns with their type icon, rows in order; a database page has no `.page-body`), inline
-  database tables, and the order sub-pages are shown in.
+  database tables (with their title), and the order sub-pages are shown in.
 - Tree: "<title> <32 hex>" files and folders (`names.ts`). A folder whose id has no page is an
-  inline database (its rows have properties) or a plain page (a teamspace); one such folder
-  alone at the top is dropped. A page is a database when it has a table or rows. Siblings follow
-  the parent's order (links to sub-pages, a table's rows), then titles.
+  inline database (its rows have properties, or a page's inline table lists them, which covers
+  rows with nothing but a title) or a plain page (a teamspace); one such folder alone at the top
+  is dropped. An inline table with no rows has no folder: a collection of its columns (types
+  from their icons) is made under the page that shows it. A page is a database when it has a
+  table or rows. Siblings follow the parent's order (links to sub-pages, a table's rows), then
+  titles.
 - Databases (`schema.ts`, `buildDatabase`): property order from the table, then the rows (an
   order-keeping merge); the title's name is the column the rows leave out. Types: text, number
   (percent, currency or commas from how values are written), select, multi-select, status
@@ -46,8 +49,9 @@ instructions say how to export from Notion: HTML, everything, subpages.
   multi-select of names, created/edited by text, created/edited time dates, formulas and rollups
   their results (number, checkbox, date or text); each with one warning per property.
 - Second pass (`body.ts`, `prepareBody`): the body in the editor's HTML, then
-  `app.editor.fromHtml`. Callouts (kind from the icon), toggles (foldable callouts; toggle
-  headings are headings), to-dos (task lists), equations (TeX from KaTeX's annotation), code
+  `app.editor.fromHtml`. Callouts (kind from the icon), toggles (closed toggles, `[!toggle]-`,
+  whose first block is the line with its formatting; a toggle heading's line is the heading),
+  to-dos (task lists), equations (TeX from KaTeX's annotation), code
   languages, columns, images and files of the export (embeds of `importFileRef`), links to pages
   (wiki links to `importLink`, also notion.so addresses), inline databases (embeds of
   `importDatabaseEmbed`), background highlights (text colours dropped), and Notion's quirks:
@@ -64,6 +68,7 @@ The editor conversion and `runImport` are tested in @lydie/app.
 
 ## Not yet
 
-Notion's API (OAuth) import, which keeps views, formulas and comments; the Markdown & CSV
+Notion's API (OAuth) import, which keeps views, formulas and comments (the HTML export has
+only a formula's results, never its expression, so formulas come in as values); the Markdown & CSV
 export; two-way relations (imported as two one-way relations); linked views of databases outside
 the export (kept as a table).

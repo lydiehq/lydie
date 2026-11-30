@@ -3,6 +3,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 
 import { calloutLabel } from "../../extensions/callout";
 import type { CalloutAttrs } from "../../extensions/callout";
+import { TOGGLE_KIND } from "../../extensions/turn-into";
 
 // MingCute "information" and "right" glyphs (Apache-2.0, as in @lydie/ui's icons), inlined so the
 // editor needs no icon package.
@@ -31,10 +32,91 @@ function icon(path: Record<string, string>, className: string) {
   return svg;
 }
 
+// A Notion toggle (a callout of kind "toggle", see turn-into.ts): a chevron beside its first block,
+// the line, and the blocks under it indented, hidden while closed. An open toggle with nothing
+// under its line offers to add a block, as Notion's "Empty toggle".
+const toggleView: NodeViewRenderer = ({ editor, node: initial, getPos }) => {
+  let node = initial;
+  const dom = document.createElement("div");
+  dom.dataset.type = "callout";
+  dom.dataset.kind = TOGGLE_KIND;
+  dom.dataset.toggle = "";
+  const fold = document.createElement("button");
+  fold.type = "button";
+  fold.contentEditable = "false";
+  fold.dataset.toggleButton = "";
+  const chevron = icon(CHEVRON_PATH, "size-4 transition-transform");
+  fold.append(chevron);
+  const content = document.createElement("div");
+  content.dataset.calloutContent = "";
+  const empty = document.createElement("button");
+  empty.type = "button";
+  empty.contentEditable = "false";
+  empty.dataset.toggleEmpty = "";
+  empty.textContent = "Empty toggle. Click to add a block inside.";
+  dom.append(fold, content, empty);
+
+  // A mousedown would move ProseMirror's selection to the button first.
+  fold.addEventListener("mousedown", (event) => event.preventDefault());
+  empty.addEventListener("mousedown", (event) => event.preventDefault());
+  fold.addEventListener("click", () => {
+    const pos = getPos();
+    if (typeof pos !== "number") return;
+    const folded = (node.attrs as CalloutAttrs).fold === "closed";
+    editor.commands.setFold(pos, folded ? "open" : "closed");
+  });
+  empty.addEventListener("click", () => {
+    const pos = getPos();
+    if (typeof pos !== "number" || !editor.isEditable) return;
+    const at = pos + node.nodeSize - 1;
+    editor
+      .chain()
+      .insertContentAt(at, { type: "paragraph" })
+      .setTextSelection(at + 1)
+      .focus()
+      .run();
+  });
+
+  const render = (next: ProseMirrorNode) => {
+    const attrs = next.attrs as CalloutAttrs;
+    const folded = attrs.fold === "closed";
+    dom.dataset.folded = String(folded);
+    // The chevron is as tall as the line, whatever the line is (a heading is taller).
+    const first = next.firstChild;
+    dom.dataset.toggleLine = first?.type.name === "heading" ? `h${String(first.attrs.level)}` : "p";
+    dom.dataset.toggleBare = String(next.childCount === 1);
+    fold.setAttribute("aria-label", folded ? "Open toggle" : "Close toggle");
+    fold.setAttribute("aria-expanded", String(!folded));
+    chevron.classList.toggle("rotate-90", !folded);
+    empty.hidden = !editor.isEditable;
+  };
+  render(node);
+
+  return {
+    dom,
+    contentDOM: content,
+    update(next) {
+      // A callout that stops being a toggle gets the callout view.
+      if (next.type !== node.type || (next.attrs as CalloutAttrs).kind !== TOGGLE_KIND) {
+        return false;
+      }
+      node = next;
+      render(next);
+      return true;
+    },
+    stopEvent: (event) =>
+      fold.contains(event.target as Node) || empty.contains(event.target as Node),
+    ignoreMutation: (mutation) =>
+      mutation.type !== "selection" && !content.contains(mutation.target),
+  };
+};
+
 // A callout: a title row (icon, editable title, fold toggle) over the editable content. A plain
 // ProseMirror node view, not a React one: TipTap's React node views move their content element in a
 // ref callback that reads the DOM selection, which forces a layout per block on open.
-export const calloutView: NodeViewRenderer = ({ editor, node: initial, getPos }) => {
+export const calloutView: NodeViewRenderer = (props) => {
+  if ((props.node.attrs as CalloutAttrs).kind === TOGGLE_KIND) return toggleView(props);
+  const { editor, node: initial, getPos } = props;
   let node = initial;
   const dom = document.createElement("div");
   dom.dataset.type = "callout";
@@ -86,7 +168,9 @@ export const calloutView: NodeViewRenderer = ({ editor, node: initial, getPos })
     dom,
     contentDOM: content,
     update(next) {
-      if (next.type !== node.type) return false;
+      if (next.type !== node.type || (next.attrs as CalloutAttrs).kind === TOGGLE_KIND) {
+        return false;
+      }
       node = next;
       render(next);
       return true;
