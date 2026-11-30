@@ -142,14 +142,13 @@ export function WhoWorkedButton({ docId }: DocumentSlotProps) {
   const people = usePeople();
   const writing = useWriting(loaded?.contributors ?? [], loaded?.at ?? 0);
   if (!loaded || !othersWorkedOn(loaded.contributors, me)) return null;
-  const versions = app.services?.vault ? () => app.panels.show("versions") : null;
   return (
     <WhoWorked
       contributors={loaded.contributors}
       people={people}
       me={me}
       writing={writing}
-      onVersions={versions}
+      onVersions={() => app.panels.show("versions")}
       onActivity={() => app.overlays.open("settings", { page: "activity" })}
     />
   );

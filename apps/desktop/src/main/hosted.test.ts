@@ -172,7 +172,7 @@ describe("sign in with Google from the desktop app", () => {
     // Other deep links still go to windows.
     expect(m.takeSignInLink("lydie://open?doc=1")).toBe(false);
     expect(m.takeSignInLink(`${RETURN}?login=ott-1`)).toBe(true);
-    expect(await done).toEqual(user);
+    expect(await done).toEqual({ ...user, admin: false });
     expect(m.session.token()).toBe("session-1");
   });
 

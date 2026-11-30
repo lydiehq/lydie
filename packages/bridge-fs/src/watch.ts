@@ -1,11 +1,7 @@
-// Folder watching with @parcel/watcher (FSEvents, inotify, ReadDirectoryChangesW), as the desktop
-// shell does. Events are coalesced into batches of vault-relative paths. A batch that only removes
-// things is held a little longer, so the other half of a rename (another program's move, a git
-// checkout) lands in the same batch and the bridge can pair them.
-import { relative, sep } from "node:path";
-
-import watcher from "@parcel/watcher";
-
+// Folder watching over the files port: changes are coalesced into batches of vault-relative paths.
+// A batch that only removes things is held a little longer, so the other half of a rename (another
+// program's move, a git checkout) lands in the same batch and the bridge can pair them.
+import type { VaultFiles } from "./files.ts";
 import { TEMP_MARKER } from "./paths.ts";
 
 export type WatchBatch = { paths: Set<string>; rescan: boolean };
@@ -19,7 +15,8 @@ export type WatchOptions = {
   renameWindowMs?: number;
 };
 
-const IGNORE = [
+// Never reported (globs for watchers that filter natively, such as @parcel/watcher).
+export const IGNORED = [
   "**/.git",
   "**/node_modules",
   "**/.obsidian",
@@ -27,8 +24,17 @@ const IGNORE = [
   "**/.DS_Store",
 ];
 
+const IGNORED_NAMES = new Set([".git", "node_modules", ".obsidian"]);
+
+// The same rule for implementations that report everything.
+function ignored(path: string): boolean {
+  if (path.includes(TEMP_MARKER)) return true;
+  const names = path.split("/");
+  return names.at(-1) === ".DS_Store" || names.some((n) => IGNORED_NAMES.has(n));
+}
+
 export async function watchFolder(
-  root: string,
+  files: VaultFiles,
   onBatch: (batch: WatchBatch) => void,
   options: WatchOptions = {},
 ): Promise<FolderWatcher> {
@@ -58,33 +64,30 @@ export async function watchFolder(
     timer = setTimeout(flush, debounceMs);
   };
 
-  const subscription = await watcher.subscribe(
-    root,
-    (error, events) => {
-      if (error) {
+  const subscription = await files.watch((changes) => {
+    let any = false;
+    for (const change of changes) {
+      if (change.type === "rescan") {
         if (paths.size === 0 && !rescan) firstAt = Date.now();
         rescan = true;
-        schedule();
-        return;
+        any = true;
+        continue;
       }
-      for (const event of events) {
-        const rel = relative(root, event.path);
-        if (rel === "" || rel.startsWith("..")) continue;
-        if (paths.size === 0 && !rescan) firstAt = Date.now();
-        paths.add(sep === "/" ? rel : rel.split(sep).join("/"));
-        if (event.type !== "delete") onlyDeletes = false;
-      }
-      schedule();
-    },
-    { ignore: IGNORE },
-  );
+      if (change.path === "" || ignored(change.path)) continue;
+      if (paths.size === 0 && !rescan) firstAt = Date.now();
+      paths.add(change.path);
+      if (change.type !== "delete") onlyDeletes = false;
+      any = true;
+    }
+    if (any) schedule();
+  });
 
   return {
     pending: () => timer !== null,
     async close() {
       if (timer) clearTimeout(timer);
       timer = null;
-      await subscription.unsubscribe();
+      await subscription.close();
     },
   };
 }

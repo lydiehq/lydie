@@ -36,7 +36,7 @@ createRuntime<R = Operations>(config: {
   db: Db; search: Search; actor: Actor;
   scopes?: Scope[] | "*";            // default "*"
   blob?: Blob; events?: Events; clock?: Clock; ids?: Ids;
-  versions?: Versions;               // version history of bodies (see "Version history")
+  versions?: VersionsPort;           // version history of bodies (see "Version history")
   registry?: R; handlers?: Handlers<R>;  // merged over coreHandlers; every op must have one
   extract?: Extract;                 // body analysis; pass @lydie/markdown's. Default: regex fallback
   extractLinks?: (md) => ExtractedLink[];   // deprecated, links only
@@ -110,9 +110,11 @@ bodyVersion, applyEdits, extract, extractLinks, linkKey, uuid, createUuidGenerat
 type Extract = (markdown) => { links: ExtractedLink[]; blocks: ExtractedBlock[]; headings; tags; text }
 type ExtractedLink = { kind, syntax, target, heading, blockId, sourceBlockId }
 type Handler<O>, Handlers<R>, MutationContext, QueryContext, OpsProxy<R>, Runtime<R>, History, HistoryStep
+type Prepare<O>, Prepares<R>, PrepareContext { versions, now, read(fn) }   // see "Version history"
 // MutationContext: { tx, now, actor, actorRef, sessionId, operationId, groupId, search, blob, ids,
 //   extract, emit(type, ws, data), pin(values), inverse(op, input), exec(op, input) (composite only),
-//   afterCommit(fn) }; emit takes an optional 4th `ActivityHint` (see "Activity")
+//   afterCommit(fn), prepared?, ranRemotely?() }; emit takes an optional 4th `ActivityHint`
+//   (see "Activity"); QueryContext has `prepared?` too
 
 // Databases (src/database/, handlers/database.ts)
 runView(rows, { config, database? }, window, ctx): ViewResult   // the reference view engine (JS)
@@ -124,7 +126,8 @@ isEmptyValue, toJson, toText, EvalError       // Bases expression evaluator (for
 definitionOf(tx, id), queryView(ctx, def, config, window, today), requireDatabase(tx, id)
 targetKey(target)                             // link target → title key; "X.base" → "x"
 
-// Ports (types): Db { read, write }, DbRead { docs, bodies, links, blocks?, attachments?,
+// Ports (types): Versions, VersionsPort (+ restore?), RestoredVersion, BodyChange,
+//   Db { read, write }, DbRead { docs, bodies, links, blocks?, attachments?,
 //   history?, activity?, databases? }, DatabasesRead { get, list, properties, property, views, view, query? },
 //   DatabasesWrite { insert, update, insertProperty, updateProperty, insertView, updateView },
 //   DatabasePatch, PropertyPatch, ViewPatch, ViewQuery; docs.getMany? / docs.updateMany? (bulk)
@@ -369,12 +372,31 @@ properties) are operations and do go on the stack; typing in a title should pass
 - `Versions { list, get, record?, checkpoint? }` is the port behind `doc.listVersions`,
   `doc.getVersion` and `doc.restoreVersion`. One provider per backend; the handlers never know
   which. Without the port those operations are "not supported by this backend".
+  `createRuntime({ versions })` takes a `VersionsPort` (`Versions` plus an optional `restore`,
+  kept apart so providers typed `Required<Versions>` need nothing new).
+- The port is never called inside a database transaction (LYD-328): the three operations have
+  a prepare step (`docPrepares` in `handlers/doc.ts`, `Prepare`/`PrepareContext`) that runs
+  before the runtime opens its transaction, checks the document in its own read and calls the
+  provider; the handler uses `ctx.prepared`. Snapshots kept in the same database (the browser's
+  workspace, @lydie/store) would otherwise wait for the runtime's own transaction, which holds
+  the browser's one connection, and a hosted provider would hold it over the network. Undo runs
+  the prepare steps of a step's inverses before its transaction too. Inside
+  `runtime.transaction` and composite steps (`history.undoSession`) the step runs in the open
+  transaction instead. A prepare step belongs to the core handler: a backend that replaces the
+  handler (the hosted core's `doc.restoreVersion`) does not get it. On the core, list and get
+  now read the document, then call collab, outside a transaction.
+- `VersionsPort.restore(documentId, versionId)` (a hosted workspace): the provider restores where
+  the versions are kept and returns doc.restoreVersion's output (null: not found).
+  doc.restoreVersion then writes no body, calls `ctx.ranRemotely()` (journaled, not queued for
+  upload, which would restore twice), emits `doc.bodyUpdated` with the server's version and
+  records `doc.restoreVersion { versionId: previousVersionId }` as its inverse, as the core does.
+  Test: "restores through a provider that keeps versions elsewhere" in `versions.test.ts`.
 - Every body write (`writeBody`: doc.create with a body, doc.updateBody, doc.restoreVersion) calls
   `record({ documentId, workspaceId, before, after, actor, at, restoredFrom? })` after commit.
 - `doc.restoreVersion` is an ordinary body write: `checkpoint` first (so the body it replaces is a
-  version, `previousVersionId`), then the write, with `doc.updateBody` as its inverse. It runs
-  `checkpoint` inside the transaction, so a provider must not wait there for anything that needs
-  the database.
+  version, `previousVersionId`), then the write, with `doc.updateBody` as its inverse. The
+  checkpoint is in the prepare step; a body that changed between it and the write gets
+  `previousVersionId: null` (its `record` keeps the replaced body as `before_write`).
 - `createSnapshotVersions(store: VersionStore, { windowMs?, keep?, days?, ids? })` is the provider
   for backends with no history of their own. A version is the body at the end of a round of edits
   by one author (10 minutes from its start); the newest version follows the body until the author
@@ -382,8 +404,10 @@ properties) are operations and do go on the stack; typing in a title should pass
   `before_write`. Pruned like the hosted core: the newest 50, plus the newest of each day for 30
   days (`pruneVersions`).
 - `VersionStore { list, read, save }` is where snapshots are kept: `createMemoryVersionStore()`
-  here, files in @lydie/bridge-fs. `createMemoryPorts()` returns `versions` (snapshots in memory).
-- Tests: `versions.test.ts`; the undo scenario for `doc.restoreVersion` in `undo.test.ts`.
+  here, files in @lydie/bridge-fs, the `document_versions` table in @lydie/store (`store.versions`,
+  browser workspaces). `createMemoryPorts()` returns `versions` (snapshots in memory).
+- Tests: `versions.test.ts` (including "calls the provider outside the database's
+  transactions"); the undo scenario for `doc.restoreVersion` in `undo.test.ts`.
 
 ## Threads (`handlers/thread.ts`)
 

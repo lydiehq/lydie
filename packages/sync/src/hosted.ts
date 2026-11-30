@@ -12,6 +12,8 @@ import { createHostedSync, toBackendStatus } from "./sync.ts";
 import type { BackendStatusShape, HostedSync, SyncStatus } from "./sync.ts";
 import { createObservable } from "./types.ts";
 import type { BlobPort, FetchLike, Observable, SecretStorage, UserActor } from "./types.ts";
+import { createHostedVersions } from "./versions.ts";
+import type { HostedVersions } from "./versions.ts";
 
 export class SignInRequiredError extends Error {
   override readonly name = "SignInRequiredError";
@@ -30,9 +32,16 @@ export type HostedPartsOptions<R> = {
   secrets: SecretStorage;
   // Opens the user's database in synced mode: `openWebStore` / `openNodeStore` from @lydie/store.
   openStore(options: { dbFilename: string; mode: "synced" }): Promise<Store>;
-  // `createRuntime({ ...store.ports, actor, blob, events, extract })` from @lydie/runtime. The app
-  // decides the extractor, blob and events, so the runtime is built there.
-  createRuntime(context: { store: Store; actor: UserActor; user: SessionUser }): R;
+  // `createRuntime({ ...store.ports, actor, versions, blob, events, extract })` from
+  // @lydie/runtime. The app decides the extractor, blob and events, so the runtime is built there.
+  // `versions` is the workspace's version history on the server (doc.listVersions,
+  // doc.getVersion, doc.restoreVersion).
+  createRuntime(context: {
+    store: Store;
+    actor: UserActor;
+    user: SessionUser;
+    versions: HostedVersions;
+  }): R;
   // Local attachment bytes (the runtime's blob port).
   blob?: BlobPort;
   // Yjs persistence for collab, e.g. `(_, store) => store.yjs`. Without it no collab pool is created
@@ -125,7 +134,12 @@ export async function createHostedBackendParts<R>(
     await store.close();
     throw new Error("The hosted store must be opened in synced mode");
   }
-  const runtime = options.createRuntime({ store, actor: { type: "user", id: user.id }, user });
+  const runtime = options.createRuntime({
+    store,
+    actor: { type: "user", id: user.id },
+    user,
+    versions: createHostedVersions(session.api),
+  });
   const sync = createHostedSync({
     store,
     api: session.api,
