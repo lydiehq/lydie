@@ -353,7 +353,9 @@ describe("resolveVault", () => {
     expect(resolveVault(new Map([["vault", "sub"]]), io({ LYDIE_VAULT: "/elsewhere" }))).toBe(
       join(cwd, "sub"),
     );
-    expect(resolveVault(new Map(), io({ LYDIE_VAULT: "/elsewhere" }))).toBe(resolve("/elsewhere"));
+    expect(resolveVault(new Map(), io({ LYDIE_VAULT: "/elsewhere" }))).toBe(
+      resolve(cwd, "/elsewhere"),
+    );
     // A relative LYDIE_VAULT is relative to the CLI's working directory.
     expect(resolveVault(new Map(), io({ LYDIE_VAULT: "rel" }))).toBe(join(cwd, "rel"));
     expect(resolveVault(new Map(), io({}))).toBeNull();
