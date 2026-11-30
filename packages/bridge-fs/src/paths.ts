@@ -31,6 +31,24 @@ export function rebase(key: string, from: string, to: string): string {
 
 export const filePath = (key: string) => key + MD;
 
+// The path from folder `from` to `to` ("../B/Note"), as `path.posix.relative` gives it for keys.
+export function relativeKey(from: string, to: string): string {
+  const a = from === "" ? [] : from.split("/");
+  const b = to === "" ? [] : to.split("/");
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  return [...Array.from({ length: a.length - i }, () => ".."), ...b.slice(i)].join("/");
+}
+
+// A plain vault-relative path: forward slashes, no empty, `.` or `..` segments, not absolute, no
+// backslashes, NUL or a drive letter. Paths from data that travels with the vault
+// (`.lydie/attachments.json`, settings) must be plain before they are used.
+export function isPlainRelativePath(path: unknown): path is string {
+  if (typeof path !== "string" || path === "" || path.length > 4096) return false;
+  if (/[\\\0]/.test(path) || /^[a-z]:/i.test(path) || path.startsWith("/")) return false;
+  return path.split("/").every((p) => p !== "" && p !== "." && p !== "..");
+}
+
 export function isTrashKey(key: string): boolean {
   return key === TRASH_DIR || key.startsWith(`${TRASH_DIR}/`);
 }

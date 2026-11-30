@@ -85,7 +85,7 @@ definePlugin({ id, name, description?, essential?, permissions?, activate(ctx) �
 //   already started is not started. activate throwing removes everything it registered.
 PluginPermission = "account" | "vault" | "device" | "plugins" | "agents"   // what the plugin's app may reach:
 //   account → services.account, services.renameWorkspace; vault → services.vault; device →
-//   appLock, screenCapture, shortcuts; plugins → plugins.setEnabled (throws without); agents →
+//   appLock, screenCapture, shortcuts, updater; plugins → plugins.setEnabled (throws without); agents →
 //   services.agents. Without the
 //   permission the member is absent. services.collab and services.about are everyone's.
 ctx: { plugin, app /* this plugin's */, fail(error) /* a lazily loaded plugin could not start:
@@ -132,6 +132,15 @@ DocumentSlotDef { id, slot: "actions" | "top" | "header" | "body", order?, compo
 //   inside the doc view: actions at the right of the top bar, before the ••• menu (Share); top slots above the title, header slots under it (properties); body slots replace the
 //   editor and chain (return `fallback` for documents a slot does not handle, e.g. non-databases).
 //   The doc view renders them with <DocumentSlots slot docId tab? fallback? />.
+useDocumentHead() → DocumentHead { collapsed, setCollapsed(collapsed) } | null   // (src/document-head.tsx)
+//   the doc view's head (cover, icon, title, "top" and "header" slots), for a body slot to fold
+//   away so the body gets the tab. Provided by the doc view (`DocumentHeadProvider`) only where
+//   the page does not scroll and its body fills it (a collection's own page: the views scroll
+//   inside); null elsewhere, and the slot lays itself out as a page of text. The state is the
+//   view's (per tab, kept with the tab, unfolded for a page opened anew); the slot only asks.
+//   Whatever moves with the head (the body's own part of it, a title that takes its place) uses
+//   DOCUMENT_HEAD_TRANSITION (classes: 240 ms ease-out, none with reduced motion) /
+//   DOCUMENT_HEAD_TRANSITION_MS, so they move as one.
 AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, side?, state?,
   after? /* a page being created: the open waits for it, dropped if it fails */,
   focus? /* split only; false: the pane it was opened from stays the focused one */ }),
@@ -165,6 +174,9 @@ AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, si
   //   reads and writes (`plugin:shared:<key>`), for a setting one plugin writes for another
   shortcuts?: { quickCapture(), setQuickCapture(accelerator | null) },   // desktop only
   appLock?: AppLock   // @lydie/platform's; the lock screen is the shell's, desktop only
+  updater?: Updater   // @lydie/platform's (state, onStateChange, check, download, restartToUpdate;
+  //   UpdateState "available" has releaseUrl and installable); absent where the shell has none
+  //   (`capabilities.updater` false: the browser, development builds)
   screenCapture?: { state() → { blocked, supported }, setBlocked(blocked) },   // privacy mode, desktop only
   net?: { getText(url) → { status, contentType, text, url } } }   // an https GET by the shell, outside
   //   CORS (desktop only; @lydie/platform `Net`): feeds without CORS headers. Everyone's, no permission
@@ -292,7 +304,7 @@ setConnectedPages(owner, Map<docId, DocumentMark>), useConnectedPage(id)   // th
 //   connected folder (not its root), apart from the icon marks: the properties panel adds keys to
 //   such a page's own frontmatter instead of offering a collection
 DocIcon({ properties, id?, hasChildren?, className? }) (page icon, an emoji or a doodle, else v1's document icons:
-  a page with lines, a shorter page with another popping out with `hasChildren`, a small table for a collection with `id`), useIsDatabase(id), useDatabaseIds(),
+  a page with lines, a shorter page with another popping out with `hasChildren`, a small table for a collection with `id`), useIsDatabase(id), useDatabaseIds(), useIsSheet(id), useSheetIds() (`sheets.ts`: databases whose rows are records),
   pageIconOf(properties), PageIcon({ icon, size?, className? }) (draws the icon text: an emoji as
   is, `doodle:star:blue` as the doodle; show an icon with it, never as bare text),
   fillPageIcon(element, icon) (the same into a DOM element), PAGE_ICON_KEY "icon", PAGE_COVER_KEY "cover",
@@ -335,10 +347,16 @@ pageRowViewParams(definition, { title }) → DatabaseViewParams | null   // the 
 useMembers() → Map<userId, WorkspaceMemberRow>
 PropertyEditor({ property: PropertyLike, value, related?, initialText?, rowId?, onChange(value),
   onClose("commit" | "cancel" | "tab" | "shiftTab") })   // per-type editors, shared by every plugin
+  // (the relation picker offers only the pages `relation.filter` matches, with "Show all")
 EditorPopover({ anchor, label, cover /* anchor height */, onClose, fill?, strong?, nonModal? })
   // the popover an editor opens in, over the value (it pops out of its cell or row, as in Notion);
   // fill: as wide as the anchor (text fields), else the editor's own width (pickers). The table
   // (nonModal) and the properties panel use it
+ButtonValue({ property, rowId, isDisabled? }), buttonLabel(property)   // a button property on one
+  // page (LYD-501): pressing it runs `database.pressButton` (one undo step on the app's history
+  // scope, an error toast on failure); it keeps pointer and key events from the cell, card or row
+  // around it, so the table does not start editing. PropertyValueView knows no row, so the table,
+  // cards, the list and the properties panel render this for `button` properties instead
 PropertyValueView({ property, value, related?, wrap?, maxRelated? }), OptionPill, RelationChips
   ({ rows, wrap?, max? }: pills; with `max`, one line of as many as fit (at most `max`) and the
   rest as "+N" on that line; hover preview via `links` "preview"
@@ -350,7 +368,7 @@ PropertyLike { id, name, type, key, config, databaseId? }; rowValue(property, ro
   isEditableType, isListType, convertPageValue, VIEW_LABELS, VIEW_ICONS (per view type: the
   collection's view tabs and the sidebar tree)
 // re-exported from the contract: operatorsFor, groupable, sortable, convertValue, checkValue,
-// parseExpression, ExpressionError, tryParseExpression, isStoredType, isUuid, normalizeId, COLORS, PROPERTY_TYPES,
+// parseExpression, ExpressionError, tryParseExpression, isStoredType, isSheet, isUuid, normalizeId, COLORS, PROPERTY_TYPES,
 // VIEW_TYPES, ROLLUP_FUNCTIONS, SUMMARY_FUNCTIONS, LIST_TYPES, STORED_TYPES + database entity types
 ```
 
@@ -378,7 +396,7 @@ that changes with the hosted service, not the stable plugin surface.
 AccountApi { apiUrl, scope, wanted, state: Observable<AccountState>, signIn /* rejects with code
   "two_factor_required" */, verifySignIn({ code, method: "app" | "backup" }), twoFactor: { hasPassword(),
   enable(password) → { uri, backupCodes }, confirm(code), disable(password), backupCodes(password) } | null
-  /* AccountUser.twoFactorEnabled */, setImage(image | null) /* a URL or a drawn SVG data: URL;
+  /* AccountUser.twoFactorEnabled; AccountUser.admin: a Lydie admin, who sees features not out yet */, setImage(image | null) /* a URL or a drawn SVG data: URL;
   null: the generated avatar */, signUp, signOut,
   signInWith("google", { then? }) /* web: leaves the page; desktop: system browser */,
   cancelSignInWith(), takeProviderReturn() /* { then, error } once after the web app returns */,
@@ -391,7 +409,10 @@ AccountApi { apiUrl, scope, wanted, state: Observable<AccountState>, signIn /* r
   (workspace.export) */, handoff: { plan, run /* outcome.renamed: local → hosted ids that
   changed */, changedSince?(since) /* pages here the cloud may lack */, discard?() /* a move:
   forgets the local workspace after a complete run; browser workspaces only */ } | null,
-  sync: { details: Observable<SyncDetails>, retry() } | null, webUrl(path) }
+  sync: { details: Observable<SyncDetails>, retry(), reloadTabs?() /* web: reload the app in
+  every tab of this browser, what frees a stuck sync */ } | null, webUrl(path) }
+SyncDetails += { stuck? /* sync cannot start: another tab of this browser probably stopped
+  responding and holds what sync needs */ }
 CollabApi { open(docId) → CollabSession { ydoc, awareness, user, state, loaded, release() } }
 VaultApi { folder, mcp: { status, setEnabled } | null, settings: { get, current, set(FolderSettingsPatch),
   subscribe } | null }   // a folder workspace (desktop); FolderSettings, McpServerStatus

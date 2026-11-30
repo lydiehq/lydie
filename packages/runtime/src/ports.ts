@@ -321,6 +321,9 @@ export type ViewQuery = {
   properties: readonly DatabaseProperty[];
   // Rollup target properties of other databases, by id.
   targets: readonly DatabaseProperty[];
+  // Every property of the other collections whose formulas or rollups a rollup reads, at any hop
+  // (`resolveSchemas`): those targets are evaluated in their own collection. Absent: none.
+  schemas?: readonly DatabaseProperty[];
   databaseFilter: Database["config"]["filter"];
   // Row templates (the database's `templateIds`): never part of a view. Absent: none.
   templateIds?: readonly string[];
@@ -455,6 +458,8 @@ export type BodyChange = {
 // doc.restoreVersion run on. A backend picks one provider (snapshots: `createSnapshotVersions`
 // over a `VersionStore`; a folder may use git instead; the hosted core has its own handlers).
 // Without the port those operations fail with `internal` ("not supported by this backend").
+// The runtime calls it outside its database transactions (`list`, `get`, `checkpoint` and
+// `restore` before, `record` after commit), so a provider may use the database or the network.
 export type Versions = {
   // Newest first.
   list(documentId: string, limit: number): Promise<DocumentVersion[]>;
@@ -467,6 +472,24 @@ export type Versions = {
   // Makes sure a version holds `markdown`, the document's body as it is now, and returns its id
   // (null if it could not). doc.restoreVersion calls it first, so a restore can be taken back.
   checkpoint?(documentId: string, markdown: string, at: string): Promise<string | null>;
+};
+
+// What `createRuntime({ versions })` takes: a `Versions` provider that may also restore versions
+// where it keeps them. Apart from `Versions`, so providers typed `Required<Versions>` (snapshots,
+// git) need nothing new.
+export type VersionsPort = Versions & {
+  // Restores a version where the versions are kept (a hosted workspace's server, which merges it
+  // into the live document), instead of the runtime writing the body here. doc.restoreVersion
+  // then writes no body and queues nothing for upload; its undo restores `previousVersionId`
+  // the same way. null when there is no such version.
+  restore?(documentId: string, versionId: string): Promise<RestoredVersion | null>;
+};
+
+// What a restore done by the provider returns (doc.restoreVersion's output).
+export type RestoredVersion = {
+  versionId: string | null;
+  previousVersionId: string | null;
+  version: string;
 };
 
 export type Events = {

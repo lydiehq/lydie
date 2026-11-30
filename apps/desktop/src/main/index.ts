@@ -337,6 +337,11 @@ async function start() {
     openDiagnostics: diagnosticsAllowed
       ? () => void openWindow({ kind: "none" }, "diagnostics")
       : undefined,
+    runCommand: (id: string) => {
+      void lastAppWindow().then((target) => {
+        if (target) windows?.deliverAction(target, id);
+      });
+    },
   };
   const fallbackMenu = defaultMenu(menuActions);
   const onMenuAction = (context: WindowContext, id: string) => windows?.deliverAction(context, id);
@@ -417,15 +422,15 @@ async function start() {
     },
   });
 
-  // Quick capture from anywhere: bring up the last window (or reopen the last workspace) and send
-  // it the action; a window still loading gets it once it listens.
-  const quickCaptureWindow = async () => {
+  // Quick capture from anywhere, and the Help menu: the last window (or the last workspace,
+  // reopened) gets the action; a window still loading gets it once it listens.
+  const lastAppWindow = async () => {
     const existing = windows?.lastFocused("app");
     if (existing) return existing;
     return openLaunchRequest(await withRestore({ diagnostics: false }));
   };
   const shortcuts = new ShortcutRegistry(globalShortcut, () => {
-    void quickCaptureWindow().then((target) => {
+    void lastAppWindow().then((target) => {
       if (!target) return;
       if (target.win.isMinimized()) target.win.restore();
       target.win.show();

@@ -19,9 +19,37 @@ export class LinkValue {
   constructor(
     readonly id: string,
     readonly title: string,
+    // The page it points at, as a file (`asFile()`), when the view loaded it: a relation's
+    // pages are (related.ts). Absent: a file with only a name.
+    readonly file?: () => FileValue | null,
   ) {}
   toString(): string {
     return this.title;
+  }
+}
+
+// What a file value knows about its page. Lydie pages are not files on disk: `path`, `folder`
+// and `size` are null, and `links` are the page's relations (frontmatter links), not its body's.
+export type FileSource = {
+  id: string;
+  name: string;
+  ctime: string | null;
+  mtime: string | null;
+  // The page's properties: typed by its collection's schema when the view knows it (dates as
+  // dates, relations as links), otherwise as stored.
+  properties(): Record<string, Value>;
+  tags(): Value[];
+  links(): LinkValue[];
+};
+
+// A page as Bases' file type (`file`, `link.asFile()`, `file(x)`).
+export class FileValue {
+  constructor(readonly src: FileSource) {}
+  get id(): string {
+    return this.src.id;
+  }
+  toString(): string {
+    return this.src.name;
   }
 }
 
@@ -32,6 +60,7 @@ export type Value =
   | null
   | DateValue
   | LinkValue
+  | FileValue
   | Value[]
   | { [key: string]: Value };
 
@@ -43,9 +72,20 @@ export type Scope = {
   // file.name, file.ctime, file.mtime, file.path, file.folder, file.tags, file.properties
   file(name: string): Value;
   formula(name: string): Value;
+  // The row itself as a file: bare `file` (`file.hasTag(…)`, `file.asLink()`).
+  self?(): FileValue | null;
+  // `file("…")`: a page by id or title among the ones the view loaded.
+  fileOf?(name: string): FileValue | null;
   now: number;
   today: string;
 };
+
+// Bounds on one evaluation (a formula and the formulas it reads): lists longer than MAX_LIST
+// items and text longer than MAX_TEXT characters are errors, and so is an evaluation of more
+// than MAX_STEPS steps (nested map/filter/reduce over long lists). The cell is then null.
+export const MAX_LIST = 10_000;
+export const MAX_TEXT = 100_000;
+export const MAX_STEPS = 200_000;
 
 const DURATION =
   /^\s*(-?\d+(?:\.\d+)?)\s*(y|years?|M|months?|d|days?|w|weeks?|h|hours?|m|minutes?|s|seconds?)\s*$/;
@@ -89,11 +129,21 @@ export function addDuration(date: DateValue, text: string, sign: 1 | -1): DateVa
 export function isEmptyValue(v: Value | undefined): boolean {
   if (v === null || v === undefined || v === "") return true;
   if (Array.isArray(v)) return v.length === 0;
-  if (typeof v === "object" && !(v instanceof DateValue) && !(v instanceof LinkValue)) {
-    return Object.keys(v).length === 0;
-  }
+  if (isRecord(v)) return Object.keys(v).length === 0;
   return false;
 }
+
+const isRecord = (v: Value | undefined): v is { [key: string]: Value } =>
+  typeof v === "object" &&
+  v !== null &&
+  !Array.isArray(v) &&
+  !(v instanceof DateValue) &&
+  !(v instanceof LinkValue) &&
+  !(v instanceof FileValue);
+
+// The page a link or file value points at, for comparisons.
+const pageId = (v: Value): string | null =>
+  v instanceof LinkValue || v instanceof FileValue ? v.id : null;
 
 export function truthy(v: Value): boolean {
   if (typeof v === "number") return v !== 0 && !Number.isNaN(v);
@@ -104,9 +154,11 @@ export function truthy(v: Value): boolean {
 
 export function equals(a: Value, b: Value): boolean {
   if (a instanceof DateValue && b instanceof DateValue) return a.ms === b.ms;
-  if (a instanceof LinkValue)
-    return b instanceof LinkValue ? a.id === b.id : a.id === b || a.title === b;
-  if (b instanceof LinkValue) return equals(b, a);
+  if (a instanceof LinkValue || a instanceof FileValue) {
+    const id = pageId(b);
+    return id !== null ? a.id === id : a.id === b || String(a) === b;
+  }
+  if (b instanceof LinkValue || b instanceof FileValue) return equals(b, a);
   if (Array.isArray(a) && Array.isArray(b)) {
     return a.length === b.length && a.every((x, i) => equals(x, b[i]!));
   }
@@ -124,9 +176,7 @@ export function compare(a: Value, b: Value): number {
 export function toText(v: Value): string {
   if (v === null) return "";
   if (Array.isArray(v)) return v.map(toText).join(", ");
-  if (typeof v === "object" && !(v instanceof DateValue) && !(v instanceof LinkValue)) {
-    return JSON.stringify(v);
-  }
+  if (isRecord(v)) return JSON.stringify(toJson(v));
   return String(v);
 }
 
@@ -134,6 +184,7 @@ export function toText(v: Value): string {
 export function toJson(v: Value): unknown {
   if (v instanceof DateValue) return v.toString();
   if (v instanceof LinkValue) return { id: v.id, title: v.title };
+  if (v instanceof FileValue) return { id: v.id, title: v.src.name };
   if (Array.isArray(v)) return v.map(toJson);
   if (v && typeof v === "object") {
     return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, toJson(x)]));
@@ -151,11 +202,23 @@ const asNumber = (v: Value): number => {
 
 const asList = (v: Value): Value[] => (Array.isArray(v) ? v : isEmptyValue(v) ? [] : [v]);
 
+function bounded(list: Value[]): Value[] {
+  if (list.length > MAX_LIST) throw new EvalError(`Lists are limited to ${MAX_LIST} items`);
+  return list;
+}
+
+function boundedText(text: string): string {
+  if (text.length > MAX_TEXT) throw new EvalError(`Text is limited to ${MAX_TEXT} characters`);
+  return text;
+}
+
 function arithmetic(op: string, a: Value, b: Value): Value {
   if (op === "+" && a instanceof DateValue && typeof b === "string") return addDuration(a, b, 1);
   if (op === "-" && a instanceof DateValue && typeof b === "string") return addDuration(a, b, -1);
   if (op === "-" && a instanceof DateValue && b instanceof DateValue) return a.ms - b.ms;
-  if (op === "+" && (typeof a === "string" || typeof b === "string")) return toText(a) + toText(b);
+  if (op === "+" && (typeof a === "string" || typeof b === "string")) {
+    return boundedText(toText(a) + toText(b));
+  }
   if (a === null || b === null) return null;
   const x = asNumber(a);
   const y = asNumber(b);
@@ -175,33 +238,51 @@ function arithmetic(op: string, a: Value, b: Value): Value {
 
 type Locals = Record<string, Value>;
 
+const NO_LOCALS: ReadonlySet<string> = new Set();
+
+// The evaluation in progress: steps are counted across the formulas a formula reads, so a
+// chain of formulas that doubles at each step stays bounded too. Evaluation is synchronous.
+let run: { steps: number } | null = null;
+
 export function evaluate(e: Expr, scope: Scope, locals: Locals = {}): Value {
-  const localNames = new Set(Object.keys(locals));
-  const ref = refOf(e, localNames);
+  if (run) return ev(e, scope, locals);
+  run = { steps: 0 };
+  try {
+    return ev(e, scope, locals);
+  } finally {
+    run = null;
+  }
+}
+
+function ev(e: Expr, scope: Scope, locals: Locals): Value {
+  if (++run!.steps > MAX_STEPS) throw new EvalError("The formula takes too many steps");
+  const names = e.kind === "ident" || e.kind === "member" || e.kind === "index" ? locals : null;
+  const ref = names ? refOf(e, hasLocals(names) ? new Set(Object.keys(names)) : NO_LOCALS) : null;
   if (ref) return readRef(ref, scope);
   switch (e.kind) {
     case "literal":
       return e.value;
     case "ident":
       if (e.name in locals) return locals[e.name]!;
+      if (e.name === "file" && scope.self) return scope.self();
       throw new EvalError(`Unknown name "${e.name}"`);
     case "list":
-      return e.items.map((i) => evaluate(i, scope, locals));
+      return bounded(e.items.map((i) => ev(i, scope, locals)));
     case "unary": {
-      const v = evaluate(e.arg, scope, locals);
+      const v = ev(e.arg, scope, locals);
       return e.op === "!" ? !truthy(v) : v === null ? null : -asNumber(v);
     }
     case "binary": {
       if (e.op === "&&") {
-        const l = evaluate(e.left, scope, locals);
-        return truthy(l) ? truthy(evaluate(e.right, scope, locals)) : false;
+        const l = ev(e.left, scope, locals);
+        return truthy(l) ? truthy(ev(e.right, scope, locals)) : false;
       }
       if (e.op === "||") {
-        const l = evaluate(e.left, scope, locals);
-        return truthy(l) ? true : truthy(evaluate(e.right, scope, locals));
+        const l = ev(e.left, scope, locals);
+        return truthy(l) ? true : truthy(ev(e.right, scope, locals));
       }
-      const l = evaluate(e.left, scope, locals);
-      const r = evaluate(e.right, scope, locals);
+      const l = ev(e.left, scope, locals);
+      const r = ev(e.right, scope, locals);
       switch (e.op) {
         case "==":
           return equals(l, r);
@@ -220,25 +301,52 @@ export function evaluate(e: Expr, scope: Scope, locals: Locals = {}): Value {
       }
     }
     case "index": {
-      const o = evaluate(e.object, scope, locals);
-      const i = evaluate(e.index, scope, locals);
+      const o = ev(e.object, scope, locals);
+      const i = ev(e.index, scope, locals);
       if (Array.isArray(o) && typeof i === "number") return o[i < 0 ? o.length + i : i] ?? null;
-      if (o && typeof o === "object" && typeof i === "string" && !Array.isArray(o)) {
-        return (o as Record<string, Value>)[i] ?? null;
-      }
+      if (typeof i === "string") return member(o, i);
       return null;
     }
     case "member":
-      return member(evaluate(e.object, scope, locals), e.property);
+      return member(ev(e.object, scope, locals), e.property);
     case "call":
       return call(e, scope, locals);
   }
+}
+
+function hasLocals(locals: Locals): boolean {
+  for (const _ in locals) return true;
+  return false;
 }
 
 function readRef(ref: PropertyRef, scope: Scope): Value {
   if (ref.ns === "note") return scope.note(ref.name);
   if (ref.ns === "file") return scope.file(ref.name);
   return scope.formula(ref.name);
+}
+
+// Fields of a file (Bases' file type), shared by `file.x` and `link.asFile().x`.
+export function fileField(f: FileValue, name: string): Value {
+  switch (name) {
+    case "name":
+    case "basename":
+      return f.src.name;
+    case "ext":
+      return "md";
+    case "ctime":
+      return f.src.ctime ? parseDate(f.src.ctime) : null;
+    case "mtime":
+      return f.src.mtime ? parseDate(f.src.mtime) : null;
+    case "properties":
+      return f.src.properties();
+    case "tags":
+      return f.src.tags();
+    case "links":
+      return f.src.links();
+    default:
+      // path, folder, size, embeds, backlinks: not known for a page.
+      return null;
+  }
 }
 
 function member(o: Value, name: string): Value {
@@ -253,18 +361,11 @@ function member(o: Value, name: string): Value {
       second: d.getUTCSeconds(),
       millisecond: d.getUTCMilliseconds(),
     };
-    if (name in fields) return fields[name]!;
+    return fields[name] ?? null;
   }
+  if (o instanceof FileValue) return fileField(o, name);
   if (name === "length" && (typeof o === "string" || Array.isArray(o))) return o.length;
-  if (
-    o &&
-    typeof o === "object" &&
-    !Array.isArray(o) &&
-    !(o instanceof DateValue) &&
-    !(o instanceof LinkValue)
-  ) {
-    return (o as Record<string, Value>)[name] ?? null;
-  }
+  if (isRecord(o)) return Object.hasOwn(o, name) ? o[name]! : null;
   return null;
 }
 
@@ -279,19 +380,24 @@ const GLOBAL = new Set([
   "max",
   "link",
   "duration",
+  "file",
+  "escapeHTML",
 ]);
 
+// The names map/filter/reduce give their expression (Bases': value, index, acc).
+export const LAMBDA_METHODS: ReadonlySet<string> = new Set(["map", "filter", "reduce"]);
+
 function call(e: Extract<Expr, { kind: "call" }>, scope: Scope, locals: Locals): Value {
-  const args = () => e.args.map((a) => evaluate(a, scope, locals));
+  const args = () => e.args.map((a) => ev(a, scope, locals));
   if (e.callee.kind === "ident" && GLOBAL.has(e.callee.name) && !(e.callee.name in locals)) {
     switch (e.callee.name) {
       case "if": {
         const [c, a, b] = e.args;
         if (!c || !a) throw new EvalError("if() needs a condition and a value");
-        return truthy(evaluate(c, scope, locals))
-          ? evaluate(a, scope, locals)
+        return truthy(ev(c, scope, locals))
+          ? ev(a, scope, locals)
           : b
-            ? evaluate(b, scope, locals)
+            ? ev(b, scope, locals)
             : null;
       }
       case "now":
@@ -326,46 +432,90 @@ function call(e: Extract<Expr, { kind: "call" }>, scope: Scope, locals: Locals):
       }
       case "link": {
         const [v, display] = args();
+        const text = (x: Value | undefined) => (x === undefined || x === null ? null : toText(x));
         if (v instanceof LinkValue) return v;
-        return new LinkValue(
-          toText(v ?? null),
-          display === undefined || display === null ? toText(v ?? null) : toText(display),
-        );
+        if (v instanceof FileValue) {
+          return new LinkValue(v.id, text(display) ?? v.src.name, () => v);
+        }
+        const target = unwrapLink(toText(v ?? null));
+        return new LinkValue(target, text(display) ?? target);
       }
       case "duration": {
         const [v] = args();
         return typeof v === "string" ? addDuration(new DateValue(0, true), v, 1).ms : null;
       }
+      case "file": {
+        const [v] = args();
+        return asFile(v ?? null, scope);
+      }
+      case "escapeHTML": {
+        const [v] = args();
+        return toText(v ?? null).replace(
+          /[&<>"']/g,
+          (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!,
+        );
+      }
     }
   }
   if (e.callee.kind !== "member") throw new EvalError("Unknown function");
   const name = e.callee.property;
-  const target = evaluate(e.callee.object, scope, locals);
-  // map / filter / reduce evaluate their argument per item.
-  if (Array.isArray(target) && (name === "map" || name === "filter" || name === "reduce")) {
+  const target = ev(e.callee.object, scope, locals);
+  // map / filter / reduce evaluate their argument per item (Bases: `value`, `index`, `acc`). No
+  // value reads as an empty list.
+  if ((Array.isArray(target) || target === null) && LAMBDA_METHODS.has(name)) {
+    const list = target ?? [];
     const body = e.args[0];
     if (!body) throw new EvalError(`${name}() needs an expression`);
     if (name === "reduce") {
-      let acc = e.args[1] ? evaluate(e.args[1], scope, locals) : null;
-      target.forEach((value, index) => {
-        acc = evaluate(body, scope, { ...locals, value, index, acc });
+      let acc = e.args[1] ? ev(e.args[1], scope, locals) : null;
+      list.forEach((value, index) => {
+        acc = ev(body, scope, { ...locals, value, index, acc });
       });
       return acc;
     }
     const out: Value[] = [];
-    target.forEach((value, index) => {
-      const r = evaluate(body, scope, { ...locals, value, index });
+    list.forEach((value, index) => {
+      const r = ev(body, scope, { ...locals, value, index });
       if (name === "map") out.push(r);
       else if (truthy(r)) out.push(value);
     });
-    return out;
+    return bounded(out);
   }
-  return method(target, name, args());
+  return method(target, name, args(), scope);
 }
 
-function method(t: Value, name: string, a: Value[]): Value {
+// `[[Note]]`, `[[Note|alias]]`, `Note.md` → `Note`.
+function unwrapLink(text: string): string {
+  const m = /^\[\[([^\]|#]*)(?:[#|][^\]]*)?\]\]$/.exec(text.trim());
+  const inner = (m ? m[1]! : text).trim();
+  return inner.replace(/\.md$/i, "");
+}
+
+function asFile(v: Value, scope: Scope): FileValue | null {
+  if (v instanceof FileValue) return v;
+  if (v instanceof LinkValue) return v.file?.() ?? scope.fileOf?.(v.id) ?? null;
+  if (typeof v === "string") return scope.fileOf?.(unwrapLink(v)) ?? null;
+  return null;
+}
+
+// Whether `f` links to `other` (a file, a link, or a name or id as text).
+function hasLink(f: FileValue, other: Value): boolean {
+  const id = pageId(other);
+  const name = id === null && typeof other === "string" ? unwrapLink(other).toLowerCase() : null;
+  return f.src
+    .links()
+    .some((l) => (id !== null ? l.id === id : l.id === name || l.title.toLowerCase() === name));
+}
+
+const tagText = (v: Value) => toText(v).replace(/^#/, "").toLowerCase();
+
+function numbersOf(list: Value[]): number[] {
+  return list.filter((x): x is number => typeof x === "number" && !Number.isNaN(x));
+}
+
+function method(t: Value, name: string, a: Value[], scope: Scope): Value {
   const str = (i: number) => toText(a[i] ?? null);
-  if (name === "isEmpty") return isEmptyValue(t);
+  if (name === "isEmpty") return t instanceof FileValue ? false : isEmptyValue(t);
   if (name === "isTruthy") return truthy(t);
   if (name === "toString") return toText(t);
   if (name === "isType") {
@@ -375,28 +525,51 @@ function method(t: Value, name: string, a: Value[]): Value {
         ? "date"
         : t instanceof LinkValue
           ? "link"
-          : t === null
-            ? "null"
-            : typeof t;
+          : t instanceof FileValue
+            ? "file"
+            : t === null
+              ? "null"
+              : typeof t;
     return type === str(0);
   }
   if (t instanceof DateValue) {
-    if (name === "date")
-      return new DateValue(
-        Date.UTC(
-          new Date(t.ms).getUTCFullYear(),
-          new Date(t.ms).getUTCMonth(),
-          new Date(t.ms).getUTCDate(),
-        ),
-        false,
-      );
+    if (name === "date") {
+      const d = new Date(t.ms);
+      return new DateValue(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()), false);
+    }
     if (name === "time") return new Date(t.ms).toISOString().slice(11, 19);
-    if (name === "format") return formatDate(t, str(0));
+    if (name === "format") return formatDate(t, a[0] === undefined ? "YYYY-MM-DD" : str(0));
+    if (name === "relative") return relative(t.ms - scope.now);
     throw new EvalError(`Unknown date function ${name}()`);
   }
   if (t instanceof LinkValue) {
-    if (name === "asFile") return { name: t.title, basename: t.title };
+    if (name === "asFile") return asFile(t, scope);
+    if (name === "linksTo") {
+      const f = asFile(t, scope);
+      return f ? hasLink(f, a[0] ?? null) : false;
+    }
     throw new EvalError(`Unknown link function ${name}()`);
+  }
+  if (t instanceof FileValue) {
+    switch (name) {
+      case "asLink":
+        return new LinkValue(t.id, a[0] === undefined ? t.src.name : str(0), () => t);
+      case "hasLink":
+        return hasLink(t, a[0] ?? null);
+      case "hasProperty": {
+        const props = t.src.properties();
+        return Object.hasOwn(props, str(0)) && props[str(0)] !== null;
+      }
+      case "hasTag": {
+        const tags = t.src.tags().map(tagText);
+        return a.some((v) => {
+          const q = tagText(v);
+          return tags.some((x) => x === q || x.startsWith(`${q}/`));
+        });
+      }
+      default:
+        throw new EvalError(`Unknown file function ${name}()`);
+    }
   }
   if (Array.isArray(t)) {
     switch (name) {
@@ -407,7 +580,7 @@ function method(t: Value, name: string, a: Value[]): Value {
       case "containsAny":
         return a.some((v) => t.some((x) => equals(x, v)));
       case "join":
-        return t.map(toText).join(str(0));
+        return boundedText(t.map(toText).join(a[0] === undefined ? "," : str(0)));
       case "reverse":
         return [...t].reverse();
       case "slice":
@@ -420,7 +593,31 @@ function method(t: Value, name: string, a: Value[]): Value {
       case "unique":
         return t.filter((x, i) => t.findIndex((y) => equals(x, y)) === i);
       case "flat":
-        return t.flat() as Value[];
+        return bounded(t.flat() as Value[]);
+      case "sum":
+        return numbersOf(t).reduce((x, y) => x + y, 0);
+      case "mean": {
+        const ns = numbersOf(t);
+        return ns.length ? ns.reduce((x, y) => x + y, 0) / ns.length : null;
+      }
+      case "median": {
+        const ns = numbersOf(t).sort((x, y) => x - y);
+        if (!ns.length) return null;
+        const m = ns.length >> 1;
+        return ns.length % 2 ? ns[m]! : (ns[m - 1]! + ns[m]!) / 2;
+      }
+      case "stddev": {
+        const ns = numbersOf(t);
+        if (!ns.length) return null;
+        const mean = ns.reduce((x, y) => x + y, 0) / ns.length;
+        return Math.sqrt(ns.reduce((x, y) => x + (y - mean) ** 2, 0) / ns.length);
+      }
+      case "min":
+      case "max": {
+        const ns = numbersOf(t);
+        if (!ns.length) return null;
+        return name === "min" ? Math.min(...ns) : Math.max(...ns);
+      }
       default:
         throw new EvalError(`Unknown list function ${name}()`);
     }
@@ -438,8 +635,11 @@ function method(t: Value, name: string, a: Value[]): Value {
         const f = 10 ** digits;
         return Math.round(t * f) / f;
       }
-      case "toFixed":
-        return t.toFixed(a[0] === undefined ? 0 : asNumber(a[0]));
+      case "toFixed": {
+        const digits = a[0] === undefined ? 0 : asNumber(a[0]);
+        if (digits < 0 || digits > 100) throw new EvalError("toFixed() takes 0 to 100 digits");
+        return t.toFixed(digits);
+      }
       default:
         throw new EvalError(`Unknown number function ${name}()`);
     }
@@ -466,9 +666,14 @@ function method(t: Value, name: string, a: Value[]): Value {
       case "trim":
         return s.trim();
       case "replace":
-        return s.split(str(0)).join(str(1));
-      case "repeat":
-        return s.repeat(Math.max(0, asNumber(a[0] ?? 0)));
+        return boundedText(s.split(str(0)).join(str(1)));
+      case "repeat": {
+        const n = Math.max(0, Math.floor(asNumber(a[0] ?? 0)));
+        if (s.length * n > MAX_TEXT) {
+          throw new EvalError(`Text is limited to ${MAX_TEXT} characters`);
+        }
+        return s.repeat(n);
+      }
       case "reverse":
         // Code points, not grapheme clusters: what Obsidian does too.
         return Array.from(s).reverse().join("");
@@ -478,30 +683,139 @@ function method(t: Value, name: string, a: Value[]): Value {
           a[1] === undefined ? undefined : asNumber(a[1]),
         );
       case "split": {
-        const parts = s.split(str(0));
+        const parts = bounded(s.split(str(0)));
         return a[1] === undefined ? parts : parts.slice(0, asNumber(a[1]));
       }
       default:
         throw new EvalError(`Unknown text function ${name}()`);
     }
   }
-  if (typeof t === "object" && t !== null) {
+  if (isRecord(t)) {
     if (name === "keys") return Object.keys(t);
     if (name === "values") return Object.values(t);
   }
   throw new EvalError(`Unknown function ${name}()`);
 }
 
-function formatDate(d: DateValue, format: string): string {
-  const date = new Date(d.ms);
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+const ordinal = (n: number) => {
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
+  return `${n}${suffix}`;
+};
+
+// Moment.js format tokens (what Bases' format() takes), in UTC like the rest of the evaluator.
+// Text in [brackets] is kept as written.
+const FORMAT_TOKENS =
+  /\[([^\]]*)\]|YYYY|YY|Q|MMMM|MMM|MM|M|Do|DD|D|dddd|ddd|dd|d|HH|H|hh|h|mm|m|ss|s|SSS|A|a|X|x/g;
+
+function formatDate(v: DateValue, format: string): string {
+  const d = new Date(v.ms);
   const pad = (n: number, w = 2) => String(n).padStart(w, "0");
-  const parts: Record<string, string> = {
-    YYYY: String(date.getUTCFullYear()),
-    MM: pad(date.getUTCMonth() + 1),
-    DD: pad(date.getUTCDate()),
-    HH: pad(date.getUTCHours()),
-    mm: pad(date.getUTCMinutes()),
-    ss: pad(date.getUTCSeconds()),
-  };
-  return format.replace(/YYYY|MM|DD|HH|mm|ss/g, (token) => parts[token]!);
+  const month = d.getUTCMonth();
+  const hour = d.getUTCHours();
+  const h12 = hour % 12 || 12;
+  return format.replace(FORMAT_TOKENS, (token, literal: string | undefined) => {
+    if (literal !== undefined) return literal;
+    switch (token) {
+      case "YYYY":
+        return String(d.getUTCFullYear());
+      case "YY":
+        return pad(d.getUTCFullYear() % 100);
+      case "Q":
+        return String(Math.floor(month / 3) + 1);
+      case "MMMM":
+        return MONTHS[month]!;
+      case "MMM":
+        return MONTHS[month]!.slice(0, 3);
+      case "MM":
+        return pad(month + 1);
+      case "M":
+        return String(month + 1);
+      case "Do":
+        return ordinal(d.getUTCDate());
+      case "DD":
+        return pad(d.getUTCDate());
+      case "D":
+        return String(d.getUTCDate());
+      case "dddd":
+        return WEEKDAYS[d.getUTCDay()]!;
+      case "ddd":
+        return WEEKDAYS[d.getUTCDay()]!.slice(0, 3);
+      case "dd":
+        return WEEKDAYS[d.getUTCDay()]!.slice(0, 2);
+      case "d":
+        return String(d.getUTCDay());
+      case "HH":
+        return pad(hour);
+      case "H":
+        return String(hour);
+      case "hh":
+        return pad(h12);
+      case "h":
+        return String(h12);
+      case "mm":
+        return pad(d.getUTCMinutes());
+      case "m":
+        return String(d.getUTCMinutes());
+      case "ss":
+        return pad(d.getUTCSeconds());
+      case "s":
+        return String(d.getUTCSeconds());
+      case "SSS":
+        return pad(d.getUTCMilliseconds(), 3);
+      case "A":
+        return hour < 12 ? "AM" : "PM";
+      case "a":
+        return hour < 12 ? "am" : "pm";
+      case "X":
+        return String(Math.floor(v.ms / 1000));
+      default:
+        return String(v.ms);
+    }
+  });
+}
+
+// Moment.js' fromNow(): "3 days ago", "in 2 hours", "a few seconds ago".
+function relative(deltaMs: number): string {
+  const s = Math.abs(deltaMs) / 1000;
+  const n = (x: number) => Math.round(x);
+  const text =
+    s < 45
+      ? "a few seconds"
+      : s < 90
+        ? "a minute"
+        : s < 45 * 60
+          ? `${n(s / 60)} minutes`
+          : s < 90 * 60
+            ? "an hour"
+            : s < 22 * 3600
+              ? `${n(s / 3600)} hours`
+              : s < 36 * 3600
+                ? "a day"
+                : s < 26 * 86400
+                  ? `${n(s / 86400)} days`
+                  : s < 45 * 86400
+                    ? "a month"
+                    : s < 320 * 86400
+                      ? `${n(s / (30.4375 * 86400))} months`
+                      : s < 548 * 86400
+                        ? "a year"
+                        : `${n(s / (365.25 * 86400))} years`;
+  return deltaMs < 0 ? `${text} ago` : `in ${text}`;
 }

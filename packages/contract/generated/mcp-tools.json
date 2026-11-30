@@ -1356,7 +1356,7 @@
     {
       "name": "create_database",
       "title": "Create database",
-      "description": "Create a database. Creates a database: a document whose children are its rows. With documentId, turns an existing document into a database (its children become rows). Starts with a title property and one view.",
+      "description": "Create a database. Creates a database: a document whose children are its rows. With documentId, turns an existing document into a database (its children become rows). Starts with a title property and one view. With rows \"records\" it is a sheet: its rows have a title and values but no body and no sub-pages.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1431,6 +1431,15 @@
               "chart"
             ],
             "default": "table"
+          },
+          "rows": {
+            "type": "string",
+            "enum": [
+              "pages",
+              "records"
+            ],
+            "default": "pages",
+            "description": "What a row is: \"pages\" (each row is a page) or \"records\" (a sheet: rows without a body). Not with documentId."
           },
           "titlePropertyId": {
             "type": "string",
@@ -2277,7 +2286,7 @@
     {
       "name": "write_database_rows",
       "title": "Write database rows",
-      "description": "Write database rows. Creates, updates and deletes rows in one step. A row without id is created; with id it is updated (title renames it); delete: true moves it to the trash. values are keyed by property id, frontmatter key or name; relation values are row ids; select values are option names (new names become options); uniqueId values are numbers (pass 12 or \"LYD-12\"; new rows get the next number). unset clears properties. markdown sets the row's page content.",
+      "description": "Write database rows. Creates, updates and deletes rows in one step. A row without id is created; with id it is updated (title renames it); delete: true moves it to the trash. values are keyed by property id, frontmatter key or name; relation values are row ids; select values are option names (new names become options); uniqueId values are numbers (pass 12 or \"LYD-12\"; new rows get the next number). unset clears properties. markdown sets the row's page content (not in a sheet, whose rows have none).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2447,7 +2456,7 @@
     {
       "name": "change_database_schema",
       "title": "Change database properties",
-      "description": "Change a database's properties. Adds, changes and removes properties in one step. update can rename (name), change the type (values are converted), the frontmatter key or the config (options, relation, number format, formula expression). Removed properties keep their values in the rows.",
+      "description": "Change a database's properties. Adds, changes and removes properties in one step. update can rename (name), change the type (values are converted), the frontmatter key or the config (options, relation, number format, formula expression; a button's actions are set in the app). Removed properties keep their values in the rows.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2476,7 +2485,7 @@
                   "maxLength": 128
                 },
                 "config": {
-                  "$ref": "#/$defs/PropertyConfigSpecInput"
+                  "$ref": "#/$defs/PropertyConfigAgentSpecInput"
                 }
               },
               "required": [
@@ -2508,7 +2517,7 @@
                   "maxLength": 128
                 },
                 "config": {
-                  "$ref": "#/$defs/PropertyConfigSpecInput"
+                  "$ref": "#/$defs/PropertyConfigAgentSpecInput"
                 }
               },
               "required": [
@@ -2551,10 +2560,11 @@
               "createdTime",
               "updatedTime",
               "createdBy",
-              "updatedBy"
+              "updatedBy",
+              "button"
             ]
           },
-          "PropertyConfigSpecInput": {
+          "PropertyConfigAgentSpecInput": {
             "type": "object",
             "properties": {
               "options": {
@@ -2702,6 +2712,17 @@
                   "one",
                   "many"
                 ]
+              },
+              "filter": {
+                "description": "Limits the pages offered when picking a value: a filter over the related database's properties.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/FilterNode"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -2726,6 +2747,124 @@
               "relationPropertyId",
               "targetPropertyId",
               "function"
+            ]
+          },
+          "FilterNode": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/FilterCondition"
+              },
+              {
+                "$ref": "#/$defs/FilterExpression"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "group"
+                  },
+                  "combinator": {
+                    "type": "string",
+                    "enum": [
+                      "and",
+                      "or",
+                      "not"
+                    ]
+                  },
+                  "children": {
+                    "type": "array",
+                    "items": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/$defs/FilterCondition"
+                        },
+                        {
+                          "$ref": "#/$defs/FilterExpression"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "group"
+                            },
+                            "combinator": {
+                              "type": "string",
+                              "enum": [
+                                "and",
+                                "or",
+                                "not"
+                              ]
+                            },
+                            "children": {
+                              "type": "array",
+                              "items": {
+                                "oneOf": [
+                                  {
+                                    "$ref": "#/$defs/FilterCondition"
+                                  },
+                                  {
+                                    "$ref": "#/$defs/FilterExpression"
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "const": "group"
+                                      },
+                                      "combinator": {
+                                        "type": "string",
+                                        "enum": [
+                                          "and",
+                                          "or",
+                                          "not"
+                                        ]
+                                      },
+                                      "children": {
+                                        "type": "array",
+                                        "items": {
+                                          "oneOf": [
+                                            {
+                                              "$ref": "#/$defs/FilterCondition"
+                                            },
+                                            {
+                                              "$ref": "#/$defs/FilterExpression"
+                                            }
+                                          ]
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "combinator",
+                                      "children"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "combinator",
+                            "children"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "type",
+                  "combinator",
+                  "children"
+                ],
+                "additionalProperties": false
+              }
             ]
           },
           "RollupFunction": {
@@ -2753,6 +2892,156 @@
               "percentChecked",
               "percentUnchecked"
             ]
+          },
+          "FilterCondition": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "condition"
+              },
+              "propertyId": {
+                "$ref": "#/$defs/PropertyRef"
+              },
+              "op": {
+                "$ref": "#/$defs/FilterOp"
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "$ref": "#/$defs/RelativeDate"
+                      },
+                      {
+                        "$ref": "#/$defs/MeValue"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "$ref": "#/$defs/RelativeDate"
+                        },
+                        {
+                          "$ref": "#/$defs/MeValue"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "propertyId",
+              "op"
+            ],
+            "additionalProperties": false
+          },
+          "FilterExpression": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "expression"
+              },
+              "expression": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "type",
+              "expression"
+            ],
+            "additionalProperties": false
+          },
+          "FilterOp": {
+            "type": "string",
+            "enum": [
+              "eq",
+              "neq",
+              "contains",
+              "notContains",
+              "startsWith",
+              "endsWith",
+              "lt",
+              "lte",
+              "gt",
+              "gte",
+              "between",
+              "in",
+              "notIn",
+              "isEmpty",
+              "isNotEmpty"
+            ]
+          },
+          "RelativeDate": {
+            "type": "object",
+            "properties": {
+              "relative": {
+                "type": "string",
+                "enum": [
+                  "today",
+                  "now"
+                ]
+              },
+              "amount": {
+                "type": "integer"
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "minute",
+                  "hour",
+                  "day",
+                  "week",
+                  "month",
+                  "year"
+                ]
+              }
+            },
+            "required": [
+              "relative"
+            ],
+            "additionalProperties": false
+          },
+          "MeValue": {
+            "type": "object",
+            "properties": {
+              "me": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": [
+              "me"
+            ],
+            "additionalProperties": false
           }
         }
       },

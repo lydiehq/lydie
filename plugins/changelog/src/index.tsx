@@ -3,12 +3,28 @@ import { QuestionRegular } from "@lydie/plugin-api/ui";
 
 import { ChangelogButton } from "./ChangelogButton.tsx";
 import { ChangelogView } from "./ChangelogView.tsx";
+import { createOfferStore } from "./update-offer.ts";
+import type { OfferStore } from "./update-offer.ts";
+import { updateButton } from "./UpdateButton.tsx";
 
 export const changelogPlugin = definePlugin({
   id: "changelog",
   name: "Changelog",
-  description: "What's new in Lydie, from the sidebar's footer.",
+  description: "What's new in Lydie, and new versions to install, from the sidebar's footer.",
+  // The updater, for the footer's "Restart to update".
+  permissions: ["device"],
   activate(ctx) {
+    const updater = ctx.app.updater;
+    let offers: OfferStore | null = null;
+    if (updater) {
+      offers = createOfferStore(updater);
+      ctx.statusBar.register({
+        id: "changelog.update",
+        align: "left",
+        order: -5,
+        component: updateButton(offers),
+      });
+    }
     for (const path of ["/changelog", "/changelog/:id"]) {
       ctx.views.register({
         path,
@@ -32,6 +48,7 @@ export const changelogPlugin = definePlugin({
       bindable: false,
       run: ({ app }) => app.open("/changelog", { mode: "tab" }),
     });
+    return () => offers?.dispose();
   },
 });
 

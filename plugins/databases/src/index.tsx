@@ -1,7 +1,14 @@
 import { definePlugin, docIdOf, useQuery, useWorkspace } from "@lydie/plugin-api";
 import type { AppApi, OpenOptions } from "@lydie/plugin-api";
+import { isSheet } from "@lydie/plugin-api/databases";
 import type { Editor } from "@lydie/plugin-api/editor";
-import { FileImportRegular, FileRegular, PickerDialog, Table2Regular } from "@lydie/plugin-api/ui";
+import {
+  FileImportRegular,
+  FileRegular,
+  FlashRegular,
+  PickerDialog,
+  Table2Regular,
+} from "@lydie/plugin-api/ui";
 import { useState } from "react";
 
 import {
@@ -12,7 +19,7 @@ import {
 } from "./CollectionPage.tsx";
 import { exportOpenView, hasOpenView } from "./export-target.ts";
 import { InlineDatabase, isBaseTarget } from "./InlineDatabase.tsx";
-import { preloadDatabaseViews } from "./lazy.tsx";
+import { AutomationsOverlay, preloadDatabaseViews } from "./lazy.tsx";
 import { collectionSlashItems } from "./slash.ts";
 import { watchDatabases } from "./watch.ts";
 
@@ -39,6 +46,17 @@ async function createCollection(app: AppApi, parentId: string | null) {
     { scope: app.historyScope(), label: "New collection" },
   );
   return { id: created.database.id, title };
+}
+
+// A sheet: a collection whose rows have a name and values but no page (`rows: "records"`). Its
+// name is in its bar (`SheetTitle`), which selects it when the sheet opens with `focusTitle`.
+async function createSheet(app: AppApi) {
+  const title = await uniqueTitle(app, "Untitled sheet");
+  const created = await app.backend.ops.database.create(
+    { workspaceId: app.workspace.workspaceId, parentId: null, title, rows: "records" },
+    { scope: app.historyScope(), label: "New sheet" },
+  );
+  return created.database.id;
 }
 
 // A new collection opens with its title focused; the placeholder name is selected so typing
@@ -90,20 +108,9 @@ async function importCsv(app: AppApi) {
   app.openDoc(id);
 }
 
-// Any page with sub-pages can become a collection (its sub-pages become its pages) and back.
-async function turnIntoCollection(app: AppApi, documentId: string) {
-  await app.backend.ops.database.create(
-    { workspaceId: app.workspace.workspaceId, documentId },
-    { scope: app.historyScope(), label: "Turn into collection" },
-  );
-}
-
-async function turnIntoPage(app: AppApi, id: string) {
-  await app.backend.ops.database.delete(
-    { id },
-    { scope: app.historyScope(), label: "Turn back into page" },
-  );
-}
+// A collection is made as one and stays one: there is no turning a page into a collection, or
+// back, from the UI (`database.create { documentId }` and `database.delete` are for agents and
+// the API).
 
 const fail = (app: AppApi, title: string) => (error: unknown) =>
   app.notify({
@@ -118,16 +125,6 @@ const embed = (editor: Editor, title: string) =>
     .focus()
     .insertEmbed({ target: `${title}.base` })
     .run();
-
-// `databases.fromPage` takes the document id (a string or `{ documentId }`); none: the open page.
-function docIdArg(args: unknown): string | null {
-  if (typeof args === "string") return args;
-  if (typeof args === "object" && args !== null && "documentId" in args) {
-    const id = (args as { documentId: unknown }).documentId;
-    return typeof id === "string" ? id : null;
-  }
-  return null;
-}
 
 // `databases.openView` takes `{ databaseId, viewId, mode? }`.
 function openViewArgs(
@@ -188,6 +185,8 @@ export const databasesPlugin = definePlugin({
       component: InlineDatabase,
     });
     ctx.overlays.register({ id: "databases.pick", component: CollectionPicker });
+    // Props: `AutomationsProps` (AutomationsDialog.tsx).
+    ctx.overlays.register({ id: "databases.automations", component: AutomationsOverlay });
     const app = ctx.app;
     ctx.editor.register({
       slashItems: collectionSlashItems({
@@ -217,6 +216,18 @@ export const databasesPlugin = definePlugin({
             selectTitle();
           })
           .catch(fail(app, "Could not create the collection"));
+      },
+    });
+
+    ctx.commands.register({
+      id: "databases.newSheet",
+      title: "New sheet",
+      icon: <Table2Regular />,
+      group: "Collection",
+      async run({ app }) {
+        await createSheet(app)
+          .then((id) => app.openDoc(id, { state: { focusTitle: true } }))
+          .catch(fail(app, "Could not create the sheet"));
       },
     });
 
@@ -251,40 +262,12 @@ export const databasesPlugin = definePlugin({
     });
 
     const databases = watchDatabases(ctx.app);
-    const isCollection = (id: string | null) => databases.get(id) !== undefined;
+    // A sheet's rows are not pages and it has no text, so it is not described.
+    const isPagesCollection = (id: string | null) => {
+      const database = databases.get(id);
+      return database !== undefined && !isSheet(database.config);
+    };
 
-    // Also run by other plugins (the properties panel) with the document id.
-    ctx.commands.register({
-      id: "databases.fromPage",
-      title: "Turn into collection",
-      group: "Collection",
-      bindable: false,
-      scope: "document",
-      when: (app) => {
-        const id = currentDocId(app);
-        return id !== null && !isCollection(id);
-      },
-      async run({ app, args }) {
-        const id = docIdArg(args) ?? currentDocId(app);
-        if (!id || isCollection(id)) return;
-        await turnIntoCollection(app, id).catch(
-          fail(app, "Could not turn the page into a collection"),
-        );
-      },
-    });
-    ctx.commands.register({
-      id: "databases.toPage",
-      title: "Turn back into page",
-      group: "Collection",
-      bindable: false,
-      scope: "document",
-      when: (app) => isCollection(currentDocId(app)),
-      async run({ app, args }) {
-        const id = docIdArg(args) ?? currentDocId(app);
-        if (!id || !isCollection(id)) return;
-        await turnIntoPage(app, id).catch(fail(app, "Could not turn the collection into a page"));
-      },
-    });
     // The sidebar tree lists a collection's views and opens one with this.
     ctx.commands.register({
       id: "databases.openView",
@@ -303,28 +286,6 @@ export const databasesPlugin = definePlugin({
         } else app.openDoc(target.databaseId, { mode, state });
       },
     });
-    ctx.documentMenu.register({
-      id: "databases.fromPage",
-      label: "Turn into collection",
-      icon: <Table2Regular />,
-      group: "database",
-      order: 20,
-      when: (doc) => !isCollection(doc.id),
-      run: (doc, app) =>
-        turnIntoCollection(app, doc.id).catch(
-          fail(app, "Could not turn the page into a collection"),
-        ),
-    });
-    ctx.documentMenu.register({
-      id: "databases.toPage",
-      label: "Turn back into page",
-      icon: <FileRegular />,
-      group: "database",
-      order: 20,
-      when: (doc) => isCollection(doc.id),
-      run: (doc, app) =>
-        turnIntoPage(app, doc.id).catch(fail(app, "Could not turn the collection into a page")),
-    });
     // The page's text above the views: no placeholder holds its place, so this opens it.
     ctx.documentMenu.register({
       id: "databases.describe",
@@ -332,13 +293,24 @@ export const databasesPlugin = definePlugin({
       icon: <FileRegular />,
       group: "database",
       order: 10,
-      when: (doc) => isCollection(doc.id),
+      when: (doc) => isPagesCollection(doc.id),
       run: (doc, app) => {
         const state = { [DESCRIBING_KEY]: true, [DESCRIPTION_COLLAPSED_KEY]: false };
         const tab = app.activeTab();
         if (tab && docIdOf(tab.path) === doc.id) app.setTabState(tab.id, state);
         else app.openDoc(doc.id, { state });
       },
+    });
+
+    // Automations are the collection's, not a view's: here, not on the views' toolbar.
+    ctx.documentMenu.register({
+      id: "databases.automations",
+      label: "Automations…",
+      icon: <FlashRegular />,
+      group: "database",
+      order: 20,
+      when: (doc) => databases.get(doc.id) !== undefined,
+      run: (doc, app) => app.overlays.open("databases.automations", { databaseId: doc.id }),
     });
 
     return () => databases.stop();

@@ -60,6 +60,35 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run check:generated
 
+  # `bun lint` reads our oxlint config and runs the same rules, but is only in Bun's canary builds,
+  # which are rebuilt in place. It runs here for comparison and never fails the workflow; once a
+  # Bun release has it, it replaces oxlint in `lint` and this job goes.
+  bun-lint-canary:
+    name: bun lint (canary, advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: canary
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      # Types come from node_modules, so the type-aware rules need the install.
+      - run: bun install --frozen-lockfile
+      - run: bun --revision
+      - name: bun lint
+        run: bun lint --type-aware --no-script
+
   web-e2e:
     name: Web end-to-end (Chromium)
     runs-on: ubuntu-latest

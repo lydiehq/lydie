@@ -1307,8 +1307,9 @@ function ActiveTabShape({ atEdge, tint }: { atEdge: boolean; tint: string | null
       className="pointer-events-none absolute inset-x-0 -top-[3px] -bottom-[7px] -z-10"
     >
       <TabSide foot={!atEdge} tint={tint} />
+      {/* bg-clip-padding: the top edge over the canvas, as the sides' (`TabSide`). */}
       <span
-        className="absolute inset-y-0 border-t border-(--depth-shine) bg-surface"
+        className="absolute inset-y-0 border-t border-(--depth-shine) bg-surface bg-clip-padding"
         style={{ left: TAB_CORNER, right: TAB_CORNER, ...(tint ? { backgroundColor: tint } : {}) }}
       />
       <TabSide foot right tint={tint} />
@@ -1374,6 +1375,11 @@ function TabSide({ foot, right, tint }: { foot: boolean; right?: boolean; tint: 
         className="fill-surface"
         style={tint ? { fill: tint } : undefined}
       />
+      {/* The card's hairline is a translucent border over the window's canvas (its background
+          stops inside it), so this one is laid over the canvas too: over the tab's fill, and over
+          the card's own hairline where the foot meets it, it would come out lighter and doubled,
+          a visible step at the join and a dark rim round a tinted tab. */}
+      <path d={outline} fill="none" className="stroke-canvas" />
       <path d={outline} fill="none" stroke={`url(#${shine})`} />
     </svg>
   );

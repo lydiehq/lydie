@@ -7,7 +7,7 @@ import { closeTestStores, createDoc, openTestStore } from "../test/store.ts";
 import { waitFor } from "../test/wait.ts";
 import { createApiClient } from "./http.ts";
 import type { SessionState } from "./session.ts";
-import { createHostedSync, deriveStatus, toBackendStatus } from "./sync.ts";
+import { createHostedSync, deriveStatus, STALLED_MESSAGE, toBackendStatus } from "./sync.ts";
 import { createObservable } from "./types.ts";
 
 const stops: Array<() => Promise<void>> = [];
@@ -51,6 +51,29 @@ describe("status model", () => {
     ).toMatchObject({ state: "error", error: "502" });
     expect(deriveStatus({ ...facts, store: { ...storeStatus, sync: "connecting" } }).state).toBe(
       "connecting",
+    );
+  });
+
+  test("a stuck connect is an error, unless sync runs anyway", () => {
+    const offline = { ...storeStatus, sync: "offline" as const };
+    expect(deriveStatus({ ...facts, store: offline, stalled: true })).toMatchObject({
+      state: "error",
+      error: STALLED_MESSAGE,
+      stalled: true,
+      // Nothing is on its way: the tree shows what this device has instead of skeletons.
+      awaitingFirstSync: false,
+    });
+    expect(deriveStatus({ ...facts, store: offline })).toMatchObject({
+      state: "offline",
+      stalled: false,
+    });
+    // Shared workers another tab started may sync for this one.
+    expect(deriveStatus({ ...facts, stalled: true })).toMatchObject({
+      state: "synced",
+      stalled: false,
+    });
+    expect(deriveStatus({ ...facts, stalled: true, session: "expired" }).state).toBe(
+      "auth-expired",
     );
   });
 
@@ -121,7 +144,49 @@ async function engine(existing?: Store) {
   return { store, core, session, sync };
 }
 
+// PowerSync whose connect never returns, as when its shared workers are stuck behind another
+// tab's (two builds open at once).
+function stuckConnect(store: Store): Store {
+  const db = Object.create(store.db) as Store["db"];
+  db.connect = () => new Promise<never>(() => {});
+  db.disconnect = async () => {};
+  return { ...store, db };
+}
+
 describe("hosted sync engine", () => {
+  test("uploads while PowerSync's connect is stuck, and says sync is not starting", async () => {
+    const { store } = await openTestStore();
+    const core = createFakeCore();
+    const session = createObservable<SessionState>({
+      status: "signed-in",
+      user: { id: "user-1", email: "", name: "", image: null },
+      token: "token-1",
+    });
+    const sync = createHostedSync({
+      store: stuckConnect(store),
+      api: createApiClient({
+        baseUrl: "http://core.test",
+        token: () => "token-1",
+        fetch: core.fetch,
+      }),
+      session,
+      backoff: { baseMs: 5, maxMs: 20, jitter: false },
+      powersync: { connectTimeoutMs: 50 },
+    });
+    stops.push(() => sync.stop());
+    void sync.start();
+    await createDoc(store, { workspaceId: "ws-1", title: "Written meanwhile" });
+    await waitFor(() => core.applied.length === 1, { what: "upload without PowerSync" });
+    await waitFor(() => sync.status.get().state === "error", { what: "stalled" });
+    expect(sync.status.get()).toMatchObject({
+      error: STALLED_MESSAGE,
+      stalled: true,
+      awaitingFirstSync: false,
+    });
+    await sync.stop();
+    expect(sync.status.get()).toMatchObject({ state: "offline", stalled: false });
+  });
+
   test("uploads as soon as an operation is queued, and reports pending counts", async () => {
     const { store, core, sync } = await engine();
     await sync.start();

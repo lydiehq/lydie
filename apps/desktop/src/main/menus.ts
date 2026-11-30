@@ -31,6 +31,8 @@ type DefaultMenuActions = {
   openFolder: () => void;
   newWindow: () => void;
   openDiagnostics?: () => void;
+  // Runs one of the page's commands (the feedback plugin's) in the app window focused last.
+  runCommand: (id: string) => void;
 };
 
 // The menu until a page sets its own: standard roles plus the few actions the shell owns.
@@ -71,6 +73,15 @@ export function defaultMenu(actions: DefaultMenuActions): MenuItemConstructorOpt
       ...(developer.length ? [] : [{ role: "toggleDevTools" } as const]),
     ],
   };
+  // `role: "help"` puts macOS's menu search in it. The ids are the feedback plugin's commands.
+  const help: MenuItemConstructorOptions = {
+    role: "help",
+    submenu: [
+      { label: "Report a Bug…", click: () => actions.runCommand("feedback.bug") },
+      { label: "Suggest an Idea…", click: () => actions.runCommand("feedback.idea") },
+      { label: "Email Feedback…", click: () => actions.runCommand("feedback.email") },
+    ],
+  };
   return [
     ...(isMac ? [{ role: "appMenu" } as const] : []),
     file,
@@ -78,6 +89,7 @@ export function defaultMenu(actions: DefaultMenuActions): MenuItemConstructorOpt
     view,
     { role: "windowMenu" },
     ...developer,
+    help,
   ];
 }
 

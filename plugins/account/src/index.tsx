@@ -187,6 +187,25 @@ export function HostedBanner() {
       </StatusBanner>
     );
   }
+  // Nothing arrives from other devices until it is freed, so it needs the person.
+  if (details.stuck) {
+    const reloadTabs = api?.sync?.reloadTabs;
+    return (
+      <StatusBanner
+        kind="warning"
+        action={
+          reloadTabs ? (
+            <Button size="xs" variant="secondary" onPress={() => reloadTabs()}>
+              Reload Lydie tabs
+            </Button>
+          ) : undefined
+        }
+      >
+        Sync is not starting, so changes from other devices are not arriving. Another Lydie tab in
+        this browser has probably stopped responding.
+      </StatusBanner>
+    );
+  }
   return null;
 }
 

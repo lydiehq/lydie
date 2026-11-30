@@ -1,7 +1,7 @@
 // A page's history: who worked on it (people and agents, at its top right), and the versions the
-// workspace keeps (snapshots, or git when the folder uses it), what one said, and putting it back.
-// Everything goes through the contract's activity.list, doc.listVersions, doc.getVersion and
-// doc.restoreVersion.
+// workspace keeps, what one said, and putting it back. Everything goes through the contract's
+// activity.list, doc.listVersions, doc.getVersion and doc.restoreVersion; which backend keeps
+// the versions (snapshots, git, the hosted server) is not this plugin's business.
 import { definePlugin, docIdOf, useApp, useQuerySelect } from "@lydie/plugin-api";
 import type { DocumentVersion, TabInfo } from "@lydie/plugin-api";
 import {
@@ -157,9 +157,8 @@ export const versionsPlugin = definePlugin({
   id: "versions",
   name: "History",
   description: "Who worked on a page, people and agents, and its earlier versions.",
-  // vault: only folder windows keep versions. account: a synced window reads who worked on a
-  // page from the hosted API.
-  permissions: ["vault", "account"],
+  // account: a synced window reads who worked on a page from the hosted API.
+  permissions: ["account"],
   activate(ctx) {
     ctx.documents.register({
       id: "versions.who",
@@ -167,9 +166,8 @@ export const versionsPlugin = definePlugin({
       order: 1,
       component: WhoWorkedButton,
     });
-    // Folder workspaces keep versions (snapshots or git). Hosted and browser workspaces get the
-    // panel when their backends can answer the same operations.
-    if (!ctx.app.services?.vault) return;
+    // Every kind of workspace answers the version operations; a backend that cannot says why in
+    // the panel.
     ctx.panels.register({ id: "versions", title: "History", order: 30, component: VersionsPanel });
     ctx.commands.register({
       id: "versions.show",

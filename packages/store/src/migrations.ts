@@ -237,6 +237,24 @@ export const MIGRATIONS: readonly Migration[] = [
     name: "share_links: which pages are on the web",
     async up() {},
   },
+  {
+    version: 12,
+    // Snapshot version history of a workspace without a folder (versions.ts): the record as
+    // JSON and the body as text. Device-only; the snapshot provider prunes it per document.
+    name: "document versions",
+    async up(tx) {
+      await tx.execute(`CREATE TABLE IF NOT EXISTS document_versions (
+        id TEXT PRIMARY KEY,
+        document_id TEXT NOT NULL,
+        ord INTEGER NOT NULL,
+        meta TEXT NOT NULL,
+        markdown TEXT NOT NULL
+      )`);
+      await tx.execute(
+        "CREATE INDEX IF NOT EXISTS document_versions_doc ON document_versions (document_id, ord)",
+      );
+    },
+  },
 ];
 
 // Plain tables that name ids (the derived ones are rebuilt instead).

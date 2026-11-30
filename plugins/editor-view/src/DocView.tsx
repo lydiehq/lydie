@@ -4,6 +4,8 @@ import {
   DocIcon,
   docIdOf,
   docPath,
+  DOCUMENT_HEAD_TRANSITION,
+  DocumentHeadProvider,
   DocumentSlots,
   linkStyleOf,
   linkTargetFor,
@@ -18,15 +20,18 @@ import {
   useBackend,
   useContributions,
   useIsDatabase,
+  useIsSheet,
   useOps,
   useQuery,
   useQuerySelect,
   useSetTabTint,
+  useTabState,
   useTabStateSnapshot,
 } from "@lydie/plugin-api";
 import type {
   AppApi,
   Backend,
+  DocumentHead,
   DocWithBody,
   JSONContent,
   ParsedDocument,
@@ -61,6 +66,10 @@ import { PageMenu, shownFullWidth } from "./PageMenu.tsx";
 import { rankSlash, recordSlashUse } from "./slash-ranking.ts";
 import type { SlashRecents } from "./slash-ranking.ts";
 import { clearTitleDraft, setTitleDraft, useTitleDraft } from "./title-drafts.ts";
+
+// A collection's own page: whether its head (cover, icon, title, description) is folded away
+// (`useDocumentHead`). Per tab, kept with the tab; a page opened anew starts unfolded.
+export const HEAD_COLLAPSED_KEY = "head:collapsed";
 
 const SAVE_DELAY = 400;
 // Renames wait for a pause in typing: each one is a write, and in a folder a file rename that
@@ -107,7 +116,17 @@ export function DocView({ tab }: ViewProps) {
   // A collection's own page: full width unless it says no, with a smaller head, so its views
   // get the window (`--page-pad` is the full-width padding everything in the page lines up on).
   const collection = useIsDatabase(entry?.document.id);
+  // A sheet's page is its views and nothing else; a sheet's row has a name and values, no body.
+  const sheet = useIsSheet(entry?.document.id);
+  const record = useIsSheet(entry?.document.parentId);
   const fullWidth = pageFullWidthOf(entry?.document.properties, collection);
+  // A collection's own page fills the tab: its views scroll inside, and the head above them
+  // folds away as they are scrolled (the databases plugin asks, through `useDocumentHead`).
+  const foldable = collection && !sheet && !record;
+  const [headCollapsed, setHeadCollapsed] = useTabState<boolean>(HEAD_COLLAPSED_KEY, false);
+  const head: DocumentHead | null = foldable
+    ? { collapsed: headCollapsed, setCollapsed: setHeadCollapsed }
+    : null;
   const shownId = entry?.document.id;
   useEffect(() => {
     if (shownId) shownFullWidth.set(shownId, fullWidth);
@@ -124,7 +143,12 @@ export function DocView({ tab }: ViewProps) {
     bar,
     surface,
     underlay,
-    pageCoverOf(entry?.document.properties) !== null && !entry?.document.deletedAt,
+    pageCoverOf(entry?.document.properties) !== null &&
+      !entry?.document.deletedAt &&
+      !sheet &&
+      !record &&
+      // Folded, the cover is gone from under the bar.
+      !head?.collapsed,
     bare ? NO_TINT : setTabTint,
   );
   if (!route) return null;
@@ -159,6 +183,7 @@ export function DocView({ tab }: ViewProps) {
       data-doc-id={route.id}
       data-full-width={fullWidth || undefined}
       data-collection={collection || undefined}
+      data-head-collapsed={head?.collapsed || undefined}
     >
       {overlay && (
         // Behind the scroll container: what shows when the page is pulled past the top (see
@@ -212,14 +237,54 @@ export function DocView({ tab }: ViewProps) {
           This document is in the trash.
         </StatusBanner>
       )}
-      <DocEditor
-        entry={entry}
-        tabId={tab.id}
-        heading={route.heading ?? null}
-        blockId={route.blockId ?? null}
-        active={tab.isActive}
-        fullWidth={fullWidth}
-      />
+      {sheet ? (
+        <div className="flex min-h-0 grow flex-col" data-sheet="">
+          <DocumentSlots slot="body" docId={entry.document.id} fallback={null} />
+        </div>
+      ) : record ? (
+        <RecordBody entry={entry} tabId={tab.id} active={tab.isActive} />
+      ) : (
+        <DocEditor
+          entry={entry}
+          tabId={tab.id}
+          heading={route.heading ?? null}
+          blockId={route.blockId ?? null}
+          active={tab.isActive}
+          fullWidth={fullWidth}
+          head={head}
+        />
+      )}
+    </div>
+  );
+}
+
+// A row of a sheet: its name and its values (the "header" slot, where a page's properties are).
+// No editor is made for it, so nothing can be written into a body it does not have.
+function RecordBody({
+  entry,
+  tabId,
+  active,
+}: {
+  entry: DocWithBody;
+  tabId: string;
+  active: boolean;
+}) {
+  const app = useApp();
+  const readTabState = useTabStateSnapshot();
+  const titleRef = useRef<HTMLTextAreaElement>(null);
+  const id = entry.document.id;
+  return (
+    <div data-scroll-root="" className="flex min-h-0 grow flex-col overflow-y-auto" data-record="">
+      <div className={`${pageColumnClass(false)} pt-12 pb-16`}>
+        <TitleField
+          id={id}
+          inputRef={titleRef}
+          title={entry.document.title}
+          autoFocus={active && readTabState("focusTitle") === true}
+          onDone={() => app.setTabState(tabId, { focusTitle: null })}
+        />
+        <DocumentSlots slot="header" docId={id} />
+      </div>
     </div>
   );
 }
@@ -237,6 +302,9 @@ const BAR_OVERLAY = { "--page-bar-overlay": "2.25rem" } as CSSProperties;
 
 // How far short of the cover's bottom edge the underlay stops: more than a frame of fast scrolling.
 const UNDERLAY_SLACK = 60;
+
+// Over how many px of the cover left at the card's top the tab fades back to the card's colour.
+const TINT_FADE = 12;
 
 // A host's panel has no tab of its own to tint.
 const NO_TINT = () => {};
@@ -259,8 +327,9 @@ type CoverGeometry = {
 // Scrolling is followed without a render, from `scrollTop` alone: the bar's surface (`surface`, a
 // layer under its controls) moves with the cover's bottom edge as it passes through the bar, so
 // the bar is the page's colour exactly where the cover has gone; the ink turns once the edge
-// passes the bar's middle; and over the same stretch a colour cover's tab fades from the cover's
-// colour to the card's (`setTint`). The editor's own changes are skipped: they never move the cover.
+// passes the bar's middle; and a colour cover's tab takes the cover's colour while the cover still
+// reaches the top, fading to the card's over its last few px (`setTint`). The editor's own changes
+// are skipped: they never move the cover.
 //
 // Pulled past the top (macOS rubber-banding), the scroll container's content moves down and what is
 // behind the container shows above the cover; content above the top is not drawn, so the cover
@@ -310,12 +379,16 @@ function useCoverBar(
       const over = edge > barHeight / 2;
       if (over) b.dataset.overCover = tone;
       else delete b.dataset.overCover;
-      if (!color || edge === 0) return tint(null);
-      const share = Math.round((edge / barHeight) * 100);
+      // The tab is what touches it at the card's top: the cover's colour while any of the cover
+      // is there, fading only over its last TINT_FADE px. Faded by the edge's way through the bar,
+      // it stood dimmed over a strip of the full colour.
+      const reach = bottom - scroller.scrollTop;
+      if (!color || reach <= 0) return tint(null);
+      const share = Math.round(Math.min(1, reach / TINT_FADE) * 100);
       tint({
         color:
           share === 100 ? color : `color-mix(in srgb, ${color} ${share}%, var(--color-surface))`,
-        ...(over ? { tone } : {}),
+        ...(share > 50 ? { tone } : {}),
       });
     };
     const measure = () => {
@@ -534,6 +607,7 @@ function DocEditor({
   blockId,
   active,
   fullWidth,
+  head,
 }: {
   entry: DocWithBody;
   tabId: string;
@@ -541,6 +615,8 @@ function DocEditor({
   blockId: string | null;
   active: boolean;
   fullWidth: boolean;
+  // A head that folds (a collection's own page): the page does not scroll, its body fills it.
+  head: DocumentHead | null;
 }) {
   const app = useApp();
   const ops = useOps();
@@ -806,7 +882,7 @@ function DocEditor({
       // Overlays find the scroll container by this (no computed-style walk). One that puts
       // something beside the text (comments) sets `--doc-margin` for room on the right.
       data-scroll-root=""
-      className="flex min-h-0 grow flex-col overflow-y-auto pr-[var(--doc-margin,0px)] motion-safe:transition-[padding] motion-safe:duration-200"
+      className={`flex min-h-0 grow flex-col ${head ? "overflow-hidden" : "overflow-y-auto"} pr-[var(--doc-margin,0px)] motion-safe:transition-[padding] motion-safe:duration-200`}
       onScroll={(event) => {
         const top = event.currentTarget.scrollTop;
         if (scrollTimer.current) clearTimeout(scrollTimer.current);
@@ -834,100 +910,124 @@ function DocEditor({
           onDone={() => setDismissedConflict(file.conflict?.at ?? null)}
         />
       )}
-      <DocumentSlots slot="top" docId={id} />
-      {/* The body's column (editor-content.css: 680px blocks, 1rem padding; full width: 5rem
-          padding), so the text lines up. */}
-      <div className={`${pageColumnClass(fullWidth)} pt-12 in-data-collection:pt-7`}>
-        <TitleField
-          id={id}
-          inputRef={titleRef}
-          title={entry.document.title}
-          autoFocus={active && readTabState("focusTitle") === true}
-          onDone={() => {
-            app.setTabState(tabId, { focusTitle: null });
-            const editor = editorRef.current;
-            // Synchronously, so keys typed right after Enter land in the body (TipTap's focus
-            // command waits a frame).
-            if (editor && !editor.isDestroyed) {
-              editor.commands.setTextSelection(1);
-              editor.view.focus();
-            } else {
-              // The editor is not there yet: focus it as soon as it is.
-              focusOnCreate.current = true;
-              scroller.current?.querySelector<HTMLElement>("[data-doc-content]")?.focus();
-            }
-          }}
-        />
-        <DocumentSlots slot="header" docId={id} />
-      </div>
-      <DocumentSlots
-        slot="body"
-        docId={id}
-        fallback={
-          collab === "loading" ? (
-            // As in v1: the body this device has, read-only, until the collaborative document is
-            // loaded and takes its place (a few ms; a spinner there made every page jump).
-            <LydieEditor
-              key="local"
-              aria-label="Document content"
-              content={content}
-              editable={false}
-              extensions={app.editor.extensions()}
-              renderEmbed={({ target }) => <EmbedSlot target={target} sourceId={id} />}
-              fullWidth={fullWidth}
-              className="grow"
-            />
-          ) : (
-            <LydieEditor
-              key="live"
-              aria-label="Document content"
-              content={content}
-              collab={
-                binding
-                  ? {
-                      ydoc: binding.session.ydoc as never,
-                      awareness: binding.session.awareness,
-                      readOnly: binding.readOnly,
-                      user: binding.session.user,
-                    }
-                  : undefined
-              }
-              onCreate={onCreate}
-              placeholder="Write something, or press / for commands"
-              slashItems={slashItems(app)}
-              filterSlashItems={(items, query) =>
-                rankSlash(items, query, app.storage.get<SlashRecents>(SLASH_RECENTS) ?? {})
-              }
-              renderSlashMenu={(menu) => <CommandList aria-label="Insert block" {...menu} />}
-              searchDocuments={searchDocuments}
-              createSubPage={createSubPage}
-              renderWikiLinkMenu={(menu) => (
-                <CommandList
-                  aria-label="Link to document"
-                  emptyLabel="No matching documents"
-                  {...menu}
-                  items={menu.items.map((item) => ({
-                    // The `+` menu's "new page" entry can share its title with a hit.
-                    id: item.create ? `new:${item.target}` : item.target,
-                    title: item.title ?? item.target,
-                    ...(item.description ? { description: item.description } : {}),
-                    icon: <DocumentThumbnailIcon size="sm" />,
-                  }))}
-                />
-              )}
-              onOpenWikiLink={(attrs) => void openWikiLink(attrs)}
-              bubbleMenu={(editor) => <BubbleMenu editor={editor} docId={id} tabId={tabId} />}
-              bubbleMenuWhenReadOnly={mayComment}
-              dragHandle={(block) => <DragHandleGrip label={block?.label} />}
-              renderTableHandle={(handle) => <TableHandleMenu {...handle} />}
-              extensions={[...app.editor.extensions(), titleShortcut]}
-              renderEmbed={({ target }) => <EmbedSlot target={target} sourceId={id} />}
-              fullWidth={fullWidth}
-              className="grow"
-            />
-          )
+      {/* The head. Where it folds (`head`), it slides up and fades while its row closes (a grid
+          row from 1fr to 0fr: no measuring), and the body below grows into the room. Elsewhere
+          the wrappers have no box. They are always there, so a page that becomes a collection
+          (or stops being one) keeps the same tree and its editor is not remounted. */}
+      <div
+        data-doc-head=""
+        inert={head?.collapsed || undefined}
+        className={
+          head
+            ? `grid shrink-0 transition-[grid-template-rows,opacity] ${DOCUMENT_HEAD_TRANSITION} ${head.collapsed ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr]"}`
+            : "contents"
         }
-      />
+      >
+        <div
+          className={
+            head
+              ? `min-h-0 overflow-hidden transition-transform ${DOCUMENT_HEAD_TRANSITION} ${head.collapsed ? "-translate-y-4" : ""}`
+              : "contents"
+          }
+        >
+          <DocumentSlots slot="top" docId={id} />
+          {/* The body's column (editor-content.css: 720px blocks, 1rem padding; full width: 5rem
+              padding), so the text lines up. */}
+          <div className={`${pageColumnClass(fullWidth)} pt-12 in-data-collection:pt-3`}>
+            <TitleField
+              id={id}
+              inputRef={titleRef}
+              title={entry.document.title}
+              autoFocus={active && readTabState("focusTitle") === true}
+              onDone={() => {
+                app.setTabState(tabId, { focusTitle: null });
+                const editor = editorRef.current;
+                // Synchronously, so keys typed right after Enter land in the body (TipTap's focus
+                // command waits a frame).
+                if (editor && !editor.isDestroyed) {
+                  editor.commands.setTextSelection(1);
+                  editor.view.focus();
+                } else {
+                  // The editor is not there yet: focus it as soon as it is.
+                  focusOnCreate.current = true;
+                  scroller.current?.querySelector<HTMLElement>("[data-doc-content]")?.focus();
+                }
+              }}
+            />
+            <DocumentSlots slot="header" docId={id} />
+          </div>
+        </div>
+      </div>
+      <DocumentHeadProvider value={head}>
+        <DocumentSlots
+          slot="body"
+          docId={id}
+          fallback={
+            collab === "loading" ? (
+              // As in v1: the body this device has, read-only, until the collaborative document is
+              // loaded and takes its place (a few ms; a spinner there made every page jump).
+              <LydieEditor
+                key="local"
+                aria-label="Document content"
+                content={content}
+                editable={false}
+                extensions={app.editor.extensions()}
+                renderEmbed={({ target }) => <EmbedSlot target={target} sourceId={id} />}
+                fullWidth={fullWidth}
+                className="grow"
+              />
+            ) : (
+              <LydieEditor
+                key="live"
+                aria-label="Document content"
+                content={content}
+                collab={
+                  binding
+                    ? {
+                        ydoc: binding.session.ydoc as never,
+                        awareness: binding.session.awareness,
+                        readOnly: binding.readOnly,
+                        user: binding.session.user,
+                      }
+                    : undefined
+                }
+                onCreate={onCreate}
+                placeholder="Write something, or press / for commands"
+                slashItems={slashItems(app)}
+                filterSlashItems={(items, query) =>
+                  rankSlash(items, query, app.storage.get<SlashRecents>(SLASH_RECENTS) ?? {})
+                }
+                renderSlashMenu={(menu) => <CommandList aria-label="Insert block" {...menu} />}
+                searchDocuments={searchDocuments}
+                createSubPage={createSubPage}
+                renderWikiLinkMenu={(menu) => (
+                  <CommandList
+                    aria-label="Link to document"
+                    emptyLabel="No matching documents"
+                    {...menu}
+                    items={menu.items.map((item) => ({
+                      // The `+` menu's "new page" entry can share its title with a hit.
+                      id: item.create ? `new:${item.target}` : item.target,
+                      title: item.title ?? item.target,
+                      ...(item.description ? { description: item.description } : {}),
+                      icon: <DocumentThumbnailIcon size="sm" />,
+                    }))}
+                  />
+                )}
+                onOpenWikiLink={(attrs) => void openWikiLink(attrs)}
+                bubbleMenu={(editor) => <BubbleMenu editor={editor} docId={id} tabId={tabId} />}
+                bubbleMenuWhenReadOnly={mayComment}
+                dragHandle={(block) => <DragHandleGrip label={block?.label} />}
+                renderTableHandle={(handle) => <TableHandleMenu {...handle} />}
+                extensions={[...app.editor.extensions(), titleShortcut]}
+                renderEmbed={({ target }) => <EmbedSlot target={target} sourceId={id} />}
+                fullWidth={fullWidth}
+                className="grow"
+              />
+            )
+          }
+        />
+      </DocumentHeadProvider>
       {editor && !editor.isDestroyed && <EditorOverlays editor={editor} docId={id} tabId={tabId} />}
     </div>
   );

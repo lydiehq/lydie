@@ -61,7 +61,11 @@ function TitleBar() {
   return (
     <header
       className="titlebar"
-      style={{ height: bar.height || 36, paddingLeft: bar.insetLeft + 12, paddingRight: 12 }}
+      style={{
+        height: bar.height || 36,
+        paddingLeft: bar.insetLeft + 12,
+        paddingRight: bar.insetRight + 12,
+      }}
     >
       Platform diagnostics ·{" "}
       {platform.scope.kind === "local" ? platform.scope.folder.name : platform.scope.kind}

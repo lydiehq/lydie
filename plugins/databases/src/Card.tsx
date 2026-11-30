@@ -1,6 +1,7 @@
 // A row as a card on the board: optional cover, title and the view's visible properties.
 import { useAttachmentUrl, useQuery } from "@lydie/plugin-api";
 import {
+  ButtonValue,
   isEmptyValue,
   isUrlLike,
   isUuid,
@@ -56,6 +57,13 @@ export const Card = memo(function Card({
         </span>
         {columns.slice(1).map((column) => {
           const value = rowValue(column.property, row);
+          if (column.property.type === "button") {
+            return (
+              <div key={column.property.id} className="flex min-w-0">
+                <ButtonValue property={column.property} rowId={row.id} />
+              </div>
+            );
+          }
           if (isEmptyValue(value) && column.property.type !== "checkbox") return null;
           return (
             <div

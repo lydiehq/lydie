@@ -29,6 +29,8 @@ export type AccountUser = {
   image: string | null;
   // Two-step verification is on: a password sign-in also asks for a code.
   twoFactorEnabled?: boolean;
+  // A Lydie admin: sees features that are not out yet (the chats plugin).
+  admin?: boolean;
 };
 
 // "expired": the server refused the stored session; edits keep queueing until the user signs in.
@@ -131,6 +133,9 @@ export type SyncDetails = {
   error: string | null;
   // When the next attempt is due after a failure.
   retryAt: string | null;
+  // Sync cannot start: another window of this app in the same browser has probably stopped
+  // responding and holds what sync needs. `sync.reloadTabs` frees it where there is one.
+  stuck?: boolean;
 };
 
 export type HostedApiError = Error & {
@@ -225,6 +230,8 @@ export type AccountApi = {
     readonly details: Observable<SyncDetails>;
     // Try again now instead of waiting for the back-off.
     retry(): void;
+    // Reloads the app in every tab of this browser (web only): what frees sync when it is stuck.
+    reloadTabs?(): void;
   } | null;
   // Builds a link into the web app (invitations, public pages), e.g. `/s/<token>`.
   webUrl(path: string): string;

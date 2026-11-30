@@ -74,6 +74,7 @@ export type { DbPortOptions } from "./ports.ts";
 export { createViews, localToday, rowKey } from "./live-view.ts";
 export type { LiveView, ViewItem, ViewParams } from "./live-view.ts";
 export { compileView, runViewQuery } from "./views.ts";
+export { createVersionStore } from "./versions.ts";
 export { createYjsStore, fromBase64, toBase64 } from "./yjs.ts";
 export type { YjsStore } from "./yjs.ts";
 export type { CompiledView } from "./views.ts";

@@ -32,6 +32,24 @@ composition root.
   (`deleteWebDatabaseFiles`; a hosted window does it at once). The next local window mints a new
   workspace; its record names its database (`db`) when the first name is still waiting to be
   deleted. Attachment bytes stay (content-addressed, shared with hosted windows).
+- Where PowerSync shares its workers between tabs (Chromium, Firefox), tabs share them only when
+  they load the same worker file (`assets/worker-<hash>.js`). A tab on an older build (kept by
+  the service worker, or open since before a deploy) keeps its own workers, which hold the
+  database's locks and the sync stream: a tab on the new build then never syncs and its sidebar
+  can stay empty until the old tab is gone. `src/worker-build.ts` (started by `early.ts`, before
+  the database opens) announces each tab's worker on a BroadcastChannel; a tab hearing another
+  worker reloads, so the tab that started last wins. A reload that comes back on yet another
+  build does not reload again. Tabs from before this existed do not listen: the first deploy
+  with it still needs them reloaded by hand.
+- A tab that stops answering (stuck in a worker call, frozen, asleep) while it holds one of
+  PowerSync's cross-tab locks blocks every other tab: they cannot sync, or not even open the
+  database (PowerSync issues #1231, #1130, #785; reproduced in Chromium, LYD-477). Taking the
+  lock over is not safe (a frozen tab may be mid-write), so the way out is the one people found
+  by hand, every tab reloading: `src/reload-tabs.ts` (`listenForReloadAll`, started by `early.ts`
+  before the database opens; `reloadAllTabs`). It is offered as "Reload Lydie tabs" by the
+  account plugin when sync is stuck (`SyncDetails.stuck`, `sync.reloadTabs`) and by the loading
+  screen when opening takes over 20 s (`LydieWeb.tsx`, not in Electron). A frozen tab gets the
+  message when it wakes.
 - Browsers without PowerSync multi-tab support (Safari, iOS, Android) hold a Web Lock: a second tab
   shows "Lydie is open in another tab" with "Use Lydie here" (`src/single-tab.ts`). A page coming
   back from a provider sign-in (`?login=`) takes the lock over at once: the tab that left may
@@ -86,7 +104,9 @@ app (the marketing site's home page, which paints a captured copy of the shell f
   only one lazy chunk uses stays out of the startup. A module that does something when imported
   (registers a global, starts a fetch) must be listed there instead. `createIcon` (`@lydie/ui`) is
   marked `/* @__NO_SIDE_EFFECTS__ */`, so icons nothing uses are dropped.
-- `src/plugins.ts`: settings, team, sharing and publishing are `lazyPlugin`s (`src/lazy-plugin.ts`):
+- `src/plugins.ts`: `pluginsFor(services)` is the set `boot.ts` starts: plugins that are not out
+  yet (`ADMIN_ONLY`: chats) only for a Lydie admin (`AccountUser.admin`) and in the end-to-end
+  builds (`VITE_LYDIE_E2E`). Settings, team, sharing and publishing are `lazyPlugin`s (`src/lazy-plugin.ts`):
   id, name and permissions up front (the entry is what the host sees: the plugin gets the app its
   entry's permissions allow, and a loaded plugin that declares others is warned about), code in
   their own chunks, loaded once the page is idle (or when activated, if that is first), activated
