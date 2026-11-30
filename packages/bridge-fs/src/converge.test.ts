@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { join, relative, sep } from "node:path";
 
+import { isLydieError } from "@lydie/contract";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 
 import { readContent } from "./content.ts";
@@ -96,9 +97,23 @@ async function run(seed: number, steps: number, watch: boolean) {
     switch (action) {
       case "opAppend": {
         if (!doc) break;
-        // Built from the database's copy, which may not have seen a disk edit yet.
-        const body = (await vault.store.getDoc(doc.id))?.body?.markdown ?? "";
-        await vault.runtime.ops.doc.updateBody({ id: doc.id, markdown: `${body}\n${token}\n` });
+        // Built from the database's copy, which may not have seen a disk edit yet. With the
+        // watcher on, the bridge can apply one between the read and the write (on a slow disk,
+        // often): `expectedVersion` makes that a conflict to retry, as an editor would, instead
+        // of a stale replace that drops the edit.
+        for (let attempt = 0; ; attempt++) {
+          const body = (await vault.store.getDoc(doc.id))?.body;
+          try {
+            await vault.runtime.ops.doc.updateBody({
+              id: doc.id,
+              markdown: `${body?.markdown ?? ""}\n${token}\n`,
+              ...(body ? { expectedVersion: body.version } : {}),
+            });
+            break;
+          } catch (error) {
+            if (!isLydieError(error) || error.code !== "conflict" || attempt === 5) throw error;
+          }
+        }
         tokens.push(token);
         break;
       }
