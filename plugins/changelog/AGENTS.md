@@ -25,3 +25,11 @@ changes". A blue dot shows while the newest entry is newer than the one this dev
 (`seen` in its device storage, `seen.ts`, unit-tested); opening the popover or the page
 marks it seen. `view:/changelog` (and `/changelog/:id`, scrolled to that entry) shows every entry
 down a timeline. Command `changelog.open` ("What's new").
+
+New versions (permission "device", for `app.updater`; nothing where it is absent: the browser,
+development builds): a pill after the "?" (`UpdateButton.tsx`). "Restart to update" once an
+update is downloaded (`restartToUpdate`); "Update available", a link to the release page, when
+the build cannot install it itself (an unsigned macOS build, `installable: false`). An update
+the build can install shows nothing until it is downloaded. `update-offer.ts` (unit-tested)
+turns the updater's state into the offer and keeps it while a later background check runs or
+fails, so the pill does not blink every few hours.

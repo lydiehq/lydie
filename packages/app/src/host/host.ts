@@ -562,7 +562,9 @@ export function createHost(options: HostOptions): Host {
   });
   const sharedStorage = storageArea(pluginStoragePrefix(SHARED_STORAGE_AREA));
 
-  const device: Pick<AppApi, "shortcuts" | "appLock" | "screenCapture"> = {
+  const device: Pick<AppApi, "shortcuts" | "appLock" | "updater" | "screenCapture"> = {
+    // A shell without one (the browser, a development build) says so in `capabilities`.
+    ...(platform.capabilities.updater ? { updater: platform.updater } : {}),
     ...(platform.shortcuts
       ? {
           shortcuts: {
@@ -624,7 +626,14 @@ export function createHost(options: HostOptions): Host {
 
   const shared: Omit<
     AppApi,
-    "linkClicks" | "storage" | "services" | "plugins" | "shortcuts" | "appLock" | "screenCapture"
+    | "linkClicks"
+    | "storage"
+    | "services"
+    | "plugins"
+    | "shortcuts"
+    | "appLock"
+    | "updater"
+    | "screenCapture"
   > = {
     backend,
     workspace: backend.info,

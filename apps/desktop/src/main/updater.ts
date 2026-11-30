@@ -8,7 +8,9 @@
 //
 // Packaged builds check by themselves: shortly after launch and then every few hours. An update is
 // downloaded in the background and installed when the app quits (`autoInstallOnAppQuit`); the UI
-// can also check, download and restart through the platform's `Updater`.
+// can also check, download and restart through the platform's `Updater`. A build that cannot
+// install in place (an unsigned macOS build, `canInstallUpdates`) only checks: its "available"
+// state says `installable: false`, and the UI links to the release instead.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -16,7 +18,7 @@ import type { UpdateState } from "@lydie/platform";
 import { app, net } from "electron";
 import type { AppUpdater } from "electron-updater";
 
-import { parseAppUpdateConfig, resolveGithubFeed } from "./update-feed.ts";
+import { canInstallUpdates, parseAppUpdateConfig, resolveGithubFeed } from "./update-feed.ts";
 import type { AppUpdateConfig, ResolvedFeed } from "./update-feed.ts";
 
 export type UpdaterController = {
@@ -58,6 +60,9 @@ export function createUpdater(onState: (state: UpdateState) => void): UpdaterCon
     };
   }
   const config = parseAppUpdateConfig(readFileSync(configPath, "utf8"));
+  const installable = canInstallUpdates(process.platform, readPackageJson());
+  // The page of the release the last check pointed at (github feeds only).
+  let releaseUrl: string | null = null;
 
   let updater: AppUpdater | null = null;
   const load = async () => {
@@ -68,7 +73,7 @@ export function createUpdater(onState: (state: UpdateState) => void): UpdaterCon
     autoUpdater.autoInstallOnAppQuit = true;
     autoUpdater.on("checking-for-update", () => set({ status: "checking" }));
     autoUpdater.on("update-available", (info) =>
-      set({ status: "available", version: info.version }),
+      set({ status: "available", version: info.version, releaseUrl, installable }),
     );
     autoUpdater.on("update-not-available", () => set({ status: "not-available" }));
     autoUpdater.on("download-progress", (progress) =>
@@ -103,6 +108,7 @@ export function createUpdater(onState: (state: UpdateState) => void): UpdaterCon
       set({ status: "not-available" });
       return false;
     }
+    releaseUrl = feed.releaseUrl;
     updater.setFeedURL({
       provider: "custom",
       updateProvider: await releaseProvider(),
@@ -113,10 +119,16 @@ export function createUpdater(onState: (state: UpdateState) => void): UpdaterCon
   };
 
   const check = async () => {
+    // Checking again would report the downloaded version as "available", and `restart` installs
+    // only from "downloaded".
+    if (state.status === "downloaded") return;
     const updater = await load();
     if (await pointAtRelease(updater)) await updater.checkForUpdates();
   };
   const download = async () => {
+    if (!installable) {
+      throw new Error("This build cannot install updates; download the release instead");
+    }
     await (await load()).downloadUpdate();
   };
 
@@ -126,7 +138,7 @@ export function createUpdater(onState: (state: UpdateState) => void): UpdaterCon
     if (state.status === "downloaded") return;
     try {
       await check();
-      if (state.status === "available") await download();
+      if (state.status === "available" && installable) await download();
     } catch (error) {
       console.warn("[lydie] update check failed:", error);
     }
@@ -146,6 +158,15 @@ export function createUpdater(onState: (state: UpdateState) => void): UpdaterCon
       }, FIRST_CHECK_MS).unref();
     },
   };
+}
+
+// The packaged package.json, with what electron-builder added (`lydie.signed`).
+function readPackageJson(): unknown {
+  try {
+    return JSON.parse(readFileSync(join(app.getAppPath(), "package.json"), "utf8"));
+  } catch {
+    return null;
+  }
 }
 
 async function fetchText(url: string): Promise<string> {
