@@ -54,6 +54,9 @@ A `documents` header slot (`properties`), hidden on collection pages. Four situa
   layout), "Use for this page" (sets the value), and Pinned / Shown / Hidden per property; each
   change is one `database.update { pageLayouts }`. Without layouts every property shows; the first
   edit saves a "Default" layout.
+  A **button** property (LYD-501) shows the shared `ButtonValue` instead of a value: pressing it
+  runs its actions on the page (`database.pressButton`); its actions are set from the collection's
+  column menu ("Edit button…").
 - **A page shared without its collection** (LYD-247: a guest receives the page and the collection's
   `database_properties`, not the collection or its views; `database.properties` live query): the
   definitions in order, values edited by key with `doc.setProperties`, no schema editing, no "Add

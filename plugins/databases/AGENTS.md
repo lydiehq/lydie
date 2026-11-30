@@ -139,6 +139,39 @@ Licence: AGPL-3.0-only.
 - The collection-wide filter (`database.update({ filter })`) has no UI on purpose: it exists for
   `.base` files.
 
+## Automations and buttons (LYD-501)
+
+Rules a collection keeps, which @lydie/runtime carries out as operations inside the change that
+sets them off (one undo step, for whoever made the change, also on the hosted core and for agents;
+see the runtime's AGENTS.md, "Automations"). Edits made outside operations (a file changed in
+Obsidian and read by the file bridge) set nothing off.
+
+- Overlay `databases.automations` (`AutomationsDialog.tsx`, loaded lazily through `lazy.tsx`),
+  props `AutomationsProps { databaseId, propertyId?, buttonId? }`. Opened from the page's menu
+  ("Automations…", document menu, any collection), from a stored property's column menu ("Add
+  automation when this changes": a new automation on that property) and from a button's settings.
+  Not on the views' toolbar: automations are the collection's, not a view's.
+- The list: each automation with its on/off switch, name and sentence ("When Status changes to
+  Done, set Completed to today"); a row opens the editor; delete on hover. Each change is one
+  `database.update { automations }` (the whole list), one undo step.
+- The editor: name (default: the sentence), "When" (a page is added, or a stored property
+  changes / changes to / is cleared / is filled in, the value edited with the shared
+  `PropertyEditor`), "Then" (the actions editor), the sentence as a preview, and what is still
+  missing in the footer (`problemOf`).
+- `ActionsEditor.tsx`: one editor for a button's actions and an automation's. Actions: set values
+  on this page, on the pages a relation links to, or add a page to a collection (title with
+  `{Property}`, values, "Link back" through a relation of that collection to this one). Each value
+  is a property, how it is set (a value through `LiteralValue` = `PropertyEditor` in an
+  `EditorPopover`, empty, a day from today, now, whoever made the change, a value of the page, add
+  to it) and its input on the line below.
+- `automation-model.ts` (pure, tested): the sentences (`triggerText`, `actionText`,
+  `automationText`, `buttonText`, `valueText`), what each type can be set to (`valueKindsFor`,
+  `valueOfKind`), new automations and actions, `problemOf`, list edits.
+- The **button** property type ("Actions" in the type picker): the table, cards and the list show
+  `ButtonValue` from the plugin API (the grid ignores presses on buttons, so pressing never starts
+  editing). A new button opens its settings at once; the column menu says how many actions it runs
+  and has "Edit button…" (label and actions, saved with `database.updateProperty`).
+
 ## Personal view changes (`overlay.ts`, `context.tsx`)
 
 - `updateView` writes filter, sorts, groupBy, subGroupBy, columns, summaries, limit and layout to a
@@ -345,8 +378,8 @@ chip, invisible hit areas) and takes the shared recipes (`buttonStyles`, `Checkb
 
 ## Tests
 
-`bun test` (DOM preload from `@lydie/ui`'s `test/setup.ts`, see `bunfig.toml`): the head's fold
-(`collapse-model`), filter model, chips model, overlays, implied values, slash items, cell values (paste parsing, fill), calendar arithmetic,
+`bun test` (DOM preload from `@lydie/ui`'s `test/setup.ts`, see `bunfig.toml`): automation
+sentences and editor model, the head's fold (`collapse-model`), filter model, chips model, overlays, implied values, slash items, cell values (paste parsing, fill), calendar arithmetic,
 columns/items/summaries/windowing, CSV import/export (`table-import`, `table-export`, `table-plan`). End to end:
 `apps/web/e2e/databases.e2e.ts` and `databases-perf.e2e.ts` (`bun run test:e2e:databases` in
 `apps/web`).

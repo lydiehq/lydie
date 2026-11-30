@@ -7,6 +7,7 @@ import { useApp, useConnectedPage, useOps, useQuery, userPropertyEntries } from 
 import type { Document, DocumentSlotProps } from "@lydie/plugin-api";
 import {
   ADDABLE_TYPES,
+  ButtonValue,
   EditorPopover,
   isEditableType,
   isStoredType,
@@ -530,6 +531,7 @@ function sharedValue(property: DatabaseProperty, doc: Document): unknown {
       return doc.updatedBy ?? null;
     case "rollup":
     case "formula":
+    case "button":
       return null;
     default:
       return doc.properties[property.key] ?? null;
@@ -816,7 +818,11 @@ function PropertyRow({
         )}
       </dt>
       <dd className="flex min-w-0 items-start gap-1">
-        {editable && property.type === "checkbox" ? (
+        {property.type === "button" ? (
+          <span className="flex min-h-[30px] items-center px-2">
+            {rowId ? <ButtonValue property={property} rowId={rowId} isDisabled={readOnly} /> : null}
+          </span>
+        ) : editable && property.type === "checkbox" ? (
           <Checkbox
             aria-label={`Edit ${property.name}`}
             isSelected={value === true}

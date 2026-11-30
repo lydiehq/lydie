@@ -47,7 +47,8 @@ runtime.ops.doc.move({ id, parentId, afterId? })    // typed, one function per o
 runtime.execute(id, input, options?: ExecuteOptions)
   // ExecuteOptions: { actor?, scopes?, sessionId?, scope? (undo stack, default "default"),
   //                   history?: boolean (false: not on an undo stack),
-  //                   activity?: boolean (false: nothing in the activity log), coalesce?: string, label? }
+  //                   activity?: boolean (false: nothing in the activity log), coalesce?: string, label?,
+  //                   replay?: boolean (an uploaded log entry: trust its automation marks) }
 runtime.as(actor, scopes?, { sessionId?, scope?, ... }?)  // e.g. an MCP session; own undo scope
 runtime.transaction(label, async (ops) => { ... }, options?)  // one DB transaction, one undo step
 runtime.reindexBodies(workspaceId, { batchSize? (100) }?) → { documents }
@@ -324,6 +325,58 @@ properties) are operations and do go on the stack; typing in a title should pass
 - View semantics live in `database/view.ts` (top comment); @lydie/store's SQL must match them
   (`store/src/database.test.ts` runs 126 view cases on both).
 - Link targets `X.base` resolve to the document titled X (inline databases, `![[Tasks.base#View]]`).
+
+## Automations and buttons (`database/automations.ts`, LYD-501)
+
+Not a mechanism of their own (plan §4, "One mechanism per job"): rules kept on a collection
+(`config.automations`, a button property's `config.button`) that the runtime carries out as
+operations. When a top-level operation has done its own work, the automations its changes set off
+run their actions as further steps of it (`database.setValues`, `database.createRow`, through
+`apply`): one transaction and undo step, the same actor and session, each step logged and
+journaled. So they behave the same in the app, the desktop, the CLI, agents' MCP calls and on the
+hosted core (which runs these handlers).
+
+- Triggers: handlers report changes with `ctx.rowChanged(RowChange)`: `database.setValues` (not
+  `exact`, not a schema rewrite), `doc.create` under a collection and `doc.move` into one (page
+  added; its own values are not changes, so a duplicate does not count as one). Undo/redo, the
+  system actor (the file bridge reading a file edited in Obsidian) and edits outside operations set
+  nothing off. `doc.setProperties` on a row (a page of a collection the caller cannot see) does not
+  either.
+- `offerToAutomations` (runtime.ts) decides at once which enabled automations a change sets off
+  (`triggers`: page added, or the value changed and matches `to` via `matchCondition`) and queues
+  them; `drainAutomations` runs the queue after the top-level operation (each automation once per
+  page per operation), then what their steps set off. Loops: an automation never sets itself off
+  again within one chain, and a chain stops `MAX_AUTOMATION_DEPTH` (3) automations deep; the
+  automations it stopped are recorded, not thrown. An action's error fails the operation, prefixed
+  `Automation "<name>":`. What an action names that is gone (a deleted property, a collection in
+  the trash, a page no longer linked) is skipped.
+- `{ now }` and `{ today }` are the transaction's timestamp in the device's local time; `{ me }` is
+  the person (an agent's `onBehalfOf`). Resolved values go into the steps' inputs, so the log
+  replays them exactly.
+- Pinned into logged inputs under `AUTOMATION_KEY` ("automation", outside the input schemas):
+  `{ by: { kind, id, name } }` on a step an automation or button took (the activity log labels
+  those rows, `ActivityData.automation`; they never coalesce with the person's own), `{ ran: true }`
+  on a step whose changes were offered to automations, `stopped` past the depth limit.
+  `ExecuteOptions.replay` (the hosted core applying an upload) trusts these marks: an entry
+  marked `ran` or `by` sets nothing off, because the steps the device's automations took are
+  entries of the log too; without the mark (the device's collection had no automations) the core
+  runs its own. Without `replay` the marks are ignored, so a caller cannot use them to skip
+  automations. Ids an action mints are pinned by its steps as usual.
+- `database.update { automations }` and a button's config are resolved by `resolveAutomations` /
+  `resolveActions` (ids for names; values checked against types: a date for `now`/`today`, a
+  number for `add`, a person for `me`, `checkValue` for literals; ids of deleted properties pass
+  through, for undo).
+- Renaming an option (`database.updateOption`) renames it in the collection's automations too
+  (`renameAutomationValues`: triggers on that property, values its page actions set), in the same
+  undo step. Buttons and actions on other collections' pages keep the old name (follow-up).
+- `database.pressButton` (composite) runs the button's actions with `ctx.runActions`, labelled
+  `kind: "button"`.
+- Views: a button has no value (`cellValue` null); a view that sorts, filters or groups by one runs
+  in JavaScript (`needsEvaluation`), so the SQL engines never see it.
+- Tests: `database/automations.test.ts` (each trigger and action, `to`, linked pages, addPage with
+  linkBack, undo, loops and depth, disabled, agents, the system actor, buttons, determinism and a
+  replay of the log with and without `replay`), undo scenarios for `database.pressButton` and
+  `database.update`.
 
 ## Notes from LYD-169/170/171, LYD-200 and the store bug round
 

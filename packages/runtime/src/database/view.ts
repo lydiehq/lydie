@@ -101,6 +101,7 @@ const TEXT = new Set([
   "status",
   "createdBy",
   "updatedBy",
+  "button",
 ]);
 const DATES = new Set(["date", "createdTime", "updatedTime"]);
 
@@ -119,6 +120,7 @@ export function cellValue(row: RowDoc, p: PropertyLike): unknown {
       return row.updatedBy ?? null;
     case "formula":
     case "rollup":
+    case "button":
       return null;
   }
   const raw = row.properties[p.key];
@@ -447,6 +449,7 @@ export function rowScope(row: RowDoc, ctx: ViewContext): Scope {
       if (!p) return null;
       if (p.type === "createdBy") return row.createdBy ?? null;
       if (p.type === "updatedBy") return row.updatedBy ?? null;
+      if (p.type === "button") return null;
       if (p.type === "rollup") return rollupValue(row, p, ctx);
       if (computing.has(name)) throw new EvalError(`Formula "${name}" refers to itself`);
       const e = parseCached(p.config.expression ?? "");
@@ -1008,7 +1011,8 @@ export function rollupPlan(
   if (fn === "count") return { relation, target: null, fn, source: "count", result: "number" };
   const { target } = rollupTarget(relation, config.targetPropertyId, ctx);
   if (!target) return { relation, target: null, fn, source: "none", result: "number" };
-  if (isComputed(target.type)) return null;
+  // A button has no value; JavaScript reads it as empty.
+  if (isComputed(target.type) || target.type === "button") return null;
   const source = LIST.has(target.type)
     ? "list"
     : target.type === "checkbox"
@@ -1070,6 +1074,8 @@ export function needsEvaluation(
   const byId = new Map(properties.map((p) => [p.id, p]));
   const compiles = (id: string, use: "sort" | "group" | { op: string }) => {
     const p = byId.get(id);
+    // A button has no value: views are not meant to use one, and SQL never sees it.
+    if (p?.type === "button") return false;
     if (!p || !isComputed(p.type)) return true;
     const plan = rollupPlan(p, ctx);
     if (!plan) return false;

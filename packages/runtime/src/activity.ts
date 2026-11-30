@@ -97,7 +97,10 @@ export function mergeActivityData(
             : next.previousParentId,
       };
     case "doc.propertiesChanged":
-      return { keys: capKeys([...(previous.keys ?? []), ...(next.keys ?? [])]) };
+      return {
+        keys: capKeys([...(previous.keys ?? []), ...(next.keys ?? [])]),
+        ...(next.automation ? { automation: next.automation } : {}),
+      };
     default:
       return next;
   }
@@ -285,10 +288,17 @@ export function activitySubjectOf(data: ActivityData): {
   };
 }
 
+// Changes an automation or a button made stay apart from the person's own (and each other's), so
+// the log can say who did what.
 function sameSubject(a: ActivityData, b: ActivityData): boolean {
   const x = activitySubjectOf(a);
   const y = activitySubjectOf(b);
-  return x.kind === y.kind && x.id === y.id && x.teamspaceId === y.teamspaceId;
+  return (
+    x.kind === y.kind &&
+    x.id === y.id &&
+    x.teamspaceId === y.teamspaceId &&
+    (a.automation?.id ?? null) === (b.automation?.id ?? null)
+  );
 }
 
 function firstOf<

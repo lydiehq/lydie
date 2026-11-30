@@ -27,3 +27,16 @@ export function preloadDatabaseViews() {
     ((fn: () => void) => setTimeout(fn, 1500));
   idle(() => void load().catch(() => {}));
 }
+
+// The automations dialog (and a button's actions) loads when it is first opened.
+const Automations = lazy(() =>
+  import("./AutomationsDialog.tsx").then((m) => ({ default: m.AutomationsDialog })),
+);
+
+export function AutomationsOverlay(props: ComponentProps<typeof Automations>) {
+  return (
+    <Suspense fallback={null}>
+      <Automations {...props} />
+    </Suspense>
+  );
+}

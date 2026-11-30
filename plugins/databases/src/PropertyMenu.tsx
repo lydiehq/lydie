@@ -61,6 +61,7 @@ const TYPE_GROUPS: readonly { title: string; types: readonly PropertyType[] }[] 
     title: "Automatic",
     types: ["uniqueId", "createdTime", "updatedTime", "createdBy", "updatedBy"],
   },
+  { title: "Actions", types: ["button"] },
 ];
 
 // Every type at a glance, two to a row; arrow keys move between them.
@@ -165,7 +166,7 @@ export function PropertyMenu({
       </div>
       {!isTitle && (
         <PanelSection title="Type">
-          <TypeSettings property={property} />
+          <TypeSettings property={property} close={close} />
         </PanelSection>
       )}
       <PanelSection>
@@ -229,6 +230,19 @@ export function PropertyMenu({
         >
           Filter by this
         </MenuButtonItem>
+        {isStoredType(property.type) && (
+          <MenuButtonItem
+            onPress={() => {
+              close();
+              app.overlays.open("databases.automations", {
+                databaseId: property.databaseId,
+                propertyId: property.id,
+              });
+            }}
+          >
+            Add automation when this changes
+          </MenuButtonItem>
+        )}
         {!isTitle && groupable(property.type) && (
           <MenuButtonItem
             onPress={() => {
@@ -275,7 +289,7 @@ export function PropertyMenu({
   );
 }
 
-function TypeSettings({ property }: { property: DatabaseProperty }) {
+function TypeSettings({ property, close }: { property: DatabaseProperty; close: () => void }) {
   const ops = useOps();
   const app = useApp();
   const fail = (error: unknown) =>
@@ -359,9 +373,32 @@ function TypeSettings({ property }: { property: DatabaseProperty }) {
           }
         />
       )}
+      {property.type === "button" && (
+        <>
+          <p className="text-xs text-gray-600" data-testid="button-summary">
+            {(property.config.button?.actions.length ?? 0) === 0
+              ? "Pressing it does nothing yet."
+              : `Runs ${property.config.button!.actions.length === 1 ? "1 action" : `${property.config.button!.actions.length} actions`} on its page.`}
+          </p>
+          <Button
+            variant="secondary"
+            size="sm"
+            onPress={() => {
+              close();
+              app.overlays.open("databases.automations", {
+                databaseId: property.databaseId,
+                buttonId: property.id,
+              });
+            }}
+          >
+            Edit button…
+          </Button>
+        </>
+      )}
       {((!isStoredType(property.type) &&
         property.type !== "formula" &&
-        property.type !== "rollup") ||
+        property.type !== "rollup" &&
+        property.type !== "button") ||
         property.type === "uniqueId") && (
         <p className="text-xs text-gray-500">Filled in automatically.</p>
       )}
@@ -838,6 +875,12 @@ export function AddPropertyForm({ close }: { close: () => void }) {
         type,
         config,
         ...(type === "relation" && twoWay ? { reverseName: databaseTitle || "Related" } : {}),
+      })
+      // A new button is set up at once: what it does is the point of it.
+      .then((p) => {
+        if (type === "button") {
+          app.overlays.open("databases.automations", { databaseId, buttonId: p.id });
+        }
       })
       .catch((error: unknown) =>
         app.notify({

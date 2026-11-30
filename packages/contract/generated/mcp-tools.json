@@ -2456,7 +2456,7 @@
     {
       "name": "change_database_schema",
       "title": "Change database properties",
-      "description": "Change a database's properties. Adds, changes and removes properties in one step. update can rename (name), change the type (values are converted), the frontmatter key or the config (options, relation, number format, formula expression). Removed properties keep their values in the rows.",
+      "description": "Change a database's properties. Adds, changes and removes properties in one step. update can rename (name), change the type (values are converted), the frontmatter key or the config (options, relation, number format, formula expression; a button's actions are set in the app). Removed properties keep their values in the rows.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2485,7 +2485,7 @@
                   "maxLength": 128
                 },
                 "config": {
-                  "$ref": "#/$defs/PropertyConfigSpecInput"
+                  "$ref": "#/$defs/PropertyConfigAgentSpecInput"
                 }
               },
               "required": [
@@ -2517,7 +2517,7 @@
                   "maxLength": 128
                 },
                 "config": {
-                  "$ref": "#/$defs/PropertyConfigSpecInput"
+                  "$ref": "#/$defs/PropertyConfigAgentSpecInput"
                 }
               },
               "required": [
@@ -2560,10 +2560,11 @@
               "createdTime",
               "updatedTime",
               "createdBy",
-              "updatedBy"
+              "updatedBy",
+              "button"
             ]
           },
-          "PropertyConfigSpecInput": {
+          "PropertyConfigAgentSpecInput": {
             "type": "object",
             "properties": {
               "options": {

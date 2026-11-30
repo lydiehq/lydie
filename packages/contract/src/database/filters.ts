@@ -38,6 +38,7 @@ export function propertyRef(p: Pick<RefProperty, "type" | "key">): PropertyRef {
     case "rollup":
     case "createdBy":
     case "updatedBy":
+    case "button":
       return { ns: "formula", name: p.key };
     default:
       return { ns: "note", name: p.key };

@@ -381,6 +381,16 @@ export const docHandlers: Handlers<Operations> = {
     };
     await ctx.tx.docs.insert(doc);
     ctx.pin({ id, sortKey });
+    // A page added to a collection (its values are not changes: see database/automations.ts).
+    if (doc.parentId) {
+      ctx.rowChanged?.({
+        databaseId: doc.parentId,
+        rowId: id,
+        added: true,
+        before: doc.properties,
+        after: doc.properties,
+      });
+    }
     ctx.inverse("doc.delete", { id });
     ctx.emit("doc.created", doc.workspaceId, { document: doc });
     await ctx.tx.links.resolveDangling(doc.workspaceId, linkKey(doc.title), doc.id);
@@ -432,6 +442,15 @@ export const docHandlers: Handlers<Operations> = {
     await ctx.tx.docs.update(doc.id, patch);
     ctx.pin({ sortKey });
     ctx.inverse("doc.move", { id: doc.id, parentId: doc.parentId, sortKey: doc.sortKey });
+    if (input.parentId && input.parentId !== doc.parentId) {
+      ctx.rowChanged?.({
+        databaseId: input.parentId,
+        rowId: doc.id,
+        added: true,
+        before: doc.properties,
+        after: doc.properties,
+      });
+    }
     ctx.emit("doc.moved", doc.workspaceId, {
       id: doc.id,
       parentId: input.parentId,

@@ -352,6 +352,11 @@ EditorPopover({ anchor, label, cover /* anchor height */, onClose, fill?, strong
   // the popover an editor opens in, over the value (it pops out of its cell or row, as in Notion);
   // fill: as wide as the anchor (text fields), else the editor's own width (pickers). The table
   // (nonModal) and the properties panel use it
+ButtonValue({ property, rowId, isDisabled? }), buttonLabel(property)   // a button property on one
+  // page (LYD-501): pressing it runs `database.pressButton` (one undo step on the app's history
+  // scope, an error toast on failure); it keeps pointer and key events from the cell, card or row
+  // around it, so the table does not start editing. PropertyValueView knows no row, so the table,
+  // cards, the list and the properties panel render this for `button` properties instead
 PropertyValueView({ property, value, related?, wrap?, maxRelated? }), OptionPill, RelationChips
   ({ rows, wrap?, max? }: pills; with `max`, one line of as many as fit (at most `max`) and the
   rest as "+N" on that line; hover preview via `links` "preview"
