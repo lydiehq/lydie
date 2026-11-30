@@ -1,23 +1,57 @@
-// Checks a packaged macOS release in dist/ and copies what gets uploaded into dist/release/:
-// - exactly one channel file, the version's own (alpha-mac.yml for 2.0.0-alpha.1, latest-mac.yml
-//   for 2.0.0), carrying this version and a zip per architecture with the right size and sha512;
-// - a dmg and a zip per architecture, each with its blockmap, named "-unsigned" unless --signed;
-// - app-update.yml in each app: the GitHub repository (or generic URL) and the channel;
-// - the code signature: valid for every build; with --signed also Developer ID, Gatekeeper and a
-//   stapled notarisation ticket.
+// Checks a packaged release in dist/ and copies what gets uploaded into dist/release/. One platform
+// per run (the release workflow packages each OS on its own runner):
 //
-// bun scripts/check-release.ts [--arch arm64,x64] [--signed]
+// - every platform: exactly the version's own channel files (`channelFileName`: alpha-mac.yml;
+//   alpha.yml; alpha-linux.yml and alpha-linux-arm64.yml), carrying this version and listing each
+//   arch's update file with the right size and sha512; every file a channel file lists is
+//   uploaded; app-update.yml in each packaged app names the feed and the channel; each app keeps
+//   only its own platform's and arch's native binaries (scripts/after-pack.ts);
+// - mac: a dmg and a zip per arch with their blockmaps, named "-unsigned" unless --signed; the code
+//   signature (valid for every build; with --signed also Developer ID, Gatekeeper and a stapled
+//   notarisation ticket);
+// - win: an NSIS installer per arch with its blockmap, named "-unsigned" unless --signed;
+// - linux: an AppImage and a .deb per arch; the .deb's desktop entry (lydie.desktop: Exec,
+//   the lydie:// handler, StartupWMClass, category) and icons.
+//
+// bun scripts/check-release.ts [--platform mac|win|linux] [--arch arm64,x64] [--signed]
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { channelOf, parseAppUpdateConfig, parseVersion } from "../src/main/update-feed.ts";
+import {
+  channelFileName,
+  channelOf,
+  parseAppUpdateConfig,
+  parseVersion,
+} from "../src/main/update-feed.ts";
+
+const PLATFORMS = { mac: "darwin", win: "win32", linux: "linux" } as const;
+type Platform = keyof typeof PLATFORMS;
+const hostPlatform = (Object.keys(PLATFORMS) as Platform[]).find(
+  (key) => PLATFORMS[key] === process.platform,
+);
 
 const { values } = parseArgs({
-  options: { arch: { type: "string", default: "arm64,x64" }, signed: { type: "boolean" } },
+  options: {
+    platform: { type: "string", default: hostPlatform },
+    arch: { type: "string", default: "arm64,x64" },
+    signed: { type: "boolean" },
+  },
 });
+const platform = values.platform as Platform;
+if (!(platform in PLATFORMS)) throw new Error(`--platform must be mac, win or linux`);
+const nodePlatform = PLATFORMS[platform];
 const arches = (values.arch ?? "").split(",").filter(Boolean);
 const signed = values.signed ?? false;
 
@@ -29,82 +63,145 @@ const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 const parsed = parseVersion(version);
 if (!parsed) throw new Error(`package.json version is not semver: ${version}`);
 const channel = channelOf(parsed);
-const suffix = signed ? "" : "-unsigned";
+// Linux packages are never signed, so their names carry no suffix.
+const suffix = signed || platform === "linux" ? "" : "-unsigned";
 
 const problems: string[] = [];
 const check = (ok: boolean, problem: string) => {
   if (!ok) problems.push(problem);
 };
-const upload: string[] = [];
+const upload = new Set<string>();
+const run = (command: string, ...args: string[]) => {
+  const result = spawnSync(command, args, { encoding: "utf8" });
+  return { ok: result.status === 0, output: `${result.stdout}${result.stderr}`.trim() };
+};
 
-const channelFile = `${channel}-mac.yml`;
-const channelFiles = readdirSync(dist).filter((name) => /-mac\.yml$/.test(name));
-check(
-  channelFiles.length === 1 && channelFiles[0] === channelFile,
-  `expected only ${channelFile} in dist/, found: ${channelFiles.join(", ") || "none"}`,
-);
-
+// Channel files: exactly this version's, one per platform (and per arch on Linux).
 type FeedFile = { url: string; sha512: string; size: number };
-const feed = existsSync(join(dist, channelFile))
-  ? (Bun.YAML.parse(readFileSync(join(dist, channelFile), "utf8")) as {
-      version?: string;
-      files?: FeedFile[];
-    })
-  : null;
-if (feed) {
-  upload.push(channelFile);
-  check(feed.version === version, `${channelFile} has version ${feed.version}, not ${version}`);
+type Feed = { version?: string; files?: FeedFile[] };
+const expectedChannelFiles = [
+  ...new Set(arches.map((arch) => channelFileName(channel, nodePlatform, arch))),
+].sort();
+// electron-builder also writes builder-debug.yml; channel files are the other .yml files.
+const channelFiles = readdirSync(dist)
+  .filter((name) => name.endsWith(".yml") && name !== "builder-debug.yml")
+  .sort();
+check(
+  channelFiles.join() === expectedChannelFiles.join(),
+  `expected the channel files ${expectedChannelFiles.join(", ")} in dist/, found: ${channelFiles.join(", ") || "none"}`,
+);
+const feeds = new Map<string, Feed>();
+for (const name of expectedChannelFiles) {
+  if (!existsSync(join(dist, name))) continue;
+  const feed = Bun.YAML.parse(readFileSync(join(dist, name), "utf8")) as Feed;
+  feeds.set(name, feed);
+  upload.add(name);
+  check(feed.version === version, `${name} has version ${feed.version}, not ${version}`);
+  // Everything the updater may download must be in the release, with the listed size and hash.
+  for (const file of feed.files ?? []) {
+    const path = join(dist, file.url);
+    if (!existsSync(path)) {
+      problems.push(`${name} lists ${file.url}, which is not in dist/`);
+      continue;
+    }
+    upload.add(file.url);
+    const bytes = readFileSync(path);
+    check(file.size === bytes.length, `${file.url}: size in ${name} does not match`);
+    const sha512 = createHash("sha512").update(bytes).digest("base64");
+    check(file.sha512 === sha512, `${file.url}: sha512 in ${name} does not match`);
+  }
 }
 
-for (const arch of arches) {
-  const zip = `Lydie-${version}-${arch}-mac${suffix}.zip`;
-  const dmg = `Lydie-${version}-${arch}${suffix}.dmg`;
-  for (const name of [zip, `${zip}.blockmap`, dmg, `${dmg}.blockmap`]) {
+// Release files of one arch: present, uploaded, and (`updateFile`) in the arch's channel file.
+function expectFiles(arch: string, names: string[], updateFile: string) {
+  for (const name of names) {
     const present = existsSync(join(dist, name));
     check(present, `missing dist/${name}`);
-    if (present) upload.push(name);
+    if (present) upload.add(name);
   }
-  const listed = feed?.files?.find((file) => file.url === zip);
-  check(!!listed, `${channelFile} does not list ${zip}`);
-  if (listed && existsSync(join(dist, zip))) {
-    const bytes = readFileSync(join(dist, zip));
-    check(listed.size === bytes.length, `${zip}: size in ${channelFile} does not match`);
-    const sha512 = createHash("sha512").update(bytes).digest("base64");
-    check(listed.sha512 === sha512, `${zip}: sha512 in ${channelFile} does not match`);
-  }
+  const feedName = channelFileName(channel, nodePlatform, arch);
+  const listed = feeds.get(feedName)?.files?.some((file) => file.url === updateFile);
+  check(!!listed, `${feedName} does not list ${updateFile}`);
+}
 
-  const app = join(dist, arch === "x64" ? "mac" : `mac-${arch}`, "Lydie.app");
-  if (!existsSync(app)) {
-    problems.push(`missing ${app}`);
-    continue;
-  }
-  const updateYml = join(app, "Contents", "Resources", "app-update.yml");
-  if (existsSync(updateYml)) {
-    const config = parseAppUpdateConfig(readFileSync(updateYml, "utf8"));
-    const target =
-      config.provider === "github" ? `github ${config.owner}/${config.repo}` : config.url;
-    const expected = process.env.LYDIE_UPDATE_URL
-      ? process.env.LYDIE_UPDATE_URL
-      : `github ${process.env.LYDIE_UPDATE_REPO || process.env.GITHUB_REPOSITORY || "lydiehq/lydie"}`;
-    check(target === expected, `${arch}: app-update.yml points at ${target}, not ${expected}`);
-    check(
-      config.channel === channel,
-      `${arch}: app-update.yml has channel ${config.channel}, not ${channel}`,
-    );
-  } else {
+// The packaged app's Resources folder, or null when it is missing.
+function resourcesOf(arch: string): string | null {
+  const dir =
+    platform === "mac"
+      ? join(dist, arch === "x64" ? "mac" : `mac-${arch}`, "Lydie.app", "Contents", "Resources")
+      : join(dist, `${platform}${arch === "x64" ? "" : `-${arch}`}-unpacked`, "resources");
+  if (existsSync(dir)) return dir;
+  problems.push(`${arch}: missing the packaged app (${dir})`);
+  return null;
+}
+
+function checkUpdateConfig(arch: string, resources: string) {
+  const updateYml = join(resources, "app-update.yml");
+  if (!existsSync(updateYml)) {
     problems.push(`${arch}: no app-update.yml, the updater would be disabled`);
+    return;
   }
+  const config = parseAppUpdateConfig(readFileSync(updateYml, "utf8"));
+  const target =
+    config.provider === "github" ? `github ${config.owner}/${config.repo}` : config.url;
+  const expected = process.env.LYDIE_UPDATE_URL
+    ? process.env.LYDIE_UPDATE_URL
+    : `github ${process.env.LYDIE_UPDATE_REPO || process.env.GITHUB_REPOSITORY || "lydiehq/lydie"}`;
+  check(target === expected, `${arch}: app-update.yml points at ${target}, not ${expected}`);
+  check(
+    config.channel === channel,
+    `${arch}: app-update.yml has channel ${config.channel}, not ${channel}`,
+  );
+}
 
-  const run = (command: string, ...args: string[]) => {
-    const result = spawnSync(command, args, { encoding: "utf8" });
-    return { ok: result.status === 0, output: `${result.stdout}${result.stderr}`.trim() };
-  };
+// after-pack.ts leaves each app only its own native binaries; check it against what is there.
+function checkNativeBinaries(arch: string, resources: string) {
+  const modules = join(resources, "app.asar.unpacked", "node_modules");
+  const list = (dir: string) =>
+    existsSync(join(modules, dir)) ? readdirSync(join(modules, dir)) : [];
+  const describe = (names: string[]) => names.join(", ") || "none";
+
+  const prebuilds = list("better-sqlite3/prebuilds");
+  const own = `${nodePlatform}-${arch}.node`;
+  const allowed = new Set([own, ...(platform === "linux" ? [`linuxmusl-${arch}.node`] : [])]);
+  check(prebuilds.includes(own), `${arch}: better-sqlite3 has no ${own}`);
+  check(
+    prebuilds.every((name) => allowed.has(name)),
+    `${arch}: better-sqlite3 prebuilds of other platforms: ${describe(prebuilds)}`,
+  );
+
+  const psArch = arch === "arm64" ? "aarch64" : arch;
+  const extension = {
+    mac: `libpowersync_${psArch}.macos.dylib`,
+    win: `powersync_${psArch}.dll`,
+    linux: `libpowersync_${psArch}.linux.so`,
+  }[platform];
+  const extensions = list("@powersync/node/lib").filter((name) => /\.(dylib|so|dll)$/.test(name));
+  check(
+    extensions.join() === extension,
+    `${arch}: expected only PowerSync's ${extension}, found: ${describe(extensions)}`,
+  );
+
+  const watchers = list("@parcel").filter((name) => name.startsWith("watcher-"));
+  const ownWatcher = (name: string) =>
+    name === `watcher-${nodePlatform}-${arch}` ||
+    name.startsWith(`watcher-${nodePlatform}-${arch}-`);
+  check(
+    watchers.length > 0 && watchers.every(ownWatcher),
+    `${arch}: expected only @parcel/watcher-${nodePlatform}-${arch}*, found: ${describe(watchers)}`,
+  );
+}
+
+function checkMacSignature(arch: string) {
+  const app = join(dist, arch === "x64" ? "mac" : `mac-${arch}`, "Lydie.app");
   const verify = run("codesign", "--verify", "--deep", "--strict", app);
   check(verify.ok, `${arch}: codesign --verify failed: ${verify.output}`);
   const details = run("codesign", "-dvv", app).output;
-  const developerId = /Authority=Developer ID Application/.test(details);
   if (signed) {
-    check(developerId, `${arch}: not signed with a Developer ID certificate`);
+    check(
+      /Authority=Developer ID Application/.test(details),
+      `${arch}: not signed with a Developer ID certificate`,
+    );
     check(/flags=.*runtime/.test(details), `${arch}: hardened runtime is off`);
     const gatekeeper = run("spctl", "--assess", "--type", "execute", "-vv", app);
     check(gatekeeper.ok, `${arch}: Gatekeeper rejects the app: ${gatekeeper.output}`);
@@ -115,8 +212,85 @@ for (const arch of arches) {
   }
 }
 
+// The .deb's desktop entry and icons (the AppImage's come from the same generator).
+function checkDebContents(arch: string, deb: string) {
+  if (!existsSync(join(dist, deb))) return;
+  const out = mkdtempSync(join(tmpdir(), "lydie-deb-"));
+  try {
+    const extracted = run("dpkg-deb", "-x", join(dist, deb), out);
+    if (!extracted.ok) {
+      problems.push(`${deb}: dpkg-deb -x failed: ${extracted.output}`);
+      return;
+    }
+    check(existsSync(join(out, "opt", "Lydie", "lydie")), `${deb}: no /opt/Lydie/lydie`);
+    const entryPath = join(out, "usr", "share", "applications", "lydie.desktop");
+    if (!existsSync(entryPath)) {
+      problems.push(`${deb}: no /usr/share/applications/lydie.desktop`);
+      return;
+    }
+    const entry = readFileSync(entryPath, "utf8");
+    for (const line of [
+      "Name=Lydie",
+      "Exec=/opt/Lydie/lydie %U",
+      "Icon=lydie",
+      "StartupWMClass=lydie",
+      "Categories=Office;",
+    ]) {
+      check(entry.split("\n").includes(line), `${deb}: lydie.desktop has no "${line}"`);
+    }
+    check(
+      /^MimeType=.*x-scheme-handler\/lydie;/m.test(entry),
+      `${deb}: lydie.desktop does not handle lydie:// links`,
+    );
+    const hicolor = join(out, "usr", "share", "icons", "hicolor");
+    const sizes = existsSync(hicolor)
+      ? readdirSync(hicolor).filter((size) => existsSync(join(hicolor, size, "apps", "lydie.png")))
+      : [];
+    check(
+      ["256x256", "512x512"].every((size) => sizes.includes(size)),
+      `${deb}: icons missing, found sizes: ${sizes.join(", ") || "none"}`,
+    );
+    const info = run("dpkg-deb", "--field", join(dist, deb), "Package", "Architecture");
+    const debArch = arch === "x64" ? "amd64" : arch;
+    check(
+      info.output.includes("Package: lydie") && info.output.includes(`Architecture: ${debArch}`),
+      `${deb}: unexpected control fields: ${info.output}`,
+    );
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+}
+
+for (const arch of arches) {
+  if (platform === "mac") {
+    const zip = `Lydie-${version}-${arch}-mac${suffix}.zip`;
+    const dmg = `Lydie-${version}-${arch}${suffix}.dmg`;
+    expectFiles(arch, [zip, `${zip}.blockmap`, dmg, `${dmg}.blockmap`], zip);
+  } else if (platform === "win") {
+    const setup = `Lydie-Setup-${version}-${arch}${suffix}.exe`;
+    expectFiles(arch, [setup, `${setup}.blockmap`], setup);
+    // electron-updater picks the installer whose name contains its arch.
+    check(setup.includes(arch), `${setup}: the name must contain ${arch}`);
+  } else {
+    const appImage = `Lydie-${version}-${arch === "x64" ? "x86_64" : arch}.AppImage`;
+    const deb = `Lydie-${version}-${arch === "x64" ? "amd64" : arch}.deb`;
+    expectFiles(arch, [appImage, deb], appImage);
+    // Blockmaps for differential downloads, where electron-builder writes them.
+    for (const name of [`${appImage}.blockmap`, `${deb}.blockmap`]) {
+      if (existsSync(join(dist, name))) upload.add(name);
+    }
+    if (process.platform === "linux") checkDebContents(arch, deb);
+  }
+
+  const resources = resourcesOf(arch);
+  if (!resources) continue;
+  checkUpdateConfig(arch, resources);
+  checkNativeBinaries(arch, resources);
+  if (platform === "mac") checkMacSignature(arch);
+}
+
 if (problems.length > 0) {
-  console.error(`Release check failed for ${version} (${channel}):`);
+  console.error(`Release check failed for ${version} (${channel}, ${platform}):`);
   for (const problem of problems) console.error(`- ${problem}`);
   process.exit(1);
 }
@@ -124,8 +298,8 @@ if (problems.length > 0) {
 const out = join(dist, "release");
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out);
-for (const name of upload) copyFileSync(join(dist, name), join(out, name));
-console.log(
-  `Lydie ${version}, channel ${channel}, ${signed ? "signed and notarised" : "unsigned"}:`,
-);
-for (const name of upload) console.log(`  dist/release/${name}`);
+const names = [...upload].sort();
+for (const name of names) copyFileSync(join(dist, name), join(out, name));
+const signing = platform === "linux" ? "" : signed ? ", signed" : ", unsigned";
+console.log(`Lydie ${version}, channel ${channel}, ${platform}${signing}:`);
+for (const name of names) console.log(`  dist/release/${name}`);

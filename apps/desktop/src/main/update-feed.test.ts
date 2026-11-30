@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  channelFileName,
   channelOf,
   compareVersions,
   parseAppUpdateConfig,
@@ -67,6 +68,55 @@ describe("versions", () => {
     expect(channelOf(version("2.0.0-beta.3"))).toBe("beta");
     expect(channelOf(version("2.0.0"))).toBe("latest");
     expect(parseVersion("lydie-2")).toBeNull();
+  });
+});
+
+describe("channelFileName", () => {
+  const cases: [platform: "darwin" | "win32" | "linux", arch: string, file: string][] = [
+    ["darwin", "arm64", "alpha-mac.yml"],
+    ["darwin", "x64", "alpha-mac.yml"],
+    ["win32", "x64", "alpha.yml"],
+    ["win32", "arm64", "alpha.yml"],
+    ["linux", "x64", "alpha-linux.yml"],
+    ["linux", "arm64", "alpha-linux-arm64.yml"],
+  ];
+
+  test("one file per platform, and per arch on Linux", () => {
+    for (const [platform, arch, file] of cases) {
+      expect(channelFileName("alpha", platform, arch)).toBe(file);
+    }
+    expect(channelFileName("latest", "linux", "x64")).toBe("latest-linux.yml");
+    expect(() => channelFileName("alpha", "freebsd", "x64")).toThrow();
+  });
+
+  test("matches the file electron-updater reads", async () => {
+    // The provider electron-updater's GenericProvider extends; it adds the platform to the channel.
+    const { Provider } = (await import("electron-updater/out/providers/Provider.js")).default;
+    class Probe extends Provider<never> {
+      constructor(platform: "darwin" | "win32" | "linux") {
+        super({ platform, isUseMultipleRangeRequest: false, executor: null as never });
+      }
+      file(channel: string) {
+        return `${this.getCustomChannelName(channel)}.yml`;
+      }
+      getLatestVersion(): Promise<never> {
+        throw new Error("unused");
+      }
+      resolveFiles(): never {
+        throw new Error("unused");
+      }
+    }
+    const saved = process.env.TEST_UPDATER_ARCH;
+    try {
+      for (const [platform, arch, file] of cases) {
+        // electron-updater reads the Linux arch from process.arch unless this is set.
+        process.env.TEST_UPDATER_ARCH = arch;
+        expect(new Probe(platform).file("alpha")).toBe(file);
+      }
+    } finally {
+      if (saved === undefined) delete process.env.TEST_UPDATER_ARCH;
+      else process.env.TEST_UPDATER_ARCH = saved;
+    }
   });
 });
 

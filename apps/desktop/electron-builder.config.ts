@@ -1,24 +1,29 @@
-// Packaging for macOS (dmg + zip, arm64 and x64), Windows (nsis) and Linux (AppImage). Releases
-// are cut for macOS only (.github/workflows/release.yml, RELEASING.md); the Windows and Linux
-// targets have not been built yet.
+// Packaging for macOS (dmg + zip), Windows (NSIS installer, one per arch) and Linux (AppImage and
+// .deb), each for arm64 and x64. Releases build all three (.github/workflows/release.yml,
+// RELEASING.md).
 //
-// Signing (macOS), driven by the environment:
-// - CSC_LINK (+ CSC_KEY_PASSWORD): a Developer ID Application certificate. The app is signed with
-//   it, with the hardened runtime and build/entitlements.mac.plist, and notarised with an App
+// Signing, driven by the environment:
+// - macOS, CSC_LINK (+ CSC_KEY_PASSWORD): a Developer ID Application certificate. The app is signed
+//   with it, with the hardened runtime and build/entitlements.mac.plist, and notarised with an App
 //   Store Connect API key: APPLE_API_KEY (path to the .p8 file), APPLE_API_KEY_ID, APPLE_API_ISSUER.
 //   A certificate without the key fails the build: a signed but unnotarised app is still blocked
-//   by Gatekeeper.
-// - Neither: an ad-hoc signature ("-"), and every artifact name ends in "-unsigned". macOS
-//   quarantines such a download ("Lydie is damaged"); fine for testing the pipeline.
+//   by Gatekeeper. Without a certificate: an ad-hoc signature ("-"), and every Mac artifact name
+//   ends in "-unsigned". macOS quarantines such a download ("Lydie is damaged").
+// - Windows: unsigned for now, and the installers end in "-unsigned". WIN_SIGNED=true drops the
+//   suffix once signing is set up (WIN_CSC_LINK, or `win.azureSignOptions` for Azure Trusted
+//   Signing; see RELEASING.md). SmartScreen warns about unsigned installers.
+// - Linux: AppImage and .deb are not signed.
 //
 // Updates: app-update.yml points at GitHub Releases of LYDIE_UPDATE_REPO ("owner/repo"; in GitHub
 // Actions the repository the workflow runs in; default lydiehq/lydie). The updater resolves the
 // release on the build's channel itself (src/main/update-feed.ts). LYDIE_UPDATE_URL overrides
-// it with a generic feed (a folder holding the channel file and zips; e.g. a local test server).
-// The channel follows the version: 2.0.0-alpha.1 writes alpha-mac.yml and reads only alpha
-// releases, 2.0.0 writes latest-mac.yml. Each version writes only its own channel file
-// (`generateUpdatesFilesForAllChannels: false`), so a stable release never lands in an alpha
-// feed. LYDIE_UPDATE_REPO=none builds without a feed (the updater reports itself disabled).
+// it with a generic feed (a folder holding the channel file and the installers; e.g. a local test
+// server). The channel follows the version: 2.0.0-alpha.1 reads only alpha releases and writes
+// alpha-mac.yml (macOS), alpha.yml (Windows, both installers), alpha-linux.yml (Linux x64) and
+// alpha-linux-arm64.yml (`channelFileName`); 2.0.0 writes latest*.yml. Each version writes only
+// its own channel's files (`generateUpdatesFilesForAllChannels: false`), so a stable release never
+// lands in an alpha feed. LYDIE_UPDATE_REPO=none builds without a feed (the updater reports itself
+// disabled).
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -47,8 +52,11 @@ if (hasCertificate && !hasNotaryKey) {
   );
 }
 const unsigned = hasCertificate ? "" : "-unsigned";
-// The app icon, when it has been made (build/icon.icns); Electron's default otherwise.
+const winUnsigned = env.WIN_SIGNED === "true" ? "" : "-unsigned";
+// The app icon, when it has been made (build/icon.icns); Electron's default otherwise. Windows
+// (.ico) and Linux (hicolor sizes) icons are generated from build/icon.png (1024 px).
 const icon = join(import.meta.dirname, "build", "icon.icns");
+const iconPng = join(import.meta.dirname, "build", "icon.png");
 const entitlements = join(import.meta.dirname, "build", "entitlements.mac.plist");
 
 function publish(): Configuration["publish"] {
@@ -68,6 +76,10 @@ const config: Configuration = {
   productName: "Lydie",
   copyright: "Copyright © Lydie",
   directories: { output: "dist", buildResources: "resources" },
+  // Linux: the desktop entry is lydie.desktop and windows carry the app id "lydie" (Wayland
+  // app_id, X11 WM_CLASS), which Electron takes from desktopName, so the dock matches windows to
+  // the entry. The .deb's Homepage comes from here too.
+  extraMetadata: { desktopName: "lydie.desktop", homepage: "https://lydie.co" },
   // The diagnostic page (out/renderer) is development-only and stays out of the package.
   files: [
     "package.json",
@@ -159,19 +171,37 @@ const config: Configuration = {
   },
   dmg: { artifactName: `Lydie-\${version}-\${arch}${unsigned}.\${ext}` },
   win: {
+    ...(existsSync(iconPng) ? { icon: iconPng } : {}),
     target: [{ target: "nsis", arch: ["x64", "arm64"] }],
   },
   nsis: {
     oneClick: false,
     perMachine: false,
     allowToChangeInstallationDirectory: true,
-    artifactName: "Lydie-Setup-${version}-${arch}.${ext}",
+    // One installer per arch instead of one carrying both: half the download. alpha.yml lists
+    // both and electron-updater takes the one whose name contains its arch.
+    buildUniversalInstaller: false,
+    // "Open in Lydie" on folders in Explorer.
+    include: join(import.meta.dirname, "build", "installer.nsh"),
+    artifactName: `Lydie-Setup-\${version}-\${arch}${winUnsigned}.\${ext}`,
   },
   linux: {
+    // The binary and the desktop entry are "lydie" (lydie.desktop, with the lydie:// handler from
+    // `protocols`), and StartupWMClass follows desktopName.
+    executableName: "lydie",
+    syncDesktopName: true,
+    ...(existsSync(iconPng) ? { icon: iconPng } : {}),
     category: "Office",
-    target: [{ target: "AppImage", arch: ["x64", "arm64"] }],
+    synopsis: "Notes and documents in Markdown",
+    description: "Lydie: a writing app for a folder of Markdown files, or a synced workspace.",
+    maintainer: "Lydie",
+    target: [
+      { target: "AppImage", arch: ["x64", "arm64"] },
+      { target: "deb", arch: ["x64", "arm64"] },
+    ],
     artifactName: "Lydie-${version}-${arch}.${ext}",
   },
+  deb: { packageName: "lydie" },
   publish: publish(),
 };
 
