@@ -229,7 +229,7 @@
       "post": {
         "operationId": "attachment.create",
         "summary": "Add an attachment",
-        "description": "Records an attachment whose bytes are already stored under their SHA-256 (the Blob port locally, an upload URL when hosted). Several attachments may share the same bytes.",
+        "description": "Records an attachment whose bytes are already stored under their SHA-256 (the Blob port locally, an upload URL when hosted). Several attachments may share the same bytes. To show it in a document, write `![[<filename>]]` in the body (as the app does), or `![alt](attachment:<id>)` to point at this attachment by id.",
         "tags": ["attachment"],
         "parameters": [
           {
@@ -1836,6 +1836,90 @@
         "x-lydie-undoable": true
       }
     },
+    "/database-rows/{rowId}/press": {
+      "post": {
+        "operationId": "database.pressButton",
+        "summary": "Press a button",
+        "description": "Runs a button property's actions on one row, in one step: values set on the row or the rows it links to, rows added in a database. Automations those changes set off run too.",
+        "tags": ["database"],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LydieVersion"
+          },
+          {
+            "name": "rowId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "description": "The row it is pressed on.",
+              "$ref": "#/components/schemas/Uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "propertyId": {
+                    "description": "The button property.",
+                    "$ref": "#/components/schemas/Uuid"
+                  }
+                },
+                "required": ["propertyId"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "changed": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Uuid"
+                      },
+                      "description": "Rows whose values changed."
+                    },
+                    "created": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Uuid"
+                      },
+                      "description": "Rows added."
+                    }
+                  },
+                  "required": ["changed", "created"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-lydie-kind": "mutation",
+        "x-lydie-scopes": ["docs:write"],
+        "x-lydie-destructive": false,
+        "x-lydie-idempotent": false,
+        "x-lydie-undoable": true
+      }
+    },
     "/database-views/{id}": {
       "patch": {
         "operationId": "database.updateView",
@@ -2207,7 +2291,7 @@
       "post": {
         "operationId": "database.create",
         "summary": "Create a database",
-        "description": "Creates a database: a document whose children are its rows. With documentId, turns an existing document into a database (its children become rows). Starts with a title property and one view.",
+        "description": "Creates a database: a document whose children are its rows. With documentId, turns an existing document into a database (its children become rows). Starts with a title property and one view. With rows \"records\" it is a sheet: its rows have a title and values but no body and no sub-pages.",
         "tags": ["database"],
         "parameters": [
           {
@@ -2277,6 +2361,11 @@
                   "viewType": {
                     "default": "table",
                     "$ref": "#/components/schemas/ViewType"
+                  },
+                  "rows": {
+                    "default": "pages",
+                    "description": "What a row is: \"pages\" (each row is a page) or \"records\" (a sheet: rows without a body). Not with documentId.",
+                    "$ref": "#/components/schemas/DatabaseRows"
                   },
                   "titlePropertyId": {
                     "$ref": "#/components/schemas/Uuid"
@@ -3039,7 +3128,7 @@
       "post": {
         "operationId": "database.writeRows",
         "summary": "Write database rows",
-        "description": "Creates, updates and deletes rows in one step. A row without id is created; with id it is updated (title renames it); delete: true moves it to the trash. values are keyed by property id, frontmatter key or name; relation values are row ids; select values are option names (new names become options); uniqueId values are numbers (pass 12 or \"LYD-12\"; new rows get the next number). unset clears properties. markdown sets the row's page content.",
+        "description": "Creates, updates and deletes rows in one step. A row without id is created; with id it is updated (title renames it); delete: true moves it to the trash. values are keyed by property id, frontmatter key or name; relation values are row ids; select values are option names (new names become options); uniqueId values are numbers (pass 12 or \"LYD-12\"; new rows get the next number). unset clears properties. markdown sets the row's page content (not in a sheet, whose rows have none).",
         "tags": ["database"],
         "parameters": [
           {
@@ -3173,7 +3262,7 @@
       "post": {
         "operationId": "database.changeSchema",
         "summary": "Change a database's properties",
-        "description": "Adds, changes and removes properties in one step. update can rename (name), change the type (values are converted), the frontmatter key or the config (options, relation, number format, formula expression). Removed properties keep their values in the rows.",
+        "description": "Adds, changes and removes properties in one step. update can rename (name), change the type (values are converted), the frontmatter key or the config (options, relation, number format, formula expression; a button's actions are set in the app). Removed properties keep their values in the rows.",
         "tags": ["database"],
         "parameters": [
           {
@@ -3215,7 +3304,7 @@
                           "maxLength": 128
                         },
                         "config": {
-                          "$ref": "#/components/schemas/PropertyConfigSpecInput"
+                          "$ref": "#/components/schemas/PropertyConfigAgentSpecInput"
                         }
                       },
                       "required": ["name", "type"]
@@ -3244,7 +3333,7 @@
                           "maxLength": 128
                         },
                         "config": {
-                          "$ref": "#/components/schemas/PropertyConfigSpecInput"
+                          "$ref": "#/components/schemas/PropertyConfigAgentSpecInput"
                         }
                       },
                       "required": ["property"]
@@ -3561,7 +3650,7 @@
       "patch": {
         "operationId": "database.update",
         "summary": "Update database settings",
-        "description": "Sets the filter applied to every view and the row templates.",
+        "description": "Sets the filter applied to every view, the row templates, the connector rows are synced from (source; null disconnects, the rows stay) and the page layouts (which properties a page pins, shows and hides, picked by a select or status value; null: every property shown) and the automations (when a page is added or a value changes, set values or add a page; run inside the operation that set them off, by whoever made it).",
         "tags": ["database"],
         "parameters": [
           {
@@ -3598,6 +3687,41 @@
                     "items": {
                       "$ref": "#/components/schemas/Uuid"
                     }
+                  },
+                  "source": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/DatabaseSourceInput"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "pageLayouts": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/PageLayoutsInput"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "automations": {
+                    "description": "The collection's automations, all of them (null: none).",
+                    "anyOf": [
+                      {
+                        "maxItems": 50,
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/AutomationInput"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 }
               }
@@ -6902,7 +7026,7 @@
       "post": {
         "operationId": "publication.resolve",
         "summary": "Resolve a diverged document",
-        "description": "Settles a document that changed both in Lydie and at the destination. `overwrite` publishes the Lydie version over the remote edits. `keepRemote` accepts the destination's version as published without changing the document. `pull` merges the remote edits into the document (connectors that can pull) and publishes the result; a merge conflict leaves it diverged. Owners and admins with edit access to the document.",
+        "description": "Settles a document that changed both in Lydie and at the destination. `overwrite` publishes the Lydie version over the remote edits. `keepRemote` accepts the destination's version as published without changing the document; for a copy deleted there, the deletion stands and the document stays unpublished until someone publishes it again by hand. `pull` merges the remote edits into the document (connectors that can pull) and publishes the result; a merge conflict leaves it diverged. Owners and admins with edit access to the document.",
         "tags": ["publication"],
         "parameters": [
           {
@@ -10319,6 +10443,113 @@
         "x-lydie-idempotent": true
       }
     },
+    "/workspaces/{workspaceId}/templates/{template}/install": {
+      "post": {
+        "operationId": "template.install",
+        "summary": "Install a template",
+        "description": "Adds a template's pages under parentId (null: the top level) in one step, with new ids; links and relations between them point at the copies. Returns the top page.",
+        "tags": ["template"],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LydieVersion"
+          },
+          {
+            "name": "workspaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "name": "template",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": ["reading-list"],
+              "description": "Which template: reading-list (reading list)."
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "parentId": {
+                    "default": null,
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/Uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "teamspaceId": {
+                    "description": "Hosted, top level only: the teamspace (null: private; absent: the default one).",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "document": {
+                      "$ref": "#/components/schemas/Document"
+                    },
+                    "documents": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Pages added, the top page included."
+                    }
+                  },
+                  "required": ["document", "documents"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-lydie-kind": "mutation",
+        "x-lydie-scopes": ["docs:write"],
+        "x-lydie-destructive": false,
+        "x-lydie-idempotent": false,
+        "x-lydie-undoable": true
+      }
+    },
     "/workspaces/{workspaceId}/transfer-ownership": {
       "post": {
         "operationId": "workspace.transferOwnership",
@@ -10859,6 +11090,10 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "automation": {
+            "description": "A change an automation or a button made, on behalf of the actor: which one.",
+            "$ref": "#/components/schemas/AutomationRef"
           }
         },
         "additionalProperties": false
@@ -11201,6 +11436,321 @@
         ],
         "additionalProperties": false
       },
+      "Automation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "enabled": {
+            "default": true,
+            "type": "boolean"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/AutomationTrigger"
+          },
+          "actions": {
+            "minItems": 1,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutomationAction"
+            }
+          }
+        },
+        "required": ["id", "name", "enabled", "trigger", "actions"],
+        "additionalProperties": false
+      },
+      "AutomationAction": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "setValues"
+              },
+              "on": {
+                "description": "The page itself (default), or every page it links to through a relation.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "page"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "relationPropertyId": {
+                        "$ref": "#/components/schemas/PropertyRef"
+                      }
+                    },
+                    "required": ["relationPropertyId"],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "values": {
+                "type": "object",
+                "propertyNames": {
+                  "$ref": "#/components/schemas/PropertyRef"
+                },
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/AutomationValue"
+                },
+                "description": "Properties of the pages written to; null clears."
+              }
+            },
+            "required": ["type", "values"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "addPage"
+              },
+              "databaseId": {
+                "description": "The collection the page is added to (this one or another).",
+                "$ref": "#/components/schemas/Uuid"
+              },
+              "title": {
+                "description": "The new page's title; \"{Property}\" puts in a value of the page.",
+                "type": "string",
+                "maxLength": 500
+              },
+              "values": {
+                "type": "object",
+                "propertyNames": {
+                  "$ref": "#/components/schemas/PropertyRef"
+                },
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/AutomationValue"
+                }
+              },
+              "linkBack": {
+                "description": "A relation of the new page's collection set to the page that set it off.",
+                "$ref": "#/components/schemas/PropertyRef"
+              }
+            },
+            "required": ["type", "databaseId"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "AutomationInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "enabled": {
+            "default": true,
+            "type": "boolean"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/AutomationTrigger"
+          },
+          "actions": {
+            "minItems": 1,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutomationAction"
+            }
+          }
+        },
+        "required": ["id", "name", "trigger", "actions"]
+      },
+      "AutomationRef": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["automation", "button"]
+          },
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": ["kind", "id", "name"],
+        "additionalProperties": false
+      },
+      "AutomationTrigger": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "pageAdded"
+              }
+            },
+            "required": ["type"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "valueChanged"
+              },
+              "propertyId": {
+                "$ref": "#/components/schemas/PropertyRef"
+              },
+              "to": {
+                "description": "Only when the new value matches, as a filter condition would.",
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "$ref": "#/components/schemas/FilterOp"
+                  },
+                  "value": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "$ref": "#/components/schemas/RelativeDate"
+                          },
+                          {
+                            "$ref": "#/components/schemas/MeValue"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            },
+                            {
+                              "$ref": "#/components/schemas/RelativeDate"
+                            },
+                            {
+                              "$ref": "#/components/schemas/MeValue"
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["op"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["type", "propertyId"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "AutomationValue": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/PropertyValue"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "now": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": ["now"],
+            "additionalProperties": false,
+            "description": "The date and time it runs."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "today": {
+                "type": "boolean",
+                "const": true
+              },
+              "amount": {
+                "type": "integer",
+                "minimum": -10000,
+                "maximum": 10000
+              },
+              "unit": {
+                "type": "string",
+                "enum": ["day", "week", "month", "year"]
+              }
+            },
+            "required": ["today"],
+            "additionalProperties": false,
+            "description": "The day it runs, plus amount units (default day)."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "me": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": ["me"],
+            "additionalProperties": false,
+            "description": "Who made the change (an agent's person)."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "copy": {
+                "$ref": "#/components/schemas/PropertyRef"
+              }
+            },
+            "required": ["copy"],
+            "additionalProperties": false,
+            "description": "The value of this property on the page that set it off."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "add": {
+                "type": "number"
+              }
+            },
+            "required": ["add"],
+            "additionalProperties": false,
+            "description": "Numbers: the current value plus this."
+          }
+        ]
+      },
       "Backlink": {
         "type": "object",
         "properties": {
@@ -11401,6 +11951,130 @@
           }
         },
         "required": ["newStr"]
+      },
+      "ButtonConfig": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "description": "Default: the property's name.",
+            "type": "string",
+            "maxLength": 100
+          },
+          "actions": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutomationAction"
+            }
+          }
+        },
+        "required": ["actions"],
+        "additionalProperties": false
+      },
+      "ButtonConfigInput": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "description": "Default: the property's name.",
+            "type": "string",
+            "maxLength": 100
+          },
+          "actions": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutomationAction"
+            }
+          }
+        },
+        "required": ["actions"]
+      },
+      "ChartKind": {
+        "type": "string",
+        "enum": ["bar", "line", "donut", "number", "heatmap"]
+      },
+      "ChartMeasure": {
+        "type": "string",
+        "enum": ["count", "sum", "average", "min", "max", "checked"]
+      },
+      "ChartSettings": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "Default: bar",
+            "$ref": "#/components/schemas/ChartKind"
+          },
+          "measure": {
+            "description": "Default: count",
+            "$ref": "#/components/schemas/ChartMeasure"
+          },
+          "measurePropertyId": {
+            "description": "The number (sum, average, min, max) or checkbox (checked) property measured",
+            "$ref": "#/components/schemas/PropertyRef"
+          },
+          "datePropertyId": {
+            "description": "heatmap: the date property placing pages; default the first date property",
+            "$ref": "#/components/schemas/PropertyRef"
+          },
+          "weeks": {
+            "description": "heatmap: weeks shown, default 26",
+            "type": "integer",
+            "minimum": 4,
+            "maximum": 106
+          },
+          "goal": {
+            "description": "number: drawn as a progress bar toward it",
+            "type": "number"
+          },
+          "cumulative": {
+            "description": "line: a running total",
+            "type": "boolean"
+          },
+          "color": {
+            "description": "One colour for every mark; default the options' colours",
+            "$ref": "#/components/schemas/Color"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ChartSettingsInput": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "Default: bar",
+            "$ref": "#/components/schemas/ChartKind"
+          },
+          "measure": {
+            "description": "Default: count",
+            "$ref": "#/components/schemas/ChartMeasure"
+          },
+          "measurePropertyId": {
+            "description": "The number (sum, average, min, max) or checkbox (checked) property measured",
+            "$ref": "#/components/schemas/PropertyRef"
+          },
+          "datePropertyId": {
+            "description": "heatmap: the date property placing pages; default the first date property",
+            "$ref": "#/components/schemas/PropertyRef"
+          },
+          "weeks": {
+            "description": "heatmap: weeks shown, default 26",
+            "type": "integer",
+            "minimum": 4,
+            "maximum": 106
+          },
+          "goal": {
+            "description": "number: drawn as a progress bar toward it",
+            "type": "number"
+          },
+          "cumulative": {
+            "description": "line: a running total",
+            "type": "boolean"
+          },
+          "color": {
+            "description": "One colour for every mark; default the options' colours",
+            "$ref": "#/components/schemas/Color"
+          }
+        }
       },
       "ChildEntry": {
         "type": "object",
@@ -11766,11 +12440,35 @@
       "DatabaseConfig": {
         "type": "object",
         "properties": {
+          "rows": {
+            "$ref": "#/components/schemas/DatabaseRows"
+          },
+          "pageLayouts": {
+            "$ref": "#/components/schemas/PageLayouts"
+          },
+          "automations": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Automation"
+            }
+          },
           "filter": {
             "default": null,
             "anyOf": [
               {
                 "$ref": "#/components/schemas/FilterNode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "default": null,
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseSource"
               },
               {
                 "type": "null"
@@ -11793,17 +12491,41 @@
             "additionalProperties": {}
           }
         },
-        "required": ["filter", "templateIds", "extra"],
+        "required": ["filter", "source", "templateIds", "extra"],
         "additionalProperties": false
       },
       "DatabaseConfigInput": {
         "type": "object",
         "properties": {
+          "rows": {
+            "$ref": "#/components/schemas/DatabaseRows"
+          },
+          "pageLayouts": {
+            "$ref": "#/components/schemas/PageLayoutsInput"
+          },
+          "automations": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutomationInput"
+            }
+          },
           "filter": {
             "default": null,
             "anyOf": [
               {
                 "$ref": "#/components/schemas/FilterNode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "default": null,
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseSourceInput"
               },
               {
                 "type": "null"
@@ -11985,6 +12707,61 @@
           "deletedAt"
         ],
         "additionalProperties": false
+      },
+      "DatabaseRows": {
+        "type": "string",
+        "enum": ["pages", "records"]
+      },
+      "DatabaseSource": {
+        "type": "object",
+        "properties": {
+          "connector": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "description": "The connector's id, e.g. \"letterboxd\" or \"open-library\"."
+          },
+          "settings": {
+            "default": {},
+            "description": "The connector's settings, e.g. { username }. Never secrets.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 2000
+            }
+          }
+        },
+        "required": ["connector", "settings"],
+        "additionalProperties": false
+      },
+      "DatabaseSourceInput": {
+        "type": "object",
+        "properties": {
+          "connector": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "description": "The connector's id, e.g. \"letterboxd\" or \"open-library\"."
+          },
+          "settings": {
+            "default": {},
+            "description": "The connector's settings, e.g. { username }. Never secrets.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 2000
+            }
+          }
+        },
+        "required": ["connector"]
       },
       "DatabaseSummary": {
         "type": "object",
@@ -13059,6 +13836,135 @@
         ],
         "additionalProperties": false
       },
+      "PageLayout": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "match": {
+            "default": [],
+            "description": "Option names of the `by` property that pick this layout. Empty: the layout for pages no other layout matches.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pinned": {
+            "default": [],
+            "description": "Shown first, in a compact row.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PropertyRef"
+            }
+          },
+          "hidden": {
+            "default": [],
+            "description": "Shown only after \"more\".",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PropertyRef"
+            }
+          }
+        },
+        "required": ["id", "name", "match", "pinned", "hidden"],
+        "additionalProperties": false
+      },
+      "PageLayoutInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "match": {
+            "default": [],
+            "description": "Option names of the `by` property that pick this layout. Empty: the layout for pages no other layout matches.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pinned": {
+            "default": [],
+            "description": "Shown first, in a compact row.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PropertyRef"
+            }
+          },
+          "hidden": {
+            "default": [],
+            "description": "Shown only after \"more\".",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PropertyRef"
+            }
+          }
+        },
+        "required": ["id", "name"]
+      },
+      "PageLayouts": {
+        "type": "object",
+        "properties": {
+          "by": {
+            "default": null,
+            "description": "The select or status property whose value picks a page's layout; null: the first.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PropertyRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "layouts": {
+            "default": [],
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageLayout"
+            }
+          }
+        },
+        "required": ["by", "layouts"],
+        "additionalProperties": false
+      },
+      "PageLayoutsInput": {
+        "type": "object",
+        "properties": {
+          "by": {
+            "default": null,
+            "description": "The select or status property whose value picks a page's layout; null: the first.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PropertyRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "layouts": {
+            "default": [],
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageLayoutInput"
+            }
+          }
+        }
+      },
       "PrincipalType": {
         "type": "string",
         "enum": ["user", "teamspace", "workspace"],
@@ -13125,6 +14031,10 @@
             "maxLength": 16,
             "pattern": "^(?:[A-Za-z][A-Za-z0-9]*)?$"
           },
+          "button": {
+            "description": "button: its label and actions",
+            "$ref": "#/components/schemas/ButtonConfig"
+          },
           "extra": {
             "type": "object",
             "propertyNames": {
@@ -13134,6 +14044,82 @@
           }
         },
         "additionalProperties": false
+      },
+      "PropertyConfigAgentSpecInput": {
+        "type": "object",
+        "properties": {
+          "options": {
+            "description": "select, multiSelect, status",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Uuid"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "color": {
+                  "default": "default",
+                  "$ref": "#/components/schemas/Color"
+                },
+                "group": {
+                  "$ref": "#/components/schemas/StatusGroup"
+                }
+              },
+              "required": ["name"]
+            }
+          },
+          "numberFormat": {
+            "type": "string",
+            "enum": ["number", "integer", "commas", "percent", "currency"]
+          },
+          "decimals": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "currency": {
+            "description": "ISO 4217 code, with numberFormat currency",
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "includeTime": {
+            "description": "date: values carry a time",
+            "type": "boolean"
+          },
+          "range": {
+            "description": "date: values may carry an end (start/end)",
+            "type": "boolean"
+          },
+          "relation": {
+            "$ref": "#/components/schemas/RelationConfigInput"
+          },
+          "rollup": {
+            "$ref": "#/components/schemas/RollupConfigInput"
+          },
+          "expression": {
+            "description": "formula: an Obsidian Bases expression",
+            "type": "string"
+          },
+          "prefix": {
+            "description": "uniqueId: shown before the number (\"LYD\" → LYD-12)",
+            "type": "string",
+            "maxLength": 16,
+            "pattern": "^(?:[A-Za-z][A-Za-z0-9]*)?$"
+          },
+          "extra": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        }
       },
       "PropertyConfigInput": {
         "type": "object",
@@ -13183,6 +14169,10 @@
             "type": "string",
             "maxLength": 16,
             "pattern": "^(?:[A-Za-z][A-Za-z0-9]*)?$"
+          },
+          "button": {
+            "description": "button: its label and actions",
+            "$ref": "#/components/schemas/ButtonConfigInput"
           },
           "extra": {
             "type": "object",
@@ -13260,6 +14250,10 @@
             "maxLength": 16,
             "pattern": "^(?:[A-Za-z][A-Za-z0-9]*)?$"
           },
+          "button": {
+            "description": "button: its label and actions",
+            "$ref": "#/components/schemas/ButtonConfigInput"
+          },
           "extra": {
             "type": "object",
             "propertyNames": {
@@ -13298,7 +14292,8 @@
           "createdTime",
           "updatedTime",
           "createdBy",
-          "updatedBy"
+          "updatedBy",
+          "button"
         ]
       },
       "PropertyValue": {
@@ -13685,6 +14680,17 @@
             "default": "many",
             "type": "string",
             "enum": ["one", "many"]
+          },
+          "filter": {
+            "description": "Limits the pages offered when picking a value: a filter over the related database's properties.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilterNode"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": ["databaseId", "twoWay", "reversePropertyId", "limit"],
@@ -13717,6 +14723,17 @@
             "default": "many",
             "type": "string",
             "enum": ["one", "many"]
+          },
+          "filter": {
+            "description": "Limits the pages offered when picking a value: a filter over the related database's properties.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilterNode"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": ["databaseId"]
@@ -15009,6 +16026,11 @@
             "type": "string",
             "enum": ["cover", "contain"]
           },
+          "coverStyle": {
+            "description": "board: the card image drawn flat (default), as a book or as a video cassette",
+            "type": "string",
+            "enum": ["flat", "book", "cassette"]
+          },
           "coverAspectRatio": {
             "type": "number",
             "minimum": 0.1,
@@ -15097,6 +16119,11 @@
           "coverFit": {
             "type": "string",
             "enum": ["cover", "contain"]
+          },
+          "coverStyle": {
+            "description": "board: the card image drawn flat (default), as a book or as a video cassette",
+            "type": "string",
+            "enum": ["flat", "book", "cassette"]
           },
           "coverAspectRatio": {
             "type": "number",
@@ -15331,93 +16358,6 @@
         },
         "required": ["id", "name", "slug", "image", "role", "createdAt", "updatedAt"],
         "additionalProperties": false
-      },
-      "ChartKind": {
-        "type": "string",
-        "enum": ["bar", "line", "donut", "number", "heatmap"]
-      },
-      "ChartMeasure": {
-        "type": "string",
-        "enum": ["count", "sum", "average", "min", "max", "checked"]
-      },
-      "ChartSettings": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "description": "Default: bar",
-            "$ref": "#/components/schemas/ChartKind"
-          },
-          "measure": {
-            "description": "Default: count",
-            "$ref": "#/components/schemas/ChartMeasure"
-          },
-          "measurePropertyId": {
-            "description": "The number (sum, average, min, max) or checkbox (checked) property measured",
-            "$ref": "#/components/schemas/PropertyRef"
-          },
-          "datePropertyId": {
-            "description": "heatmap: the date property placing pages; default the first date property",
-            "$ref": "#/components/schemas/PropertyRef"
-          },
-          "weeks": {
-            "description": "heatmap: weeks shown, default 26",
-            "type": "integer",
-            "minimum": 4,
-            "maximum": 106
-          },
-          "goal": {
-            "description": "number: drawn as a progress bar toward it",
-            "type": "number"
-          },
-          "cumulative": {
-            "description": "line: a running total",
-            "type": "boolean"
-          },
-          "color": {
-            "description": "One colour for every mark; default the options' colours",
-            "$ref": "#/components/schemas/Color"
-          }
-        },
-        "additionalProperties": false
-      },
-      "ChartSettingsInput": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "description": "Default: bar",
-            "$ref": "#/components/schemas/ChartKind"
-          },
-          "measure": {
-            "description": "Default: count",
-            "$ref": "#/components/schemas/ChartMeasure"
-          },
-          "measurePropertyId": {
-            "description": "The number (sum, average, min, max) or checkbox (checked) property measured",
-            "$ref": "#/components/schemas/PropertyRef"
-          },
-          "datePropertyId": {
-            "description": "heatmap: the date property placing pages; default the first date property",
-            "$ref": "#/components/schemas/PropertyRef"
-          },
-          "weeks": {
-            "description": "heatmap: weeks shown, default 26",
-            "type": "integer",
-            "minimum": 4,
-            "maximum": 106
-          },
-          "goal": {
-            "description": "number: drawn as a progress bar toward it",
-            "type": "number"
-          },
-          "cumulative": {
-            "description": "line: a running total",
-            "type": "boolean"
-          },
-          "color": {
-            "description": "One colour for every mark; default the options' colours",
-            "$ref": "#/components/schemas/Color"
-          }
-        }
       }
     },
     "parameters": {

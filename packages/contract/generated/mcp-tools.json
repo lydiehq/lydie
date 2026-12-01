@@ -3810,9 +3810,10 @@
           "template": {
             "type": "string",
             "enum": [
-              "reading-list"
+              "reading-list",
+              "recipes"
             ],
-            "description": "Which template: reading-list (reading list)."
+            "description": "Which template: reading-list (reading list), recipes (recipe book)."
           },
           "parentId": {
             "default": null,

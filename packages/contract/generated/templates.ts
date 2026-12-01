@@ -6,7 +6,7 @@ export const TEMPLATE_BUNDLES: Record<string, TemplateBundle> = {
   "reading-list": {
     "slug": "reading-list",
     "title": "Reading list",
-    "description": "Keep track of the books you want to read, are reading and have read. A shelf of covers by status, a table of every book, and the ones you finished with your rating.",
+    "description": "Keep track of the books you want to read, are reading and have finished, on a shelf of covers filled in from Open Library.",
     "icon": "📚",
     "pageCount": 10,
     "rootId": "01a231cd-af98-7635-9dd1-1cf98e0aa1bd",
@@ -570,6 +570,523 @@ export const TEMPLATE_BUNDLES: Record<string, TemplateBundle> = {
                   },
                   {
                     "propertyId": "01a231cd-afd5-7526-904b-18d13be0ce79",
+                    "visible": false
+                  }
+                ],
+                "limit": null,
+                "summaries": {},
+                "layout": {},
+                "extra": {}
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "recipes": {
+    "slug": "recipes",
+    "title": "Recipe book",
+    "description": "Collect the recipes you cook, each a page with an ingredient checklist and the method, sorted by course, with a view of everything ready in 30 minutes.",
+    "icon": "🍲",
+    "pageCount": 10,
+    "rootId": "01a233eb-e3f4-70be-8c5a-383a49aa7adf",
+    "pages": [
+      {
+        "id": "01a233eb-e3f4-70be-8c5a-383a49aa7adf",
+        "parentId": null,
+        "title": "Recipe book",
+        "properties": {
+          "icon": "🍲"
+        },
+        "markdown": "\nRecipes you cook, and the ones you want to try, each on a page of its own.\n\n![[Recipes.base]]\n\n## How it works\n\n- Each recipe is a page: the ingredients as a checklist to tick off while you cook, then the method. Open one to change it or keep notes on how it went.\n- **Course** puts a recipe in a column of **By course**. **Status** says whether you want to try it, have made it, or it is a favourite.\n- **Minutes** is the total time, start to finish. The cards show it as **Time**, and **Quick** lists everything that takes 30 minutes or less.\n- Set **Last made** when you cook something, to see what you have not made in a while.\n- Found a recipe online? Press **New** in [[Recipes]], paste it in, and put the link in **Source**.\n\n## Make it yours\n\n- Add a property for anything else you want to keep: the cost, the equipment, who taught it to you.\n- Delete the example recipes once you have added a few of your own.\n"
+      },
+      {
+        "id": "01a233eb-e40b-74e5-a188-139ddc0e935f",
+        "parentId": "01a233eb-e3f4-70be-8c5a-383a49aa7adf",
+        "title": "Recipes",
+        "properties": {},
+        "markdown": ""
+      },
+      {
+        "id": "01a233eb-e456-7743-9cc9-45cfec94032b",
+        "parentId": "01a233eb-e40b-74e5-a188-139ddc0e935f",
+        "title": "Frikadeller",
+        "properties": {
+          "icon": "🧆",
+          "Course": "Main",
+          "Status": "Favourite",
+          "Minutes": 60,
+          "Serves": 4,
+          "Tags": [
+            "Danish",
+            "Weeknight"
+          ],
+          "Last made": "2026-11-22"
+        },
+        "markdown": "\nDanish meatballs, fried in butter. Soft inside, browned outside.\n\n## Ingredients\n\n- [ ] 500 g minced pork (or half pork, half veal)\n- [ ] 1 small onion, finely grated\n- [ ] 1 egg\n- [ ] 3 tbsp plain flour\n- [ ] 150 ml milk\n- [ ] 1 tsp salt\n- [ ] ½ tsp ground black pepper\n- [ ] 30 g butter, for frying\n\n## Method\n\n1. Stir the mince and the salt together in a bowl for a minute, until the meat turns sticky.\n2. Add the onion, egg, flour and pepper. Stir in the milk a little at a time, until the mixture is soft but still holds its shape.\n3. Cover and leave it in the fridge for 30 minutes. It is easier to shape when it has rested.\n4. Melt the butter in a large frying pan over medium heat until it foams.\n5. Shape oval meatballs with a tablespoon dipped in the hot butter, about 5 cm long, and press them a little flat in the pan.\n6. Fry for 4–5 minutes on each side, until they are brown and cooked through, with no pink in the middle.\n\n## Notes\n\n- Fry a small piece first and taste it, then adjust the salt and pepper.\n- Serve hot with boiled potatoes, brown gravy and pickled red cabbage, or cold on rye bread with pickled cucumber.\n"
+      },
+      {
+        "id": "01a233eb-e460-7029-b70c-bf08ad80780c",
+        "parentId": "01a233eb-e40b-74e5-a188-139ddc0e935f",
+        "title": "Æblekage",
+        "properties": {
+          "icon": "🍎",
+          "Course": "Dessert",
+          "Status": "Favourite",
+          "Minutes": 60,
+          "Serves": 6,
+          "Tags": [
+            "Danish",
+            "Vegetarian",
+            "Make ahead"
+          ],
+          "Last made": "2026-10-12"
+        },
+        "markdown": "\nDanish apple trifle: layers of apple compote and buttery toasted crumbs, under whipped cream.\n\n## Ingredients\n\n- [ ] 1 kg sour cooking apples, such as Bramley or Belle de Boskoop\n- [ ] 100 ml water\n- [ ] 75 g sugar, for the apples\n- [ ] 1 tsp vanilla sugar or vanilla extract\n- [ ] 50 g butter\n- [ ] 100 g dried breadcrumbs\n- [ ] 50 g sugar, for the crumbs\n- [ ] 100 g macaroons or amaretti, crushed\n- [ ] 300 ml whipping cream\n- [ ] Redcurrant jelly, to finish (optional)\n\n## Method\n\n1. Peel, core and chop the apples. Simmer them with the water, sugar and vanilla in a covered pan for 15–20 minutes, until soft. Mash to a rough compote and let it cool completely.\n2. Melt the butter in a frying pan. Add the breadcrumbs and sugar and toast them over medium heat for 5–8 minutes, stirring all the time, until golden and crisp. Let them cool, then stir in the crushed macaroons.\n3. Whip the cream to soft peaks.\n4. In a glass bowl, layer crumbs, apple, crumbs, apple, and finish with crumbs.\n5. Spread the cream on top and dot it with redcurrant jelly.\n\n## Notes\n\n- Taste the compote before it cools: sour apples may need a little more sugar.\n- Assemble it up to a few hours before serving. The crumbs soften the longer it stands.\n"
+      },
+      {
+        "id": "01a233eb-e468-7145-bb01-943654a92eea",
+        "parentId": "01a233eb-e40b-74e5-a188-139ddc0e935f",
+        "title": "Shakshuka",
+        "properties": {
+          "icon": "🍳",
+          "Course": "Breakfast",
+          "Status": "Want to try",
+          "Minutes": 30,
+          "Serves": 2,
+          "Tags": [
+            "Vegetarian",
+            "Weeknight"
+          ]
+        },
+        "markdown": "\nEggs poached in a spiced tomato and pepper sauce, cooked and served in one pan.\n\n## Ingredients\n\n- [ ] 2 tbsp olive oil\n- [ ] 1 onion, sliced\n- [ ] 1 red pepper, sliced\n- [ ] 2 garlic cloves, sliced\n- [ ] 1 tsp ground cumin\n- [ ] 1 tsp sweet paprika\n- [ ] ¼ tsp chilli flakes (optional)\n- [ ] 2 tins chopped tomatoes (400 g each)\n- [ ] ½ tsp sugar\n- [ ] Salt and black pepper\n- [ ] 4 eggs\n- [ ] A handful of parsley or coriander, chopped\n- [ ] 50 g feta (optional)\n\n## Method\n\n1. Heat the oil in a wide frying pan that has a lid, over medium heat. Cook the onion and pepper for 8–10 minutes, until soft.\n2. Add the garlic, cumin, paprika and chilli and cook for 1 minute, stirring.\n3. Add the tomatoes, sugar and a good pinch of salt and pepper. Simmer for about 10 minutes, until the sauce has thickened.\n4. Make four hollows in the sauce with a spoon and crack an egg into each.\n5. Turn the heat to low, cover, and cook for 6–8 minutes, until the whites are set and the yolks still soft.\n6. Scatter over the herbs and crumble on the feta. Serve from the pan, with bread.\n\n## Notes\n\n- If the sauce gets too thick before the eggs go in, add a splash of water.\n"
+      },
+      {
+        "id": "01a233eb-e46e-73e0-b655-0feaa0e9f9df",
+        "parentId": "01a233eb-e40b-74e5-a188-139ddc0e935f",
+        "title": "Fluffy pancakes",
+        "properties": {
+          "icon": "🥞",
+          "Course": "Breakfast",
+          "Status": "Made it",
+          "Minutes": 25,
+          "Serves": 3,
+          "Tags": [
+            "Vegetarian"
+          ],
+          "Last made": "2026-11-29"
+        },
+        "markdown": "\nThick, American-style pancakes. Makes about 10.\n\n## Ingredients\n\n- [ ] 200 g plain flour\n- [ ] 2 tsp baking powder\n- [ ] 1 tbsp sugar\n- [ ] A pinch of salt\n- [ ] 2 eggs\n- [ ] 250 ml milk\n- [ ] 30 g butter, melted, plus a little for the pan\n\n## Method\n\n1. Whisk the flour, baking powder, sugar and salt together in a large bowl.\n2. In a jug, whisk the eggs, milk and melted butter.\n3. Pour the wet ingredients into the dry ones and stir only until there is no dry flour left. A few lumps are fine. Let the batter rest for 5 minutes.\n4. Heat a non-stick frying pan over medium heat and wipe it with a little butter.\n5. Pour in about 3 tablespoons of batter per pancake. Cook for about 2 minutes, until bubbles appear on top and the edges look set, then flip and cook for 1–2 minutes more.\n6. Keep them warm in a low oven while you cook the rest.\n\n## Notes\n\n- Overmixing makes them flat and tough: stop stirring as soon as the flour is wet.\n- Good with berries and maple syrup, or with bacon.\n"
+      },
+      {
+        "id": "01a233eb-e479-7796-a1a9-34ef17e4289f",
+        "parentId": "01a233eb-e40b-74e5-a188-139ddc0e935f",
+        "title": "Roast chicken with lemon and garlic",
+        "properties": {
+          "icon": "🍗",
+          "Course": "Main",
+          "Status": "Favourite",
+          "Minutes": 105,
+          "Serves": 4,
+          "Tags": [
+            "Weekend"
+          ],
+          "Last made": "2026-11-15"
+        },
+        "markdown": "\nA whole chicken roasted with lemon, garlic and thyme. The pan juices make the sauce.\n\n## Ingredients\n\n- [ ] 1 whole chicken, about 1.6 kg\n- [ ] 1 lemon\n- [ ] 1 head of garlic\n- [ ] A few sprigs of thyme\n- [ ] 2 tbsp olive oil\n- [ ] Salt and black pepper\n\n## Method\n\n1. Take the chicken out of the fridge 30 minutes before cooking. Heat the oven to 200 °C (180 °C fan).\n2. Pat the chicken dry with kitchen paper. Halve the lemon, and cut the garlic in half across the middle.\n3. Put the lemon, one half of the garlic and the thyme inside the chicken.\n4. Rub the chicken all over with the oil and season it well with salt and pepper.\n5. Put it breast up in a roasting tin with the other half of the garlic, cut side down.\n6. Roast for about 1 hour 20 minutes, until the juices run clear when you pierce the thickest part of the thigh, or a thermometer there reads 75 °C.\n7. Lift it onto a board, cover loosely with foil and rest for 10–15 minutes before carving.\n\n## Notes\n\n- Squeeze the soft roasted garlic into the pan juices and stir: that is the sauce.\n- For a different size, roast for 20 minutes per 500 g plus 20 minutes.\n"
+      },
+      {
+        "id": "01a233eb-e481-75e8-9fc6-5789e51c5e31",
+        "parentId": "01a233eb-e40b-74e5-a188-139ddc0e935f",
+        "title": "Red lentil dal",
+        "properties": {
+          "icon": "🍛",
+          "Course": "Main",
+          "Status": "Made it",
+          "Minutes": 40,
+          "Serves": 4,
+          "Tags": [
+            "Vegan",
+            "Weeknight",
+            "Make ahead"
+          ],
+          "Last made": "2026-11-26"
+        },
+        "markdown": "\nRed lentils simmered with turmeric, finished with fried onion, garlic, ginger and spices.\n\n## Ingredients\n\n- [ ] 250 g red lentils, rinsed\n- [ ] 1 litre water\n- [ ] 1 tsp ground turmeric\n- [ ] 1 tsp salt\n- [ ] 2 tbsp vegetable oil\n- [ ] 1 tsp cumin seeds\n- [ ] 1 onion, finely chopped\n- [ ] 3 garlic cloves, chopped\n- [ ] 2 cm fresh ginger, grated\n- [ ] 1 green chilli, chopped (optional)\n- [ ] 2 tomatoes, chopped\n- [ ] 1 tsp garam masala\n- [ ] Juice of ½ lemon\n- [ ] A handful of coriander, chopped\n\n## Method\n\n1. Put the lentils, water and turmeric in a saucepan and bring to the boil. Skim off the foam, then simmer, partly covered, for 20–25 minutes, stirring now and then, until the lentils are soft and falling apart. Add a splash of water if it gets too thick. Stir in the salt.\n2. Meanwhile, heat the oil in a frying pan over medium heat. Add the cumin seeds and let them sizzle for 30 seconds.\n3. Add the onion and fry for 8–10 minutes, until golden.\n4. Add the garlic, ginger and chilli and cook for 1 minute, then the tomatoes, and cook for about 5 minutes, until soft.\n5. Stir everything into the lentils with the garam masala and simmer for 5 minutes more.\n6. Stir in the lemon juice, taste for salt, and scatter over the coriander.\n\n## Notes\n\n- Serve with rice or flatbread.\n- It thickens as it stands and keeps for 3 days in the fridge. Loosen it with water when you reheat it.\n"
+      },
+      {
+        "id": "01a233eb-e488-740c-b9cd-2b87f84ef740",
+        "parentId": "01a233eb-e40b-74e5-a188-139ddc0e935f",
+        "title": "Guacamole",
+        "properties": {
+          "icon": "🥑",
+          "Course": "Side",
+          "Status": "Made it",
+          "Minutes": 10,
+          "Serves": 4,
+          "Tags": [
+            "Vegan"
+          ],
+          "Last made": "2026-11-08"
+        },
+        "markdown": "\nMashed avocado with lime, onion, tomato, chilli and coriander.\n\n## Ingredients\n\n- [ ] 3 ripe avocados\n- [ ] Juice of 1 lime\n- [ ] ½ small red onion, finely chopped\n- [ ] 1 tomato, seeds removed, diced\n- [ ] 1 small green chilli, finely chopped\n- [ ] A handful of coriander, chopped\n- [ ] ½ tsp salt\n\n## Method\n\n1. Halve the avocados, remove the stones and scoop the flesh into a bowl.\n2. Mash with a fork, leaving some pieces.\n3. Stir in the lime juice and salt, then the onion, tomato, chilli and coriander.\n4. Taste, and add more lime or salt if it needs it.\n\n## Notes\n\n- A ripe avocado gives a little when you press it gently.\n- Best eaten straight away. To keep it for an hour or two, press cling film onto the surface.\n"
+      },
+      {
+        "id": "01a233eb-e492-7093-8a5d-e1f3100de69d",
+        "parentId": "01a233eb-e40b-74e5-a188-139ddc0e935f",
+        "title": "Banana bread",
+        "properties": {
+          "icon": "🍌",
+          "Course": "Baking",
+          "Status": "Want to try",
+          "Minutes": 75,
+          "Serves": 10,
+          "Tags": [
+            "Vegetarian",
+            "Make ahead"
+          ]
+        },
+        "markdown": "\nA moist loaf for very ripe bananas. Makes one loaf, about 10 slices.\n\n## Ingredients\n\n- [ ] 3 very ripe bananas (about 350 g peeled)\n- [ ] 75 g butter, melted\n- [ ] 120 g light brown sugar\n- [ ] 1 egg\n- [ ] 1 tsp vanilla extract\n- [ ] 1 tsp bicarbonate of soda\n- [ ] A pinch of salt\n- [ ] 190 g plain flour\n- [ ] 50 g walnuts, chopped (optional)\n\n## Method\n\n1. Heat the oven to 175 °C (155 °C fan). Grease a 900 g (2 lb) loaf tin and line it with baking paper.\n2. Mash the bananas in a large bowl.\n3. Stir in the melted butter, then the sugar, egg and vanilla.\n4. Sprinkle over the bicarbonate of soda and salt and stir them in. Fold in the flour, and the walnuts, until there is no dry flour left.\n5. Pour into the tin and bake for 55–65 minutes, until a skewer pushed into the middle comes out clean. Cover it with foil if the top browns too fast.\n6. Let it cool in the tin for 10 minutes, then on a rack.\n\n## Notes\n\n- The blacker the bananas, the sweeter the bread.\n- It keeps for 3–4 days wrapped, and slices freeze well.\n"
+      }
+    ],
+    "databases": [
+      {
+        "id": "01a233eb-e40b-74e5-a188-139ddc0e935f",
+        "definition": {
+          "config": {
+            "filter": null,
+            "source": null,
+            "templateIds": [],
+            "extra": {}
+          },
+          "properties": [
+            {
+              "id": "01a233eb-e40b-74e5-a188-139ddc0e9361",
+              "name": "Recipe",
+              "type": "title",
+              "key": "name",
+              "config": {}
+            },
+            {
+              "id": "01a233eb-e421-73fd-a167-59ea8a6e200b",
+              "name": "Course",
+              "type": "select",
+              "key": "Course",
+              "config": {
+                "options": [
+                  {
+                    "id": "01a233eb-e422-7631-ba4c-4c6b2216c278",
+                    "name": "Breakfast",
+                    "color": "yellow"
+                  },
+                  {
+                    "id": "01a233eb-e422-7631-ba4c-4c6b2216c279",
+                    "name": "Main",
+                    "color": "orange"
+                  },
+                  {
+                    "id": "01a233eb-e422-7631-ba4c-4c6b2216c27a",
+                    "name": "Side",
+                    "color": "green"
+                  },
+                  {
+                    "id": "01a233eb-e422-7631-ba4c-4c6b2216c27b",
+                    "name": "Dessert",
+                    "color": "pink"
+                  },
+                  {
+                    "id": "01a233eb-e422-7631-ba4c-4c6b2216c27c",
+                    "name": "Baking",
+                    "color": "brown"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "01a233eb-e426-7602-aae5-d364b4809dba",
+              "name": "Status",
+              "type": "select",
+              "key": "Status",
+              "config": {
+                "options": [
+                  {
+                    "id": "01a233eb-e426-7602-aae5-d364b4809dbb",
+                    "name": "Want to try",
+                    "color": "gray"
+                  },
+                  {
+                    "id": "01a233eb-e426-7602-aae5-d364b4809dbc",
+                    "name": "Made it",
+                    "color": "blue"
+                  },
+                  {
+                    "id": "01a233eb-e426-7602-aae5-d364b4809dbd",
+                    "name": "Favourite",
+                    "color": "red"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "01a233eb-e42a-77e4-a143-323ba75313f4",
+              "name": "Minutes",
+              "type": "number",
+              "key": "Minutes",
+              "config": {
+                "numberFormat": "integer"
+              }
+            },
+            {
+              "id": "01a233eb-e42e-75bf-ae48-4a2d5f72e36d",
+              "name": "Time",
+              "type": "formula",
+              "key": "Time",
+              "config": {
+                "expression": "if(!Minutes, \"\", if(Minutes < 60, Minutes + \" min\", (Minutes / 60).floor() + \" h\" + if(Minutes % 60, \" \" + (Minutes % 60) + \" min\", \"\")))"
+              }
+            },
+            {
+              "id": "01a233eb-e432-77f7-9582-b2612efa6d53",
+              "name": "Serves",
+              "type": "number",
+              "key": "Serves",
+              "config": {
+                "numberFormat": "integer"
+              }
+            },
+            {
+              "id": "01a233eb-e436-75c3-8004-c329a8691fad",
+              "name": "Tags",
+              "type": "multiSelect",
+              "key": "Tags",
+              "config": {
+                "options": [
+                  {
+                    "id": "01a233eb-e436-75c3-8004-c329a8691fae",
+                    "name": "Danish",
+                    "color": "red"
+                  },
+                  {
+                    "id": "01a233eb-e436-75c3-8004-c329a8691faf",
+                    "name": "Vegetarian",
+                    "color": "green"
+                  },
+                  {
+                    "id": "01a233eb-e436-75c3-8004-c329a8691fb0",
+                    "name": "Vegan",
+                    "color": "green"
+                  },
+                  {
+                    "id": "01a233eb-e436-75c3-8004-c329a8691fb1",
+                    "name": "Weeknight",
+                    "color": "blue"
+                  },
+                  {
+                    "id": "01a233eb-e436-75c3-8004-c329a8691fb2",
+                    "name": "Weekend",
+                    "color": "purple"
+                  },
+                  {
+                    "id": "01a233eb-e436-75c3-8004-c329a8691fb3",
+                    "name": "Make ahead",
+                    "color": "brown"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "01a233eb-e439-7327-8b63-0559935ea7d2",
+              "name": "Last made",
+              "type": "date",
+              "key": "Last made",
+              "config": {}
+            },
+            {
+              "id": "01a233eb-e43e-76b0-8400-f0ac91344e26",
+              "name": "Source",
+              "type": "url",
+              "key": "Source",
+              "config": {}
+            }
+          ],
+          "views": [
+            {
+              "id": "01a233eb-e40b-74e5-a188-139ddc0e9362",
+              "name": "By course",
+              "type": "board",
+              "config": {
+                "filter": null,
+                "sorts": [],
+                "groupBy": {
+                  "propertyId": "01a233eb-e421-73fd-a167-59ea8a6e200b",
+                  "direction": "asc"
+                },
+                "subGroupBy": null,
+                "columns": [
+                  {
+                    "propertyId": "01a233eb-e40b-74e5-a188-139ddc0e9361",
+                    "visible": true
+                  },
+                  {
+                    "propertyId": "01a233eb-e42e-75bf-ae48-4a2d5f72e36d",
+                    "visible": true
+                  },
+                  {
+                    "propertyId": "01a233eb-e426-7602-aae5-d364b4809dba",
+                    "visible": true
+                  },
+                  {
+                    "propertyId": "01a233eb-e421-73fd-a167-59ea8a6e200b",
+                    "visible": false
+                  },
+                  {
+                    "propertyId": "01a233eb-e42a-77e4-a143-323ba75313f4",
+                    "visible": false
+                  },
+                  {
+                    "propertyId": "01a233eb-e432-77f7-9582-b2612efa6d53",
+                    "visible": false
+                  },
+                  {
+                    "propertyId": "01a233eb-e436-75c3-8004-c329a8691fad",
+                    "visible": false
+                  },
+                  {
+                    "propertyId": "01a233eb-e439-7327-8b63-0559935ea7d2",
+                    "visible": false
+                  },
+                  {
+                    "propertyId": "01a233eb-e43e-76b0-8400-f0ac91344e26",
+                    "visible": false
+                  }
+                ],
+                "limit": null,
+                "summaries": {},
+                "layout": {},
+                "extra": {}
+              }
+            },
+            {
+              "id": "01a233eb-e44a-75ad-b68d-dc9ee09c0335",
+              "name": "All recipes",
+              "type": "table",
+              "config": {
+                "filter": null,
+                "sorts": [
+                  {
+                    "propertyId": "01a233eb-e421-73fd-a167-59ea8a6e200b",
+                    "direction": "asc"
+                  },
+                  {
+                    "propertyId": "01a233eb-e40b-74e5-a188-139ddc0e9361",
+                    "direction": "asc"
+                  }
+                ],
+                "groupBy": null,
+                "subGroupBy": null,
+                "columns": [
+                  {
+                    "propertyId": "01a233eb-e40b-74e5-a188-139ddc0e9361",
+                    "visible": true,
+                    "width": 280
+                  },
+                  {
+                    "propertyId": "01a233eb-e421-73fd-a167-59ea8a6e200b",
+                    "visible": true
+                  },
+                  {
+                    "propertyId": "01a233eb-e42e-75bf-ae48-4a2d5f72e36d",
+                    "visible": true
+                  },
+                  {
+                    "propertyId": "01a233eb-e432-77f7-9582-b2612efa6d53",
+                    "visible": true
+                  },
+                  {
+                    "propertyId": "01a233eb-e436-75c3-8004-c329a8691fad",
+                    "visible": true,
+                    "width": 240
+                  },
+                  {
+                    "propertyId": "01a233eb-e426-7602-aae5-d364b4809dba",
+                    "visible": true
+                  },
+                  {
+                    "propertyId": "01a233eb-e439-7327-8b63-0559935ea7d2",
+                    "visible": true
+                  },
+                  {
+                    "propertyId": "01a233eb-e42a-77e4-a143-323ba75313f4",
+                    "visible": false
+                  },
+                  {
+                    "propertyId": "01a233eb-e43e-76b0-8400-f0ac91344e26",
+                    "visible": false
+                  }
+                ],
+                "limit": null,
+                "summaries": {},
+                "layout": {},
+                "extra": {}
+              }
+            },
+            {
+              "id": "01a233eb-e44e-75c4-9d0d-44dd54a435ac",
+              "name": "Quick",
+              "type": "table",
+              "config": {
+                "filter": {
+                  "type": "condition",
+                  "propertyId": "01a233eb-e42a-77e4-a143-323ba75313f4",
+                  "op": "lte",
+                  "value": 30
+                },
+                "sorts": [
+                  {
+                    "propertyId": "01a233eb-e42a-77e4-a143-323ba75313f4",
+                    "direction": "asc"
+                  }
+                ],
+                "groupBy": null,
+                "subGroupBy": null,
+                "columns": [
+                  {
+                    "propertyId": "01a233eb-e40b-74e5-a188-139ddc0e9361",
+                    "visible": true,
+                    "width": 280
+                  },
+                  {
+                    "propertyId": "01a233eb-e42e-75bf-ae48-4a2d5f72e36d",
+                    "visible": true
+                  },
+                  {
+                    "propertyId": "01a233eb-e421-73fd-a167-59ea8a6e200b",
+                    "visible": true
+                  },
+                  {
+                    "propertyId": "01a233eb-e432-77f7-9582-b2612efa6d53",
+                    "visible": true
+                  },
+                  {
+                    "propertyId": "01a233eb-e436-75c3-8004-c329a8691fad",
+                    "visible": true,
+                    "width": 240
+                  },
+                  {
+                    "propertyId": "01a233eb-e426-7602-aae5-d364b4809dba",
+                    "visible": false
+                  },
+                  {
+                    "propertyId": "01a233eb-e42a-77e4-a143-323ba75313f4",
+                    "visible": false
+                  },
+                  {
+                    "propertyId": "01a233eb-e439-7327-8b63-0559935ea7d2",
+                    "visible": false
+                  },
+                  {
+                    "propertyId": "01a233eb-e43e-76b0-8400-f0ac91344e26",
                     "visible": false
                   }
                 ],

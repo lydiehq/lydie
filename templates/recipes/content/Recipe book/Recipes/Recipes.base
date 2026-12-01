@@ -1,0 +1,219 @@
+filters:
+  and:
+    - file.inFolder("Recipe book/Recipes")
+formulas:
+  Time: if(!Minutes, "", if(Minutes < 60, Minutes + " min", (Minutes / 60).floor() + " h" + if(Minutes % 60, " " + (Minutes % 60) + " min", "")))
+properties:
+  file.name:
+    displayName: Recipe
+  note.Course:
+    displayName: Course
+  note.Status:
+    displayName: Status
+  note.Minutes:
+    displayName: Minutes
+  formula.Time:
+    displayName: Time
+  note.Serves:
+    displayName: Serves
+  note.Tags:
+    displayName: Tags
+  note.Last made:
+    displayName: Last made
+  note.Source:
+    displayName: Source
+views:
+  - type: kanban
+    name: By course
+    order:
+      - file.name
+      - formula.Time
+      - note.Status
+    groupBy:
+      property: note.Course
+      direction: ASC
+    lydie:
+      id: 01a233eb-e40b-74e5-a188-139ddc0e9362
+      columns:
+        - propertyId: 01a233eb-e40b-74e5-a188-139ddc0e9361
+          visible: true
+        - propertyId: 01a233eb-e42e-75bf-ae48-4a2d5f72e36d
+          visible: true
+        - propertyId: 01a233eb-e426-7602-aae5-d364b4809dba
+          visible: true
+        - propertyId: 01a233eb-e421-73fd-a167-59ea8a6e200b
+          visible: false
+        - propertyId: 01a233eb-e42a-77e4-a143-323ba75313f4
+          visible: false
+        - propertyId: 01a233eb-e432-77f7-9582-b2612efa6d53
+          visible: false
+        - propertyId: 01a233eb-e436-75c3-8004-c329a8691fad
+          visible: false
+        - propertyId: 01a233eb-e439-7327-8b63-0559935ea7d2
+          visible: false
+        - propertyId: 01a233eb-e43e-76b0-8400-f0ac91344e26
+          visible: false
+  - type: table
+    name: All recipes
+    order:
+      - file.name
+      - note.Course
+      - formula.Time
+      - note.Serves
+      - note.Tags
+      - note.Status
+      - note.Last made
+    sort:
+      - property: note.Course
+        direction: ASC
+      - property: file.name
+        direction: ASC
+    columnSize:
+      file.name: 280
+      note.Tags: 240
+    lydie:
+      id: 01a233eb-e44a-75ad-b68d-dc9ee09c0335
+      columns:
+        - propertyId: 01a233eb-e40b-74e5-a188-139ddc0e9361
+          visible: true
+          width: 280
+        - propertyId: 01a233eb-e421-73fd-a167-59ea8a6e200b
+          visible: true
+        - propertyId: 01a233eb-e42e-75bf-ae48-4a2d5f72e36d
+          visible: true
+        - propertyId: 01a233eb-e432-77f7-9582-b2612efa6d53
+          visible: true
+        - propertyId: 01a233eb-e436-75c3-8004-c329a8691fad
+          visible: true
+          width: 240
+        - propertyId: 01a233eb-e426-7602-aae5-d364b4809dba
+          visible: true
+        - propertyId: 01a233eb-e439-7327-8b63-0559935ea7d2
+          visible: true
+        - propertyId: 01a233eb-e42a-77e4-a143-323ba75313f4
+          visible: false
+        - propertyId: 01a233eb-e43e-76b0-8400-f0ac91344e26
+          visible: false
+  - type: table
+    name: Quick
+    filters:
+      and:
+        - Minutes <= 30
+    order:
+      - file.name
+      - formula.Time
+      - note.Course
+      - note.Serves
+      - note.Tags
+    sort:
+      - property: note.Minutes
+        direction: ASC
+    columnSize:
+      file.name: 280
+      note.Tags: 240
+    lydie:
+      id: 01a233eb-e44e-75c4-9d0d-44dd54a435ac
+      filter:
+        type: condition
+        propertyId: 01a233eb-e42a-77e4-a143-323ba75313f4
+        op: lte
+        value: 30
+      columns:
+        - propertyId: 01a233eb-e40b-74e5-a188-139ddc0e9361
+          visible: true
+          width: 280
+        - propertyId: 01a233eb-e42e-75bf-ae48-4a2d5f72e36d
+          visible: true
+        - propertyId: 01a233eb-e421-73fd-a167-59ea8a6e200b
+          visible: true
+        - propertyId: 01a233eb-e432-77f7-9582-b2612efa6d53
+          visible: true
+        - propertyId: 01a233eb-e436-75c3-8004-c329a8691fad
+          visible: true
+          width: 240
+        - propertyId: 01a233eb-e426-7602-aae5-d364b4809dba
+          visible: false
+        - propertyId: 01a233eb-e42a-77e4-a143-323ba75313f4
+          visible: false
+        - propertyId: 01a233eb-e439-7327-8b63-0559935ea7d2
+          visible: false
+        - propertyId: 01a233eb-e43e-76b0-8400-f0ac91344e26
+          visible: false
+lydie:
+  version: 1
+  id: 01a233eb-e40b-74e5-a188-139ddc0e935f
+  properties:
+    - id: 01a233eb-e40b-74e5-a188-139ddc0e9361
+      ref: file.name
+      type: title
+    - id: 01a233eb-e421-73fd-a167-59ea8a6e200b
+      ref: note.Course
+      type: select
+      options:
+        - id: 01a233eb-e422-7631-ba4c-4c6b2216c278
+          name: Breakfast
+          color: yellow
+        - id: 01a233eb-e422-7631-ba4c-4c6b2216c279
+          name: Main
+          color: orange
+        - id: 01a233eb-e422-7631-ba4c-4c6b2216c27a
+          name: Side
+          color: green
+        - id: 01a233eb-e422-7631-ba4c-4c6b2216c27b
+          name: Dessert
+          color: pink
+        - id: 01a233eb-e422-7631-ba4c-4c6b2216c27c
+          name: Baking
+          color: brown
+    - id: 01a233eb-e426-7602-aae5-d364b4809dba
+      ref: note.Status
+      type: select
+      options:
+        - id: 01a233eb-e426-7602-aae5-d364b4809dbb
+          name: Want to try
+          color: gray
+        - id: 01a233eb-e426-7602-aae5-d364b4809dbc
+          name: Made it
+          color: blue
+        - id: 01a233eb-e426-7602-aae5-d364b4809dbd
+          name: Favourite
+          color: red
+    - id: 01a233eb-e42a-77e4-a143-323ba75313f4
+      ref: note.Minutes
+      type: number
+      numberFormat: integer
+    - id: 01a233eb-e42e-75bf-ae48-4a2d5f72e36d
+      ref: formula.Time
+      type: formula
+    - id: 01a233eb-e432-77f7-9582-b2612efa6d53
+      ref: note.Serves
+      type: number
+      numberFormat: integer
+    - id: 01a233eb-e436-75c3-8004-c329a8691fad
+      ref: note.Tags
+      type: multiSelect
+      options:
+        - id: 01a233eb-e436-75c3-8004-c329a8691fae
+          name: Danish
+          color: red
+        - id: 01a233eb-e436-75c3-8004-c329a8691faf
+          name: Vegetarian
+          color: green
+        - id: 01a233eb-e436-75c3-8004-c329a8691fb0
+          name: Vegan
+          color: green
+        - id: 01a233eb-e436-75c3-8004-c329a8691fb1
+          name: Weeknight
+          color: blue
+        - id: 01a233eb-e436-75c3-8004-c329a8691fb2
+          name: Weekend
+          color: purple
+        - id: 01a233eb-e436-75c3-8004-c329a8691fb3
+          name: Make ahead
+          color: brown
+    - id: 01a233eb-e439-7327-8b63-0559935ea7d2
+      ref: note.Last made
+      type: date
+    - id: 01a233eb-e43e-76b0-8400-f0ac91344e26
+      ref: note.Source
+      type: url

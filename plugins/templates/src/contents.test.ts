@@ -12,4 +12,12 @@ describe("contentsOf", () => {
       "8 example pages to start from",
     ]);
   });
+
+  it("says what the recipe book adds", () => {
+    expect(contentsOf(templateBundle("recipes")!)).toEqual([
+      "Recipe book, a page on how to use it",
+      "Recipes, a collection with By course, All recipes and Quick",
+      "8 example pages to start from",
+    ]);
+  });
 });

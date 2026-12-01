@@ -118,6 +118,67 @@ describe("template.install (LYD-502)", () => {
   });
 });
 
+describe("template.install: recipes", () => {
+  const recipes = templateBundle("recipes")!;
+  const recipeIds = new Set<string>();
+  JSON.stringify(recipes, (_, v: unknown) => {
+    if (typeof v === "string" && /^[0-9a-f-]{36}$/.test(v)) recipeIds.add(v);
+    return v;
+  });
+
+  it("adds the recipe book with working views, its formula and links on the copy", async () => {
+    const { ops, runtime } = setup();
+    runtime.history.clear();
+    const { document, documents } = await ops.template.install({
+      workspaceId: WS,
+      template: "recipes",
+    });
+    expect(document.title).toBe("Recipe book");
+    expect(documents).toBe(recipes.pages.length);
+    const { entries } = await ops.doc.listTree({ workspaceId: WS });
+    for (const e of entries) expect(recipeIds.has(e.id)).toBe(false);
+
+    const collection = entries.find((e) => e.title === "Recipes")!;
+    const def = await ops.database.get({ id: collection.id });
+    expect(def.views.map((v) => [v.name, v.type])).toEqual([
+      ["By course", "board"],
+      ["All recipes", "table"],
+      ["Quick", "table"],
+    ]);
+    for (const p of def.properties) expect(recipeIds.has(p.id)).toBe(false);
+    const time = def.properties.find((p) => p.name === "Time")!;
+
+    const quick = def.views.find((v) => v.name === "Quick")!;
+    const fast = await ops.database.query({ databaseId: collection.id, viewId: quick.id });
+    expect(fast.rows.map((r) => [r.title, r.computed[time.id]])).toEqual([
+      ["Guacamole", "10 min"],
+      ["Fluffy pancakes", "25 min"],
+      ["Shakshuka", "30 min"],
+    ]);
+    const board = def.views.find((v) => v.name === "By course")!;
+    const all = await ops.database.query({ databaseId: collection.id, viewId: board.id });
+    const chicken = all.rows.find((r) => r.title.startsWith("Roast chicken"))!;
+    expect(chicken.computed[time.id]).toBe("1 h 45 min");
+    expect(chicken.properties).toMatchObject({ Course: "Main", Status: "Favourite", Serves: 4 });
+
+    const { body } = await ops.doc.get({ id: document.id });
+    expect(body?.markdown).toContain("![[Recipe book/Recipes.base]]");
+    const { links } = await ops.doc.outgoingLinks({ id: document.id });
+    expect(links.length).toBe(2);
+    for (const link of links) expect(link.target?.id).toBe(collection.id);
+
+    // Ingredients are a checklist, the method numbered steps.
+    const frikadeller = entries.find((e) => e.title === "Frikadeller")!;
+    const page = await ops.doc.get({ id: frikadeller.id });
+    expect(page.document.properties).toMatchObject({ icon: "🧆" });
+    expect(page.body?.markdown).toContain("- [ ] 500 g minced pork");
+    expect(page.body?.markdown).toContain("1. Stir the mince");
+
+    expect(await runtime.history.undo()).toBe(true);
+    expect((await ops.doc.listTree({ workspaceId: WS })).entries).toEqual([]);
+  });
+});
+
 describe("template helpers", () => {
   const id = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, "0")}`;
   // Two collections related to each other, and a page linking to a row.

@@ -5,8 +5,15 @@ export const TEMPLATE_CATALOG = [
   {
     "slug": "reading-list",
     "title": "Reading list",
-    "description": "Keep track of the books you want to read, are reading and have read. A shelf of covers by status, a table of every book, and the ones you finished with your rating.",
+    "description": "Keep track of the books you want to read, are reading and have finished, on a shelf of covers filled in from Open Library.",
     "icon": "📚",
+    "pageCount": 10
+  },
+  {
+    "slug": "recipes",
+    "title": "Recipe book",
+    "description": "Collect the recipes you cook, each a page with an ingredient checklist and the method, sorted by course, with a view of everything ready in 30 minutes.",
+    "icon": "🍲",
     "pageCount": 10
   }
 ] as const;

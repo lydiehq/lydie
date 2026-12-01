@@ -3114,7 +3114,7 @@
           "type": "string",
           "required": true,
           "nullable": false,
-          "description": "Which template: reading-list (reading list)."
+          "description": "Which template: reading-list (reading list), recipes (recipe book)."
         }
       ],
       "flags": [
