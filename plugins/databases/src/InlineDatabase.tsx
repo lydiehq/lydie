@@ -39,8 +39,17 @@ export function InlineDatabase({ target, sourceId }: { target: string; sourceId?
   const { data: databases, isLoading } = useQuery("database.list", {
     workspaceId: workspace.workspaceId,
   });
+  // The collection the page's own embed link resolved to (a path such as
+  // `Reading list 2/Books.base` tells two collections with one title apart), else the first
+  // collection with the name.
+  const { data: links } = useQuery("doc.links", sourceId ? { id: sourceId } : null);
+  const written = target.split("#")[0]!.trim().toLowerCase();
+  const linked = links.find(
+    (l) => l.kind === "embed" && l.targetRef.trim().toLowerCase() === written,
+  )?.target?.id;
   const match = parsed
-    ? databases.find((d) => d.title.toLowerCase() === parsed.name.toLowerCase())
+    ? (databases.find((d) => d.id === linked) ??
+      databases.find((d) => d.title.toLowerCase() === parsed.name.toLowerCase()))
     : undefined;
   const { definition } = useDatabase(match?.id ?? null);
   const sourceIsCollection = useIsDatabase(sourceId);
