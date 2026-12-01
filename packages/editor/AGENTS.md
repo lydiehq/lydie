@@ -179,7 +179,9 @@ React:
 - Building blocks for plugin extensions (plugins reach TipTap/ProseMirror only through here):
   `Extension`, `getMarkRange`, `EditorState` (for headless tests), `Plugin`, `PluginKey`,
   `NodeSelection`, `TextSelection`, `Decoration`, `DecorationSet`, `Step`, `StepMap`, `Mapping`,
-  `Fragment`, `Slice`, `dropPoint` (where a slice fits near a position), `Suggestion`, `SuggestionPopup`; `changedRanges(tr)` and
+  `Fragment`, `Slice`, `dropPoint` (where a slice fits near a position), `Suggestion`, `SuggestionPopup`;
+  `startUndoStep(state, tr)` (`undo-step.ts`: `tr` starts its own undo step, in ProseMirror's
+  history and in Yjs's, which both merge changes made close together; the Vim plugin's commands); `changedRanges(tr)` and
   `changedTextblocks(tr)` (`changed-ranges.ts`: where a transaction changed the document, in its
   final positions, also for mark and attribute steps, which map nothing; the textblocks that
   touches, one position either side): a decoration plugin maps its set and redraws only those,

@@ -96,6 +96,7 @@
         "@lydie/plugin-threads": "workspace:*",
         "@lydie/plugin-trash": "workspace:*",
         "@lydie/plugin-versions": "workspace:*",
+        "@lydie/plugin-vim": "workspace:*",
         "@lydie/plugin-widgets": "workspace:*",
         "@lydie/runtime": "workspace:*",
         "@lydie/sdk": "workspace:*",
@@ -1020,6 +1021,23 @@
         "react": "catalog:",
       },
     },
+    "plugins/vim": {
+      "name": "@lydie/plugin-vim",
+      "version": "0.0.0",
+      "dependencies": {
+        "@lydie/plugin-api": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+      },
+      "peerDependencies": {
+        "react": "catalog:",
+      },
+    },
     "plugins/widgets": {
       "name": "@lydie/plugin-widgets",
       "version": "0.0.0",
@@ -1296,6 +1314,8 @@
     "@lydie/plugin-trash": ["@lydie/plugin-trash@workspace:plugins/trash"],
 
     "@lydie/plugin-versions": ["@lydie/plugin-versions@workspace:plugins/versions"],
+
+    "@lydie/plugin-vim": ["@lydie/plugin-vim@workspace:plugins/vim"],
 
     "@lydie/plugin-widgets": ["@lydie/plugin-widgets@workspace:plugins/widgets"],
 

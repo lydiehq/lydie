@@ -26,6 +26,7 @@ import { templatesPlugin } from "@lydie/plugin-templates";
 import { threadsPlugin } from "@lydie/plugin-threads";
 import { trashPlugin } from "@lydie/plugin-trash";
 import { versionsPlugin } from "@lydie/plugin-versions";
+import { vimPlugin } from "@lydie/plugin-vim";
 import { widgetsPlugin } from "@lydie/plugin-widgets";
 
 import { lazyPlugin } from "./lazy-plugin.ts";
@@ -128,5 +129,6 @@ export const plugins: PluginDef[] = [
   changelogPlugin,
   feedbackPlugin,
   templatesPlugin,
+  vimPlugin,
   ...devPlugins,
 ];

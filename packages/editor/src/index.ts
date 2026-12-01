@@ -46,6 +46,7 @@ export { blockRangeOf, EscapeSelectsBlock, NotionShortcuts } from "./extensions/
 export type { NotionShortcutsOptions } from "./extensions/notion-shortcuts";
 export { RawBlock, RawInline } from "./extensions/raw";
 export { Toggle } from "./extensions/toggle";
+export { startUndoStep } from "./extensions/undo-step";
 export {
   canTurnInto,
   canTurnRangeInto,
