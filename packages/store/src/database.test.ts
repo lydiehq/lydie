@@ -782,7 +782,9 @@ describe("database view parity (SQL vs JavaScript)", () => {
     expect(valuesOf("mixed max").some((v) => typeof v === "number" && v > 100)).toBe(true);
     expect(compiled).toBeGreaterThan(cases.length * 0.8);
     expect(compiled).toBeLessThan(cases.length);
-  }, 30_000);
+    // 517 cases on two runtimes: ~19 s on a CI runner alone, past 30 s when every package's
+    // tests run at once beside it.
+  }, 120_000);
 
   it("agrees on every database operation's results", async () => {
     const { memory, sqlite, db, P } = await both();
