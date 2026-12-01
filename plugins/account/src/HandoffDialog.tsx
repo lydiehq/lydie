@@ -112,15 +112,17 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
     : inFolder
       ? "The folder and its files stay as they are."
       : "They also stay in this browser.";
-  // Nothing the plan would leave behind: no page another workspace has, no file missing, and no
-  // page the target already has (a change made to one here is not copied, LYD-423).
+  // Nothing the plan would leave behind: no file missing, and no page the target already has (a
+  // change made to one here is not copied, LYD-423).
+  const leavesNothing = (planned: HandoffPlanHandle) =>
+    planned.summary.missingBytes.length === 0 && planned.summary.existingInTarget.length === 0;
+  // Nothing to read before it runs: also no page another workspace has (an earlier move), which
+  // is copied again as a separate page.
   const clean = (planned: HandoffPlanHandle) =>
-    planned.summary.conflicts.length === 0 &&
-    planned.summary.missingBytes.length === 0 &&
-    planned.summary.existingInTarget.length === 0;
+    leavesNothing(planned) && planned.summary.conflicts.length === 0;
   // Everything is in the cloud workspace, so the copy here can go.
   const complete = (planned: HandoffPlanHandle, outcome: HandoffOutcome) =>
-    outcome.ok && clean(planned);
+    outcome.ok && leavesNothing(planned);
   const openTarget = async (planned: HandoffPlanHandle, outcome: HandoffOutcome) => {
     // Forgotten only now, as the window leaves: until then this is still where the notes are.
     if (discard && complete(planned, outcome)) await discard().catch(() => {});
@@ -403,13 +405,8 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
                 Cancel
               </Button>
               {step.kind === "review" ? (
-                <Button
-                  size="sm"
-                  onPress={() => void run(step.plan)}
-                  isDisabled={step.plan.summary.documents === step.plan.summary.conflicts.length}
-                >
-                  {verb}{" "}
-                  {plural(step.plan.summary.documents - step.plan.summary.conflicts.length, "page")}
+                <Button size="sm" onPress={() => void run(step.plan)}>
+                  {verb} {plural(step.plan.summary.documents, "page")}
                 </Button>
               ) : (
                 <Button size="sm" onPress={() => void plan()} isPending={step.kind === "planning"}>
@@ -455,8 +452,10 @@ function Summary({ plan, moves }: { plan: HandoffPlanHandle; moves: boolean }) {
       )}
       {s.conflicts.length > 0 && (
         <div className="rounded-md bg-amber-50 p-2 text-xs text-amber-900">
-          {plural(s.conflicts.length, "page")} cannot be copied because another workspace already
-          has them: {s.conflicts.map((c) => c.title || "Untitled").join(", ")}.
+          {s.conflicts.length === 1
+            ? "1 page is already in another cloud workspace, from an earlier move. It is copied here too, as a separate page"
+            : `${plural(s.conflicts.length, "page")} are already in another cloud workspace, from an earlier move. They are copied here too, as separate pages`}
+          : {s.conflicts.map((c) => c.title || "Untitled").join(", ")}.
         </div>
       )}
       {s.missingBytes.length > 0 && (

@@ -141,8 +141,12 @@ runHandoff(plan, { bodies?: { toYjs, collab? }, storage?, put?, onProgress?, sig
   // `gettingStartedId(target)`, so Home finds it, and its children and attachments follow. Its create
   // goes alone once its parents exist; a target with its own page refuses it and it keeps its id
   // (the server's first outcome per operation id makes a resumed run decide the same).
-  // `result.renamed` lists the ids that changed (source → target), for the app's per-device
-  // settings (LYD-349).
+  // Pages and files another workspace already has (`summary.conflicts`: an earlier move, or one
+  // still running in another tab) are copied again under new ids (`plan.copies`, derived from
+  // the target and the old id, so a resumed run sends the same), with their children, rows,
+  // relation values and attachments following; skipping them left their children refused.
+  // `result.renamed` lists the document ids that changed (source → target), for the app's
+  // per-device settings (LYD-349).
 deterministicUuid(key, time)
 
 // Desktop account service (main process ⇄ renderer; types + name + toWire)

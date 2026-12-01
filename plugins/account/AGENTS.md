@@ -81,7 +81,8 @@ write here stays in this browser" with Sign in; signed in, "In this browser only
 unit-tested). The hand-off dialog preselects the workspace copied to before, and its summary says
 that pages already there stay as they are (a second copy brings new pages, not edits to old ones).
 
-A move (LYD-422): when a run copied everything (ok, no conflicts, no missing files), "Open X" calls
+A move (LYD-422): when a run copied everything (ok, no missing files, no page the target already
+had; pages another workspace has are copied again as separate pages, after the review says so), "Open X" calls
 `handoff.discard()` and then reopens, so this browser's workspace is gone and there is one place
 for the notes. Anything short of that leaves it, with the local notice.
 
