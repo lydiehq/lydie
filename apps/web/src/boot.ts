@@ -9,7 +9,7 @@ import { docIdOf } from "@lydie/plugin-api";
 import { compose } from "./compose.ts";
 import { EMBED, SEED } from "./early.ts";
 import { webBase } from "./hosted.ts";
-import { plugins } from "./plugins.ts";
+import { pluginsFor } from "./plugins.ts";
 import { openWelcome } from "./welcome.ts";
 
 let booting: Promise<Host> | null = null;
@@ -64,7 +64,7 @@ async function boot(onProgress: (label: string) => void): Promise<Host> {
   const host = await startApp({
     backend: composition.backend,
     platform: composition.platform,
-    plugins,
+    plugins: pluginsFor(composition.services),
     services: composition.services,
   });
   performance.measure("lydie:start-app", { start: t0 });

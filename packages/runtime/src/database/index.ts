@@ -5,18 +5,24 @@ export {
   equals,
   evaluate,
   EvalError,
+  FileValue,
   isEmptyValue,
   LinkValue,
+  MAX_LIST,
+  MAX_STEPS,
+  MAX_TEXT,
   parseDate,
   toJson,
   toText,
   truthy,
 } from "./evaluate.ts";
-export type { Scope, Value } from "./evaluate.ts";
+export type { FileSource, Scope, Value } from "./evaluate.ts";
 export {
   allGroupKeys,
   asciiLower,
   bucketOf,
+  canCompileCondition,
+  canCompileGroup,
   cellValue,
   computeCells,
   countKey,
@@ -27,10 +33,15 @@ export {
   groupKeys,
   groupList,
   groupRank,
+  isComputed,
   matchCondition,
   matchFilter,
+  MAX_HOPS,
+  pageFile,
   needsEvaluation,
   resolveScalar,
+  rollupPlan,
+  rollupTarget,
   rollupValue,
   rowScope,
   runView,
@@ -38,4 +49,38 @@ export {
   sortRank,
   toViewRow,
 } from "./view.ts";
-export type { Computed, PropertyLike, Rank, RowDoc, ViewContext, ViewSpec } from "./view.ts";
+export type {
+  Computed,
+  PropertyLike,
+  Rank,
+  RollupPlan,
+  RowDoc,
+  ViewContext,
+  ViewSpec,
+} from "./view.ts";
+export {
+  loadRelated,
+  planRelated,
+  queryContext,
+  queryRelated,
+  resolveSchemas,
+  schemaMap,
+} from "./related.ts";
+export type { RelatedPlan } from "./related.ts";
+export {
+  AUTOMATION_KEY,
+  automationMarkOf,
+  MAX_AUTOMATION_DEPTH,
+  resolveActions,
+  resolveAutomations,
+  runActions,
+  titleFrom,
+  triggers,
+} from "./automations.ts";
+export type {
+  ActionContext,
+  ActionSource,
+  AutomationBy,
+  AutomationMark,
+  RowChange,
+} from "./automations.ts";

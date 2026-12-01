@@ -24,6 +24,8 @@ export type PropertyCell = {
 
 // A database's table (the full page of a database, or an inline one in a page's body).
 export type CollectionTable = {
+  // The title above an inline database's table, when it shows one.
+  title: string | null;
   columns: { name: string; hint: string | null }[];
   // The rows' pages, in the order the table lists them (export paths).
   rows: string[];
@@ -39,7 +41,8 @@ export type PageInfo = {
   properties: PropertyCell[] | null;
   // The page is a database (its table instead of a body).
   collection: CollectionTable | null;
-  // Inline databases in the body (their rows are in a folder of their own, with no page).
+  // Inline databases in the body, in order (their rows are in a folder of their own, with no
+  // page; an empty one has no folder at all).
   inline: CollectionTable[];
   // Export paths this page links to as sub-pages or inline databases, in the order shown.
   order: string[];
@@ -121,7 +124,8 @@ export function readCollection(table: Element, dir: string): CollectionTable {
     const path = link ? resolveHref(link.getAttribute("href") ?? "", dir) : null;
     if (path) rows.push(path);
   }
-  return { columns, rows };
+  const title = text(table.closest("div.collection-content")?.querySelector(".collection-title"));
+  return { title: title || null, columns, rows };
 }
 
 // The database tables a page shows: its own (a database page has no `.page-body`) or inline ones.

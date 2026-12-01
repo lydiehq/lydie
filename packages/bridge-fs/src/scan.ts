@@ -1,10 +1,6 @@
 // Walks a vault folder (or part of it) and lists its documents: Markdown files and folders.
-import type { Dirent } from "node:fs";
-import { lstat, readdir } from "node:fs/promises";
-import { join } from "node:path";
-
-import { isMissing, removeTempFiles } from "./fs.ts";
-import { baseName, isHiddenName, joinKey, MD, TEMP_MARKER } from "./paths.ts";
+import type { VaultFiles } from "./files.ts";
+import { baseName, filePath, isHiddenName, joinKey, MD, TEMP_MARKER } from "./paths.ts";
 
 export type DiskEntry = {
   key: string;
@@ -27,7 +23,7 @@ export type ScanOptions = {
 // unless it is the vault root. Hidden names are skipped everywhere except that `start` may be
 // inside a hidden folder (the trash is scanned this way).
 export async function scan(
-  root: string,
+  files: VaultFiles,
   start: string,
   options: ScanOptions,
 ): Promise<Map<string, DiskEntry>> {
@@ -42,47 +38,39 @@ export async function scan(
   };
 
   async function walk(dirKey: string): Promise<void> {
-    let dirents: Dirent[];
-    try {
-      dirents = await readdir(join(root, dirKey), { withFileTypes: true });
-    } catch (error) {
-      if (isMissing(error) || (error as NodeJS.ErrnoException).code === "EACCES") return;
-      throw error;
-    }
-    if (options.cleanTemp && dirents.some((d) => d.name.includes(TEMP_MARKER))) {
-      await removeTempFiles(
-        join(root, dirKey),
-        dirents.map((d) => d.name),
+    const dirents = await files.list(dirKey);
+    if (!dirents) return;
+    // Leftovers of interrupted atomic writes (not recursive: the walk visits every folder).
+    if (options.cleanTemp) {
+      await Promise.all(
+        dirents
+          .filter((d) => d.name.includes(TEMP_MARKER))
+          .map((d) => files.remove(joinKey(dirKey, d.name))),
       );
     }
     const subdirs: string[] = [];
-    const files: Promise<void>[] = [];
+    const stats: Promise<void>[] = [];
     for (const d of dirents) {
       if (isHiddenName(d.name)) continue;
       // Symlinks are skipped: they could point outside the vault or loop.
-      if (d.isDirectory()) {
+      if (d.kind === "dir") {
         const key = joinKey(dirKey, d.name);
         if (options.excluded(key)) continue;
         entry(key).dir = true;
         subdirs.push(key);
-      } else if (d.isFile() && d.name.endsWith(".base") && dirKey !== "") {
+      } else if (d.kind === "file" && d.name.endsWith(".base") && dirKey !== "") {
         (entry(dirKey).bases ??= []).push(d.name);
-      } else if (d.isFile() && d.name.endsWith(MD) && d.name.length > MD.length) {
+      } else if (d.kind === "file" && d.name.endsWith(MD) && d.name.length > MD.length) {
         const key = joinKey(dirKey, d.name.slice(0, -MD.length));
         if (options.excluded(key)) continue;
-        files.push(
-          lstat(join(root, dirKey, d.name)).then(
-            (info) => {
-              entry(key).file = { mtime: Math.floor(info.mtimeMs), size: info.size };
-            },
-            (error: unknown) => {
-              if (!isMissing(error)) throw error;
-            },
-          ),
+        stats.push(
+          files.stat(joinKey(dirKey, d.name)).then((info) => {
+            if (info) entry(key).file = { mtime: info.mtime, size: info.size };
+          }),
         );
       }
     }
-    await Promise.all(files);
+    await Promise.all(stats);
     await Promise.all(subdirs.map(walk));
   }
 
@@ -92,10 +80,7 @@ export async function scan(
   }
   // The start key itself: its file and folder.
   if (!isHiddenName(baseName(start)) || start.startsWith(".")) {
-    const [file, dir] = await Promise.all([
-      statKind(join(root, start + MD)),
-      statKind(join(root, start)),
-    ]);
+    const [file, dir] = await Promise.all([files.stat(filePath(start)), files.stat(start)]);
     if (file?.kind === "file") entry(start).file = { mtime: file.mtime, size: file.size };
     if (dir?.kind === "dir") {
       entry(start).dir = true;
@@ -103,20 +88,4 @@ export async function scan(
     }
   }
   return out;
-}
-
-async function statKind(
-  path: string,
-): Promise<{ kind: "file" | "dir" | "other"; mtime: number; size: number } | null> {
-  try {
-    const info = await lstat(path);
-    return {
-      kind: info.isFile() ? "file" : info.isDirectory() ? "dir" : "other",
-      mtime: Math.floor(info.mtimeMs),
-      size: info.size,
-    };
-  } catch (error) {
-    if (isMissing(error)) return null;
-    throw error;
-  }
 }

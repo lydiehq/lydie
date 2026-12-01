@@ -165,3 +165,72 @@ describe("value view", () => {
     expect(getByText("Nov 13, 2026 → Nov 15, 2026")).toBeDefined();
   });
 });
+
+describe("relation editor", () => {
+  const target = "01964000-0000-0000-0000-0000000000aa";
+  const statusId = "01964000-0000-0000-0000-0000000000bb";
+  const titleId = "01964000-0000-0000-0000-0000000000cc";
+  const definition = {
+    database: { id: target, config: {} },
+    properties: [
+      { id: titleId, name: "Name", key: "name", type: "title", config: {} },
+      { id: statusId, name: "Status", key: "Status", type: "select", config: {} },
+    ],
+    views: [],
+  };
+  const limit = { type: "condition", propertyId: statusId, op: "eq", value: "Active" } as const;
+  const project: PropertyLike = {
+    id: "p5",
+    name: "Project",
+    key: "Project",
+    type: "relation",
+    config: {
+      relation: {
+        databaseId: target,
+        twoWay: false,
+        reversePropertyId: null,
+        limit: "many",
+        filter: limit,
+      },
+    },
+  };
+
+  // Answers database.get with the target and records every database.view query.
+  function relationBackend() {
+    const queries: { view: { config: { filter: unknown } } }[] = [];
+    const definitionState = { data: [definition], isLoading: false, error: undefined };
+    const live = (id: string, params: unknown) => {
+      if (id === "database.view") queries.push(params as (typeof queries)[number]);
+      const state = id === "database.get" ? definitionState : EMPTY;
+      return {
+        key: `${id}:${JSON.stringify(params)}`,
+        getSnapshot: () => state,
+        subscribe: () => () => {},
+      };
+    };
+    return { backend: { ...backend, live } as unknown as Backend, queries };
+  }
+
+  test("offers only the pages its filter allows, and Show all lifts it", () => {
+    const { backend: b, queries } = relationBackend();
+    const view = render(
+      <BackendProvider backend={b}>
+        <PropertyEditor property={project} value={null} onChange={() => {}} onClose={() => {}} />
+      </BackendProvider>,
+    );
+    expect(queries.at(-1)!.view.config.filter).toEqual(limit);
+    fireEvent.change(view.getByRole("combobox"), { target: { value: "atl" } });
+    expect(queries.at(-1)!.view.config.filter).toEqual({
+      type: "group",
+      combinator: "and",
+      children: [limit, { type: "condition", propertyId: titleId, op: "contains", value: "atl" }],
+    });
+    fireEvent.click(view.getByRole("button", { name: "Show all" }));
+    expect(queries.at(-1)!.view.config.filter).toEqual({
+      type: "condition",
+      propertyId: titleId,
+      op: "contains",
+      value: "atl",
+    });
+  });
+});

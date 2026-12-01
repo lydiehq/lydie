@@ -1,5 +1,6 @@
 // Notion's editor shortcuts (notion.com/help/keyboard-shortcuts), mapped onto the Markdown schema.
-// No new nodes or attributes: a Notion toggle is a foldable callout, a page block a wiki link.
+// No new nodes or attributes: a Notion toggle is a callout of kind "toggle" (toggle.ts), a page
+// block a wiki link.
 import {
   Extension,
   getTextBetween,
@@ -15,6 +16,7 @@ import { NodeSelection, Plugin, PluginKey, TextSelection } from "@tiptap/pm/stat
 import type { EditorState, Selection } from "@tiptap/pm/state";
 
 import type { CalloutAttrs } from "./callout";
+import { isToggle } from "./turn-into";
 import type { WikiLinkAttrs } from "./wiki-link";
 import { linkContent, trackPosition } from "./wiki-link-suggestion";
 import type { CreateSubPage } from "./wiki-link-suggestion";
@@ -30,7 +32,7 @@ declare module "@tiptap/core" {
     notionShortcuts: {
       // Lifts the block out of any list and makes it a paragraph (Notion's "Text").
       turnIntoText: () => ReturnType;
-      // Wraps the block in a foldable callout, or unwraps the foldable callout it is in.
+      // Turns the block into a toggle, or unwraps the toggle (or foldable callout) it is in.
       toggleFoldableCallout: () => ReturnType;
       // Opens every foldable callout, or closes them all when any is open.
       toggleAllCallouts: () => ReturnType;
@@ -131,15 +133,21 @@ export const NotionShortcuts = Extension.create<NotionShortcutsOptions>({
 
       toggleFoldableCallout:
         () =>
-        ({ state, commands }) => {
+        ({ state, tr, dispatch, commands }) => {
           const { $from } = state.selection;
           for (let depth = $from.depth; depth > 0; depth--) {
             const node = $from.node(depth);
-            if (node.type.name === "callout" && (node.attrs as CalloutAttrs).fold !== null) {
-              return commands.lift("callout");
+            if (node.type.name !== "callout" || (node.attrs as CalloutAttrs).fold === null)
+              continue;
+            if (!isToggle(node)) return commands.lift("callout");
+            // A toggle's blocks stay where they are, no longer in it.
+            if (dispatch) {
+              const pos = $from.before(depth);
+              tr.replaceWith(pos, pos + node.nodeSize, node.content);
             }
+            return true;
           }
-          return commands.setCallout({ kind: "note", fold: "open" });
+          return commands.turnInto("toggle");
         },
 
       toggleAllCallouts:

@@ -1,12 +1,18 @@
-# Builds the macOS app and publishes it as a draft GitHub release (RELEASING.md).
+# Builds the desktop app for macOS, Windows and Linux and publishes it as a draft GitHub release
+# (RELEASING.md).
 #
-# - A `v*` tag: build, check, then a draft release for the tag (a prerelease when the version has
-#   a prerelease part). Nothing reaches users until the draft is published by hand.
-# - Run manually (workflow_dispatch): a dry run. Same build and checks; the files are uploaded as
-#   a workflow artifact and no release is created.
+# - A `v*` tag: build, check and smoke-test every platform, then a draft release for the tag (a
+#   prerelease when the version has a prerelease part). Nothing reaches users until the draft is
+#   published by hand.
+# - Run manually (workflow_dispatch): a dry run. Same builds, checks and smoke tests; the files are
+#   uploaded as workflow artifacts and no release is created.
 #
-# With the signing secrets the app is signed with the Developer ID certificate and notarised.
-# Without them it is ad-hoc signed, every file name ends in "-unsigned" and the release says so.
+# macOS: with the signing secrets the app is signed with the Developer ID certificate and
+# notarised; without them it is ad-hoc signed and every file name ends in "-unsigned".
+# Windows: unsigned for now ("-unsigned" names). Linux: AppImage and .deb, not signed.
+#
+# Each platform's job writes its own channel files (alpha-mac.yml; alpha.yml; alpha-linux.yml and
+# alpha-linux-arm64.yml) and the release job puts them all in the one release.
 name: Release
 
 on:
@@ -20,31 +26,28 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  BUN_VERSION: "1.4.4"
+
 jobs:
-  build:
-    name: Build macOS (arm64, x64)
-    runs-on: macos-15
-    timeout-minutes: 90
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
       version: ${{ steps.version.outputs.version }}
       prerelease: ${{ steps.version.outputs.prerelease }}
-      signed: ${{ steps.signing.outputs.signed }}
-    env:
-      # app-update.yml points at this repository's releases.
-      LYDIE_UPDATE_REPO: ${{ github.repository }}
-      # The packaged app talks to the hosted API from the main process; the bundled web app gets
-      # the same origin.
-      VITE_LYDIE_API_URL: https://api.lydie.co
+      channel: ${{ steps.version.outputs.channel }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.4
+          sparse-checkout: |
+            apps/desktop/package.json
+            apps/web/package.json
+          sparse-checkout-cone-mode: false
 
       - name: Check the version
         id: version
@@ -59,9 +62,41 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match the app version $version (expected v$version)"
             exit 1
           fi
-          case "$version" in *-*) prerelease=true ;; *) prerelease=false ;; esac
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          # The update channel: the first prerelease identifier, "latest" without one
+          # (channelOf in apps/desktop/src/main/update-feed.ts).
+          case "$version" in
+            *-*) prerelease=true; channel=${version#*-}; channel=${channel%%.*} ;;
+            *) prerelease=false; channel=latest ;;
+          esac
+          {
+            echo "version=$version"
+            echo "prerelease=$prerelease"
+            echo "channel=$channel"
+          } >> "$GITHUB_OUTPUT"
+
+  mac:
+    name: Build macOS (arm64, x64)
+    needs: version
+    runs-on: macos-15
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      signed: ${{ steps.signing.outputs.signed }}
+    env:
+      # app-update.yml points at this repository's releases.
+      LYDIE_UPDATE_REPO: ${{ github.repository }}
+      # The packaged app talks to the hosted API from the main process; the bundled web app gets
+      # the same origin.
+      VITE_LYDIE_API_URL: https://api.lydie.co
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
 
       # Both Mac architectures' optional native packages (@parcel/watcher-darwin-x64 on this arm64
       # runner): the x64 app is packaged here too.
@@ -118,7 +153,12 @@ jobs:
         run: |
           signed=()
           if [ "$SIGNED" = true ]; then signed=(--signed); fi
-          bun scripts/check-release.ts --arch arm64,x64 "${signed[@]}"
+          bun scripts/check-release.ts --platform mac --arch arm64,x64 "${signed[@]}"
+
+      # The runner is arm64; the x64 app's native files are checked above.
+      - name: Smoke test (arm64)
+        working-directory: apps/desktop
+        run: bun scripts/smoke.ts dist/mac-arm64/Lydie.app/Contents/MacOS/Lydie
 
       - name: Remove the API key
         if: always()
@@ -126,45 +166,298 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: lydie-${{ steps.version.outputs.version }}-mac
+          name: lydie-${{ needs.version.outputs.version }}-mac
           path: apps/desktop/dist/release/
           if-no-files-found: error
           retention-days: 14
 
+  windows:
+    name: Build Windows (x64, arm64)
+    needs: version
+    runs-on: windows-2025
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      LYDIE_UPDATE_REPO: ${{ github.repository }}
+      VITE_LYDIE_API_URL: https://api.lydie.co
+      # Unsigned until a code signing setup exists (RELEASING.md). Signing will set WIN_CSC_LINK
+      # (or Azure Trusted Signing options) and WIN_SIGNED=true, which drops "-unsigned".
+      WIN_SIGNED: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      # Both Windows architectures' optional native packages (@parcel/watcher-win32-arm64 on this
+      # x64 runner).
+      - run: bun install --frozen-lockfile --os=win32 --cpu='*'
+
+      - name: Build
+        working-directory: apps/desktop
+        run: bun run build
+
+      - name: Package
+        working-directory: apps/desktop
+        run: bunx electron-builder --config electron-builder.config.ts --win --x64 --arm64 --publish never
+
+      - name: Check the release files
+        working-directory: apps/desktop
+        run: bun scripts/check-release.ts --platform win --arch x64,arm64
+
+      # The unpacked app, before the installer is tried in the smoke-windows job.
+      - name: Smoke test (x64, unpacked)
+        working-directory: apps/desktop
+        run: bun scripts/smoke.ts dist/win-unpacked/Lydie.exe
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lydie-${{ needs.version.outputs.version }}-win
+          path: apps/desktop/dist/release/
+          if-no-files-found: error
+          retention-days: 14
+
+  linux:
+    name: Build Linux (x64, arm64)
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      LYDIE_UPDATE_REPO: ${{ github.repository }}
+      VITE_LYDIE_API_URL: https://api.lydie.co
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      # Both Linux architectures' optional native packages: arm64 is packaged on this x64 runner
+      # (every native module is a prebuild) and smoke-tested on an arm64 runner.
+      - run: bun install --frozen-lockfile --os=linux --cpu='*'
+
+      - name: Build
+        working-directory: apps/desktop
+        run: bun run build
+
+      - name: Package
+        working-directory: apps/desktop
+        run: bunx electron-builder --config electron-builder.config.ts --linux --x64 --arm64 --publish never
+
+      - name: Check the release files
+        working-directory: apps/desktop
+        run: bun scripts/check-release.ts --platform linux --arch x64,arm64
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lydie-${{ needs.version.outputs.version }}-linux
+          path: apps/desktop/dist/release/
+          if-no-files-found: error
+          retention-days: 14
+
+  # Installs what users download and opens a folder with it, on each arch's own runner.
+  smoke-windows:
+    name: Smoke test Windows (${{ matrix.arch }})
+    needs: [version, windows]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-2025
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: apps/desktop/scripts/smoke.ts
+          sparse-checkout-cone-mode: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lydie-${{ needs.version.outputs.version }}-win
+          path: release
+
+      # The installer, silent: a per-user install in %LOCALAPPDATA%\Programs\Lydie, with the
+      # Explorer verb (build/installer.nsh).
+      - name: Install
+        shell: pwsh
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          $setup = Get-ChildItem release -Filter "Lydie-Setup-*-$env:ARCH*.exe" | Select-Object -First 1
+          if (-not $setup) { throw "No installer for $env:ARCH" }
+          Start-Process -FilePath $setup.FullName -ArgumentList "/S" -Wait
+          $exe = "$env:LOCALAPPDATA\Programs\Lydie\Lydie.exe"
+          if (-not (Test-Path $exe)) { throw "Not installed: $exe" }
+          $verb = Get-ItemProperty "HKCU:\Software\Classes\Directory\shell\Lydie\command" -ErrorAction Stop
+          Write-Output "Open in Lydie: $($verb.'(default)')"
+          if ($verb.'(default)' -notlike "*Lydie.exe*--open-folder=%V*") { throw "Unexpected folder verb" }
+
+      - name: Smoke test
+        shell: pwsh
+        run: bun apps/desktop/scripts/smoke.ts "$env:LOCALAPPDATA\Programs\Lydie\Lydie.exe"
+
+      - name: Uninstall
+        shell: pwsh
+        run: |
+          Start-Process -FilePath "$env:LOCALAPPDATA\Programs\Lydie\Uninstall Lydie.exe" -ArgumentList "/S" -Wait
+          # The uninstaller copies itself to a temporary folder and finishes from there.
+          for ($i = 0; $i -lt 30 -and (Test-Path "$env:LOCALAPPDATA\Programs\Lydie\Lydie.exe"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$env:LOCALAPPDATA\Programs\Lydie\Lydie.exe") { throw "Still installed" }
+          if (Test-Path "HKCU:\Software\Classes\Directory\shell\Lydie") { throw "The folder verb is still registered" }
+
+  smoke-linux:
+    name: Smoke test Linux (${{ matrix.arch }})
+    needs: [version, linux]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+            deb: amd64
+            appimage: x86_64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            deb: arm64
+            appimage: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: apps/desktop/scripts/smoke.ts
+          sparse-checkout-cone-mode: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lydie-${{ needs.version.outputs.version }}-linux
+          path: release
+
+      # The .deb pulls in the libraries Electron needs (GTK, NSS, ...), which the AppImage expects
+      # on the system too.
+      - name: Install the .deb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb "./release/Lydie-$VERSION-${{ matrix.deb }}.deb"
+          sysctl kernel.apparmor_restrict_unprivileged_userns || true
+          grep -E '^(Exec|StartupWMClass|MimeType)=' /usr/share/applications/lydie.desktop
+
+      - name: Smoke test (.deb)
+        run: xvfb-run -a bun apps/desktop/scripts/smoke.ts /opt/Lydie/lydie
+
+      # Extracted instead of mounted: runners have no FUSE 2 (users need libfuse2 to run it).
+      - name: Smoke test (AppImage)
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          appimage="release/Lydie-$VERSION-${{ matrix.appimage }}.AppImage"
+          chmod +x "$appimage"
+          xvfb-run -a bun apps/desktop/scripts/smoke.ts "$appimage"
+          # Its desktop entry, as AppImage integration tools install it.
+          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/$appimage" --appimage-extract lydie.desktop >/dev/null)
+          entry="$RUNNER_TEMP/squashfs-root/lydie.desktop"
+          cat "$entry"
+          for line in 'Exec=AppRun --no-sandbox %U' 'StartupWMClass=lydie' 'Actions=new-window;' \
+            'Exec=AppRun --no-sandbox --new-window'; do
+            grep -qxF "$line" "$entry" || { echo "::error::lydie.desktop in the AppImage has no \"$line\""; exit 1; }
+          done
+          grep -q '^MimeType=.*x-scheme-handler/lydie;' "$entry"
+
+      - name: Remove the .deb
+        run: |
+          sudo apt-get remove -y lydie
+          test ! -e /opt/Lydie/lydie
+
   release:
     name: Draft the GitHub release
-    needs: build
+    needs: [version, mac, windows, linux, smoke-windows, smoke-linux]
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: lydie-${{ needs.build.outputs.version }}-mac
+          pattern: lydie-${{ needs.version.outputs.version }}-*
           path: release
+          merge-multiple: true
+
+      # Every platform's channel files, side by side: none may be missing or overwritten.
+      - name: Check the channel files
+        env:
+          CHANNEL: ${{ needs.version.outputs.channel }}
+        run: |
+          ls -l release
+          for name in "$CHANNEL-mac.yml" "$CHANNEL.yml" "$CHANNEL-linux.yml" "$CHANNEL-linux-arm64.yml"; do
+            if [ ! -f "release/$name" ]; then
+              echo "::error::release/$name is missing"
+              exit 1
+            fi
+          done
+          grep -q 'mac' "release/$CHANNEL-mac.yml"
+          grep -q 'Setup' "release/$CHANNEL.yml"
+          grep -q 'x86_64.AppImage' "release/$CHANNEL-linux.yml"
+          grep -q 'arm64.AppImage' "release/$CHANNEL-linux-arm64.yml"
 
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-          VERSION: ${{ needs.build.outputs.version }}
-          PRERELEASE: ${{ needs.build.outputs.prerelease }}
-          SIGNED: ${{ needs.build.outputs.signed }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+          MAC_SIGNED: ${{ needs.mac.outputs.signed }}
         run: |
           title="Lydie $VERSION"
           notes="$RUNNER_TEMP/notes.md"
-          : > "$notes"
-          echo "Download the \`.dmg\` for your Mac: \`arm64\` for Apple silicon, \`x64\` for Intel." >> "$notes"
-          if [ "$SIGNED" != true ]; then
+          releases="https://github.com/$GH_REPO/releases"
+          {
+            echo "## Download"
+            echo
+            echo "- **macOS**: the \`.dmg\`, \`arm64\` for Apple silicon, \`x64\` for Intel."
+            echo "- **Windows**: \`Lydie-Setup-…-x64…exe\`, or \`arm64\` for Windows on Arm."
+            echo "- **Linux**: the \`.AppImage\` (\`x86_64\` or \`arm64\`; updates itself), or the"
+            echo "  \`.deb\` for Debian and Ubuntu (\`amd64\` or \`arm64\`)."
+          } > "$notes"
+          if [ "$MAC_SIGNED" != true ]; then
             title="$title (unsigned)"
             {
               echo
               echo "> [!WARNING]"
-              echo "> This build is not signed by Apple yet, so macOS blocks it the first time."
-              echo "> Drag Lydie to Applications and open it once. Then open System Settings →"
+              echo "> **macOS**: this build is not signed by Apple yet, so macOS blocks it the first"
+              echo "> time. Drag Lydie to Applications and open it once. Then open System Settings →"
               echo "> Privacy & Security and click **Open Anyway**. If macOS says Lydie \"is"
               echo "> damaged\", run this in Terminal instead:"
               echo ">"
@@ -172,10 +465,22 @@ jobs:
               echo "> xattr -dr com.apple.quarantine /Applications/Lydie.app"
               echo "> \`\`\`"
               echo ">"
-              echo "> The app cannot update itself until it is signed: get new versions from"
-              echo "> the [releases page](https://github.com/$GH_REPO/releases)."
+              echo "> The Mac app cannot update itself until it is signed: get new versions from"
+              echo "> the [releases page]($releases)."
             } >> "$notes"
           fi
+          {
+            echo
+            echo "> [!WARNING]"
+            echo "> **Windows**: the installer is not signed yet, so Microsoft Defender SmartScreen"
+            echo "> warns that it is from an unknown publisher. Click **More info**, then **Run"
+            echo "> anyway**."
+            echo
+            echo "> [!NOTE]"
+            echo "> **Linux**: make the AppImage executable first (\`chmod +x Lydie-*.AppImage\`)."
+            echo "> It needs FUSE 2: on Ubuntu 22.04 and later install \`libfuse2\` (\`libfuse2t64\`"
+            echo "> on 24.04), or run it with \`--appimage-extract-and-run\`."
+          } >> "$notes"
           echo >> "$notes"
           flags=(--draft --verify-tag --title "$title" --notes-file "$notes" --generate-notes)
           if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi

@@ -362,11 +362,12 @@ export function refsIn(e: Expr, locals: ReadonlySet<string> = new Set()): Proper
         break;
       case "call": {
         visit(x.callee, scope);
-        // map/filter/reduce bodies see `value`, `index` and `acc`.
+        // The expression of map/filter/reduce (their first argument) sees `value`, `index` and
+        // `acc`; reduce's start value does not.
         const lambda =
           x.callee.kind === "member" && ["map", "filter", "reduce"].includes(x.callee.property);
         const inner = lambda ? new Set([...scope, "value", "index", "acc"]) : scope;
-        for (const a of x.args) visit(a, inner);
+        x.args.forEach((a, i) => visit(a, i === 0 ? inner : scope));
         break;
       }
       case "unary":

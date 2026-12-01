@@ -70,9 +70,17 @@ version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
 
 - `checks`: `bun install --frozen-lockfile`, then lint, format:check, typecheck, test,
   check:boundaries and check:generated (`generate --check` in `@lydie/contract` and `@lydie/sdk`).
+- `bun-lint-canary`: `bun lint --type-aware` on Bun canary, for comparison with oxlint. Advisory: it
+  never fails the workflow. It replaces oxlint in `lint` once a Bun release ships `bun lint`.
 - `web-e2e`: `apps/web` `test:e2e` and `test:e2e:links` in Chromium. The databases suites (performance
   budgets) and `test:e2e:settings` (needs a hosted core) are not run.
-- `desktop-e2e`: `apps/desktop` `test:e2e` against the built Electron app on macOS.
+- `windows-tests`: the script and package tests on Windows (git's `core.autocrlf` off, so files
+  are checked out byte for byte). `scripts/seed`, `@lydie/app` and `@lydie/agents` are left out
+  until their tests pass there (the job's comment says why).
+- `desktop-e2e`: `apps/desktop` `test:e2e` against the built Electron app on macOS, Linux (under
+  `xvfb-run`, with AppArmor's user-namespace restriction lifted for Chromium's sandbox) and
+  Windows. Suites that cannot run on an OS skip themselves there with `describe.skipIf` and a
+  comment (`swipe.e2e.ts`: macOS only).
 
 ## Tests
 

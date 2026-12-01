@@ -33,7 +33,10 @@ it("keeps each chat as a file only the person can read, and reads them back", as
   void store.write(record());
   await store.write(record({ title: "Plan B" }));
   expect(readdirSync(dir)).toEqual([`${ID}.json`]);
-  expect(statSync(join(dir, `${ID}.json`)).mode & 0o777).toBe(0o600);
+  // Windows has no mode bits (the profile directory's ACL keeps it private there).
+  if (process.platform !== "win32") {
+    expect(statSync(join(dir, `${ID}.json`)).mode & 0o777).toBe(0o600);
+  }
   expect(await store.list()).toEqual([record({ title: "Plan B" })]);
 
   await store.remove(ID);

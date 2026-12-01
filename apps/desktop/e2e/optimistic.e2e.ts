@@ -309,31 +309,36 @@ describe.skipIf(!existsSync(join(webBuild, "index.html")))("desktop optimistic p
     ).toBe(false);
   });
 
-  it("privacy mode keeps every window out of screen capture (LYD-382)", async () => {
-    const protectedWindows = () =>
-      app.evaluate(({ BrowserWindow }) =>
-        BrowserWindow.getAllWindows().map((win) => win.isContentProtected()),
-      );
-    expect((await protectedWindows()).every((on) => !on)).toBe(true);
-    const settings = page.getByRole("dialog", { name: "Settings" });
-    if (!(await settings.isVisible())) {
-      await page.evaluate(() => (window as any).__lydie.host.app.runCommand("core.openSettings"));
-    }
-    await settings
-      .getByRole("navigation")
-      .getByRole("button", { name: "General", exact: true })
-      .click();
-    const toggle = settings.getByRole("switch", { name: "Hide from screen sharing" });
-    await toggle.click({ force: true });
-    const until = Date.now() + 5000;
-    while (!(await protectedWindows()).every(Boolean) && Date.now() < until) {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-    expect((await protectedWindows()).every(Boolean)).toBe(true);
-    await toggle.click({ force: true });
-    await page.waitForTimeout(200);
-    expect((await protectedWindows()).every((on) => !on)).toBe(true);
-  });
+  // Linux has no way to keep a window out of screen capture (`supported: false`): the switch
+  // does nothing there, so this is macOS and Windows only.
+  it.skipIf(process.platform === "linux")(
+    "privacy mode keeps every window out of screen capture (LYD-382)",
+    async () => {
+      const protectedWindows = () =>
+        app.evaluate(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows().map((win) => win.isContentProtected()),
+        );
+      expect((await protectedWindows()).every((on) => !on)).toBe(true);
+      const settings = page.getByRole("dialog", { name: "Settings" });
+      if (!(await settings.isVisible())) {
+        await page.evaluate(() => (window as any).__lydie.host.app.runCommand("core.openSettings"));
+      }
+      await settings
+        .getByRole("navigation")
+        .getByRole("button", { name: "General", exact: true })
+        .click();
+      const toggle = settings.getByRole("switch", { name: "Hide from screen sharing" });
+      await toggle.click({ force: true });
+      const until = Date.now() + 5000;
+      while (!(await protectedWindows()).every(Boolean) && Date.now() < until) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      expect((await protectedWindows()).every(Boolean)).toBe(true);
+      await toggle.click({ force: true });
+      await page.waitForTimeout(200);
+      expect((await protectedWindows()).every((on) => !on)).toBe(true);
+    },
+  );
 
   it("the app lock covers the app, survives a reload and unlocks with the PIN (LYD-383)", async () => {
     const settings = page.getByRole("dialog", { name: "Settings" });

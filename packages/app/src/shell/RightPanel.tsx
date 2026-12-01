@@ -59,7 +59,10 @@ export function RightPanel() {
         <div
           role="tablist"
           aria-label="Panels"
-          className="flex min-w-0 gap-0.5"
+          // Scrolls rather than run under the toggle and the window buttons, which leave a
+          // narrow panel little room on Windows and Linux. As tall as the row, with room either
+          // side, so focus rings are not clipped.
+          className="-mx-1 flex min-w-0 items-center gap-0.5 self-stretch overflow-x-auto px-1 [scrollbar-width:none]"
           style={noDragStyle}
         >
           {/* Plain buttons with the shared look: react-aria's Button does not take role="tab". */}

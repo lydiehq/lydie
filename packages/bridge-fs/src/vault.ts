@@ -2,8 +2,7 @@
 // with @lydie/markdown's extractor and the vault as its Blob port, and the file bridge as the
 // runtime's events port. Used by the desktop main process, the CLI and the local MCP server.
 import { createHash } from "node:crypto";
-import { realpathSync } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -25,7 +24,7 @@ import { Bridge } from "./bridge.ts";
 import type { IndexReport, VaultStatus } from "./bridge.ts";
 import { extractBody } from "./content.ts";
 import type { ExtractWorker } from "./extract-pool.ts";
-import type { WriteHooks } from "./fs.ts";
+import type { VaultFiles } from "./files.ts";
 import {
   gitAvailable,
   initGitRepository,
@@ -34,6 +33,8 @@ import {
 } from "./git-versions.ts";
 import type { GitVersions } from "./git-versions.ts";
 import { loadWorkspaceConfig, saveWorkspaceConfig } from "./meta.ts";
+import { canonicalFolder, nodeVaultFiles } from "./node-files.ts";
+import type { WriteHooks } from "./node-files.ts";
 import {
   applyPatch,
   checkPatch,
@@ -51,7 +52,11 @@ import { createFileVersionStore } from "./version-store.ts";
 import type { WatchOptions } from "./watch.ts";
 
 export type OpenVaultOptions = {
+  // The folder on this disk. With `files`, only a name for it (status, the default database path).
   folder: string;
+  // The folder's files (see files.ts). Default: the directory `folder` (`nodeVaultFiles`). git
+  // version history needs the default: with other files the setting falls back to snapshots.
+  files?: VaultFiles;
   // The database file. Default: `<dataDir>/workspaces/<hash of the folder path>.sqlite`.
   databasePath?: string;
   // Where databases live when `databasePath` is omitted. Default: `defaultDataDir()`.
@@ -60,7 +65,7 @@ export type OpenVaultOptions = {
   actor?: Actor;
   // Watch the folder for changes by other programs. Default true. Off for one-shot CLI commands.
   watch?: boolean | WatchOptions;
-  // Test hooks for atomic writes.
+  // Test hooks for atomic writes (the default files only).
   hooks?: WriteHooks;
   onError?: (error: unknown) => void;
   // Passed to `openNodeStore` (e.g. `workerUrl: unpackedAsar` in a packaged Electron app).
@@ -145,7 +150,11 @@ export function defaultDataDir(): string {
 
 // The database of a folder lives outside it (plan §1), keyed by the folder's real path.
 export function databasePathFor(folder: string, dataDir: string): string {
-  const hash = createHash("sha256").update(realpathSync(folder)).digest("hex").slice(0, 24);
+  return databasePathOf(canonicalFolder(folder), dataDir);
+}
+
+function databasePathOf(name: string, dataDir: string): string {
+  const hash = createHash("sha256").update(name).digest("hex").slice(0, 24);
   return join(dataDir, "workspaces", `${hash}.sqlite`);
 }
 
@@ -190,30 +199,41 @@ async function writeDeviceState(path: string, state: DeviceState): Promise<void>
 // Files the system drops into folders, which do not make a folder someone's notes.
 const SYSTEM_FILES = new Set([".DS_Store", ".localized", "Thumbs.db", "desktop.ini"]);
 
-async function isEmptyFolder(folder: string): Promise<boolean> {
-  return (await readdir(folder)).every((name) => SYSTEM_FILES.has(name));
+async function isEmptyFolder(files: VaultFiles, folder: string): Promise<boolean> {
+  const entries = await files.list("");
+  if (!entries) throw new Error(`Cannot read the folder ${folder}`);
+  return entries.every((e) => SYSTEM_FILES.has(e.name));
 }
 
 export async function openVault(options: OpenVaultOptions): Promise<Vault> {
-  const folder = realpathSync(resolve(options.folder));
-  if (!(await stat(folder)).isDirectory()) throw new Error(`Not a folder: ${folder}`);
+  let folder: string;
+  let files: VaultFiles;
+  if (options.files) {
+    folder = options.folder;
+    files = options.files;
+  } else {
+    folder = canonicalFolder(options.folder);
+    if (!(await stat(folder)).isDirectory()) throw new Error(`Not a folder: ${folder}`);
+    files = nodeVaultFiles(folder, options.hooks ? { hooks: options.hooks } : {});
+  }
 
   // `.lydie/workspace.json` is the only file Lydie writes on first open: it fixes the workspace id
   // so a rebuilt database gets the same ids.
-  let config = await loadWorkspaceConfig(folder);
+  let config = await loadWorkspaceConfig(files);
   // Decided before workspace.json exists, so only the very first open of an empty folder counts.
   let fresh = false;
   if (!config) {
-    fresh = await isEmptyFolder(folder);
+    fresh = await isEmptyFolder(files, folder);
     config = { version: 1, workspaceId: uuid() };
-    await saveWorkspaceConfig(folder, config);
+    await saveWorkspaceConfig(files, config);
   }
-  const obsidian = await obsidianDefaults(folder);
+  const obsidian = await obsidianDefaults(files);
   let settings = effectiveSettings(config, obsidian);
   const attachmentsFolder = settings.attachmentsFolder;
 
   const databasePath =
-    options.databasePath ?? databasePathFor(folder, options.dataDir ?? defaultDataDir());
+    options.databasePath ??
+    (options.files ? databasePathOf : databasePathFor)(folder, options.dataDir ?? defaultDataDir());
   await mkdir(dirname(databasePath), { recursive: true });
   const store = await openNodeStore({ path: databasePath, ...options.store });
 
@@ -258,13 +278,13 @@ export async function openVault(options: OpenVaultOptions): Promise<Vault> {
   const actor = options.actor ?? LOCAL_USER;
   const bridge = new Bridge({
     root: folder,
+    files,
     workspaceId: config.workspaceId,
     store,
     attachmentsFolder,
     exclude: settings.exclude,
     linkFormat: settings.linkFormat,
     actor,
-    ...(options.hooks ? { hooks: options.hooks } : {}),
     ...(typeof options.watch === "object" ? { watch: options.watch } : {}),
     ...(options.onError ? { onError: options.onError } : {}),
     ...(options.extractWorker !== undefined ? { extractWorker: options.extractWorker } : {}),
@@ -300,6 +320,9 @@ export async function openVault(options: OpenVaultOptions): Promise<Vault> {
   async function useVersionHistory(wanted: VersionHistory, init: boolean): Promise<void> {
     if (wanted === "git" && !git) {
       if (!gitAllowed()) throw new SettingsError("versionHistory", "not turned on on this device");
+      if (options.files) {
+        throw new SettingsError("versionHistory", "git needs a folder on this device");
+      }
       if (!(await gitAvailable())) {
         throw new SettingsError("versionHistory", "git is not installed on this device");
       }
@@ -409,7 +432,7 @@ export async function openVault(options: OpenVaultOptions): Promise<Vault> {
         }
       }
       if (device !== before) await writeDeviceState(devicePath, device);
-      await saveWorkspaceConfig(folder, stored);
+      await saveWorkspaceConfig(files, stored);
       config = stored;
       const previous = settings;
       settings = next;

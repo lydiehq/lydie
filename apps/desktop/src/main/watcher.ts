@@ -43,7 +43,9 @@ export async function watchFolder(
         push({ type: event.type, path });
       }
     },
-    { ignore: IGNORE },
+    // On Windows the default probes for Watchman first, which prints an error when it is not
+    // installed; the native backend is what is used anyway.
+    { ignore: IGNORE, ...(process.platform === "win32" ? { backend: "windows" as const } : {}) },
   );
 
   return {

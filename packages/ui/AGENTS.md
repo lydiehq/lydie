@@ -182,6 +182,18 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   handler stops every key it gets, Escape included (the bug that kept this picker open).
 - **QrCode** (`src/components/QrCode.tsx`): `value`, `label`, `size`; an `<img>` of an SVG built
   with `uqr`, dark on white in both themes.
+- **PdfViewer** (`src/components/PdfViewer.tsx`, `src/components/pdf/`): `data` (bytes; copied,
+  pdf.js hands its input to the worker), `label`, `initialPage?`. pdf.js (`pdfjs-dist`) loads on
+  first use (`loadPdfJs`, about 1.7 MB with the worker, its own chunks); the worker is a build file
+  (`?url`, declared in `pdf/asset-url.d.ts`), so `worker-src 'self'` covers it and pdf.js 6 needs
+  no eval. Pages are stacked in a box of at most 640 px, each drawn to a canvas when within 600 px
+  of the viewport and again when the box changes width (`renderScale`, capped at 4×); a page that
+  leaves that range gives its canvas's pixels back (width 0, its room kept), so a long PDF holds
+  only the pages near the viewport. `initialPage` is applied once per document and page, not again
+  on a resize. A page counter
+  shows for more than one page. No text layer yet (LYD-474, highlights). `pageFromFragment("page=3")`
+  reads Obsidian's `#page=N`. Test ids: `pdf-viewer` (`data-pages`), `pdf-page` (`data-page`,
+  `data-drawn` once drawn).
 - **Settings** (`src/layout/Settings.tsx`): SettingsSections, SettingsSection, SettingsCard,
   SettingsRow, SettingsCardHeader, SettingsCardBlock, SettingsCardEmpty, SettingsListItem (whole
   item is one button with `onPress`; `meta` facts on one line, a `note` under them that wraps), SettingsDetailsPanel (non-modal, right of the settings
@@ -234,7 +246,10 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   CodeLanguagePicker, DragHandleGrip (`label` shows e.g. "H2" in place of the grip until the
   handle is hovered), TableHandleMenu (the grip pill on a table's row or column and its Menu,
   sections split by separators; fills `@lydie/editor`'s `renderTableHandle`; type
-  TableHandleMenuAction); types EditorToolbarAction/Item, BlockTypeOption,
+  TableHandleMenuAction), BlockHandleMenu (the block handle's menu, anchored to its `trigger`:
+  "Turn into" as a submenu with the current kind checked, then the actions with their shortcuts
+  (formatted by the host), a destructive one after a separator; fills `@lydie/editor`'s
+  `renderBlockMenu`; types BlockHandleMenuItem/Action); types EditorToolbarAction/Item, BlockTypeOption,
   CommandListItem.
 - **Icons**: v1's document icons, drawn in CSS (spans, so they sit inline): DocumentThumbnailIcon
   (a page with lines; `showFoldDecoration`: a page with sub-pages, a shorter page with another
@@ -280,9 +295,10 @@ hairline, for a value lifted out of its place to be edited (`EditorPopover` in p
 cells and properties).
 
 Raised things on a page take `surface-depth`: a hairline border and a layered drop, with no rim (of
-the shell, only the active tab's top edge catches the light, `--depth-shine`). `shadow-popover`,
-`shadow-dialog` and the editor's callouts carry a rim, their top edge catching the light
-(`--depth-rim`, strongest in dark mode). Raised controls (secondary buttons, the switch handle) add `surface-sheen`, their face
+the shell, only the active tab's top edge catches the light, `--depth-shine`). `shadow-dialog` and
+the editor's callouts carry a rim, their top edge catching the light (`--depth-rim`, strongest in
+dark mode); popovers and menus (`shadow-popover`) do not. A focused or hovered menu item is
+`bg-gray-950/6` (`dropdownItemStyles`), an overlay, so it shows on `elevated` in both themes. Raised controls (secondary buttons, the switch handle) add `surface-sheen`, their face
 lit from above (dark mode only); cards do not, as a page would show the band.
 
 Write light-mode classes only; `dark.css` makes the colours follow the theme. Under `.dark` the

@@ -55,6 +55,16 @@ formatScope, parseScope, hostedDatabaseName(userId), createScopePreference(kv).{
 createHostedBackendParts({ scope, baseUrl, version, secrets, openStore, createRuntime, blob?,
   yjs?: (user, store) => YjsPersistence /* e.g. store.yjs */, session?, fetch?, put?,
   WebSocketPolyfill? }): Promise<HostedParts<R>>   // collab is gated with whenServerHas
+  // createRuntime({ store, actor, user, versions }): pass `versions` to @lydie/runtime's
+  // createRuntime; it is createHostedVersions(session.api)
+createHostedVersions(api, { timeoutMs? (15 s) }): HostedVersions { list, get, restore }
+  // the runtime's `VersionsPort` in a synced window: GET /v1/documents/{id}/versions[/{v}],
+  // POST …/{v}/restore. The server keeps the versions; a restore is merged into the live
+  // document there (collab) and the runtime writes no body and queues no upload for it. get and
+  // restore answer null on 404; no connection or no answer in time is a LydieError("internal",
+  // VERSIONS_OFFLINE), a 401 "forbidden" (sign in again), other errors keep the server's code
+  // and message. Tests: src/versions.test.ts against the fake core (its `bodies`, `versions`,
+  // `addVersion`: list, get and a restore that keeps the replaced body as before_write)
 whenServerHas(store, docId, signal)   // resolves once the page's access row has synced down
   // { user, session, store, runtime, sync, collab, status, backendStatus, needsReopen, start(), close() }
   // throws SignInRequiredError when signed out

@@ -13,7 +13,7 @@ import type { Operations } from "@lydie/contract";
 import type { Platform } from "@lydie/platform";
 import type { HostServices } from "@lydie/plugin-api";
 import type { WorkspaceScope } from "@lydie/plugin-api/hosted";
-import { createGettingStarted, createRuntime, uuid } from "@lydie/runtime";
+import { createGettingStarted, createRuntime, createSnapshotVersions, uuid } from "@lydie/runtime";
 import type { Blob as BlobPort } from "@lydie/runtime";
 import { createMemoryPorts } from "@lydie/runtime/memory";
 import { deleteWebDatabaseFiles, openWebStore } from "@lydie/store/web";
@@ -246,6 +246,8 @@ export async function composeBrowser(
     registry: handledOperations(),
     blob,
     exports: browserExports(() => existingLocalWorkspace()?.name ?? workspace.name),
+    // Snapshots in the same database: there is no folder or server to keep them.
+    versions: createSnapshotVersions(store.versions),
     events: hub.port,
     extract: markdownExtract,
     actor: { type: "user", id: "local" },
@@ -377,11 +379,13 @@ async function composeHosted(options: {
     secrets: platform.secrets,
     session,
     openStore: ({ dbFilename, mode }) => openWebStore({ dbFilename, mode }),
-    createRuntime: ({ store, actor }) =>
+    createRuntime: ({ store, actor, versions }) =>
       createRuntime<Operations>({
         ...store.ports,
         registry: handledOperations(),
         blob,
+        // Version history is the server's.
+        versions,
         events: hub.port,
         extract: markdownExtract,
         actor,

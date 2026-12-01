@@ -74,6 +74,14 @@ export function DesktopStart({ start }: { start: NoWorkspaceError }) {
       className="flex min-h-dvh items-center justify-center bg-canvas p-6"
       data-testid="desktop-start"
     >
+      {/* Without the system's title bar (macOS, Windows, Linux), the window moves by its top. */}
+      {platform.capabilities.customTitleBar && (
+        <div
+          aria-hidden
+          className="fixed inset-x-0 top-0 [-webkit-app-region:drag]"
+          style={{ height: platform.windows.state().titleBar.height }}
+        />
+      )}
       <div className="flex w-full max-w-sm flex-col gap-5 rounded-xl bg-surface p-6 shadow-surface ring ring-gray-950/5">
         <Heading level={1} className="text-lg font-medium text-gray-900">
           Open your notes

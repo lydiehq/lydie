@@ -35,7 +35,6 @@ import {
 } from "@lydie/plugin-api/ui";
 import { useEffect, useRef, useState } from "react";
 
-import { offerSpot, RANK, releasePresence, setPresence } from "./caret.ts";
 import { boxGlideId, chatIdOf, LAST_AGENT_KEY, NEW_CHAT_TITLE, saveAsPage } from "./chat.ts";
 import { Composer } from "./Composer.tsx";
 import { dock, dockKey } from "./dock.ts";
@@ -337,7 +336,6 @@ export function Chat({
   const [mentions, setMentions] = useState<ChatMention[]>([]);
   const field = useRef<HTMLTextAreaElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const home = useRef<HTMLSpanElement>(null);
   // Messages from before the chat was opened are shown at once; later ones arrive.
   const [openedAt] = useState(() => Date.now());
 
@@ -378,23 +376,6 @@ export function Chat({
   const name = list.find((a) => a.id === agentId)?.name ?? (agentId ? appName(agentId) : "Agent");
   const busy =
     state.status === "starting" || state.status === "working" || state.status === "waiting";
-  // The agent's caret: there while it works, and at home in the chat when it is nowhere else.
-  const working = busy ? (state.agentId ?? agentId) : null;
-  useEffect(() => {
-    setPresence(chatId, working ? { agentId: working, name } : null);
-  }, [chatId, working, name]);
-  useEffect(() => {
-    const leave = offerSpot(chatId, `home:${tabId ?? "dock"}`, () => {
-      const el = home.current;
-      if (!el || el.offsetParent === null) return null;
-      const box = el.getBoundingClientRect();
-      return { x: box.left, y: box.top, height: box.height, rank: RANK.home };
-    });
-    return () => {
-      leave();
-      releasePresence(chatId);
-    };
-  }, [chatId, tabId]);
 
   const fail = (what: string) => (error: unknown) =>
     app.notify({
@@ -584,8 +565,6 @@ export function Chat({
         ))}
         {worked && <Work tools={state.tools} turn={state.turn} />}
         <div className="relative flex flex-col">
-          {/* Where the agent's caret is while its attention is on the chat. */}
-          <span ref={home} aria-hidden className="absolute top-1 -left-3 h-5 w-0" />
           {live && <Arriving chatId={chatId} text={live} from={0} />}
           {status && <Working state={state} agent={name} />}
         </div>

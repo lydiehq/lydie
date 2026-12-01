@@ -121,6 +121,38 @@ describe("open documents", () => {
     expect(await vault.store.getDoc(editor.state.conflicts[0]!.conflictId!)).not.toBeNull();
   });
 
+  test("a CRLF file keeps CRLF through editor saves and an external edit", async () => {
+    const original = "---\r\ntags: [a]\r\n---\r\nFirst.\r\n\r\nSecond.\r\n\r\nThird.\r\n";
+    const folder = fixtureVault({ "Note.md": original });
+    const vault = await openTestVault(folder);
+    const id = await idOf(vault, "Note");
+    const editor = editorFor(file(folder, "Note.md"));
+    const open = await vault.bridge.openDocument(id, editor.handle);
+    expect(open.source).toBe(original);
+
+    editor.type(0, "First, edited in Lydie.");
+    await open.save(editor.state.doc);
+    expect(file(folder, "Note.md")).toBe(original.replace("First.", "First, edited in Lydie."));
+
+    editor.type(1, "Second, typing.");
+    writeFileSync(
+      join(folder, "Note.md"),
+      file(folder, "Note.md").replace("Third.", "Third, edited elsewhere."),
+    );
+    await vault.bridge.rescan(["Note.md"]);
+    expect(editor.blocks()).toEqual([
+      "First, edited in Lydie.",
+      "Second, typing.",
+      "Third, edited elsewhere.",
+    ]);
+    await open.save(editor.state.doc);
+    expect(file(folder, "Note.md")).toBe(
+      "---\r\ntags: [a]\r\n---\r\nFirst, edited in Lydie.\r\n\r\nSecond, typing.\r\n\r\n" +
+        "Third, edited elsewhere.\r\n",
+    );
+    expect(editor.state.conflicts).toEqual([]);
+  });
+
   test("an operation on an open document reaches the editor", async () => {
     const folder = fixtureVault({ "Note.md": "One.\n\nTwo.\n" });
     const vault = await openTestVault(folder);

@@ -75,7 +75,7 @@ test("tokenPathFor hashes the real folder path into the data directory", () => {
   const link = join(base, "link");
   symlinkSync(folder, link);
   const path = tokenPathFor(folder, join(base, "data"));
-  expect(path).toMatch(/\/data\/mcp\/[0-9a-f]{24}\.token$/);
+  expect(path).toMatch(/[\\/]data[\\/]mcp[\\/][0-9a-f]{24}\.token$/);
   expect(tokenPathFor(link, join(base, "data"))).toBe(path);
   const other = join(base, "other");
   mkdirSync(other);
@@ -88,14 +88,15 @@ test("loadOrCreateToken creates a private token once and replaces one that is to
   const token = await loadOrCreateToken(path);
   expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
   expect(readFileSync(path, "utf8")).toBe(`${token}\n`);
-  expect(statSync(path).mode & 0o777).toBe(0o600);
+  // Windows has no POSIX modes; the user's profile folder is private there.
+  if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o600);
   expect(await loadOrCreateToken(path)).toBe(token);
 
   await writeFile(path, "short\n");
   const replaced = await loadOrCreateToken(path);
   expect(replaced).not.toBe("short");
   expect(replaced).toHaveLength(43);
-  expect(statSync(path).mode & 0o777).toBe(0o600);
+  if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o600);
 
   // A token someone wrote by hand (32+ characters) is kept, trimmed.
   await writeFile(path, `  ${"k".repeat(40)}  \n`, { mode: 0o644 });

@@ -17,4 +17,9 @@
   var root = document.documentElement;
   root.classList.toggle("dark", dark);
   root.classList.toggle("system", theme !== "light" && theme !== "dark");
+  // The desktop's OS, for what is styled per system (scrollbars in src/index.css).
+  try {
+    var os = window.lydiePlatform && window.lydiePlatform.capabilities.os;
+    if (os) root.dataset.os = os;
+  } catch (_) {}
 })();

@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import { runnableOperations } from "@lydie/bridge-fs";
 import { toCliCommands } from "@lydie/contract";
@@ -353,7 +353,9 @@ describe("resolveVault", () => {
     expect(resolveVault(new Map([["vault", "sub"]]), io({ LYDIE_VAULT: "/elsewhere" }))).toBe(
       join(cwd, "sub"),
     );
-    expect(resolveVault(new Map(), io({ LYDIE_VAULT: "/elsewhere" }))).toBe("/elsewhere");
+    expect(resolveVault(new Map(), io({ LYDIE_VAULT: "/elsewhere" }))).toBe(
+      resolve(cwd, "/elsewhere"),
+    );
     // A relative LYDIE_VAULT is relative to the CLI's working directory.
     expect(resolveVault(new Map(), io({ LYDIE_VAULT: "rel" }))).toBe(join(cwd, "rel"));
     expect(resolveVault(new Map(), io({}))).toBeNull();

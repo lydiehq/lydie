@@ -272,6 +272,9 @@ export type BackendAttachments = {
   // A URL the renderer can put in `src` (an object URL on the web), or null when the bytes are not
   // on this device. Callers own object URLs: revoke them with `URL.revokeObjectURL` when done.
   url(attachmentId: string): Promise<string | null>;
+  // The bytes when they are on this device, else null (then `url` gives the server's link). For
+  // viewers that read the file themselves (PDFs): a page may not fetch `blob:` URLs under the CSP.
+  read?(attachmentId: string): Promise<Uint8Array | null>;
 };
 
 // ---- Layout persistence (the reducer runs in the renderer; only load/save cross processes)

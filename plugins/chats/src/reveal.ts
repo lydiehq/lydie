@@ -63,8 +63,8 @@ function pieces(doc: ProseMirrorNode, from: number, to: number): { all: Piece[];
 
 export const revealKey = new PluginKey<DecorationSet>("lydie-chat-reveal");
 
-// A reveal under way in a view: when it started, and where each piece ends, in order, so a caret
-// can travel with it.
+// A reveal under way in a view: when it started, and where each piece ends, in order, so the page
+// can follow it.
 export type RevealRun = { startedAt: number; stepMs: number; totalMs: number; ends: number[] };
 
 export const revealRuns = new WeakMap<object, RevealRun>();
@@ -120,12 +120,12 @@ export function revealDecorations(
       ? Decoration.node(piece.from, piece.to, attrs)
       : Decoration.inline(piece.from, piece.to, attrs);
   });
-  // The caret is at the end of the word being shown; list items are not places of their own.
+  // Where the reveal has reached: the end of the word being shown; list items are not places of their own.
   const ends = all.filter((piece) => !piece.node || piece.to - piece.from === 1).map((p) => p.to);
   return {
     set: DecorationSet.create(doc, decorations),
     run: {
-      // The caret waits where the first piece will be while nothing shows yet.
+      // Nothing shows for `holdMs`, so the run starts then.
       startedAt: Date.now() + holdMs,
       stepMs,
       totalMs,

@@ -75,8 +75,9 @@ export const dropdownItemStyles = tv({
       false: "text-gray-900",
       true: "text-gray-300 forced-colors:text-[GrayText]",
     },
+    // An overlay, not a gray step: gray-100 is darker than `elevated` in dark mode and vanished.
     isFocused: {
-      true: "bg-gray-100",
+      true: "bg-gray-950/6",
     },
   },
 });

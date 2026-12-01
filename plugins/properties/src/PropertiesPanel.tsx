@@ -2,12 +2,12 @@
 // one shows the collection's properties (values by property id through database operations), plus
 // its own frontmatter keys the collection does not list. A page outside a collection keeps showing
 // and editing the frontmatter it has (types read from the values, doc.setProperties by key), and
-// "Add property" leads to a collection instead of adding a free key, except in a connected folder,
-// where the frontmatter is the file's own and a key goes on that page alone.
+// "Add property" adds a key to that page alone, or moves the page into a collection.
 import { useApp, useConnectedPage, useOps, useQuery, userPropertyEntries } from "@lydie/plugin-api";
 import type { Document, DocumentSlotProps } from "@lydie/plugin-api";
 import {
   ADDABLE_TYPES,
+  ButtonValue,
   EditorPopover,
   isEditableType,
   isStoredType,
@@ -48,13 +48,9 @@ import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { adoptedProperty, canAdopt, NEW_PROPERTY_TYPES, strayEntries } from "./collection.ts";
-import {
-  CollectionPrompt,
-  MoveToCollection,
-  notifyFailure,
-  TYPES_KEY,
-} from "./CollectionPrompt.tsx";
 import { freeKey, initialValue, pageProperty, retype } from "./infer.ts";
+import { LayoutButton, layoutOfPage, placeProperties } from "./Layouts.tsx";
+import { MoveToCollection, notifyFailure, TYPES_KEY } from "./MoveToCollection.tsx";
 import { PropertyForm } from "./PropertyForm.tsx";
 import {
   focusable,
@@ -189,9 +185,16 @@ function RowProperties({
   const ops = useOps();
   const app = useApp();
   const databaseId = definition.database.id;
-  const properties = definition.properties.filter((p) => p.type !== "title");
-  // Computed values (relation titles, rollups, formulas) come from the view engine.
-  const view = useDatabaseView(collapsed ? null : pageRowViewParams(definition, doc));
+  // The page's layout: pinned ones on top (shown while collapsed), hidden ones behind "more".
+  const placed = placeProperties(definition.properties, layoutOfPage(definition, doc));
+  const [more, setMore] = useState(false);
+  // Computed values (relation titles, rollups, formulas) come from the view engine; pinned ones
+  // show while the rest is collapsed.
+  const view = useDatabaseView(
+    collapsed && placed.pinned.every((p) => isStoredType(p.type))
+      ? null
+      : pageRowViewParams(definition, doc),
+  );
   const row: ViewRow = view.rows.find((r) => r.id === doc.id) ?? {
     id: doc.id,
     title: doc.title,
@@ -209,28 +212,60 @@ function RowProperties({
   const live: ViewRow = { ...row, properties: doc.properties };
   const failed = notifyFailure(app);
   const stray = strayEntries(definition.properties, doc.properties);
+  const rowOf = (property: DatabaseProperty, variant?: "pinned") => (
+    <PropertyRow
+      key={property.id}
+      property={property}
+      value={rowValue(property, live)}
+      related={relatedRows(property, live)}
+      rowId={doc.id}
+      onChange={(value) =>
+        void ops.database
+          .setValues({ databaseId, rowIds: [doc.id], set: { [property.id]: value } })
+          .catch(failed)
+      }
+      menu={(close) => <DatabasePropertyMenu property={property} close={close} />}
+      {...(variant ? { variant } : {})}
+    />
+  );
   return (
-    <div className="flex flex-col">
-      <Header count={properties.length} collapsed={collapsed} onToggle={onToggle} />
+    <div className="group/properties flex flex-col">
+      {placed.pinned.length > 0 && (
+        <dl
+          aria-label="Pinned properties"
+          className="mb-1 flex flex-wrap gap-1"
+          data-testid="pinned-properties"
+        >
+          {placed.pinned.map((property) => rowOf(property, "pinned"))}
+        </dl>
+      )}
+      <div className="flex items-center justify-between gap-2">
+        <Header
+          count={placed.shown.length + placed.hidden.length}
+          collapsed={collapsed}
+          onToggle={onToggle}
+        />
+        <LayoutButton definition={definition} doc={doc} />
+      </div>
       {!collapsed && (
         <>
           <dl className="flex flex-col gap-0.5">
-            {properties.map((property) => (
-              <PropertyRow
-                key={property.id}
-                property={property}
-                value={rowValue(property, live)}
-                related={relatedRows(property, live)}
-                rowId={doc.id}
-                onChange={(value) =>
-                  void ops.database
-                    .setValues({ databaseId, rowIds: [doc.id], set: { [property.id]: value } })
-                    .catch(failed)
-                }
-                menu={(close) => <DatabasePropertyMenu property={property} close={close} />}
-              />
-            ))}
+            {placed.shown.map((property) => rowOf(property))}
+            {more && placed.hidden.map((property) => rowOf(property))}
           </dl>
+          {placed.hidden.length > 0 && (
+            // A tree row like "Add property", not a Button: it sits in the list of properties.
+            <button
+              type="button"
+              aria-expanded={more}
+              onClick={() => setMore(!more)}
+              className={`${treeRow} self-start text-gray-400 hover:text-gray-600`}
+            >
+              {more
+                ? "Fewer properties"
+                : `${placed.hidden.length} more ${placed.hidden.length === 1 ? "property" : "properties"}`}
+            </button>
+          )}
           <AddPropertyTrigger>
             {(close) => (
               <PropertyForm
@@ -496,6 +531,7 @@ function sharedValue(property: DatabaseProperty, doc: Document): unknown {
       return doc.updatedBy ?? null;
     case "rollup":
     case "formula":
+    case "button":
       return null;
     default:
       return doc.properties[property.key] ?? null;
@@ -503,7 +539,7 @@ function sharedValue(property: DatabaseProperty, doc: Document): unknown {
 }
 
 // ---- A page outside a collection: its frontmatter keys, kept editable (vaults come with
-// frontmatter). New properties come from a collection, so "Add property" explains that.
+// frontmatter). "Add property" adds a key to this page alone (or moves it into a collection).
 
 function PageProperties({
   doc,
@@ -559,27 +595,26 @@ function PageProperties({
             })}
           </dl>
           <AddPropertyTrigger>
-            {(close) =>
-              connected ? (
-                <AddToPage
-                  keys={keys}
-                  onAdd={(key, type) => {
-                    close();
-                    remember(key, type);
-                    set({ [key]: initialValue(type) }, [], "Add property");
-                  }}
-                />
-              ) : (
-                <CollectionPrompt
-                  doc={doc}
-                  onDone={close}
-                  onMove={() => {
-                    close();
-                    setMoving(true);
-                  }}
-                />
-              )
-            }
+            {(close) => (
+              <AddToPage
+                keys={keys}
+                onAdd={(key, type) => {
+                  close();
+                  remember(key, type);
+                  set({ [key]: initialValue(type) }, [], "Add property");
+                }}
+                // A connected folder's frontmatter is its file's own: a collection would mean
+                // nothing to the repository.
+                {...(connected
+                  ? {}
+                  : {
+                      onMove: () => {
+                        close();
+                        setMoving(true);
+                      },
+                    })}
+              />
+            )}
           </AddPropertyTrigger>
           {moving && <MoveToCollection doc={doc} onClose={() => setMoving(false)} />}
         </>
@@ -588,19 +623,22 @@ function PageProperties({
   );
 }
 
-// A page in a connected folder (a GitHub repository): its frontmatter is its file's own, set file
-// by file for whatever builds the site there (`sidebar`, `showTitle`), so a new key goes on this
-// page alone. A collection would mean nothing to the repository.
+// A page outside a collection: a new key goes in this page's own frontmatter (Lydie works on
+// folders of Markdown, where that is what a property is). Pages that should share properties go
+// in a collection: `onMove` offers that, except where a collection means nothing (a connected
+// folder's files).
 function AddToPage({
   keys,
   onAdd,
+  onMove,
 }: {
   keys: readonly string[];
   onAdd: (key: string, type: PropertyType) => void;
+  onMove?: () => void;
 }) {
   return (
     <div className="flex w-72 flex-col" data-testid="add-to-page">
-      <p className="px-1 pt-1 pb-3 text-sm text-gray-800">Adds a key to this page's frontmatter.</p>
+      <p className="px-1 pt-1 pb-3 text-sm text-gray-800">Adds a property to this page only.</p>
       <PropertyForm
         types={PAGE_TYPES}
         collectionId={null}
@@ -608,6 +646,14 @@ function AddToPage({
         submitLabel="Add property"
         onSubmit={(property) => onAdd(freeKey(keys, property.name), property.type)}
       />
+      {onMove && (
+        <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-gray-950/6 pt-1.5 pl-1">
+          <p className="text-xs text-gray-500">Shared by a set of pages?</p>
+          <Button variant="ghost" size="xs" onPress={onMove}>
+            Move to a collection…
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -697,6 +743,7 @@ function PropertyRow({
   menu,
   action,
   readOnly = false,
+  variant = "row",
 }: {
   property: PropertyLike;
   value: unknown;
@@ -708,7 +755,10 @@ function PropertyRow({
   // Beside the value (a page's key that its collection does not list: "Add to collection").
   action?: ReactNode;
   readOnly?: boolean;
+  // "pinned": a compact cell of the layout's pinned row, its name small above its value.
+  variant?: "row" | "pinned";
 }) {
+  const pinned = variant === "pinned";
   // The value's height while its editor is open over it.
   const [cover, setCover] = useState<number | null>(null);
   const editing = cover !== null;
@@ -732,11 +782,19 @@ function PropertyRow({
   );
   return (
     <div
-      className="group/row grid grid-cols-[10rem_minmax(0,1fr)] items-start gap-x-1"
+      className={
+        pinned
+          ? "group/row flex max-w-72 min-w-24 flex-col rounded-lg border border-gray-950/6"
+          : "group/row grid grid-cols-[10rem_minmax(0,1fr)] items-start gap-x-1"
+      }
       data-property={property.name}
     >
       <dt className="min-w-0">
-        {!menu ? (
+        {pinned ? (
+          <span className="flex h-6 min-w-0 items-center px-2 pt-1 text-xs text-gray-500">
+            <span className="truncate">{property.name}</span>
+          </span>
+        ) : !menu ? (
           <span className="flex h-[30px] min-w-0 items-center gap-1 px-2 text-sm font-medium text-gray-600">
             {label}
           </span>
@@ -760,7 +818,11 @@ function PropertyRow({
         )}
       </dt>
       <dd className="flex min-w-0 items-start gap-1">
-        {editable && property.type === "checkbox" ? (
+        {property.type === "button" ? (
+          <span className="flex min-h-[30px] items-center px-2">
+            {rowId ? <ButtonValue property={property} rowId={rowId} isDisabled={readOnly} /> : null}
+          </span>
+        ) : editable && property.type === "checkbox" ? (
           <Checkbox
             aria-label={`Edit ${property.name}`}
             isSelected={value === true}

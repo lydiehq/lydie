@@ -68,6 +68,10 @@ download, and the UI links to the release instead).
 - `WorkspaceFiles` must reject paths that escape the folder, including through symlinks, and must
   report its own writes through `watch` (consumers dedupe by content).
 - `services` is a request/response + subscription transport. The host validates every input.
+- `TitleBar.style`: `native` (the system's frame; the app draws no title bar), `hidden-inset`
+  (macOS: traffic lights over the top left, `insetLeft`) or `overlay` (Windows and Linux: the
+  system's buttons over the top right, `insetRight`). With either drawn style the shell reports
+  `customTitleBar: true`; insets are 0 in full screen.
 
 ## Tests
 

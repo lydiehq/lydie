@@ -1,6 +1,7 @@
 import type { Attachment } from "@lydie/contract";
 import { useEffect, useState } from "react";
 
+import type { Backend } from "./backend.ts";
 import { useBackend, useQuerySelect, useWorkspace } from "./react.tsx";
 
 // The workspace's attachments by lowercased file name (the first of a name wins), built once per
@@ -73,6 +74,65 @@ export function loadAttachmentUrl(
 }
 
 const isHttpUrl = (value: string) => /^https?:\/\//i.test(value);
+
+type BytesSource = Pick<Backend["attachments"], "url" | "read">;
+
+// An attachment's bytes: from this device when they are here, else downloaded from the server's
+// signed link. Null when neither has them (bytes not uploaded yet, offline).
+export async function loadAttachmentBytes(
+  attachments: BytesSource,
+  attachmentId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Uint8Array | null> {
+  const local = await attachments.read?.(attachmentId);
+  if (local) return local;
+  const url = await attachments.url(attachmentId);
+  if (!url) return null;
+  if (!isHttpUrl(url)) {
+    // A backend without `read` hands out object URLs; nothing else can read them here.
+    revokeIfObjectUrl(url);
+    return null;
+  }
+  const response = await fetchImpl(url);
+  if (!response.ok) return null;
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+// The bytes of an attachment for a viewer that reads the file itself. `bytes` is undefined while
+// they load and null when they cannot be had (not uploaded yet, offline); then they are asked for
+// again when the browser is back online, or on `retry()` (a viewer's "Try again").
+export function useAttachmentBytes(attachmentId: string | null): {
+  bytes: Uint8Array | null | undefined;
+  retry: () => void;
+} {
+  const backend = useBackend();
+  const [attempt, setAttempt] = useState(0);
+  const [loaded, setLoaded] = useState<{ key: string; data: Uint8Array | null } | null>(null);
+  const key = attachmentId ? `${attachmentId}:${attempt}` : null;
+  useEffect(() => {
+    if (!attachmentId || !key) return;
+    let live = true;
+    loadAttachmentBytes(backend.attachments, attachmentId).then(
+      (data) => live && setLoaded({ key, data }),
+      () => live && setLoaded({ key, data: null }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [backend, attachmentId, key]);
+  const failed = loaded?.key === key && loaded.data === null;
+  useEffect(() => {
+    if (!failed || typeof window === "undefined") return;
+    const onOnline = () => setAttempt((n) => n + 1);
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [failed]);
+  const retry = () => setAttempt((n) => n + 1);
+  if (!attachmentId) return { bytes: null, retry };
+  // A retry keeps showing the failure until its own answer arrives, so the viewer does not flash.
+  if (loaded?.key === key) return { bytes: loaded.data, retry };
+  return { bytes: loaded?.key.startsWith(`${attachmentId}:`) ? loaded.data : undefined, retry };
+}
 
 // A URL for `src`: an http(s) URL as is, otherwise the URL of the attachment with that id (null
 // while it loads or when its bytes are not on this device). The URL is for the current `ref`

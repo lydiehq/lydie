@@ -1,7 +1,8 @@
 // File operations confined to one workspace folder. No Electron imports, so it is unit-tested in
 // plain Node. Every path from the renderer goes through `normalizePath` (no "..", no absolute
-// paths) and then through `resolve`, which follows symlinks and rejects anything whose real
-// location is outside the folder's real path.
+// paths), on Windows also through `checkWindowsNames`, and then through `resolve`, which follows
+// symlinks and rejects anything whose real location is outside the folder's real path. Workspace
+// paths always use forward slashes; OS paths are made only here.
 import { randomBytes } from "node:crypto";
 import type { Stats } from "node:fs";
 import {
@@ -15,7 +16,7 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import path, { basename, dirname, join } from "node:path";
 
 import { normalizePath, PlatformError } from "@lydie/platform";
 import type { FileEntry, FileStat, WorkspacePath, WriteOptions } from "@lydie/platform";
@@ -23,9 +24,69 @@ import type { FileEntry, FileStat, WorkspacePath, WriteOptions } from "@lydie/pl
 // Temporary files of atomic writes. The watcher ignores them.
 export const TEMP_MARKER = ".lydie-tmp-";
 
-export function isInside(root: string, target: string): boolean {
-  const rel = relative(root, target);
-  return rel === "" || (!rel.startsWith(`..${sep}`) && rel !== ".." && !isAbsolute(rel));
+// `path`, or `path.win32` / `path.posix` in tests.
+type PathApi = typeof path.posix;
+
+// Whether `target` is `root` or below it, both absolute. The same rule as @lydie/bridge-fs's
+// `isInside`. On Windows the comparison ignores case (path.win32.relative does), another drive
+// or share is outside, and a `\\?\` prefix is read as the plain path it stands for.
+export function isInside(root: string, target: string, paths: PathApi = path): boolean {
+  return relativeIn(root, target, paths) !== null;
+}
+
+function relativeIn(root: string, target: string, paths: PathApi): string | null {
+  const plain = (p: string) =>
+    paths.sep === "\\" ? p.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^\\\\\?\\/, "") : p;
+  const rel = paths.relative(plain(root), plain(target));
+  const inside =
+    rel === "" || (!rel.startsWith(`..${paths.sep}`) && rel !== ".." && !paths.isAbsolute(rel));
+  return inside ? rel : null;
+}
+
+// The workspace path (forward slashes) of an absolute path, or null when it is outside `root`.
+export function workspacePathOf(
+  root: string,
+  absolute: string,
+  paths: PathApi = path,
+): WorkspacePath | null {
+  const rel = relativeIn(root, absolute, paths);
+  if (rel === null || paths.sep === "/") return rel;
+  return rel.split(paths.sep).join("/");
+}
+
+// Names Windows would read as something else: a ":" (an alternate data stream of another file),
+// a device name ("CON", "nul.md"), a trailing dot or space (dropped, so it names another file).
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i;
+export function checkWindowsNames(rel: WorkspacePath): void {
+  for (const name of rel === "" ? [] : rel.split("/")) {
+    if (name.includes(":") || WINDOWS_RESERVED.test(name.trimEnd()) || /[. ]$/.test(name)) {
+      throw new PlatformError("invalid-path", `Windows cannot hold this name: ${name}`);
+    }
+  }
+}
+
+const LOCKED = new Set(["EBUSY", "EPERM", "EACCES"]);
+const LOCK_DELAYS = [10, 20, 40, 80, 150, 250, 450];
+
+// On Windows a file another program has open (an editor, a sync client, antivirus) cannot be
+// renamed over or deleted for a moment. Retried for up to about a second there; elsewhere those
+// errors are passed on at once. Same as @lydie/bridge-fs's `retryLocked`.
+export async function retryLocked<T>(
+  fn: () => Promise<T>,
+  platform: NodeJS.Platform = process.platform,
+  delays: readonly number[] = LOCK_DELAYS,
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | null)?.code;
+      if (platform !== "win32" || !code || !LOCKED.has(code) || attempt >= delays.length) {
+        throw error;
+      }
+      await new Promise((done) => setTimeout(done, delays[attempt]));
+    }
+  }
 }
 
 export function toPlatformCode(error: unknown, path: string): PlatformError {
@@ -64,6 +125,8 @@ function toStat(path: WorkspacePath, stats: Stats): FileStat {
 export type WorkspaceFsOptions = {
   // Moves a file to the OS trash (Electron's shell.trashItem); absent in tests.
   trash?: (absolutePath: string) => Promise<void>;
+  // Whose path rules apply (tests check the Windows ones anywhere). Default: this OS.
+  platform?: NodeJS.Platform;
 };
 
 export class WorkspaceFs {
@@ -74,7 +137,8 @@ export class WorkspaceFs {
   ) {}
 
   static async open(folder: string, options: WorkspaceFsOptions = {}): Promise<WorkspaceFs> {
-    if (!isAbsolute(folder)) throw new PlatformError("invalid-path", "Folder must be absolute");
+    if (!path.isAbsolute(folder))
+      throw new PlatformError("invalid-path", "Folder must be absolute");
     let root: string;
     try {
       root = await realpath(folder);
@@ -86,10 +150,20 @@ export class WorkspaceFs {
     return new WorkspaceFs(root, options);
   }
 
+  private get platform(): NodeJS.Platform {
+    return this.options.platform ?? process.platform;
+  }
+
+  private normalize(path: string): WorkspacePath {
+    const rel = normalizePath(path);
+    if (this.platform === "win32") checkWindowsNames(rel);
+    return rel;
+  }
+
   // Absolute path of a workspace path, with every existing component's symlinks resolved. The
   // target need not exist; its nearest existing ancestor must resolve inside the folder.
   async resolve(path: string): Promise<{ rel: WorkspacePath; abs: string }> {
-    const rel = normalizePath(path);
+    const rel = this.normalize(path);
     const lexical = rel === "" ? this.root : join(this.root, ...rel.split("/"));
     const missing: string[] = [];
     let probe = lexical;
@@ -117,7 +191,7 @@ export class WorkspaceFs {
   // Like `resolve` but does not follow a symlink in the last component, for operations on the
   // entry itself (delete, rename). The parent must resolve inside the folder.
   async resolveEntry(path: string): Promise<{ rel: WorkspacePath; abs: string }> {
-    const rel = normalizePath(path);
+    const rel = this.normalize(path);
     if (rel === "") throw new PlatformError("invalid-path", "Not allowed on the workspace root");
     const slash = rel.lastIndexOf("/");
     const parent = await this.resolve(slash === -1 ? "" : rel.slice(0, slash));
@@ -220,7 +294,7 @@ export class WorkspaceFs {
       const temp = join(dir, `.${basename(abs)}${TEMP_MARKER}${randomBytes(6).toString("hex")}`);
       try {
         await writeFile(temp, content, { flag: "wx" });
-        await rename(temp, abs);
+        await retryLocked(() => rename(temp, abs), this.platform);
       } catch (error) {
         await rm(temp, { force: true });
         throw error;
@@ -243,7 +317,10 @@ export class WorkspaceFs {
   async rename(from: string, to: string, overwrite = false): Promise<void> {
     const source = await this.resolveEntry(from);
     const target = await this.resolveEntry(to);
-    if (isInside(source.abs, target.abs) && source.abs !== target.abs) {
+    // Strictly below the source. On Windows `a.md` → `A.md` is the same path to isInside (a
+    // case-only rename), not a move into itself.
+    const below = workspacePathOf(source.abs, target.abs);
+    if (below !== null && below !== "") {
       throw new PlatformError("invalid-argument", "Cannot move a folder into itself");
     }
     try {
@@ -255,7 +332,7 @@ export class WorkspaceFs {
           targetStats?.ino === sourceStats.ino && targetStats.dev === sourceStats.dev;
         if (targetStats && !sameEntry) throw new PlatformError("exists", target.rel);
       }
-      await rename(source.abs, target.abs);
+      await retryLocked(() => rename(source.abs, target.abs), this.platform);
     } catch (error) {
       throw toPlatformCode(error, source.rel);
     }
@@ -275,7 +352,10 @@ export class WorkspaceFs {
         await this.options.trash(abs);
         return;
       }
-      await rm(abs, { recursive: stats.isDirectory(), force: false });
+      await retryLocked(
+        () => rm(abs, { recursive: stats.isDirectory(), force: false }),
+        this.platform,
+      );
     } catch (error) {
       throw toPlatformCode(error, rel);
     }
@@ -283,7 +363,6 @@ export class WorkspaceFs {
 
   // Workspace path of an absolute path reported by the watcher, or null when outside.
   relativeOf(absolute: string): WorkspacePath | null {
-    if (!isInside(this.root, absolute)) return null;
-    return relative(this.root, absolute).split(sep).join("/");
+    return workspacePathOf(this.root, absolute);
   }
 }

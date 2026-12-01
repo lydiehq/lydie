@@ -35,7 +35,9 @@ const listed = (dir: string) =>
 
 test("the first save is written at once, later ones together after the delay", async () => {
   const dir = tempDir();
-  const store = createFileVersionStore(dir, { delayMs: 50 });
+  // The delay runs from the first save, before its write: long enough that a slow disk (Windows
+  // CI) never lets it pass before the later saves.
+  const store = createFileVersionStore(dir, { delayMs: 1000 });
   await store.save(DOC, [record("v1")], { v1: "one" });
   expect(listed(dir)).toEqual(["v1"]);
   expect(readFileSync(join(dir, DOC, "v1.md"), "utf8")).toBe("one");
@@ -50,7 +52,7 @@ test("the first save is written at once, later ones together after the delay", a
   expect(await store.read(DOC, "v1")).toBe("one, edited");
   expect(await store.read(DOC, "v2")).toBe("two");
 
-  await sleep(120);
+  await sleep(1500);
   expect(listed(dir)).toEqual(["v1", "v2"]);
   expect(readFileSync(join(dir, DOC, "v1.md"), "utf8")).toBe("one, edited");
   expect(readFileSync(join(dir, DOC, "v2.md"), "utf8")).toBe("two");

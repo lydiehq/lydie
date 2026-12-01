@@ -64,6 +64,8 @@ type Store = {
   uploads: { get(id), list({ state? }), set(id, state, error?) };   // attachment byte upload state
   conflicts: { list(ws), set({ id, workspaceId, kind, details? }), clear(id) };
   layouts: { load(id), save(id, json), remove(id) };   // device-only; see @lydie/runtime/layout
+  versions: VersionStore;   // @lydie/runtime's, over `document_versions`: snapshots for version
+                            // history where there is no folder (createSnapshotVersions(store.versions))
   queryView(ViewParams): Promise<ViewResult & { viewType }>;  // a database view, once
   liveView(ViewParams, { throttleMs? }): LiveView;   // LiveQuery<ViewItem> + result: ViewResult | null
   yjs: { load(docId), append(docId, update), replace(docId, state), clear(docId),
@@ -94,7 +96,7 @@ ViewParams = { databaseId, viewId?, view?: { type?, config? }, window?: ViewWind
 ViewItem = { kind: "row", key, row: ViewRow } | { kind: "group", key, group: ViewGroup }
          | { kind: "meta", key: "meta", total, offset, viewType }   // rows in order, groups, meta
 compileView(ViewQuery), runViewQuery(read, ViewQuery), createViews(db), rowKey(row), localToday(),
-createYjsStore(db), toBase64, fromBase64
+createYjsStore(db), toBase64, fromBase64, createVersionStore(db)
 toFtsQuery(text), toMentionQuery(phrases), DERIVED_TABLES
 
 // "@lydie/store/react"
@@ -155,7 +157,9 @@ first_at, last_at; indexes `activity_key` for the coalescing lookup and `activit
 `activity_recent` (the workspaces found by skipping along it); the runtime decides what is written,
 see @lydie/runtime "Activity"), `blocks(doc_id, block_id, workspace_id, type, text,
 ord)`, `attachment_uploads(id, state, error, attempts, updated_at)`, `doc_conflicts(id, workspace_id,
-kind, details, detected_at)`, `device_layouts(id, state, updated_at)`.
+kind, details, detected_at)`, `device_layouts(id, state, updated_at)`, `document_versions(id,
+document_id, ord, meta JSON, markdown)` (migration 12, index (document_id, ord); see "Version
+history").
 
 Derived (rebuildable, maintained by triggers on PowerSync's internal tables): `search_map(rowid,
 doc_id)`, `search_fts` (FTS5: title, body; `unicode61 remove_diacritics 2`), `doc_keys(doc_id,
@@ -184,10 +188,20 @@ fallback.
 
 `views.ts` compiles a view to one statement over `doc_props`: a materialised CTE of the filtered rows
 (list values exploded through `json_each` when grouping by them) with group keys/ranks and sort keys,
-then `GROUP BY` counts and the ordered window in one `UNION ALL`. Relation titles, rollups and formulas
-are computed in JS for the window after one batched read of the related rows. Views that filter, sort or
-group by a formula, a rollup or a raw Bases expression run `runView` (JS) over every row instead. The
-semantics are @lydie/runtime's `runView`; `database.test.ts` checks 126 view cases against it. Why a
+then `GROUP BY` counts and the ordered window in one `UNION ALL`. Rollups a view filters, sorts or
+groups by compile too when @lydie/runtime's `rollupPlan` admits them (LYD-486: counting, numeric and
+checkbox functions of a stored property or column, earliest/latest of a list or column; groups by
+integer and text results only): one correlated subquery per row over the relation's ids joined to the
+live documents, in a materialised `ru` CTE joined by id. Relation titles, rollups and formulas are
+computed in JS for the window after one batched read per hop of the related rows (`queryRelated`;
+rollups of formulas and rollups reach up to three hops, LYD-487). Views that filter, sort or group by a
+formula, a rollup `rollupPlan` leaves to JavaScript, or a raw Bases expression run `runView` (JS) over
+every row instead (`needsEvaluation`). The semantics are @lydie/runtime's `runView`; `database.test.ts`
+checks 130 view cases and 517 rollup cases against it (452 of them compiled). Known difference: SQLite
+sums fractions with compensation, so a sum or average can differ from JS in the last bit. Bench
+(`view sorted + filtered by a sum rollup`): 33 → 10 ms at 5k rows, 43 → 16 ms at 10k.
+`liveView` resolves `ViewQuery.schemas` with `resolveSchemas` and re-runs when rows of any collection a
+rollup reaches change. Why a
 derived JSONB table: reading `json_extract` through PowerSync's views was 2–3× slower (prototype:
 3.8 ms vs 9.8 ms for the same grouped window of 5k rows).
 
@@ -352,6 +366,24 @@ property links, each in document order, with `target` resolved to a live documen
   that read every body (unlinked mentions, search), not every open tab and tree level
   (`live-guards.test.ts`; benchmark "updateBody + … live queries settle").
 - A query with a guard must not depend on documents outside it: say why in the guard's comment.
+
+## Version history (`versions.ts`, LYD-328)
+
+- `store.versions` is a `VersionStore` (@lydie/runtime) over `document_versions`: one row per
+  version, the `VersionRecord` as JSON (`meta`) and the body as plain text, as bridge-fs's files
+  keep them (no compression). The browser's own workspace passes
+  `createSnapshotVersions(store.versions)` to its runtime; folders keep files beside the folder,
+  hosted workspaces ask the server.
+- `save` writes only what changed (typing rewrites the newest version's row alone) and deletes the
+  versions no longer listed (pruning is the provider's: newest 50, plus one a day for 30 days).
+  Rows keep the order they were first saved in (`ord`); a reordered list renumbers them.
+- Each method runs its own transaction: the runtime never calls version history inside its own
+  (see @lydie/runtime "Version history"), which in the browser would wait for itself.
+- `docs.purge` deletes a purged document's versions in the same transaction.
+- Not in `rebuild({ scope: "index" })`: versions are not an index of the folder.
+- Tests: `versions.test.ts` (one read worker, as the browser: list, get, restore and undo finish;
+  restart; pruning; purge; row writes), the version part of `parity.test.ts`, migration 12 in
+  `migrations.test.ts`.
 
 ## Threads
 

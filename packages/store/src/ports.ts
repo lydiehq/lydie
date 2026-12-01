@@ -374,6 +374,7 @@ function docsWrite(tx: LockContext): DocsWrite {
       await tx.execute(`DELETE FROM yjs_updates WHERE doc_id IN ${each}`, [list]);
       await tx.execute(`DELETE FROM yjs_snapshots WHERE id IN ${each}`, [list]);
       await tx.execute(`DELETE FROM doc_conflicts WHERE id IN ${each}`, [list]);
+      await tx.execute(`DELETE FROM document_versions WHERE document_id IN ${each}`, [list]);
       await tx.execute(`DELETE FROM documents WHERE id IN ${each}`, [list]);
     },
   };

@@ -11,6 +11,7 @@ import {
 import type {
   Color,
   Database,
+  DatabaseConfig,
   DatabaseDefinition,
   DatabaseProperty,
   DatabaseView,
@@ -34,17 +35,20 @@ import type {
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 
 import type { ActivityHint } from "../activity.ts";
+import { resolveActions, resolveAutomations } from "../database/automations.ts";
 import {
   resolveFilterRefs,
+  resolvePageLayouts,
   resolver,
   resolveView,
   resolveViewConfig,
   resolveWindow,
   rowResolver,
 } from "../database/refs.ts";
+import { queryContext, queryRelated, resolveSchemas } from "../database/related.ts";
 import { bucketOf, runView } from "../database/view.ts";
-import type { RowDoc, ViewContext } from "../database/view.ts";
-import type { DatabasesRead, DatabasesWrite, DbRead, DbTx } from "../ports.ts";
+import type { ViewContext } from "../database/view.ts";
+import type { DatabasesRead, DatabasesWrite, DbRead, DbTx, ViewQuery } from "../ports.ts";
 import { placeKey } from "../position.ts";
 import type { Handlers, MutationContext, QueryContext } from "../runtime.ts";
 import { linkKey } from "../text.ts";
@@ -172,6 +176,8 @@ async function normaliseConfig(
   databaseId: string,
   type: PropertyType,
   config: PropertyConfigInput,
+  // The property this config is for, when it has an id yet: a rollup may not read itself.
+  selfId?: string,
 ): Promise<PropertyConfig> {
   const out = { ...config } as PropertyConfig;
   if (OPTION_TYPES.includes(type)) {
@@ -203,6 +209,11 @@ async function normaliseConfig(
     if (!relation)
       throw new LydieError("invalid_input", "A relation needs config.relation.databaseId");
     await requireDatabase(ctx.tx, relation.databaseId);
+    // The filter limiting the choices names the other database's properties.
+    if (relation.filter) {
+      const targets = await dbs(ctx.tx).properties(relation.databaseId);
+      out.relation = { ...relation, filter: resolveFilterRefs(relation.filter, targets) ?? null };
+    }
   } else delete out.relation;
   if (type === "rollup") {
     const rollup = out.rollup;
@@ -220,6 +231,16 @@ async function normaliseConfig(
         "invalid_input",
         "rollup.targetPropertyId must belong to the related database",
       );
+    }
+    // A rollup of a formula or rollup is evaluated in its collection (LYD-487); one that reads
+    // itself, directly or through the rollup it reads, would never end. Longer cycles are cut
+    // at run time (the value is empty).
+    if (
+      selfId &&
+      (target.id === selfId ||
+        (target.type === "rollup" && target.config.rollup?.targetPropertyId === selfId))
+    ) {
+      throw new LydieError("invalid_input", "A rollup cannot roll up itself");
     }
   } else delete out.rollup;
   if (type === "formula") {
@@ -239,7 +260,24 @@ async function normaliseConfig(
     delete out.range;
   }
   if (type !== "uniqueId" || !out.prefix) delete out.prefix;
+  if (type === "button") {
+    const button = out.button ?? { actions: [] };
+    const properties = await dbs(ctx.tx).properties(databaseId);
+    out.button = {
+      ...(button.label ? { label: button.label } : {}),
+      actions: await resolveActions(button.actions, properties, (id) =>
+        collectionProperties(ctx, id),
+      ),
+    };
+  } else delete out.button;
   return out;
+}
+
+// A live collection's properties, for rules that name another collection's (null: none such).
+async function collectionProperties(ctx: MutationContext, id: string) {
+  const database = await dbs(ctx.tx).get(id);
+  if (!database || database.deletedAt) return null;
+  return dbs(ctx.tx).properties(id);
 }
 
 function uniqueKey(wanted: string, taken: ReadonlySet<string>): string {
@@ -255,7 +293,7 @@ function takenKeys(
   excludeId?: string,
 ): Set<string> {
   const formulaLike = (t: PropertyType) =>
-    t === "formula" || t === "rollup" || t === "createdBy" || t === "updatedBy";
+    t === "formula" || t === "rollup" || t === "createdBy" || t === "updatedBy" || t === "button";
   return new Set(
     properties
       .filter(
@@ -774,6 +812,18 @@ async function setValues(
     viaRewrite.set(key, batch);
   }
   const updated = await writeRows(ctx, own);
+  // Values people and agents set may set off automations; restored ones (undo) and rewrites do not.
+  if (!input.exact && !activeRewrites.has(ctx)) {
+    for (const id of updated) {
+      const { doc, next } = own.get(id)!;
+      ctx.rowChanged?.({
+        databaseId: doc.parentId!,
+        rowId: id,
+        before: doc.properties,
+        after: next,
+      });
+    }
+  }
   for (const { rewrite, rows } of viaRewrite.values()) {
     updated.push(...(await rewriting(ctx, rewrite, () => writeRows(ctx, rows))));
   }
@@ -856,7 +906,7 @@ async function changePropertyType(
     ctx.rewrite?.reason === "type" && ctx.rewrite.propertyId === p.id && input.config !== undefined;
   const normalised = restoring
     ? (input.config as PropertyConfig)
-    : await normaliseConfig(ctx, p.databaseId, input.type, config);
+    : await normaliseConfig(ctx, p.databaseId, input.type, config, p.id);
   const key =
     isStoredType(input.type) === isStoredType(p.type)
       ? p.key
@@ -997,14 +1047,28 @@ export const databaseHandlers: Handlers<Operations> = {
 
   async "database.update"(ctx, input) {
     const { database } = await requireDatabase(ctx.tx, input.id);
-    const filter = resolveFilterRefs(input.filter, await dbs(ctx.tx).properties(database.id));
+    const properties = await dbs(ctx.tx).properties(database.id);
+    const filter = resolveFilterRefs(input.filter, properties);
     if (filter !== input.filter) ctx.pin({ filter });
-    const config = {
+    const pageLayouts = input.pageLayouts && resolvePageLayouts(input.pageLayouts, properties);
+    if (pageLayouts) ctx.pin({ pageLayouts });
+    const automations =
+      input.automations &&
+      (await resolveAutomations(input.automations, properties, (id) =>
+        collectionProperties(ctx, id),
+      ));
+    if (automations) ctx.pin({ automations });
+    const config: DatabaseConfig = {
       ...database.config,
       ...(filter !== undefined ? { filter } : {}),
       ...(input.templateIds !== undefined ? { templateIds: input.templateIds } : {}),
       ...(input.source !== undefined ? { source: input.source } : {}),
+      ...(pageLayouts ? { pageLayouts } : {}),
+      ...(automations ? { automations } : {}),
     };
+    if (input.pageLayouts === null) delete config.pageLayouts;
+    // None is stored as none (configs without automations stay as they were).
+    if (input.automations === null || automations?.length === 0) delete config.automations;
     if (JSON.stringify(config) === JSON.stringify(database.config)) return database;
     await dbs(ctx.tx).update(database.id, { config, ...stamp(ctx) });
     ctx.inverse("database.update", {
@@ -1012,6 +1076,8 @@ export const databaseHandlers: Handlers<Operations> = {
       filter: database.config.filter,
       templateIds: database.config.templateIds,
       source: database.config.source ?? null,
+      pageLayouts: database.config.pageLayouts ?? null,
+      automations: database.config.automations ?? null,
     });
     changed(ctx, database.workspaceId, database.id, "database");
     return { ...database, config, ...stamp(ctx) };
@@ -1192,7 +1258,7 @@ export const databaseHandlers: Handlers<Operations> = {
     if (input.key && taken.has(input.key))
       throw new LydieError("conflict", `Another property uses the key "${input.key}"`);
     if (FILE_KEYS[input.type]) key = FILE_KEYS[input.type]!;
-    let config = await normaliseConfig(ctx, database.id, input.type, input.config);
+    let config = await normaliseConfig(ctx, database.id, input.type, input.config, id);
     const sortKey = placeAmong(all, input);
     const base = {
       workspaceId: doc.workspaceId,
@@ -1267,9 +1333,13 @@ export const databaseHandlers: Handlers<Operations> = {
     const p = await requireProperty(ctx.tx, input.id);
     await requireDatabase(ctx.tx, p.databaseId);
     const store = dbs(ctx.tx);
-    let config = input.config
-      ? await normaliseConfig(ctx, p.databaseId, p.type, input.config)
-      : p.config;
+    // A config without the button (change_database_schema cannot set one) keeps its actions.
+    const given =
+      input.config && p.type === "button" && !input.config.button && p.config.button
+        ? { ...input.config, button: p.config.button }
+        : input.config;
+    let config = given ? await normaliseConfig(ctx, p.databaseId, p.type, given, p.id) : p.config;
+    if (p.type === "button" && given) ctx.pin({ config });
     // Turning a relation two-way creates the other side.
     const relation = config.relation;
     if (p.type === "relation" && relation?.twoWay && !p.config.relation?.twoWay) {
@@ -1444,6 +1514,8 @@ export const databaseHandlers: Handlers<Operations> = {
         }
         return null;
       });
+      await renameLayoutMatch(ctx, p, option.name, name);
+      await renameAutomationValues(ctx, p, option.name, name);
     }
     await setOptions(
       ctx,
@@ -1677,6 +1749,20 @@ export const databaseHandlers: Handlers<Operations> = {
     // Undoing (or redoing) a schema rewrite: every row again, as that rewrite.
     if (ctx.rewrite) return rewriting(ctx, ctx.rewrite, () => setValues(ctx, input));
     return setValues(ctx, input);
+  },
+
+  async "database.pressButton"(ctx, input) {
+    const p = await requireProperty(ctx.tx, input.propertyId);
+    if (p.type !== "button") throw new LydieError("invalid_input", `${p.name} is not a button`);
+    const row = await requireLive(ctx.tx, input.rowId);
+    if (row.parentId !== p.databaseId) {
+      throw new LydieError("invalid_input", `${row.id} is not a row of ${p.name}'s database`);
+    }
+    await requireDatabase(ctx.tx, p.databaseId);
+    const properties = await dbs(ctx.tx).properties(p.databaseId);
+    const by = { kind: "button" as const, id: p.id, name: p.config.button?.label || p.name };
+    if (!ctx.runActions) return { changed: [], created: [] };
+    return ctx.runActions(by, { properties, row }, p.config.button?.actions ?? []);
   },
 
   async "database.moveRow"(ctx, input) {
@@ -1999,6 +2085,72 @@ async function optionProperty(ctx: MutationContext, id: string): Promise<Databas
   return p;
 }
 
+// Page layouts name the options of the property picking them: a renamed option keeps its pages'
+// layout.
+async function renameLayoutMatch(
+  ctx: MutationContext,
+  p: DatabaseProperty,
+  from: string,
+  to: string,
+) {
+  const database = await dbs(ctx.tx).get(p.databaseId);
+  const layouts = database?.config.pageLayouts;
+  if (!database || layouts?.by !== p.id) return;
+  if (!layouts.layouts.some((l) => l.match.includes(from))) return;
+  const pageLayouts = {
+    ...layouts,
+    layouts: layouts.layouts.map((l) => ({
+      ...l,
+      match: [...new Set(l.match.map((m) => (m === from ? to : m)))],
+    })),
+  };
+  await dbs(ctx.tx).update(database.id, {
+    config: { ...database.config, pageLayouts },
+    ...stamp(ctx),
+  });
+  ctx.inverse("database.update", { id: database.id, pageLayouts: layouts });
+  changed(ctx, database.workspaceId, database.id, "database");
+}
+
+// Automations name options too ("when Status changes to Done", "set Status to Done"): a renamed
+// option keeps them working. The collection's own automations: triggers on the property, and
+// values its actions set on its pages.
+async function renameAutomationValues(
+  ctx: MutationContext,
+  p: DatabaseProperty,
+  from: string,
+  to: string,
+) {
+  const database = await dbs(ctx.tx).get(p.databaseId);
+  const automations = database?.config.automations;
+  if (!database || !automations?.length) return;
+  const rename = <T>(value: T): T =>
+    (value === from
+      ? to
+      : Array.isArray(value)
+        ? value.map((v: unknown) => (v === from ? to : v))
+        : value) as T;
+  const next = automations.map((a) => ({
+    ...a,
+    trigger:
+      a.trigger.type === "valueChanged" && a.trigger.propertyId === p.id && a.trigger.to
+        ? { ...a.trigger, to: { ...a.trigger.to, value: rename(a.trigger.to.value) } }
+        : a.trigger,
+    actions: a.actions.map((action) =>
+      action.type === "setValues" && (!action.on || action.on === "page") && p.id in action.values
+        ? { ...action, values: { ...action.values, [p.id]: rename(action.values[p.id]!) } }
+        : action,
+    ),
+  }));
+  if (JSON.stringify(next) === JSON.stringify(automations)) return;
+  await dbs(ctx.tx).update(database.id, {
+    config: { ...database.config, automations: next },
+    ...stamp(ctx),
+  });
+  ctx.inverse("database.update", { id: database.id, automations });
+  changed(ctx, database.workspaceId, database.id, "database");
+}
+
 async function setOptions(ctx: MutationContext, p: DatabaseProperty, options: SelectOption[]) {
   const config = { ...p.config, options };
   await dbs(ctx.tx).updateProperty(p.id, { config, ...stamp(ctx) });
@@ -2023,37 +2175,35 @@ export async function queryView(
     const target = await dbs(ctx.tx).property(id);
     if (target && !target.deletedAt) targets.push(target);
   }
+  // The collections whose formulas or rollups those targets are (LYD-487), hop by hop.
+  const schemas = await resolveSchemas(def.properties, targets, async (ids) => {
+    const out: DatabaseProperty[] = [];
+    for (const id of ids) out.push(...(await dbs(ctx.tx).properties(id)));
+    return out;
+  });
   const now = Date.now();
   const me = userOf(ctx);
   const port = dbs(ctx.tx);
-  if (port.query) {
-    return port.query({
-      workspaceId: database.workspaceId,
-      databaseId: database.id,
-      properties: def.properties,
-      targets,
-      databaseFilter: database.config.filter,
-      templateIds: database.config.templateIds,
-      config,
-      window,
-      me,
-      now: new Date(now).toISOString(),
-      today,
-    });
-  }
-  const rows = await ctx.tx.docs.children(database.workspaceId, database.id);
-  const relationKeys = def.properties.filter((p) => p.type === "relation").map((p) => p.key);
-  const ids = rows.flatMap((r) => relationKeys.flatMap((k) => listOf(r.properties[k])));
-  const related = new Map<string, RowDoc>();
-  for (const d of (await loadDocs(ctx.tx, ids)).values()) if (!d.deletedAt) related.set(d.id, d);
-  const vctx: ViewContext = {
+  const query: ViewQuery = {
+    workspaceId: database.workspaceId,
+    databaseId: database.id,
     properties: def.properties,
-    related,
-    targets: new Map(targets.map((t) => [t.id, t])),
+    targets,
+    schemas,
+    databaseFilter: database.config.filter,
+    templateIds: database.config.templateIds,
+    config,
+    window,
     me,
-    now,
+    now: new Date(now).toISOString(),
     today,
   };
+  if (port.query) return port.query(query);
+  const rows = await ctx.tx.docs.children(database.workspaceId, database.id);
+  const related = await queryRelated(query, rows, async (ids) =>
+    [...(await loadDocs(ctx.tx, ids)).values()].filter((d) => !d.deletedAt),
+  );
+  const vctx: ViewContext = { ...queryContext(query, related), now };
   return runView(rows, { config, database: database.config }, window, vctx);
 }
 
