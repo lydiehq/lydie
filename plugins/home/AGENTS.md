@@ -39,6 +39,11 @@ home page; click opens here, Mod-click in a new tab). It answers "where was I" a
   path the importer's id). Each row has a "Dismiss" button (shown on hover or focus); dismissals
   are per device and workspace (storage key `importsDismissed:<workspaceId>`), and the section is
   gone once all are.
+- **Connect an AI assistant** (`AssistantSuggestion.tsx`): under it, on the same condition, and
+  only where an assistant can reach the workspace (a cloud workspace, or a folder with its local
+  MCP server; not this browser's own workspace): one row, "Connect Claude", opening Settings →
+  Agents & API (`settings` overlay, page `agents`). Dismissable per device and workspace
+  (`assistantDismissed:<workspaceId>`).
 - **Jump back in**: up to 8 documents, opened on this device first (newest first), then the
   workspace's recently changed ones (`doc.recent`, watched only while fewer than 8 were opened here).
   Each row shows its parent and when it last changed. Trashed documents drop out of the list.

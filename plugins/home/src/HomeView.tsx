@@ -31,6 +31,7 @@ import {
 import { useDeferredValue, useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode, Ref } from "react";
 
+import { AssistantSuggestion } from "./AssistantSuggestion.tsx";
 import { ImportSuggestions } from "./ImportSuggestions.tsx";
 import { ago, forget, jumpList, rankTitles, recentKey, snippetParts, withKeys } from "./recents.ts";
 import type { Candidate, Opened } from "./recents.ts";
@@ -380,13 +381,18 @@ function GettingStarted({ id }: { id: string }) {
   );
 }
 
-// ---- Bring your notes in: while the workspace is new, that is, while its Getting started page
-// is there (an existing folder or vault opened in Lydie has none).
+// ---- Bring your notes in, and connect an assistant: while the workspace is new, that is, while
+// its Getting started page is there (an existing folder or vault opened in Lydie has none).
 
 function NewWorkspaceImports({ welcomeId }: { welcomeId: string }) {
   const doc = useQuery("doc.get", { id: welcomeId, includeBody: false }).data[0]?.document;
   if (!doc || doc.deletedAt) return null;
-  return <ImportSuggestions />;
+  return (
+    <>
+      <ImportSuggestions />
+      <AssistantSuggestion />
+    </>
+  );
 }
 
 // ---- Jump back in

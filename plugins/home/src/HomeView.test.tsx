@@ -12,6 +12,7 @@ import {
 import type { Backend, HostBridge, LiveState, TabInfo } from "@lydie/plugin-api";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
+import { dismissedAssistantKey } from "./AssistantSuggestion.tsx";
 import { HomeView } from "./HomeView.tsx";
 import { dismissedImportsKey } from "./ImportSuggestions.tsx";
 import { recentKey } from "./recents.ts";
@@ -315,6 +316,30 @@ test("bring your notes in: the importers while the workspace is new, each dismis
   await waitFor(() =>
     expect(screen.queryByRole("region", { name: "Bring your notes in" })).toBeNull(),
   );
+});
+
+test("connect an assistant: while new, where an assistant can reach the workspace", async () => {
+  const info = backend.info as { mode: string };
+  const welcome = gettingStartedId(WS);
+  rows[`doc.get:${welcome}`] = [{ document: doc(welcome, "Getting started"), body: null }];
+  const region = () => screen.queryByRole("region", { name: "Connect an AI assistant" });
+
+  // This browser's own workspace: nothing can reach it until it moves to the cloud.
+  show();
+  expect(region()).toBeNull();
+  cleanup();
+
+  info.mode = "synced";
+  try {
+    show();
+    fireEvent.click(within(region()!).getByRole("button", { name: /^Connect Claude/ }));
+    expect(overlays).toEqual([{ id: "settings", props: { page: "agents" } }]);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss connecting an assistant" }));
+    await waitFor(() => expect(region()).toBeNull());
+    expect(stored.get(dismissedAssistantKey(WS))).toBe(true);
+  } finally {
+    info.mode = "local";
+  }
 });
 
 test("find: titles, then text hits, then create; keyboard and pointer", async () => {

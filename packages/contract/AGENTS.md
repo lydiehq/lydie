@@ -385,6 +385,10 @@ each link as written, with `target` (the live document it resolves to, with its 
   `starterId(workspaceId, key)` derive its ids (so it is created once and can be found);
   `GETTING_STARTED_TITLE`. It lives here because the client, the desktop main process and the core
   all create it (with `createGettingStarted` in @lydie/runtime). Tone: short, plain, no "!".
+  It leads with "Bring your notes in" (not in "try") and "Connect an AI assistant", then the
+  basics. `gettingStartedInCloud(markdown, mcpUrl?)`: a browser workspace's page as it should
+  read once moved to Lydie Cloud (the hand-off applies it): the "in this browser" note and the
+  browser's assistant section give way to the hosted ones, wherever they are, if unedited.
 - `database.listTemplates` (not an MCP tool): a database's row templates, which views leave out.
   `ChildEntry`/`TreeEntry` have optional `teamspaceId`/`privateOwnerId` (hosted space).
 
