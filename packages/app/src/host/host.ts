@@ -46,7 +46,7 @@ import {
   SHARED_STORAGE_AREA,
 } from "./plugin-storage.ts";
 import { ALL_PERMISSIONS, scopeContribution, scopeServices } from "./scope.ts";
-import { createStore, DISABLED_PLUGINS_KEY } from "./stores.ts";
+import { createStore, pluginEnabled, setPluginEnabled } from "./stores.ts";
 import type { DeviceStorage, Store } from "./stores.ts";
 import { createTabPool } from "./tab-pool.ts";
 import type { TabPool } from "./tab-pool.ts";
@@ -599,7 +599,6 @@ export function createHost(options: HostOptions): Host {
   };
   const pluginsApi = {
     list: () => {
-      const disabled = new Set(storage.get<string[]>(DISABLED_PLUGINS_KEY) ?? []);
       return available
         .filter((p) => p.id !== "core")
         .map((p) => {
@@ -608,7 +607,7 @@ export function createHost(options: HostOptions): Host {
             id: p.id,
             name: p.name,
             description: p.description ?? null,
-            enabled: Boolean(p.essential) || !disabled.has(p.id),
+            enabled: pluginEnabled(storage, p),
             essential: Boolean(p.essential),
             permissions: p.permissions ?? [],
             ...(error ? { error } : {}),
@@ -617,10 +616,8 @@ export function createHost(options: HostOptions): Host {
     },
     subscribe: (listener: () => void) => pluginErrors.subscribe(listener),
     setEnabled: (id: string, enabled: boolean) => {
-      const disabled = new Set(storage.get<string[]>(DISABLED_PLUGINS_KEY) ?? []);
-      if (enabled) disabled.delete(id);
-      else disabled.add(id);
-      storage.set(DISABLED_PLUGINS_KEY, [...disabled]);
+      const plugin = available.find((p) => p.id === id);
+      setPluginEnabled(storage, plugin ?? { id }, enabled);
     },
   };
 

@@ -4,7 +4,7 @@ import { openLayoutController } from "@lydie/runtime/layout";
 
 import { createHost } from "./host/host.ts";
 import type { Host } from "./host/host.ts";
-import { createDeviceStorage, DISABLED_PLUGINS_KEY } from "./host/stores.ts";
+import { createDeviceStorage, pluginEnabled } from "./host/stores.ts";
 import type { DeviceStorage } from "./host/stores.ts";
 import { corePlugin } from "./shell/core-plugin.tsx";
 
@@ -36,11 +36,10 @@ export async function startApp(options: StartOptions): Promise<Host> {
   // One layout document per window; it holds exactly one window entry.
   const windowId = layout.getState().windows[0]!.id;
   const storage = options.storage ?? createDeviceStorage();
-  const disabled = new Set(storage.get<string[]>(DISABLED_PLUGINS_KEY) ?? []);
   const host = createHost({
     backend: options.backend,
     platform: options.platform,
-    plugins: [corePlugin, ...options.plugins.filter((p) => p.essential || !disabled.has(p.id))],
+    plugins: [corePlugin, ...options.plugins.filter((p) => pluginEnabled(storage, p))],
     available: options.plugins,
     ...(options.services ? { services: options.services } : {}),
     layout,

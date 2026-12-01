@@ -608,6 +608,9 @@ export type PluginDef = {
   description?: string;
   // Cannot be turned off in Settings → Plugins.
   essential?: boolean;
+  // Off until turned on in Settings → Plugins (Vim keys): for what changes how the app behaves
+  // for everyone who did not ask for it.
+  optIn?: boolean;
   permissions?: readonly PluginPermission[];
   // Registers contributions. Everything registered through `ctx` is removed on deactivation, and
   // when `activate` throws; return a function to clean up anything else.

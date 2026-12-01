@@ -51,7 +51,7 @@ createLiveRegistry, liveKey, stabilize, encodeRows, applyLiveEvent   // transpor
 // "@lydie/app"
 startApp({ backend, platform, plugins, storage?, poolSize?, holdMs?, layoutDebounceMs?, services? }): Promise<Host>
   // services → app.services; plugins turned off in Settings → Plugins (DISABLED_PLUGINS_KEY) are
-  // not activated unless `essential`
+  // not activated unless `essential`; `optIn` ones only when turned on there (ENABLED_PLUGINS_KEY)
 <LydieApp host sidebarFooter? banner? />
 syncUrl(host, { base, workspaceId?, history? }): () => void   // see "URLs"; browserHistory()
 appUrl(base, path, workspace?, search?, title?) → string, parseAppUrl(below, hash?) → { workspace, path },

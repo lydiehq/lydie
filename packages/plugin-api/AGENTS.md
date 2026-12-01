@@ -82,7 +82,7 @@ BackendStatus = { sync: "local-only" | "signed-out" | "auth-expired" | "offline"
     have arrived yet */ }
 
 // Plugins (src/plugin.ts)
-definePlugin({ id, name, description?, essential?, permissions?, activate(ctx) → void | cleanup })
+definePlugin({ id, name, description?, essential?, optIn?, permissions?, activate(ctx) → void | cleanup })
 //   id: kebab-case, unique ("core" is the shell's, "shared" is taken). A second plugin with an id
 //   already started is not started. activate throwing removes everything it registered.
 PluginPermission = "account" | "vault" | "device" | "plugins" | "agents"   // what the plugin's app may reach:
@@ -224,7 +224,7 @@ app.storage.subscribe?(key, listener)
 ctx.workspaceMenu.register({ id, order?, component({ close }) })   // the workspace switcher's menu
 SettingsPageDef += { group?, description?, keywords?, icon?, when?(app) };
   component gets { path, navigate(path) } (`/settings/<id>/<path>`)
-StatusItemDef += { replacesSyncIndicator? }   PluginDef += { essential?, permissions? }
+StatusItemDef += { replacesSyncIndicator? }   PluginDef += { essential?, optIn? /* off until turned on in Settings → Plugins */, permissions? }
 Live queries += "workspace.teamspaces" | "teamspace.members" | "doc.access" | "doc.grants" |
   "workspace.publicPages" ({ workspaceId } → PublicPageRow { documentId, includeSubpages }: pages
   with a live public link of their own) | "doc.publicAccess" ({ id } → 0/1 PublicAccess
