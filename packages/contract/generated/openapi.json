@@ -6354,6 +6354,122 @@
         "x-lydie-idempotent": true
       }
     },
+    "/workspaces/{workspaceId}/templates/{template}/install": {
+      "post": {
+        "operationId": "template.install",
+        "summary": "Install a template",
+        "description": "Adds a template's pages under parentId (null: the top level) in one step, with new ids; links and relations between them point at the copies. Returns the top page.",
+        "tags": [
+          "template"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LydieVersion"
+          },
+          {
+            "name": "workspaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "name": "template",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "reading-list"
+              ],
+              "description": "Which template: reading-list (reading list)."
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "parentId": {
+                    "default": null,
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/Uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "teamspaceId": {
+                    "description": "Hosted, top level only: the teamspace (null: private; absent: the default one).",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "document": {
+                      "$ref": "#/components/schemas/Document"
+                    },
+                    "documents": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Pages added, the top page included."
+                    }
+                  },
+                  "required": [
+                    "document",
+                    "documents"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-lydie-kind": "mutation",
+        "x-lydie-scopes": [
+          "docs:write"
+        ],
+        "x-lydie-destructive": false,
+        "x-lydie-idempotent": false,
+        "x-lydie-undoable": true
+      }
+    },
     "/workspaces/{workspaceId}/trash": {
       "get": {
         "operationId": "trash.list",

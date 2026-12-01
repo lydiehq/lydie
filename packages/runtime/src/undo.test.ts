@@ -712,6 +712,13 @@ const scenarios: Record<string, Scenario> = {
 };
 
 Object.assign(scenarios, databaseScenarios);
+scenarios["template.install"] = {
+  async arrange({ ops }) {
+    const parent = await ops.doc.create({ workspaceId: WS, title: "Parent" });
+    return () =>
+      ops.template.install({ workspaceId: WS, template: "reading-list", parentId: parent.id });
+  },
+};
 
 describe("undo", () => {
   const undoable = Object.values(operations).filter((op) => op.undo === "inverse");

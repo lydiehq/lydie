@@ -3099,6 +3099,53 @@
     },
     {
       "command": [
+        "template",
+        "install"
+      ],
+      "operation": "template.install",
+      "summary": "Install a template",
+      "description": "Adds a template's pages under parentId (null: the top level) in one step, with new ids; links and relations between them point at the copies. Returns the top page.",
+      "readOnly": false,
+      "destructive": false,
+      "args": [
+        {
+          "key": "template",
+          "name": "template",
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "description": "Which template: reading-list (reading list)."
+        }
+      ],
+      "flags": [
+        {
+          "key": "workspaceId",
+          "name": "workspace-id",
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "description": "Workspace id."
+        },
+        {
+          "key": "parentId",
+          "name": "parent-id",
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "default": null
+        },
+        {
+          "key": "teamspaceId",
+          "name": "teamspace-id",
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "description": "Hosted, top level only: the teamspace (null: private; absent: the default one)."
+        }
+      ]
+    },
+    {
+      "command": [
         "inbox",
         "add"
       ],

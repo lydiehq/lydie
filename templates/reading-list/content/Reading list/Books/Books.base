@@ -1,0 +1,243 @@
+filters:
+  and:
+    - file.inFolder("Reading list/Books")
+properties:
+  file.name:
+    displayName: Title
+  note.Cover:
+    displayName: Cover
+  note.Author:
+    displayName: Author
+  note.Status:
+    displayName: Status
+  note.Rating:
+    displayName: Rating
+  note.Genres:
+    displayName: Genres
+  note.Started:
+    displayName: Started
+  note.Finished:
+    displayName: Finished
+  note.Year:
+    displayName: Year
+  note.Pages:
+    displayName: Pages
+  note.Link:
+    displayName: Link
+views:
+  - type: kanban
+    name: Shelf
+    order:
+      - file.name
+      - note.Author
+      - note.Rating
+      - note.Status
+    groupBy:
+      property: note.Status
+      direction: ASC
+    image: note.Cover
+    lydie:
+      id: 01a231cd-afdb-7599-82e3-1a4648ea0a3c
+      columns:
+        - propertyId: 01a231cd-afad-7574-923f-e8c1b3e997fd
+          visible: true
+        - propertyId: 01a231cd-afbd-7132-acac-e8295f53bdb0
+          visible: true
+        - propertyId: 01a231cd-afc3-7163-abfe-264512ace979
+          visible: true
+        - propertyId: 01a231cd-afba-77ab-b9f7-ad9abba1eb30
+          visible: false
+        - propertyId: 01a231cd-afc6-7419-93e1-b6a9724eb568
+          visible: false
+        - propertyId: 01a231cd-afc9-71d2-b6fd-86c7e5e75809
+          visible: false
+        - propertyId: 01a231cd-afcc-75b7-adce-d4d623063f71
+          visible: false
+        - propertyId: 01a231cd-afcf-7683-a388-35ec50e5c490
+          visible: false
+        - propertyId: 01a231cd-afd2-7024-b556-f37766bf2baa
+          visible: false
+        - propertyId: 01a231cd-afd5-7526-904b-18d13be0ce79
+          visible: false
+      layout:
+        coverStyle: book
+  - type: table
+    name: All books
+    order:
+      - file.name
+      - note.Author
+      - note.Status
+      - note.Rating
+      - note.Genres
+      - note.Finished
+    sort:
+      - property: note.Status
+        direction: ASC
+    columnSize:
+      file.name: 260
+      note.Author: 200
+      note.Genres: 220
+    lydie:
+      id: 01a231cd-afad-7574-923f-e8c1b3e997fe
+      columns:
+        - propertyId: 01a231cd-afad-7574-923f-e8c1b3e997fd
+          visible: true
+          width: 260
+        - propertyId: 01a231cd-afbd-7132-acac-e8295f53bdb0
+          visible: true
+          width: 200
+        - propertyId: 01a231cd-afc0-7468-a313-21fddf6f985f
+          visible: true
+        - propertyId: 01a231cd-afc3-7163-abfe-264512ace979
+          visible: true
+        - propertyId: 01a231cd-afc6-7419-93e1-b6a9724eb568
+          visible: true
+          width: 220
+        - propertyId: 01a231cd-afcc-75b7-adce-d4d623063f71
+          visible: true
+        - propertyId: 01a231cd-afc9-71d2-b6fd-86c7e5e75809
+          visible: false
+        - propertyId: 01a231cd-afcf-7683-a388-35ec50e5c490
+          visible: false
+        - propertyId: 01a231cd-afd2-7024-b556-f37766bf2baa
+          visible: false
+        - propertyId: 01a231cd-afba-77ab-b9f7-ad9abba1eb30
+          visible: false
+        - propertyId: 01a231cd-afd5-7526-904b-18d13be0ce79
+          visible: false
+  - type: table
+    name: Read
+    filters:
+      and:
+        - Status == "Read"
+    order:
+      - file.name
+      - note.Author
+      - note.Rating
+      - note.Finished
+      - note.Pages
+    sort:
+      - property: note.Finished
+        direction: DESC
+    columnSize:
+      file.name: 260
+      note.Author: 200
+    lydie:
+      id: 01a231cd-afe6-711c-8e31-4b66e68c297a
+      filter:
+        type: condition
+        propertyId: 01a231cd-afc0-7468-a313-21fddf6f985f
+        op: eq
+        value: Read
+      columns:
+        - propertyId: 01a231cd-afad-7574-923f-e8c1b3e997fd
+          visible: true
+          width: 260
+        - propertyId: 01a231cd-afbd-7132-acac-e8295f53bdb0
+          visible: true
+          width: 200
+        - propertyId: 01a231cd-afc3-7163-abfe-264512ace979
+          visible: true
+        - propertyId: 01a231cd-afcc-75b7-adce-d4d623063f71
+          visible: true
+        - propertyId: 01a231cd-afd2-7024-b556-f37766bf2baa
+          visible: true
+        - propertyId: 01a231cd-afc0-7468-a313-21fddf6f985f
+          visible: false
+        - propertyId: 01a231cd-afc6-7419-93e1-b6a9724eb568
+          visible: false
+        - propertyId: 01a231cd-afc9-71d2-b6fd-86c7e5e75809
+          visible: false
+        - propertyId: 01a231cd-afcf-7683-a388-35ec50e5c490
+          visible: false
+        - propertyId: 01a231cd-afba-77ab-b9f7-ad9abba1eb30
+          visible: false
+        - propertyId: 01a231cd-afd5-7526-904b-18d13be0ce79
+          visible: false
+lydie:
+  version: 1
+  id: 01a231cd-afad-7574-923f-e8c1b3e997fb
+  source:
+    connector: open-library
+    settings: {}
+  properties:
+    - id: 01a231cd-afad-7574-923f-e8c1b3e997fd
+      ref: file.name
+      type: title
+    - id: 01a231cd-afba-77ab-b9f7-ad9abba1eb30
+      ref: note.Cover
+      type: files
+    - id: 01a231cd-afbd-7132-acac-e8295f53bdb0
+      ref: note.Author
+      type: text
+    - id: 01a231cd-afc0-7468-a313-21fddf6f985f
+      ref: note.Status
+      type: select
+      options:
+        - id: 01a231cd-afc0-7468-a313-21fddf6f9860
+          name: To read
+          color: gray
+        - id: 01a231cd-afc0-7468-a313-21fddf6f9861
+          name: Reading
+          color: blue
+        - id: 01a231cd-afc0-7468-a313-21fddf6f9862
+          name: Read
+          color: green
+    - id: 01a231cd-afc3-7163-abfe-264512ace979
+      ref: note.Rating
+      type: select
+      options:
+        - id: 01a231cd-afc3-7163-abfe-264512ace97a
+          name: ★★★★★
+          color: yellow
+        - id: 01a231cd-afc3-7163-abfe-264512ace97b
+          name: ★★★★
+          color: yellow
+        - id: 01a231cd-afc3-7163-abfe-264512ace97c
+          name: ★★★
+          color: orange
+        - id: 01a231cd-afc3-7163-abfe-264512ace97d
+          name: ★★
+          color: orange
+        - id: 01a231cd-afc3-7163-abfe-264512ace97e
+          name: ★
+          color: red
+    - id: 01a231cd-afc6-7419-93e1-b6a9724eb568
+      ref: note.Genres
+      type: multiSelect
+      options:
+        - id: 01a231cd-afc6-7419-93e1-b6a9724eb569
+          name: Fiction
+          color: purple
+        - id: 01a231cd-afc6-7419-93e1-b6a9724eb56a
+          name: Science fiction
+          color: blue
+        - id: 01a231cd-afc6-7419-93e1-b6a9724eb56b
+          name: Classics
+          color: brown
+        - id: 01a231cd-afc6-7419-93e1-b6a9724eb56c
+          name: Non-fiction
+          color: green
+        - id: 01a231cd-afc6-7419-93e1-b6a9724eb56d
+          name: Nature
+          color: green
+        - id: 01a231cd-afc6-7419-93e1-b6a9724eb56e
+          name: Design
+          color: pink
+    - id: 01a231cd-afc9-71d2-b6fd-86c7e5e75809
+      ref: note.Started
+      type: date
+    - id: 01a231cd-afcc-75b7-adce-d4d623063f71
+      ref: note.Finished
+      type: date
+    - id: 01a231cd-afcf-7683-a388-35ec50e5c490
+      ref: note.Year
+      type: number
+      numberFormat: integer
+    - id: 01a231cd-afd2-7024-b556-f37766bf2baa
+      ref: note.Pages
+      type: number
+      numberFormat: integer
+    - id: 01a231cd-afd5-7526-904b-18d13be0ce79
+      ref: note.Link
+      type: url

@@ -67,6 +67,7 @@ Operations (mutations marked M; `undo` none marked ✗):
 | attachment | create M, delete M (to trash), restore M, purge M✗, get, list                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | history    | listSessions, listBySession, undoSession M (composite)                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | activity   | list                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| template   | install M (composite)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | database   | create M, update M, delete M, restore M, setDefinition M, get, list, query; addProperty M, renameProperty M, updateProperty M, changePropertyType M, moveProperty M, deleteProperty M, restoreProperty M; addOption M, updateOption M, moveOption M, deleteOption M; createView M, renameView M, duplicateView M, moveView M, updateView M, deleteView M, restoreView M; createRow M (composite), setValues M, moveRow M (composite), duplicateRows M (composite), deleteRows M (composite), restoreRows M (composite) |
 
 ```ts
@@ -389,6 +390,21 @@ each link as written, with `target` (the live document it resolves to, with its 
   basics. `gettingStartedInCloud(markdown, mcpUrl?)`: a browser workspace's page as it should
   read once moved to Lydie Cloud (the hand-off applies it): the "in this browser" note and the
   browser's assistant section give way to the hosted ones, wherever they are, if unedited.
+- Workspace templates (LYD-502, `src/templates.ts`): a few pages, usually with a collection, added
+  to a workspace in one step. Not a collection's row templates (below). The source of each is a
+  folder in the folder format, `client/templates/<slug>/content/` (one top page, everything under
+  it) plus `template.json` (`{ description }`); `client/scripts/templates.ts` reads it through the
+  file bridge into `generated/templates.ts` (`TemplateBundle`: `TemplateSummary` + `rootId`,
+  `pages` parents first, `databases` with `DefinitionInput`s) and `generated/template-catalog.ts`.
+  Never hand-edit those: run `bun client/scripts/templates.ts` (`client/scripts/templates.test.ts`
+  fails on drift). Main entry: `TEMPLATES` (summaries: slug, title, description, icon,
+  pageCount), `TemplateSlug` (an enum of the slugs), `templateSummary(slug)`. The pages are only in
+  `@lydie/contract/templates` (`templateBundle(slug)`, `TEMPLATE_BUNDLES`), so the main entry does
+  not load them (`files.test.ts`). `template.install` (`install_template`, `POST
+  /workspaces/{workspaceId}/templates/{template}/install`, `lydie template install`; composite,
+  undoable): `{ workspaceId, template, parentId (null: top level), teamspaceId? }` →
+  `{ document (the top page), documents }`. It takes a slug, never content or a URL, so the core
+  fetches nothing a caller names.
 - `database.listTemplates` (not an MCP tool): a database's row templates, which views leave out.
   `ChildEntry`/`TreeEntry` have optional `teamspaceId`/`privateOwnerId` (hosted space).
 

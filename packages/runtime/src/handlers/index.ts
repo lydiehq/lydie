@@ -7,6 +7,7 @@ import { databaseHandlers } from "./database.ts";
 import { docHandlers } from "./doc.ts";
 import { historyHandlers } from "./history.ts";
 import { inboxHandlers } from "./inbox.ts";
+import { templateHandlers } from "./template.ts";
 import { threadHandlers } from "./thread.ts";
 import { trashHandlers } from "./trash.ts";
 import { workspaceHandlers } from "./workspace.ts";
@@ -22,4 +23,5 @@ export const coreHandlers: Handlers<Operations> = {
   ...databaseHandlers,
   ...workspaceHandlers,
   ...inboxHandlers,
+  ...templateHandlers,
 };

@@ -3797,6 +3797,74 @@
       }
     },
     {
+      "name": "install_template",
+      "title": "Install template",
+      "description": "Install a template. Adds a template's pages under parentId (null: the top level) in one step, with new ids; links and relations between them point at the copies. Returns the top page.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Default: this connection's workspace (whoami)."
+          },
+          "template": {
+            "type": "string",
+            "enum": [
+              "reading-list"
+            ],
+            "description": "Which template: reading-list (reading list)."
+          },
+          "parentId": {
+            "default": null,
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "teamspaceId": {
+            "description": "Hosted, top level only: the teamspace (null: private; absent: the default one).",
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "template"
+        ],
+        "$defs": {
+          "Uuid": {
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "UUID (lowercase, with hyphens)."
+          }
+        }
+      },
+      "annotations": {
+        "title": "Install template",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "lydie/operation": "template.install",
+        "lydie/scopes": [
+          "docs:write"
+        ]
+      }
+    },
+    {
       "name": "add_to_inbox",
       "title": "Add to inbox",
       "description": "Add to the inbox. Adds to the workspace's inbox, a top-level page named Inbox that is created when missing. Without a title the text is appended to the inbox as a list item (prefixed with `time`, e.g. 09:41, when given). With a title it becomes a page inside the inbox, with the text as its body and `url` as its `source` property. Needs only the inbox:write scope, so a capture-only token (a web clipper, an automation) cannot read or change anything else. Returns ids only, never content.",

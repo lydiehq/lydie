@@ -84,6 +84,16 @@ createGettingStarted(ops /* doc + database */, { workspaceId, mode, mcpUrl?, tod
   // the page (derived id) already exists, live or trashed. Locally run it in
   // runtime.transaction(…, { history: false, activity: false }); the core runs it op by op
   // (LYD-313), each with activity: false
+// template.install (handlers/template.ts, LYD-502): loads the bundle from
+// `@lydie/contract/templates` on first use, then runs ordinary steps: doc.create / database.create
+// for every page (parents first, no bodies; a collection keeps the title property and first view
+// creating it made), database.setDefinition for every collection, then doc.updateBody. Every id
+// in the template (pages, properties, options, views: `freshIds`) gets a new one and `remap`
+// rewrites the strings that are those ids (relation values, view and filter references, a
+// relation's collection). The top page gets a number when a sibling has its title
+// (`uniqueTitle`); wiki links to the template's own pages are rewritten to the copy's path from
+// its top page (`rewriteLinks`; by id where a title cannot be written in a path), so pages
+// elsewhere with the same titles never take them. Markdown links are left as written.
 sha256Hex(bytes)                     // attachment bytes are stored under their SHA-256
 exportWorkspace({ read, blob? }, workspaceId, { attachmentsFolder?, onEntry?, rewriteLinks? }?)
   → AsyncGenerator<ExportEntry { path, data: string | Uint8Array, modified? }>

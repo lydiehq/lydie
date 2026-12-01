@@ -77,6 +77,7 @@ import {
   historyUndoSession,
 } from "./operations/history.ts";
 import { inboxCapture } from "./operations/inbox.ts";
+import { templateInstall } from "./operations/template.ts";
 import {
   threadCreate,
   threadDelete,
@@ -200,6 +201,7 @@ export const operations = createRegistry(
   databaseChangeSchema,
   databaseChangeViews,
   workspaceExport,
+  templateInstall,
   inboxCapture,
 );
 
