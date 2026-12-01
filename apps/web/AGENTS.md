@@ -192,7 +192,10 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
 - The URL says which workspace a window opens (`src/scope.ts`, used by `compose.ts`):
   `w/<slug or id>/…` is that hosted workspace (resolved from `lydie:hosted-workspace-slugs`, a
   cache of `session.workspaces()`, else by asking), the app's base is the workspace opened last (the
-  `lydie.scope` preference), any other URL is this browser's own. Signed out: the browser's
+  `lydie.scope` preference), any other URL is this browser's own. A page any workspace shows
+  (`opensLastWorkspace` in `src/routes.ts`: `template/<slug>`, a template's "Open in Lydie" link)
+  opens the workspace opened last, as the base does; in a hosted window `compose-browser.ts` moves
+  the URL under the workspace's prefix before the app reads it. Signed out: the browser's
   workspace opens with the sign-in dialog (`account.wanted`), the URL is left alone, and signing
   in reloads it (a provider sign-in comes back to it through `returnTo` in the sign-in intent).
   Signed in, a workspace this browser has not listed before is looked up (`session.workspaces()`);

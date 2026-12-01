@@ -8,6 +8,7 @@ import {
   markdownExtract,
   reextractIfStale,
 } from "@lydie/app/backend";
+import { appUrl, belowBase } from "@lydie/app/url";
 import { gettingStartedId, LYDIE_VERSION } from "@lydie/contract";
 import type { Operations } from "@lydie/contract";
 import type { Platform } from "@lydie/platform";
@@ -47,6 +48,7 @@ import {
 } from "./hosted.ts";
 import type { ProviderReturn } from "./hosted.ts";
 import { createWebPlatform } from "./platform.ts";
+import { opensLastWorkspace } from "./routes.ts";
 import { decideScope, linkedScope } from "./scope.ts";
 import { warmBodies } from "./warm-bodies.ts";
 import { takeWelcome } from "./welcome.ts";
@@ -213,6 +215,18 @@ export async function composeBrowser(
       });
       // No local database is open here: a good moment to delete the ones moved to the cloud.
       void deleteDiscardedDatabases("");
+      // A page any workspace shows, reached without one (`/template/<slug>`): put it under this
+      // workspace's prefix before the app reads the URL, so its view or overlay opens here.
+      const below = belowBase(webBase(), window.location.pathname);
+      if (!linked && below && opensLastWorkspace(below)) {
+        const { search, hash } = window.location;
+        const ref = cachedWorkspaceSlug(scope.workspaceId) ?? scope.workspaceId;
+        window.history.replaceState(
+          window.history.state,
+          "",
+          appUrl(webBase(), `/${below}`, ref, search) + hash,
+        );
+      }
       // The workspace opened last is where the app's base goes.
       if (linked || preferred?.workspaceId !== scope.workspaceId) {
         void scopes.set(scope).catch(() => {});

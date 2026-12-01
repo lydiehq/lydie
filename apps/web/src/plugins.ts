@@ -22,6 +22,7 @@ import { quickCapturePlugin } from "@lydie/plugin-quick-capture";
 import { quickSwitcherPlugin } from "@lydie/plugin-quick-switcher";
 import { searchPlugin } from "@lydie/plugin-search";
 import { slashMenuPlugin } from "@lydie/plugin-slash-menu";
+import { templatesPlugin } from "@lydie/plugin-templates";
 import { threadsPlugin } from "@lydie/plugin-threads";
 import { trashPlugin } from "@lydie/plugin-trash";
 import { versionsPlugin } from "@lydie/plugin-versions";
@@ -126,5 +127,6 @@ export const plugins: PluginDef[] = [
   publishingPlugin,
   changelogPlugin,
   feedbackPlugin,
+  templatesPlugin,
   ...devPlugins,
 ];

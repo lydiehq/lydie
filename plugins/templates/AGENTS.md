@@ -1,0 +1,43 @@
+# AGENTS.md - @lydie/plugin-templates
+
+Built-in plugin: adds a workspace template (`TEMPLATES` in `@lydie/contract`, LYD-502) to a
+workspace, from an "Open in Lydie" link or the command menu.
+
+Licence: AGPL-3.0-only.
+
+## May depend on
+
+`@lydie/plugin-api` only (plus `react`, `react/jsx-runtime` and files inside this plugin).
+`client/scripts/check-boundaries.ts` is authoritative and runs in CI.
+
+## Rules
+
+- Adding is the `template.install` operation (`install.ts`): never write pages here.
+- The template's pages (`@lydie/plugin-api/templates`) are loaded only when the dialog shows one.
+
+## What it does
+
+- Overlay `templates.install` (`InstallDialog.tsx`, props `{ slug }`) with a URL:
+  `template/<slug>` below the app's base and a hosted workspace's prefix, so
+  `https://app.lydie.co/template/reading-list` opens it (the web shell opens the workspace used
+  last for such a URL; see `apps/web/AGENTS.md`). It shows the template's icon, title,
+  description and what it adds (`contentsOf`), and where it goes: this workspace, or another of
+  this device's or the account's. Add runs `template.install` at the top level (one undo step)
+  and opens the page. An unknown slug says so.
+- Another workspace, or a sign-in, reloads the window: the request is kept in the plugin's storage
+  (`pending.ts`, `PENDING_MS` 30 min). On activation, and when the account signs in without a
+  reload, a request for this workspace (`target`) is added at once; any other opens the dialog.
+  Cancel forgets it.
+- Signed out (web): "Sign in or create an account" opens `account.signIn`; the dialog comes back
+  once signed in.
+- Commands "Add template: <title>", one per template.
+
+## Tests
+
+`bun test`: `pending.test.ts`, `contents.test.ts`.
+
+## Not yet
+
+- The desktop app has no URL: a `lydie://template/<slug>` link (or the site opening the web app)
+  is not built. The command menu works there.
+- Choosing where under the top level (a parent page) in the dialog; the operation takes one.

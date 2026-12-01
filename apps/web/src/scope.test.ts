@@ -33,6 +33,10 @@ describe("the workspace a window opens", () => {
     expect(linkedScope("/app/", `/app/w/${A}/d/1`)).toEqual(hosted(A));
     expect(linkedScope("/", "/d/1")).toEqual(LOCAL);
     expect(linkedScope("/", "/settings/general")).toEqual(LOCAL);
+    // A template's link names no workspace: it opens the one opened last.
+    expect(linkedScope("/", "/template/reading-list")).toBeNull();
+    expect(urlNamesHosted("/", "/template/reading-list")).toBeNull();
+    expect(linkedScope("/", "/w/acme/template/reading-list")).toEqual(hosted("acme"));
   });
 
   test("the URL's workspace, else the one opened last, else this browser's", async () => {

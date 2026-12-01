@@ -14,7 +14,8 @@
     "./grid": "./src/grid/index.ts",
     "./hosted": "./src/hosted-entry.ts",
     "./import": "./src/import/index.ts",
-    "./sources": "./src/sources/index.ts"
+    "./sources": "./src/sources/index.ts",
+    "./templates": "./src/templates.ts"
   },
   "scripts": {
     "test": "bun test",

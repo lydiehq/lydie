@@ -92,6 +92,7 @@
         "@lydie/plugin-sharing": "workspace:*",
         "@lydie/plugin-slash-menu": "workspace:*",
         "@lydie/plugin-team": "workspace:*",
+        "@lydie/plugin-templates": "workspace:*",
         "@lydie/plugin-threads": "workspace:*",
         "@lydie/plugin-trash": "workspace:*",
         "@lydie/plugin-versions": "workspace:*",
@@ -951,6 +952,23 @@
         "react": "catalog:",
       },
     },
+    "plugins/templates": {
+      "name": "@lydie/plugin-templates",
+      "version": "0.0.0",
+      "dependencies": {
+        "@lydie/plugin-api": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+      },
+      "peerDependencies": {
+        "react": "catalog:",
+      },
+    },
     "plugins/threads": {
       "name": "@lydie/plugin-threads",
       "version": "0.0.0",
@@ -1270,6 +1288,8 @@
     "@lydie/plugin-slash-menu": ["@lydie/plugin-slash-menu@workspace:plugins/slash-menu"],
 
     "@lydie/plugin-team": ["@lydie/plugin-team@workspace:plugins/team"],
+
+    "@lydie/plugin-templates": ["@lydie/plugin-templates@workspace:plugins/templates"],
 
     "@lydie/plugin-threads": ["@lydie/plugin-threads@workspace:plugins/threads"],
 

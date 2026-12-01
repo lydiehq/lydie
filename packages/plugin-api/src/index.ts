@@ -57,6 +57,8 @@ export { attachmentIdIn } from "@lydie/contract";
 export { docIdOf, docPath, HOME_PATH, parseDocPath } from "@lydie/contract";
 // The Getting started page a new workspace starts with (its id is derived from the workspace id).
 export { GETTING_STARTED_TITLE, gettingStartedId, parseActorRef } from "@lydie/contract";
+export { TEMPLATES, templateSummary } from "@lydie/contract";
+export type { TemplateSummary } from "@lydie/contract";
 // Who did something, as the ref that filters take (`activity.list`'s `actors`); every kind of
 // activity row, and which of them are changes to the workspace itself (hosted workspaces).
 export { ACTIVITY_TYPES, actorRef, isWorkspaceActivityType } from "@lydie/contract";

@@ -32,7 +32,9 @@ Entry points. The plugin surface proper: `@lydie/plugin-api` (the block below),
 which changes with them and is not what a third-party plugin should build on:
 `@lydie/plugin-api/databases` (database hooks, shared value editors, the contract's database
 helpers), `@lydie/plugin-api/grid` (the grid engine), `@lydie/plugin-api/import` (plans and
-`runImport`, under Importers), `@lydie/plugin-api/hosted` (the host services in depth: the hosted
+`runImport`, under Importers), `@lydie/plugin-api/templates` (a workspace template's pages,
+`templateBundle(slug)`; the main entry has the catalog, `TEMPLATES` and `templateSummary`),
+`@lydie/plugin-api/hosted` (the host services in depth: the hosted
 account API and its operations, collaboration, folder settings, teamspaces; under Hosted). The
 main entry never re-exports those (lazily loaded plugins keep them out of the startup chunk); it
 keeps the types `AppApi` and `PluginContext` name (`HostServices`, `PluginsApi`, `PluginInfo`,
