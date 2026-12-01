@@ -25,6 +25,20 @@ describe("contentTypeOfFile", () => {
     );
     expect(contentTypeOfFile("Worker.lnk", "")).toBe("application/octet-stream");
   });
+
+  test("an extension followed by the query of the address it was saved from", () => {
+    expect(contentTypeOfFile("photo.jpg?version=4", "")).toBe("image/jpeg");
+    expect(contentTypeOfFile("photo.jpg%3Fversion%3D4", "")).toBe("image/jpeg");
+    // As one arrived in production: the percent signs gone.
+    expect(contentTypeOfFile("photo.jpg3fversion3d4", "application/octet-stream")).toBe(
+      "image/jpeg",
+    );
+    expect(contentTypeOfFile("scan.PDF#page=2", "")).toBe("application/pdf");
+    // Not a known extension in front of it, nor one hiding in an ordinary name.
+    expect(contentTypeOfFile("archive.tar3fx", "")).toBe("application/octet-stream");
+    expect(contentTypeOfFile("v1.3final", "")).toBe("application/octet-stream");
+    expect(contentTypeOfFile("a.constructor", "")).toBe("application/octet-stream");
+  });
 });
 
 describe("attachmentRefusal", () => {

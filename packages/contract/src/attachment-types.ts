@@ -62,7 +62,14 @@ const BY_EXTENSION: Record<string, string> = {
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 };
 
-const extensionOf = (name: string) => /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? "";
+// The extension, also when the query of the address a file was saved from follows it: "a.jpg?v=4",
+// "a.jpg%3Fv%3D4", or with the percent signs lost on the way, "a.jpg3Fv3D4".
+function extensionOf(name: string): string {
+  const plain = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? "";
+  if (Object.hasOwn(BY_EXTENSION, plain)) return plain;
+  const queried = /\.([a-z0-9]+?)(?:\?|#|%3f|%23|3f)[^.]*$/i.exec(name)?.[1]?.toLowerCase();
+  return queried && Object.hasOwn(BY_EXTENSION, queried) ? queried : plain;
+}
 const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
 // The content type of a file: what the browser says, else what its extension says, else
@@ -70,7 +77,8 @@ const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 export function contentTypeOfFile(name: string, declared?: string | null): string {
   const type = declared ? normaliseContentType(declared) : "";
   if (type && type !== UNKNOWN_TYPE) return type;
-  return BY_EXTENSION[extensionOf(baseName(name))] ?? UNKNOWN_TYPE;
+  const ext = extensionOf(baseName(name));
+  return Object.hasOwn(BY_EXTENSION, ext) ? BY_EXTENSION[ext]! : UNKNOWN_TYPE;
 }
 
 // Files the system keeps beside a person's own (thumbnails, folder settings, Office's lock files):
