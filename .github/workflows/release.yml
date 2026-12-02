@@ -286,7 +286,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: apps/desktop/scripts/smoke.ts
+          sparse-checkout: |
+            apps/desktop/scripts/packaged-app.ts
+            apps/desktop/scripts/smoke.ts
           sparse-checkout-cone-mode: false
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -352,7 +354,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: apps/desktop/scripts/smoke.ts
+          sparse-checkout: |
+            apps/desktop/scripts/packaged-app.ts
+            apps/desktop/scripts/smoke.ts
           sparse-checkout-cone-mode: false
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -399,9 +403,17 @@ jobs:
           sudo apt-get remove -y lydie
           test ! -e /opt/Lydie/lydie
 
+  # An installed old version updates itself to a newer one (its own builds of this commit).
+  update-test:
+    name: Update test
+    needs: version
+    uses: ./.github/workflows/update-test.yml
+    permissions:
+      contents: read
+
   release:
     name: Draft the GitHub release
-    needs: [version, mac, windows, linux, smoke-windows, smoke-linux]
+    needs: [version, mac, windows, linux, smoke-windows, smoke-linux, update-test]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 30

@@ -1,0 +1,110 @@
+# Installs an old version of the desktop app on Windows and Linux and lets it update itself to a newer
+# one from a server on the runner (apps/desktop/scripts/update-test.ts, RELEASING.md "Update tests").
+#
+# Runs when the updater or the packaging changes, by hand, and in every release, where the draft
+# release waits for it. No secrets, nothing is published. macOS is not here: an update in place
+# needs a signed build.
+name: Update test
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/update-test.yml
+      - apps/desktop/build/**
+      - apps/desktop/electron-builder.config.ts
+      - apps/desktop/electron.vite.config.ts
+      - apps/desktop/package.json
+      - apps/desktop/scripts/**
+      - apps/desktop/src/main/index.ts
+      - apps/desktop/src/main/update-feed.ts
+      - apps/desktop/src/main/updater.ts
+
+permissions: {}
+
+concurrency:
+  group: update-test-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  BUN_VERSION: "1.4.4"
+
+jobs:
+  windows:
+    name: Update Windows (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-2025
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - run: bun install --frozen-lockfile
+
+      - name: Build
+        run: bun run build
+
+      - name: Package the old and the new version
+        run: bun scripts/update-test.ts build
+
+      - name: Update the installed app
+        run: bun scripts/update-test.ts run nsis
+
+  linux:
+    name: Update Linux (x64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - run: bun install --frozen-lockfile
+
+      - name: Build
+        run: bun run build
+
+      - name: Package the old and the new version
+        run: bun scripts/update-test.ts build
+
+      # FUSE 2, so the AppImage is mounted as it is for people, not extracted.
+      - name: Install FUSE and a display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libfuse2t64
+
+      # First: it installs the libraries Electron needs, which the AppImage expects on the system.
+      - name: Update the installed .deb
+        run: xvfb-run -a bun scripts/update-test.ts run deb
+
+      - name: Update the AppImage
+        if: ${{ !cancelled() }}
+        run: xvfb-run -a bun scripts/update-test.ts run appimage
