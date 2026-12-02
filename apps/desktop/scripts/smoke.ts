@@ -35,8 +35,9 @@ const userData = join(root, "profile");
 mkdirSync(folder);
 mkdirSync(userData);
 // Markers that end up in the database only if the note was indexed. Enough notes that indexing
-// them (500 to a transaction) is still going on when the first are in.
-const NOTES = 4000;
+// them (500 to a transaction) is still going on when the first are in: runners index 4000 in about
+// half a second.
+const NOTES = 15_000;
 const run = Date.now();
 const watched = `smokewatched${run}`;
 for (let i = 1; i <= NOTES; i++) {
@@ -73,24 +74,29 @@ function cleanUp() {
   }
 }
 
-async function waitFor(what: string, ok: () => boolean) {
+async function waitFor(what: string, ok: () => boolean, everyMs = 250) {
   while (!ok()) {
     if (app.exitCode() !== undefined) {
       fail(`the app exited (code ${app.exitCode()}) before ${what}`);
     }
     if (Date.now() - started > TIMEOUT_MS) fail(`timed out waiting for ${what}`);
-    await sleep(250);
+    await sleep(everyMs);
   }
   console.log(`[smoke] ${elapsed()}: ${what}`);
 }
 
-await waitFor("the first notes were indexed into the folder's database", () => indexedCount() > 0);
+await waitFor(
+  "the first notes were indexed into the folder's database",
+  () => databaseText(userData).includes(`smokeindexed${run}n`),
+  20,
+);
 // Written once, on purpose: a note that is missed here is a change a person loses until the folder
 // is opened again. The folder has been scanned by now, so only the watcher can report the note. Not
 // earlier: on Windows @parcel/watcher says it is subscribed just before it listens.
-const before = indexedCount();
 const writtenAt = Date.now();
 writeFileSync(join(folder, "Watched.md"), `# Watched\n\n${watched}\n`);
+// Counted after the write: when some are still missing, the index was certainly running.
+const before = indexedCount();
 console.log(`[smoke] ${elapsed()}: wrote one note with ${before} of ${NOTES} indexed`);
 if (before === NOTES) {
   console.log(
