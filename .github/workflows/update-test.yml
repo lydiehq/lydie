@@ -68,12 +68,6 @@ jobs:
       - name: Package the old and the new version
         run: bun scripts/update-test.ts build
 
-      # Busy on the arm64 runner with the files of the steps before, while installs take minutes.
-      - name: Stop Windows Search
-        if: matrix.arch == 'arm64'
-        shell: pwsh
-        run: Stop-Service WSearch -Force
-
       - name: Update the installed app
         run: bun scripts/update-test.ts run nsis ${{ matrix.options }}
 
