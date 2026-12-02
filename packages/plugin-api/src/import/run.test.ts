@@ -55,7 +55,7 @@ describe("import writing", () => {
       [other, other],
     ]);
     expect(resolvePlaceholders(md, targets, new Map([[file, "photo 2.png"]]))).toBe(
-      `[[Notion/Plan|Plan]] [[${other}]] ![[Notion/Plan.base]] ![[${other}]] ![[photo 2.png]]`,
+      `[[Notion/Plan|Plan]] [[${other}]] ![[Notion/Plan.base]] ![[${other}.base]] ![[photo 2.png]]`,
     );
   });
 

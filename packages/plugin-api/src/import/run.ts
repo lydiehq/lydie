@@ -126,8 +126,7 @@ export function resolvePlaceholders(
     .replace(LINK_PATTERN, (match, id: string, base: string | undefined) => {
       const target = targets.get(id);
       if (!target) return match;
-      // An id cannot carry `.base`; the database's page is embedded by id instead.
-      return `[[${target}${base && target !== id ? ".base" : ""}`;
+      return `[[${target}${base ?? ""}`;
     })
     .replace(FILE_PATTERN, (match, id: string) => {
       const name = fileNames.get(id);
