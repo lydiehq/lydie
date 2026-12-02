@@ -79,7 +79,10 @@ function run(command: string, ...args: string[]): string {
   return result.stdout.trim();
 }
 
-async function waitFor(what: string, ok: () => boolean, timeoutMs = 120_000) {
+// Installing on the Windows arm64 runner takes minutes (4.5 for a first install, 40 s on x64).
+const INSTALL_TIMEOUT_MS = 10 * 60_000;
+
+async function waitFor(what: string, ok: () => boolean, timeoutMs = INSTALL_TIMEOUT_MS) {
   const started = Date.now();
   while (!ok()) {
     if (Date.now() - started > timeoutMs) fail(`timed out waiting: ${what}`);
@@ -150,6 +153,8 @@ type Target = {
   installedVersion(): string | null;
   // The app's processes.
   running(): number[];
+  // Installer processes still at work, described for the log.
+  installing(): string[];
   // The app's own profile, or one for the test where the updated app inherits the environment.
   readonly userData: string;
   readonly env: Record<string, string>;
@@ -175,6 +180,13 @@ function nsis(): Target {
         .split(/\s+/)
         .filter(Boolean)
         .map(Number),
+    // The installer, and the old version's uninstaller it runs from its temporary folder.
+    installing: () =>
+      powershell(
+        "Get-CimInstance Win32_Process | ? { $_.Name -like 'Lydie-Setup*' -or $_.Name -like '*uninstaller*' } | % { \"$($_.ProcessId) $($_.CommandLine)\" }",
+      )
+        .split(/\r?\n/)
+        .filter(Boolean),
     userData: join(process.env.APPDATA!, "Lydie"),
     env: {},
   };
@@ -222,6 +234,8 @@ function appImage(work: string): Target {
       return same(path, artifact("new", ".AppImage")) ? newVersion : null;
     },
     running: linuxProcesses,
+    // It is done before the app has quit.
+    installing: () => [],
     userData,
     env: { LYDIE_USER_DATA: userData },
   };
@@ -236,6 +250,8 @@ function deb(work: string): Target {
     executable: () => "/opt/Lydie/lydie",
     installedVersion: () => versionIn("/opt/Lydie/resources"),
     running: linuxProcesses,
+    // It is done before the app has quit.
+    installing: () => [],
     userData,
     env: { LYDIE_USER_DATA: userData },
   };
@@ -330,7 +346,10 @@ async function test(name: string) {
         "reports it; it opened the old version's folder",
     );
   };
-  const settled = () => target.installedVersion() === newVersion && target.running().length === 0;
+  const settled = () =>
+    target.installedVersion() === newVersion &&
+    target.running().length === 0 &&
+    target.installing().length === 0;
 
   try {
     console.log(`\n== ${name}: install ${oldVersion}, server has ${newVersion}`);
@@ -426,6 +445,7 @@ async function test(name: string) {
     console.error(`::error::Update test (${name}) failed: ${(error as Error).message}`);
     console.error(`--- requests ---\n${JSON.stringify(server.requests().slice(-40), null, 1)}`);
     console.error(`installed: ${target.installedVersion()}, running: ${target.running().join()}`);
+    console.error(`installers: ${target.installing().join("\n") || "none"}`);
     (app as RunningApp | null)?.kill();
     process.exitCode = 1;
   } finally {
