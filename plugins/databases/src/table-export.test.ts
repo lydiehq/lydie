@@ -6,9 +6,10 @@ import type {
   DatabaseView,
   ViewRow,
 } from "@lydie/plugin-api/databases";
+import { parseTableText } from "@lydie/plugin-api/grid";
 
 import { csvFile, csvFileName, readViewRows, toCsv, viewMatrix } from "./table-export.ts";
-import { parseTableText, tableFromText } from "./table-import.ts";
+import { tableFromText } from "./table-import.ts";
 
 const T = "2026-11-13T00:00:00.000Z";
 const prop = (

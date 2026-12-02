@@ -9,11 +9,17 @@ function Instructions() {
         content”. For one page and what is inside it, use the page’s ••• menu → Export.
       </li>
       <li>
-        Set the export format to <strong>HTML</strong>, include everything and, for a page,
-        subpages. HTML keeps database property types, colours and relations; Markdown &amp; CSV does
-        not.
+        Set the export format to <strong>HTML</strong>. Markdown &amp; CSV loses the types, colours
+        and relations of databases.
       </li>
-      <li>Notion emails a link to a .zip file. Download it and pick it here, without unzipping.</li>
+      <li>
+        For a page, turn on <strong>Include subpages</strong>. Notion turns it off every time, and
+        without it you get your databases but nothing written inside their rows. Leave “Create
+        folders for subpages” on.
+      </li>
+      <li>
+        Notion downloads a .zip file, or emails you a link to it. Pick it here, without unzipping.
+      </li>
     </ol>
   );
 }

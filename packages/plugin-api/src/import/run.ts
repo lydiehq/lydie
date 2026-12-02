@@ -126,8 +126,7 @@ export function resolvePlaceholders(
     .replace(LINK_PATTERN, (match, id: string, base: string | undefined) => {
       const target = targets.get(id);
       if (!target) return match;
-      // An id cannot carry `.base`; the database's page is embedded by id instead.
-      return `[[${target}${base && target !== id ? ".base" : ""}`;
+      return `[[${target}${base ?? ""}`;
     })
     .replace(FILE_PATTERN, (match, id: string) => {
       const name = fileNames.get(id);
@@ -275,6 +274,19 @@ export async function runImport(
         warnings.push({
           source: page.title,
           message: `The property “${property.name}” could not be added: ${message(error)}`,
+        });
+      }
+    }
+    if (page.database!.templates?.length) {
+      try {
+        await backend.ops.database.update(
+          { id: page.id, templateIds: page.database!.templates },
+          write,
+        );
+      } catch (error) {
+        warnings.push({
+          source: page.title,
+          message: `Its templates came in as pages: ${message(error)}`,
         });
       }
     }

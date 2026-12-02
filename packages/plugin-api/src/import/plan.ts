@@ -38,6 +38,8 @@ export type ImportDatabase = {
   titleName?: string;
   // In order. A relation's `config.relation.databaseId` is a database page of the plan.
   properties: ImportProperty[];
+  // Pages under it that are templates for new rows, not rows.
+  templates?: string[];
 };
 
 export type ImportProperty = {

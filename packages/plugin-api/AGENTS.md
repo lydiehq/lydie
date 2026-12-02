@@ -479,6 +479,8 @@ clipboard: toTsv, parseTsv, toHtmlTable, parseHtmlTable, clipboardMatrix({ html,
   (one value fills a range, one row fills rows, an even divisor tiles)
 parse: parseNumberText (separators, currency, %, accounting), parseDateText / parseDateRangeText,
   parseBooleanText, splitList, matchName
+delimited: parseDelimited(text, delimiter), detectDelimiter, parseTableText (CSV and TSV to cells),
+  inferColumn(cells) → { type, config } (the property type a column's values all read as, else text)
 fill: fillTarget(source, cell), fillShortcut(rect, "down" | "right") (a range copies its top row /
   leftmost column; one row or column copies the row above / column to the left; null at the edge),
   extendSeries (numbers/dates by constant step; days or months),
@@ -554,7 +556,8 @@ ctx.importers.register(ImporterDef { id, name, description, icon?, order?, accep
 
 ImportPlan { rootTitle, pages: ImportPage[] /* parents first */, files: ImportFile[], warnings }
 ImportPage { id /* newImportId() */, parentId /* a plan page or null: the root */, title, markdown,
-  properties? /* frontmatter, icon, cover */, database?: { titleName?, properties: ImportProperty[] },
+  properties? /* frontmatter, icon, cover */, database?: { titleName?, properties: ImportProperty[],
+    templates? /* ids of pages under it that are row templates */ },
   values? /* a row's, by ImportProperty.id; relations hold page ids, files importFileRef */ }
 ImportProperty { id, name, type, key?, config? /* relation.databaseId: a plan page */ }
 ImportFile { id, name, contentType, pageId, size, read() }
@@ -574,7 +577,7 @@ runImport(app, plan, { onProgress?({ phase, done, total }), signal? }) → Impor
 //   (database.setValues, a value at a time for a step the database refuses). Small transactions,
 //   history: false. The root page goes at the top level with a number if its title is taken;
 //   attachment names get one too. Links are the page's path from the top ("Notion/Projects/Plan")
-//   or its id when the path is not unique or has [ ] | # ^ /.
+//   or its id when the path is not unique or has [ ] | # ^ / (a collection: `![[<id>.base]]`).
 importTitle, uniqueName, uniqueFileName, linkTargets, resolvePlaceholders   // its pure parts
 
 importEntries(files, { stripRoot? }) → ImportEntry[] { path, size, read(), text() }
