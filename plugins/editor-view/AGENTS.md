@@ -84,8 +84,8 @@ Loads the body with `useQuery("doc.get", { includeBody })`, converts with `app.e
   unfolded. Folded, the bar does not lie over a cover (there is none on screen). The head's
   wrappers are there on every page (`contents`, no box, where nothing folds), so a page that
   becomes a collection keeps its tree and the editor is not remounted.
-- **Breadcrumbs** (`Breadcrumbs.tsx`, as in v1): a bar above the page, parents › title, centred
-  between an empty column and the actions (equal `flex-1 basis-0` columns). Each crumb has the
+- **Breadcrumbs** (`Breadcrumbs.tsx`, as in v1): a bar above the page, parents › title, at the
+  left, in the room the actions at the right leave. Each crumb has the
   ghost `xs` button look (`buttonStyles`), muted, so it hovers like Share and •••.
   Each parent is a live `doc.get` (at most 8 up) and opens on click (`app.modeFor(event)`; middle
   click too). On a page that opens on a cover (an element with
