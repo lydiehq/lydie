@@ -1,0 +1,9 @@
+# LF in the repository and in every checkout, also where git is set to convert (Git for Windows).
+# Fixtures whose line endings matter are left alone by packages/markdown/.gitattributes.
+* text=auto eol=lf
+
+*.icns binary
+*.ico binary
+*.png binary
+*.sqlite binary
+*.zip binary

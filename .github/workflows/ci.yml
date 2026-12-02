@@ -94,9 +94,6 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      # The runner's git turns LF into CRLF on checkout; tests compare files byte for byte.
-      - run: git config --global core.autocrlf false
-
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -111,19 +108,8 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
 
-      - id: install
-        run: bun install --frozen-lockfile
-
-      # `bun run test` in two steps, so one run reports every failure. Left out until they pass
-      # on Windows: scripts/seed (its cleanup deletes a vault's folder while Windows still holds
-      # a file), @lydie/app (its tests put databases in "/tmp") and @lydie/agents (a test checks
-      # POSIX file modes).
-      - name: Script tests
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: bun test ./scripts/check-boundaries.test.ts ./scripts/oxlint-plugin.test.ts
-      - name: Package tests
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: bun run --filter='*' --filter='!@lydie/app' --filter='!@lydie/agents' test
+      - run: bun install --frozen-lockfile
+      - run: bun run test
 
   web-e2e:
     name: Web end-to-end (Chromium)
@@ -195,9 +181,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - if: runner.os == 'Windows'
-        run: git config --global core.autocrlf false
-
       - uses: actions/checkout@v7
         with:
           persist-credentials: false

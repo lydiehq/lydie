@@ -3,7 +3,6 @@
 // lives only in this process, so the folder's MCP toggle (Settings) is left as the person set it.
 // Electron-free so it is unit-tested directly.
 import { createHash, randomBytes } from "node:crypto";
-import { realpathSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
@@ -93,9 +92,12 @@ export function workspaceChange(event: LydieEvent): WorkspaceChange | null {
 }
 
 // Where a folder's chats are kept: the person's data folder, not the folder itself (chats are not
-// notes, and `.lydie/` is meant to be synced).
-export function chatsDirectory(dataDir: string, folder: string): string {
-  const hash = createHash("sha256").update(realpathSync(folder)).digest("hex").slice(0, 24);
+// notes, and `.lydie/` is meant to be synced). Found by the folder's identity, as its database is:
+// on Windows `c:\notes` and `C:\Notes` are one folder with one history.
+export async function chatsDirectory(dataDir: string, folder: string): Promise<string> {
+  // Loaded already: a chat needs an open folder.
+  const { canonicalFolder } = await import("@lydie/bridge-fs");
+  const hash = createHash("sha256").update(canonicalFolder(folder)).digest("hex").slice(0, 24);
   return join(dataDir, "chats", hash);
 }
 
@@ -108,7 +110,7 @@ export async function chatHost(
   return {
     key: host.folder,
     workspace: basename(host.folder),
-    store: createFileChatStore(chatsDirectory(dataDir, host.folder)),
+    store: createFileChatStore(await chatsDirectory(dataDir, host.folder)),
     async mcp() {
       const token = randomBytes(32).toString("base64url");
       return { ...(await startMcp(host, token)), token };
