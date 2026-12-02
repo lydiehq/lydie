@@ -1597,6 +1597,11 @@ export class Bridge {
     // A pending delete of `a` and create of `b` arrive as two roots: both are in `known`/`observed`.
     const taken = new Set(this.entries.keys());
     const plan = await this.plan(known, observed, taken, { n: 0 });
+    // Only one of the two may have been reported so far, and applying it alone would purge the
+    // document or give its file a new id: the whole folder shows both.
+    if (!tops.includes("") && (await this.maybeHalfAMove(plan, knownIds))) {
+      return this.syncPaths([...rawPaths, ""]);
+    }
     const changedIds = await this.applyPlan(plan);
     if (trashTouched) changedIds.push(...(await this.syncTrash()));
     // Folders that arrived or moved may carry a database; a full rescan checks every database.
@@ -1622,6 +1627,20 @@ export class Bridge {
     if (changedIds.length) {
       for (const listener of this.changeListeners) listener({ ids: changedIds });
     }
+  }
+
+  // Whether another program may have moved a file between a place this plan covers and one it does
+  // not. A file that is gone may be anywhere else (a late report of an edit finds it gone before
+  // the move is reported). A new file may come from a known one of the same size that is gone.
+  private async maybeHalfAMove(plan: Plan, knownIds: ReadonlySet<string>): Promise<boolean> {
+    if (plan.removed.some((e) => e.file)) return true;
+    const sizes = new Set(plan.created.flatMap((c) => (c.obs.file ? [c.obs.file.size] : [])));
+    if (sizes.size === 0) return false;
+    for (const e of this.entries.values()) {
+      if (!e.file || e.trashed || knownIds.has(e.id) || !sizes.has(e.size)) continue;
+      if (!(await this.present(e))) return true;
+    }
+    return false;
   }
 
   // Re-reads the .base files of these folders: a new or edited file is applied, a database whose

@@ -203,6 +203,9 @@ VaultChange = { type: "create" | "update" | "delete"; path } | { type: "rescan" 
   of a rename): rescan the reported paths, pair renames by hash, then by id, folders by their
   contents, and apply the difference as operations by `BRIDGE_ACTOR` (`history: false`: journaled
   for session undo, never on an undo stack).
+  One half of a move can be reported long before the other, so before a partial rescan purges a
+  document whose file is gone, or creates one that a vanished file of the same size may have become,
+  the whole folder is rescanned (`maybeHalfAMove`).
 - **Operations → files**: the runtime's events port. For each touched document the bridge makes the
   files match the database, then resolves, so an operation completes when its files landed. Those
   tasks jump ahead of queued watcher batches; while a document has unwritten changes, a watcher
