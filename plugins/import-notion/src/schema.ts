@@ -234,48 +234,8 @@ function columnsOf(input: DatabaseInput): { titleName: string; columns: Column[]
   return { titleName: titleColumn?.name || "Name", columns };
 }
 
-// What becomes of a property: the same type ("kept"); a formula's or rollup's results without it
-// ("results"); people as names ("names"); who and when a page was made or edited, as values that no
-// longer follow it ("snapshot"); a relation to a database of the export, in one direction
-// ("oneWay"), or to one that is not in it, as the titles ("titles"); a type with no equivalent, as
-// text ("text"); left out ("dropped").
-export type PropertyFate =
-  | "kept"
-  | "results"
-  | "names"
-  | "snapshot"
-  | "oneWay"
-  | "titles"
-  | "text"
-  | "dropped";
-
-export function propertyFate(notionType: string, relatedInExport = true): PropertyFate {
-  if (notionType === "button") return "dropped";
-  if (notionType === "formula" || notionType === "rollup") return "results";
-  if (notionType === "person") return "names";
-  if (/^(?:created|last_edited)_(?:by|time)$/.test(notionType)) return "snapshot";
-  if (notionType === "relation") return relatedInExport ? "oneWay" : "titles";
-  return notionType in DIRECT ? "kept" : "text";
-}
-
-// A property as the export has it and as it is imported (`type` null: it is not).
-export type SourceProperty = {
-  name: string;
-  notionType: string;
-  type: PropertyType | null;
-  fate: PropertyFate;
-  // Rows with a value.
-  filled: number;
-  // The plan page of the database a relation points at.
-  relatedTo: string | null;
-};
-
-const hasValue = (cell: PropertyCell) =>
-  Boolean(cell.text || cell.links.length || cell.options.length) || cell.checked !== null;
-
 export type BuiltDatabase = {
   database: ImportDatabase;
-  source: SourceProperty[];
   // Values by row id, then by property id.
   values: Map<string, Record<string, PropertyValue>>;
 };
@@ -284,26 +244,13 @@ export function buildDatabase(input: DatabaseInput, ctx: SchemaContext): BuiltDa
   const { titleName, columns } = columnsOf(input);
   const keys = new Set<string>([titleName.toLowerCase()]);
   const properties: ImportProperty[] = [];
-  const source: SourceProperty[] = [];
   const values = new Map<string, Record<string, PropertyValue>>(input.rows.map((r) => [r.id, {}]));
   const warnOnce = (message: string) => ctx.warn(message, input.title);
 
   for (const column of columns) {
     const present = column.cells.filter((c): c is PropertyCell => c !== undefined);
     const { notionType } = column;
-    const describe = (type: PropertyType | null, relatedTo: string | null) =>
-      source.push({
-        name: column.name,
-        notionType,
-        type,
-        fate: propertyFate(notionType, relatedTo !== null),
-        filled: present.filter(hasValue).length,
-        relatedTo,
-      });
-    if (propertyFate(notionType) === "dropped") {
-      describe(null, null);
-      continue;
-    }
+    if (notionType === "button") continue;
     let type: PropertyType = DIRECT[notionType] ?? "text";
     const config: PropertyConfigInput = {};
     const id = newImportId();
@@ -344,8 +291,6 @@ export function buildDatabase(input: DatabaseInput, ctx: SchemaContext): BuiltDa
         }
       }
     }
-
-    describe(type, relationTarget);
 
     if (type === "select" || type === "multiSelect" || type === "status") {
       config.options = options(present, type === "status");
@@ -389,7 +334,7 @@ export function buildDatabase(input: DatabaseInput, ctx: SchemaContext): BuiltDa
     }
   }
 
-  return { database: { titleName, properties }, source, values };
+  return { database: { titleName, properties }, values };
 }
 
 function linkedPages(cell: PropertyCell | undefined, dir: string, ctx: SchemaContext): string[] {

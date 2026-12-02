@@ -6,8 +6,7 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.tsx",
-    "./report": "./src/report.ts"
+    ".": "./src/index.tsx"
   },
   "scripts": {
     "test": "bun test",
