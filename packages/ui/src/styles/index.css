@@ -21,6 +21,24 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Tailwind's own, plus the app's "Reduce motion" setting (`data-reduce-motion` on <html>, see
+   motion.ts): less motion when either the system or the person asks for it. */
+@custom-variant motion-reduce {
+  @media (prefers-reduced-motion: reduce) {
+    @slot;
+  }
+  &:where([data-reduce-motion] *) {
+    @slot;
+  }
+}
+@custom-variant motion-safe {
+  @media (prefers-reduced-motion: no-preference) {
+    &:where(:not([data-reduce-motion] *)) {
+      @slot;
+    }
+  }
+}
+
 @theme {
   /* Neutral grays replace Tailwind's default (blue-tinted) gray. */
   --color-gray-50: oklch(98.5% 0 0);
@@ -192,6 +210,17 @@
     *,
     ::before,
     ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+
+  :root[data-reduce-motion] {
+    &,
+    & *,
+    & ::before,
+    & ::after {
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;

@@ -1,10 +1,12 @@
 // Per-device preferences (this plugin's `app.storage`) and how the window applies them: the editor
 // reads them as CSS variables on <html>, not from storage. apps/web/public/theme.js reads the theme
-// before the app loads, under its stored name (`plugin:settings:appearance.theme`).
+// and reduced motion before the app loads, under their stored names (`plugin:settings:appearance.*`).
 import type { AppApi } from "@lydie/plugin-api";
+import { REDUCE_MOTION_ATTRIBUTE } from "@lydie/plugin-api/ui";
 
 export const PREFS = {
   theme: "appearance.theme",
+  reduceMotion: "appearance.reduceMotion",
   fontSize: "editor.fontSize",
   lineWidth: "editor.lineWidth",
   spellcheck: "editor.spellcheck",
@@ -16,6 +18,8 @@ export type LineWidth = "narrow" | "default" | "wide" | "full";
 export const DEFAULTS = {
   // Light until the person picks dark or system (apps/web/public/theme.js mirrors it).
   theme: "light" as Theme,
+  // Off follows the system, which can ask for less motion on its own.
+  reduceMotion: false,
   fontSize: 15,
   lineWidth: "default" as LineWidth,
   spellcheck: true,
@@ -31,8 +35,8 @@ export const LINE_WIDTHS: Record<LineWidth, { label: string; css: string | null 
   full: { label: "Full width", css: "none" },
 };
 
-// Applies the theme, the editor's measurements and spellchecking to the window, now and whenever they change.
-// Returns the cleanup.
+// Applies the theme, reduced motion, the editor's measurements and spellchecking to the window, now
+// and whenever they change. Returns the cleanup.
 export function applyPreferences(app: AppApi): () => void {
   if (typeof document === "undefined") return () => {};
   const root = document.documentElement;
@@ -44,6 +48,10 @@ export function applyPreferences(app: AppApi): () => void {
     root.classList.toggle("system", theme === "system");
     root.dataset.theme = theme;
     app.setColorScheme(theme);
+    root.toggleAttribute(
+      REDUCE_MOTION_ATTRIBUTE,
+      app.storage.get<boolean>(PREFS.reduceMotion) ?? DEFAULTS.reduceMotion,
+    );
     const size = app.storage.get<number>(PREFS.fontSize) ?? DEFAULTS.fontSize;
     if (size === DEFAULTS.fontSize) root.style.removeProperty("--editor-font-size");
     else root.style.setProperty("--editor-font-size", `${size}px`);
@@ -54,9 +62,7 @@ export function applyPreferences(app: AppApi): () => void {
     root.spellcheck = app.storage.get<boolean>(PREFS.spellcheck) ?? DEFAULTS.spellcheck;
   };
   apply();
-  const offs = [PREFS.theme, PREFS.fontSize, PREFS.lineWidth, PREFS.spellcheck].map(
-    (key) => app.storage.subscribe?.(key, apply) ?? (() => {}),
-  );
+  const offs = Object.values(PREFS).map((key) => app.storage.subscribe?.(key, apply) ?? (() => {}));
   media?.addEventListener("change", apply);
   return () => {
     for (const off of offs) off();

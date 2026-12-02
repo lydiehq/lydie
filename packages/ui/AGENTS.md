@@ -262,6 +262,12 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   and `MarkdownIcon` (the importers; paths from Simple Icons, CC0).
   The drag grip is `DotsVerticalRegular` turned 90°. `@lydie/editor`'s callout inlines MingCute's
   "information" and "right" paths (it cannot import this package).
+- **Motion** (`src/motion.ts`): motion is reduced when the system asks for it or the person does
+  (Settings → General, `data-reduce-motion` on `<html>`). CSS animations and transitions stop by
+  themselves (`styles/index.css`), and `motion-reduce:`/`motion-safe:` follow both. Motion from
+  JavaScript (`element.animate`, `requestAnimationFrame`, `motion`) asks `prefersReducedMotion()` or
+  `useReducedMotion()`, and a gliding scroll takes `behavior: smoothScroll()`; never the media query
+  alone or `motion/react`'s hook, which miss the setting.
 - **CSS**: `@lydie/ui/styles.css` (theme tokens: neutral oklch grays, `surface` and `elevated`,
   Inter Variable, 13 px `--text-sm`, shadows surface/container/popover/document-icon/depth, colour `paper`; checkbox
   animation; `icon-muted` utility; `surface-depth` utility (a hairline `--depth-border`,

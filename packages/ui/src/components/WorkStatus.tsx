@@ -3,8 +3,10 @@
 // oxlint-disable-next-line typescript/triple-slash-reference
 /// <reference path="./stylesheet.d.ts" />
 import clsx from "clsx";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+
+import { useReducedMotion } from "../motion";
 
 import "./streaming.css";
 

@@ -127,6 +127,11 @@ export const settingsPlugin = definePlugin({
       keywords: [
         "theme",
         "dark",
+        "reduce motion",
+        "reduced motion",
+        "animations",
+        "transitions",
+        "accessibility",
         "font",
         "spellcheck",
         "line width",

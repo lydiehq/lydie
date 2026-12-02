@@ -11,6 +11,7 @@ import {
   NoDocumentIllustration,
   NoHeadingsIllustration,
   sidebarItemStyles,
+  smoothScroll,
 } from "@lydie/plugin-api/ui";
 import { useEffect, useSyncExternalStore } from "react";
 
@@ -174,7 +175,7 @@ function OutlinePanel({ activeTab }: { activeTab: TabInfo | null }) {
                 const pos = headingPositions(entry.editor)[i];
                 if (pos === undefined) return;
                 const dom = entry.editor.view.nodeDOM(pos) as HTMLElement | null;
-                dom?.scrollIntoView({ block: "start", behavior: "smooth" });
+                dom?.scrollIntoView({ block: "start", behavior: smoothScroll() });
                 entry.editor.commands.setTextSelection(pos + 1);
               }}
               className={sidebarItemStyles({

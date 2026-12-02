@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 
+import { prefersReducedMotion } from "../motion.ts";
 import {
   animateToZero,
   COLLAPSE_SPRING,
@@ -110,10 +111,6 @@ function write(e: Engine) {
   e.onWidth?.(visualWidth(e));
 }
 
-function reducedMotion() {
-  return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
 function settle({ e, setSwitching }: Ctx) {
   e.animation = null;
   e.offset = 0;
@@ -129,7 +126,7 @@ function rebase(ctx: Ctx, nextBase: number, transition: Transition, velocity: nu
   e.base = nextBase;
   e.offset = visual - nextBase;
   write(e);
-  if (reducedMotion() || Math.abs(e.offset) < 0.5) return settle(ctx);
+  if (prefersReducedMotion() || Math.abs(e.offset) < 0.5) return settle(ctx);
   const animation = animateToZero(e.offset, velocity, transition, (x) => {
     e.offset = x;
     write(e);
