@@ -50,6 +50,54 @@ describe("external changes (rescan)", () => {
     expect((await vault.store.backlinks(id!)).map((b) => b.targetRef)).toEqual(["Old"]);
   });
 
+  test("a move keeps the id when the new place is reported before the old one", async () => {
+    const folder = fixtureVault({
+      "Note.md": "body\n",
+      "Projects/One.md": "1\n",
+      "Projects/Two.md": "22\n",
+      "Archive/x.md": "x\n",
+    });
+    const vault = await openTestVault(folder);
+    const note = (await idOf(vault, "Note"))!;
+    const projects = (await idOf(vault, "Projects"))!;
+    const one = (await idOf(vault, "One"))!;
+
+    mkdirSync(join(folder, "Folder"));
+    renameSync(join(folder, "Note.md"), join(folder, "Folder/Moved.md"));
+    await vault.bridge.rescan(["Folder"]);
+    await vault.bridge.rescan(["Note.md"]);
+    expect(vault.bridge.pathOf(note)).toBe("Folder/Moved.md");
+    expect((await vault.store.getDoc(note))?.document.title).toBe("Moved");
+
+    renameSync(join(folder, "Projects"), join(folder, "Archive/Old"));
+    await vault.bridge.rescan(["Archive/Old"]);
+    await vault.bridge.rescan(["Projects"]);
+    expect(await idOf(vault, "Old")).toBe(projects);
+    expect(vault.bridge.pathOf(one)).toBe("Archive/Old/One.md");
+  });
+
+  test("a move keeps the id when an earlier edit is reported after it", async () => {
+    const folder = fixtureVault({ "Note.md": "body\n" });
+    const vault = await openTestVault(folder);
+    const id = (await idOf(vault, "Note"))!;
+    mkdirSync(join(folder, "Folder"));
+    renameSync(join(folder, "Note.md"), join(folder, "Folder/Moved.md"));
+    await vault.bridge.rescan(["Note.md"]);
+    expect(vault.bridge.pathOf(id)).toBe("Folder/Moved.md");
+    await vault.bridge.rescan(["Folder", "Note.md"]);
+    expect(vault.bridge.pathOf(id)).toBe("Folder/Moved.md");
+  });
+
+  test("a copy is a new document, and the original keeps its id", async () => {
+    const folder = fixtureVault({ "Note.md": "body\n" });
+    const vault = await openTestVault(folder);
+    const id = await idOf(vault, "Note");
+    writeFileSync(join(folder, "Copy.md"), "body\n");
+    await vault.bridge.rescan(["Copy.md"]);
+    expect(await idOf(vault, "Note")).toBe(id);
+    expect(await idOf(vault, "Copy")).not.toBe(id);
+  });
+
   test("a folder move keeps every id under it", async () => {
     const folder = fixtureVault({
       "Projects/One.md": "1\n",
