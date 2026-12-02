@@ -24,6 +24,7 @@ import {
   ElasticHandle,
   FullscreenRegular,
   LayoutRightRegular,
+  prefersReducedMotion,
   useElasticPanel,
 } from "@lydie/plugin-api/ui";
 import { createContext, use, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -90,10 +91,6 @@ export function PageSheetHost({ stateKey, children }: { stateKey?: string; child
   );
 }
 
-const reducedMotion = () =>
-  typeof window.matchMedia === "function" &&
-  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
 // What an Escape could have changed: the selection, the focus and the open menus.
 function uiSignature(): string {
   const selection = document.getSelection();
@@ -130,7 +127,7 @@ function PageSheet({
   const view = useContributions("view").find((v) => matchesPath(v.path, docPath(docId)));
   const [panel, setPanel] = useState<HTMLElement | null>(null);
   const [state, setState] = useState<"entering" | "open" | "closing">(() =>
-    reducedMotion() ? "open" : "entering",
+    prefersReducedMotion() ? "open" : "entering",
   );
   const wrapper = useRef<HTMLDivElement>(null);
   const room = container?.clientWidth ?? 1200;
@@ -211,7 +208,7 @@ function PageSheet({
     const behind = [...container.children].filter(
       (el): el is HTMLElement => el !== self && el instanceof HTMLElement && !el.inert,
     );
-    const animated = !reducedMotion();
+    const animated = !prefersReducedMotion();
     const animations = behind.flatMap((el) => {
       el.inert = true;
       if (!animated || typeof el.animate !== "function") return [];
@@ -246,7 +243,7 @@ function PageSheet({
 
   const close = () => {
     if (state === "closing" || expanding) return;
-    if (reducedMotion()) return onClose();
+    if (prefersReducedMotion()) return onClose();
     setState("closing");
     closeTimer.current = setTimeout(onClose, EXIT_MS);
   };
@@ -295,7 +292,13 @@ function PageSheet({
   const openFull = () => {
     const self = wrapper.current;
     if (expanding || closing) return;
-    if (stacked || !self || !panel || reducedMotion() || typeof self.animate !== "function") {
+    if (
+      stacked ||
+      !self ||
+      !panel ||
+      prefersReducedMotion() ||
+      typeof self.animate !== "function"
+    ) {
       return move("replace");
     }
     setExpanding(true);
@@ -513,7 +516,7 @@ function SheetPage({
   const fadeIn = useRef(swapped);
   useLayoutEffect(() => {
     const el = layer.current;
-    if (!el || typeof el.animate !== "function" || reducedMotion()) return;
+    if (!el || typeof el.animate !== "function" || prefersReducedMotion()) return;
     if (leaving) {
       el.animate([{ opacity: 1 }, { opacity: 0 }], {
         duration: SWAP_MS,

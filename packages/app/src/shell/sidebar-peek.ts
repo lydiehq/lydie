@@ -1,3 +1,4 @@
+import { prefersReducedMotion } from "@lydie/ui";
 import { useEffect, useLayoutEffect, useState } from "react";
 import type { RefObject } from "react";
 
@@ -15,10 +16,7 @@ const ENTER = { duration: 200, easing: "cubic-bezier(0.23, 1, 0.32, 1)" };
 const EXIT = { duration: 150, easing: "ease-in" };
 
 function instant(element: HTMLElement | null) {
-  return (
-    typeof element?.animate !== "function" ||
-    (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches)
-  );
+  return typeof element?.animate !== "function" || prefersReducedMotion();
 }
 
 // The collapsed sidebar shown over the content while the pointer is on the window's left edge,

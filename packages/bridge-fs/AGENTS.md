@@ -40,6 +40,7 @@ Vault = { folder, workspaceId, databasePath, store, runtime, bridge, blob, index
 // Default: `src/extract-worker.ts`, which runs under Bun; a bundle passes its build of
 // `@lydie/bridge-fs/extract-worker` (the desktop app: `?modulePath`); null: this thread only.
 defaultDataDir(), databasePathFor(folder, dataDir), LOCAL_USER, runnableOperations()
+canonicalFolder(folder)               // the folder's identity (database, MCP token, chats), see "Paths"
 nodeVaultFiles(root, { hooks? }) : VaultFiles   // a directory on this disk; WriteHooks (beforeRename)
 VaultFiles, VaultChange, VaultStat, VaultDirEntry, VaultFileData, FileRead   // types
 // `@lydie/bridge-fs/memory`: memoryVaultFiles(initial?) : MemoryVaultFiles (VaultFiles +
@@ -153,7 +154,7 @@ VaultChange = { type: "create" | "update" | "delete"; path } | { type: "rescan" 
   module, so `windows-paths.test.ts` checks the Windows rules with `path.win32` on any OS. On
   Windows, paths from `.lydie/` refuse names Windows would read as another file (`:`, device
   names, trailing dot or space; `isPlainRelativePath`), and watcher paths with `:` are ignored. A folder's identity
-  (database, MCP token) is `canonicalFolder`: the native real path on Windows, so `c:\notes` and
+  (database, MCP token, chats) is `canonicalFolder`: the native real path on Windows, so `c:\notes` and
   `C:\Notes` are one folder. Renames and deletes in the folder (`retryLocked`) are retried for about
   a second on Windows while another program holds the file (EBUSY, EPERM, EACCES). The watcher uses
   @parcel/watcher's `windows` backend there, so it never probes for Watchman.
@@ -195,7 +196,9 @@ VaultChange = { type: "create" | "update" | "delete"; path } | { type: "rescan" 
 
 ## How it runs
 
-- **Open** (`bridge.load()` reads `.lydie/`, `bridge.open()` indexes then watches): scan, compare
+- **Open** (`bridge.load()` reads `.lydie/`, `bridge.open()` starts the watcher, then indexes; what
+  it reports meanwhile waits for the index on the queue, as one batch, so a change made while
+  indexing is not missed; `status.watching` is true once both are done): scan, compare
   with `file_index` (mtime+size, then sha256), read what changed, pair
   vanished and new files by hash (renames while closed keep their ids), write the database directly
   in a few transactions, resolving links in memory with the runtime's own `resolveLink`.
@@ -203,6 +206,9 @@ VaultChange = { type: "create" | "update" | "delete"; path } | { type: "rescan" 
   of a rename): rescan the reported paths, pair renames by hash, then by id, folders by their
   contents, and apply the difference as operations by `BRIDGE_ACTOR` (`history: false`: journaled
   for session undo, never on an undo stack).
+  One half of a move can be reported long before the other, so before a partial rescan purges a
+  document whose file is gone, or creates one that a vanished file of the same size may have become,
+  the whole folder is rescanned (`maybeHalfAMove`).
 - **Operations → files**: the runtime's events port. For each touched document the bridge makes the
   files match the database, then resolves, so an operation completes when its files landed. Those
   tasks jump ahead of queued watcher batches; while a document has unwritten changes, a watcher
@@ -268,7 +274,8 @@ paths and resolve in the reopened vault.
 bun --filter=@lydie/bridge-fs run test     # write, index (rebuild rule, help-vault no-op if
                                             # downloaded), external (rescan + real watcher), merge,
                                             # crash (child process killed before rename), converge,
-                                            # files (port contract), memory (bridge on memory files)
+                                            # files (port contract), memory (bridge on memory files),
+                                            # close (nothing held once closed; Windows shows it)
 bun --filter=@lydie/bridge-fs run bench    # 10k generated notes + Obsidian help vault
 ```
 
@@ -347,7 +354,8 @@ The vault gives the runtime one `Versions` port (plan §4, "One mechanism per jo
   - Commits carry `Lydie-Kind` (auto | restore), `Lydie-Actor` (one per actor ref) and
     `Lydie-Restored-From` trailers. Other commits are listed as `external` with their subject and
     author as `label`. Versions follow renames (`git log --follow`). A version is the file's body
-    at that commit; frontmatter stays what the file has now.
+    at that commit; frontmatter stays what the file has now, and so do line endings
+    (`withEndingsOf`): `core.autocrlf` commits LF for a file that is CRLF on disk.
   - The user's git identity is used. Only without one do commits get `Lydie <lydie@localhost>`.
     Hooks are skipped (`--no-verify`). No checkpoint while the repository is mid-merge, rebase,
     cherry-pick, revert or bisect, or on a detached HEAD.

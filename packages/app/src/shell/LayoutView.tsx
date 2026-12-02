@@ -19,6 +19,7 @@ import {
   ContextMenu,
   EmptyState,
   focusRingClass,
+  prefersReducedMotion,
   SyncIndicator,
   WithTooltip,
 } from "@lydie/ui";
@@ -242,7 +243,7 @@ function Pane({
     const fresh = arrives && !seenPanes.has(id);
     seenPanes.add(id);
     if (!node || !fresh || typeof node.animate !== "function") return;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (prefersReducedMotion()) return;
     // It comes in from the edge it was opened towards, over its own place: the panes beside it
     // take their new size at once, so nothing in them is laid out again on every frame.
     const along = node.parentElement?.classList.contains("flex-col") ? "Y" : "X";
@@ -665,7 +666,7 @@ function TabBar({
     const added = tabIds.filter((id) => !seen.includes(id) && !tabDrag.landed(id));
     if (added.length > 0) setOpening([...opening.filter((id) => tabIds.includes(id)), ...added]);
     const closed = seen.filter((id) => !tabIds.includes(id) && !host.layout.getTab(id));
-    const stay = matchMedia("(prefers-reduced-motion: reduce)").matches
+    const stay = prefersReducedMotion()
       ? []
       : [...leaving.filter((id) => !tabIds.includes(id)), ...closed];
     setLeaving(stay);
@@ -695,7 +696,7 @@ function TabBar({
   // would run to the tabs' 190px basis, which the row caps far sooner, so it would look abrupt.
   useLayoutEffect(() => {
     const tabs = list.current?.querySelectorAll<HTMLElement>("[role=tab]:not([data-pinned])");
-    if (!settle || !tabs || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!settle || !tabs || prefersReducedMotion()) return;
     // Every width first: an animation already started puts its tab back at the frozen width,
     // which would give the tabs after it more room.
     const widths = [...tabs].map((tab) => [tab, tab.getBoundingClientRect().width] as const);

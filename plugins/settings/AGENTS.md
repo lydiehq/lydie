@@ -34,7 +34,7 @@ settings) in the header; focus moves to the page's title and back to the list en
 layout is unchanged; the phone layout lives in `max-md:` classes. Escape closes the innermost
 layer first. Closing fades out like the other dialogs: the Modal closes, and the overlay is
 closed once the content has unmounted (`CloseWhenGone`); the host closing it (Back) is instant. Pages: General (a synced workspace's picture, `AvatarEditor` on a squircle saved with
-`workspace.setImage`, owners and admins only; workspace name, theme, editor font size/line width/spellcheck, and on desktop a Privacy section, `PrivacySetting.tsx`: the app lock
+`workspace.setImage`, owners and admins only; workspace name, theme, reduce motion, editor font size/line width/spellcheck, and on desktop a Privacy section, `PrivacySetting.tsx`: the app lock
 (`AppLockSetting.tsx` over `app.appLock`: turn on, lock now, change, turn off, idle time, Touch ID)
 and "Hide from screen sharing" over `app.screenCapture`), Keyboard shortcuts (record, conflict detection with "Use it here", clear, reset,
 reset all, filter; commands with `bindable: false` are left out unless they still have a key), Files & links (listed only in folder windows, `app.services.vault`: attachments folder, excluded
@@ -92,7 +92,8 @@ Theme commands: "Switch to light/dark theme", "Use system theme", and "Toggle da
 "system"). The default is light (`DEFAULTS.theme`, mirrored in `apps/web/public/theme.js`).
 
 Preferences are per device (`app.storage`, keys in `preferences.ts`); `applyPreferences` applies
-theme (`.dark`/`.system` on `<html>`, and `app.setColorScheme` for native menus), `--editor-font-size`, `--editor-block-max-width` and
+theme (`.dark`/`.system` on `<html>`, and `app.setColorScheme` for native menus), `data-reduce-motion` on `<html>` (off follows the
+system; mirrored in `theme.js`), `--editor-font-size`, `--editor-block-max-width` and
 `spellcheck` on `<html>`. "New documents" (`NewNoteSetting.tsx`, on Files & links) is the
 folder's setting in folder windows (top level, next to the current note, or a folder path, saved
 together with the path), which the host's New document command reads; other windows always put

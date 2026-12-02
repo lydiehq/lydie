@@ -84,6 +84,10 @@ export function GeneralPage() {
   const status = useStatus();
   const { api } = useAccount();
   const [theme, setTheme] = useDeviceSetting<Theme>(PREFS.theme, DEFAULTS.theme);
+  const [reduceMotion, setReduceMotion] = useDeviceSetting(
+    PREFS.reduceMotion,
+    DEFAULTS.reduceMotion,
+  );
   const [fontSize, setFontSize] = useDeviceSetting(PREFS.fontSize, DEFAULTS.fontSize);
   const [lineWidth, setLineWidth] = useDeviceSetting<LineWidth>(
     PREFS.lineWidth,
@@ -152,6 +156,16 @@ export function GeneralPage() {
               <Radio value="dark">Dark</Radio>
               <Radio value="system">System</Radio>
             </RadioGroup>
+          </SettingsRow>
+          <SettingsRow
+            label="Reduce motion"
+            description="Fewer animations and transitions. When off, Lydie follows your system's setting."
+          >
+            <Switch
+              aria-label="Reduce motion"
+              isSelected={reduceMotion}
+              onChange={setReduceMotion}
+            />
           </SettingsRow>
         </SettingsCard>
       </SettingsSection>

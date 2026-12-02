@@ -5,10 +5,12 @@
 //
 // Every solid is a flat 2D shape on one of three planes, pushed back by its thickness: copies of
 // the shape stepping back fill the sides.
-import { LazyMotion, m, useReducedMotion } from "motion/react";
+import { LazyMotion, m } from "motion/react";
 import { createContext, useContext, useId } from "react";
 import type { ReactNode } from "react";
 import { twMerge } from "tailwind-merge";
+
+import { useReducedMotion } from "../motion";
 
 /** A world point: x, y on the floor, z up. */
 export type P3 = readonly [number, number, number];

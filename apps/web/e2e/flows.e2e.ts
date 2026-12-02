@@ -408,6 +408,37 @@ describe("navigation", () => {
   });
 });
 
+describe("settings", () => {
+  test("reduce motion stops animations and transitions, also after a reload", async () => {
+    // Elements on the page whose transition or animation takes time.
+    const moving = () =>
+      page.evaluate(
+        () =>
+          [...document.querySelectorAll("*")].filter((el) => {
+            const { transitionDuration, animationDuration } = getComputedStyle(el);
+            return `${transitionDuration},${animationDuration}`
+              .split(",")
+              .some((duration) => Number.parseFloat(duration) > 0.001);
+          }).length,
+      );
+    const toggle = () => page.getByRole("switch", { name: "Reduce motion" });
+    expect(await moving()).toBeGreaterThan(0);
+
+    await page.goto(new URL("/settings/general", server.url).toString());
+    await toggle().waitFor();
+    await screenshot(page, "e2e-reduce-motion");
+    await toggle().press("Space");
+    await until(async () => (await moving()) === 0, 3000, "nothing to move");
+
+    await reload();
+    expect(await moving()).toBe(0);
+
+    await toggle().waitFor();
+    await toggle().press("Space");
+    await until(async () => (await moving()) > 0, 3000, "motion again");
+  });
+});
+
 describe("storage", () => {
   test("two pages of the app at once share one database, or hand it over cleanly", async () => {
     const second = await context.newPage();

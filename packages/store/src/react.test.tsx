@@ -55,7 +55,8 @@ describe("React bindings", () => {
       </StoreProvider>,
     );
     await screen.findByText("Alpha", { selector: "li" });
-    expect(screen.getByRole("heading").textContent).toBe("Alpha");
+    // Its own query, which may answer after the tree's.
+    await waitFor(() => expect(screen.getByRole("heading").textContent).toBe("Alpha"));
 
     const b = await act(() => runtime.ops.doc.create({ workspaceId: WS, title: "Beta" }));
     await screen.findByText("Beta", { selector: "li" });

@@ -25,8 +25,9 @@ const record = (patch: Partial<ChatRecord> = {}): ChatRecord => ({
 });
 
 it("keeps each chat as a file only the person can read, and reads them back", async () => {
-  const dir = join(mkdtempSync(join(tmpdir(), "lydie-chats-")), "chats");
-  dirs.push(dir);
+  const base = mkdtempSync(join(tmpdir(), "lydie-chats-"));
+  dirs.push(base);
+  const dir = join(base, "chats");
   const store = createFileChatStore(dir);
   expect(await store.list()).toEqual([]);
   // Two saves of one chat land in order.

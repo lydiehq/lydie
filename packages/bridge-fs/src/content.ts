@@ -131,6 +131,29 @@ export function fitBody(previous: string, next: string, fileEol: Eol): string {
   return out;
 }
 
+// `next` with the line endings of `file`: a line the file also has ends as it does there, any other
+// as most of the file's lines do. For text that went through something that rewrites line endings
+// (git's `core.autocrlf` commits LF for a CRLF file). A file of one line says nothing about them.
+export function withEndingsOf(file: string, next: string): string {
+  if (!file.includes("\n")) return next;
+  const split = (line: string): [text: string, eol: Eol] =>
+    line.endsWith("\r\n") ? [line.slice(0, -2), "\r\n"] : [line.slice(0, -1), "\n"];
+  const usual = dominantEol(file);
+  const endings = new Map<string, Eol | "both">();
+  for (const line of file.match(/[^\n]*\n/g) ?? []) {
+    const [text, eol] = split(line);
+    const seen = endings.get(text);
+    endings.set(text, seen === undefined || seen === eol ? eol : "both");
+  }
+  // Text that has both kinds kept its own.
+  const kept = next.includes("\r\n") && /(^|[^\r])\n/.test(next);
+  return next.replace(/[^\n]*\n/g, (line) => {
+    const [text, eol] = split(line);
+    const seen = endings.get(text) ?? usual;
+    return text + (seen === "both" ? (kept ? eol : usual) : seen);
+  });
+}
+
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const NON_MARKDOWN_FILE = /\.(?!md$)[a-z0-9]{1,8}$/i;
 const BLOCK_ID = /^[A-Za-z0-9-]{1,64}$/;

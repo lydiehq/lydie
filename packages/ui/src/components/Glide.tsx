@@ -1,5 +1,7 @@
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import type { CSSProperties, ReactNode, Ref, UIEventHandler } from "react";
+
+import { useReducedMotion } from "../motion";
 
 // The settle of something that moves across the page: quick off the mark, no overshoot.
 const GLIDE = { type: "spring", stiffness: 420, damping: 42, mass: 1 } as const;

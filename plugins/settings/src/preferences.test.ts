@@ -32,6 +32,7 @@ const stops: (() => void)[] = [];
 afterEach(() => {
   for (const stop of stops.splice(0)) stop();
   document.documentElement.className = "";
+  document.documentElement.removeAttribute("data-reduce-motion");
 });
 
 describe("applyPreferences", () => {
@@ -50,6 +51,17 @@ describe("applyPreferences", () => {
     app.storage.set(PREFS.theme, "system");
     expect(document.documentElement.classList.contains("system")).toBe(true);
     expect(schemes.at(-1)).toBe("system");
+  });
+
+  test("reduce motion marks <html>, now and on change", () => {
+    const { app } = fakeApp();
+    const root = document.documentElement;
+    stops.push(applyPreferences(app));
+    expect(root.hasAttribute("data-reduce-motion")).toBe(false);
+    app.storage.set(PREFS.reduceMotion, true);
+    expect(root.hasAttribute("data-reduce-motion")).toBe(true);
+    app.storage.set(PREFS.reduceMotion, false);
+    expect(root.hasAttribute("data-reduce-motion")).toBe(false);
   });
 
   test("defaults to light, even when the system is dark", () => {

@@ -33,6 +33,12 @@
   }
 }
 
+:root[data-reduce-motion] .lydie-shimmer {
+  animation: none;
+  background-image: none;
+  color: var(--color-gray-500);
+}
+
 /* A reply as it streams, set like the page it is about to become part of. The renderer's own
    block spacing gives way to the editor's (`.editor-content > * + *`). */
 .lydie-streaming-markdown > :first-child {

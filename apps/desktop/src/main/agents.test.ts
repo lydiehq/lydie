@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -7,6 +8,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -101,7 +103,7 @@ test("a chat is kept in the person's data folder, not among the notes", async ()
     expect.objectContaining({ id: chat.id, title: "hello", agentId: "fake" }),
   ]);
   // One file for the chat, outside the folder; the folder has nothing new.
-  const file = join(chatsDirectory(dataDir, folder), `${chat.id}.json`);
+  const file = join(await chatsDirectory(dataDir, folder), `${chat.id}.json`);
   expect(JSON.parse(readFileSync(file, "utf8")).messages).toHaveLength(2);
   expect(readdirSync(folder).sort()).toEqual(before);
 
@@ -109,6 +111,35 @@ test("a chat is kept in the person's data folder, not among the notes", async ()
   expect(existsSync(file)).toBe(false);
   expect(await request("chats", null)).toEqual([]);
 });
+
+test.skipIf(process.platform === "win32")(
+  "a folder's chats stay where earlier versions kept them",
+  async () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "lydie-agents-")));
+    dirs.push(base);
+    const folder = join(base, "Vault");
+    mkdirSync(folder);
+    const link = join(base, "link");
+    symlinkSync(folder, link);
+    // The SHA-256 of the real path, as every release so far computed it.
+    const hash = createHash("sha256").update(realpathSync(folder)).digest("hex").slice(0, 24);
+    expect(await chatsDirectory(base, folder)).toBe(join(base, "chats", hash));
+    expect(await chatsDirectory(base, link)).toBe(join(base, "chats", hash));
+  },
+);
+
+test.skipIf(process.platform !== "win32")(
+  "a folder has one chat history however its path is written",
+  async () => {
+    const base = mkdtempSync(join(tmpdir(), "lydie-agents-"));
+    dirs.push(base);
+    const folder = join(base, "Vault");
+    mkdirSync(folder);
+    const directory = await chatsDirectory(base, folder);
+    expect(await chatsDirectory(base, folder.toLowerCase())).toBe(directory);
+    expect(await chatsDirectory(base, folder.toUpperCase())).toBe(directory);
+  },
+);
 
 test("the agent starts in a directory of its own, outside the folder", async () => {
   const { dataDir, folder, chat } = await setup();
