@@ -1,15 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  canInstallUpdates,
   channelFileName,
   channelOf,
   compareVersions,
+  oldBlockMapPath,
   parseAppUpdateConfig,
   parseVersion,
   pickReleaseTag,
   releaseTagsFromAtom,
   resolveGithubFeed,
+  updateMethod,
 } from "./update-feed.ts";
 
 function atom(...tags: string[]): string {
@@ -165,17 +166,48 @@ describe("pickReleaseTag", () => {
   });
 });
 
-describe("canInstallUpdates", () => {
+describe("updateMethod", () => {
+  const build = { packageJson: null as unknown, packageType: null, appImage: undefined };
+
   test("a macOS build installs only with a Developer ID signature", () => {
-    expect(canInstallUpdates("darwin", { lydie: { signed: true } })).toBe(true);
-    expect(canInstallUpdates("darwin", { lydie: { signed: false } })).toBe(false);
-    expect(canInstallUpdates("darwin", { name: "@lydie/desktop" })).toBe(false);
-    expect(canInstallUpdates("darwin", null)).toBe(false);
+    const mac = (packageJson: unknown) =>
+      updateMethod({ ...build, platform: "darwin", packageJson });
+    expect(mac({ lydie: { signed: true } })).toBe("install");
+    expect(mac({ lydie: { signed: false } })).toBe("download");
+    expect(mac({ name: "@lydie/desktop" })).toBe("download");
+    expect(mac(null)).toBe("download");
   });
 
-  test("other platforms install whatever the signature", () => {
-    expect(canInstallUpdates("win32", { lydie: { signed: false } })).toBe(true);
-    expect(canInstallUpdates("linux", {})).toBe(true);
+  test("Windows installs whatever the signature", () => {
+    const packageJson = { lydie: { signed: false } };
+    expect(updateMethod({ ...build, platform: "win32", packageJson })).toBe("install");
+  });
+
+  test("on Linux only an AppImage installs; a .deb is replaced by hand", () => {
+    const linux = { ...build, platform: "linux" };
+    expect(updateMethod({ ...linux, appImage: "/home/maya/Lydie.AppImage" })).toBe("install");
+    expect(updateMethod({ ...linux, packageType: "deb" })).toBe("download");
+    // Started from a terminal that is itself an AppImage.
+    expect(updateMethod({ ...linux, packageType: "deb", appImage: "/opt/Term.AppImage" })).toBe(
+      "download",
+    );
+    expect(updateMethod(linux)).toBe("none");
+  });
+});
+
+describe("oldBlockMapPath", () => {
+  const file = "Lydie-Setup-2.0.0-x64.exe.blockmap";
+
+  test("a stable build's own release instead of the latest one", () => {
+    expect(oldBlockMapPath(`/lydiehq/lydie/releases/latest/download/${file}`, "2.0.0")).toBe(
+      `/lydiehq/lydie/releases/download/v2.0.0/${file}`,
+    );
+  });
+
+  test("a release's own folder and other feeds stay", () => {
+    const path = `/lydiehq/lydie/releases/download/v2.0.0/${file}`;
+    expect(oldBlockMapPath(path, "2.0.0")).toBe(path);
+    expect(oldBlockMapPath(`/${file}`, "2.0.0")).toBe(`/${file}`);
   });
 });
 

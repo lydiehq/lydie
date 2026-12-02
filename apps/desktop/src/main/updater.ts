@@ -9,8 +9,12 @@
 // Packaged builds check by themselves: shortly after launch and then every few hours. An update is
 // downloaded in the background and installed when the app quits (`autoInstallOnAppQuit`); the UI
 // can also check, download and restart through the platform's `Updater`. A build that cannot
-// install in place (an unsigned macOS build, `canInstallUpdates`) only checks: its "available"
+// install in place (an unsigned macOS build, a .deb: `updateMethod`) only checks: its "available"
 // state says `installable: false`, and the UI links to the release instead.
+//
+// `LYDIE_MEASURE_UPDATE=quit|restart` (scripts/update-test.ts) quits, or restarts into the update,
+// once the background check is done. It changes nothing about where updates come from or how they
+// are checked.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -18,7 +22,12 @@ import type { UpdateState } from "@lydie/platform";
 import { app, net } from "electron";
 import type { AppUpdater } from "electron-updater";
 
-import { canInstallUpdates, parseAppUpdateConfig, resolveGithubFeed } from "./update-feed.ts";
+import {
+  oldBlockMapPath,
+  parseAppUpdateConfig,
+  resolveGithubFeed,
+  updateMethod,
+} from "./update-feed.ts";
 import type { AppUpdateConfig, ResolvedFeed } from "./update-feed.ts";
 
 export type UpdaterController = {
@@ -41,13 +50,21 @@ export function createUpdater(onState: (state: UpdateState) => void): UpdaterCon
   };
 
   const configPath = join(process.resourcesPath, "app-update.yml");
+  const method = updateMethod({
+    platform: process.platform,
+    packageJson: readPackageJson(),
+    packageType: readPackageType(),
+    appImage: process.env.APPIMAGE,
+  });
   const disabledReason = !app.isPackaged
     ? "Updates are disabled in development"
     : process.env.LYDIE_DISABLE_UPDATER
       ? "Disabled by LYDIE_DISABLE_UPDATER"
       : !existsSync(configPath)
         ? "This build has no update feed"
-        : null;
+        : method === "none"
+          ? "Updates come from where this copy of Lydie was installed"
+          : null;
   if (disabledReason) {
     const disabled: UpdateState = { status: "disabled", reason: disabledReason };
     const noop = async () => {};
@@ -60,9 +77,12 @@ export function createUpdater(onState: (state: UpdateState) => void): UpdaterCon
     };
   }
   const config = parseAppUpdateConfig(readFileSync(configPath, "utf8"));
-  const installable = canInstallUpdates(process.platform, readPackageJson());
+  const installable = method === "install";
   // The page of the release the last check pointed at (github feeds only).
   let releaseUrl: string | null = null;
+
+  // A call, so that TypeScript does not narrow `state` across an await.
+  const isDownloaded = () => state.status === "downloaded";
 
   let updater: AppUpdater | null = null;
   const load = async () => {
@@ -70,7 +90,7 @@ export function createUpdater(onState: (state: UpdateState) => void): UpdaterCon
     // CommonJS package; loaded lazily so it costs nothing at startup.
     const { autoUpdater } = (await import("electron-updater")).default;
     autoUpdater.autoDownload = false;
-    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.autoInstallOnAppQuit = installable;
     autoUpdater.on("checking-for-update", () => set({ status: "checking" }));
     autoUpdater.on("update-available", (info) =>
       set({ status: "available", version: info.version, releaseUrl, installable }),
@@ -95,7 +115,10 @@ export function createUpdater(onState: (state: UpdateState) => void): UpdaterCon
 
   // Points the updater at this check's release; false when the channel has no release yet.
   const pointAtRelease = async (updater: AppUpdater): Promise<boolean> => {
-    if (config.provider !== "github") return true;
+    if (config.provider !== "github") {
+      updater.setFeedURL({ ...config, provider: "custom", updateProvider: await feedProvider() });
+      return true;
+    }
     set({ status: "checking" });
     let feed: ResolvedFeed | null;
     try {
@@ -111,7 +134,7 @@ export function createUpdater(onState: (state: UpdateState) => void): UpdaterCon
     releaseUrl = feed.releaseUrl;
     updater.setFeedURL({
       provider: "custom",
-      updateProvider: await releaseProvider(),
+      updateProvider: await feedProvider(),
       url: feed.url,
       channel: feed.channel,
     });
@@ -132,25 +155,51 @@ export function createUpdater(onState: (state: UpdateState) => void): UpdaterCon
     await (await load()).downloadUpdate();
   };
 
+  // macOS installs through Squirrel.Mac, which quits the app itself. Elsewhere `quitAndInstall`
+  // starts the installer (or the new AppImage) before the app has quit: the Windows installer
+  // kills a Lydie that takes more than a second to write its files and close its databases, and a
+  // new AppImage finds the old one running and gives up. So quit first, and install from the
+  // "quit" event, when everything is closed. Silent on Windows: the assisted installer would
+  // otherwise show its pages and wait for "Finish".
+  let restarting = false;
+  const restart = () => {
+    if (state.status !== "downloaded" || !updater) return;
+    if (process.platform === "darwin") {
+      updater.quitAndInstall();
+      return;
+    }
+    if (!restarting) {
+      restarting = true;
+      const ready = updater;
+      // Before electron-updater's own "quit" listener, which would install without restarting.
+      app.prependOnceListener("quit", () => ready.quitAndInstall(true, true));
+    }
+    app.quit();
+  };
+
   // Failures are already in the state ("error"); a background check just tries again later.
   const automaticCheck = async () => {
     if (state.status === "checking" || state.status === "downloading") return;
     if (state.status === "downloaded") return;
+    console.info(`[lydie] version ${app.getVersion()} checks for updates`);
     try {
       await check();
       if (state.status === "available" && installable) await download();
     } catch (error) {
       console.warn("[lydie] update check failed:", error);
     }
+    const then = process.env.LYDIE_MEASURE_UPDATE;
+    if (!then) return;
+    console.info(`[lydie] LYDIE_MEASURE_UPDATE ${JSON.stringify(state)}`);
+    if (then === "restart" && isDownloaded()) restart();
+    else app.quit();
   };
 
   return {
     state: () => state,
     check,
     download,
-    restart() {
-      if (state.status === "downloaded") updater?.quitAndInstall();
-    },
+    restart,
     startAutomaticChecks() {
       setTimeout(() => {
         void automaticCheck();
@@ -169,6 +218,15 @@ function readPackageJson(): unknown {
   }
 }
 
+// "deb" in a .deb (electron-builder writes it); an AppImage has none.
+function readPackageType(): string | null {
+  try {
+    return readFileSync(join(process.resourcesPath, "package-type"), "utf8").trim();
+  } catch {
+    return null;
+  }
+}
+
 async function fetchText(url: string): Promise<string> {
   const response = await net.fetch(url, { headers: { accept: "application/atom+xml" } });
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
@@ -176,16 +234,16 @@ async function fetchText(url: string): Promise<string> {
 }
 
 type ProviderClass = new (options: AppUpdateConfig, updater: unknown, runtime: object) => unknown;
-let releaseProviderClass: ProviderClass | null = null;
+let feedProviderClass: ProviderClass | null = null;
 
-// A generic feed at one GitHub release. GitHub's asset storage answers a multi-range request
-// with 501, so differential downloads ask for one range at a time, as electron-updater's GitHub
-// provider does.
-async function releaseProvider(): Promise<ProviderClass> {
-  if (releaseProviderClass) return releaseProviderClass;
+// A generic feed: a GitHub release's files, or LYDIE_UPDATE_URL's. GitHub's asset storage answers a
+// multi-range request with 501, so differential downloads ask for one range at a time, as
+// electron-updater's GitHub provider does.
+async function feedProvider(): Promise<ProviderClass> {
+  if (feedProviderClass) return feedProviderClass;
   const { GenericProvider } = (await import("electron-updater/out/providers/GenericProvider.js"))
     .default;
-  class GithubReleaseProvider extends GenericProvider {
+  class FeedProvider extends GenericProvider {
     constructor(
       options: AppUpdateConfig,
       updater: AppUpdater,
@@ -197,7 +255,15 @@ async function releaseProvider(): Promise<ProviderClass> {
         { ...runtime, isUseMultipleRangeRequest: false },
       );
     }
+
+    override getBlockMapFiles(
+      ...args: Parameters<InstanceType<typeof GenericProvider>["getBlockMapFiles"]>
+    ) {
+      const [oldMap, newMap] = super.getBlockMapFiles(...args) as [URL, URL];
+      oldMap.pathname = oldBlockMapPath(oldMap.pathname, args[1]);
+      return [oldMap, newMap];
+    }
   }
-  releaseProviderClass = GithubReleaseProvider as unknown as ProviderClass;
-  return releaseProviderClass;
+  feedProviderClass = FeedProvider as unknown as ProviderClass;
+  return feedProviderClass;
 }
