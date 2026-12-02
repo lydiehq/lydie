@@ -2,8 +2,9 @@
 // with operations. The folder is the source of truth (plan §1): everything the bridge puts in the
 // database can be rebuilt from the folder and `.lydie/`.
 //
-//   open    index(): scan, compare with file_index (mtime+size, then hash), read what changed,
-//           write the database directly in a few transactions (indexing is not an operation).
+//   open    start watching, then index(): scan, compare with file_index (mtime+size, then hash),
+//           read what changed, write the database directly in a few transactions (indexing is not
+//           an operation).
 //   watch   syncPaths(): rescan what the watcher reported, pair deletes with creates (renames),
 //           apply the difference as operations by the `system:file-bridge` actor (journaled, so
 //           agent-session undo sees them, but never on an undo stack).
@@ -84,7 +85,7 @@ import type { DiskEntry } from "./scan.ts";
 import type { ExternalChange, FileConflict, IndexReport, VaultStatus } from "./service.ts";
 import type { LinkFormat } from "./settings.ts";
 import { watchFolder } from "./watch.ts";
-import type { FolderWatcher, WatchOptions } from "./watch.ts";
+import type { FolderWatcher, WatchBatch, WatchOptions } from "./watch.ts";
 
 export type {
   ExternalChange,
@@ -215,10 +216,13 @@ export class Bridge {
   private readonly byName = new Map<string, Set<string>>();
   private meta!: VaultMeta;
   private loaded = false;
+  private indexed = false;
   private excluded: (key: string) => boolean;
   private attachmentsFolder: string;
   private _linkFormat: LinkFormat;
   private watcher: FolderWatcher | null = null;
+  // What the watcher reported and the queue has not come to yet.
+  private reported: WatchBatch | null = null;
   private readonly sessions = new Map<string, Session>();
   // Bytes no attachment uses any more, by SHA-256: their file in the vault and when they were
   // released. The blob collector deletes them (Blob.list/delete); a new attachment with the same
@@ -481,16 +485,31 @@ export class Bridge {
     this.loaded = true;
   }
 
-  // Indexes the folder, then watches it. Indexing is the first task on the queue, so everything
-  // queued meanwhile (operations' writes, open documents, rescans) waits for it.
+  // Watches the folder and indexes it, in that order: a change made while the index runs is either
+  // read by it or reported, and applied after it. Both are the first task on the queue, so
+  // everything queued meanwhile (watcher batches, operations' writes, open documents, rescans)
+  // waits for them.
   async open(options: { watch: boolean }): Promise<IndexReport> {
     if (!this.loaded) await this.load();
     let report: IndexReport;
+    // A folder that cannot be watched is still indexed, then opening fails.
+    let unwatched: { error: unknown } | null;
     try {
-      report = await this.queue.run(() => this.index());
+      [report, unwatched] = await this.queue.run(async () => {
+        const failed = options.watch
+          ? await this.startWatching().then(
+              () => null,
+              (error: unknown) => ({ error }),
+            )
+          : null;
+        const done = await this.index();
+        this.indexed = true;
+        return [done, failed] as const;
+      });
     } catch (error) {
       this.fail(error);
       this.setStatus({ state: "error" });
+      await this.stopWatching().catch((e: unknown) => this.onError(e));
       throw error;
     }
     // Closed while indexing (a window that went away at once).
@@ -501,19 +520,43 @@ export class Bridge {
       { db: this.store.ports.db, blob: this.blob },
       { onError: (error) => this.onError(error) },
     );
-    if (options.watch) {
-      this.watcher = await watchFolder(
-        this.files,
-        (batch) => {
-          void this.queue
-            .run(() => (batch.rescan ? this.syncPaths([""]) : this.syncPaths([...batch.paths])))
-            .catch((error: unknown) => this.fail(error));
-        },
-        this.options.watch,
-      );
-      this.setStatus({ watching: true });
-    }
+    if (unwatched) throw unwatched.error;
+    if (options.watch) this.setStatus({ watching: true });
     return report;
+  }
+
+  private async startWatching(): Promise<void> {
+    const watcher = await watchFolder(
+      this.files,
+      (batch) => this.takeBatch(batch),
+      this.options.watch,
+    );
+    this.watcher = watcher;
+    // Closed while it started: `close` had nothing to stop yet.
+    if (this.closed) await this.stopWatching();
+  }
+
+  // Batches that come while one waits for the queue (a long index) join it.
+  private takeBatch(batch: WatchBatch): void {
+    if (this.reported) {
+      for (const path of batch.paths) this.reported.paths.add(path);
+      this.reported.rescan ||= batch.rescan;
+      return;
+    }
+    this.reported = batch;
+    void this.queue
+      .run(async () => {
+        this.reported = null;
+        // Nothing to compare the folder with when indexing it failed.
+        if (this.indexed) await this.syncPaths(batch.rescan ? [""] : [...batch.paths]);
+      })
+      .catch((error: unknown) => this.fail(error));
+  }
+
+  private async stopWatching(): Promise<void> {
+    const watcher = this.watcher;
+    this.watcher = null;
+    await watcher?.close();
   }
 
   private fail(error: unknown): void {
@@ -526,8 +569,7 @@ export class Bridge {
     this.closed = true;
     await this.blobCollection?.stop();
     this.blobCollection = null;
-    await this.watcher?.close();
-    this.watcher = null;
+    await this.stopWatching();
     await this.queue.idle();
     for (const session of this.sessions.values()) session.handle.onClosed?.("deleted");
     this.sessions.clear();

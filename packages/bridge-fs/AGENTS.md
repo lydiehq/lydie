@@ -195,7 +195,9 @@ VaultChange = { type: "create" | "update" | "delete"; path } | { type: "rescan" 
 
 ## How it runs
 
-- **Open** (`bridge.load()` reads `.lydie/`, `bridge.open()` indexes then watches): scan, compare
+- **Open** (`bridge.load()` reads `.lydie/`, `bridge.open()` starts the watcher, then indexes; what
+  it reports meanwhile waits for the index on the queue, as one batch, so a change made while
+  indexing is not missed; `status.watching` is true once both are done): scan, compare
   with `file_index` (mtime+size, then sha256), read what changed, pair
   vanished and new files by hash (renames while closed keep their ids), write the database directly
   in a few transactions, resolving links in memory with the runtime's own `resolveLink`.
