@@ -427,7 +427,8 @@ then one draft release).
   `alpha-linux-arm64.yml`. `generateUpdatesFilesForAllChannels: false` keeps each version to its
   own channel's files.
 - `app-update.yml` names a GitHub repository. `update-feed.ts` resolves one release per check (an
-  alpha build takes the highest alpha in `/releases.atom`; a stable build reads
+  alpha build takes the highest newer alpha in `/releases.atom` whose release has its channel file,
+  since the feed lists tags without a published release too; a stable build reads
   `/releases/latest`) and reads it as a generic feed with single-range requests (GitHub's asset
   storage answers multi-range requests with 501). electron-updater's GitHub provider is not
   used: it would move an alpha build to whatever release is newest, stable included. The

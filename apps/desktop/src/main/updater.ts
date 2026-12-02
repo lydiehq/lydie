@@ -113,7 +113,7 @@ export function createUpdater(onState: (state: UpdateState) => void): UpdaterCon
     return autoUpdater;
   };
 
-  // Points the updater at this check's release; false when the channel has no release yet.
+  // Points the updater at this check's release; false when the channel has no newer release.
   const pointAtRelease = async (updater: AppUpdater): Promise<boolean> => {
     if (config.provider !== "github") {
       updater.setFeedURL({ ...config, provider: "custom", updateProvider: await feedProvider() });
@@ -122,7 +122,7 @@ export function createUpdater(onState: (state: UpdateState) => void): UpdaterCon
     set({ status: "checking" });
     let feed: ResolvedFeed | null;
     try {
-      feed = await resolveGithubFeed(config, app.getVersion(), fetchText);
+      feed = await resolveGithubFeed(config, app.getVersion(), process, fetchText);
     } catch (error) {
       set({ status: "error", message: error instanceof Error ? error.message : String(error) });
       return false;
@@ -227,8 +227,9 @@ function readPackageType(): string | null {
   }
 }
 
-async function fetchText(url: string): Promise<string> {
-  const response = await net.fetch(url, { headers: { accept: "application/atom+xml" } });
+async function fetchText(url: string): Promise<string | null> {
+  const response = await net.fetch(url, { cache: "no-store" });
+  if (response.status === 404) return null;
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
   return response.text();
 }

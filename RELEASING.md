@@ -148,8 +148,11 @@ on `latest`.
   for a release (`channelFileName` in `apps/desktop/src/main/update-feed.ts`).
 - The packaged app's `app-update.yml` names the GitHub repository the release was built in. On each
   check the app picks the release (`apps/desktop/src/main/update-feed.ts`):
-  - on a prerelease channel, the highest version on the same channel in the repository's
-    releases feed (`/releases.atom`, the newest 10 published releases, prereleases included);
+  - on a prerelease channel, the highest newer version on the same channel in the repository's
+    releases feed (`/releases.atom`, the newest 10 entries, prereleases included) that has the
+    platform's channel file. The feed lists tags without a published release too, and those are
+    skipped. Builds up to 2.0.0-alpha.5 do not skip them: their update check fails with a 404 from
+    the moment a tag is pushed until its release is published;
   - on `latest`, GitHub's latest release (`/releases/latest`, never a prerelease).
 
   So alpha users stay on alpha: a stable or beta release never reaches them, and stable users
