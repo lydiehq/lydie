@@ -15,6 +15,10 @@ Licence: AGPL-3.0-only.
   reads it through the `./entries` export, so it must not pull in React or the plugin API.
 - One file per entry, `src/entries/<yyyy-mm-dd>-<slug>.ts`, listed in `src/entries/index.ts`.
   Text is plain, with `code` spans in backticks and nothing else. Links are full URLs.
+- An entry may have one `image`: a finished picture, `images/<entry id>.webp`, imported by the entry,
+  with its size in pixels and `alt` text that says what it shows. It is bundled (the app works
+  offline) and loaded when it is scrolled to. `src` is a URL here and an object in Astro
+  (`images.d.ts`), so read it with `imageUrl`.
 - Select elements in tests by role, label or test id, never by styling classes.
 
 ## What it does
