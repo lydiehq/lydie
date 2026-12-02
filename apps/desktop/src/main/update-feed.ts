@@ -122,14 +122,50 @@ export function pickReleaseTag(tags: readonly string[], currentVersion: string):
   return best?.tag ?? null;
 }
 
-// Whether a build can install an update in place. Squirrel.Mac installs only an update whose
-// signature satisfies the running app's designated requirement, and an ad-hoc signature's is its
-// exact code hash, so a macOS build without a Developer ID never can. electron-builder writes
-// `lydie.signed` into the packaged package.json (electron-builder.config.ts).
-export function canInstallUpdates(platform: string, packageJson: unknown): boolean {
-  if (platform !== "darwin") return true;
-  const lydie = (packageJson as { lydie?: { signed?: unknown } } | null)?.lydie;
-  return lydie?.signed === true;
+// How a build gets its updates:
+// - install: downloaded in the background and installed when the app quits.
+// - download: the app says there is one and links to the release, to install by hand.
+// - none: it does not look.
+//
+// macOS: Squirrel.Mac installs only an update whose signature satisfies the running app's
+// designated requirement, and an ad-hoc signature's is its exact code hash, so a build without a
+// Developer ID never can. electron-builder writes `lydie.signed` into the packaged package.json
+// (electron-builder.config.ts).
+//
+// Linux: an AppImage replaces its own file. A .deb belongs to root: electron-updater would run
+// `pkexec bash -c 'dpkg -i …'` after the windows have closed, so every quit would end in a
+// password prompt for "/bin/bash" (or, without a polkit agent, in nothing at all). Anything else
+// (an extracted AppImage, a distribution's own package) has another way to update.
+export type UpdateMethod = "install" | "download" | "none";
+
+export function updateMethod(build: {
+  platform: string;
+  packageJson: unknown;
+  // resources/package-type: "deb" in a .deb.
+  packageType: string | null;
+  // $APPIMAGE: set by the AppImage's runtime. An app started from another AppImage (a terminal)
+  // inherits it, so the package type goes first.
+  appImage: string | undefined;
+}): UpdateMethod {
+  if (build.platform === "darwin") {
+    const lydie = (build.packageJson as { lydie?: { signed?: unknown } } | null)?.lydie;
+    return lydie?.signed === true ? "install" : "download";
+  }
+  if (build.platform === "linux") {
+    if (build.packageType) return "download";
+    return build.appImage ? "install" : "none";
+  }
+  return "install";
+}
+
+// Where the installed version's blockmap is (a differential download compares the two). It is next
+// to the new version's with the version replaced, which is right under /releases/download/<tag>/;
+// /releases/latest/download/ has only the newest release's files.
+export function oldBlockMapPath(path: string, installedVersion: string): string {
+  return path.replace(
+    "/releases/latest/download/",
+    `/releases/download/v${encodeURIComponent(installedVersion)}/`,
+  );
 }
 
 export type FetchText = (url: string) => Promise<string>;

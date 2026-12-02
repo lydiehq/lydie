@@ -92,9 +92,9 @@ const config: Configuration = {
     // the entry. The .deb's Homepage comes from here too.
     desktopName: "lydie.desktop",
     homepage: "https://lydie.co",
-    // Read by the updater on macOS (canInstallUpdates in src/main/update-feed.ts): an unsigned
-    // macOS build cannot install an update, so it offers the release page instead of downloading.
-    // Windows and Linux builds install updates either way.
+    // Read by the updater on macOS (updateMethod in src/main/update-feed.ts): an unsigned macOS
+    // build cannot install an update, so it offers the release page instead of downloading.
+    // Windows builds and the AppImage install updates either way; a .deb never does.
     lydie: { signed: hasCertificate },
   },
   // The diagnostic page (out/renderer) is development-only and stays out of the package.

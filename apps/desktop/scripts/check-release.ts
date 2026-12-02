@@ -36,6 +36,7 @@ import {
   parseAppUpdateConfig,
   parseVersion,
 } from "../src/main/update-feed.ts";
+import { readAsarFile } from "./packaged-app.ts";
 
 const PLATFORMS = { mac: "darwin", win: "win32", linux: "linux" } as const;
 type Platform = keyof typeof PLATFORMS;
@@ -156,30 +157,13 @@ function checkUpdateConfig(arch: string, resources: string) {
 }
 
 // On macOS the updater installs in place only when the packaged package.json says the build is
-// signed (canInstallUpdates): a signed build saying otherwise would never update itself.
+// signed (updateMethod): a signed build saying otherwise would never update itself.
 function checkSignedMark(arch: string, resources: string) {
   const packaged = readAsarFile(join(resources, "app.asar"), "package.json");
   const marked = packaged
     ? (JSON.parse(packaged) as { lydie?: { signed?: boolean } }).lydie?.signed
     : undefined;
   check(marked === signed, `${arch}: package.json has lydie.signed ${marked}, expected ${signed}`);
-}
-
-// A file at the top of an asar archive, or null. The archive starts with two pickles: the size of
-// the header pickle, then the header (its payload size, the JSON's length, the JSON); file data
-// follows it, at each entry's `offset`.
-function readAsarFile(archive: string, name: string): string | null {
-  if (!existsSync(archive)) return null;
-  const bytes = readFileSync(archive);
-  const headerSize = bytes.readUInt32LE(4);
-  const jsonLength = bytes.readUInt32LE(12);
-  const header = JSON.parse(bytes.subarray(16, 16 + jsonLength).toString("utf8")) as {
-    files: Record<string, { offset?: string; size?: number }>;
-  };
-  const entry = header.files[name];
-  if (entry?.offset === undefined || entry.size === undefined) return null;
-  const start = 8 + headerSize + Number(entry.offset);
-  return bytes.subarray(start, start + entry.size).toString("utf8");
 }
 
 // after-pack.ts leaves each app only its own native binaries; check it against what is there.
