@@ -179,6 +179,8 @@ export class HostedManager {
   private readonly windowScopes = new Map<string, WindowScopeInfo>();
   private readonly slots = new Map<string, Slot>();
   private readonly holderWorkspace = new Map<string, string>();
+  // Workspaces being closed (the last window went away); quitting waits for them.
+  private readonly closing = new Set<Promise<void>>();
   private readonly plans = new Map<
     string,
     {
@@ -418,7 +420,13 @@ export class HostedManager {
     slot.holders.delete(holder);
     if (slot.holders.size > 0) return;
     this.slots.delete(workspaceId);
-    await (await slot.ready.catch(() => null))?.close();
+    await this.close(slot);
+  }
+
+  private close(slot: Slot): Promise<void> {
+    const done = (async () => (await slot.ready.catch(() => null))?.close())();
+    this.closing.add(done);
+    return done.finally(() => this.closing.delete(done));
   }
 
   forget(windowId: string) {
@@ -426,15 +434,16 @@ export class HostedManager {
     return this.release(windowId);
   }
 
+  // Whether workspaces are open or still closing.
   busy(): boolean {
-    return this.slots.size > 0;
+    return this.slots.size > 0 || this.closing.size > 0;
   }
 
   async closeAll(): Promise<void> {
     const slots = [...this.slots.values()];
     this.slots.clear();
     this.holderWorkspace.clear();
-    await Promise.all(slots.map(async (s) => (await s.ready.catch(() => null))?.close()));
+    await Promise.all([...slots.map((s) => this.close(s)), ...this.closing]);
   }
 
   private syncOf(windowId: string): SyncWire | null {
