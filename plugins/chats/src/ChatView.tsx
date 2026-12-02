@@ -115,7 +115,7 @@ function Step({ tool }: { tool: ChatTool }) {
 function Work({ tools, turn }: Pick<ChatState, "tools" | "turn">) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="text-[0.8125rem] text-gray-500">
+    <div className="text-sm text-gray-500">
       <button
         type="button"
         aria-expanded={open}

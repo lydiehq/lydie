@@ -60,7 +60,7 @@ const titleClass = "flex size-full items-center px-1 text-xs font-medium text-gr
 // Focus stays in the search field (virtual focus): the cell it points at shows the ring.
 const cellClass =
   "flex size-full cursor-default items-center justify-center rounded-md outline-none hover:bg-gray-950/5 selected:bg-gray-950/10 data-focus-visible:ring-2 data-focus-visible:ring-blue-600 data-focus-visible:ring-inset";
-const tabClass = `cursor-default rounded-md px-2 py-1 text-[13px] font-medium text-gray-500 hover:text-gray-800 selected:bg-gray-950/5 selected:text-gray-900 ${focusRingClass}`;
+const tabClass = `cursor-default rounded-md px-2 py-1 text-sm font-medium text-gray-500 hover:text-gray-800 selected:bg-gray-950/5 selected:text-gray-900 ${focusRingClass}`;
 
 const COLOR_NAMES = Object.keys(DOODLE_COLORS) as DoodleColor[];
 

@@ -64,7 +64,7 @@
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   /* v1 referenced --font-heading without defining it, so headings fell back to Inter. */
   --font-heading: var(--font-sans);
-  --text-sm: 0.8125rem;
+  --text-sm: 0.875rem;
 
   /* Shadows are black in both themes; the hairline is --surface-ring (lighter in dark mode). */
   --shadow-surface:

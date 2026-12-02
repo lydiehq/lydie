@@ -167,7 +167,7 @@ export function Composer({
               role="option"
               tabIndex={-1}
               aria-selected={index === menu.active}
-              className={`flex cursor-default items-baseline gap-2 rounded-md px-2 py-1 text-[0.8125rem] ${
+              className={`flex cursor-default items-baseline gap-2 rounded-md px-2 py-1 text-sm ${
                 index === menu.active ? "bg-gray-950/6 text-gray-950" : "text-gray-700"
               } ${item.heading ? "pl-5" : "font-medium"}`}
               // Before the field loses the focus, so the caret is still where the "@" is.

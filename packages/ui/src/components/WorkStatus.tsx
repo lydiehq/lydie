@@ -39,7 +39,7 @@ export function WorkStatus({ label, className }: { label: string; className?: st
   return (
     <output
       className={clsx(
-        "relative grid min-h-7 min-w-0 items-center overflow-hidden text-[0.8125rem]",
+        "relative grid min-h-7 min-w-0 items-center overflow-hidden text-sm",
         className,
       )}
     >
