@@ -274,7 +274,8 @@ paths and resolve in the reopened vault.
 bun --filter=@lydie/bridge-fs run test     # write, index (rebuild rule, help-vault no-op if
                                             # downloaded), external (rescan + real watcher), merge,
                                             # crash (child process killed before rename), converge,
-                                            # files (port contract), memory (bridge on memory files)
+                                            # files (port contract), memory (bridge on memory files),
+                                            # close (nothing held once closed; Windows shows it)
 bun --filter=@lydie/bridge-fs run bench    # 10k generated notes + Obsidian help vault
 ```
 

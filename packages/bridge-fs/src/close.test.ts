@@ -62,6 +62,16 @@ async function heldAfter(
   return [...held(dataDir).map((x) => `database ${x}`), ...held(folder).map((x) => `folder ${x}`)];
 }
 
+// What the tests below look for can be seen: without it they would pass whatever `close()` does.
+test.skipIf(process.platform !== "win32")("an open vault holds its database", async () => {
+  const dataDir = tempDir("lydie-db-");
+  const vault = await openTestVault(fixtureVault({ "A.md": "a\n" }), {
+    databasePath: join(dataDir, "workspace.sqlite"),
+  });
+  expect(held(dataDir)).toContain("EBUSY workspace.sqlite");
+  await vault.close();
+});
+
 test("the database and snapshots are free once the vault is closed", async () => {
   expect(await heldAfter({}, work)).toEqual([]);
 });
