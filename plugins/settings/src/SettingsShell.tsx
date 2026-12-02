@@ -1,4 +1,9 @@
-import { ContributionBoundary, useApp, useContributions } from "@lydie/plugin-api";
+import {
+  ContributionBoundary,
+  matchesKeybinding,
+  useApp,
+  useContributions,
+} from "@lydie/plugin-api";
 import type { Contributed } from "@lydie/plugin-api";
 import {
   Button,
@@ -18,7 +23,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import type { KeyboardEvent, ReactNode } from "react";
 
 import clsx from "./clsx.ts";
-import { groupPages, resolvePage, searchPages } from "./navigation.ts";
+import { groupPages, resolvePage, searchSettings } from "./navigation.ts";
 
 export type SettingsOverlayProps = {
   page?: string | null;
@@ -37,19 +42,23 @@ export function SettingsShell({ close, props }: { close: () => void; props: unkn
   const app = useApp();
   const options = (props ?? {}) as SettingsOverlayProps;
   const all = useContributions("settings");
-  const pages = all.filter((p) => !p.when || p.when(app));
+  const pages = all
+    .filter((p) => !p.when || p.when(app))
+    .map((p) => ({ ...p, sections: p.sections?.filter((s) => !s.when || s.when(app)) ?? [] }));
   const pageId = options.page ?? null;
   const path = options.path ?? null;
   const [query, setQuery] = useState("");
   const [stack] = useState(createEscapeStack);
   const contentRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const narrow = useNarrow();
 
   // A page reached by deep link may be hidden from the navigation (`when`), but still opens.
   const current = resolvePage(all, pageId);
-  const results = searchPages(pages, query);
-  const groups = groupPages(query ? results : pages);
+  const results = searchSettings(pages, query);
+  const groups = groupPages(results.map((r) => r.page));
+  const sectionsOf = (page: Page) => results.find((r) => r.page === page)?.sections ?? [];
   // The list alone on a phone marks no page: none is open.
   const currentId = pageId || !narrow ? (current?.id ?? null) : null;
 
@@ -63,18 +72,31 @@ export function SettingsShell({ close, props }: { close: () => void; props: unkn
     if (firstId) app.overlays.open("settings", { page: firstId, path: null });
   }, [app, firstId]);
 
+  // A section chosen in the search is scrolled to; until its page shows it, this waits.
+  const stopReveal = useRef<(() => void) | null>(null);
+  const reveal = (section: string) => {
+    stopReveal.current?.();
+    stopReveal.current = contentRef.current && revealSection(contentRef.current, section);
+  };
+  useEffect(() => () => stopReveal.current?.(), []);
+
   // On a phone the view that had focus is gone after a step in or out: focus goes to the new
-  // page's title, or back to the list's entry for the page just left.
-  const focusAfter = useRef<{ page: string } | { nav: string } | null>(null);
+  // page's title, or back to the list's entry for the page just left (or the search, for its key).
+  const focusAfter = useRef<{ page: string } | { nav: string } | "search" | null>(null);
+  const revealAfter = useRef<string | null>(null);
   useEffect(() => {
     const target = focusAfter.current;
+    const section = revealAfter.current;
     focusAfter.current = null;
-    if (!target) return;
-    if ("page" in target) contentRef.current?.querySelector<HTMLElement>("h1")?.focus();
-    else
+    revealAfter.current = null;
+    if (target === "search") searchRef.current?.focus();
+    else if (target && "page" in target)
+      contentRef.current?.querySelector<HTMLElement>("h1")?.focus();
+    else if (target)
       navRef.current
         ?.querySelector<HTMLElement>(`[data-settings-nav="${CSS.escape(target.nav)}"]`)
         ?.focus();
+    if (section) reveal(section);
   }, [pageId]);
 
   const back = () => {
@@ -87,10 +109,13 @@ export function SettingsShell({ close, props }: { close: () => void; props: unkn
   const [isOpen, setOpen] = useState(true);
   const dismiss = () => setOpen(false);
 
-  const goTo = (id: string, nextPath: string | null = null) => {
+  const goTo = (id: string, section: string | null = null) => {
+    stopReveal.current?.();
     if (narrow) focusAfter.current = { page: id };
-    show(id, nextPath);
-    contentRef.current?.scrollTo({ top: 0 });
+    if (id !== currentId) revealAfter.current = section;
+    show(id, null);
+    if (section && id === currentId) reveal(section);
+    else contentRef.current?.scrollTo({ top: 0 });
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -112,6 +137,37 @@ export function SettingsShell({ close, props }: { close: () => void; props: unkn
     window.addEventListener("keydown", onEscape);
     return () => window.removeEventListener("keydown", onEscape);
   }, [stack]);
+
+  // The command palette's keys search the settings instead: the palette would replace them. Before
+  // anything in the page sees them (text fields keep their keys to themselves), except a field
+  // recording a shortcut.
+  const onSearchKey = (event: globalThis.KeyboardEvent) => {
+    if (event.isComposing) return;
+    if (event.target instanceof Element && event.target.closest("[data-records-keys]")) return;
+    const mac = app.formatKeybinding("Mod+K").startsWith("⌘");
+    if (!app.keybindings("core.palette").some((b) => matchesKeybinding(event, b, mac))) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const input = searchRef.current;
+    // Behind a dialog of the page's own: the settings stay as they are.
+    if (!input || input.closest("[inert], [aria-hidden=true]")) return;
+    if (narrow && pageId) {
+      focusAfter.current = "search";
+      show(null, null);
+      return;
+    }
+    input.focus();
+    input.select();
+  };
+  const searchKeyRef = useRef(onSearchKey);
+  useLayoutEffect(() => {
+    searchKeyRef.current = onSearchKey;
+  });
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => searchKeyRef.current(event);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
 
   // Up and down move between the navigation's pages.
   const onNavKeyDown = (event: KeyboardEvent) => {
@@ -137,10 +193,11 @@ export function SettingsShell({ close, props }: { close: () => void; props: unkn
     >
       {/* On a phone the settings fill the screen. The Modal takes no class of its own, so the
           dialog reaches its parent (the modal: corners, shadow) and grandparent (the backdrop's
-          padding) through `:has`. */}
+          padding) through `:has`. In a narrow desktop window it keeps clear of the window's
+          buttons itself. */}
       <Dialog
         aria-label="Settings"
-        className="h-full max-md:[*:has(>&)]:rounded-none max-md:[*:has(>&)]:shadow-none max-md:[*:has(>*>&)]:p-0"
+        className="h-full max-md:pt-[var(--window-buttons-height,0px)] max-md:[*:has(>&)]:rounded-none max-md:[*:has(>&)]:shadow-none max-md:[*:has(>*>&)]:p-0"
       >
         <CloseWhenGone isOpen={isOpen} close={close} />
         {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Escape for the dialog */}
@@ -150,13 +207,14 @@ export function SettingsShell({ close, props }: { close: () => void; props: unkn
               {/* As wide as the navigation's items below it, at the close button's height. */}
               <SearchField
                 size="sm"
+                inputRef={searchRef}
                 aria-label="Search settings"
                 placeholder="Search settings"
                 value={query}
                 onChange={setQuery}
                 onSubmit={() => {
                   if (!results[0]) return;
-                  goTo(results[0].id);
+                  goTo(results[0].page.id, results[0].open?.title);
                   setQuery("");
                 }}
                 onKeyDown={(event) => {
@@ -241,6 +299,25 @@ export function SettingsShell({ close, props }: { close: () => void; props: unkn
                                 className="ml-auto size-4 shrink-0 text-gray-400 md:hidden"
                               />
                             </button>
+                            {sectionsOf(p).length > 0 && (
+                              <ul aria-label={`${p.title} sections`} className="flex flex-col">
+                                {sectionsOf(p).map((section) => (
+                                  <li key={section.title}>
+                                    <button
+                                      type="button"
+                                      data-settings-nav={`${p.id}#${section.title}`}
+                                      onClick={() => goTo(p.id, section.title)}
+                                      className={sidebarItemStyles({
+                                        className:
+                                          "w-full pr-2 pl-5 text-left font-normal max-md:h-11 max-md:text-base",
+                                      })}
+                                    >
+                                      <span className="truncate">{section.title}</span>
+                                    </button>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
                           </li>
                         ))}
                       </ul>
@@ -271,6 +348,29 @@ export function SettingsShell({ close, props }: { close: () => void; props: unkn
       </Dialog>
     </Modal>
   );
+}
+
+// How long a section may take to show up: some wait for the desktop app or the network.
+const REVEAL_MS = 3000;
+
+// Scrolls to a section by its title, once the page has it. Returns a function that stops waiting.
+function revealSection(content: HTMLElement, title: string): () => void {
+  const scroll = () => {
+    const section = content.querySelector(`[data-settings-section="${CSS.escape(title)}"]`);
+    section?.scrollIntoView({ block: "start" });
+    return section !== null;
+  };
+  if (scroll()) return () => {};
+  const stop = () => {
+    observer.disconnect();
+    clearTimeout(timer);
+  };
+  const observer = new MutationObserver(() => {
+    if (scroll()) stop();
+  });
+  const timer = setTimeout(stop, REVEAL_MS);
+  observer.observe(content, { childList: true, subtree: true });
+  return stop;
 }
 
 // Below Tailwind's `md` (48rem), where the layout's `max-md:` classes apply.

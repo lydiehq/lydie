@@ -5,7 +5,7 @@ import {
   orderedPages,
   parseSettingsPath,
   resolvePage,
-  searchPages,
+  searchSettings,
   settingsPath,
 } from "./navigation.ts";
 import type { PageEntry } from "./navigation.ts";
@@ -40,11 +40,44 @@ describe("settings navigation", () => {
   });
 
   test("search matches titles first, and descriptions, groups and keywords", () => {
-    expect(searchPages(pages, "").map((p) => p.id)).toEqual(orderedPages(pages).map((p) => p.id));
-    expect(searchPages(pages, "roles").map((p) => p.id)).toEqual(["members"]);
-    expect(searchPages(pages, "keys").map((p) => p.id)).toEqual(["shortcuts"]);
-    expect(searchPages(pages, "app").map((p) => p.id)).toEqual(["plugins", "about"]);
-    expect(searchPages(pages, "nothing here")).toEqual([]);
+    const found = (query: string) => searchSettings(pages, query).map((r) => r.page.id);
+    expect(found("")).toEqual(orderedPages(pages).map((p) => p.id));
+    expect(found("roles")).toEqual(["members"]);
+    expect(found("keys")).toEqual(["shortcuts"]);
+    expect(found("app")).toEqual(["plugins", "about"]);
+    expect(found("nothing here")).toEqual([]);
+  });
+
+  test("search finds sections by title and keywords, under their page", () => {
+    const withSections = [
+      page("general", {
+        order: 10,
+        sections: [{ title: "Appearance", keywords: ["theme"] }, { title: "Privacy" }],
+      }),
+      page("links", { order: 20, sections: [{ title: "Links in files", keywords: ["theme"] }] }),
+      page("policy", { order: 30, keywords: ["privacy"] }),
+    ];
+    const found = (query: string) =>
+      searchSettings(withSections, query).map((r) => [
+        r.page.id,
+        r.sections.map((s) => s.title),
+        r.open?.title ?? null,
+      ]);
+    // A section's title before a page's keyword; Enter opens the section.
+    expect(found("privacy")).toEqual([
+      ["general", ["Privacy"], "Privacy"],
+      ["policy", [], null],
+    ]);
+    expect(found("theme")).toEqual([
+      ["general", ["Appearance"], "Appearance"],
+      ["links", ["Links in files"], "Links in files"],
+    ]);
+    // With its page's title; the page's title alone lists no sections.
+    expect(found("general theme")).toEqual([["general", ["Appearance"], "Appearance"]]);
+    expect(found("general")).toEqual([["general", [], null]]);
+    // A page with the title wins over its section.
+    expect(found("links")).toEqual([["links", ["Links in files"], null]]);
+    expect(found("")[0]).toEqual(["general", [], null]);
   });
 
   test("an unknown or missing page id falls back to the first page", () => {

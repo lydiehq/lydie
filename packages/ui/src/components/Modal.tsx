@@ -9,6 +9,9 @@ import { tv, type VariantProps } from "tailwind-variants";
 export const overlayStyles = tv({
   base: "fixed top-0 left-0 w-full h-(--visual-viewport-height) isolate z-40 bg-black/[15%] dark:bg-black/50 flex items-center justify-center p-4 text-center transition-opacity duration-150 ease-out",
   variants: {
+    // Nearly as large as the window, so it starts below the window's buttons where they are drawn
+    // over the page (the host sets the height; unset elsewhere).
+    isScreen: { true: "pt-[max(1rem,var(--window-buttons-height,0px))]" },
     isEntering: { true: "opacity-0" },
     isExiting: { true: "opacity-0" },
   },
@@ -36,7 +39,10 @@ export const modalStyles = tv({
 export function Modal(props: ModalOverlayProps & VariantProps<typeof modalStyles>) {
   const { children, size, ...rest } = props;
   return (
-    <ModalOverlay {...rest} className={overlayStyles}>
+    <ModalOverlay
+      {...rest}
+      className={(state) => overlayStyles({ ...state, isScreen: size === "screen" })}
+    >
       <RACModal className={(state) => modalStyles({ ...state, size })}>{children}</RACModal>
     </ModalOverlay>
   );

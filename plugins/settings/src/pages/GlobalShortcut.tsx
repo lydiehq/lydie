@@ -84,6 +84,7 @@ export function GlobalShortcutCard() {
             // oxlint-disable-next-line jsx-a11y/no-autofocus -- recording starts on press
             autoFocus
             readOnly
+            data-records-keys
             aria-label="Press the new shortcut"
             placeholder="Press keys…"
             onBlur={() => setRecording(false)}

@@ -58,6 +58,41 @@ describe.skipIf(!existsSync(webBuild))("desktop UI on a folder", () => {
     await rm(base, { recursive: true, force: true });
   });
 
+  it("settings stay clear of the window buttons, and Mod+K searches them", async () => {
+    await page.evaluate(() => (window as any).__lydie.host.app.runCommand("core.openSettings"));
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    const search = settings.getByRole("searchbox", { name: "Search settings" });
+    await search.waitFor();
+    const buttons = await page.evaluate(() => {
+      const { titleBar } = (window as any).__lydie.host.platform.windows.state();
+      return titleBar.style === "native" ? 0 : titleBar.height;
+    });
+    const top = await poll(
+      async () => (await settings.boundingBox())?.y ?? -1,
+      (y) => y >= buttons,
+    );
+    expect(top).toBeGreaterThanOrEqual(buttons);
+
+    await settings.getByRole("button", { name: "General", exact: true }).focus();
+    await page.keyboard.press("ControlOrMeta+K");
+    expect(await search.evaluate((el) => el === document.activeElement)).toBe(true);
+    await page.keyboard.type("version history");
+    await page.keyboard.press("Enter");
+    const section = settings.getByRole("region", { name: "Version history" });
+    const inView = await poll(
+      async () =>
+        (await section.count()) > 0 &&
+        section.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          return box.top >= 0 && box.bottom <= innerHeight;
+        }),
+      Boolean,
+    );
+    expect(inView).toBe(true);
+    await page.keyboard.press("Escape");
+    await settings.waitFor({ state: "detached" });
+  });
+
   it("typing changes only the edited block on disk", async () => {
     const tree = page.getByRole("tree", { name: "Documents" });
     await tree.getByRole("treeitem").filter({ hasText: "Note" }).first().click();
