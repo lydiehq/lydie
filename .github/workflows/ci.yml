@@ -94,9 +94,6 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      # The runner's git turns LF into CRLF on checkout; tests compare files byte for byte.
-      - run: git config --global core.autocrlf false
-
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -195,9 +192,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - if: runner.os == 'Windows'
-        run: git config --global core.autocrlf false
-
       - uses: actions/checkout@v7
         with:
           persist-credentials: false

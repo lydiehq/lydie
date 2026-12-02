@@ -353,7 +353,8 @@ The vault gives the runtime one `Versions` port (plan §4, "One mechanism per jo
   - Commits carry `Lydie-Kind` (auto | restore), `Lydie-Actor` (one per actor ref) and
     `Lydie-Restored-From` trailers. Other commits are listed as `external` with their subject and
     author as `label`. Versions follow renames (`git log --follow`). A version is the file's body
-    at that commit; frontmatter stays what the file has now.
+    at that commit; frontmatter stays what the file has now, and so do line endings
+    (`withEndingsOf`): `core.autocrlf` commits LF for a file that is CRLF on disk.
   - The user's git identity is used. Only without one do commits get `Lydie <lydie@localhost>`.
     Hooks are skipped (`--no-verify`). No checkpoint while the repository is mid-merge, rebase,
     cherry-pick, revert or bisect, or on a detached HEAD.

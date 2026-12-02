@@ -246,6 +246,68 @@ describe.skipIf(!hasGit)("git", () => {
     expect(String(errors[0])).toContain("not a git repository");
   });
 
+  // Git for Windows' default commits LF for files that are CRLF on disk; here it is set in each
+  // test's repository, so this runs on every OS.
+  describe("line endings", () => {
+    async function repository(autocrlf: string, body: string) {
+      const folder = fixtureVault({ "A.md": body });
+      git(folder, "init", "-q");
+      git(folder, "config", "core.autocrlf", autocrlf);
+      git(folder, "add", "-A");
+      git(folder, "commit", "-q", "-m", "first");
+      const vault = await openTestVault(folder);
+      await vault.setSettings({ versionHistory: "git" });
+      const id = await idOf(vault, "A");
+      const first = (await list(vault, id)).at(-1)!;
+      return { folder, vault, id, first };
+    }
+
+    test("a version committed as LF comes back as the CRLF the file has", async () => {
+      const body = "---\r\ntags: [x]\r\n---\r\n# One\r\n\r\nfirst\r\n";
+      const { folder, vault, id, first } = await repository("true", body);
+      expect(git(folder, "ls-files", "--eol", "A.md")).toMatch(/^i\/lf\s+w\/crlf/);
+      expect(await text(vault, id, first.id)).toBe("# One\r\n\r\nfirst\r\n");
+
+      await vault.runtime.ops.doc.updateBody({ id, markdown: "# Two\r\n\r\nsecond\r\n" });
+      const restored = await vault.runtime.ops.doc.restoreVersion({ id, versionId: first.id });
+      await vault.bridge.idle();
+      expect(read(folder, "A.md")).toBe(body);
+      // The version the restore answers is the one the next edit builds on.
+      await vault.runtime.ops.doc.updateBody({
+        id,
+        edits: [{ oldStr: "first", newStr: "first" }],
+        expectedVersion: restored.version,
+      });
+      expect((await vault.store.getDoc(id))?.body?.markdown).toBe("# One\r\n\r\nfirst\r\n");
+      // The person's settings and the committed bytes are as git made them.
+      expect(git(folder, "config", "core.autocrlf")).toBe("true");
+      expect(git(folder, "rev-parse", "HEAD:A.md")).toBe(
+        git(folder, "rev-parse", `${first.id}:A.md`),
+      );
+      expect(git(folder, "status", "--porcelain", "--", "A.md")).toBe("");
+    });
+
+    test("a version committed as CRLF comes back as the LF the file has now", async () => {
+      const { folder, vault, id, first } = await repository("false", "one\r\ntwo\r\n");
+      writeFileSync(join(folder, "A.md"), "one\nchanged\n");
+      await vault.bridge.rescan();
+      expect(await text(vault, id, first.id)).toBe("one\ntwo\n");
+      await vault.runtime.ops.doc.restoreVersion({ id, versionId: first.id });
+      await vault.bridge.idle();
+      expect(read(folder, "A.md")).toBe("one\ntwo\n");
+    });
+
+    test("a file with both keeps each line's ending", async () => {
+      const mixed = "windows\r\nunix\nwindows too\r\nalso windows\r\n";
+      const { folder, vault, id, first } = await repository("true", mixed);
+      writeFileSync(join(folder, "A.md"), mixed.replace("also windows", "changed"));
+      await vault.bridge.rescan();
+      await vault.runtime.ops.doc.restoreVersion({ id, versionId: first.id });
+      await vault.bridge.idle();
+      expect(read(folder, "A.md")).toBe(mixed);
+    });
+  });
+
   test("takes a checkpoint once changes go quiet, and leaves a repository mid-merge alone", async () => {
     const folder = fixtureVault({ "A.md": "one\n" });
     git(folder, "init", "-q");
