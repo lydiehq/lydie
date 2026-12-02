@@ -327,7 +327,7 @@ PAGE_OPTION_KEYS (the four keys above), isPageOptionKey(key), userPropertyEntrie
   → [key, value][]   // page options are frontmatter but not properties: whatever lists a page's
   // properties (the properties panel) leaves them out; doc.setProperties still sets them
 pageCoverOf(properties) → { cover, position } | null, useCoverUrl(cover) → URL | null (an http(s)
-  URL as is, else the attachment with that file name; null for a colour)
+  URL as is, else the attachment with that file name; null for a colour or gradient)
 useAttachmentNamed(filename | null) → { attachment | null, isLoading }   // by file name (or a path
   // ending in one), case-insensitive: one shared name map per `attachment.list` result, and a
   // caller renders only when its own attachment changes
@@ -339,9 +339,10 @@ useAttachmentBytes(id | null) → { bytes: Uint8Array | null | undefined, retry(
   // loadAttachmentBytes(backend.attachments, id): `read`, else a fetch of the server's signed link
 decodeEntities(text, names = HTML_ENTITIES) → string   // character references and named
   // entities without a DOM; a reference that is no character becomes U+FFFD (XML_ENTITIES for XML)
-COVER_COLORS (name → class, type CoverColor; solid 400-600 shades, the same in both
-  modes), coverFillOf(cover) → { className, style? } | null
-  // a solid-colour cover: a palette name (`cover: blue`) or a hex; null when the cover is an image
+COVER_COLORS (name → class, type CoverColor), COVER_GRADIENTS (name → { color, image }, type
+  CoverGradient; `coverGradient("dusk")` → "gradient:dusk", as kept in the file), both the same in
+  both modes; coverFillOf(cover) → { className, style? } | null
+  // a cover that is no image: a palette name (`cover: blue`), a hex or a gradient; null for an image
 app.editor.outline(markdown) → { headings, blocks }, app.editor.assignBlockId(markdown, index)
 
 // "@lydie/plugin-api/databases" (src/databases/)
