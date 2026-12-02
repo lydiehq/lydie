@@ -3,7 +3,7 @@
 import { docPath, pageColumnClass, useApp } from "@lydie/plugin-api";
 import type { EditorOverlayProps, ViewProps } from "@lydie/plugin-api";
 import type { EditorState, Transaction } from "@lydie/plugin-api/editor";
-import { WorkStatus } from "@lydie/plugin-api/ui";
+import { prefersReducedMotion, smoothScroll, WorkStatus } from "@lydie/plugin-api/ui";
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 
 import { editArmed, revealRequested, subscribe, writingKeyOf, writingOf } from "./follow.ts";
@@ -130,7 +130,7 @@ export function RevealOverlay({ editor, docId }: EditorOverlayProps) {
   );
   useEffect(() => {
     if (!armed) return;
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const still = prefersReducedMotion();
     let show: (() => void) | null = null;
     let change: ReturnType<typeof changedBlocks> = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -162,7 +162,7 @@ export function RevealOverlay({ editor, docId }: EditorOverlayProps) {
       // The passage comes into view.
       const at = editor.view.domAtPos(Math.min(landed.new.from + 1, editor.state.doc.content.size));
       const block = at.node instanceof HTMLElement ? at.node : at.node.parentElement;
-      block?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      block?.scrollIntoView({ block: "nearest", behavior: smoothScroll() });
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         if (editor.isDestroyed) return;

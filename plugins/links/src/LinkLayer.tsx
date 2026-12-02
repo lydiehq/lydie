@@ -20,6 +20,7 @@ import {
   Edit2Regular,
   FloatingCard,
   LinkRegular,
+  smoothScroll,
   Tooltip,
   TooltipTrigger,
   UnlinkRegular,
@@ -78,7 +79,7 @@ export function scrollToPart(
     );
   }
   if (!el) return false;
-  el.scrollIntoView({ block: "start", behavior: "smooth" });
+  el.scrollIntoView({ block: "start", behavior: smoothScroll() });
   el.setAttribute("data-flash", "true");
   setTimeout(() => el?.removeAttribute("data-flash"), 1200);
   return true;

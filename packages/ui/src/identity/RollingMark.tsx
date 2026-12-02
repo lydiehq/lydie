@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { useEffect, useRef } from "react";
 
+import { prefersReducedMotion } from "../motion";
 import { MARK_SHAPE } from "./cut";
 
 // The loader: the mark as a ball cut by a slab (a flat slice of space) that rolls forward along
@@ -91,7 +92,7 @@ export function RollingMark({ size = 16, className }: { size?: number; className
     if (!canvas || !ctx) return;
     const img = ctx.createImageData(pixels, pixels);
     const color = getComputedStyle(canvas).color;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (prefersReducedMotion()) {
       paint(ctx, img, BALL.n, color);
       return;
     }
