@@ -4,6 +4,7 @@
 // the test sends the Tray object its click and presses the items of the menu it was given. Loads
 // apps/web/.e2e/desktop (LYDIE_WEB_DIST), built by the desktop `test:e2e` script.
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -31,13 +32,15 @@ let base: string;
 let folder: string;
 let env: Record<string, string>;
 let app: ElectronApplication | null = null;
+// Kept here: Playwright forgets an app's process once it has exited.
+let child: ChildProcess;
 let output = "";
 let exited: Promise<number | null>;
 
 async function launch(args: string[] = []): Promise<Page> {
   output = "";
   app = await electron.launch({ executablePath: electronBinary, args: [mainScript, ...args], env });
-  const child = app.process();
+  child = app.process();
   child.stdout?.on("data", (chunk) => (output += String(chunk)));
   child.stderr?.on("data", (chunk) => (output += String(chunk)));
   exited = new Promise((done) => child.once("exit", done));
@@ -58,7 +61,7 @@ async function closeLastWindow() {
 async function staysWithoutWindows() {
   expect(await poll(windowCount, (count) => count === 0)).toBe(0);
   await sleep(1000);
-  expect(app!.process().exitCode).toBeNull();
+  expect(child.exitCode).toBeNull();
 }
 
 // The window that opened shows the folder again, and no second one came with it.
@@ -94,7 +97,7 @@ describe.skipIf(process.platform === "darwin" || !existsSync(join(webDist, "inde
     });
 
     afterAll(async () => {
-      if (app && app.process().exitCode === null) await app.close();
+      if (app && child.exitCode === null) await app.close();
       await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     });
 
