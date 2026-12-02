@@ -206,9 +206,12 @@ VaultChange = { type: "create" | "update" | "delete"; path } | { type: "rescan" 
   of a rename): rescan the reported paths, pair renames by hash, then by id, folders by their
   contents, and apply the difference as operations by `BRIDGE_ACTOR` (`history: false`: journaled
   for session undo, never on an undo stack).
-  One half of a move can be reported long before the other, so before a partial rescan purges a
-  document whose file is gone, or creates one that a vanished file of the same size may have become,
-  the whole folder is rescanned (`maybeHalfAMove`).
+  One half of a move can be reported long before the other, and a scan lists folders one after
+  another, so a file moved meanwhile can be found nowhere or twice. A document is purged, or a file
+  that matches one becomes a new document, only after a scan of the whole folder that began when the
+  old place was already empty (`mayHaveMoved`; the index does the same). An ordinary delete takes
+  that one scan. A note edited and moved before the bridge saw either, with no `id:` in its file,
+  has nothing to be recognised by: it is a new document.
 - **Operations → files**: the runtime's events port. For each touched document the bridge makes the
   files match the database, then resolves, so an operation completes when its files landed. Those
   tasks jump ahead of queued watcher batches; while a document has unwritten changes, a watcher
@@ -223,6 +226,11 @@ VaultChange = { type: "create" | "update" | "delete"; path } | { type: "rescan" 
 - **Bursts of renames** (typing a title): the renames that commit meanwhile share the next write,
   which moves the file once to the last title. Links rewritten to a name that a later rename
   replaces keep pointing at their target (`keepTargets`), so the next move finds them.
+- **Operations during a rescan**: one can commit between the rescan's look at a document and its
+  write. Before applying a file's content or purging, the database is compared with the last agreed
+  text (`aheadOfFile`); if it is ahead, the file is written instead, merging both. A `.base` file
+  that did not change since it was last read or written never replaces a definition that did
+  (`agreedBases`).
 - **Own writes** are recognised by hash (the index is updated before the watcher reports them).
 - **Writing over an external change** the bridge has not processed yet: three-way merge with the last
   agreed text (`merge3`); a true conflict keeps the disk version in the file, writes the other one to
