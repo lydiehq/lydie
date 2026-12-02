@@ -75,6 +75,29 @@ async function run(seed: number, steps: number, watch: boolean) {
   const live = async () =>
     (await vault.store.listTree(ws)).filter((d) => vault.bridge.pathOf(d.id)?.endsWith(".md"));
 
+  // With the watcher on, the bridge can apply a move by the other program between an action picking
+  // its document and the operation. Two moves make that operation fail, rightly:
+  // - of a file it also edited, with no `id:`: nothing says which document it was, so the file is a
+  //   new one and the picked one is gone;
+  const edited = new Set<string>();
+  const replaced = new Set<string>();
+  // - of a row's file: it may no longer be in the collection.
+  const movedOnDisk = new Set<string>();
+  // Runs an operation on a picked document; false when it failed for one of those reasons.
+  const onPicked = async (id: string, operation: () => Promise<unknown>): Promise<boolean> => {
+    try {
+      await operation();
+      return true;
+    } catch (error) {
+      if (!watch || !isLydieError(error)) throw error;
+      const gone = error.code === "not_found" && replaced.has(id) && error.message.includes(id);
+      const left =
+        movedOnDisk.has(id) && error.message.startsWith(`${id} is not a live row of database`);
+      if (!gone && !left) throw error;
+      return false;
+    }
+  };
+
   for (let i = 0; i < steps; i++) {
     const token = `tok${seed}x${i}`;
     const action = pick([
@@ -104,17 +127,19 @@ async function run(seed: number, steps: number, watch: boolean) {
         for (let attempt = 0; ; attempt++) {
           const body = (await vault.store.getDoc(doc.id))?.body;
           try {
-            await vault.runtime.ops.doc.updateBody({
-              id: doc.id,
-              markdown: `${body?.markdown ?? ""}\n${token}\n`,
-              ...(body ? { expectedVersion: body.version } : {}),
-            });
+            const written = await onPicked(doc.id, () =>
+              vault.runtime.ops.doc.updateBody({
+                id: doc.id,
+                markdown: `${body?.markdown ?? ""}\n${token}\n`,
+                ...(body ? { expectedVersion: body.version } : {}),
+              }),
+            );
+            if (written) tokens.push(token);
             break;
           } catch (error) {
             if (!isLydieError(error) || error.code !== "conflict" || attempt === 5) throw error;
           }
         }
-        tokens.push(token);
         break;
       }
       case "diskAppend": {
@@ -122,11 +147,16 @@ async function run(seed: number, steps: number, watch: boolean) {
         const path = join(folder, vault.bridge.pathOf(doc.id)!);
         if (!existsSync(path)) break;
         writeFileSync(path, `${readFileSync(path, "utf8")}\n${token}\n`);
+        edited.add(doc.id);
         tokens.push(token);
         break;
       }
       case "opRename":
-        if (doc) await vault.runtime.ops.doc.rename({ id: doc.id, title: `R${i}` });
+        if (doc) {
+          await onPicked(doc.id, () =>
+            vault.runtime.ops.doc.rename({ id: doc.id, title: `R${i}` }),
+          );
+        }
         break;
       case "diskRename": {
         if (!doc) break;
@@ -135,7 +165,10 @@ async function run(seed: number, steps: number, watch: boolean) {
         const dir = random() < 0.5 ? folder : join(folder, "Folder");
         mkdirSync(dir, { recursive: true });
         const target = join(dir, `D${i}.md`);
-        if (!existsSync(target)) renameSync(path, target);
+        if (existsSync(target)) break;
+        if (edited.has(doc.id) && !readContent(readFileSync(path, "utf8")).id) replaced.add(doc.id);
+        movedOnDisk.add(doc.id);
+        renameSync(path, target);
         break;
       }
       case "opCreate":
@@ -154,7 +187,9 @@ async function run(seed: number, steps: number, watch: boolean) {
         if (!doc) break;
         const folders = (await vault.store.listTree(ws)).filter((d) => d.title === "Folder");
         const parentId = random() < 0.5 || !folders[0] ? null : folders[0].id;
-        if (parentId !== doc.id) await vault.runtime.ops.doc.move({ id: doc.id, parentId });
+        if (parentId !== doc.id) {
+          await onPicked(doc.id, () => vault.runtime.ops.doc.move({ id: doc.id, parentId }));
+        }
         break;
       }
       case "opRowValue": {
@@ -163,12 +198,14 @@ async function run(seed: number, steps: number, watch: boolean) {
         // Appended, so earlier values stay visible.
         const rowId = pick(ids);
         const current = (await vault.store.getDoc(rowId))?.document.properties.Note;
-        await vault.runtime.ops.database.setValues({
-          databaseId: db.database.id,
-          rowIds: [rowId],
-          set: { [noteProp.id]: typeof current === "string" ? `${current} ${token}` : token },
-        });
-        tokens.push(token);
+        const written = await onPicked(rowId, () =>
+          vault.runtime.ops.database.setValues({
+            databaseId: db.database.id,
+            rowIds: [rowId],
+            set: { [noteProp.id]: typeof current === "string" ? `${current} ${token}` : token },
+          }),
+        );
+        if (written) tokens.push(token);
         break;
       }
       case "opRowCreate":
