@@ -461,7 +461,8 @@ jobs:
             echo "- **macOS**: the \`.dmg\`, \`arm64\` for Apple silicon, \`x64\` for Intel."
             echo "- **Windows**: \`Lydie-Setup-…-x64…exe\`, or \`arm64\` for Windows on Arm."
             echo "- **Linux**: the \`.AppImage\` (\`x86_64\` or \`arm64\`; updates itself), or the"
-            echo "  \`.deb\` for Debian and Ubuntu (\`amd64\` or \`arm64\`)."
+            echo "  \`.deb\` for Debian and Ubuntu (\`amd64\` or \`arm64\`; Lydie tells you when there is"
+            echo "  a new one to install)."
           } > "$notes"
           if [ "$MAC_SIGNED" != true ]; then
             title="$title (unsigned)"

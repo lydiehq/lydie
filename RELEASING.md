@@ -13,8 +13,8 @@ are not published yet.
 2. Tag the commit and push the tag: `git tag v2.0.0-alpha.2 && git push origin v2.0.0-alpha.2`.
    The tag must be `v` + the version, or the workflow stops.
 3. The workflow builds arm64 and x64 for each OS on its own runner, checks the files
-   (`apps/desktop/scripts/check-release.ts`), smoke-tests them (below) and creates a **draft**
-   release with every platform's files. A version with a prerelease part (`-alpha.2`) becomes a
+   (`apps/desktop/scripts/check-release.ts`), smoke-tests them, tests an update in place (both
+   below) and creates a **draft** release with every platform's files. A version with a prerelease part (`-alpha.2`) becomes a
    GitHub prerelease.
 4. Review the draft (notes, files) and publish it. Users see nothing until then: drafts are not in
    the update feed.
@@ -41,9 +41,11 @@ channel file names differ by OS, so none overwrites another.
   arch. The installer is per user (`%LOCALAPPDATA%\Programs\Lydie`, no admin prompt) and adds
   "Open in Lydie" to folders in Explorer (`apps/desktop/build/installer.nsh`).
 - Linux: the AppImage updates itself. The `.deb` installs to `/opt/Lydie`, with
-  `lydie.desktop` (the `lydie://` handler) and an AppArmor profile for Ubuntu 24.04; the updater
-  updates it too, by downloading the new `.deb` and installing it with `dpkg` through `pkexec` or
-  another graphical sudo when the app quits (it asks for a password). The AppImage needs `chmod +x` and FUSE 2 (`libfuse2`, `libfuse2t64` on Ubuntu 24.04).
+  `lydie.desktop` (the `lydie://` handler) and an AppArmor profile for Ubuntu 24.04. It does not
+  update itself: the app says there is a new version and links to the release, and the person
+  installs the new `.deb`. (Installing needs root. electron-updater would do it when the app
+  quits, with a password prompt for `/bin/bash` after the windows have closed, or nothing at all
+  where no polkit agent runs.) The AppImage needs `chmod +x` and FUSE 2 (`libfuse2`, `libfuse2t64` on Ubuntu 24.04).
 
 ### Smoke tests
 
@@ -55,6 +57,25 @@ sidebar, and the app must then quit by itself, close its databases and exit with
 the Mac app (arm64), the unpacked Windows app, the installed Windows app on x64 and arm64
 runners (the installer run silently with `/S`, then uninstalled), and the installed `.deb` and
 the AppImage on x64 and arm64 Linux runners (under `xvfb-run`).
+
+### Update tests
+
+`.github/workflows/update-test.yml` proves that an installed app updates itself, on Windows (x64 and
+arm64) and Linux (x64). It runs in every release (the draft waits for it), on pull requests that
+change the updater or the packaging, and by hand. Each job packages this commit twice, as its own
+version and as the next one, with `LYDIE_UPDATE_URL` set to a server on the runner, installs the
+old one and runs `apps/desktop/scripts/update-test.ts`:
+
+- NSIS and AppImage: a damaged update is refused (sha512); an update is downloaded as a difference
+  (range requests) and installed on quit; without ranges it is downloaded in full, and "Restart to
+  update" leaves the new version running. Afterwards the installed app says which version it is
+  and opens the folder the old one had open.
+- `.deb`: the app offers the new version and downloads nothing; the new `.deb` installed by hand
+  keeps everything.
+
+`LYDIE_MEASURE_UPDATE=quit` (or `restart`) makes the app quit (or restart into the update) when its
+background check is done. It cannot change where updates come from: that is fixed when the app is
+packaged.
 
 ## Signing and notarisation (macOS)
 
@@ -103,8 +124,16 @@ notes say so. Signing needs one of:
   `WIN_CSC_LINK` / `WIN_CSC_KEY_PASSWORD` works only where the vendor still issues one.
 
 Then set `WIN_SIGNED: "true"` in the workflow's Windows job, which drops `-unsigned` from the
-names, and set `win.publisherName` so the updater checks that an update is signed by the same
-publisher. Until the certificate has built up reputation, SmartScreen may still warn.
+names, and set the publisher name so the updater checks that an update is signed by the same
+publisher. It is written into each app's `app-update.yml`, and the installed app reads its own:
+
+- An unsigned build has none, so it checks only the sha512 in the channel file. Installed unsigned
+  copies therefore update to the first signed release as to any other (in full, because the file
+  name changes), and check signatures from then on.
+- A signed build refuses an unsigned update, so after the first signed release every later one on
+  that channel must be signed by the same publisher.
+
+Until the certificate has built up reputation, SmartScreen may still warn.
 
 Linux packages are not signed.
 
@@ -134,7 +163,7 @@ on `latest`.
 
 `LYDIE_UPDATE_URL` replaces the GitHub feed with a generic one (a folder with the channel file and
 the zips). The same works on Windows (`--win nsis --x64`, the installer instead of the zip) and
-Linux (`--linux AppImage --x64`); these in-place updates have not been tried yet.
+Linux (`--linux AppImage --x64`), where "Update tests" above does it on every change.
 
 ```bash
 cd apps/desktop
