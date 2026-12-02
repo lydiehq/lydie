@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve, sep } from "node:path";
 
 // The packages a module loads, following its relative imports (type-only imports are erased).
+// `files` gets the modules on the way, relative to this folder with forward slashes.
 function packagesLoadedBy(entry: string, files = new Set<string>()): Set<string> {
   const transpiler = new Bun.Transpiler({ loader: "ts" });
   const packages = new Set<string>();
@@ -11,7 +12,11 @@ function packagesLoadedBy(entry: string, files = new Set<string>()): Set<string>
   for (let file = queue.pop(); file; file = queue.pop()) {
     if (seen.has(file)) continue;
     seen.add(file);
-    files.add(file);
+    files.add(
+      relative(import.meta.dir, file)
+        .split(sep)
+        .join("/"),
+    );
     for (const { path } of transpiler.scanImports(readFileSync(file, "utf8"))) {
       if (path.startsWith(".")) queue.push(resolve(dirname(file), path));
       else packages.add(path);

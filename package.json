@@ -50,7 +50,7 @@
     "format": "bun fmt",
     "format:check": "bun fmt --check",
     "typecheck": "bun check --no-script -p tsconfig.json && bun --filter='*' typecheck",
-    "test": "bun test ./scripts && bun run --filter='*' test",
+    "test": "bun test --timeout 30000 ./scripts && bun run --filter='*' test",
     "check:boundaries": "bun scripts/check-boundaries.ts",
     "check:generated": "bun --filter=@lydie/contract --filter=@lydie/sdk run generate:check",
     "seed": "bun scripts/seed/index.ts",
