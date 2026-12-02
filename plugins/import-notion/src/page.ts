@@ -139,8 +139,7 @@ export function parsePage(html: string): Document {
   return new DOMParser().parseFromString(html.replace(/<link\b[^>]*>/gi, ""), "text/html");
 }
 
-export function readPage(path: string, html: string): PageInfo {
-  const doc = parsePage(html);
+export function readPage(path: string, doc: Document): PageInfo {
   const dir = dirname(path);
   const article = doc.querySelector("article") ?? doc.body;
   const body = article.querySelector(".page-body");

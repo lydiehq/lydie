@@ -22,12 +22,21 @@ Licence: AGPL-3.0-only.
 `ctx.importers.register({ id: "notion", accept: [".zip", ".html"], read })`. The dialog's
 instructions say how to export from Notion: HTML, everything, subpages.
 
+`@lydie/plugin-import-notion/report` says what an export holds without importing it:
+`inspectNotionExport(files, { onProgress?, signal? })` → `ExportReport`, plain data (`report.ts`).
+An HTML export gives counts, each database's properties with their Notion type and what becomes of
+them (`PropertyFate`, from `propertyFate` in `schema.ts`: the import and the report share it), the
+blocks in the bodies (`BLOCK_KINDS`, counted by selector), links, views and files the export lacks,
+files the import refuses and file name trouble; a Markdown & CSV export its pages and the columns
+of its CSVs; anything else `unknown`. It needs a DOM (`DOMParser`, so no worker) but no app and no
+editor. It words nothing: callers do. When the import learns to keep something, change its fate.
+
 `readNotionExport(files, context)` → `ImportPlan` (`rootTitle` "Notion"):
 
 - Files (`importEntries` with `stripRoot` "Export-<uuid>/"): Notion's zip holds a zip per part.
   A Markdown & CSV export is refused with `MARKDOWN_EXPORT` (it loses property types and
   relations); index.html and databases' `.csv` copies are skipped.
-- First pass (`page.ts`, `readPage`): title (`<title>`, untruncated), emoji icon, cover, a row's
+- First pass (`tree.ts`, `readTree`, shared with the report; `page.ts`, `readPage`): title (`<title>`, untruncated), emoji icon, cover, a row's
   `table.properties` (`PropertyCell`: Notion type from `property-row-<type>`, text, options with
   colours, checkbox, links, `<time>`s, people), a database page's `table.collection-content`
   (columns with their type icon, rows in order; a database page has no `.page-body`), inline
@@ -62,7 +71,8 @@ instructions say how to export from Notion: HTML, everything, subpages.
 
 `bun test`: `names`, `dates`, `body` (each transform on export-shaped HTML), `read` (a small
 export with an inline and a full-page database, relations, files, the Markdown & CSV refusal,
-a lone teamspace folder) and `fixture` (Obsidian Importer's real test export,
+a lone teamspace folder), `report` (the same small export, `test/small-export.ts`, and what an
+export lacks) and `fixture` (Obsidian Importer's real test export,
 `test/fixtures/notion-testspace.zip`, MIT, see `test/fixtures/LICENSE`, read from its zip).
 The editor conversion and `runImport` are tested in @lydie/app.
 
