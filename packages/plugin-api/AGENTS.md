@@ -479,6 +479,8 @@ clipboard: toTsv, parseTsv, toHtmlTable, parseHtmlTable, clipboardMatrix({ html,
   (one value fills a range, one row fills rows, an even divisor tiles)
 parse: parseNumberText (separators, currency, %, accounting), parseDateText / parseDateRangeText,
   parseBooleanText, splitList, matchName
+delimited: parseDelimited(text, delimiter), detectDelimiter, parseTableText (CSV and TSV to cells),
+  inferColumn(cells) → { type, config } (the property type a column's values all read as, else text)
 fill: fillTarget(source, cell), fillShortcut(rect, "down" | "right") (a range copies its top row /
   leftmost column; one row or column copies the row above / column to the left; null at the edge),
   extendSeries (numbers/dates by constant step; days or months),
