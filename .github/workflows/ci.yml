@@ -108,16 +108,8 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
 
-      - id: install
-        run: bun install --frozen-lockfile
-
-      # `bun run test` in two steps, so one run reports every failure.
-      - name: Script tests
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: bun test --timeout 30000 ./scripts
-      - name: Package tests
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: bun run --filter='*' test
+      - run: bun install --frozen-lockfile
+      - run: bun run test
 
   web-e2e:
     name: Web end-to-end (Chromium)
