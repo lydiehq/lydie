@@ -33,6 +33,7 @@ afterEach(() => {
   for (const stop of stops.splice(0)) stop();
   document.documentElement.className = "";
   document.documentElement.removeAttribute("data-reduce-motion");
+  document.documentElement.style.removeProperty("--editor-font-size");
 });
 
 describe("applyPreferences", () => {
@@ -62,6 +63,17 @@ describe("applyPreferences", () => {
     expect(root.hasAttribute("data-reduce-motion")).toBe(true);
     app.storage.set(PREFS.reduceMotion, false);
     expect(root.hasAttribute("data-reduce-motion")).toBe(false);
+  });
+
+  test("the font size is set on <html>, except the stylesheet's own default of 16 px", () => {
+    const { app } = fakeApp();
+    const size = () => document.documentElement.style.getPropertyValue("--editor-font-size");
+    stops.push(applyPreferences(app));
+    expect(size()).toBe("");
+    app.storage.set(PREFS.fontSize, 15);
+    expect(size()).toBe("15px");
+    app.storage.set(PREFS.fontSize, 16);
+    expect(size()).toBe("");
   });
 
   test("defaults to light, even when the system is dark", () => {

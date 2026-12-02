@@ -21,7 +21,7 @@
   --editor-list-item-indent: calc(var(--spacing) * 1);
 
   color: var(--editor-content-color);
-  font-size: var(--editor-font-size, 15px);
+  font-size: var(--editor-font-size, 16px);
   line-height: 1.6;
   /* The app's body sets tabular figures, and Inter's also widen hyphens, commas and periods. */
   font-variant-numeric: normal;
@@ -101,7 +101,6 @@
   }
 
   p {
-    font-size: 0.875rem;
     line-height: 1.8;
   }
 
@@ -464,10 +463,6 @@
 
   table:not([data-editor-widget-table]) :is(th, td) > * + * {
     margin-top: calc(var(--spacing) * 2);
-  }
-
-  table:not([data-editor-widget-table]) :is(th, td) p {
-    font-size: inherit;
   }
 
   table:not([data-editor-widget-table]) td code {
@@ -897,7 +892,6 @@ active. */
       display: flex;
       align-items: center;
       gap: calc(var(--spacing) * 2);
-      font-size: 0.875rem;
       font-weight: var(--font-weight-medium);
       color: var(--editor-content-heading-color);
     }
@@ -936,7 +930,7 @@ active. */
       justify-content: center;
       width: 1.375rem;
       /* One line of the toggle's line: a paragraph's, or its heading's. */
-      height: calc(0.875rem * 1.8);
+      height: calc(1em * 1.8);
       border-radius: 4px;
       /* As a list's markers. */
       color: var(--editor-content-marker-color);
@@ -982,7 +976,6 @@ active. */
       display: none;
       margin-top: calc(var(--spacing) * 1);
       padding: 0;
-      font-size: 0.875rem;
       line-height: 1.8;
       color: var(--editor-content-muted-color, var(--color-gray-500));
       text-align: left;
@@ -1003,7 +996,6 @@ active. */
   details[data-type="toggle"] {
     > summary {
       cursor: pointer;
-      font-size: 0.875rem;
       line-height: 1.8;
 
       > :is(h1, h2, h3, h4, h5, h6) {
@@ -1118,7 +1110,7 @@ active. */
   }
 
   [data-type="math-block"][data-math-view] > [data-math-preview] {
-    font-size: var(--editor-font-size, 15px);
+    font-size: var(--editor-font-size, 16px);
   }
 
   [data-type="math-block"][data-math-view] > [data-math-preview] .katex-display {

@@ -20,7 +20,7 @@ export const DEFAULTS = {
   theme: "light" as Theme,
   // Off follows the system, which can ask for less motion on its own.
   reduceMotion: false,
-  fontSize: 15,
+  fontSize: 16,
   lineWidth: "default" as LineWidth,
   spellcheck: true,
 };
