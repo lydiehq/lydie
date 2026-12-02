@@ -1,12 +1,22 @@
 // The changelog's entries, also read by lydie.co/changelog. One file per entry,
 // `<yyyy-mm-dd>-<slug>.ts`, listed here.
-import type { ChangelogEntry } from "../types.ts";
+import type { ChangelogEntry, ChangelogImage } from "../types.ts";
 import { lydieV2 } from "./2026-11-15-lydie-v2.ts";
+import { chartsAndCsv } from "./2026-11-22-charts-and-csv.ts";
+import { buttonsAndAutomations } from "./2026-11-30-buttons-and-automations.ts";
+import { filesInPages } from "./2026-11-30-files-in-pages.ts";
+import { moveInFromNotion } from "./2026-11-30-move-in-from-notion.ts";
+import { windowsAndLinux } from "./2026-12-02-windows-and-linux.ts";
 
 // Newest first; entries on the same day keep the order listed here.
-export const changelogEntries: readonly ChangelogEntry[] = [lydieV2].sort((a, b) =>
-  b.date.localeCompare(a.date),
-);
+export const changelogEntries: readonly ChangelogEntry[] = [
+  windowsAndLinux,
+  buttonsAndAutomations,
+  moveInFromNotion,
+  filesInPages,
+  chartsAndCsv,
+  lydieV2,
+].sort((a, b) => b.date.localeCompare(a.date));
 
 export const CHANGELOG_URL = "https://lydie.co/changelog";
 
@@ -18,4 +28,8 @@ export function segments(text: string): { text: string; code: boolean }[] {
     .filter((part) => part.text !== "");
 }
 
-export type { ChangelogEntry, ChangelogSection } from "../types.ts";
+export function imageUrl({ src }: ChangelogImage): string {
+  return typeof src === "string" ? src : src.src;
+}
+
+export type { ChangelogEntry, ChangelogImage, ChangelogSection } from "../types.ts";

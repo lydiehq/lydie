@@ -2,7 +2,7 @@ import { useApp } from "@lydie/plugin-api";
 import type { ViewProps } from "@lydie/plugin-api";
 import { useEffect } from "react";
 
-import { CHANGELOG_URL, changelogEntries } from "./entries/index.ts";
+import { CHANGELOG_URL, changelogEntries, imageUrl } from "./entries/index.ts";
 import { markSeen } from "./seen.ts";
 import { formatDate, Text } from "./Text.tsx";
 import type { ChangelogEntry } from "./types.ts";
@@ -58,6 +58,16 @@ function Entry({ entry }: { entry: ChangelogEntry }) {
       <p className="mt-2 text-sm/relaxed text-pretty text-gray-700">
         <Text>{entry.summary}</Text>
       </p>
+      {entry.image && (
+        <img
+          src={imageUrl(entry.image)}
+          width={entry.image.width}
+          height={entry.image.height}
+          alt={entry.image.alt}
+          loading="lazy"
+          className="mt-4 h-auto w-full rounded-lg"
+        />
+      )}
       {entry.sections?.map((section, i) => (
         <section key={section.heading ?? i} className="mt-4">
           {section.heading && (
