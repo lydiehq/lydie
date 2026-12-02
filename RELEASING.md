@@ -51,8 +51,9 @@ channel file names differ by OS, so none overwrites another.
 
 Every build is opened before it is released (`apps/desktop/scripts/smoke.ts`): the app starts
 with `--open-folder=<a folder of notes>` and a fresh `LYDIE_USER_DATA`, the notes must reach the
-folder's database (better-sqlite3 and PowerSync's extension load), a note written afterwards
-must reach it too (the file watcher works), the window must show the workspace and a note in the
+folder's database (better-sqlite3 and PowerSync's extension load), one note written
+once while the rest is still being indexed must reach it too (the file watcher listens from the
+start), the window must show the workspace and a note in the
 sidebar, and the app must then quit by itself, close its databases and exit with 0. It runs on
 the Mac app (arm64), the unpacked Windows app, the installed Windows app on x64 and arm64
 runners (the installer run silently with `/S`, then uninstalled), and the installed `.deb` and

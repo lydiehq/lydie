@@ -383,8 +383,9 @@ allows https for its own fetches.
   `app.asar.unpacked` 3.9 MB (4.4), `Resources/web` 6.2 MB (14.7).
 - The fuses block Playwright on the packaged app. `bun scripts/smoke.ts <executable>` smoke-tests
   it on any OS (Linux: under `xvfb-run`): it opens a folder with `--open-folder` and a fresh
-  `LYDIE_USER_DATA`, waits for the notes and a later-written note in the folder's database
-  (better-sqlite3, PowerSync, @parcel/watcher), reads `LYDIE_MEASURE` (workspace ready, a sidebar
+  `LYDIE_USER_DATA`, waits for the notes in the folder's database (better-sqlite3, PowerSync)
+  and for one note written once while they are still being indexed (@parcel/watcher, listening
+  before the index), reads `LYDIE_MEASURE` (workspace ready, a sidebar
   row), and expects the app to quit by itself (`LYDIE_MEASURE_QUIT`, so no signal is needed on
   Windows) with "[lydie] databases closed" and exit code 0. The release workflow runs it on every
   build.
