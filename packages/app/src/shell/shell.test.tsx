@@ -22,6 +22,7 @@ import { openNodeStore } from "@lydie/store/node";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useEffect } from "react";
 
+import { removeTempDatabases, tempDatabase } from "../../test/temp.ts";
 import { createEventHub, createLocalBackend } from "../backend/local.ts";
 import { handledOperations } from "../backend/registry.ts";
 import { createMemoryStorage } from "../host/stores.ts";
@@ -34,6 +35,7 @@ const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
   cleanup();
   for (const fn of closers.splice(0).reverse()) await fn();
+  await removeTempDatabases();
 });
 
 const counts = {
@@ -89,8 +91,7 @@ async function setup(
     holdMs?: number;
   } = {},
 ) {
-  const tmp = (process.env.TMPDIR ?? "/tmp").replace(/\/$/, "");
-  const path = options.path ?? `${tmp}/lydie-shell-${crypto.randomUUID()}.sqlite`;
+  const path = options.path ?? tempDatabase();
   const store = await openNodeStore({ path });
   const hub = createEventHub();
   const runtime = createRuntime({

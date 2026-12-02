@@ -15,13 +15,14 @@
 // that opted in for the folder (vault.ts).
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { DocumentVersion } from "@lydie/contract";
 import type { BodyChange, Versions } from "@lydie/runtime";
 
-import { readContent } from "./content.ts";
+import { readContent, withEndingsOf } from "./content.ts";
 import { META_DIR, TEMP_MARKER } from "./paths.ts";
 
 export class GitError extends Error {
@@ -391,8 +392,12 @@ export async function openGitVersions(options: GitVersionsOptions): Promise<GitV
       const shown = await serial(() =>
         git(folder, ["cat-file", "blob", `${versionId}:${entry.path}`]),
       );
-      // Versions are bodies: frontmatter stays what the file has now.
-      return { version: entry.version, markdown: readContent(shown.stdout).body };
+      // Versions are bodies: frontmatter stays what the file has now, and so do line endings. What
+      // is committed depends on `core.autocrlf` and `.gitattributes` when it was, here or elsewhere.
+      const body = readContent(shown.stdout).body;
+      const path = options.pathOf(documentId);
+      const file = path ? await readFile(join(folder, path), "utf8").catch(() => "") : "";
+      return { version: entry.version, markdown: withEndingsOf(file, body) };
     },
 
     record(change: BodyChange) {

@@ -5,10 +5,12 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { addAttachment, collectBlobs } from "@lydie/runtime";
 import { parse as parseYaml } from "yaml";
 
+import type { VaultFiles } from "./files.ts";
 import { sha256 } from "./hash.ts";
 import { memoryVaultFiles } from "./memory-files.ts";
 import type { MemoryVaultFiles } from "./memory-files.ts";
@@ -407,6 +409,169 @@ describe("external changes", () => {
     await vault.bridge.idle();
     await vault.close();
     expect(files.watching).toBe(false);
+  });
+
+  // The folder with another program's `change` made while it is indexed: after the index listed the
+  // folder and read `path` (it has the old text), before it reads on.
+  function changedWhileIndexing(
+    files: MemoryVaultFiles,
+    path: string,
+    change: () => Promise<void>,
+  ): VaultFiles {
+    let changed = false;
+    return {
+      ...files,
+      async read(read) {
+        const data = await files.read(read);
+        if (read === path && !changed) {
+          changed = true;
+          await change();
+        }
+        return data;
+      },
+    };
+  }
+
+  test("changes made while the folder is indexed are not missed", async () => {
+    const files = memoryVaultFiles({
+      "Gone.md": "going\n",
+      "Edited.md": "before\n",
+      "Moved.md": "moves along\n",
+      "Links.md": "[[Late]] and [[Moved]]\n",
+      "Tasks/Tasks.base": "views:\n  - type: table\n    name: Table\n",
+      "Tasks/One.md": "one\n",
+    });
+    let changes = 0;
+    const during = changedWhileIndexing(files, "Edited.md", async () => {
+      changes++;
+      await files.write("Late.md", "written meanwhile\n");
+      await files.write("Edited.md", "after\n");
+      await files.remove("Gone.md");
+      await files.move("Moved.md", "Tasks/Moved.md");
+    });
+    nowhere = join(tempDir(), "not-on-disk");
+    const vault = await openTestVault(nowhere, {
+      files: during,
+      watch: { debounceMs: 5, renameWindowMs: 20 },
+    });
+    await vault.bridge.idle();
+    expect(changes).toBe(1);
+    expect(vault.status()).toMatchObject({ state: "ready", watching: true, error: null });
+    expect(await titles(vault)).toEqual(["Edited", "Late", "Links", "Tasks", "  Moved", "  One"]);
+    const body = async (title: string) =>
+      (await vault.store.getDoc((await idOf(vault, title))!))?.body?.markdown;
+    expect(await body("Edited")).toBe("after\n");
+    expect(await body("Late")).toBe("written meanwhile\n");
+
+    // What a full comparison with the folder finds: nothing left to do, and the same ids.
+    const before = await workspaceOf(vault);
+    const reported: string[][] = [];
+    vault.bridge.onExternalChange((c) => reported.push(c.ids));
+    await vault.bridge.rescan(["Edited.md", "Late.md", "Gone.md", "Moved.md", "Tasks/Moved.md"]);
+    expect(reported).toEqual([]);
+    expect(await workspaceOf(vault)).toEqual(before);
+  });
+
+  test("what the index itself writes changes nothing when it is reported", async () => {
+    // Two notes claiming one id: the second gets another, recorded in `.lydie/ids.json`.
+    const id = "01a20519-62f0-70b6-9fd3-549920864b73";
+    const files = memoryVaultFiles({
+      "A.md": `---\nid: ${id}\n---\na\n`,
+      "B.md": `---\nid: ${id}\n---\nb\n`,
+      "Tasks/Tasks.base": "views:\n  - type: table\n    name: Table\n",
+      [`.A.md${TEMP_MARKER}1234`]: "left by a crash",
+    });
+    const vault = await openMemoryVault(files, { watch: { debounceMs: 5, renameWindowMs: 20 } });
+    const before = await workspaceOf(vault);
+    const onDisk = files.snapshot({ lydie: true });
+    await vault.bridge.idle();
+    expect(await workspaceOf(vault)).toEqual(before);
+    expect(files.snapshot({ lydie: true })).toEqual(onDisk);
+    expect(before.map((d) => d.title)).toEqual(["A", "B", "Tasks"]);
+  });
+
+  test("closing while the watcher starts or the index runs leaves nothing watching", async () => {
+    for (const when of ["watch", "read"] as const) {
+      const files = memoryVaultFiles({ "A.md": "a\n" });
+      const gate = Promise.withResolvers<void>();
+      const reached = Promise.withResolvers<void>();
+      const hold = async () => {
+        reached.resolve();
+        await gate.promise;
+      };
+      nowhere = join(tempDir(), "not-on-disk");
+      const vault = await openTestVault(nowhere, {
+        files: {
+          ...files,
+          watch: async (listener) => {
+            if (when === "watch") await hold();
+            return files.watch(listener);
+          },
+          read: async (path) => {
+            if (when === "read" && path === "A.md") await hold();
+            return files.read(path);
+          },
+        },
+        watch: true,
+        indexInBackground: true,
+      });
+      await reached.promise;
+      const closed = vault.bridge.close();
+      gate.resolve();
+      await closed;
+      await vault.indexed;
+      expect(files.watching).toBe(false);
+      expect(vault.status()).toMatchObject({ state: "closed", watching: false });
+      await vault.close();
+    }
+  });
+
+  test("a failed index stops watching and applies nothing that was reported", async () => {
+    const files = memoryVaultFiles({ "A.md": "a\n" });
+    nowhere = join(tempDir(), "not-on-disk");
+    const errors: unknown[] = [];
+    const vault = await openTestVault(nowhere, {
+      files: {
+        ...files,
+        read: async (path) => {
+          if (path !== "A.md") return files.read(path);
+          await files.write("B.md", "b\n");
+          // Longer than the debounce: the batch is waiting for the queue when the index fails.
+          await sleep(40);
+          throw new Error("disk gone");
+        },
+      },
+      watch: { debounceMs: 5 },
+      indexInBackground: true,
+      onError: (error) => errors.push(error),
+    });
+    const failure = await vault.indexed.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(String(failure)).toContain("disk gone");
+    await vault.bridge.idle();
+    expect(files.watching).toBe(false);
+    expect(vault.status()).toMatchObject({ state: "error", watching: false });
+    expect(await titles(vault)).toEqual([]);
+    expect(errors).toHaveLength(1);
+  });
+
+  test("a folder that cannot be watched is indexed, then opening fails", async () => {
+    const files = memoryVaultFiles({ "A.md": "a\n" });
+    nowhere = join(tempDir(), "not-on-disk");
+    const vault = await openTestVault(nowhere, {
+      files: { ...files, watch: () => Promise.reject(new Error("no watches left")) },
+      watch: true,
+      indexInBackground: true,
+    });
+    const failure = await vault.indexed.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(String(failure)).toContain("no watches left");
+    expect(vault.status()).toMatchObject({ state: "ready", watching: false });
+    expect(await titles(vault)).toEqual(["A"]);
   });
 
   test("an operation racing an unprocessed external edit is merged", async () => {
