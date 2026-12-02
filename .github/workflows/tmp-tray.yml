@@ -1,0 +1,93 @@
+name: tmp tray
+on:
+  push:
+    branches: [feat/desktop-tray]
+permissions:
+  contents: read
+jobs:
+  tray:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.4.4 }
+      - run: bun install --frozen-lockfile
+      - name: Package
+        working-directory: apps/desktop
+        env: { LYDIE_UPDATE_REPO: none }
+        shell: bash
+        run: |
+          bun --filter=@lydie/web run build
+          bunx electron-vite build
+          bunx electron-builder --config electron-builder.config.ts --dir --x64 --publish never
+          bunx @electron/asar list dist/*-unpacked/resources/app.asar | grep -i tray
+          mkdir -p "$RUNNER_TEMP/p" "$RUNNER_TEMP/v" "$RUNNER_TEMP/shots"
+          echo hi > "$RUNNER_TEMP/v/Note.md"
+          echo '{"recentFolders":[],"windowBounds":{},"keepRunning":true}' > "$RUNNER_TEMP/p/state.json"
+      - name: Windows tray
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $i.Save("$env:RUNNER_TEMP\shots\$name.png")
+          }
+          $env:LYDIE_USER_DATA = "$env:RUNNER_TEMP\p"
+          $exe = (Resolve-Path dist\win-unpacked\Lydie.exe).Path
+          $p = Start-Process $exe "--open-folder=$env:RUNNER_TEMP\v" -PassThru
+          Start-Sleep 15
+          Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue | ForEach-Object {
+            $_ | Get-ItemProperty | Select-Object ExecutablePath, InitialTooltip | Format-List
+            Set-ItemProperty $_.PSPath IsPromoted 1 -Type DWord
+          }
+          Start-Sleep 5
+          Shot window
+          $p.Refresh(); "closed: $($p.CloseMainWindow())"
+          Start-Sleep 5
+          $p.Refresh(); "exited after close: $($p.HasExited)"
+          Shot closed
+          Start-Process $exe
+          Start-Sleep 8
+          $p.Refresh(); "window again: $($p.MainWindowHandle)"
+          Shot again
+          if ($p.HasExited) { exit 1 }
+      - name: Linux tray
+        if: runner.os == 'Linux'
+        working-directory: apps/desktop
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb libnss3 libgbm1 libasound2t64 libgtk-3-0t64 libxss1 xfce4-panel xfconf xfwm4 imagemagick dbus-x11 xdotool wmctrl
+          cat > "$RUNNER_TEMP/run.sh" <<'S'
+          export LYDIE_USER_DATA="$RUNNER_TEMP/p"
+          xfwm4 & xfce4-panel --disable-wm-check & sleep 8
+          import -window root "$RUNNER_TEMP/shots/panel.png" || true
+          dist/linux-unpacked/lydie --open-folder="$RUNNER_TEMP/v" & P=$!
+          sleep 12
+          gdbus call --session -d org.kde.StatusNotifierWatcher -o /StatusNotifierWatcher -m org.freedesktop.DBus.Properties.Get org.kde.StatusNotifierWatcher RegisteredStatusNotifierItems || true
+          import -window root "$RUNNER_TEMP/shots/window.png"
+          wmctrl -l; wmctrl -c v; sleep 4
+          import -window root "$RUNNER_TEMP/shots/closed.png"
+          kill -0 $P && echo "still running"
+          dist/linux-unpacked/lydie; sleep 6
+          wmctrl -l
+          import -window root "$RUNNER_TEMP/shots/again.png"
+          kill -TERM $P; wait $P; echo "exit $?"
+          S
+          xvfb-run --auto-servernum --server-args="-screen 0 1280x900x24" dbus-run-session -- bash "$RUNNER_TEMP/run.sh"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tray-${{ matrix.os }}
+          path: ${{ runner.temp }}/shots
+          retention-days: 1
