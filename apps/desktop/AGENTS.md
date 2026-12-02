@@ -368,7 +368,7 @@ allows https for its own fetches.
 ## Packaging notes
 
 - Bundle id `co.lydie.app`, icon `build/icon.icns` (generated with `build/icon.png`; unpackaged runs
-  set the same Dock icon from `build/icon.png`), `lydie://` registered, folders open
+  set a blue Dock icon, `build/icon-dev.png`, to tell them from the installed app), `lydie://` registered, folders open
   with "Open With" (CFBundleDocumentTypes `public.folder`, handled by `open-file`).
 - Windows: NSIS, one installer per arch (`buildUniversalInstaller: false`), per user, icon made
   from `build/icon.png`; `build/installer.nsh` adds "Open in Lydie" (`--open-folder="%V"`) to
