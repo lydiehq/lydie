@@ -20,7 +20,7 @@ const cleanups: (() => Promise<void> | void)[] = [];
 
 export function tempDir(prefix = "lydie-bridge-"): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
-  cleanups.push(() => removeDir(dir));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
 
@@ -54,25 +54,6 @@ export async function openTestVault(
   });
   cleanups.push(() => vault.close());
   return vault;
-}
-
-// On Windows a folder that holds an open file cannot be deleted, and a closed vault's files can
-// stay held for a moment after `close()` resolves (EBUSY in CI).
-async function removeDir(dir: string): Promise<void> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      rmSync(dir, { recursive: true, force: true });
-      return;
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (process.platform !== "win32" || !["EBUSY", "EPERM", "ENOTEMPTY"].includes(code ?? "")) {
-        throw error;
-      }
-      // A temp folder left behind is better than a test failing on its cleanup.
-      if (attempt === 40) return;
-      await new Promise((done) => setTimeout(done, 50));
-    }
-  }
 }
 
 export async function cleanup(): Promise<void> {

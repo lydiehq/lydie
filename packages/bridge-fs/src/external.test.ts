@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { nodeVaultFiles } from "./node-files.ts";
 import { cleanup, fixtureVault, openTestVault, waitFor } from "./test-utils.ts";
 import type { Vault } from "./vault.ts";
 
@@ -150,6 +151,36 @@ describe("external changes (rescan)", () => {
 });
 
 describe("external changes (watcher)", () => {
+  test("picks up what another program does while the folder is indexed", async () => {
+    const folder = fixtureVault({ "Edited.md": "before\n", "Gone.md": "going\n" });
+    const files = nodeVaultFiles(folder);
+    let changed = false;
+    const vault = await openTestVault(folder, {
+      files: {
+        ...files,
+        // The index listed the folder and has the old text when the others change.
+        async read(path) {
+          const data = await files.read(path);
+          if (path === "Edited.md" && !changed) {
+            changed = true;
+            writeFileSync(join(folder, "Edited.md"), "after\n");
+            writeFileSync(join(folder, "Late.md"), "late\n");
+            rmSync(join(folder, "Gone.md"));
+          }
+          return data;
+        },
+      },
+      watch: { debounceMs: 30, renameWindowMs: 150 },
+    });
+    const state = async () => {
+      const id = await idOf(vault, "Edited");
+      const body = id && (await vault.store.getDoc(id))?.body?.markdown;
+      return [...(await titles(vault)), body].join("|");
+    };
+    expect(await waitFor(state, (s) => s === "Edited|Late|after\n")).toBe("Edited|Late|after\n");
+    await vault.bridge.idle();
+  });
+
   test("picks up creates, edits, renames and deletes from another program", async () => {
     const folder = fixtureVault({ "Keep.md": "keep\n", "Note.md": "first\n" });
     const vault = await openTestVault(folder, { watch: { debounceMs: 30, renameWindowMs: 150 } });
