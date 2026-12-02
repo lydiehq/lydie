@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import type { HostServices } from "@lydie/plugin-api";
 import type { AccountState } from "@lydie/plugin-api/hosted";
 
-import { plugins, pluginsFor } from "./plugins.ts";
+import { plugins, pluginsFor, tryPlugins } from "./plugins.ts";
 
 const withAccount = (state: AccountState): HostServices =>
   ({ account: { state: { get: () => state } } }) as unknown as HostServices;
@@ -23,6 +23,18 @@ describe("the built-in plugins", () => {
     expect(ids(withAccount({ status: "signed-in", user: user() }))).not.toContain("chats");
     expect(ids(withAccount({ status: "signed-in", user: user(true) }))).toContain("chats");
     expect(ids(withAccount({ status: "expired", user: user(true) }))).toContain("chats");
+  });
+
+  it("leave out of a template's try-out what needs an account or brings notes in", () => {
+    const tried = tryPlugins.map((plugin) => plugin.id);
+    for (const id of ["account", "team", "sharing", "publishing", "chats", "import-notion"]) {
+      // Named as the plugin is, so a renamed one does not slip back in.
+      expect(plugins.map((plugin) => plugin.id)).toContain(id);
+      expect(tried).not.toContain(id);
+    }
+    for (const id of ["editor-view", "databases", "slash-menu", "settings"]) {
+      expect(tried).toContain(id);
+    }
   });
 
   it("keep their order for an admin", () => {

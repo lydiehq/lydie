@@ -132,3 +132,20 @@ export const plugins: PluginDef[] = [
   vimPlugin,
   ...devPlugins,
 ];
+
+// For a workspace that is only being tried (`try.tsx`): without what needs an account, talks to
+// us, brings a person's own notes in, or is not out yet.
+const NOT_IN_TRY = new Set([
+  "account",
+  "team",
+  "sharing",
+  "publishing",
+  "chats",
+  "feedback",
+  "changelog",
+  "import-notion",
+  "import-markdown",
+  "playground",
+]);
+
+export const tryPlugins: PluginDef[] = plugins.filter((plugin) => !NOT_IN_TRY.has(plugin.id));

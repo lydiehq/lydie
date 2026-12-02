@@ -1,12 +1,15 @@
-// The try-out on the marketing site: the whole app mounted into the site's home page, on a
-// database that lives in memory only. Nothing is kept and nothing is written to the site's storage,
-// and no Web Lock is taken, so it never competes with the app on its own host (single-tab
-// browsers). Where notes are kept is the app's host (`appUrl`).
+// The try-outs: the whole app mounted into a page that is not the app, on a database that lives in
+// memory only. Nothing is kept and nothing is written to the page's storage, and no Web Lock is
+// taken, so it never competes with the app on its own host (single-tab browsers). Where notes are
+// kept is the app's host (`appUrl`).
 //
-// The page paints a static copy of the app with its own content (`about`) in the first tab, and
-// calls `mountTry` when the visitor first interacts. The app starts hidden, takes the page's
-// element into its "About Lydie" tab once it has painted, and resolves; the page then shows it in
-// the same frame.
+// `mountTry`: the app is the page. The page paints a static copy of the app with its own content
+// (`about`) in the first tab, and calls it when the visitor first interacts. The app starts hidden,
+// takes the page's element into its "About Lydie" tab once it has painted, and resolves; the page
+// then shows it in the same frame.
+//
+// `mountTemplateTry`: the app is a box on the page, with a template added and open (`embed.ts` and
+// `scope-css.ts` keep the app and the page apart).
 import { createMemoryStorage, LydieApp, startApp } from "@lydie/app";
 import type { Host } from "@lydie/app";
 import {
@@ -16,19 +19,23 @@ import {
   markdownExtract,
 } from "@lydie/app/backend";
 import type { Operations } from "@lydie/contract";
-import { definePlugin, PageLink, useActiveTab } from "@lydie/plugin-api";
-import type { TabPath } from "@lydie/plugin-api";
+import { definePlugin, PageLink, templateSummary, useActiveTab } from "@lydie/plugin-api";
+import type { PluginDef, TabPath } from "@lydie/plugin-api";
 import { sidebarItemStyles } from "@lydie/plugin-api/ui";
 import { createGettingStarted, createRuntime, createSnapshotVersions, uuid } from "@lydie/runtime";
 import { createMemoryPorts } from "@lydie/runtime/memory";
 import { openWebStore, WASQLiteVFS } from "@lydie/store/web";
 import { Button, LydieMark, StatusBanner } from "@lydie/ui";
 import { StrictMode, useLayoutEffect, useRef } from "react";
+import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 
+import { canEmbed, keepKeysInside, loadStylesheet, markPage } from "./embed.ts";
 import { browserExports } from "./exports.ts";
 import { createWebPlatform } from "./platform.ts";
-import { plugins } from "./plugins.ts";
+import { plugins, tryPlugins } from "./plugins.ts";
+
+export { canEmbed };
 
 export type TryOptions = {
   // The app on its own host, where notes are kept.
@@ -105,9 +112,17 @@ function aboutPlugin(about: About) {
   });
 }
 
-async function startTry(about: About): Promise<Host> {
+type TryRuntime = ReturnType<typeof createRuntime<Operations>>;
+
+// The app on an empty workspace in memory. `fill` writes what the workspace starts with, before the
+// app opens on it.
+async function startTry<T>(options: {
+  plugins: PluginDef[];
+  fill: (runtime: TryRuntime, workspaceId: string) => Promise<T>;
+  storage?: ReturnType<typeof createMemoryStorage>;
+}): Promise<{ host: Host; filled: T }> {
   const web = createWebPlatform();
-  // The site's tab keeps its own title.
+  // The page's tab keeps its own title.
   const platform = { ...web, windows: { ...web.windows, setTitle: () => {} } };
   const workspaceId = WORKSPACE_ID;
   // Its own name per page: where PowerSync shares a database between tabs, two try-outs would
@@ -135,15 +150,11 @@ async function startTry(about: About): Promise<Host> {
     events: hub,
     info: { workspaceId, workspaceName: WORKSPACE_NAME, persistent: false, ephemeral: true },
   });
-  await runtime.transaction(
-    "Getting started",
-    (ops) => createGettingStarted(ops, { workspaceId, mode: "try" }),
-    { history: false },
-  );
+  const filled = await options.fill(runtime, workspaceId);
   const host = await startApp({
     backend,
     platform,
-    plugins: [aboutPlugin(about), ...plugins],
+    plugins: options.plugins,
     services: {
       about: {
         licence: "AGPL-3.0-only",
@@ -153,24 +164,30 @@ async function startTry(about: About): Promise<Host> {
       },
     },
     // Settings and layout stay in the page too.
-    storage: createMemoryStorage(),
+    storage: options.storage ?? createMemoryStorage(),
   });
-  if (matchMedia(NARROW).matches) host.shell.set((s) => ({ ...s, sidebarOpen: false }));
-  host.app.open(ABOUT_PATH);
-  return host;
+  return { host, filled };
 }
 
-function TryBanner({ appUrl }: { appUrl: string }) {
+function TryBanner({
+  children,
+  action,
+  href,
+}: {
+  children: ReactNode;
+  action: string;
+  href: string;
+}) {
   return (
     <StatusBanner
       kind="offline"
       action={
-        <Button size="xs" onPress={() => window.location.assign(appUrl)}>
-          Open Lydie
+        <Button size="xs" onPress={() => window.location.assign(href)}>
+          {action}
         </Button>
       }
     >
-      You are trying Lydie. Nothing you write here is kept.
+      {children}
     </StatusBanner>
   );
 }
@@ -210,10 +227,27 @@ function adopt(about: About, container: HTMLElement, show: () => void) {
 // its sidebar, it takes `about` and calls `show` in the same animation frame. Once per page.
 export async function mountTry(element: HTMLElement, options: TryOptions): Promise<void> {
   const about: About = { element: options.about, container: null, adopted: false };
-  const host = await startTry(about);
+  const { host } = await startTry({
+    plugins: [aboutPlugin(about), ...plugins],
+    fill: (runtime, workspaceId) =>
+      runtime.transaction(
+        "Getting started",
+        (ops) => createGettingStarted(ops, { workspaceId, mode: "try" }),
+        { history: false },
+      ),
+  });
+  if (matchMedia(NARROW).matches) host.shell.set((s) => ({ ...s, sidebarOpen: false }));
+  host.app.open(ABOUT_PATH);
   createRoot(element).render(
     <StrictMode>
-      <LydieApp host={host} banner={<TryBanner appUrl={options.appUrl} />} />
+      <LydieApp
+        host={host}
+        banner={
+          <TryBanner action="Open Lydie" href={options.appUrl}>
+            You are trying Lydie. Nothing you write here is kept.
+          </TryBanner>
+        }
+      />
     </StrictMode>,
   );
   await frameWhen(
@@ -222,4 +256,77 @@ export async function mountTry(element: HTMLElement, options: TryOptions): Promi
   );
   if (about.container) adopt(about, about.container, options.show);
   else options.show();
+}
+
+export type TemplateTryOptions = {
+  // Which template (`TEMPLATES` in `@lydie/contract`).
+  slug: string;
+  // The app on its own host, where the template can be added for good.
+  appUrl: string;
+  // The app's stylesheet, scoped (`scopedAppCss` in `@lydie/web/vite`), by URL.
+  stylesheet: string;
+  theme?: "light" | "dark";
+};
+
+// Starts the app in `element`, a box with a size of its own, with the template added and its top
+// page open. Resolves once that page has painted; until then the page keeps the box hidden (laid
+// out, not `display: none`). Rejects when the app cannot start, and leaves the page as it was.
+// Once per page.
+export async function mountTemplateTry(
+  element: HTMLElement,
+  options: TemplateTryOptions,
+): Promise<void> {
+  const template = templateSummary(options.slug);
+  if (!template) throw new Error(`There is no template "${options.slug}"`);
+  if (!canEmbed()) throw new Error("This browser cannot show the app inside a page");
+  markPage(element);
+
+  const storage = createMemoryStorage();
+  const theme = options.theme ?? "light";
+  storage.set("plugin:settings:appearance.theme", theme);
+  const [{ host, filled: documentId }] = await Promise.all([
+    startTry({
+      plugins: tryPlugins,
+      storage,
+      fill: (runtime, workspaceId) =>
+        runtime.transaction(
+          `Add ${template.title}`,
+          async (ops) => {
+            const { document } = await ops.template.install({
+              workspaceId,
+              template: options.slug,
+              parentId: null,
+            });
+            return document.id;
+          },
+          { history: false },
+        ),
+    }),
+    loadStylesheet(options.stylesheet),
+  ]);
+  // The settings plugin sets this too, but loads later.
+  document.documentElement.classList.toggle("dark", theme === "dark");
+  host.shell.set((s) => ({ ...s, sidebarOpen: false, panelOpen: false }));
+  host.app.openDoc(documentId, { mode: "replace" });
+
+  keepKeysInside(element);
+  createRoot(element).render(
+    <StrictMode>
+      <LydieApp
+        framed
+        host={host}
+        banner={
+          <TryBanner
+            action="Add to Lydie"
+            href={new URL(`template/${options.slug}`, options.appUrl).href}
+          >
+            You are trying the {template.title} template. Nothing you change here is kept.
+          </TryBanner>
+        }
+      />
+    </StrictMode>,
+  );
+  await frameWhen(() => element.querySelector(".ProseMirror") !== null, 5000);
+  // Its collection is in a chunk of its own: shown with its rows, if they come soon.
+  await frameWhen(() => element.querySelector("[data-card], [role=row]") !== null, 2000);
 }

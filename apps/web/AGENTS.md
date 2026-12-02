@@ -72,10 +72,15 @@ composition root.
   app uses the same ones. `vite.config.ts` adds `startupPreloads()` (`vite-startup.ts`), which only
   this app's own `index.html` needs.
 
-## The try-out (`src/try.tsx`, exported as `@lydie/web/try`)
+## The try-outs (`src/try.tsx`, exported as `@lydie/web/try`)
 
-`mountTry(element, { appUrl, about, show })` starts the whole app inside a page that is not the
-app (the marketing site's home page, which paints a captured copy of the shell first).
+The whole app inside a page that is not the app, on a workspace in memory (`startTry`). Two kinds:
+`mountTry`, where the app is the page, and `mountTemplateTry`, where it is a box on the page with a
+template in it.
+
+### The app is the page: `mountTry(element, { appUrl, about, show })`
+
+The page paints a captured copy of the shell first.
 
 - The page's own content (`about`, an element) becomes the first tab, "About Lydie" (path
   `/about`, with a sidebar item above Home). It is moved into the tab, not copied, so its scroll
@@ -92,6 +97,33 @@ app (the marketing site's home page, which paints a captured copy of the shell f
   (`appUrl`).
 - The page brings the app's stylesheet (`@lydie/web/styles.css`); `try.tsx` imports none.
 - Narrow pages (`NARROW`, under 768 px) start with the sidebar collapsed.
+
+### A template in a box: `mountTemplateTry(element, { slug, appUrl, stylesheet, theme? })`
+
+Installs the template (`template.install`, not on the undo stack), opens its top page with the
+sidebar closed, and shows a banner whose button goes to `<appUrl>/template/<slug>`, the real
+install. Resolves once the page and its collection have painted; until then the page keeps the box
+hidden but laid out. Memory only, as above. `tryPlugins` (`src/plugins.ts`) leaves out what needs an
+account, talks to us or brings a person's notes in.
+
+The app was written to have the document to itself. What keeps it and the page apart:
+
+- **Styles** (`scope-css.ts`, `scopedAppCss` from `@lydie/web/vite`): the page has a CSS file that
+  imports `@lydie/web/styles.css`, and the build rewrites it to apply only in the app's box and to
+  what the app adds to the body (menus, dialogs, drag images). It uses a native `@scope`, so every
+  selector keeps its specificity. Rules for the document (`:root`, `html`, `body`, `.dark`) go to
+  those elements instead. The page passes the file's URL (`?url`) as `stylesheet`; it is loaded
+  after `markPage` (`src/embed.ts`) has marked the body's own children, or it would style them.
+  Stylesheets that come with lazy chunks (KaTeX's) are not scoped: they must use class names of
+  their own. `canEmbed()` is false in browsers without `@scope`.
+- **Keys** (`keepKeysInside`): the app's window-wide shortcuts hear keys only while the last press
+  or focus was in the app.
+- **Places**: `LydieApp`'s `framed` (`packages/app/AGENTS.md`, "Framed").
+- It takes over the page's `dark` class on `<html>` (the settings plugin's theme).
+
+Any page that does this needs `'wasm-unsafe-eval'` if it has a `script-src`, and
+`worker-src 'self' blob:`. Test: `bun run test:e2e:try` (`e2e/try-page` is a page whose styles clash
+with the app's on purpose; also run it with `BROWSER=webkit`) and `scope-css.test.ts`.
 
 ## Hosted bodies ahead of time
 

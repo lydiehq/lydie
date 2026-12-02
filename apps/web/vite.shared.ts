@@ -6,13 +6,18 @@ import tailwindcss from "@tailwindcss/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import type { UserConfig } from "vite";
 
-export function appVite(): Pick<UserConfig, "plugins" | "optimizeDeps" | "worker"> {
+export { scopedAppCss } from "./scope-css.ts";
+
+// `react: false` for a bundler that already has `@vitejs/plugin-react` (Astro's React integration).
+export function appVite(
+  options: { react?: boolean } = {},
+): Pick<UserConfig, "plugins" | "optimizeDeps" | "worker"> {
   return {
     // Lets SQLite roll back an interrupted write in OPFS instead of failing every later open
     // (LYD-279). Workers need it too: the database runs in PowerSync's worker.
     plugins: [
       powersyncOpfsFix(),
-      react(),
+      ...(options.react === false ? [] : [react()]),
       babel({ presets: [reactCompilerPreset()] }),
       tailwindcss(),
     ],

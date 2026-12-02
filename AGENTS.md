@@ -72,7 +72,7 @@ version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
   check:boundaries and check:generated (`generate --check` in `@lydie/contract` and `@lydie/sdk`).
 - `bun-lint-canary`: `bun lint --type-aware` on Bun canary, for comparison with oxlint. Advisory: it
   never fails the workflow. It replaces oxlint in `lint` once a Bun release ships `bun lint`.
-- `web-e2e`: `apps/web` `test:e2e` and `test:e2e:links` in Chromium. The databases suites (performance
+- `web-e2e`: `apps/web` `test:e2e`, `test:e2e:links` and `test:e2e:try` in Chromium. The databases suites (performance
   budgets) and `test:e2e:settings` (needs a hosted core) are not run.
 - `windows-tests`: the script and package tests on Windows (git's `core.autocrlf` off, so files
   are checked out byte for byte). `scripts/seed`, `@lydie/app` and `@lydie/agents` are left out
