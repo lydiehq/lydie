@@ -351,6 +351,17 @@ export type ScreenCapture = {
   setBlocked(blocked: boolean): Promise<void>;
 };
 
+// Windows and Linux: the app stays in the system tray when its last window closes, so quick capture
+// keeps working. Off by default. `trayCertain` is false on Linux, where some desktops show no tray
+// icons and an app cannot tell.
+export type KeepRunningState = { readonly enabled: boolean; readonly trayCertain: boolean };
+
+export type KeepRunning = {
+  state(): Promise<KeepRunningState>;
+  // Applies at once. Resolves false, staying off, when no tray icon can be made.
+  setEnabled(enabled: boolean): Promise<boolean>;
+};
+
 // An https GET made by the shell itself, outside the page's cross-origin rules (desktop): feeds such
 // as a Letterboxd RSS that send no CORS headers. Text bodies only, at most `NET_MAX_BYTES`; no
 // cookies or credentials are sent, and addresses on this computer or the local network are refused.
@@ -477,6 +488,8 @@ export type Platform = {
   readonly appLock?: AppLock | null;
   // Privacy mode (desktop); absent or null where the shell cannot keep windows out of captures.
   readonly screenCapture?: ScreenCapture | null;
+  // Staying in the tray without windows (desktop on Windows and Linux); absent or null elsewhere.
+  readonly keepRunning?: KeepRunning | null;
   // Trackpad gestures with their phases (`capabilities.trackpad`); absent or null elsewhere.
   readonly trackpad?: Trackpad | null;
   // Absent (or null) where the shell has none: the app then hands the link to the browser.

@@ -292,6 +292,7 @@ export function createTestPlatform(options: TestPlatformOptions = {}): TestPlatf
   const shortcutListeners = new Map<string, () => void>();
   const takenShortcuts = new Set<string>();
   let quickCapture: string | null = DEFAULT_QUICK_CAPTURE;
+  let keepRunning = false;
   const checkAccelerator = (accelerator: string) => {
     if (!isAccelerator(accelerator)) {
       throw new PlatformError("invalid-argument", `Not a shortcut: ${accelerator}`);
@@ -467,6 +468,18 @@ export function createTestPlatform(options: TestPlatformOptions = {}): TestPlatf
         return true;
       },
     },
+    keepRunning:
+      capabilities.os === "windows" || capabilities.os === "linux"
+        ? {
+            async state() {
+              return { enabled: keepRunning, trayCertain: capabilities.os === "windows" };
+            },
+            async setEnabled(enabled) {
+              keepRunning = enabled;
+              return true;
+            },
+          }
+        : null,
     menus: {
       setApplicationMenu(items) {
         control.applicationMenu = items;

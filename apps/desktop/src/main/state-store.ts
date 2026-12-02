@@ -42,6 +42,8 @@ const stateSchema = z.object({
   quickCapture: z.string().max(100).nullable().optional().catch(undefined),
   // Privacy mode (LYD-382): windows are left out of screenshots, recordings and screen sharing.
   blockScreenCapture: z.boolean().catch(false),
+  // Windows and Linux: stay in the tray when the last window closes (keep-running.ts).
+  keepRunning: z.boolean().catch(false),
 });
 
 export type WindowBounds = z.infer<typeof boundsSchema>;
@@ -66,7 +68,7 @@ export class StateStore {
     const parsed = stateSchema.safeParse(raw);
     this.state = parsed.success
       ? parsed.data
-      : { recentFolders: [], windowBounds: {}, blockScreenCapture: false };
+      : { recentFolders: [], windowBounds: {}, blockScreenCapture: false, keepRunning: false };
   }
 
   recentFolders(): RecentFolder[] {
@@ -133,6 +135,15 @@ export class StateStore {
 
   setBlockScreenCapture(blocked: boolean) {
     this.state.blockScreenCapture = blocked;
+    this.save();
+  }
+
+  keepRunning(): boolean {
+    return this.state.keepRunning;
+  }
+
+  setKeepRunning(enabled: boolean) {
+    this.state.keepRunning = enabled;
     this.save();
   }
 

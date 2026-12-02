@@ -76,7 +76,7 @@ export function GlobalShortcutCard() {
       <div className="flex items-center gap-3 px-4 py-2 text-sm" data-testid="global-shortcut">
         <span className="grow text-gray-800">
           Quick capture
-          <span className="ml-2 text-xs text-gray-400">Global, works in the background</span>
+          <span className="ml-2 text-xs text-gray-400">Global, works while Lydie is running</span>
         </span>
         {recording ? (
           // Captures the next key press instead of taking text, sized like the button it replaces.

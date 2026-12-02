@@ -23,6 +23,7 @@ import {
 } from "@lydie/plugin-api/ui";
 import { useState } from "react";
 
+import { KeepRunningSection } from "../KeepRunningSetting.tsx";
 import { DEFAULTS, FONT_SIZES, LINE_WIDTHS, PREFS } from "../preferences.ts";
 import type { LineWidth, Theme } from "../preferences.ts";
 import { PrivacySection } from "../PrivacySetting.tsx";
@@ -205,6 +206,7 @@ export function GeneralPage() {
           </SettingsRow>
         </SettingsCard>
       </SettingsSection>
+      <KeepRunningSection />
       <PrivacySection />
     </SettingsSections>
   );

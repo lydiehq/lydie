@@ -34,7 +34,7 @@ settings) in the header; focus moves to the page's title and back to the list en
 layout is unchanged; the phone layout lives in `max-md:` classes. Escape closes the innermost
 layer first. Closing fades out like the other dialogs: the Modal closes, and the overlay is
 closed once the content has unmounted (`CloseWhenGone`); the host closing it (Back) is instant. Pages: General (a synced workspace's picture, `AvatarEditor` on a squircle saved with
-`workspace.setImage`, owners and admins only; workspace name, theme, reduce motion, editor font size/line width/spellcheck, and on desktop a Privacy section, `PrivacySetting.tsx`: the app lock
+`workspace.setImage`, owners and admins only; workspace name, theme, reduce motion, editor font size/line width/spellcheck, on Windows and Linux desktops "Keep Lydie running when its windows are closed" (`KeepRunningSetting.tsx` over `app.keepRunning`), and on desktop a Privacy section, `PrivacySetting.tsx`: the app lock
 (`AppLockSetting.tsx` over `app.appLock`: turn on, lock now, change, turn off, idle time, Touch ID)
 and "Hide from screen sharing" over `app.screenCapture`), Keyboard shortcuts (record, conflict detection with "Use it here", clear, reset,
 reset all, filter; commands with `bindable: false` are left out unless they still have a key), Files & links (listed only in folder windows, `app.services.vault`: attachments folder, excluded
