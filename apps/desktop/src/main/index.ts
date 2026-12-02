@@ -19,6 +19,7 @@ import { saveExportDialog } from "./export-dialog.ts";
 import { registerHandlers } from "./handlers.ts";
 import { HostedManager } from "./hosted.ts";
 import { checkDownloadUrl, createOriginPolicy } from "./ipc-validation.ts";
+import { KeepRunning } from "./keep-running.ts";
 import { parseLaunchArgs } from "./launch-args.ts";
 import type { LaunchArgs } from "./launch-args.ts";
 import { reportMeasurements } from "./measure.ts";
@@ -37,6 +38,7 @@ import { ShortcutRegistry } from "./shortcuts.ts";
 import { spellCheckerLanguages } from "./spellcheck.ts";
 import { StateStore } from "./state-store.ts";
 import { loadTrackpad } from "./trackpad.ts";
+import { createTray } from "./tray.ts";
 import { createUpdater } from "./updater.ts";
 import { noFolder, registerVaultServices, VaultManager } from "./vaults.ts";
 import { preloadPath, WindowManager } from "./windows.ts";
@@ -314,6 +316,12 @@ async function start() {
     const folder = store.folderToRestore(await hosted.prefersSynced().catch(() => false));
     return folder ? { ...request, folder, restoring: true } : request;
   };
+  // With no window open. One at a time: a double click on the tray icon is two clicks.
+  let reopening: Promise<WindowContext | null> | null = null;
+  const reopenLast = () =>
+    (reopening ??= withRestore({ diagnostics: false })
+      .then(openLaunchRequest)
+      .finally(() => (reopening = null)));
   const rememberWorkspace = (context: WindowContext) => {
     if (context.kind !== "app") return;
     if (context.scope.kind === "local") {
@@ -424,12 +432,8 @@ async function start() {
 
   // Quick capture from anywhere, and the Help menu: the last window (or the last workspace,
   // reopened) gets the action; a window still loading gets it once it listens.
-  const lastAppWindow = async () => {
-    const existing = windows?.lastFocused("app");
-    if (existing) return existing;
-    return openLaunchRequest(await withRestore({ diagnostics: false }));
-  };
-  const shortcuts = new ShortcutRegistry(globalShortcut, () => {
+  const lastAppWindow = async () => windows?.lastFocused("app") ?? reopenLast();
+  const quickCapture = () => {
     void lastAppWindow().then((target) => {
       if (!target) return;
       if (target.win.isMinimized()) target.win.restore();
@@ -438,13 +442,39 @@ async function start() {
       target.win.focus();
       windows?.deliverAction(target, QUICK_CAPTURE_ACTION);
     });
-  });
-  const quickCapture = store.quickCaptureShortcut();
-  if (quickCapture !== null && !shortcuts.setQuickCapture(quickCapture ?? DEFAULT_QUICK_CAPTURE)) {
+  };
+  const shortcuts = new ShortcutRegistry(globalShortcut, quickCapture);
+  const savedShortcut = store.quickCaptureShortcut();
+  if (
+    savedShortcut !== null &&
+    !shortcuts.setQuickCapture(savedShortcut ?? DEFAULT_QUICK_CAPTURE)
+  ) {
     console.warn(
-      `[lydie] quick-capture shortcut ${quickCapture ?? DEFAULT_QUICK_CAPTURE} is taken`,
+      `[lydie] quick-capture shortcut ${savedShortcut ?? DEFAULT_QUICK_CAPTURE} is taken`,
     );
   }
+
+  // Lydie started again with nothing to open, and the tray icon.
+  const openLydie = () => {
+    const target = windows?.focused() ?? windows?.lastFocused("app") ?? windows?.all()[0];
+    if (target) bringToFront(target.win);
+    else void reopenLast();
+  };
+  const keepRunning = new KeepRunning({
+    platform: process.platform,
+    enabled: store.keepRunning(),
+    save: (enabled) => store.setKeepRunning(enabled),
+    createTray: () =>
+      createTray({
+        open: openLydie,
+        newWindow: menuActions.newWindow,
+        quickCapture,
+        quit: () => app.quit(),
+      }),
+    quickCapture: () => shortcuts.quickCapture(),
+    hasWindows: () => BrowserWindow.getAllWindows().length > 0,
+    quit: () => app.quit(),
+  });
 
   registerHandlers({
     policy,
@@ -456,6 +486,7 @@ async function start() {
     grantedFolders,
     takeDeepLinks: () => pendingLinks.splice(0),
     shortcuts,
+    keepRunning,
     defaultMenu: fallbackMenu,
     apiUrl,
     downloads,
@@ -473,23 +504,20 @@ async function start() {
   app.on("second-instance", (_event, argv, workingDirectory) => {
     const request = parseArgs(argv, workingDirectory);
     if (request.folder || request.newWindow) void openLaunchRequest(request);
-    else if (request.deepLink) deliverLink(request.deepLink);
-    else {
-      const target = windows?.focused() ?? windows?.lastFocused("app") ?? windows?.all()[0];
-      if (target) bringToFront(target.win);
-      else void withRestore({ diagnostics: false }).then(openLaunchRequest);
-    }
+    else if (request.deepLink) {
+      deliverLink(request.deepLink);
+      // Only the tray icon was left: the window that opens takes the link.
+      if (windows?.all().length === 0) void reopenLast();
+    } else openLydie();
   });
   app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      void withRestore({ diagnostics: false }).then(openLaunchRequest);
-    }
+    if (BrowserWindow.getAllWindows().length === 0) void reopenLast();
   });
   // macOS keeps running without windows (the Dock icon reopens one, and quick capture still
-  // works). Windows and Linux quit: with no window and no tray icon there would be no way to see
-  // that Lydie is running or to quit it, so quick capture works while a window is open there.
+  // works). Windows and Linux quit, unless the tray icon shows that Lydie is running
+  // (keep-running.ts): without it there would be no way to see that or to quit.
   app.on("window-all-closed", () => {
-    if (process.platform !== "darwin") app.quit();
+    if (keepRunning.quitsWithLastWindow()) app.quit();
   });
   app.on("before-quit", () => void store.flush());
   // Close databases and watchers before exit; queued file writes finish first.
@@ -499,6 +527,7 @@ async function start() {
   for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => app.quit());
   app.on("will-quit", (event) => {
     shortcuts.dispose();
+    keepRunning.dispose();
     if (quitting || (!vaults.busy() && !hosted.busy())) return;
     event.preventDefault();
     quitting = Promise.all([vaults.closeAll(), hosted.closeAll()])

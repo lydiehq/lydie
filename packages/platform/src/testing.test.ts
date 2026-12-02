@@ -62,3 +62,15 @@ describe("createTestPlatform", () => {
     expect(Object.isFrozen(platform.scope)).toBe(true);
   });
 });
+
+describe("staying in the tray", () => {
+  it("exists on Windows and Linux only, off by default", async () => {
+    for (const os of ["macos", "other"] as const) {
+      expect(createTestPlatform({ capabilities: { os } }).keepRunning).toBeNull();
+    }
+    const control = createTestPlatform({ capabilities: { os: "linux" } }).keepRunning!;
+    expect(await control.state()).toEqual({ enabled: false, trayCertain: false });
+    expect(await control.setEnabled(true)).toBe(true);
+    expect(await control.state()).toEqual({ enabled: true, trayCertain: false });
+  });
+});

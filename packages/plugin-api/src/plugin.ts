@@ -13,6 +13,7 @@ import type {
   DownloadOptions,
   DownloadResult,
   FileFilter,
+  KeepRunning,
   Updater,
 } from "@lydie/platform";
 import type { ConfirmOptions } from "@lydie/ui";
@@ -24,6 +25,7 @@ import type { ImporterDef } from "./import/plan.ts";
 
 export type {
   AppLock,
+  KeepRunning,
   AppLockState,
   DownloadOptions,
   DownloadProgress,
@@ -490,8 +492,8 @@ export type AppApi = {
     filters?: FileFilter[];
   }): Promise<boolean>;
   editor: EditorFacilities;
-  // `shortcuts`, `appLock`, `updater` and `screenCapture` need the "device" permission; without it
-  // they are absent.
+  // `shortcuts`, `appLock`, `updater`, `screenCapture` and `keepRunning` need the "device"
+  // permission; without it they are absent.
   // System-wide shortcuts the shell owns (desktop only; absent elsewhere). The quick-capture
   // accelerator uses Electron's syntax ("CommandOrControl+Shift+Space"), null when off.
   shortcuts?: {
@@ -520,6 +522,9 @@ export type AppApi = {
     state(): Promise<{ blocked: boolean; supported: boolean }>;
     setBlocked(blocked: boolean): Promise<void>;
   };
+  // Staying in the system tray when the last window closes (the desktop app on Windows and Linux;
+  // absent elsewhere). `trayCertain` is false on Linux, where some desktops show no tray icons.
+  keepRunning?: KeepRunning;
   // Per-device key/value storage for plugin preferences and usage stats (JSON values), the
   // plugin's own: its keys cannot meet another plugin's (stored as `plugin:<plugin id>:<key>`).
   storage: PluginStorage & {
@@ -595,8 +600,8 @@ export type PluginContext = {
 // "account": the hosted account (`services.account`: sign-in, workspaces, hosted operations) and
 //   renaming the workspace (`services.renameWorkspace`).
 // "vault": the open folder (`services.vault`: its settings, the local MCP server).
-// "device": the app lock, privacy mode, system-wide shortcuts and app updates (`appLock`,
-//   `screenCapture`, `shortcuts`, `updater`).
+// "device": the app lock, privacy mode, staying in the tray, system-wide shortcuts and app updates
+//   (`appLock`, `screenCapture`, `keepRunning`, `shortcuts`, `updater`).
 // "plugins": turning plugins on and off (`plugins.setEnabled`).
 // "agents": starting coding agents on this device and talking to them (`services.agents`).
 export type PluginPermission = "account" | "vault" | "device" | "plugins" | "agents";

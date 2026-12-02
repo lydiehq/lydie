@@ -98,6 +98,11 @@ test renders to a string.
   `{ blocked, supported }` and `setBlocked(blocked)`, which applies to every window of the app and to
   new ones. `supported` is false on Linux. The browser has none.
 
+- `Platform.keepRunning?: KeepRunning | null` (desktop on Windows and Linux, LYD-495): `state()` →
+  `{ enabled, trayCertain }` and `setEnabled(enabled)`, false when no tray icon can be made. The app
+  then stays in the system tray when its last window closes. `trayCertain` is false on Linux. null on
+  macOS; the browser has none. `createTestPlatform` has it when `capabilities.os` is either system.
+
 - `Platform.net?: Net | null` (desktop): `getText(url)` → `NetResponse { status, contentType, text,
   url }`, an https GET made by the shell, outside the page's CORS rules (feeds such as Letterboxd's
   RSS send no CORS headers). No cookies; text up to `NET_MAX_BYTES` (5 MB); public addresses only:

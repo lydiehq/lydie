@@ -318,6 +318,13 @@ const platform: Platform = {
     state: () => invoke("privacy:screen-capture"),
     setBlocked: (blocked) => invoke("privacy:set-screen-capture", { blocked }),
   },
+  keepRunning:
+    bootstrap.capabilities.os === "windows" || bootstrap.capabilities.os === "linux"
+      ? {
+          state: () => invoke("app:keep-running"),
+          setEnabled: (enabled) => invoke("app:set-keep-running", { enabled }),
+        }
+      : null,
   net: { getText: (url) => invoke("net:get-text", { url }) },
   openExternal: (url) => invoke("shell:open-external", { url }),
   setColorScheme: (scheme) => void invoke("app:set-color-scheme", { scheme }),

@@ -87,7 +87,7 @@ definePlugin({ id, name, description?, essential?, optIn?, permissions?, activat
 //   already started is not started. activate throwing removes everything it registered.
 PluginPermission = "account" | "vault" | "device" | "plugins" | "agents"   // what the plugin's app may reach:
 //   account → services.account, services.renameWorkspace; vault → services.vault; device →
-//   appLock, screenCapture, shortcuts, updater; plugins → plugins.setEnabled (throws without); agents →
+//   appLock, screenCapture, keepRunning, shortcuts, updater; plugins → plugins.setEnabled (throws without); agents →
 //   services.agents. Without the
 //   permission the member is absent. services.collab and services.about are everyone's.
 ctx: { plugin, app /* this plugin's */, fail(error) /* a lazily loaded plugin could not start:
@@ -180,6 +180,8 @@ AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, si
   //   UpdateState "available" has releaseUrl and installable); absent where the shell has none
   //   (`capabilities.updater` false: the browser, development builds)
   screenCapture?: { state() → { blocked, supported }, setBlocked(blocked) },   // privacy mode, desktop only
+  keepRunning?: KeepRunning   // { state() → { enabled, trayCertain }, setEnabled(enabled) → applied }: stays in
+  //   the tray without windows, the desktop app on Windows and Linux only
   net?: { getText(url) → { status, contentType, text, url } } }   // an https GET by the shell, outside
   //   CORS (desktop only; @lydie/platform `Net`): feeds without CORS headers. Everyone's, no permission
 HomeLeadDef { id, order?, when?(app), component({ tab }) }   // what the home page leads with, in

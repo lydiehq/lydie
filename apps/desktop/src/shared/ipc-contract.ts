@@ -7,6 +7,7 @@ import type {
   FileEntry,
   FileStat,
   FolderRef,
+  KeepRunningState,
   MenuItem,
   NetResponse,
   PickedFile,
@@ -274,6 +275,10 @@ export const invokeContract = {
   // Privacy mode (LYD-382): keep every window out of screenshots and screen sharing.
   "privacy:screen-capture": channel<ScreenCaptureState>()(none),
   "privacy:set-screen-capture": channel()(z.object({ blocked: z.boolean() }).strict()),
+
+  // Staying in the tray without windows (main/keep-running.ts; Windows and Linux).
+  "app:keep-running": channel<KeepRunningState>()(none),
+  "app:set-keep-running": channel<boolean>()(z.object({ enabled: z.boolean() }).strict()),
 
   // The app lock (LYD-383, main/app-lock.ts).
   "app-lock:state": channel<AppLockState>()(none),

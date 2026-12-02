@@ -18,6 +18,8 @@ src/shared/bootstrap.ts       per-window bootstrap passed to the preload via add
 src/shared/diagnostics-service.ts  contract of the stand-in "diagnostics" service
 src/main/index.ts             entry: single-instance lock, CLI args, protocol, security, windows, deep links
 src/main/launch-args.ts       Electron-free: what a command line asks to open (links, folders, switches)
+src/main/keep-running.ts      Electron-free: staying in the tray without windows, and the tray menu
+src/main/tray.ts              the tray icon (Windows and Linux)
 src/main/spellcheck.ts        Electron-free: the spellchecker's languages on Windows and Linux
 src/main/handlers.ts          one ipcMain.handle per contract channel (sender + zod checks in `handle`)
 src/main/ipc-validation.ts    Electron-free: parseInput, checkSender, origin policy, external URL check
@@ -189,6 +191,7 @@ bun run test:e2e          # trackpad addon + electron-vite build, then bun test 
                           # swipe.e2e.ts: two-finger swipes through the trackpad addon (macOS)
                           # second-instance.e2e.ts: Lydie started again opens a folder path,
                           #   a new window (--new-window), or nothing
+                          # keep-running.e2e.ts: staying in the tray (Windows and Linux)
                           # chat.e2e.ts: the home page's box, a message to a scripted agent (LYDIE_AGENTS),
                           #   the chat in the sidebar and not among the notes, a page the agent
                           #   writes opening beside the chat (through the chat's MCP server), a
@@ -254,9 +257,8 @@ releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no fe
   is stored in `state.json` (`quickCapture`, null = off) and registered at startup. Pressing it
   focuses the last focused app window, or reopens the last workspace (below), then sends
   "quick-capture.open". macOS keeps running with no window open, so quick capture works then too;
-  Windows and Linux quit when the last window closes (`window-all-closed`: with no window and no
-  tray icon there would be no sign Lydie is running, nor a way to quit it), so there it works
-  while a window is open.
+  Windows and Linux quit when the last window closes (`window-all-closed`) unless the app stays in
+  the tray (below), so there it works while a window or the tray icon is there.
 - The default menu (`defaultMenu` in `main/menus.ts`) leaves Mod+key combinations to the page
   where the app uses them as Notion does: its View menu has zoom and full screen but no Reload
   (Mod+R fills right in a database table); Reload is in the Developer menu on Mod+Shift+R.
@@ -289,6 +291,24 @@ releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no fe
   posts trackpad-like events into AppKit for `e2e/swipe.e2e.ts`. Three-finger swipes arrive as
   the window's `swipe` event and are delivered as the menu actions `core.back` ("left") /
   `core.forward` ("right").
+
+## Staying in the tray (Windows and Linux, LYD-495)
+
+`state.json`'s `keepRunning` (Settings → General → Desktop app, `platform.keepRunning`, off by
+default) over `app:keep-running` / `app:set-keep-running`. `main/keep-running.ts` (Electron-free)
+decides: the tray icon shows while it is on, and only while the icon exists does the app outlive
+its last window, so there is never a process without a sign of it. An icon that cannot be made
+counts as off, and turning it off with no window open quits. `main/tray.ts` makes the icon and its
+menu (Open Lydie, New window, Quick capture, Quit Lydie) from the functions the menus, the shortcut
+and `second-instance` use. With no window, a second launch or a deep link reopens the last workspace.
+
+- Linux: Electron reports no failure where nothing shows tray icons (GNOME without an extension).
+  Looking for a StatusNotifierWatcher would not settle it: Electron falls back to X11's tray, and
+  registers again when a watcher appears. So the setting's description says it (`trayCertain`).
+- The icons are `build/tray/`, imported with `?asset`, which copies them into `out/main/chunks` and
+  so into the package. They are `build/icon.png` without its margin (`sips -c 832 832`, then
+  `sips -z <n> <n>`): `tray.png` 24 px and `tray-large.png` 48 px for Linux, and `tray.ico` with
+  16, 20, 24, 32, 40 and 48 px for Windows, which picks one by the display's scale.
 
 ## App lock (LYD-383)
 
