@@ -39,10 +39,12 @@ jobs:
         include:
           - arch: x64
             runner: windows-2025
+          # Installing is slow on this runner (minutes each time): "Restart to update" is left to x64.
           - arch: arm64
             runner: windows-11-arm
+            options: --quick
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
     defaults:
@@ -67,7 +69,7 @@ jobs:
         run: bun scripts/update-test.ts build
 
       - name: Update the installed app
-        run: bun scripts/update-test.ts run nsis
+        run: bun scripts/update-test.ts run nsis ${{ matrix.options }}
 
   linux:
     name: Update Linux (x64)

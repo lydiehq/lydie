@@ -7,6 +7,7 @@
 // bun scripts/update-test.ts run <target>     nsis, appimage or deb. CI only: it installs Lydie on
 //                                             the machine and, on Windows, uses the real profile.
 //                                             Linux needs a display (xvfb-run).
+//                                             --quick: only 1 and 2 below.
 //
 // nsis and appimage:
 // 1. The server sends damaged files: the app refuses the update (sha512) and stays the old version.
@@ -79,14 +80,14 @@ function run(command: string, ...args: string[]): string {
   return result.stdout.trim();
 }
 
-// Installing on the Windows arm64 runner takes minutes (4.5 for a first install, 40 s on x64).
-const INSTALL_TIMEOUT_MS = 10 * 60_000;
+// Installing on the Windows arm64 runner has taken up to 9 minutes (under 20 s on x64).
+const INSTALL_TIMEOUT_MS = 20 * 60_000;
 
 async function waitFor(what: string, ok: () => boolean, timeoutMs = INSTALL_TIMEOUT_MS) {
   const started = Date.now();
   while (!ok()) {
     if (Date.now() - started > timeoutMs) fail(`timed out waiting: ${what}`);
-    await sleep(500);
+    await sleep(2000);
   }
   console.log(`[update] ${what} (${((Date.now() - started) / 1000).toFixed(1)} s)`);
 }
@@ -270,7 +271,24 @@ function updaterCache(): string {
   return join(base, config.updaterCacheDirName!);
 }
 
-async function test(name: string) {
+// What has used the CPU since the machine started: says why an install was slow.
+function logBusiest() {
+  if (process.platform !== "win32") return;
+  const script =
+    "Get-CimInstance Win32_Process | Sort-Object { $_.KernelModeTime + $_.UserModeTime } -Descending | " +
+    "Select-Object -First 6 | % { '{0} {1:n0} s' -f $_.Name, (($_.KernelModeTime + $_.UserModeTime) / 1e7) }";
+  const result = spawnSync(
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-Command", script],
+    {
+      encoding: "utf8",
+    },
+  );
+  console.log(`[update] busiest processes: ${result.stdout.trim().split(/\r?\n/).join(", ")}`);
+}
+
+// `quick` leaves out the full download and "Restart to update".
+async function test(name: string, quick: boolean) {
   if (!process.env.CI) fail("this installs Lydie on the machine: run it in CI");
   // The long path: Windows runners' temp folder is an 8.3 short name.
   const work = realpathSync.native(mkdtempSync(join(tmpdir(), "lydie-update-")));
@@ -353,7 +371,10 @@ async function test(name: string) {
 
   try {
     console.log(`\n== ${name}: install ${oldVersion}, server has ${newVersion}`);
+    const installing = Date.now();
     target.install("old", 1);
+    console.log(`[update] installed in ${((Date.now() - installing) / 1000).toFixed(1)} s`);
+    logBusiest();
     check(target.installedVersion() === oldVersion, `installed: ${target.installedVersion()}`);
 
     if (name === "deb") {
@@ -404,7 +425,9 @@ async function test(name: string) {
     check(updated.requests.full === 0, "the whole file was downloaded too");
     check(updated.requests.bytes < updated.requests.size / 2, "more than half was downloaded");
     await waitFor(`the installed files are ${newVersion}`, settled);
+    logBusiest();
     await verifyNew("differential download, installed on quit");
+    if (quick) return;
 
     console.log(`\n== ${name}: full download, "Restart to update"`);
     target.install("old", 2);
@@ -453,13 +476,13 @@ async function test(name: string) {
   }
 }
 
-const [command, argument] = process.argv.slice(2);
+const [command, argument, option] = process.argv.slice(2);
 if (command === "build") build();
 else if (command === "run" && argument) {
-  await test(argument);
+  await test(argument, option === "--quick");
   // A detached installer or a left-over process must not keep the job waiting.
   process.exit(process.exitCode ?? 0);
 } else {
-  console.error("usage: bun scripts/update-test.ts build | run <nsis|appimage|deb>");
+  console.error("usage: bun scripts/update-test.ts build | run <nsis|appimage|deb> [--quick]");
   process.exit(2);
 }

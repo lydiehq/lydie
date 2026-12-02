@@ -69,7 +69,7 @@ old one and runs `apps/desktop/scripts/update-test.ts`:
 
 - NSIS and AppImage: a damaged update is refused (sha512); an update is downloaded as a difference
   (range requests) and installed on quit; without ranges it is downloaded in full, and "Restart to
-  update" leaves the new version running. Afterwards the installed app says which version it is
+  update" leaves the new version running (not on Windows arm64, whose runner installs slowly). Afterwards the installed app says which version it is
   and opens the folder the old one had open.
 - `.deb`: the app offers the new version and downloads nothing; the new `.deb` installed by hand
   keeps everything.
