@@ -52,7 +52,7 @@ createLiveRegistry, liveKey, stabilize, encodeRows, applyLiveEvent   // transpor
 startApp({ backend, platform, plugins, storage?, poolSize?, holdMs?, layoutDebounceMs?, services? }): Promise<Host>
   // services → app.services; plugins turned off in Settings → Plugins (DISABLED_PLUGINS_KEY) are
   // not activated unless `essential`; `optIn` ones only when turned on there (ENABLED_PLUGINS_KEY)
-<LydieApp host sidebarFooter? banner? />
+<LydieApp host sidebarFooter? banner? framed? />
 syncUrl(host, { base, workspaceId?, history? }): () => void   // see "URLs"; browserHistory()
 appUrl(base, path, workspace?, search?, title?) → string, parseAppUrl(below, hash?) → { workspace, path },
 belowBase(base, pathname)   // also at `@lydie/app/url`, without the shell
@@ -309,6 +309,12 @@ useTitleBarInset(platform), titleBarInset
   focused tab goes to another page, on Escape, or on a tap on the backdrop. Without a hovering
   pointer (`(hover: none)`) there is no peek ledge and no `PeekHint`, and the sidebar's rows hide
   their shortcuts (`pointer-coarse:hidden`). Test: "on a phone the sidebar…" in `shell.test.tsx`.
+- **Framed** (`LydieApp`'s `framed`): the app fills a box on a page that is not its own (the
+  try-out, `apps/web`) instead of the window. The shell takes the box's height and has layout
+  containment, so `fixed` inside the shell means the box's edges (peek, toasts). Anything drawn
+  inside the shell at viewport coordinates must subtract the box's corner (`[data-framed]`; the
+  dragged tab does, `tab-drag.ts`) or be rendered in the body, as menus, dialogs and
+  `ContextMenu`'s anchor are.
 - **A pane opened beside** (`Pane` in `shell/LayoutView.tsx`) comes in from the edge it was
   opened towards (a transform and a fade over its own place, WAAPI; the panes beside it take
   their size at once). Not when the window is restored, and not with reduced motion.

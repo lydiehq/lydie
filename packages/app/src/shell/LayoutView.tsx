@@ -1132,11 +1132,13 @@ const TabButton = memo(function TabButton({
           hideDragImage(event.dataTransfer);
           const el = event.currentTarget;
           const row = [...(el.parentElement?.querySelectorAll("[role=tab]") ?? [])];
+          const frame = el.closest("[data-framed]")?.getBoundingClientRect();
           tabDrag.start({
             tabId,
             groupId,
             index: Math.max(0, row.indexOf(el)),
             rect: el.getBoundingClientRect(),
+            origin: { x: frame?.left ?? 0, y: frame?.top ?? 0 },
             x: event.clientX,
             y: event.clientY,
           });

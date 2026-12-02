@@ -27,6 +27,9 @@ type Props = {
   sidebarFooter?: ReactNode;
   // Under the content cards, for states that need the person (a session that ended, lost access).
   banner?: ReactNode;
+  // The app fills a box on a page that is not its own instead of the window: what is fixed to the
+  // window's edges (the sidebar's peek, toasts) is fixed to the box's. The box needs a height.
+  framed?: boolean;
 };
 
 // Expanded widths; both collapse to 0.
@@ -59,7 +62,7 @@ function useMediaQuery(query: string): boolean {
 // background over a content card, and the right panel as a card of its own. Sidebar and right
 // panel resize and collapse elastically (use-elastic-panel.ts). Owns window-wide keyboard handling
 // (commands, global undo).
-export function LydieApp({ host, sidebarFooter, banner }: Props) {
+export function LydieApp({ host, sidebarFooter, banner, framed = false }: Props) {
   const shell = useSyncExternalStore(host.shell.subscribe, host.shell.get);
   const narrow = useMediaQuery(NARROW);
   const noHover = useMediaQuery(NO_HOVER);
@@ -235,7 +238,12 @@ export function LydieApp({ host, sidebarFooter, banner }: Props) {
           <HostInternalContext value={host}>
             <div
               ref={shellRef}
-              className="flex h-dvh w-full overflow-hidden bg-canvas text-gray-900"
+              className={clsx(
+                "flex w-full overflow-hidden bg-canvas text-gray-900",
+                // Layout containment makes the box what fixed elements inside it are placed in.
+                framed ? "h-full contain-layout" : "h-dvh",
+              )}
+              data-framed={framed || undefined}
               style={{ "--window-corner": corner } as CSSProperties}
               data-testid="app-shell"
             >
