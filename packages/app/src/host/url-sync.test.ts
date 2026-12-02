@@ -7,6 +7,7 @@ import type { OverlayDef } from "@lydie/plugin-api";
 import { createRuntime } from "@lydie/runtime";
 import { openNodeStore } from "@lydie/store/node";
 
+import { removeTempDatabases, tempDatabase } from "../../test/temp.ts";
 import { createEventHub, createLocalBackend } from "../backend/local.ts";
 import { handledOperations } from "../backend/registry.ts";
 import { startApp } from "../start.ts";
@@ -19,6 +20,7 @@ const closers: (() => Promise<void> | void)[] = [];
 
 afterEach(async () => {
   for (const fn of closers.splice(0).reverse()) await fn();
+  await removeTempDatabases();
 });
 
 // A browser's session history: entries, a position, and popstate on traversal only.
@@ -83,9 +85,7 @@ const settingsOverlay: OverlayDef = {
 };
 
 async function setup(options: { overlays?: boolean; slug?: string } = {}) {
-  const tmp = (process.env.TMPDIR ?? "/tmp").replace(/\/$/, "");
-  const path = `${tmp}/lydie-url-${crypto.randomUUID()}.sqlite`;
-  const store = await openNodeStore({ path });
+  const store = await openNodeStore({ path: tempDatabase() });
   const hub = createEventHub();
   const runtime = createRuntime({
     ...store.ports,

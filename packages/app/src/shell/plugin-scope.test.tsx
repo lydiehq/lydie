@@ -16,6 +16,7 @@ import { openNodeStore } from "@lydie/store/node";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { useEffect } from "react";
 
+import { removeTempDatabases, tempDatabase } from "../../test/temp.ts";
 import { createEventHub, createLocalBackend } from "../backend/local.ts";
 import { handledOperations } from "../backend/registry.ts";
 import { createMemoryStorage } from "../host/stores.ts";
@@ -31,6 +32,7 @@ afterEach(async () => {
   quiet?.mockRestore();
   quiet = null;
   for (const fn of closers.splice(0).reverse()) await fn();
+  await removeTempDatabases();
 });
 
 // Failures are logged on purpose here.
@@ -42,8 +44,7 @@ async function setup(
   plugins: readonly PluginDef[],
   options: { storage?: ReturnType<typeof createMemoryStorage>; services?: HostServices } = {},
 ) {
-  const tmp = (process.env.TMPDIR ?? "/tmp").replace(/\/$/, "");
-  const store = await openNodeStore({ path: `${tmp}/lydie-scope-${crypto.randomUUID()}.sqlite` });
+  const store = await openNodeStore({ path: tempDatabase() });
   const hub = createEventHub();
   const runtime = createRuntime({
     ...store.ports,

@@ -75,8 +75,7 @@ version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
 - `web-e2e`: `apps/web` `test:e2e` and `test:e2e:links` in Chromium. The databases suites (performance
   budgets) and `test:e2e:settings` (needs a hosted core) are not run.
 - `windows-tests`: the script and package tests on Windows (`.gitattributes` gives every checkout
-  LF, whatever `core.autocrlf` says). `scripts/seed`, `@lydie/app` and `@lydie/agents` are left out
-  until their tests pass there (the job's comment says why).
+  LF, whatever `core.autocrlf` says).
 - `desktop-e2e`: `apps/desktop` `test:e2e` against the built Electron app on macOS, Linux (under
   `xvfb-run`, with AppArmor's user-namespace restriction lifted for Chromium's sandbox) and
   Windows. Suites that cannot run on an OS skip themselves there with `describe.skipIf` and a

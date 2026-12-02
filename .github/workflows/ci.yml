@@ -111,16 +111,13 @@ jobs:
       - id: install
         run: bun install --frozen-lockfile
 
-      # `bun run test` in two steps, so one run reports every failure. Left out until they pass
-      # on Windows: scripts/seed (its cleanup deletes a vault's folder while Windows still holds
-      # a file), @lydie/app (its tests put databases in "/tmp") and @lydie/agents (a test checks
-      # POSIX file modes).
+      # `bun run test` in two steps, so one run reports every failure.
       - name: Script tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: bun test ./scripts/check-boundaries.test.ts ./scripts/oxlint-plugin.test.ts
+        run: bun test --timeout 30000 ./scripts
       - name: Package tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: bun run --filter='*' --filter='!@lydie/app' --filter='!@lydie/agents' test
+        run: bun run --filter='*' test
 
   web-e2e:
     name: Web end-to-end (Chromium)

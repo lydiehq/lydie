@@ -9,6 +9,7 @@ import type { Exports } from "@lydie/runtime";
 import { createMemoryPorts } from "@lydie/runtime/memory";
 import { openNodeStore } from "@lydie/store/node";
 
+import { removeTempDatabases, tempDatabase } from "../../test/temp.ts";
 import { createEventHub, createLocalBackend } from "./local.ts";
 import { handledOperations } from "./registry.ts";
 import { applyLiveEvent, createRemoteBackend } from "./remote.ts";
@@ -20,6 +21,7 @@ const cleanup: (() => Promise<void>)[] = [];
 
 afterEach(async () => {
   for (const fn of cleanup.splice(0).reverse()) await fn();
+  await removeTempDatabases();
 });
 
 type StatusOverride = NonNullable<Parameters<typeof createLocalBackend>[0]["status"]>;
@@ -32,9 +34,7 @@ async function openLocal(
   } = {},
 ) {
   const { exports, ...backendExtra } = extra;
-  const tmp = process.env.TMPDIR ?? "/tmp";
-  const path = `${tmp.replace(/\/$/, "")}/lydie-app-${crypto.randomUUID()}.sqlite`;
-  const store = await openNodeStore({ path });
+  const store = await openNodeStore({ path: tempDatabase() });
   const hub = createEventHub();
   const { blob } = createMemoryPorts();
   const runtime = createRuntime({
@@ -57,10 +57,6 @@ async function openLocal(
   cleanup.push(async () => {
     await backend.close();
     await store.close();
-    for (const suffix of ["", "-wal", "-shm"])
-      await Bun.file(path + suffix)
-        .delete()
-        .catch(() => {});
   });
   return backend;
 }
