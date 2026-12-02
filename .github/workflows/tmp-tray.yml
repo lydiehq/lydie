@@ -76,7 +76,7 @@ jobs:
           sleep 12
           gdbus call --session -d org.kde.StatusNotifierWatcher -o /StatusNotifierWatcher -m org.freedesktop.DBus.Properties.Get org.kde.StatusNotifierWatcher RegisteredStatusNotifierItems || true
           import -window root "$RUNNER_TEMP/shots/window.png"
-          wmctrl -l; wmctrl -c v; sleep 4
+          wmctrl -l; wmctrl -c Lydie; sleep 4; wmctrl -l; echo "-- closed"
           import -window root "$RUNNER_TEMP/shots/closed.png"
           kill -0 $P && echo "still running"
           dist/linux-unpacked/lydie; sleep 6
