@@ -22,7 +22,7 @@ export { extractBody, prefixLength, readContent } from "./content.ts";
 export { deriveId } from "./ids.ts";
 export type { ExtractWorker } from "./extract-pool.ts";
 export { exportsTo } from "./exports.ts";
-export { nodeVaultFiles } from "./node-files.ts";
+export { canonicalFolder, nodeVaultFiles } from "./node-files.ts";
 export type { NodeVaultFilesOptions, WriteHooks } from "./node-files.ts";
 export type {
   FileRead,
