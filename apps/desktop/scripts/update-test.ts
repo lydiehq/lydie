@@ -89,8 +89,11 @@ async function waitFor(what: string, ok: () => boolean, timeoutMs = 120_000) {
 }
 
 function build() {
-  const platform = { win32: "--win", linux: "--linux" }[process.platform as string];
-  if (!platform) fail("only Windows and Linux: an unsigned macOS build cannot update in place");
+  // The targets by name: without them the config's own list, with both arches, wins over --<arch>.
+  const targets = { win32: ["--win", "nsis"], linux: ["--linux", "AppImage", "deb"] }[
+    process.platform as string
+  ];
+  if (!targets) fail("only Windows and Linux: an unsigned macOS build cannot update in place");
   for (const [name, version] of [
     ["old", oldVersion],
     ["new", newVersion],
@@ -103,7 +106,7 @@ function build() {
         "electron-builder",
         "--config",
         "electron-builder.config.ts",
-        platform!,
+        ...targets,
         `--${process.arch}`,
         "--publish",
         "never",
