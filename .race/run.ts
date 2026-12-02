@@ -5,7 +5,10 @@ import { join } from "node:path";
 const [ref = "worktree", runs = "50", load = "0"] = process.argv.slice(2);
 const src = join(import.meta.dir, "../packages/bridge-fs/src");
 const original = readFileSync(join(src, "bridge.ts"), "utf8");
-const test = readFileSync(join(src, "converge.test.ts"), "utf8");
+// "old" test: converge.test.ts as it was before this branch.
+const test = process.env.OLD_TEST
+  ? Bun.spawnSync(["git", "show", "0835e2f7:packages/bridge-fs/src/converge.test.ts"]).stdout.toString()
+  : readFileSync(join(src, "converge.test.ts"), "utf8");
 let bridge = original;
 if (ref !== "worktree") {
   bridge = Bun.spawnSync(["git", "show", `${ref}:packages/bridge-fs/src/bridge.ts`]).stdout.toString();
@@ -36,12 +39,20 @@ function raceProbe(root: string, entry: Entry) {
   console.log("RACE purge " + kind + " fm=" + entry.fmId + " " + entry.key);
 }
 `;
-const harness = test.slice(0, test.indexOf("for (const seed of [1, 2, 3, 4])")) + `
+const traced = (t: string) => t
+  .replace('    switch (action) {', '    const trace = (x: string) => log.push(i + " " + action + " " + x + " " + (doc ? doc.id.slice(-6) + "=" + vault.bridge.pathOf(doc.id) : "-"));\n    trace(token);\n    switch (action) {')
+  .replace('  const tokens: string[] = [];', '  const tokens: string[] = [];\n  const log: string[] = [];\n  traces.push(log);')
+  .replace('async function run(seed', 'const traces: string[][] = [];\nasync function run(seed');
+const harness0 = test.slice(0, test.indexOf("for (const seed of [1, 2, 3, 4])")) + `
 for (let n = 0; n < Number(process.env.RUNS); n++) {
   const seed = n % 2 === 0 ? 5 : 1000 + n;
-  test("race seed " + seed + " #" + n, () => run(seed, 150, true), 60_000);
+  test("race seed " + seed + " #" + n, async () => {
+    try { await run(seed, 150, true); } catch (e) { console.log("TRACE #" + n + "\\n  " + traces.at(-1)!.join("\\n  ")); throw e; }
+    finally { traces.length = 0; }
+  }, 60_000);
 }
 `;
+const harness = traced(harness0);
 const hp = join(src, "zz-race.test.ts");
 const burners = Array.from({ length: Number(load) }, () => Bun.spawn([process.execPath, "-e", "for(;;);"]));
 try {

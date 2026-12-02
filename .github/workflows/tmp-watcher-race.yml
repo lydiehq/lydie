@@ -21,10 +21,10 @@ jobs:
         with:
           bun-version: "1.4.4"
       - run: bun install --frozen-lockfile
-      - run: bun .race/run.ts 644de2b8 100 0
+      - run: bun .race/run.ts worktree 100 0
       - run: bun .race/run.ts 0835e2f7 100 0
-      - run: bun .race/run.ts 644de2b8 60 6
-      - run: bun .race/run.ts 0835e2f7 60 6
+        env:
+          OLD_TEST: "1"
       - if: always()
         uses: actions/upload-artifact@v7
         with:
