@@ -246,6 +246,49 @@ test("writes pages, links, collections, values and files", async () => {
   expect(ship?.document.properties).toEqual({ Status: "Blocked", Estimate: 3 });
 });
 
+test("embeds collections a title cannot name by id, and sets a collection's templates", async () => {
+  const backend = await open();
+  const [page, tasksA, tasksB, odd, weekly] = Array.from({ length: 5 }, newImportId) as [
+    string,
+    string,
+    string,
+    string,
+    string,
+  ];
+  const collection = (id: string, title: string, templates?: string[]) => ({
+    id,
+    parentId: page,
+    title,
+    markdown: "",
+    database: { properties: [], ...(templates ? { templates } : {}) },
+  });
+  const embeds = [tasksA, tasksB, odd].map((id) => `![[${importDatabaseEmbed(id)}]]`);
+  await runImport(
+    { backend, workspace: backend.info },
+    {
+      rootTitle: "Notion",
+      pages: [
+        { id: page, parentId: null, title: "Home", markdown: `${embeds.join("\n\n")}\n` },
+        collection(tasksA, "Tasks", [weekly]),
+        collection(tasksB, "Tasks"),
+        collection(odd, "To do / doing"),
+        { id: weekly, parentId: tasksA, title: "Weekly", markdown: "Every week:\n" },
+      ],
+      files: [],
+      warnings: [],
+    },
+  );
+  const [home] = await backend.query("doc.get", { id: page, includeBody: true });
+  expect(home?.body?.markdown).toBe(
+    `![[${tasksA}.base]]\n\n![[${tasksB}.base]]\n\n![[${odd}.base]]\n`,
+  );
+  // What an embed shows is what its link resolved to.
+  const links = await backend.query("doc.links", { id: page });
+  expect(links.map((l) => l.target?.id)).toEqual([tasksA, tasksB, odd]);
+  const [tasks] = await backend.query("database.get", { id: tasksA });
+  expect(tasks?.database.config.templateIds).toEqual([weekly]);
+});
+
 test("stops between steps, keeping what was written", async () => {
   const backend = await open();
   const controller = new AbortController();

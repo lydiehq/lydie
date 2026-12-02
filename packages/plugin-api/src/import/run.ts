@@ -277,6 +277,19 @@ export async function runImport(
         });
       }
     }
+    if (page.database!.templates?.length) {
+      try {
+        await backend.ops.database.update(
+          { id: page.id, templateIds: page.database!.templates },
+          write,
+        );
+      } catch (error) {
+        warnings.push({
+          source: page.title,
+          message: `Its templates came in as pages: ${message(error)}`,
+        });
+      }
+    }
     added.set(page.id, properties);
     result.databases++;
     report("databases", index + 1);
