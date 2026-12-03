@@ -115,16 +115,30 @@ async function pickStarter(name: string) {
   await dialog.waitFor({ state: "detached" });
 }
 
-// The palette's "New collection", opened. The page before it may show a collection of its own
-// (Getting started does), so this waits for the new one's page.
+// A new collection opens with its title selected, so typing names it.
+async function titleSelected(title: string) {
+  const field = focused().getByLabel("Title", { exact: true });
+  await until(
+    async () =>
+      (await field.count()) === 1 &&
+      (await field.evaluate(
+        (el: HTMLTextAreaElement, title) =>
+          el === document.activeElement &&
+          el.value === title &&
+          el.selectionEnd - el.selectionStart === title.length,
+        title,
+      )),
+    10_000,
+    `"${title}" selected`,
+  );
+}
+
+// The palette's "New collection", blank, once it is open and done taking the focus (the page before
+// it may show a collection of its own: Getting started does).
 async function newCollection(): Promise<string> {
   await api(`(host) => host.app.runCommand("databases.new")`);
   await pickStarter("Blank");
-  await until(
-    async () => (await focused().getByTestId("doc-view").getAttribute("data-collection")) !== null,
-    5000,
-    "collection opened",
-  );
+  await titleSelected("Untitled collection");
   await database().waitFor();
   return (await database().getAttribute("data-database-id"))!;
 }
@@ -979,21 +993,7 @@ describe("templates and starters", () => {
         await shot("starters");
       }
       await pickStarter(starter);
-      // Opened with its title selected, so typing names it.
-      const title = focused().getByLabel("Title", { exact: true });
-      await until(
-        async () =>
-          (await title.count()) === 1 &&
-          (await title.evaluate(
-            (el: HTMLTextAreaElement, opened) =>
-              el === document.activeElement &&
-              el.value === opened &&
-              el.selectionEnd - el.selectionStart === opened.length,
-            opened,
-          )),
-        5000,
-        `${starter} title selected`,
-      );
+      await titleSelected(opened);
       const tabs = database().getByRole("tab");
       await tabs.first().waitFor();
       expect(await texts(tabs)).toEqual(views);
