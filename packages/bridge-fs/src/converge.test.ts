@@ -19,7 +19,8 @@ import { readContent } from "./content.ts";
 import { cleanup, fixtureVault, openTestVault } from "./test-utils.ts";
 import type { Vault } from "./vault.ts";
 
-afterEach(cleanup);
+// Closing writes and deletes hundreds of files: as much time as the tests get, for a disk that stalls.
+afterEach(cleanup, 60_000);
 
 function rng(seed: number) {
   let s = seed >>> 0;
