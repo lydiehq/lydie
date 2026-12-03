@@ -21,29 +21,18 @@ import {
   FloatingCard,
   LinkRegular,
   smoothScroll,
-  Tooltip,
-  TooltipTrigger,
   UnlinkRegular,
 } from "@lydie/plugin-api/ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
-import {
-  applyLink,
-  canConvert,
-  convert,
-  copyTextOf,
-  currentHit,
-  labelOf,
-  targetTextOf,
-  unlink,
-} from "./actions.ts";
+import { applyLink, copyTextOf, currentHit, labelOf, targetTextOf, unlink } from "./actions.ts";
 import { anchorFor, hitAt, linkStoreOf } from "./extension.ts";
 import type { LinkHit, LinkStore, LinkUiState } from "./extension.ts";
 import {
   DocPreview,
   ExternalPreview,
   IconAction,
-  OpenButtons,
+  OpenButton,
   UnresolvedPreview,
   useResolved,
 } from "./LinkCard.tsx";
@@ -441,7 +430,7 @@ function LinkMenu({
           Create note
         </Button>
       ) : (
-        <OpenButtons
+        <OpenButton
           path={
             resolved.state === "found"
               ? docPath(resolved.id, {
@@ -486,22 +475,6 @@ function LinkMenu({
       >
         <LinkRegular aria-hidden className="size-3.5" />
       </IconAction>
-      {editable && canConvert(hit) && (
-        // The brackets are a glyph, not a label: it gets a tooltip like the icon buttons.
-        <TooltipTrigger>
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-label={hit.kind === "wiki" ? "Convert to Markdown link" : "Convert to wiki link"}
-            onPress={run(() => convert(editor, hit))}
-          >
-            {hit.kind === "wiki" ? "[ ]( )" : "[[ ]]"}
-          </Button>
-          <Tooltip placement="top" offset={8}>
-            {hit.kind === "wiki" ? "Convert to Markdown link" : "Convert to wiki link"}
-          </Tooltip>
-        </TooltipTrigger>
-      )}
       {editable && (
         <IconAction label="Remove link" onPress={run(() => unlink(editor, hit))}>
           <UnlinkRegular aria-hidden className="size-3.5" />

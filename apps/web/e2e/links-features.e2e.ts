@@ -182,16 +182,21 @@ describe("link preview and menu", () => {
     await shot("split");
   });
 
-  test("menu buttons open in a new tab and to the side", async () => {
+  test("the menu opens the page here, and offers only open, edit, copy and remove", async () => {
     await note("Gamma", "Gamma body");
     await note("Delta", "Link [[Gamma]] here");
     await link("Gamma").click();
-    await menu().getByRole("button", { name: "Open in new tab" }).click();
-    await until(async () => (await tabs(page).count()) === 2, 3000, "new tab");
-    await tabs(page).filter({ hasText: "Delta" }).click();
-    await link("Gamma").click();
-    await menu().getByRole("button", { name: "Open to the side" }).click();
-    await until(async () => (await paneCount()) === 2, 3000, "split");
+    const open = menu().getByRole("link", { name: "Open" });
+    await open.waitFor();
+    expect(
+      await menu()
+        .getByRole("button")
+        .evaluateAll((buttons) => buttons.map((b) => b.getAttribute("aria-label"))),
+    ).toEqual(["Edit link", "Copy link", "Remove link"]);
+    await shot("menu");
+    await open.click();
+    await until(async () => (await focusedTitle()) === "Gamma", 3000, "opened");
+    expect(await tabs(page).count()).toBe(1);
   });
 
   test("keyboard: Mod+K beside or over a hovered link opens the palette; on a selected link, the menu", async () => {
@@ -250,7 +255,7 @@ describe("link preview and menu", () => {
     ).toBeTrue();
   });
 
-  test("edit a link's target with heading autocomplete, copy, convert and unlink", async () => {
+  test("edit a link's target with heading autocomplete, copy and unlink", async () => {
     await note("Omega", "## First", "a", "## Second", "b");
     await note("Psi", "go [[Omega]] end");
     await link("Omega").click();
@@ -271,13 +276,6 @@ describe("link preview and menu", () => {
     await clickAgain(link("Omega > Second"));
     await menu().getByRole("button", { name: "Copy link" }).click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("[[Omega#Second]]");
-
-    await clickAgain(link("Omega > Second"));
-    await menu().getByRole("button", { name: "Convert to Markdown link" }).click();
-    await activeEditor(page).locator("a[href='Omega.md#Second']").waitFor();
-    await clickAgain(activeEditor(page).locator("a[href='Omega.md#Second']"));
-    await menu().getByRole("button", { name: "Convert to wiki link" }).click();
-    await link("Omega > Second").waitFor();
 
     await clickAgain(link("Omega > Second"));
     await menu().getByRole("button", { name: "Remove link" }).click();
