@@ -195,12 +195,12 @@ export function DocView({ tab }: ViewProps) {
           className="pointer-events-none absolute inset-x-0 top-0 -z-10"
         />
       )}
-      {/* The breadcrumbs sit in the middle between two equal columns; when the trail is long
-          the left one gives way first, as the actions never shrink below their width. */}
+      {/* The breadcrumbs start at the left and take the room the actions leave; a long trail
+          truncates, as the actions never shrink. */}
       <div
         ref={bar}
         data-testid="page-bar"
-        className={`flex h-9 shrink-0 items-center gap-2 pr-2 ${
+        className={`flex h-9 shrink-0 items-center gap-2 px-2 ${
           overlay ? `absolute inset-x-0 top-0 z-10 ${INK}` : ""
         }`}
       >
@@ -213,9 +213,8 @@ export function DocView({ tab }: ViewProps) {
         )}
         {!bare && (
           <>
-            <div aria-hidden className="flex-1 basis-0" />
             <Breadcrumbs doc={ref} />
-            <div className="flex flex-1 basis-0 items-center justify-end gap-1">
+            <div className="flex shrink-0 items-center gap-1">
               <DocumentSlots slot="actions" docId={route.id} />
               <PageMenu doc={ref} fullWidth={fullWidth} />
             </div>

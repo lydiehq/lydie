@@ -4,10 +4,10 @@ import {
   channelFileName,
   channelOf,
   compareVersions,
+  newerReleaseTags,
   oldBlockMapPath,
   parseAppUpdateConfig,
   parseVersion,
-  pickReleaseTag,
   releaseTagsFromAtom,
   resolveGithubFeed,
   updateMethod,
@@ -130,7 +130,7 @@ describe("parseAppUpdateConfig", () => {
   });
 });
 
-describe("pickReleaseTag", () => {
+describe("newerReleaseTags", () => {
   const tags = releaseTagsFromAtom(
     atom(
       "v2.0.0",
@@ -154,15 +154,24 @@ describe("pickReleaseTag", () => {
   });
 
   test("an alpha build stays on alpha, even when a newer stable or beta is first in the feed", () => {
-    expect(pickReleaseTag(tags, "2.0.0-alpha.1")).toBe("v2.0.0-alpha.10");
+    expect(newerReleaseTags(tags, "2.0.0-alpha.1")).toEqual([
+      "v2.0.0-alpha.10",
+      "v2.0.0-alpha.9",
+      "v2.0.0-alpha.2",
+    ]);
   });
 
   test("a beta build only sees betas", () => {
-    expect(pickReleaseTag(tags, "2.0.0-beta.1")).toBe("v2.1.0-beta.1");
+    expect(newerReleaseTags(tags, "2.0.0-beta.1")).toEqual(["v2.1.0-beta.1"]);
+  });
+
+  test("only versions newer than the running one", () => {
+    expect(newerReleaseTags(tags, "2.0.0-alpha.9")).toEqual(["v2.0.0-alpha.10"]);
+    expect(newerReleaseTags(tags, "2.0.0-alpha.10")).toEqual([]);
   });
 
   test("no release on the channel", () => {
-    expect(pickReleaseTag(tags, "2.0.0-rc.1")).toBeNull();
+    expect(newerReleaseTags(tags, "2.0.0-rc.1")).toEqual([]);
   });
 });
 
@@ -212,13 +221,33 @@ describe("oldBlockMapPath", () => {
 });
 
 describe("resolveGithubFeed", () => {
+  const mac = { platform: "darwin", arch: "arm64" };
+  const releases = "https://github.com/lydiehq/lydie/releases";
+
+  // GitHub with these tags in its feed, of which `released` have their files published.
+  function github(tags: string[], released: string[], requested: string[] = []) {
+    return async (url: string) => {
+      requested.push(url);
+      if (url === `${releases}.atom`) return atom(...tags);
+      return released.some((tag) => url === `${releases}/download/${tag}/alpha-mac.yml`)
+        ? "version: x"
+        : null;
+    };
+  }
+
   test("a prerelease reads its channel file from the newest release on its channel", async () => {
     const requested: string[] = [];
-    const feed = await resolveGithubFeed(config, "2.0.0-alpha.1", async (url) => {
-      requested.push(url);
-      return atom("v2.0.0", "v2.0.0-alpha.3", "v2.0.0-alpha.2");
-    });
-    expect(requested).toEqual(["https://github.com/lydiehq/lydie/releases.atom"]);
+    const tags = ["v2.0.0", "v2.0.0-alpha.3", "v2.0.0-alpha.2"];
+    const feed = await resolveGithubFeed(
+      config,
+      "2.0.0-alpha.1",
+      mac,
+      github(tags, tags, requested),
+    );
+    expect(requested).toEqual([
+      `${releases}.atom`,
+      `${releases}/download/v2.0.0-alpha.3/alpha-mac.yml`,
+    ]);
     expect(feed).toEqual({
       url: "https://github.com/lydiehq/lydie/releases/download/v2.0.0-alpha.3",
       channel: "alpha",
@@ -227,7 +256,7 @@ describe("resolveGithubFeed", () => {
   });
 
   test("a release reads latest-mac.yml of GitHub's latest release, without the feed", async () => {
-    const feed = await resolveGithubFeed(config, "2.0.0", async () => {
+    const feed = await resolveGithubFeed(config, "2.0.0", mac, async () => {
       throw new Error("not fetched");
     });
     expect(feed).toEqual({
@@ -237,13 +266,34 @@ describe("resolveGithubFeed", () => {
     });
   });
 
+  test("skips tags without a published release, which GitHub's feed lists too", async () => {
+    const tags = ["v2.0.0-alpha.5", "v2.0.0-alpha.4", "v2.0.0-alpha.3"];
+    const fetchText = github(tags, ["v2.0.0-alpha.3"]);
+    const feed = await resolveGithubFeed(config, "2.0.0-alpha.2", mac, fetchText);
+    expect(feed?.url).toBe(`${releases}/download/v2.0.0-alpha.3`);
+    expect(await resolveGithubFeed(config, "2.0.0-alpha.3", mac, fetchText)).toBeNull();
+    // The running version's own release is not published yet.
+    expect(await resolveGithubFeed(config, "2.0.0-alpha.5", mac, fetchText)).toBeNull();
+  });
+
   test("null when the channel has no published release", async () => {
-    expect(await resolveGithubFeed(config, "2.0.0-alpha.1", async () => atom())).toBeNull();
+    expect(await resolveGithubFeed(config, "2.0.0-alpha.1", mac, github([], []))).toBeNull();
+  });
+
+  test("a failed request is an error, not an absent release", async () => {
+    const fetchText = async (url: string) => {
+      if (url.endsWith(".atom")) return atom("v2.0.0-alpha.3");
+      throw new Error("HTTP 503");
+    };
+    expect(resolveGithubFeed(config, "2.0.0-alpha.1", mac, fetchText)).rejects.toThrow("503");
+    expect(resolveGithubFeed(config, "2.0.0-alpha.1", mac, async () => null)).rejects.toThrow(
+      "404",
+    );
   });
 
   test("needs a repository", async () => {
     expect(
-      resolveGithubFeed({ provider: "github" }, "2.0.0-alpha.1", async () => atom()),
+      resolveGithubFeed({ provider: "github" }, "2.0.0-alpha.1", mac, async () => atom()),
     ).rejects.toThrow("no GitHub repository");
   });
 });

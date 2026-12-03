@@ -5,9 +5,11 @@
 // release by surprise. Instead each check resolves one release here and reads it as a generic feed:
 // - a stable build (2.0.0) reads its channel file (latest-mac.yml on macOS) from /releases/latest,
 //   which GitHub points at the newest published non-prerelease;
-// - a prerelease build (2.0.0-alpha.1, channel "alpha") reads the releases Atom feed, takes the
-//   highest version with the same prerelease id and reads alpha-mac.yml from that release.
-// Drafts are in neither, so a draft release reaches nobody until it is published.
+// - a prerelease build (2.0.0-alpha.1, channel "alpha") reads the releases Atom feed and takes the
+//   highest newer version with the same prerelease id whose release has this platform's channel
+//   file (alpha-mac.yml). The feed also lists tags without a published release: a version that is
+//   still being built, a draft, or one that was never released.
+// Drafts' files are in neither, so a draft release reaches nobody until it is published.
 //
 // One release carries every platform's channel file (`channelFileName`): the resolved release is
 // the same for all of them, and electron-updater adds the platform part to the channel itself.
@@ -108,18 +110,19 @@ export function releaseTagsFromAtom(xml: string): string[] {
   return tags;
 }
 
-// The highest tag on the same channel as `currentVersion`, or null when there is none.
-export function pickReleaseTag(tags: readonly string[], currentVersion: string): string | null {
+// The tags newer than `currentVersion` on its channel, highest first.
+export function newerReleaseTags(tags: readonly string[], currentVersion: string): string[] {
   const current = parseVersion(currentVersion);
-  if (!current) return null;
+  if (!current) return [];
   const channel = channelOf(current);
-  let best: { tag: string; version: Version } | null = null;
-  for (const tag of tags) {
-    const version = parseVersion(tag);
-    if (!version || channelOf(version) !== channel) continue;
-    if (!best || compareVersions(version, best.version) > 0) best = { tag, version };
-  }
-  return best?.tag ?? null;
+  return tags
+    .flatMap((tag) => {
+      const version = parseVersion(tag);
+      if (!version || channelOf(version) !== channel) return [];
+      return compareVersions(version, current) > 0 ? [{ tag, version }] : [];
+    })
+    .sort((a, b) => compareVersions(b.version, a.version))
+    .map(({ tag }) => tag);
 }
 
 // How a build gets its updates:
@@ -168,12 +171,14 @@ export function oldBlockMapPath(path: string, installedVersion: string): string 
   );
 }
 
-export type FetchText = (url: string) => Promise<string>;
+// Null when there is nothing at the URL (404); throws on any other failure.
+export type FetchText = (url: string) => Promise<string | null>;
 
-// The feed for a `provider: github` app-update.yml, or null when the channel has no release yet.
+// The feed for a `provider: github` app-update.yml, or null when the channel has no newer release.
 export async function resolveGithubFeed(
   config: AppUpdateConfig,
   currentVersion: string,
+  target: { readonly platform: string; readonly arch: string },
   fetchText: FetchText,
 ): Promise<ResolvedFeed | null> {
   const { owner, repo } = config;
@@ -186,8 +191,14 @@ export async function resolveGithubFeed(
   if (channel === "latest") {
     return { url: `${base}/latest/download`, channel, releaseUrl: `${base}/latest` };
   }
-  const tag = pickReleaseTag(releaseTagsFromAtom(await fetchText(`${base}.atom`)), currentVersion);
-  if (!tag) return null;
-  const path = encodeURIComponent(tag);
-  return { url: `${base}/download/${path}`, channel, releaseUrl: `${base}/tag/${path}` };
+  const atom = await fetchText(`${base}.atom`);
+  if (atom === null) throw new Error(`${base}.atom: HTTP 404`);
+  const file = channelFileName(channel, target.platform, target.arch);
+  for (const tag of newerReleaseTags(releaseTagsFromAtom(atom), currentVersion)) {
+    const path = encodeURIComponent(tag);
+    const url = `${base}/download/${path}`;
+    if ((await fetchText(`${url}/${file}`)) === null) continue;
+    return { url, channel, releaseUrl: `${base}/tag/${path}` };
+  }
+  return null;
 }
