@@ -12,8 +12,6 @@ jobs:
       fail-fast: false
       matrix:
         part: [1, 2, 3, 4, 5, 6]
-    env:
-      BASE: ${{ matrix.part }}000
     steps:
       - uses: actions/checkout@v7
         with:
@@ -23,11 +21,5 @@ jobs:
         with:
           bun-version: "1.4.4"
       - run: bun install --frozen-lockfile
-      - run: bun .race/run.ts new 25
-      - run: bun .race/run.ts old 25
-      - run: bun .race/run.ts new 25
-        env:
-          BASE: ${{ matrix.part }}500
-      - run: bun .race/run.ts old 25
-        env:
-          BASE: ${{ matrix.part }}500
+      - run: bun .race/run.ts new 50
+      - run: bun .race/run.ts old 50
