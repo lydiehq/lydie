@@ -15,10 +15,9 @@ import {
 } from "@lydie/plugin-api/ui";
 import { useMemo, useSyncExternalStore } from "react";
 
+import { commentsOf } from "./comments.ts";
 import { ThreadsExtension } from "./extension.ts";
 import { startDraft, startPageDraft, ThreadsLayer } from "./Layer.tsx";
-import { commentsOf } from "./pencil.ts";
-import { PencilBar } from "./Pencil.tsx";
 import { editorOf, resolvedShownIn, setResolvedShown, SHOWN_KEY, subscribe } from "./store.ts";
 
 const SHOW = "show";
@@ -113,12 +112,6 @@ export const threadsPlugin = definePlugin({
       slot: "actions",
       order: 5,
       component: CommentsButton,
-    });
-    ctx.documents.register({
-      id: "threads.pencil",
-      slot: "header",
-      order: 50,
-      component: PencilBar,
     });
     ctx.commands.register({
       id: "threads.comment",

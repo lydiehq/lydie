@@ -553,20 +553,5 @@ hosted core (which runs these handlers).
 - Threads stay when their document goes to the trash and are removed by `purgeDocuments`.
 - Thread events are activity on the document (`activityTarget`).
 - Undo: every mutation is `"inverse"`; aspects `body`, `anchor`, `resolved` (`history.ts`).
-- Pencil (edit threads, `recordEditMarks`, `pencil.ts`): when an agent's `doc.updateBody` changes
-  a body that was not empty, each passage it wrote becomes a `kind: "edit"` thread (empty body,
-  the agent as author, its session). Passages come from a word-level diff of the plain texts
-  (`insertedPassages`: punctuation as its own token, common start and end trimmed, LCS on the
-  middle up to 4M cells and otherwise the whole middle, runs joined across spaces but never a line
-  break, punctuation-only runs dropped, at most `MAX_EDIT_MARKS` (30, the largest) of at most
-  `MAX_MARK_QUOTE` (4000) characters). Every write path that ends in `doc.updateBody` gets them
-  (`doc.update`, `database.writeRows` with markdown, `inbox.capture`); `doc.create` does not.
-  Each mark records `thread.delete` as an inverse, so undo and session undo take them with the
-  text, and emits a quiet `thread.created` (no activity row of its own). Nothing is marked for
-  people or the system, or while undoing: `ctx.undoing` is set for every recorded inverse
-  (`history.undo`/`redo`, and `history.undoSession` through `exec(op, input, { undo: true })`),
-  so an agent undoing its session does not mark the text it puts back.
-- The marks are pinned into the logged input under `EDIT_MARKS_KEY` (`editMarks`), a key outside
-  the input schema: no caller can pass marks, and a replay of the log (the hosted core applying
-  an upload) records exactly those (`recordEditMarks(…, replay)`), never computing its own.
-  Tests: `pencil.test.ts`, `edit-marks.test.ts`.
+- Edit threads (`kind: "edit"`) are left over from earlier versions, which marked what an agent
+  wrote. Nothing records them any more; `openThreads` and `thread.list` leave them out.

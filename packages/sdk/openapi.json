@@ -10467,8 +10467,8 @@
             "required": true,
             "schema": {
               "type": "string",
-              "enum": ["reading-list"],
-              "description": "Which template: reading-list (reading list)."
+              "enum": ["reading-list", "recipes"],
+              "description": "Which template: reading-list (reading list), recipes (recipe book)."
             }
           }
         ],

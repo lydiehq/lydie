@@ -231,8 +231,7 @@ export const docUpdateBody = defineOperation({
   destructive: false,
   idempotent: false,
   undo: "inverse",
-  // thread.created: an agent's change to a page records each passage it wrote as an edit thread.
-  emits: ["doc.bodyUpdated", "thread.created"],
+  emits: ["doc.bodyUpdated"],
   rest: { method: "PATCH", path: "/documents/{id}/body" },
   mcp: { none: "update_doc changes the body, with the title and properties." },
   cli: { command: ["doc", "write"], args: ["id"] },

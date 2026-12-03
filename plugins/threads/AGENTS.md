@@ -61,17 +61,7 @@ and people always create `comment`.
   threads, and a menu: "Comment on this page", "Show comments" (device setting `shown`:
   highlights and margin) and "Show resolved (n)" (per tab, `store.ts`).
 - Commands: "Add a comment" (Mod+Alt+M), "Show or hide comments".
-- **Pencil** (`pencil.ts`, `Pencil.tsx`): an edit thread (`kind: "edit"`, recorded by the runtime
-  when an agent changes a page's body) is a passage no person has reviewed. The same extension
-  tracks it, drawn as `PENCIL` (graphite text on a wavy line, `[data-pencil]`) whether or not
-  comments are shown; it is never a comment (`commentsOf`: not in the margin or the count).
-  A click opens `PencilCard` (`role="dialog"` "Written in pencil": the agent, when, Keep and
-  Erase). Keep resolves it; Erase deletes the passage in one editor transaction (`eraseRanges`: a
-  whole block goes with its list or quote when nothing else is in it, a passage in a paragraph
-  takes one space with it), so Cmd+Z brings the text back, then resolves it (`history: false`).
-  `PencilBar` (`documents` "header" slot, `data-testid="pencil-bar"`): "Claude wrote 3 passages in
-  pencil" (passages the editor found), Keep all (one undoable `backend.transaction`) and Erase all.
-  Without edit access (view, comment) there are no buttons. Words in the UI: pencil, Keep, Erase.
+- Edit threads (`kind: "edit"`, left over from earlier versions) are never shown (`commentsOf`).
 
 ## Not yet
 
@@ -82,7 +72,7 @@ and people always create `comment`.
 ## Tests
 
 `bun --filter=@lydie/plugin-threads run test` (`text.test.ts`, `people.test.ts`,
-`margin.test.ts`, `extension.test.ts`, `pencil.test.ts`). In a browser: `bun run test:e2e:threads` in `apps/web` (`e2e/threads.e2e.ts`,
+`margin.test.ts`, `extension.test.ts`). In a browser: `bun run test:e2e:threads` in `apps/web` (`e2e/threads.e2e.ts`,
 local mode: the margin, focus, a second draft, the page, hiding, a narrow page) and
 `bun run test:e2e:threads:hosted` (`e2e/threads-hosted.e2e.ts`: a guest with comment access,
 against the running core).
