@@ -9,7 +9,7 @@ import {
   PickerDialog,
   Table2Regular,
 } from "@lydie/plugin-api/ui";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import {
   COLLECTION_STATE_KEY,
@@ -21,32 +21,67 @@ import { exportOpenView, hasOpenView } from "./export-target.ts";
 import { InlineDatabase, isBaseTarget } from "./InlineDatabase.tsx";
 import { AutomationsOverlay, preloadDatabaseViews } from "./lazy.tsx";
 import { collectionSlashItems } from "./slash.ts";
+import type { Starter } from "./starters.ts";
 import { TemplateBanner } from "./TemplateBanner.tsx";
 import { watchDatabases } from "./watch.ts";
 
-async function uniqueTitle(app: AppApi, base: string): Promise<string> {
+async function uniqueTitles(app: AppApi, bases: readonly string[]): Promise<string[]> {
   const taken = new Set(
     (await app.backend.query("database.list", { workspaceId: app.workspace.workspaceId })).map(
       (d) => d.title.toLowerCase(),
     ),
   );
-  let title = base;
-  for (let i = 2; taken.has(title.toLowerCase()); i++) title = `${base} ${i}`;
-  return title;
+  return bases.map((base) => {
+    let title = base;
+    for (let i = 2; taken.has(title.toLowerCase()); i++) title = `${base} ${i}`;
+    taken.add(title.toLowerCase());
+    return title;
+  });
+}
+
+async function uniqueTitle(app: AppApi, base: string): Promise<string> {
+  return (await uniqueTitles(app, [base]))[0]!;
 }
 
 function currentDocId(app: AppApi): string | null {
   return docIdOf(app.activeTab()?.path);
 }
 
-async function createCollection(app: AppApi, parentId: string | null) {
-  // Embeds find a collection by title, so a new one gets a title no other collection has.
-  const title = await uniqueTitle(app, "Untitled collection");
-  const created = await app.backend.ops.database.create(
-    { workspaceId: app.workspace.workspaceId, parentId, title },
-    { scope: app.historyScope(), label: "New collection" },
-  );
-  return { id: created.database.id, title };
+// Asks what to start from (`StarterPicker.tsx`), makes it under `parentId` and hands over the
+// collection to show.
+async function newCollection(
+  app: AppApi,
+  parentId: string | null,
+  onCreated: (created: { id: string; title: string }) => void,
+) {
+  const [{ starters }, { startCollection }] = await Promise.all([
+    import("./starters.ts"),
+    import("./start-collection.ts"),
+  ]);
+  const onPick = (starter: Starter) => {
+    const create = async () => {
+      // Embeds find a collection by title, so a new one gets a title no other collection has.
+      const titles = await uniqueTitles(
+        app,
+        starter.collections.map((c) => c.title),
+      );
+      onCreated(
+        await startCollection(app.backend, starter, {
+          parentId,
+          scope: app.historyScope(),
+          titles: new Map(starter.collections.map((c, i) => [c.key, titles[i]!])),
+        }),
+      );
+    };
+    void create().catch(fail(app, "Could not create the collection"));
+  };
+  app.overlays.open("databases.starters", { starters: starters(localToday()), onPick });
+}
+
+function localToday(): string {
+  const now = new Date();
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
 }
 
 // A sheet: a collection whose rows have a name and values but no page (`rows: "records"`). Its
@@ -60,14 +95,13 @@ async function createSheet(app: AppApi) {
   return created.database.id;
 }
 
-// A new collection opens with its title focused; the placeholder name is selected so typing
-// replaces it (the title field only does that itself for "Untitled").
-function selectTitle(tries = 30) {
+// A new collection opens with its title focused; its name is selected so typing replaces it (the
+// title field only does that itself for "Untitled").
+function selectTitle(title: string, tries = 30) {
   requestAnimationFrame(() => {
     const field = document.activeElement;
-    if (field instanceof HTMLTextAreaElement && /^Untitled collection/.test(field.value))
-      field.select();
-    else if (tries > 0) selectTitle(tries - 1);
+    if (field instanceof HTMLTextAreaElement && field.value === title) field.select();
+    else if (tries > 0) selectTitle(title, tries - 1);
   });
 }
 
@@ -167,6 +201,16 @@ function CollectionPicker({ close, props }: { close: () => void; props: unknown 
   );
 }
 
+const StarterPicker = lazy(() => import("./StarterPicker.tsx"));
+
+function LazyStarterPicker(props: { close: () => void; props: unknown }) {
+  return (
+    <Suspense fallback={null}>
+      <StarterPicker {...props} />
+    </Suspense>
+  );
+}
+
 export const databasesPlugin = definePlugin({
   id: "databases",
   name: "Collections",
@@ -190,14 +234,15 @@ export const databasesPlugin = definePlugin({
     ctx.overlays.register({ id: "databases.pick", component: CollectionPicker });
     // Props: `AutomationsProps` (AutomationsDialog.tsx).
     ctx.overlays.register({ id: "databases.automations", component: AutomationsOverlay });
+    ctx.overlays.register({ id: "databases.starters", component: LazyStarterPicker });
     const app = ctx.app;
     ctx.editor.register({
       slashItems: collectionSlashItems({
         // A new collection under this page, shown here; the embed opens it as a page.
         newCollection: (editor) => {
-          void createCollection(app, currentDocId(app))
-            .then(({ title }) => embed(editor, title))
-            .catch(fail(app, "Could not create the collection"));
+          void newCollection(app, currentDocId(app), ({ title }) => embed(editor, title)).catch(
+            fail(app, "Could not create the collection"),
+          );
         },
         viewOfCollection: (editor) => {
           app.overlays.open("databases.pick", {
@@ -213,12 +258,10 @@ export const databasesPlugin = definePlugin({
       group: "Collection",
       operation: "database.create",
       async run({ app }) {
-        await createCollection(app, null)
-          .then(({ id }) => {
-            app.openDoc(id, { state: { focusTitle: true } });
-            selectTitle();
-          })
-          .catch(fail(app, "Could not create the collection"));
+        await newCollection(app, null, ({ id, title }) => {
+          app.openDoc(id, { state: { focusTitle: true } });
+          selectTitle(title);
+        }).catch(fail(app, "Could not create the collection"));
       },
     });
 

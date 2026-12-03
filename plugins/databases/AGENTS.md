@@ -103,8 +103,8 @@ Licence: AGPL-3.0-only.
   views keep to the text column (`data-embed-column`, max width in editor-content.css), the view
   below runs on to the right when it is wider, so a board's columns are not cut at the text's
   edge); events kept inside the embed (Cmd+Z runs the app's undo).
-- Commands: "New collection" (`databases.new`, bound to `database.create`: top level, unique title,
-  opened with its title selected for naming); "Import CSV as collection…" (`databases.importCsv`: a
+- Commands: "New collection" (`databases.new`, bound to `database.create`: asks what to start from,
+  then top level, unique titles, opened with its title selected for naming); "Import CSV as collection…" (`databases.importCsv`: a
   file picker for .csv/.tsv/.txt, then a top-level collection titled after the file, unique, made
   by `database.create`, `database.changeSchema` and `database.writeRows` in one
   `backend.transaction`, one undo step, and opened); "Export view as CSV" (`databases.exportCsv`,
@@ -133,7 +133,7 @@ Licence: AGPL-3.0-only.
   (a "Collections" list beside it was removed as redundant).
 - Document menu: "Edit description" (`databases.describe`) on a collection of pages. No "Turn
   into collection" / "Turn back into page" (removed: collections are made, not converted).
-- Slash items (`slash.ts`): "Collection" (a child collection of this page, embedded here) and
+- Slash items (`slash.ts`): "Collection" (a child collection of this page, blank or from a starter, embedded here) and
   "View of a collection…" (overlay `databases.pick`, then an embed). "database" still finds them.
 - Templates for a collection's new pages (LYD-499): pages of the collection listed in
   `config.templateIds`, left out of every view, count and relation picker; one may be
@@ -153,6 +153,11 @@ Licence: AGPL-3.0-only.
 - In a folder a template is an ordinary Markdown file in the collection's folder, and Obsidian's
   Bases list it as a row (a known difference). A native filter by file name is not written: it
   would go stale when a template is renamed, and be read back as a filter the user set.
+- Starters (LYD-499): "New collection" and the slash item "Collection" open `StarterPicker.tsx`
+  (overlay `databases.starters`, Blank focused). `starters.ts` is the data (pure, tested: names
+  only, 3 to 8 properties, 2 or 3 views, at most 3 pages and 2 templates per collection);
+  `start-collection.ts` makes it from existing operations in one `backend.transaction`. Rollups
+  cannot carry a number format (the runtime drops it), so no starter shows a percentage.
 - The collection-wide filter (`database.update({ filter })`) has no UI on purpose: it exists for
   `.base` files.
 
@@ -397,7 +402,7 @@ chip, invisible hit areas) and takes the shared recipes (`buttonStyles`, `Checkb
 ## Tests
 
 `bun test` (DOM preload from `@lydie/ui`'s `test/setup.ts`, see `bunfig.toml`): automation
-sentences and editor model, the head's fold (`collapse-model`), filter model, chips model, overlays, implied values, slash items, templates and the "New" menu, cell values (paste parsing, fill), calendar arithmetic,
+sentences and editor model, the head's fold (`collapse-model`), filter model, chips model, overlays, implied values, slash items, starters, templates and the "New" menu, cell values (paste parsing, fill), calendar arithmetic,
 columns/items/summaries/windowing, CSV import/export (`table-import`, `table-export`, `table-plan`). End to end:
 `apps/web/e2e/databases.e2e.ts` and `databases-perf.e2e.ts` (`bun run test:e2e:databases` in
 `apps/web`).

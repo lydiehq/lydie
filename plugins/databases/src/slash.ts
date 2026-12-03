@@ -1,4 +1,5 @@
-// The `/` menu's two ways in: "Collection" (a new collection under this page, shown here) and
+// The `/` menu's two ways in: "Collection" (a new collection under this page,
+// blank or from a starter, shown here) and
 // "View of a collection…" (an existing one, shown here). Old words still find them.
 import type { SlashCommandItem } from "@lydie/plugin-api";
 import type { Editor } from "@lydie/plugin-api/editor";

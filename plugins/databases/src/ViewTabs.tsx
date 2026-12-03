@@ -6,31 +6,13 @@
 import { useApp, useOps } from "@lydie/plugin-api";
 import { VIEW_ICONS, VIEW_LABELS, VIEW_TYPES } from "@lydie/plugin-api/databases";
 import type { DatabaseDefinition, DatabaseView, ViewType } from "@lydie/plugin-api/databases";
-import {
-  AddRegular,
-  BoardViewIllustration,
-  buttonStyles,
-  CalendarViewIllustration,
-  ChartViewIllustration,
-  ListViewIllustration,
-  TableViewIllustration,
-  TextField,
-} from "@lydie/plugin-api/ui";
-import type { IllustrationProps } from "@lydie/plugin-api/ui";
+import { AddRegular, buttonStyles, TextField } from "@lydie/plugin-api/ui";
 import { useLayoutEffect, useRef, useState } from "react";
-import type { DragEvent, ReactNode } from "react";
+import type { DragEvent } from "react";
 
 import { fitTabs } from "./tabs-model.ts";
 import { AnchoredPopover, MenuButtonItem, PanelSection, PopoverButton } from "./ui.tsx";
-
-// The "New view" menu draws each type rather than showing its icon.
-const VIEW_DRAWINGS: Record<ViewType, (props: IllustrationProps) => ReactNode> = {
-  table: TableViewIllustration,
-  board: BoardViewIllustration,
-  list: ListViewIllustration,
-  calendar: CalendarViewIllustration,
-  chart: ChartViewIllustration,
-};
+import { VIEW_DRAWINGS } from "./view-drawings.ts";
 
 const VIEW_HINTS: Record<ViewType, string> = {
   table: "Pages and properties in a grid",
