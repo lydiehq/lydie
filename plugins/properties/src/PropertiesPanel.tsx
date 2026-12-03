@@ -11,6 +11,7 @@ import {
   EditorPopover,
   isEditableType,
   isStoredType,
+  OptionList,
   PAGE_TYPES,
   pageRowViewParams,
   PropertyEditor,
@@ -439,6 +440,14 @@ function DatabasePropertyMenu({
           }
         }}
       />
+      {(property.type === "select" ||
+        property.type === "multiSelect" ||
+        property.type === "status") && (
+        <div className="pt-1">
+          <OptionList property={property} />
+          <MenuSeparator />
+        </div>
+      )}
       <SectionLabel>Type</SectionLabel>
       <TypeGrid
         types={ADDABLE_TYPES}
@@ -809,7 +818,7 @@ function PropertyRow({
                 {label}
               </button>
             </Pressable>
-            <Popover placement="bottom start">
+            <Popover placement="bottom start" className="overflow-auto">
               <AriaDialog aria-label={`${property.name} settings`} className="p-1.5 outline-none">
                 {({ close: closeMenu }) => menu(closeMenu)}
               </AriaDialog>

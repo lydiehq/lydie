@@ -371,7 +371,12 @@ pageRowViewParams(definition, { title }) → DatabaseViewParams | null   // the 
 useMembers() → Map<userId, WorkspaceMemberRow>
 PropertyEditor({ property: PropertyLike, value, related?, initialText?, rowId?, onChange(value),
   onClose("commit" | "cancel" | "tab" | "shiftTab") })   // per-type editors, shared by every plugin
-  // (the relation picker offers only the pages `relation.filter` matches, with "Show all")
+  // (the relation picker offers only the pages `relation.filter` matches, with "Show all"; the
+  // option picker's ••• edits one option: its name, colour, deletion). Needs the host above it
+OptionList({ property })   // a select, multi-select or status property's options in their order,
+  // which sorting and grouping follow: drag (or the up and down buttons), rename, recolour, add,
+  // delete; a status by group, moved between groups too. Each change is an operation. In the
+  // column's menu and the properties panel's
 EditorPopover({ anchor, label, cover /* anchor height */, onClose, fill?, strong?, nonModal? })
   // the popover an editor opens in, over the value (it pops out of its cell or row, as in Notion);
   // fill: as wide as the anchor (text fields), else the editor's own width (pickers). The table
@@ -381,7 +386,7 @@ ButtonValue({ property, rowId, isDisabled? }), buttonLabel(property)   // a butt
   // scope, an error toast on failure); it keeps pointer and key events from the cell, card or row
   // around it, so the table does not start editing. PropertyValueView knows no row, so the table,
   // cards, the list and the properties panel render this for `button` properties instead
-PropertyValueView({ property, value, related?, wrap?, maxRelated? }), OptionPill, RelationChips
+PropertyValueView({ property, value, related?, wrap?, maxRelated? }), OptionPill({ name, color?, onRemove? /* an X in the pill */ }), RelationChips
   ({ rows, wrap?, max? }: pills; with `max`, one line of as many as fit (at most `max`) and the
   rest as "+N" on that line; hover preview via `links` "preview"
   contributions, click opens), fileLabel

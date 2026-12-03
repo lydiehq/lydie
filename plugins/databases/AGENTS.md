@@ -208,6 +208,8 @@ Obsidian and read by the file bridge) set nothing off.
   saved underneath shows through wherever the overlay has no opinion.
 - `ctx.view` is the merged view; `ctx.savedView`, `ctx.overlay`, `ctx.edited`. The query gets
   `viewId` plus the overlay (and the search) as `view.config`.
+- An option renamed while the view is open is renamed in the overlay's filter and groups too
+  (`renamedOptions`, `renameOptionInView`), as `database.updateOption` does in the saved views.
 - "Edited · Reset · Save for everyone" at the end of the chips row (`ViewChips.tsx`): save is one
   `database.updateView` (one undo step) then clears the overlay; without edit access (hosted
   view/comment) it reads "Only you see this".

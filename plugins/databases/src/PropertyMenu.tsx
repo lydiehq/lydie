@@ -1,5 +1,5 @@
 // A property's settings (from a column header or a card): name, type with its configuration
-// (relation target, rollup, formula, number format), and the view actions on it.
+// (options, relation target, rollup, formula, number format), and the view actions on it.
 import { useApp, useOps, useQuery, useQuerySelect, useTab, useWorkspace } from "@lydie/plugin-api";
 import {
   ADDABLE_TYPES,
@@ -7,6 +7,7 @@ import {
   groupable,
   isStoredType,
   numberConfig,
+  OptionList,
   parseExpression,
   ROLLUP_FUNCTIONS,
   TYPE_LABELS,
@@ -334,6 +335,13 @@ function TypeSettings({ property, close }: { property: DatabaseProperty; close: 
             else changeType(type);
           }}
         />
+      )}
+      {(property.type === "select" ||
+        property.type === "multiSelect" ||
+        property.type === "status") && (
+        <div className="-mx-2">
+          <OptionList property={property} />
+        </div>
       )}
       {property.type === "rollup" && <RollupSettings property={property} onChange={updateConfig} />}
       {property.type === "formula" && <FormulaEditor property={property} onSave={updateConfig} />}
