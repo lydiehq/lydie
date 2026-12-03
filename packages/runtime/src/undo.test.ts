@@ -194,6 +194,7 @@ const databaseScenarios: Record<string, Scenario> = {
           id: t.db,
           filter: { type: "condition", propertyId: t.estimate.id, op: "gt", value: 1 },
           templateIds: [t.a.id],
+          defaultTemplateId: t.a.id,
           source: { connector: "letterboxd", settings: { username: "dave" } },
           automations: [
             {

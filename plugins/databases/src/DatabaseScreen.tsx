@@ -261,9 +261,9 @@ function Screen({
           <Toolbar
             search={search}
             onSearch={onSearch}
-            onNew={() => {
+            onNew={(templateId) => {
               void ctx
-                .createRow()
+                .createRow(templateId === undefined ? {} : { templateId })
                 .then((id) => ctx.peekRow(id))
                 .catch(() => {});
             }}

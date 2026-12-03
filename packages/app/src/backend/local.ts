@@ -174,6 +174,7 @@ const storeQueries: StoreBacked = {
   "thread.list": (p) => queries.threads(p.documentId),
   "database.list": (p) => queries.databases(p.workspaceId),
   "database.properties": (p) => queries.databaseProperties(p.databaseId),
+  "database.templates": (p) => queries.databaseTemplates(p.databaseId),
   "workspace.get": (p) => queries.workspace(p.workspaceId),
   "workspace.members": (p) => queries.workspaceMembers(p.workspaceId),
   "workspace.teamspaces": (p) => queries.teamspaces(p.workspaceId),

@@ -113,12 +113,15 @@ export function MenuButtonItem({
   danger = false,
   selected,
   disabled = false,
+  autoFocus = false,
 }: {
   children: ReactNode;
   onPress: () => void;
   danger?: boolean;
   selected?: boolean;
   disabled?: boolean;
+  // Has the focus when its panel opens, so Enter takes it.
+  autoFocus?: boolean;
 }) {
   // A plain button drawn as the shared MenuItem (`dropdownItemStyles`, its check column and text
   // span): these panels mix fields with rows, so they are dialogs rather than react-aria Menus,
@@ -127,6 +130,8 @@ export function MenuButtonItem({
     <button
       type="button"
       disabled={disabled}
+      // oxlint-disable-next-line jsx-a11y/no-autofocus -- the first choice of a dialog just opened
+      autoFocus={autoFocus}
       aria-pressed={selected}
       onClick={onPress}
       className={dropdownItemStyles({

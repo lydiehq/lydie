@@ -1,9 +1,9 @@
 // Collections (databases in the code) in a real browser: create one, add properties and pages,
 // edit cells from the keyboard, filter (chips) / sort / group, personal view changes and "Save for
 // everyone", switch views, drag on the board, move on the calendar, inline embeds and "View of a
-// collection…", a page an agent turns into a collection, the properties panel, sheets, automations
-// and buttons, undo/redo across all of it, and reload. Elements are found by role, label or test
-// id. Run:
+// collection…", templates and starters, a page an agent turns into a collection, the properties
+// panel, sheets, automations and buttons, undo/redo across all of it, and reload. Elements are found
+// by role, label or test id. Run:
 // `bun run test:e2e:databases` (builds `.e2e/databases` first).
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -108,6 +108,41 @@ async function addProperty(name: string, type: string) {
   await grid().getByRole("columnheader").filter({ hasText: name }).waitFor();
 }
 
+// "New collection" and the slash item "Collection" ask what to start from.
+async function pickStarter(name: string) {
+  const dialog = page.getByRole("dialog", { name: "New collection" });
+  await dialog.getByRole("button", { name: new RegExp(`^${name}`) }).click();
+  await dialog.waitFor({ state: "detached" });
+}
+
+// A new collection opens with its title selected, so typing names it.
+async function titleSelected(title: string) {
+  const field = focused().getByLabel("Title", { exact: true });
+  await until(
+    async () =>
+      (await field.count()) === 1 &&
+      (await field.evaluate(
+        (el: HTMLTextAreaElement, title) =>
+          el === document.activeElement &&
+          el.value === title &&
+          el.selectionEnd - el.selectionStart === title.length,
+        title,
+      )),
+    10_000,
+    `"${title}" selected`,
+  );
+}
+
+// The palette's "New collection", blank, once it is open and done taking the focus (the page before
+// it may show a collection of its own: Getting started does).
+async function newCollection(): Promise<string> {
+  await api(`(host) => host.app.runCommand("databases.new")`);
+  await pickStarter("Blank");
+  await titleSelected("Untitled collection");
+  await database().waitFor();
+  return (await database().getAttribute("data-database-id"))!;
+}
+
 // Escape closes the topmost popover (focus may have left it when its content changed).
 async function closePopover() {
   // A select's list inside the popover has to finish closing first, or it is what Escape closes.
@@ -147,6 +182,7 @@ async function addRow(title: string) {
 async function createDatabase(): Promise<string> {
   await newPage("Project home");
   await slash(/^Collection/);
+  await pickStarter("Blank");
   const inline = focused().getByTestId("inline-database");
   await inline.getByTestId("database").waitFor();
   await inline.getByRole("link", { name: /^Open as page/ }).click();
@@ -563,9 +599,9 @@ async function pageCount(databaseId: string) {
 
 describe("spreadsheet in and out", () => {
   test("a table pasted into a new collection builds it; a longer paste adds pages; one step each", async () => {
-    await api(`(host) => host.app.runCommand("databases.new")`);
-    await database().waitFor();
-    const id = (await database().getAttribute("data-database-id"))!;
+    const id = await newCollection();
+    // A paste before the first result is in has no cell to go to.
+    await grid().and(page.locator("[aria-busy=false]")).waitFor();
     await grid().focus();
     await pasteText(
       "Name\tPoints\tStatus\tDue\n" +
@@ -649,9 +685,7 @@ describe("spreadsheet in and out", () => {
 describe("one way in", () => {
   test("New collection, View of a collection… and Collection; open as page", async () => {
     // The palette's "New collection": a top-level collection, opened.
-    await api(`(host) => host.app.runCommand("databases.new")`);
-    await database().waitFor();
-    const first = (await database().getAttribute("data-database-id"))!;
+    const first = await newCollection();
 
     // "View of a collection…" shows an existing one here, picked by name.
     await newPage("Hub");
@@ -666,6 +700,7 @@ describe("one way in", () => {
     // "Collection" makes a new one under this page and shows it here.
     await newPage("Notes");
     await slash(/^Collection/);
+    await pickStarter("Blank");
     const inline = focused().getByTestId("inline-database");
     await inline.getByTestId("database").waitFor();
     const second = await inline.getByTestId("database").getAttribute("data-database-id");
@@ -806,10 +841,195 @@ describe("the collection page's head", () => {
   });
 });
 
+describe("templates and starters", () => {
+  const shots = process.env.LYDIE_E2E_SHOTS;
+  const shot = async (name: string) => {
+    if (!shots) return;
+    // The panel's slide and the popovers' entrance.
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: join(shots, `templates-${name}.png`) });
+  };
+  const config = (id: string) =>
+    api<{ templateIds: string[]; defaultTemplateId?: string }>(
+      `async (host, id) => (await host.backend.query("database.get", { id }))[0].database.config`,
+      id,
+    );
+  const newMenu = async () => {
+    await database().getByRole("button", { name: "Templates", exact: true }).click();
+    return page.getByRole("menu");
+  };
+  const sheet = () => page.getByTestId("page-sheet");
+  const closeSheet = async () => {
+    await sheet().getByRole("button", { name: "Close page" }).click();
+    await sheet().waitFor({ state: "detached" });
+  };
+
+  test("a template is made, used, made the default, and left out of the views", async () => {
+    const id = await createDatabase();
+    const banner = () => sheet().getByTestId("template-banner");
+
+    // Without templates the menu only makes one; it opens with its title ready to name.
+    await (await newMenu()).getByRole("menuitem", { name: "New template" }).click();
+    await banner().getByText("Template for Untitled collection").waitFor();
+    const title = sheet().getByLabel("Title", { exact: true });
+    await until(
+      () => title.evaluate((el) => el === document.activeElement),
+      3000,
+      "template title focus",
+    );
+    await title.pressSequentially("Bug report", { delay: 5 });
+    await page.keyboard.press("Enter");
+    await until(
+      () =>
+        sheet()
+          .locator("[data-doc-content]")
+          .evaluate((el) => el.contains(document.activeElement)),
+      3000,
+      "template body focus",
+    );
+    await page.keyboard.type("Steps to reproduce", { delay: 5 });
+    await page.waitForTimeout(600);
+    await shot("banner");
+    await banner().getByRole("button", { name: "Done" }).click();
+    await sheet().waitFor({ state: "detached" });
+    expect((await config(id)).templateIds).toHaveLength(1);
+    expect(await grid().locator("[role=row][data-row-id]").count()).toBe(0);
+
+    // A page from it has its text, not its banner.
+    const menu = await newMenu();
+    await menu.getByRole("menuitem", { name: "Bug report" }).waitFor();
+    await shot("new-menu");
+    await menu.getByRole("menuitem", { name: "Bug report" }).click();
+    await sheet().getByText("Steps to reproduce").waitFor();
+    expect(await banner().count()).toBe(0);
+    await closeSheet();
+    expect(await grid().locator("[role=row][data-row-id]").count()).toBe(1);
+
+    // The default, from "Edit templates…": "New" uses it, "Empty page" does not.
+    await (await newMenu()).getByRole("menuitem", { name: "Edit templates…" }).click();
+    const list = page.getByTestId("edit-templates");
+    await list.getByRole("button", { name: "Options for Bug report" }).click();
+    await page.getByRole("menuitem", { name: "Set as default" }).click();
+    await list.getByText("Default", { exact: true }).waitFor();
+    await shot("edit");
+    await list.getByRole("button", { name: "Options for Bug report" }).click();
+    await page.getByRole("menuitem", { name: "Duplicate" }).click();
+    await list.getByRole("button", { name: "Options for Bug report copy" }).click();
+    await page.getByRole("menuitem", { name: "Rename" }).click();
+    await list.getByLabel("Template name").fill("Crash");
+    await page.keyboard.press("Enter");
+    await list.getByRole("button", { name: "Options for Crash" }).waitFor();
+    await closePopover();
+    await database().getByRole("button", { name: "New", exact: true }).first().click();
+    await sheet().getByText("Steps to reproduce").waitFor();
+    await closeSheet();
+    await (await newMenu()).getByRole("menuitem", { name: "Empty page" }).click();
+    await sheet().waitFor();
+    await page.waitForTimeout(300);
+    expect(await sheet().getByText("Steps to reproduce").count()).toBe(0);
+    await closeSheet();
+
+    // Deleting the default clears it; one undo brings back both.
+    const before = await config(id);
+    await (await newMenu()).getByRole("menuitem", { name: "Edit templates…" }).click();
+    await list.getByRole("button", { name: "Options for Bug report" }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await until(
+      async () =>
+        (await list.getByRole("button", { name: "Options for Bug report" }).count()) === 0,
+      3000,
+      "template deleted",
+    );
+    expect((await config(id)).defaultTemplateId).toBeUndefined();
+    await closePopover();
+    await undo();
+    await until(
+      async () => (await config(id)).defaultTemplateId === before.defaultTemplateId,
+      3000,
+      "default back",
+    );
+  });
+
+  test("a template open as a full page goes back to its collection", async () => {
+    const id = await createDatabase();
+    await (await newMenu()).getByRole("menuitem", { name: "New template" }).click();
+    await sheet().getByRole("button", { name: "Open as full page" }).click();
+    await sheet().waitFor({ state: "detached" });
+    const banner = focused().getByTestId("template-banner");
+    await banner.getByRole("button", { name: "Set as default" }).click();
+    await banner.getByRole("button", { name: "Default", exact: true }).waitFor();
+    // Clear of the page's bar with a cover too.
+    await api(
+      `(host) => host.backend.ops.doc.setProperties({ id: host.app.activeTab().path.slice(3), set: { cover: "blue" } })`,
+    );
+    await focused().getByTestId("page-cover").waitFor();
+    await shot("banner-cover");
+    await banner.getByRole("button", { name: "Done" }).click();
+    await database().waitFor();
+    expect(await database().getAttribute("data-database-id")).toBe(id);
+  });
+
+  test("every starter makes its collections, in one undo step", async () => {
+    const collections = () =>
+      api<string[]>(
+        `async (host) => (await host.backend.query("database.list", { workspaceId: host.backend.info.workspaceId })).map((d) => d.title)`,
+      );
+    const cases: [string, string, string[], string[]][] = [
+      ["Tasks", "Tasks", ["Tasks"], ["Board", "All tasks", "Calendar"]],
+      ["Projects & tasks", "Projects", ["Project tasks", "Projects"], ["All projects", "Board"]],
+      ["CRM", "Deals", ["Companies", "Deals"], ["Pipeline", "All deals"]],
+      // Getting started has a "Reading list" already.
+      ["Reading list", "Reading list 2", ["Reading list 2"], ["Shelf", "All books", "By status"]],
+      [
+        "Content calendar",
+        "Content calendar",
+        ["Content calendar"],
+        ["Calendar", "Board", "All content"],
+      ],
+    ];
+    const before = await collections();
+    for (const [starter, opened, made, views] of cases) {
+      await api(`(host) => host.app.runCommand("databases.new")`);
+      if (starter === "Tasks") {
+        await page.getByRole("dialog", { name: "New collection" }).waitFor();
+        await shot("starters");
+      }
+      await pickStarter(starter);
+      await titleSelected(opened);
+      const tabs = database().getByRole("tab");
+      await tabs.first().waitFor();
+      expect(await texts(tabs)).toEqual(views);
+      expect((await collections()).filter((t) => !before.includes(t)).sort()).toEqual(made);
+      await shot(`starter-${starter.toLowerCase().replace(/\W+/g, "-")}`);
+      if (starter === "Projects & tasks") {
+        // The rollup over the tasks: one of two is done.
+        const id = (await database().getAttribute("data-database-id"))!;
+        const open = await api<unknown>(
+          `async (host, databaseId) => {
+            const [def] = await host.backend.query("database.get", { id: databaseId });
+            const items = await host.backend.query("database.view", { databaseId });
+            const row = items.find((i) => i.kind === "row").row;
+            return row.computed[def.properties.find((p) => p.name === "Open tasks").id];
+          }`,
+          id,
+        );
+        expect(open).toBe(1);
+      }
+      await undo();
+      await until(
+        async () => (await collections()).length === before.length,
+        3000,
+        `${starter} undone`,
+      );
+    }
+  });
+});
+
 describe("inline collections and properties", () => {
   test("an inline collection lives in the page; undo inside it", async () => {
     await newPage("Notes with a table");
     await slash(/^Collection/);
+    await pickStarter("Blank");
     const inline = focused().getByTestId("inline-database");
     await inline.waitFor();
     await inline.getByRole("grid", { name: "Table" }).waitFor();
@@ -911,8 +1131,16 @@ describe("inline collections and properties", () => {
 describe("sheets", () => {
   test("New sheet: named in its bar, no page head, rows open without a body", async () => {
     await api(`(host) => host.app.runCommand("databases.newSheet")`);
-    await database().waitFor();
-    const id = (await database().getAttribute("data-database-id"))!;
+    // Its own page, not the collection embedded in the one open before it (Getting started).
+    let id = "";
+    await until(
+      async () => {
+        id = (await api<string>(`(host) => host.app.activeTab()?.path ?? ""`)).slice(3);
+        return (await focused().locator(`[data-database-id="${id}"]`).count()) === 1;
+      },
+      10_000,
+      "the new sheet opened",
+    );
 
     // The sheet's name is in the bar of views, selected, so typing names it.
     const name = focused().getByLabel("Sheet name");

@@ -812,6 +812,32 @@ describe("row templates (LYD-209)", () => {
     await f.runtime.history.undo();
     expect((await f.ops.database.listTemplates({ databaseId: f.db })).templates).toHaveLength(1);
   });
+
+  it("have a default, set and cleared through update, undone in one step", async () => {
+    const f = await fixture();
+    const [a, b] = [f.rows[2]!, f.rows[3]!];
+    const config = async () => (await f.ops.database.get({ id: f.db })).database.config;
+    await f.ops.database.update({ id: f.db, templateIds: [a.id, b.id] });
+    await expect(
+      f.ops.database.update({ id: f.db, defaultTemplateId: f.rows[0]!.id }),
+    ).rejects.toThrow("one of the templates");
+    await f.ops.database.update({ id: f.db, defaultTemplateId: b.id });
+    expect((await config()).defaultTemplateId).toBe(b.id);
+    await f.runtime.history.undo();
+    expect(await config()).not.toHaveProperty("defaultTemplateId");
+    await f.runtime.history.redo();
+    expect((await config()).defaultTemplateId).toBe(b.id);
+    // A page that stops being a template stops being the default; undo brings both back.
+    await f.ops.database.update({ id: f.db, templateIds: [a.id] });
+    expect(await config()).not.toHaveProperty("defaultTemplateId");
+    await f.runtime.history.undo();
+    expect(await config()).toMatchObject({ templateIds: [a.id, b.id], defaultTemplateId: b.id });
+    // Other settings leave it alone; null clears it.
+    await f.ops.database.update({ id: f.db, filter: null });
+    expect((await config()).defaultTemplateId).toBe(b.id);
+    await f.ops.database.update({ id: f.db, defaultTemplateId: null });
+    expect(await config()).not.toHaveProperty("defaultTemplateId");
+  });
 });
 
 describe("sheets (rows that are records)", () => {

@@ -136,6 +136,8 @@ export type LiveQueries = {
   // A database's live properties, also when the database itself is not visible (a guest who was
   // shared one row receives its property definitions only; LYD-247).
   "database.properties": { params: { databaseId: string }; row: DatabaseProperty };
+  // A database's page templates (`config.templateIds`), in that order, live ones only.
+  "database.templates": { params: { databaseId: string }; row: Document };
   // One window of a view: its rows in order, then every group header, then one meta item.
   "database.view": { params: DatabaseViewParams; row: DatabaseViewItem };
   // Hosted workspaces only (no row in local mode): zero or one row, the workspace's name and
