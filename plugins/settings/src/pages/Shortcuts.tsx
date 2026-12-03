@@ -50,6 +50,7 @@ function ShortcutRow({ command, commands }: { command: CommandInfo; commands: Co
             // oxlint-disable-next-line jsx-a11y/no-autofocus -- recording starts on click
             autoFocus
             readOnly
+            data-records-keys
             placeholder="Press keys…"
             onBlur={() => setRecording(false)}
             onKeyDown={(event) => {

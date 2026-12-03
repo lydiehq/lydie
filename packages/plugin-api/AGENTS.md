@@ -224,7 +224,8 @@ app.plugins?: { list() → PluginInfo[], subscribe?(fn), setEnabled(id, on) }   
 //   changed (a plugin that loads late failed)
 app.storage.subscribe?(key, listener)
 ctx.workspaceMenu.register({ id, order?, component({ close }) })   // the workspace switcher's menu
-SettingsPageDef += { group?, description?, keywords?, icon?, when?(app) };
+SettingsPageDef += { group?, description?, keywords?, icon?, when?(app),
+  sections?: { title /* its SettingsSection's */, keywords?, when?(app) }[] /* for the search */ };
   component gets { path, navigate(path) } (`/settings/<id>/<path>`)
 StatusItemDef += { replacesSyncIndicator? }   PluginDef += { essential?, optIn? /* off until turned on in Settings → Plugins */, permissions? }
 Live queries += "workspace.teamspaces" | "teamspace.members" | "doc.access" | "doc.grants" |

@@ -23,6 +23,10 @@ export const publishingPlugin = definePlugin({
       order: 10,
       description: "Destinations your documents are published to.",
       keywords: ["github", "wordpress", "webhook", "connect", "oauth", "token"],
+      sections: [
+        { title: "Connected", keywords: ["connections"], when: hosted },
+        { title: "Destinations", keywords: ["github", "wordpress", "webhook"], when: hosted },
+      ],
       // Local windows keep the page, which explains that publishing needs a cloud workspace.
       when: () => !hosted() || admin.isAdmin(),
       component: ConnectionsPage,

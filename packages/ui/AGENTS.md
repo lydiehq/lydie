@@ -203,7 +203,8 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   item is one button with `onPress`; `meta` facts on one line, a `note` under them that wraps), SettingsDetailsPanel (non-modal, right of the settings
   content; registers with `SettingsEscapeContext`/`createEscapeStack` so Escape closes it first),
   SettingsDetailsList, useSettingsSave + SettingsSaveStatus, SettingsTextInput (saves on blur or
-  Enter, Escape reverts). `Modal` has a `size="screen"` for the settings window. Section titles
+  Enter, Escape reverts). `Modal` has a `size="screen"` for the settings window, which stays
+  below the window's buttons (`--window-buttons-height`, set by the host on `<html>`). Section titles
   sit on the page's text edge and boxes bleed into the gutter by their padding plus border
   (`settingsBoxBleedClass`, on SettingsCard; add it to other boxes in a section).
 - **Illustrations** (`src/illustrations/`): isometric line drawings for empty states, one per state

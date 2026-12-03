@@ -267,6 +267,9 @@ useTitleBarInset(platform), titleBarInset
   `apps/web/public/boot-shell.js` reads the same height.
   With 44 the active tab's top is 6 px from the window's edge, the gap the cards keep to the
   other edges.
+- **Window buttons and dialogs**: where the system draws its window buttons over the page,
+  `LydieApp` sets `--window-buttons-height` on `<html>`, for dialogs that reach the window's top
+  (`Modal`'s `size="screen"`, the settings). Unset on the web, with native frames and in full screen.
 - **Window corners** (`inset.corner`, from the platform's `WindowState.cornerRadius`; `windowCorner`
   in `shell/title-bar.ts`): where the window's corners are rounder than a card's (macOS), what
   sits in a bottom corner takes the radius concentric with the window's (`--window-corner`, the

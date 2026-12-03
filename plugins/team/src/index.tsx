@@ -49,7 +49,8 @@ export const teamPlugin = definePlugin({
       title: "Members",
       order: 10,
       description: "Who is in this workspace, their roles, and invitations.",
-      keywords: ["people", "invite", "roles", "admin", "guest", "owner", "transfer"],
+      keywords: ["people", "roles", "admin", "guest", "owner", "transfer"],
+      sections: [{ title: "Invitations", keywords: ["invite people", "pending"] }],
       component: MembersPage,
     });
     ctx.settings.register({

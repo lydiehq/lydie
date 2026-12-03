@@ -1,6 +1,8 @@
 // Settings navigation without React: grouping and ordering the contributed pages, search, and the
 // `settings/<page>/<path>` URLs that deep-link into them.
 
+export type SectionEntry = { title: string; keywords?: readonly string[] };
+
 export type PageEntry = {
   id: string;
   title: string;
@@ -8,6 +10,7 @@ export type PageEntry = {
   group?: string;
   description?: string;
   keywords?: readonly string[];
+  sections?: readonly SectionEntry[];
   pluginId: string;
 };
 
@@ -43,22 +46,48 @@ export function orderedPages<P extends PageEntry>(pages: readonly P[]): P[] {
   return groupPages(pages).flatMap((g) => g.pages);
 }
 
-// Every word of the query must appear in the title, group, description or keywords.
-export function searchPages<P extends PageEntry>(pages: readonly P[], query: string): P[] {
+export type SearchResult<P extends PageEntry> = {
+  page: P;
+  // The page's sections that match, in the page's order.
+  sections: readonly SectionEntry[];
+  // What Enter opens: one of them, or the page itself.
+  open: SectionEntry | null;
+};
+
+// The pages and sections matching a query, best first. Every word must appear in the page's title,
+// group, description or keywords, or in one section's title or keywords (with its page's title:
+// "general theme"). A page is also a result for its sections alone.
+export function searchSettings<P extends PageEntry>(
+  pages: readonly P[],
+  query: string,
+): SearchResult<P>[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const ordered = orderedPages(pages);
-  if (words.length === 0) return ordered;
+  if (words.length === 0) return ordered.map((page) => ({ page, sections: [], open: null }));
+  const inAll = (text: string) => words.every((w) => text.includes(w));
   const scored = ordered.flatMap((page) => {
     const title = page.title.toLowerCase();
     const haystack = [title, page.group ?? "", page.description ?? "", ...(page.keywords ?? [])]
       .join(" ")
       .toLowerCase();
-    if (!words.every((w) => haystack.includes(w))) return [];
-    // Title matches first, then where the first word starts in the title.
-    const at = title.indexOf(words[0]!);
-    return [{ page, score: at === -1 ? 1000 : at }];
+    const sections = (page.sections ?? []).filter((section) => {
+      const own = [section.title, ...(section.keywords ?? [])].join(" ").toLowerCase();
+      return words.some((w) => own.includes(w)) && inAll(`${title} ${own}`);
+    });
+    if (!inAll(haystack) && sections.length === 0) return [];
+    // Page titles first, then section titles, each by where the first word starts in them.
+    if (inAll(title)) {
+      return [{ result: { page, sections, open: null }, score: title.indexOf(words[0]!) }];
+    }
+    const named = sections.find((section) => inAll(section.title.toLowerCase()));
+    return [
+      {
+        result: { page, sections, open: named ?? sections[0] ?? null },
+        score: named ? 500 + named.title.toLowerCase().indexOf(words[0]!) : 1000,
+      },
+    ];
   });
-  return scored.sort((a, b) => a.score - b.score).map((s) => s.page);
+  return scored.sort((a, b) => a.score - b.score).map((s) => s.result);
 }
 
 // The page to show for a requested id: it, else the first page.

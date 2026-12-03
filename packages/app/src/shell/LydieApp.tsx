@@ -76,6 +76,18 @@ export function LydieApp({ host, sidebarFooter, banner, framed = false }: Props)
   // Concentric with the window's corner across the gap; never tighter than a card's own 8 px.
   const corner = inset.corner - EDGE_GAP > 8 ? `${inset.corner - EDGE_GAP}px` : undefined;
 
+  // Dialogs render outside the shell; the ones that reach the window's top (`Modal`'s "screen")
+  // stay below the window buttons with this.
+  const buttonsHeight = inset.left || inset.right ? inset.height : 0;
+  useLayoutEffect(() => {
+    if (!buttonsHeight) return;
+    const { style } = document.documentElement;
+    style.setProperty("--window-buttons-height", `${buttonsHeight}px`);
+    return () => {
+      style.removeProperty("--window-buttons-height");
+    };
+  }, [buttonsHeight]);
+
   // What stands in for the sidebar while it is narrower than that follows its width as drawn,
   // frame by frame, so nothing jumps when it opens or closes: the content's gap to the window's
   // edge, and the room for the window buttons in the top-left tab row (`TabBar`). On the row

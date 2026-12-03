@@ -31,7 +31,13 @@ an optional details panel (`SettingsDetailsPanel` from `@lydie/ui`). On a phone 
 through `:has`) and the navigation and the page take turns: `/settings` is the list (search in
 the header, no jump to the first page), `/settings/<page>` the page with "‹ Settings" (Back to
 settings) in the header; focus moves to the page's title and back to the list entry. Desktop
-layout is unchanged; the phone layout lives in `max-md:` classes. Escape closes the innermost
+layout is unchanged; the phone layout lives in `max-md:` classes. The search (`searchSettings`)
+finds pages and the sections they declare (`SettingsPageDef.sections`, titled as their
+`SettingsSection`): a section is listed under its page, and choosing it opens the page and scrolls
+to it (`revealSection`, which waits for sections that show late). Add a new section to its page's
+`sections`, with its rows' labels as keywords. The command palette's keys (Mod+K) focus the search
+instead of opening the palette; a field that records a shortcut has `data-records-keys` and gets
+the key itself. Escape closes the innermost
 layer first. Closing fades out like the other dialogs: the Modal closes, and the overlay is
 closed once the content has unmounted (`CloseWhenGone`); the host closing it (Back) is instant. Pages: General (a synced workspace's picture, `AvatarEditor` on a squircle saved with
 `workspace.setImage`, owners and admins only; workspace name, theme, reduce motion, editor font size/line width/spellcheck, on Windows and Linux desktops "Keep Lydie running when its windows are closed" (`KeepRunningSetting.tsx` over `app.keepRunning`), and on desktop a Privacy section, `PrivacySetting.tsx`: the app lock
@@ -101,7 +107,7 @@ new documents at the top level.
 
 ## Tests
 
-`bun test` (navigation, search, deep links, the phone's list and back button, shortcut recording and conflicts; the activity
+`bun test` (navigation, search and its sections, Mod+K, deep links, the phone's list and back button, shortcut recording and conflicts; the activity
 page's wording, date groups, session folding and filters, and `pages/Activity.test.tsx` against a
 fake backend: sessions and Undo, hosted reads, an older server, retry; `import-summary.test.ts`; `pages/UpdatesRow.test.tsx`: check, download, restart, the release
 link, quiet errors).
