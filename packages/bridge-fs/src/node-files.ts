@@ -16,9 +16,8 @@ import {
 } from "node:fs/promises";
 import path, { basename, dirname, join } from "node:path";
 
-import watcher from "@parcel/watcher";
-
 import type { VaultChange, VaultDirEntry, VaultFiles, VaultPath } from "./files.ts";
+import { watchNative } from "./native-watch.ts";
 import { isPlainRelativePath, TEMP_MARKER } from "./paths.ts";
 import { IGNORED } from "./watch.ts";
 
@@ -99,35 +98,24 @@ export function nodeVaultFiles(root: string, options: NodeVaultFilesOptions = {}
     },
     contains: async (path, containsOptions) =>
       (await resolveInside(await resolvedRoot(), path, containsOptions)) !== null,
-    async watch(listener) {
-      const subscription = await watcher.subscribe(
-        root,
-        (error, events) => {
-          if (error) {
-            listener([{ type: "rescan" }]);
-            return;
-          }
-          const changes: VaultChange[] = [];
-          for (const event of events) {
-            // Vault-relative with forward slashes, whatever the OS reported.
-            const rel = relativeKey(root, event.path);
-            if (rel === null || rel === "") continue;
-            // On Windows a ":" is a drive or an alternate data stream of another file, never a
-            // name: such a path is not a key.
-            if (process.platform === "win32" && rel.includes(":")) continue;
-            changes.push({ type: event.type, path: rel });
-          }
-          if (changes.length) listener(changes);
-        },
-        // On Windows the default probes for Watchman first, which prints an error when it is not
-        // installed; the native backend is what is used anyway.
-        {
-          ignore: IGNORED,
-          ...(process.platform === "win32" ? { backend: "windows" as const } : {}),
-        },
-      );
-      return { close: () => subscription.unsubscribe() };
-    },
+    watch: (listener) =>
+      watchNative(root, IGNORED, (error, events) => {
+        if (error) {
+          listener([{ type: "rescan" }]);
+          return;
+        }
+        const changes: VaultChange[] = [];
+        for (const event of events) {
+          // Vault-relative with forward slashes, whatever the OS reported.
+          const rel = relativeKey(root, event.path);
+          if (rel === null || rel === "") continue;
+          // On Windows a ":" is a drive or an alternate data stream of another file, never a
+          // name: such a path is not a key.
+          if (process.platform === "win32" && rel.includes(":")) continue;
+          changes.push({ type: event.type, path: rel });
+        }
+        if (changes.length) listener(changes);
+      }),
   };
 }
 

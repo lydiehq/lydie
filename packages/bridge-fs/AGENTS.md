@@ -156,8 +156,11 @@ VaultChange = { type: "create" | "update" | "delete"; path } | { type: "rescan" 
   names, trailing dot or space; `isPlainRelativePath`), and watcher paths with `:` are ignored. A folder's identity
   (database, MCP token, chats) is `canonicalFolder`: the native real path on Windows, so `c:\notes` and
   `C:\Notes` are one folder. Renames and deletes in the folder (`retryLocked`) are retried for about
-  a second on Windows while another program holds the file (EBUSY, EPERM, EACCES). The watcher uses
-  @parcel/watcher's `windows` backend there, so it never probes for Watchman.
+  a second on Windows while another program holds the file (EBUSY, EPERM, EACCES). The watcher
+  (`native-watch.ts`, also the desktop app's own, as `@lydie/bridge-fs/native-watch`) uses
+  @parcel/watcher's `windows` backend there, so it never probes for Watchman, and keeps a folder's
+  subscription until the process ends: ending one can crash it (parcel-bundler/watcher#262). Never
+  call the library's `unsubscribe` directly.
 
 ## Databases (`databases.ts`)
 

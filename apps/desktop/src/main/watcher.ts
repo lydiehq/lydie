@@ -1,8 +1,10 @@
+import { watchNative } from "@lydie/bridge-fs/native-watch";
 import type { FileChange } from "@lydie/platform";
 
 // Folder watching with @parcel/watcher: one native recursive subscription per folder (FSEvents on
 // macOS, inotify on Linux, ReadDirectoryChangesW on Windows), the same library VS Code uses. Events
-// are coalesced into short batches before they cross IPC.
+// are coalesced into short batches before they cross IPC. The native addon loads with the first
+// watched folder, not at launch.
 import { TEMP_MARKER } from "./workspace-fs.ts";
 import type { WorkspaceFs } from "./workspace-fs.ts";
 
@@ -28,31 +30,23 @@ export async function watchFolder(
     timer ??= setTimeout(flush, BATCH_MS);
   };
 
-  // The native addon loads with the first watched folder, not at launch.
-  const { default: watcher } = await import("@parcel/watcher");
-  const subscription = await watcher.subscribe(
-    fs.root,
-    (error, events) => {
-      if (error) {
-        push({ type: "rescan" });
-        return;
-      }
-      for (const event of events) {
-        const path = fs.relativeOf(event.path);
-        if (path === null || path === "") continue;
-        push({ type: event.type, path });
-      }
-    },
-    // On Windows the default probes for Watchman first, which prints an error when it is not
-    // installed; the native backend is what is used anyway.
-    { ignore: IGNORE, ...(process.platform === "win32" ? { backend: "windows" as const } : {}) },
-  );
+  const subscription = await watchNative(fs.root, IGNORE, (error, events) => {
+    if (error) {
+      push({ type: "rescan" });
+      return;
+    }
+    for (const event of events) {
+      const path = fs.relativeOf(event.path);
+      if (path === null || path === "") continue;
+      push({ type: event.type, path });
+    }
+  });
 
   return {
     async close() {
       if (timer) clearTimeout(timer);
       pending = [];
-      await subscription.unsubscribe();
+      await subscription.close();
     },
   };
 }
