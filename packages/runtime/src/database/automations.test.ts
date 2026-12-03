@@ -301,6 +301,36 @@ describe("automations", () => {
     });
   });
 
+  it("leaves the collection's templates alone, and runs for pages made from them", async () => {
+    const ctx = setup();
+    const w = await workspace(ctx);
+    await automate(ctx, w.db, [
+      whenDone(w, [{ type: "setValues", values: { [w.completed.id]: "2026-01-01" } }]),
+      {
+        id: aid(2),
+        name: "Points",
+        trigger: { type: "pageAdded" },
+        actions: [{ type: "setValues", values: { [w.points.id]: 5 } }],
+      },
+    ]);
+    // Listed first, then made: it is never one of the collection's pages.
+    const id = aid(900);
+    await ctx.ops.database.update({ id: w.db, templateIds: [id] });
+    await ctx.ops.doc.create({ workspaceId: WS, id, parentId: w.db, title: "Bug report" });
+    await ctx.ops.database.setValues({
+      databaseId: w.db,
+      rowIds: [id],
+      set: { [w.status.id]: "Done" },
+    });
+    const valuesOf = async (doc: string) =>
+      (await ctx.ops.doc.get({ id: doc, includeBody: false })).document.properties;
+    expect(await valuesOf(id)).toEqual({ [w.status.key]: "Done" });
+
+    const page = await ctx.ops.database.createRow({ databaseId: w.db, templateId: id });
+    // The page was added; its copied values are not changes.
+    expect(await valuesOf(page.id)).toEqual({ [w.status.key]: "Done", [w.points.key]: 5 });
+  });
+
   it("skips disabled automations", async () => {
     const ctx = setup();
     const w = await workspace(ctx);

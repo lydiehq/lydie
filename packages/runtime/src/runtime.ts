@@ -595,6 +595,8 @@ export function createRuntime<R extends Registry = Operations>(
       const properties = await store.properties(databaseId);
       for (const change of changes) {
         if (change.databaseId !== databaseId) continue;
+        // A template is not one of the collection's pages.
+        if (database.config.templateIds.includes(change.rowId)) continue;
         for (const automation of automations) {
           if (!triggers(automation, change, properties, when)) continue;
           // An automation never sets itself off again within one chain.

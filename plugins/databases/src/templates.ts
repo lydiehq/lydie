@@ -22,7 +22,15 @@ export async function createTemplate(
     async (tx) => {
       const { database } = await tx.database.get({ id: databaseId });
       const source = from ? await tx.doc.get({ id: from, includeBody: true }) : null;
-      const page = await tx.doc.create({
+      // Listed before it is made: as a page of the collection it would set off the automations for
+      // new pages.
+      const id = backend.newId();
+      await tx.database.update({
+        id: databaseId,
+        templateIds: withTemplate(database.config.templateIds, id, from),
+      });
+      await tx.doc.create({
+        id,
         workspaceId: database.workspaceId,
         parentId: databaseId,
         title: source
@@ -34,11 +42,7 @@ export async function createTemplate(
         ...(source ? { properties: source.document.properties } : {}),
         ...(source?.body ? { markdown: source.body.markdown } : {}),
       });
-      await tx.database.update({
-        id: databaseId,
-        templateIds: withTemplate(database.config.templateIds, page.id, from),
-      });
-      return page.id;
+      return id;
     },
     { scope: options.scope },
   );

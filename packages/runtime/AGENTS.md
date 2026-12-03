@@ -348,7 +348,7 @@ hosted core (which runs these handlers).
 
 - Triggers: handlers report changes with `ctx.rowChanged(RowChange)`: `database.setValues` (not
   `exact`, not a schema rewrite), `doc.create` under a collection and `doc.move` into one (page
-  added; its own values are not changes, so a duplicate does not count as one). Undo/redo, the
+  added; its own values are not changes, so a duplicate or a page made from a template does not count as one; templates set nothing off). Undo/redo, the
   system actor (the file bridge reading a file edited in Obsidian) and edits outside operations set
   nothing off. `doc.setProperties` on a row (a page of a collection the caller cannot see) does not
   either.
