@@ -21,6 +21,7 @@ import { exportOpenView, hasOpenView } from "./export-target.ts";
 import { InlineDatabase, isBaseTarget } from "./InlineDatabase.tsx";
 import { AutomationsOverlay, preloadDatabaseViews } from "./lazy.tsx";
 import { collectionSlashItems } from "./slash.ts";
+import { TemplateBanner } from "./TemplateBanner.tsx";
 import { watchDatabases } from "./watch.ts";
 
 async function uniqueTitle(app: AppApi, base: string): Promise<string> {
@@ -176,6 +177,8 @@ export const databasesPlugin = definePlugin({
   permissions: ["account"],
   activate(ctx) {
     ctx.documents.register({ id: "database", slot: "body", component: CollectionBody });
+    // Before the cover and the icon (page-decor), whose buttons use the room above the title.
+    ctx.documents.register({ id: "template", slot: "top", order: -10, component: TemplateBanner });
     preloadDatabaseViews();
     ctx.links.register({
       id: "database-embed",

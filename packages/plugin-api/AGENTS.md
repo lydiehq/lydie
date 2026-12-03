@@ -73,6 +73,7 @@ LiveQueries: "doc.children" | "doc.tree" | "doc.get" | "doc.search" | "doc.backl
     and picture as they are now) |
   "workspace.members" ({ workspaceId } → WorkspaceMemberRow, hosted only) |
   "database.properties" ({ databaseId } → DatabaseProperty; works without the database row: a shared row) |
+  "database.templates" ({ databaseId } → Document: its page templates in order, live ones only) |
   "doc.links" ({ id } → OutgoingLink: the document's links as written, `target` the live document or null)
 LiveState<T> = { data: readonly T[]; isLoading; error }   // unchanged rows keep identity
 BackendStatus = { sync: "local-only" | "signed-out" | "auth-expired" | "offline" | "connecting" |

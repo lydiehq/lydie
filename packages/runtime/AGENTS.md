@@ -439,7 +439,8 @@ hosted core (which runs these handlers).
 - Tests: `database/rewrite.test.ts` wraps the memory ports as a backend that hides rows.
 
 - Row templates: `runView`'s `ViewSpec.database.templateIds` and `ViewQuery.templateIds` leave them out.
-  `database.listTemplates` lists them. Memory ports report `teamspaceId`/`privateOwnerId: null` on tree entries.
+  `database.listTemplates` lists them. `database.update` takes `defaultTemplateId` (one of `templateIds`;
+  a page that leaves them stops being the default). Memory ports report `teamspaceId`/`privateOwnerId: null` on tree entries.
 
 - Write path: operations whose input has `markdown` (1 KB or more) extract it before the write
   transaction (memoized, last 4), so a large body save holds the lock about 8 ms instead of about

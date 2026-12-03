@@ -25,7 +25,9 @@ import {
   pruneOverlay,
 } from "./overlay.ts";
 import type { ViewOverlay } from "./overlay.ts";
-import { usePeek } from "./PageSheet.tsx";
+import { usePeek } from "./peek.ts";
+import { effectiveDefault } from "./templates-model.ts";
+import type { TemplateRef } from "./templates-model.ts";
 
 export type CreateRowInput = {
   group?: GroupKey;
@@ -33,6 +35,8 @@ export type CreateRowInput = {
   values?: Record<string, PropertyValue>;
   afterId?: string;
   title?: string;
+  // The template to start from; null for an empty page. Absent: the collection's default one.
+  templateId?: string | null;
 };
 
 // What `database.createRow` takes.
@@ -70,8 +74,13 @@ export type ViewContextValue = {
   // The page open in this collection's panel, and closing it.
   peekedId: string | null;
   closePeek: () => void;
+  // From the default template, unless `templateId` says otherwise.
   createRow: (input?: CreateRowInput) => Promise<string>;
-  // The `database.createRow` input `createRow` runs, for a transaction of several steps.
+  // The collection's page templates and the default one, if any.
+  templates: readonly TemplateRef[];
+  defaultTemplateId: string | null;
+  // The `database.createRow` input `createRow` runs, for a transaction of several steps. Without a
+  // template: pasted lines bring their own values.
   rowInput: (input?: CreateRowInput) => CreateRowOp;
   // A manual-order and/or group move that follows the effective grouping (one undo step).
   moveRow: (input: MoveRowInput, options?: { label?: string }) => Promise<void>;
@@ -158,6 +167,11 @@ export function ViewProvider({
     app.storage.set(overlayKey, null);
     setSavedFrom(null);
   }, [app, overlayKey, savedFrom, savedView.config]);
+  const templates = useQuery("database.templates", { databaseId }).data;
+  const defaultTemplateId = effectiveDefault(
+    templates,
+    definition.database.config.defaultTemplateId,
+  );
   const value = useMemo<ViewContextValue>(() => {
     const fail = (title: string) => (error: unknown) =>
       app.notify({
@@ -226,7 +240,16 @@ export function ViewProvider({
       peekedId: peek?.docId ?? null,
       closePeek: () => peek?.close(),
       rowInput,
-      createRow: async (input = {}) => (await ops.database.createRow(rowInput(input))).id,
+      templates,
+      defaultTemplateId,
+      createRow: async (input = {}) => {
+        const templateId = input.templateId === undefined ? defaultTemplateId : input.templateId;
+        const row = await ops.database.createRow({
+          ...rowInput(input),
+          ...(templateId ? { templateId } : {}),
+        });
+        return row.id;
+      },
       moveRow: async (input, options) => {
         const label = options?.label ?? "Move page";
         const order = input.beforeId
@@ -311,6 +334,8 @@ export function ViewProvider({
     compact,
     fullWidth,
     saveBlockedReason,
+    templates,
+    defaultTemplateId,
   ]);
   return <Context value={value}>{children}</Context>;
 }

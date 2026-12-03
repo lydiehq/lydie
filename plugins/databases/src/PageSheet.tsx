@@ -30,6 +30,9 @@ import {
 import { createContext, use, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentType, ReactNode, RefObject, SyntheticEvent } from "react";
 
+import { PeekContext } from "./peek.ts";
+import type { Peek } from "./peek.ts";
+
 const ENTER_MS = 450;
 const EXIT_MS = 200;
 const EASE = "cubic-bezier(0.34,0.68,0,1)";
@@ -47,22 +50,8 @@ const BESIDE = 240;
 // As the ••• of a page's breadcrumb bar (editor-view's PageMenu).
 const CONTROL = "text-gray-950/45 hover:text-gray-700";
 
-export type Peek = {
-  // The page open in the panel, or null.
-  docId: string | null;
-  open: (docId: string) => void;
-  // Slides the panel out, as its × does.
-  close: () => void;
-};
-
-const PeekContext = createContext<Peek | null>(null);
 // What a panel covers when it is opened from inside another panel: that panel.
 const ContainerContext = createContext<HTMLElement | null>(null);
-
-// The panel of this collection; null where there is no host (pages then open to the side).
-export function usePeek(): Peek | null {
-  return use(PeekContext);
-}
 
 // `stateKey`: where the tab keeps the open page (a collection's own page). Without it, and in a
 // panel (which is not a tab of the layout), the open page is only kept while mounted.

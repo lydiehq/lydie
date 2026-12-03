@@ -40,6 +40,7 @@ import {
 } from "./chart/chart-model.ts";
 import { useDraft, useViewContext } from "./context.tsx";
 import { useFilterUi } from "./filter-ui.tsx";
+import { NewButton } from "./NewButton.tsx";
 import { PopoverButton } from "./ui.tsx";
 import { allColumns, movedColumns, withColumn } from "./view-model.ts";
 import { FilterMenu } from "./ViewChips.tsx";
@@ -59,7 +60,8 @@ export function Toolbar({
 }: {
   search: string;
   onSearch: (q: string) => void;
-  onNew: () => void;
+  // From this template, or an empty page (null); absent: the default template, if any.
+  onNew: (templateId?: string | null) => void;
 }) {
   const ui = useFilterUi();
   const { ref, narrow } = useNarrowBar();
@@ -229,14 +231,6 @@ function DisplaySection({ title, children }: { title: string; children: ReactNod
       <h3 className="text-xs font-medium text-gray-500">{title}</h3>
       {children}
     </section>
-  );
-}
-
-function NewButton({ onNew }: { onNew: () => void }) {
-  return (
-    <Button size="sm" className="ml-1" onPress={onNew}>
-      New
-    </Button>
   );
 }
 

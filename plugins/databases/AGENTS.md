@@ -135,9 +135,24 @@ Licence: AGPL-3.0-only.
   into collection" / "Turn back into page" (removed: collections are made, not converted).
 - Slash items (`slash.ts`): "Collection" (a child collection of this page, embedded here) and
   "View of a collection…" (overlay `databases.pick`, then an embed). "database" still finds them.
-- No row-template UI for now: the data layer still has them (`config.templateIds`, left out of
-  views, LYD-209; `database.listTemplates`; `createRow({ templateId })`), but nothing here marks,
-  lists or uses one.
+- Templates for a collection's new pages (LYD-499): pages of the collection listed in
+  `config.templateIds`, left out of every view, count and relation picker; one may be
+  `config.defaultTemplateId`. The UI says "Templates for {Collection}". `NewButton.tsx` is the
+  toolbar's split "New": the main part makes a page, the chevron lists "Empty page" and the
+  templates, then "New template" and "Edit templates…" (open, rename, duplicate, default, delete).
+  `ctx.createRow` applies the default everywhere the UI adds a page (toolbar, table, board, list,
+  calendar; what the group, filter or day implies wins over the template's values); pass
+  `templateId: null` for an empty page. `ctx.rowInput` (paste) and API/MCP calls apply none.
+  `templates-model.ts` is pure and tested, `templates.ts` the operations, each one undo step. A
+  template is made with `doc.create`, so it takes no unique id. Deleting the default clears it; the
+  page stays in `templateIds`, so restoring it from the trash brings back a template.
+  A template's page shows `TemplateBanner.tsx` (documents slot `top`, before page-decor's cover):
+  "Template for {Collection}", the default switch, and "Done", which closes the panel it is in or
+  opens the collection. The sidebar tree never lists a collection's pages, so templates are not in
+  it either; search and the quick switcher do find them. A sheet has no templates in the UI.
+- In a folder a template is an ordinary Markdown file in the collection's folder, and Obsidian's
+  Bases list it as a row (a known difference). A native filter by file name is not written: it
+  would go stale when a template is renamed, and be read back as a filter the user set.
 - The collection-wide filter (`database.update({ filter })`) has no UI on purpose: it exists for
   `.base` files.
 
@@ -232,7 +247,7 @@ Obsidian and read by the file bridge) set nothing off.
   right shows on hover. The dragged card fades in place and the drop line is drawn in the gap
   between cards, so nothing moves while dragging; a column clears its line by the pointer's
   position (`relatedTarget` is null in Safari).
-- `PageSheet.tsx`: `ctx.peekRow` ("Open" on a page, Space in the table, a new page from the
+- `PageSheet.tsx` (its context is `peek.ts`): `ctx.peekRow` ("Open" on a page, Space in the table, a new page from the
   toolbar) shows the page in a panel that slides in from the right over half of the tab: the
   registered `doc` view rendered in a portal on the tab's panel with a tab of its own to read (not
   one in the layout, so scroll and selection are not remembered). The collection beside it stays
@@ -285,7 +300,7 @@ Obsidian and read by the file bridge) set nothing off.
   types with their `xs` drawings from the UI package and a line on each), `Toolbar.tsx` (
   "Filter", "Display" = sort, group/sub-group, card or calendar settings and properties with order
   and visibility in one popover, a search icon that the field grows out of (width, 200 ms) and
-  shrinks back into, New; keep the
+  shrinks back into, New with its templates; keep the
   toolbar to these, new settings go inside Display; row height and board column colours have no
   UI), `ViewChips.tsx`, `FilterBuilder.tsx` (advanced; its `FilterEditor` takes any properties, filter and onChange, so relation settings reuse it) over
   `filter-model.ts` (pure, tested), `PropertyMenu.tsx` (column settings; `TypePicker`: every type in a grouped
@@ -382,7 +397,7 @@ chip, invisible hit areas) and takes the shared recipes (`buttonStyles`, `Checkb
 ## Tests
 
 `bun test` (DOM preload from `@lydie/ui`'s `test/setup.ts`, see `bunfig.toml`): automation
-sentences and editor model, the head's fold (`collapse-model`), filter model, chips model, overlays, implied values, slash items, cell values (paste parsing, fill), calendar arithmetic,
+sentences and editor model, the head's fold (`collapse-model`), filter model, chips model, overlays, implied values, slash items, templates and the "New" menu, cell values (paste parsing, fill), calendar arithmetic,
 columns/items/summaries/windowing, CSV import/export (`table-import`, `table-export`, `table-plan`). End to end:
 `apps/web/e2e/databases.e2e.ts` and `databases-perf.e2e.ts` (`bun run test:e2e:databases` in
 `apps/web`).

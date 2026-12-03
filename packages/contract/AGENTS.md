@@ -256,7 +256,7 @@ rewrites the rows that use it in one undoable step. Deleting a property keeps th
   (unresolved links stay as written). Write row values on `doc.propertiesChanged`.
 - `toBase`/`fromBase`/`frontmatterBlock`/`planFolder` come from `@lydie/contract/files`.
 - Native Bases keys hold what Obsidian understands; Lydie-only settings live under `lydie:` (top level:
-  `version`, `id`, `templates`, `filter`, `source`, `properties` with ids, types, options, relations, rollups,
+  `version`, `id`, `templates`, `defaultTemplate`, `filter`, `source`, `properties` with ids, types, options, relations, rollups,
   number formats; per view: `id`, `type: calendar`, `filter`, `columns` (hidden/all), `groupBy` extras,
   `subGroupBy`, `layout` extras, `cover`). Unknown keys are kept. Native keys win when they disagree.
 - Inline databases: an embed `![[Tasks.base]]` (first view) or `![[Tasks.base#View name]]`; the
@@ -406,6 +406,8 @@ each link as written, with `target` (the live document it resolves to, with its 
   `{ document (the top page), documents }`. It takes a slug, never content or a URL, so the core
   fetches nothing a caller names.
 - `database.listTemplates` (not an MCP tool): a database's row templates, which views leave out.
+  `config.defaultTemplateId` (one of them, set by `database.update`) is what the app's New starts from;
+  `createRow` and the MCP tools do not apply it.
   `ChildEntry`/`TreeEntry` have optional `teamspaceId`/`privateOwnerId` (hosted space).
 
 ## Activity (LYD-304)

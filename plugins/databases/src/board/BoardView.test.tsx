@@ -52,7 +52,7 @@ const view = {
   },
 } as unknown as DatabaseView;
 const definition = {
-  database: { id: "db" },
+  database: { id: "db", config: {} },
   properties: [property("title", "title"), status],
   views: [view],
 } as unknown as DatabaseDefinition;
