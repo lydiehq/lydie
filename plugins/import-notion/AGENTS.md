@@ -20,27 +20,44 @@ Licence: AGPL-3.0-only.
 ## What it does
 
 `ctx.importers.register({ id: "notion", accept: [".zip", ".html"], read })`. The dialog's
-instructions say how to export from Notion: HTML, everything, subpages.
+instructions say how to export from Notion: HTML, and for a page "Include subpages", which Notion
+turns off every time.
 
 `readNotionExport(files, context)` → `ImportPlan` (`rootTitle` "Notion"):
 
 - Files (`importEntries` with `stripRoot` "Export-<uuid>/"): Notion's zip holds a zip per part.
   A Markdown & CSV export is refused with `MARKDOWN_EXPORT` (it loses property types and
-  relations); index.html and databases' `.csv` copies are skipped.
-- First pass (`page.ts`, `readPage`): title (`<title>`, untruncated), emoji icon, cover, a row's
+  relations); index.html is skipped.
+- Notion changed the export in 2025, and both shapes are read. Since then: folders have the title
+  without the id ("Tasks", or "Tasks 98cb-6c30" when another page beside it has the title), type
+  icons are files (`icons/burst_gray.svg`, which people can change, so a hint only), emoji are in
+  `data-emoji`, callouts are `aside`, a database's own page has a `.page-body` with the bare table,
+  links go to app.notion.com/p/…, and each database has a CSV. `test/today.ts` writes that shape.
+- Pages (`page.ts`, `readPage`): title (`<title>`, untruncated), emoji icon, cover, a row's
   `table.properties` (`PropertyCell`: Notion type from `property-row-<type>`, text, options with
-  colours, checkbox, links, `<time>`s, people), a database page's `table.collection-content`
-  (columns with their type icon, rows in order; a database page has no `.page-body`), inline
-  database tables (with their title), and the order sub-pages are shown in.
-- Tree: "<title> <32 hex>" files and folders (`names.ts`). A folder whose id has no page is an
-  inline database (its rows have properties, or a page's inline table lists them, which covers
-  rows with nothing but a title) or a plain page (a teamspace); one such folder alone at the top
-  is dropped. An inline table with no rows has no folder: a collection of its columns (types
-  from their icons) is made under the page that shows it. A page is a database when it has a
-  table or rows. Siblings follow the parent's order (links to sub-pages, a table's rows), then
-  titles.
-- Databases (`schema.ts`, `buildDatabase`): property order from the table, then the rows (an
-  order-keeping merge); the title's name is the column the rows leave out. Types: text, number
+  colours, checkbox, links, `<time>`s, people), the table of a database page, inline databases'
+  tables (block id, title, columns, and every row with its cells, typed by how they are written and
+  the icon), and the sub-pages and databases in the order shown.
+- CSVs (`tables.ts`, `readCsvDatabases`): every row and property, also those the exported view
+  filters or hides, as text without ids. "X <id>_Source <id>.csv" is a data source: one is the
+  database itself, several are databases in it.
+- Tree (`tree.ts`, `readTree`): one `Node` per page, row and database, by Notion's id where there is
+  one. `folderKeys` says whose insides a folder has: its id, its short id, the page or CSV beside it
+  with the title (of several, the one whose links lead there), a data source; else the folder is a
+  page (a teamspace; one alone at the top is dropped) or an old export's inline database.
+  Each inline table shows one database: the one with its block's id, else the one its rows are in,
+  else the one with its title and columns (a linked view that matches nothing), else one made of
+  what the views show, with a warning. Rows no page is there for come from the tables and the CSV;
+  a CSV line finds its row by title, then by how many values agree. A page in a database's folder
+  that its CSV leaves out is a row template (`ImportDatabase.templates`). An export without
+  folders takes its parents from tables, CSVs and links to sub-pages.
+- An export without subpages (Notion's default for a page) has all rows and properties, and the
+  `WITHOUT_SUBPAGES` warning first.
+- Databases (`schema.ts`, `buildDatabase`): property order from the tables, then the rows (an
+  order-keeping merge), then the CSV; the title's name is the CSV's first column, a table's title
+  column, or the column the rows leave out. A property's type is what the rows' pages say, else a
+  table, else read from the CSV's text (`inferColumn`); one only in the CSV and always empty is left
+  out (a button). Types: text, number
   (percent, currency or commas from how values are written), select, multi-select, status
   (groups guessed from option names, listed to do → in progress → complete), date (time and range
   flags from the values; `dates.ts`, day-first inferred from the export), checkbox, url, email,
@@ -60,15 +77,17 @@ instructions say how to export from Notion: HTML, everything, subpages.
 
 ## Tests
 
-`bun test`: `names`, `dates`, `body` (each transform on export-shaped HTML), `read` (a small
-export with an inline and a full-page database, relations, files, the Markdown & CSV refusal,
-a lone teamspace folder) and `fixture` (Obsidian Importer's real test export,
-`test/fixtures/notion-testspace.zip`, MIT, see `test/fixtures/LICENSE`, read from its zip).
+`bun test`: `names`, `dates`, `body` (each transform on export-shaped HTML), `today` (exports as
+Notion writes them now: with, without subpages and without folders, linked views, same titles, data
+sources, templates, CSVs), `read` (the shape before 2025: an inline and a full-page database,
+relations, files, the Markdown & CSV refusal, a lone teamspace folder) and `fixture` (Obsidian
+Importer's real test export, `test/fixtures/notion-testspace.zip`, MIT, see `test/fixtures/LICENSE`,
+read from its zip). When Notion's export changes again, export a page with inline databases from
+Notion and compare: nothing else tells.
 The editor conversion and `runImport` are tested in @lydie/app.
 
 ## Not yet
 
 Notion's API (OAuth) import, which keeps views, formulas and comments (the HTML export has
 only a formula's results, never its expression, so formulas come in as values); the Markdown & CSV
-export; two-way relations (imported as two one-way relations); linked views of databases outside
-the export (kept as a table).
+export; two-way relations (imported as two one-way relations).

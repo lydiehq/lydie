@@ -14,7 +14,7 @@ import { useApp, useQuery } from "./react.tsx";
 // (`shadow-popover`, hairline included) and the radius every popover has: only the width here.
 export const DOC_CARD_CLASS = "w-[300px]";
 
-// A page scaled down, so a type ramp of its own around the app's 13px text: title 15px, text
+// A page scaled down, so a type ramp of its own around the app's 14px text: title 15px, text
 // 12.5px, code 11.5px, facts 11px.
 
 // What the caller already knows (a tree row's entry), so the header draws before the body loads.

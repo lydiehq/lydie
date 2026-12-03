@@ -8,7 +8,6 @@ import {
   ListBoxSection,
   Radio,
   RadioGroup,
-  Tab,
   TabList,
   TabPanel,
   Tabs,
@@ -22,9 +21,9 @@ import { DoodleIcon } from "../identity/Doodle";
 import { DOODLE_COLORS, doodleIcon, DOODLES, parseDoodleIcon } from "../identity/doodles";
 import type { Doodle, DoodleColor } from "../identity/doodles";
 import { Button } from "./Button";
+import { PickerTab } from "./PickerTab";
 import { SearchField } from "./SearchField";
 import { SectionedGridLayout } from "./sectioned-grid-layout";
-import { focusRingClass } from "./utils";
 
 export type IconPickerProps = {
   // The icon now: an emoji, a doodle (`doodle:star:blue`) or none.
@@ -60,7 +59,6 @@ const titleClass = "flex size-full items-center px-1 text-xs font-medium text-gr
 // Focus stays in the search field (virtual focus): the cell it points at shows the ring.
 const cellClass =
   "flex size-full cursor-default items-center justify-center rounded-md outline-none hover:bg-gray-950/5 selected:bg-gray-950/10 data-focus-visible:ring-2 data-focus-visible:ring-blue-600 data-focus-visible:ring-inset";
-const tabClass = `cursor-default rounded-md px-2 py-1 text-[13px] font-medium text-gray-500 hover:text-gray-800 selected:bg-gray-950/5 selected:text-gray-900 ${focusRingClass}`;
 
 const COLOR_NAMES = Object.keys(DOODLE_COLORS) as DoodleColor[];
 
@@ -199,12 +197,8 @@ export function IconPicker({ value, onPick, onRecolor, onRemove, suggested }: Ic
     >
       <div className="flex items-center justify-between gap-2">
         <TabList aria-label="Kind of icon" className="flex gap-0.5">
-          <Tab id="doodles" className={tabClass}>
-            Doodles
-          </Tab>
-          <Tab id="emoji" className={tabClass}>
-            Emoji
-          </Tab>
+          <PickerTab id="doodles">Doodles</PickerTab>
+          <PickerTab id="emoji">Emoji</PickerTab>
         </TabList>
         {onRemove && (
           <Button size="xs" variant="ghost" onPress={onRemove}>

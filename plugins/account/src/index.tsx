@@ -252,25 +252,29 @@ export const accountPlugin = definePlugin({
       replacesSyncIndicator: api.scope.kind === "hosted",
       component: AccountStatusItem,
     });
+    const signedIn = () => api.state.get().status === "signed-in";
     ctx.settings.register({
       id: "account",
       group: "Account",
       title: "Account",
       order: 10,
       description: "Your account, sync and this device.",
-      keywords: [
-        "sign in",
-        "sign out",
-        "sync",
-        "email",
-        "password",
-        "cloud",
-        "two-step verification",
-        "2fa",
-        "authenticator",
-        "devices",
-        "sessions",
-        "security",
+      keywords: ["sign in", "sign out", "email", "password", "cloud"],
+      // Signed out, the page only offers to sign in.
+      sections: [
+        { title: "Plan", keywords: ["lydie cloud", "free", "billing"], when: signedIn },
+        {
+          title: "Security",
+          keywords: ["two-step verification", "2fa", "authenticator", "password"],
+          when: signedIn,
+        },
+        { title: "Signed-in devices", keywords: ["sessions", "sign out"], when: signedIn },
+        { title: "Sync", keywords: ["offline"], when: () => signedIn() && Boolean(api.sync) },
+        {
+          title: "This workspace",
+          keywords: ["cloud", "move", "copy"],
+          when: () => signedIn() && api.scope.kind === "local" && Boolean(api.handoff),
+        },
       ],
       component: AccountPage,
     });

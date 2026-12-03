@@ -1,5 +1,6 @@
 // A collection shown in another page: `![[Tasks.base]]` (first view) or `![[Tasks.base#Board]]`
 // shows the live view with a compact toolbar, and "Open as page" opens the collection itself.
+// `![[<id>.base]]` names one that a title cannot (two with one title in a page, a "/" in it).
 // Personal view changes made here belong to this embed. Events stay inside the embed so the
 // editor around it does not treat keys, clipboard or drags as its own.
 import {
@@ -48,7 +49,7 @@ export function InlineDatabase({ target, sourceId }: { target: string; sourceId?
     (l) => l.kind === "embed" && l.targetRef.trim().toLowerCase() === written,
   )?.target?.id;
   const match = parsed
-    ? (databases.find((d) => d.id === linked) ??
+    ? (databases.find((d) => d.id === (linked ?? parsed.name.toLowerCase())) ??
       databases.find((d) => d.title.toLowerCase() === parsed.name.toLowerCase()))
     : undefined;
   const { definition } = useDatabase(match?.id ?? null);

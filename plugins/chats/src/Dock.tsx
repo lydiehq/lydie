@@ -73,7 +73,7 @@ function DockedBar({ chat, onToggle, onClose }: { chat: ChatSummary } & Controls
       <button
         type="button"
         aria-expanded={false}
-        className="flex h-full min-w-0 grow items-center gap-1.5 rounded-md px-1.5 text-left text-[0.8125rem] font-medium text-gray-700 outline-none hover:text-gray-950"
+        className="flex h-full min-w-0 grow items-center gap-1.5 rounded-md px-1.5 text-left text-sm font-medium text-gray-700 outline-none hover:text-gray-950"
         onClick={onToggle}
       >
         <Chat3Regular aria-hidden className="size-4 shrink-0 text-gray-500" />
@@ -169,9 +169,7 @@ function DockedChat({
         />
       ))}
       <header className="flex h-10 shrink-0 items-center gap-0.5 border-b border-gray-950/6 pr-1.5 pl-3">
-        <h2 className="min-w-0 grow truncate text-[0.8125rem] font-medium text-gray-900">
-          {chat.title}
-        </h2>
+        <h2 className="min-w-0 grow truncate text-sm font-medium text-gray-900">{chat.title}</h2>
         <Button
           size="icon-2xs"
           variant="ghost"

@@ -353,7 +353,8 @@ Obsidian and read by the file bridge) set nothing off.
 
 ## Tables of text in and out
 
-- `table-import.ts` (pure, tested): RFC 4180 parsing (quotes, `""`, line breaks in quotes, CRLF,
+- `table-import.ts` (pure, tested), on `parseTableText` and `inferColumn` of
+  `@lydie/plugin-api/grid`: RFC 4180 parsing (quotes, `""`, line breaks in quotes, CRLF,
   BOM; blank lines skipped), the delimiter (comma, semicolon or tab) that splits the first lines
   evenly, and `tableFromRows`: first line = names ("Column N" when empty, "Name" for the title,
   a number after a repeat), first column = titles, other columns typed from their non-empty

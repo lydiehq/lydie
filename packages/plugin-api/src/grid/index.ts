@@ -3,6 +3,7 @@
 // virtualiser, geometry, selection, the interaction state machine and its external store, the key
 // map, clipboard (TSV and HTML tables), type-aware text parsing and fill series.
 export * from "./clipboard.ts";
+export * from "./delimited.ts";
 export * from "./fill.ts";
 export * from "./geometry.ts";
 export * from "./keys.ts";

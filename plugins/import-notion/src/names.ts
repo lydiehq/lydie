@@ -1,5 +1,6 @@
-// Notion names every exported page and folder "<title> <32 hex id>", truncating long titles, and
-// URL-encodes the paths in links.
+// Notion names every exported page "<title> <32 hex id>", truncating long titles, and URL-encodes
+// the paths in links. Folders had the same names until 2025; now they have the title alone, or
+// "<title> <first 4>-<last 4 of the id>" where a page beside it has the title too.
 
 import { contentTypeOfFile } from "@lydie/plugin-api";
 
@@ -15,6 +16,42 @@ export function notionIdOf(name: string): string | null {
 export function normalizeNotionId(id: string): string | null {
   const hex = id.replace(/-/g, "").toLowerCase();
   return /^[0-9a-f]{32}$/.test(hex) ? hex : null;
+}
+
+// A folder's "<title> 98cb-6c30", or null.
+export function shortIdOf(name: string): { title: string; first: string; last: string } | null {
+  const m = /^(.*?) ?([0-9a-f]{4})-([0-9a-f]{4})$/i.exec(name);
+  return m ? { title: m[1]!, first: m[2]!.toLowerCase(), last: m[3]!.toLowerCase() } : null;
+}
+
+// A database's CSV: "Tasks <id>.csv", "Tasks <id>_all.csv" (every row, beside a view's), or
+// "Tasks <id>_Work <id>.csv" for one of its data sources.
+export type CsvName = {
+  id: string;
+  title: string;
+  source: { id: string; title: string } | null;
+  all: boolean;
+};
+
+export function csvNameOf(name: string): CsvName | null {
+  const m = /^(.*?) ?([0-9a-f]{32})(?:_(.*?) ?([0-9a-f]{32}))?(_all)?\.csv$/i.exec(name);
+  if (!m) return null;
+  return {
+    id: m[2]!.toLowerCase(),
+    title: m[1]!.trim(),
+    source: m[4] ? { id: m[4].toLowerCase(), title: m[3]!.trim() } : null,
+    all: Boolean(m[5]),
+  };
+}
+
+// The id of the page a link to Notion's site points at (notion.so, notion.site, app.notion.com/p/…).
+export function notionPageOfUrl(href: string): string | null {
+  if (!/^https?:\/\/(?:[\w-]+\.)*notion\.(?:so|site|com)\//i.test(href)) return null;
+  const last = href
+    .replace(/[?#].*$/, "")
+    .split("/")
+    .pop();
+  return notionIdOf(last ?? "");
 }
 
 // The name without its id and extension: "Plan 1cebb5….html" → "Plan".

@@ -129,7 +129,7 @@ export function Composer({
         value={text}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={onKeyDown}
-        className="text-[0.8125rem]"
+        className="text-sm"
       />
       {(body || buttons === "always") && (
         <div className="flex items-center justify-end gap-1.5">
@@ -250,7 +250,7 @@ export function ThreadCard({ thread, open, detached, autoFocusReply, onClose }: 
       data-testid="thread"
       data-thread-kind={thread.kind}
       data-open={open || undefined}
-      className="group/card flex flex-col gap-2 text-[0.8125rem]"
+      className="group/card flex flex-col gap-2 text-sm"
     >
       {(detached || resolved) && thread.anchor && (
         <p className="border-l-2 border-gray-950/10 pl-2 text-xs text-gray-500">

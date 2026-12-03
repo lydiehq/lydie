@@ -32,7 +32,7 @@ src/main/windows.ts           WindowManager: one window per scope, bounds, title
 src/main/downloads.ts         Electron-free: which `will-download` items are the windows' own `downloads:save`
 src/main/{security,protocol,asset-path,menus,secrets,state-store,measure}.ts
 src/main/updater.ts           electron-updater behind the platform Updater; background checks, install on quit
-                              (unsigned macOS builds only check: `canInstallUpdates`)
+                              (unsigned macOS builds and .debs only check: `updateMethod`)
 src/main/update-feed.ts       Electron-free: which release a build updates from (channel, GitHub Atom feed)
 src/main/trackpad.ts          loads the trackpad addon; converts its scroll events for the page
 native/trackpad.mm            the trackpad addon (Objective-C++, Node-API): scroll phases for swipes
@@ -223,7 +223,7 @@ windows shown inactive and never focused, no background throttling; the e2e laun
 `e2e/env.ts`, `LYDIE_E2E_FOREGROUND=1` turns it off to watch a run), `LYDIE_USER_DATA` (profile
 directory; dev uses "Lydie Dev"), `LYDIE_AGENTS` (unpackaged only: the agents chats offer, as JSON), `LYDIE_WEB_URL` (dev UI URL, unpackaged only), `LYDIE_WEB_DIST` (another web build served over
 the app scheme, unpackaged only; e2e), `LYDIE_MEASURE*`,
-`LYDIE_DISABLE_UPDATER`; at package time `LYDIE_UPDATE_REPO` (owner/repo of the GitHub
+`LYDIE_DISABLE_UPDATER`, `LYDIE_MEASURE_UPDATE`; at package time `LYDIE_UPDATE_REPO` (owner/repo of the GitHub
 releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no feed),
 `LYDIE_UPDATE_URL` (a generic feed instead), and the signing variables in `electron-builder.config.ts`.
 
@@ -368,7 +368,7 @@ allows https for its own fetches.
 ## Packaging notes
 
 - Bundle id `co.lydie.app`, icon `build/icon.icns` (generated with `build/icon.png`; unpackaged runs
-  set the same Dock icon from `build/icon.png`), `lydie://` registered, folders open
+  set a blue Dock icon, `build/icon-dev.png`, to tell them from the installed app), `lydie://` registered, folders open
   with "Open With" (CFBundleDocumentTypes `public.folder`, handled by `open-file`).
 - Windows: NSIS, one installer per arch (`buildUniversalInstaller: false`), per user, icon made
   from `build/icon.png`; `build/installer.nsh` adds "Open in Lydie" (`--open-folder="%V"`) to
@@ -403,8 +403,9 @@ allows https for its own fetches.
   `app.asar.unpacked` 3.9 MB (4.4), `Resources/web` 6.2 MB (14.7).
 - The fuses block Playwright on the packaged app. `bun scripts/smoke.ts <executable>` smoke-tests
   it on any OS (Linux: under `xvfb-run`): it opens a folder with `--open-folder` and a fresh
-  `LYDIE_USER_DATA`, waits for the notes and a later-written note in the folder's database
-  (better-sqlite3, PowerSync, @parcel/watcher), reads `LYDIE_MEASURE` (workspace ready, a sidebar
+  `LYDIE_USER_DATA`, waits for the notes in the folder's database (better-sqlite3, PowerSync)
+  and for one note written once while they are still being indexed (@parcel/watcher, listening
+  before the index), reads `LYDIE_MEASURE` (workspace ready, a sidebar
   row), and expects the app to quit by itself (`LYDIE_MEASURE_QUIT`, so no signal is needed on
   Windows) with "[lydie] databases closed" and exit code 0. The release workflow runs it on every
   build.
@@ -426,7 +427,8 @@ then one draft release).
   `alpha-linux-arm64.yml`. `generateUpdatesFilesForAllChannels: false` keeps each version to its
   own channel's files.
 - `app-update.yml` names a GitHub repository. `update-feed.ts` resolves one release per check (an
-  alpha build takes the highest alpha in `/releases.atom`; a stable build reads
+  alpha build takes the highest newer alpha in `/releases.atom` whose release has its channel file,
+  since the feed lists tags without a published release too; a stable build reads
   `/releases/latest`) and reads it as a generic feed with single-range requests (GitHub's asset
   storage answers multi-range requests with 501). electron-updater's GitHub provider is not
   used: it would move an alpha build to whatever release is newest, stable included. The
@@ -436,13 +438,21 @@ then one draft release).
   `-unsigned`. Windows is unsigned (`-unsigned`) until `WIN_SIGNED=true` (RELEASING.md, "Signing
   on Windows"). Linux packages are not signed.
 - Which builds install updates: `extraMetadata` writes `lydie: { signed }` into the packaged
-  package.json, and `canInstallUpdates` (update-feed.ts) reads it on macOS only; Windows and Linux
-  builds install whether signed or not. An unsigned macOS build cannot install an update
+  package.json, and `updateMethod` (update-feed.ts) reads it on macOS only. Windows builds and the
+  AppImage install whether signed or not; a .deb (`resources/package-type`) only offers the
+  release page, since installing needs root; any other Linux copy does not check. An unsigned macOS build cannot install an update
   (Squirrel.Mac wants the running app's signature), so it never downloads one: its "available"
   state has `installable: false` and the release page (`releaseUrl`), and `download()` rejects.
   `check()` does nothing once an update is downloaded (checking again would report it as
   "available", and `restart` installs only from "downloaded"). `check-release.ts` verifies the
   mark in each Mac app.
+- Restarting into an update (Windows, AppImage): `restart` quits first and installs from the
+  `quit` event. `quitAndInstall` on its own starts the installer while vaults are still closing,
+  and the Windows installer kills a Lydie that is still running after about a second.
+- `scripts/update-test.ts` (with `update-server.ts`; workflow `update-test.yml`) updates an installed
+  app for real on Windows and Linux: RELEASING.md, "Update tests". `LYDIE_MEASURE_UPDATE=quit|restart`
+  ends the app once its background check is done. `scripts/packaged-app.ts` is what it shares with
+  the smoke test.
 - The UI: the changelog plugin's sidebar footer pill ("Restart to update", or "Update available"
   linking to the release) and Settings → About's Updates row, both over `app.updater`.
 - Cross-arch packaging: Bun installs only the host's `@parcel/watcher-<os>-<arch>`, so packaging
@@ -453,7 +463,5 @@ then one draft release).
 ## Not done yet
 
 No IME/spellcheck checks on Windows and Linux. No signed macOS release yet (needed for updates to
-install in place on macOS). Windows builds are not code signed, and in-place updates on Windows and
-Linux (NSIS, AppImage, .deb) have not been tried yet; the release workflow builds, installs and
-opens them but does not update one. Linux has no "Open with" for folders from the file manager.
+install in place on macOS). Windows builds are not code signed. Linux has no "Open with" for folders from the file manager.
 Tracked in the Lydie issues (LYD-68 and follow-ups).

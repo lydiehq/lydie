@@ -160,8 +160,9 @@ async function start() {
     );
     if (languages.length) ses.setSpellCheckerLanguages(languages);
   }
-  // Unpackaged runs are Electron.app, whose Dock icon is Electron's: show Lydie's instead.
-  if (!app.isPackaged && !background) app.dock?.setIcon(join(mainDir, "../../build/icon.png"));
+  // Unpackaged runs are Electron.app, whose Dock icon is Electron's: show Lydie's instead, in
+  // blue to tell it from the installed app.
+  if (!app.isPackaged && !background) app.dock?.setIcon(join(mainDir, "../../build/icon-dev.png"));
 
   const os: OperatingSystem =
     process.platform === "darwin"

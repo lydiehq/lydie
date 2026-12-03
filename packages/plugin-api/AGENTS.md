@@ -224,7 +224,8 @@ app.plugins?: { list() → PluginInfo[], subscribe?(fn), setEnabled(id, on) }   
 //   changed (a plugin that loads late failed)
 app.storage.subscribe?(key, listener)
 ctx.workspaceMenu.register({ id, order?, component({ close }) })   // the workspace switcher's menu
-SettingsPageDef += { group?, description?, keywords?, icon?, when?(app) };
+SettingsPageDef += { group?, description?, keywords?, icon?, when?(app),
+  sections?: { title /* its SettingsSection's */, keywords?, when?(app) }[] /* for the search */ };
   component gets { path, navigate(path) } (`/settings/<id>/<path>`)
 StatusItemDef += { replacesSyncIndicator? }   PluginDef += { essential?, optIn? /* off until turned on in Settings → Plugins */, permissions? }
 Live queries += "workspace.teamspaces" | "teamspace.members" | "doc.access" | "doc.grants" |
@@ -327,7 +328,7 @@ PAGE_OPTION_KEYS (the four keys above), isPageOptionKey(key), userPropertyEntrie
   → [key, value][]   // page options are frontmatter but not properties: whatever lists a page's
   // properties (the properties panel) leaves them out; doc.setProperties still sets them
 pageCoverOf(properties) → { cover, position } | null, useCoverUrl(cover) → URL | null (an http(s)
-  URL as is, else the attachment with that file name; null for a colour)
+  URL as is, else the attachment with that file name; null for a colour or gradient)
 useAttachmentNamed(filename | null) → { attachment | null, isLoading }   // by file name (or a path
   // ending in one), case-insensitive: one shared name map per `attachment.list` result, and a
   // caller renders only when its own attachment changes
@@ -339,9 +340,10 @@ useAttachmentBytes(id | null) → { bytes: Uint8Array | null | undefined, retry(
   // loadAttachmentBytes(backend.attachments, id): `read`, else a fetch of the server's signed link
 decodeEntities(text, names = HTML_ENTITIES) → string   // character references and named
   // entities without a DOM; a reference that is no character becomes U+FFFD (XML_ENTITIES for XML)
-COVER_COLORS (name → class, type CoverColor; solid 400-600 shades, the same in both
-  modes), coverFillOf(cover) → { className, style? } | null
-  // a solid-colour cover: a palette name (`cover: blue`) or a hex; null when the cover is an image
+COVER_COLORS (name → class, type CoverColor), COVER_GRADIENTS (name → { color, image }, type
+  CoverGradient; `coverGradient("dusk")` → "gradient:dusk", as kept in the file), both the same in
+  both modes; coverFillOf(cover) → { className, style? } | null
+  // a cover that is no image: a palette name (`cover: blue`), a hex or a gradient; null for an image
 app.editor.outline(markdown) → { headings, blocks }, app.editor.assignBlockId(markdown, index)
 
 // "@lydie/plugin-api/databases" (src/databases/)
@@ -479,6 +481,8 @@ clipboard: toTsv, parseTsv, toHtmlTable, parseHtmlTable, clipboardMatrix({ html,
   (one value fills a range, one row fills rows, an even divisor tiles)
 parse: parseNumberText (separators, currency, %, accounting), parseDateText / parseDateRangeText,
   parseBooleanText, splitList, matchName
+delimited: parseDelimited(text, delimiter), detectDelimiter, parseTableText (CSV and TSV to cells),
+  inferColumn(cells) → { type, config } (the property type a column's values all read as, else text)
 fill: fillTarget(source, cell), fillShortcut(rect, "down" | "right") (a range copies its top row /
   leftmost column; one row or column copies the row above / column to the left; null at the edge),
   extendSeries (numbers/dates by constant step; days or months),
@@ -554,7 +558,8 @@ ctx.importers.register(ImporterDef { id, name, description, icon?, order?, accep
 
 ImportPlan { rootTitle, pages: ImportPage[] /* parents first */, files: ImportFile[], warnings }
 ImportPage { id /* newImportId() */, parentId /* a plan page or null: the root */, title, markdown,
-  properties? /* frontmatter, icon, cover */, database?: { titleName?, properties: ImportProperty[] },
+  properties? /* frontmatter, icon, cover */, database?: { titleName?, properties: ImportProperty[],
+    templates? /* ids of pages under it that are row templates */ },
   values? /* a row's, by ImportProperty.id; relations hold page ids, files importFileRef */ }
 ImportProperty { id, name, type, key?, config? /* relation.databaseId: a plan page */ }
 ImportFile { id, name, contentType, pageId, size, read() }
@@ -574,7 +579,7 @@ runImport(app, plan, { onProgress?({ phase, done, total }), signal? }) → Impor
 //   (database.setValues, a value at a time for a step the database refuses). Small transactions,
 //   history: false. The root page goes at the top level with a number if its title is taken;
 //   attachment names get one too. Links are the page's path from the top ("Notion/Projects/Plan")
-//   or its id when the path is not unique or has [ ] | # ^ /.
+//   or its id when the path is not unique or has [ ] | # ^ / (a collection: `![[<id>.base]]`).
 importTitle, uniqueName, uniqueFileName, linkTargets, resolvePlaceholders   // its pure parts
 
 importEntries(files, { stripRoot? }) → ImportEntry[] { path, size, read(), text() }

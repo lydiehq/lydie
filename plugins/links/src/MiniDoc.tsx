@@ -179,7 +179,7 @@ function block(node: JSONContent, key: number): ReactNode {
 // Shows up to `limit` top-level nodes.
 export function MiniDoc({ nodes, limit = 12 }: { nodes: readonly JSONContent[]; limit?: number }) {
   return (
-    <div className="editor-content text-[13px] [&>*]:!mx-0 [&>*]:!max-w-none [&>*]:!px-0">
+    <div className="editor-content [--editor-font-size:14px] [&>*]:!mx-0 [&>*]:!max-w-none [&>*]:!px-0">
       {nodes.slice(0, limit).map(block)}
       {nodes.length > limit && <p className="text-gray-400">…</p>}
     </div>

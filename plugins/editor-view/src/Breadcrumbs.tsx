@@ -38,7 +38,10 @@ function Ancestors({ id, depth }: { id: string; depth: number }) {
 
 export function Breadcrumbs({ doc }: { doc: DocumentRef }) {
   return (
-    <nav aria-label="Breadcrumbs" className="flex min-w-0 items-center text-xs text-gray-400">
+    <nav
+      aria-label="Breadcrumbs"
+      className="flex min-w-0 flex-1 items-center text-xs text-gray-400"
+    >
       <ol className="flex min-w-0 items-center gap-0.5">
         {doc.parentId && <Ancestors id={doc.parentId} depth={0} />}
         <li className="flex min-w-0 items-center">

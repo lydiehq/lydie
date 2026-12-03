@@ -80,7 +80,7 @@ test("a template's try-out opens on the template, and leaves the page alone", as
   // What it puts in the body is the app's too.
   await box.getByRole("button", { name: "Display" }).click();
   const menu = page.locator("body > :not([data-lydie-page])").getByText("Columns by");
-  expect(await menu.evaluate((e) => getComputedStyle(e).fontSize)).toBe("13px");
+  expect(await menu.evaluate((e) => getComputedStyle(e).fontSize)).toBe("14px");
   expect(await pageStyles()).toEqual(PAGE);
   await page.keyboard.press("Escape");
 

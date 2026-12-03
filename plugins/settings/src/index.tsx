@@ -124,22 +124,43 @@ export const settingsPlugin = definePlugin({
       title: "General",
       order: 10,
       description: "Workspace name, appearance and the editor.",
-      keywords: [
-        "theme",
-        "dark",
-        "reduce motion",
-        "reduced motion",
-        "animations",
-        "transitions",
-        "accessibility",
-        "font",
-        "spellcheck",
-        "line width",
-        "new note",
-        "workspace name",
-        "privacy",
-        "screen sharing",
-        "screenshots",
+      sections: [
+        { title: "Workspace", keywords: ["workspace name", "picture", "stored", "sync"] },
+        {
+          title: "Appearance",
+          keywords: [
+            "theme",
+            "light",
+            "dark",
+            "system",
+            "reduce motion",
+            "reduced motion",
+            "animations",
+            "transitions",
+            "accessibility",
+          ],
+        },
+        {
+          title: "Editor",
+          keywords: ["font size", "line width", "check spelling", "spellcheck"],
+        },
+        {
+          title: "Desktop app",
+          keywords: ["keep running", "tray", "background", "close"],
+          when: (app) => Boolean(app.keepRunning),
+        },
+        {
+          title: "Privacy",
+          keywords: [
+            "app lock",
+            "password",
+            "idle",
+            "touch id",
+            "hide from screen sharing",
+            "screenshots",
+          ],
+          when: (app) => Boolean(app.appLock || app.screenCapture),
+        },
       ],
       component: GeneralPage,
     });
@@ -156,7 +177,18 @@ export const settingsPlugin = definePlugin({
       title: "Files & links",
       order: 30,
       description: "The folder this workspace is kept in, and how links are written.",
-      keywords: ["folder", "vault", "excluded", "wiki links", "markdown links", "attachments"],
+      keywords: ["vault"],
+      sections: [
+        { title: "Folder", keywords: ["location", "attachments"] },
+        { title: "Excluded folders", keywords: ["ignore", "hidden"] },
+        {
+          title: "New documents",
+          keywords: ["new note", "location"],
+          when: (app) => Boolean(app.services?.vault?.settings),
+        },
+        { title: "Links", keywords: ["link format", "link path", "wiki links", "markdown links"] },
+        { title: "Version history", keywords: ["snapshots", "git", "versions"] },
+      ],
       // Folder windows only (desktop): cloud and browser workspaces have no folder.
       when: (app) => Boolean(app.services?.vault),
       component: FilesAndLinksPage,
@@ -167,16 +199,10 @@ export const settingsPlugin = definePlugin({
       order: 40,
       description:
         "Bring pages in from Notion and other apps, download everything as Markdown files, and keep automatic backups.",
-      keywords: [
-        "import",
-        "notion",
-        "migrate",
-        "export",
-        "backup",
-        "download",
-        "zip",
-        "markdown",
-        "obsidian",
+      sections: [
+        { title: "Import", keywords: ["notion", "obsidian", "migrate"] },
+        { title: "Export", keywords: ["download", "zip", "markdown"] },
+        { title: "Backups", keywords: ["automatic", "daily", "weekly", "download", "zip"] },
       ],
       component: ImportExportPage,
     });
@@ -211,6 +237,20 @@ export const settingsPlugin = definePlugin({
       order: 20,
       description: "Let agents and scripts read and change your notes.",
       keywords: ["mcp", "api", "token", "claude", "cursor"],
+      sections: [
+        {
+          title: "On this computer",
+          keywords: ["local mcp server", "token file"],
+          when: (app) => Boolean(app.services?.vault?.mcp),
+        },
+        { title: "Hosted MCP", keywords: ["claude", "cursor"] },
+        {
+          title: "Connected apps",
+          keywords: ["oauth", "disconnect"],
+          when: (app) => app.services?.account?.scope.kind === "hosted",
+        },
+        { title: "Hosted API", keywords: ["rest", "openapi", "api token"] },
+      ],
       component: AgentsPage,
     });
     ctx.settings.register({

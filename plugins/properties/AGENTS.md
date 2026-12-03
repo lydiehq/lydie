@@ -84,7 +84,7 @@ Collapsed state is per device (`app.storage`).
 ### Look
 
 Rows have the document tree's form, so the two read as one design: 30 px rows in 32 px slots,
-`rounded-lg`, names in 13 px medium gray-600 with the type's icon (`TypeIcon`) in the tree's 20 px
+`rounded-lg`, names in 14 px medium gray-600 with the type's icon (`TypeIcon`) in the tree's 20 px
 icon box, gray-950/3 on hover and /5 while a row's popover is open, the tree's focus ring. Values
 use the same box; a value's editor opens over it (`EditorPopover`, as the table's cells do),
 spanning the row for typed values and at the picker's own width otherwise. A row's action ("Add to

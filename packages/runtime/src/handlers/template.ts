@@ -157,9 +157,10 @@ export function rewriteLinks(markdown: string, targets: ReadonlyMap<string, Link
   const all = [...targets.entries()];
   const find = (written: string): { target: LinkTarget; base: boolean; byId?: true } | null => {
     const raw = written.trim();
-    const byId = isUuid(raw.toLowerCase()) ? targets.get(raw.toLowerCase()) : undefined;
-    if (byId) return { target: byId, base: false, byId: true };
     const base = /\.base$/i.test(raw);
+    const id = raw.replace(/\.base$/i, "").toLowerCase();
+    const byId = isUuid(id) ? targets.get(id) : undefined;
+    if (byId) return { target: byId, base, byId: true };
     const path = raw
       .replace(/\.(md|base)$/i, "")
       .split("/")
@@ -184,8 +185,7 @@ export function rewriteLinks(markdown: string, targets: ReadonlyMap<string, Link
       if (!found) return match;
       const { target, base } = found;
       const safe = target.path.every((s) => !UNSAFE.test(s) && s !== "." && s !== "..");
-      // An id cannot carry `.base`: a collection is embedded by its page's id instead.
-      const name = safe ? `${target.path.join("/")}${base ? ".base" : ""}` : target.id;
+      const name = `${safe ? target.path.join("/") : target.id}${base ? ".base" : ""}`;
       // A link without an alias keeps showing the text it had (a link by id: the title).
       const shown = found.byId ? target.path.at(-1)! : written.trim().replace(/\.(md|base)$/i, "");
       const label = alias ?? (bang ? "" : `|${shown}`);

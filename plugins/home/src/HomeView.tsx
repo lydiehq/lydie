@@ -258,7 +258,7 @@ function FindBox({
   return (
     <div className="flex flex-col gap-1">
       {/* The page's one hero control, deliberately larger than the shared fields: 44 px, the
-          editor's 15 px body size (no theme size matches it). */}
+          editor's 16 px body size. */}
       <div className="flex h-11 items-center gap-2.5 rounded-xl bg-gray-950/4 px-3.5 focus-within:bg-gray-950/6">
         <Search2Regular className="size-4 shrink-0 text-gray-400" />
         <input
@@ -277,7 +277,7 @@ function FindBox({
           onKeyDown={onKeyDown}
           onFocus={onFocus}
           placeholder="Find or create a document…"
-          className="h-full grow bg-transparent text-[15px] text-gray-900 outline-none placeholder:text-gray-400"
+          className="h-full grow bg-transparent text-base text-gray-900 outline-none placeholder:text-gray-400"
         />
       </div>
       {searching && (

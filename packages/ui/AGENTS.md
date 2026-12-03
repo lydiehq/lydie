@@ -180,6 +180,10 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   React Aria's GridLayout has no sections), so the emoji tab mounts a few rows, not 2,000 cells.
   Never give a React Aria field an `onKeyDown` that does not call `e.continuePropagation()`: its
   handler stops every key it gets, Escape included (the bug that kept this picker open).
+- **PickerTab** (`components/PickerTab.tsx`): the small tab at the top of a picker's popover (the
+  icon picker's, the cover picker's), in `TabList`.
+- **SwatchGrid** (`components/SwatchGrid.tsx`): colours, gradients or pictures as tiles to pick from
+  (`items` { id, name, className?, style? }, `columns`, `value`, `onPick(id)`), a grid `ListBox`.
 - **QrCode** (`src/components/QrCode.tsx`): `value`, `label`, `size`; an `<img>` of an SVG built
   with `uqr`, dark on white in both themes.
 - **PdfViewer** (`src/components/PdfViewer.tsx`, `src/components/pdf/`): `data` (bytes; copied,
@@ -199,7 +203,8 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   item is one button with `onPress`; `meta` facts on one line, a `note` under them that wraps), SettingsDetailsPanel (non-modal, right of the settings
   content; registers with `SettingsEscapeContext`/`createEscapeStack` so Escape closes it first),
   SettingsDetailsList, useSettingsSave + SettingsSaveStatus, SettingsTextInput (saves on blur or
-  Enter, Escape reverts). `Modal` has a `size="screen"` for the settings window. Section titles
+  Enter, Escape reverts). `Modal` has a `size="screen"` for the settings window, which stays
+  below the window's buttons (`--window-buttons-height`, set by the host on `<html>`). Section titles
   sit on the page's text edge and boxes bleed into the gutter by their padding plus border
   (`settingsBoxBleedClass`, on SettingsCard; add it to other boxes in a section).
 - **Illustrations** (`src/illustrations/`): isometric line drawings for empty states, one per state
@@ -269,7 +274,7 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   `useReducedMotion()`, and a gliding scroll takes `behavior: smoothScroll()`; never the media query
   alone or `motion/react`'s hook, which miss the setting.
 - **CSS**: `@lydie/ui/styles.css` (theme tokens: neutral oklch grays, `surface` and `elevated`,
-  Inter Variable, 13 px `--text-sm`, shadows surface/container/popover/document-icon/depth, colour `paper`; checkbox
+  Inter Variable, 14 px `--text-sm`, shadows surface/container/popover/document-icon/depth, colour `paper`; checkbox
   animation; `icon-muted` utility; `surface-depth` utility (a hairline `--depth-border`,
   `bg-clip-padding` and the layered `shadow-depth`; dark values in `dark.css`; `--depth-shine` is
   a top edge catching the light, brighter than the hairline in dark mode only), used by secondary
