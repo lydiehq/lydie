@@ -17,6 +17,7 @@ import { prepareBody } from "./body.ts";
 import { inferDayFirst } from "./dates.ts";
 import { basename, contentTypeOf, csvNameOf, dirname, extensionOf, notionIdOf } from "./names.ts";
 import { ownTable, parsePage } from "./page.ts";
+import { pairRelations } from "./relations.ts";
 import { buildDatabase } from "./schema.ts";
 import { isPage, readTree, stop } from "./tree.ts";
 import type { Node } from "./tree.ts";
@@ -111,6 +112,11 @@ export async function planFromEntries(
     const parent = byId.get(pageId)?.parent;
     return parent?.database ? parent.id : null;
   };
+  const databaseNamed = (title: string) => {
+    const name = title.trim().toLowerCase();
+    const named = ordered.filter((n) => n.database && n.title.trim().toLowerCase() === name);
+    return named.length === 1 ? named[0]!.id : null;
+  };
 
   // ---- Databases
   const dayFirst = inferDayFirst(
@@ -131,10 +137,15 @@ export async function planFromEntries(
           names: csv?.columns ?? [],
           rows: node.children,
         },
-        { pageOf, pageOfNotionId, databaseOf, fileOf, isFile, dayFirst, warn },
+        { pageOf, pageOfNotionId, databaseOf, databaseNamed, fileOf, isFile, dayFirst, warn },
       ),
     );
   }
+
+  pairRelations(
+    [...database].map(([node, built]) => ({ id: node.id, title: node.title, ...built })),
+    warn,
+  );
 
   // ---- Second pass: bodies.
   const pages: ImportPage[] = [];

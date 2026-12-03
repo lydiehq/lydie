@@ -329,3 +329,57 @@ test("a CSV's relations and files are those of the export", async () => {
     Spec: [`lydie-file:${plan.files[0]!.id}`],
   });
 });
+
+test("the sides of a two-way relation are connected, and a relation without pages is never lost silently", async () => {
+  const link = (title: string, digit: string, folder: string) =>
+    `<a href="${href(`../${folder}/${title} ${id(digit)}.html`)}">${title}</a>`;
+  const relation = (name: string, value: string) =>
+    property("relation", "arrow-northeast", name, value);
+  const SITE = `Home/Projects/Site ${id("2")}.html`;
+  const plan = await read({
+    [HOME]: page("Home", ""),
+    [`Home/Tasks ${id("b")}.html`]: page(
+      "Tasks",
+      fullPage(
+        [
+          ["font", "Name"],
+          ["arrow-northeast", "Project"],
+          ["arrow-northeast", "Clients"],
+          ["arrow-northeast", "Reviews"],
+        ],
+        [row("1", "Write", WRITE, link("Site", "2", "Projects"), "", "")],
+      ),
+    ),
+    [WRITE]: page("Write", "", relation("Project", link("Site", "2", "Projects"))),
+    [`Home/Projects ${id("c")}.html`]: page(
+      "Projects",
+      fullPage(
+        [
+          ["font", "Name"],
+          ["arrow-northeast", "Tasks"],
+        ],
+        [row("2", "Site", SITE, link("Write", "1", "Tasks"))],
+      ),
+    ),
+    [SITE]: page("Site", "", relation("Tasks", link("Write", "1", "Tasks"))),
+    [`Home/Clients ${id("d")}.html`]: page("Clients", fullPage([["font", "Name"]], [])),
+  });
+  const [tasks, projects, clients] = ["Tasks", "Projects", "Clients"].map((t) => find(plan, t));
+  const [project, named, unknown] = tasks!.database!.properties;
+  const [back] = projects!.database!.properties;
+  expect(project!.config!.relation).toEqual({
+    databaseId: projects!.id,
+    twoWay: true,
+    reversePropertyId: back!.id,
+  });
+  expect(back!.config!.relation).toEqual({
+    databaseId: tasks!.id,
+    twoWay: true,
+    reversePropertyId: project!.id,
+  });
+  expect(named!.config!.relation).toEqual({ databaseId: clients!.id });
+  expect(unknown).toMatchObject({ name: "Reviews", type: "text" });
+  expect(plan.warnings).toEqual([
+    { source: "Tasks", message: expect.stringContaining("“Reviews” is a relation without any") },
+  ]);
+});

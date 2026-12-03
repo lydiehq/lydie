@@ -36,7 +36,9 @@ export type ImportPage = {
 export type ImportDatabase = {
   // The name of the title property ("Name").
   titleName?: string;
-  // In order. A relation's `config.relation.databaseId` is a database page of the plan.
+  // In order. A relation's `config.relation.databaseId` is a database page of the plan. The sides of
+  // a two-way relation are a property each (`twoWay`, and the other's id as `reversePropertyId`),
+  // whose values have the same links.
   properties: ImportProperty[];
   // Pages under it that are templates for new rows, not rows.
   templates?: string[];
