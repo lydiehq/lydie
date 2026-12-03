@@ -600,6 +600,8 @@ async function pageCount(databaseId: string) {
 describe("spreadsheet in and out", () => {
   test("a table pasted into a new collection builds it; a longer paste adds pages; one step each", async () => {
     const id = await newCollection();
+    // A paste before the first result is in has no cell to go to.
+    await grid().and(page.locator("[aria-busy=false]")).waitFor();
     await grid().focus();
     await pasteText(
       "Name\tPoints\tStatus\tDue\n" +
@@ -1129,8 +1131,16 @@ describe("inline collections and properties", () => {
 describe("sheets", () => {
   test("New sheet: named in its bar, no page head, rows open without a body", async () => {
     await api(`(host) => host.app.runCommand("databases.newSheet")`);
-    await database().waitFor();
-    const id = (await database().getAttribute("data-database-id"))!;
+    // Its own page, not the collection embedded in the one open before it (Getting started).
+    let id = "";
+    await until(
+      async () => {
+        id = (await api<string>(`(host) => host.app.activeTab()?.path ?? ""`)).slice(3);
+        return (await focused().locator(`[data-database-id="${id}"]`).count()) === 1;
+      },
+      10_000,
+      "the new sheet opened",
+    );
 
     // The sheet's name is in the bar of views, selected, so typing names it.
     const name = focused().getByLabel("Sheet name");
