@@ -101,6 +101,115 @@ describe("reconcile", () => {
   });
 });
 
+// Another program, or an agent through MCP, replaces the whole text. Exact, not `same`: the steps
+// have to give the new document and nothing near it.
+describe("replacing the text", () => {
+  const becomes = (from: string, to: string) => {
+    const doc = parse(from).doc;
+    const r = reconcile({ base: from, disk: to, doc });
+    if (r.status !== "clean") throw new Error("conflict");
+    expect(r.source).toBe(to);
+    const next = apply(doc, r.steps);
+    next.check();
+    expect(next.toJSON()).toEqual(parse(to).doc.toJSON());
+    return r.steps;
+  };
+
+  test("a block put in before one that becomes another kind of block stays before it", () => {
+    becomes("# One\n\n- a\n", "new\n\n## Two\n\n- b\n");
+    becomes("## Old\n\n- [ ] a\n\n### Old too\n", "text\n\n## New\n\n- [ ] b\n\n## New too\n");
+  });
+
+  test("a table with other columns", () => {
+    becomes(
+      "| # | Place | Angle |\n| --- | --- | --- |\n| 1 | x | y |\n",
+      "| Date | Users |\n| --- | --- |\n| Oct | 184 |\n| Mar | 1,500 |\n",
+    );
+    becomes("| a |\n| --- |\n| 1 |\n", "| b | a |\n| --- | --- |\n| 2 | 1 |\n");
+  });
+
+  test("a list whose items gain, lose and change blocks", () => {
+    becomes("- a\n- b\n  - c\n- d\n", "- x\n  - a\n  - c\n\n  more\n- b\n");
+    becomes("> - a\n>\n> b\n", "> c\n>\n> - b\n>   1. a\n");
+  });
+
+  test("math inside a line", () => {
+    becomes("one $a+b$ two\n", "one $a+c$ three $b$\n");
+    becomes("$a$ $aa$\n", "$aa$\n");
+  });
+
+  test("one word in a cell is one narrow step", () => {
+    const row = (word: string) => `| a | b |\n| --- | --- |\n| one | ${word} |\n| 3 | 4 |\n`;
+    const steps = becomes(row("two"), row("six"));
+    expect(steps).toHaveLength(1);
+    expect(steps[0]!.to - steps[0]!.from).toBe(3);
+  });
+
+  test("a new item in a list leaves the other items alone", () => {
+    const steps = becomes("- a\n- b\n- c\n", "- a\n- new\n- b\n- c\n");
+    expect(steps).toHaveLength(1);
+    expect(steps[0]!.to).toBe(steps[0]!.from);
+  });
+
+  test("any document with any other, 300 random pairs", () => {
+    let seed = 7;
+    const random = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 2 ** 32;
+    };
+    const int = (n: number) => Math.floor(random() * n);
+    // Few words, so that blocks often start, end or match alike.
+    const words = () =>
+      Array.from({ length: 1 + int(3) }, () => ["a", "b", "ab", "**a**", "$b$", "[a](b)"][int(6)]!);
+    const line = () => words().join(" ");
+    const indent = (text: string, by: string) => text.replace(/\n(?=.)/g, `\n${by}`);
+    const list = (marker: string, depth: number) =>
+      Array.from({ length: 1 + int(3) }, () => {
+        const by = " ".repeat(marker.startsWith("1") ? 3 : 2);
+        const inner = depth < 2 && int(3) === 0 ? `\n\n${block(depth + 1)}` : "";
+        return `${marker} ${line()}${indent(inner, by)}`;
+      }).join("\n");
+    const table = () => {
+      const columns = 1 + int(4);
+      const row = () => `| ${Array.from({ length: columns }, line).join(" | ")} |`;
+      const rule = `|${" --- |".repeat(columns)}`;
+      return [row(), rule, ...Array.from({ length: int(4) }, row)].join("\n");
+    };
+    function block(depth: number): string {
+      switch (int(depth ? 5 : 9)) {
+        case 0:
+          return list("-", depth);
+        case 1:
+          return list("1.", depth);
+        case 2:
+          return list("- [ ]", depth);
+        case 3:
+          return `> ${[line(), line()].join("\n>\n> ")}`;
+        case 5:
+          return `${"#".repeat(1 + int(3))} ${line()}`;
+        case 6:
+        case 7:
+          return table();
+        case 8:
+          return `\`\`\`\n${line()}\n\`\`\``;
+        default:
+          return line();
+      }
+    }
+    const document = () => Array.from({ length: 1 + int(7) }, () => block(0)).join("\n\n") + "\n";
+    const wrong: string[] = [];
+    for (let i = 0; i < 300; i++) {
+      const [from, to] = [document(), document()];
+      try {
+        becomes(from, to);
+      } catch (error) {
+        wrong.push(`${from}\n=====>\n${to}\n${String(error).slice(0, 200)}`);
+      }
+    }
+    if (wrong.length) throw new Error(`${wrong.length} of 300 pairs went wrong:\n${wrong[0]}`);
+  });
+});
+
 // S2 pass signal: randomized concurrent edits, no lost edits.
 describe("reconcile fuzz", () => {
   function rng(seed: number) {

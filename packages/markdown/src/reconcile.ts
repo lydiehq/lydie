@@ -84,84 +84,122 @@ function blockFingerprint(node: Node): string {
   return fingerprint(normalizeForMarkdown(schema.nodes.doc.create(null, node)).firstChild!);
 }
 
+// Replaces the nodes between two positions of one parent. Closed on both sides, so ProseMirror puts
+// the nodes exactly there: a slice cut open inside a list or table is fitted in wherever it goes.
+type Edit = { from: number; to: number; nodes: Node[] };
+
 // Replace steps turning `current` into `next`, block by block. Empty paragraphs in the editor
 // (which Markdown cannot hold) are left alone.
 export function diffDocs(current: Node, next: Node): ReplaceStepJSON[] {
-  const curIndex: number[] = [];
-  const curPos: number[] = [];
-  current.forEach((child, offset, i) => {
-    if (!isEmptyParagraph(child)) {
-      curIndex.push(i);
-      curPos.push(offset);
-    }
+  const cur: Placed[] = [];
+  current.forEach((node, pos) => {
+    if (!isEmptyParagraph(node)) cur.push({ node, pos });
   });
-  const cur = curIndex.map((i) => current.child(i));
   const nxt: Node[] = [];
   next.forEach((c) => {
     if (!isEmptyParagraph(c)) nxt.push(c);
   });
+  // Last one first, by order and not by position: an insertion and the replacement of the block
+  // after it start at the same position, and the insertion has to come second.
+  return diffNodes(cur, nxt, 0, blockFingerprint, diffBlock)
+    .reverse()
+    .map(({ from, to, nodes }) => ({
+      from,
+      to,
+      slice: new Slice(Fragment.fromArray(nodes), 0, 0).toJSON(),
+    }));
+}
+
+type Placed = { node: Node; pos: number };
+
+// The edits turning the siblings `cur` into `nxt`, in document order. `start` is where the first
+// one goes when there are none before it.
+function diffNodes(
+  cur: Placed[],
+  nxt: Node[],
+  start: number,
+  key: (node: Node) => string,
+  change: (a: Node, b: Node, pos: number) => Edit[],
+): Edit[] {
   const ops = align(
-    cur.map(blockFingerprint),
-    nxt.map(blockFingerprint),
-    cur.map((n) => n.type.name),
+    cur.map((c) => key(c.node)),
+    nxt.map(key),
+    cur.map((c) => c.node.type.name),
     nxt.map((n) => n.type.name),
   );
-
-  const steps: ReplaceStepJSON[] = [];
-  // Position right after the last kept/changed block, where insertions go.
-  let cursor = 0;
-  let hunk: { from: number; to: number; nodes: Node[] } | null = null;
-  const flush = () => {
-    if (hunk && (hunk.from !== hunk.to || hunk.nodes.length)) {
-      steps.push({
-        from: hunk.from,
-        to: hunk.to,
-        slice: new Slice(fragment(hunk.nodes), 0, 0).toJSON(),
-      });
-    }
-    hunk = null;
-  };
+  const edits: Edit[] = [];
+  // Position right after the last kept/changed node, where insertions go.
+  let cursor = start;
+  let hunk: Edit | null = null;
   for (const op of ops) {
-    if (op.kind === "keep" || op.kind === "change") {
-      flush();
-      const start = curPos[op.a]!;
-      const node = cur[op.a]!;
-      if (op.kind === "change") steps.push(...diffBlock(node, nxt[op.b]!, start));
-      cursor = start + node.nodeSize;
-    } else if (op.kind === "delete") {
-      const start = curPos[op.a]!;
-      const node = cur[op.a]!;
-      hunk ??= { from: start, to: start, nodes: [] };
-      hunk.to = start + node.nodeSize;
-      cursor = hunk.to;
-    } else {
-      hunk ??= { from: cursor, to: cursor, nodes: [] };
+    if (op.kind === "insert") {
+      if (!hunk) edits.push((hunk = { from: cursor, to: cursor, nodes: [] }));
       hunk.nodes.push(nxt[op.b]!);
+      continue;
+    }
+    const { node, pos } = cur[op.a]!;
+    cursor = pos + node.nodeSize;
+    if (op.kind === "delete") {
+      if (!hunk) edits.push((hunk = { from: pos, to: pos, nodes: [] }));
+      hunk.to = cursor;
+    } else {
+      hunk = null;
+      if (op.kind === "change") edits.push(...change(node, nxt[op.b]!, pos));
     }
   }
-  flush();
-  return steps.sort((a, b) => b.from - a.from);
+  return edits;
 }
 
-function fragment(nodes: Node[]) {
-  return Fragment.fromArray(nodes);
+// The narrowest edits inside one block, or the whole block when those don't give exactly `b`.
+function diffBlock(a: Node, b: Node, pos: number): Edit[] {
+  const edits = diffNode(a, b, pos);
+  return a.sameMarkup(b) && !givesExactly(a, b, pos, edits) ? [whole(a, b, pos)] : edits;
 }
 
-// The narrowest replace step inside one block.
-function diffBlock(a: Node, b: Node, pos: number): ReplaceStepJSON[] {
-  if (!a.sameMarkup(b)) {
-    return [{ from: pos, to: pos + a.nodeSize, slice: new Slice(fragment([b]), 0, 0).toJSON() }];
-  }
+const whole = (a: Node, b: Node, pos: number): Edit => ({
+  from: pos,
+  to: pos + a.nodeSize,
+  nodes: [b],
+});
+
+function diffNode(a: Node, b: Node, pos: number): Edit[] {
+  if (!a.sameMarkup(b)) return [whole(a, b, pos)];
+  if (a.inlineContent) return diffInline(a, b, pos);
+  const children: Placed[] = [];
+  a.forEach((node, offset) => children.push({ node, pos: pos + 1 + offset }));
+  return diffNodes(children, b.children as Node[], pos + 1, fingerprint, diffNode);
+}
+
+function diffInline(a: Node, b: Node, pos: number): Edit[] {
   const start = a.content.findDiffStart(b.content);
   if (start === null) return [];
   const end = a.content.findDiffEnd(b.content)!;
-  let endA = end.a;
-  let endB = end.b;
-  const overlap = start - Math.min(endA, endB);
-  if (overlap > 0) {
-    endA += overlap;
-    endB += overlap;
+  const overlap = Math.max(0, start - Math.min(end.a, end.b));
+  // Inline math has text of its own: a difference inside it takes the whole formula.
+  const before = (node: Node, at: number) => {
+    const $at = node.resolve(at);
+    return $at.depth ? $at.before(1) : at;
+  };
+  const after = (node: Node, at: number) => {
+    const $at = node.resolve(at);
+    return $at.depth ? $at.after(1) : at;
+  };
+  const from = Math.min(before(a, start), before(b, start));
+  const nodes: Node[] = [];
+  b.content.cut(from, after(b, end.b + overlap)).forEach((node) => void nodes.push(node));
+  return [{ from: pos + 1 + from, to: pos + 1 + after(a, end.a + overlap), nodes }];
+}
+
+function givesExactly(a: Node, b: Node, pos: number, edits: Edit[]): boolean {
+  let node = a;
+  try {
+    for (const { from, to, nodes } of [...edits].reverse()) {
+      const slice = new Slice(Fragment.fromArray(nodes), 0, 0);
+      node = node.replace(from - pos - 1, to - pos - 1, slice);
+    }
+  } catch {
+    // A state in between that the schema does not allow.
+    return false;
   }
-  const slice = b.slice(start, endB);
-  return [{ from: pos + 1 + start, to: pos + 1 + endA, slice: slice.toJSON() }];
+  return node.eq(b);
 }
