@@ -197,6 +197,11 @@ type Written = {
   emptyBody: boolean;
 };
 
+type Exec = (id: OperationId, input: Record<string, unknown>) => Promise<unknown>;
+
+// Thrown to roll back a transaction of `unlessPending`.
+const PENDING = new Error("An operation's change is not written yet");
+
 // Files written at once by an operation that touches many documents (database rows).
 const WRITE_CONCURRENCY = 8;
 
@@ -1764,31 +1769,71 @@ export class Bridge {
     return this.runtime.execute(id, input as never, { actor: BRIDGE_ACTOR, history: false });
   }
 
+  // Runs operations in one transaction, unless an operation changed one of `ids`, or one given to
+  // `check` on the way, and its file is not written yet: then nothing is changed. Returns whether
+  // it ran. This cannot miss one: there is one writer at a time, and an operation is in `pending`
+  // (its events are published in the same turn its commit resolves) before the next transaction's
+  // first statement returns. It asks what happened, and compares nothing: what a file says and what
+  // the database holds differ in too many rightful ways to tell an operation's change from them.
+  private async unlessPending(
+    ids: readonly string[],
+    run: (exec: Exec, check: (ids: readonly string[]) => void) => Promise<void>,
+  ): Promise<boolean> {
+    const check = (changing: readonly string[]) => {
+      if (changing.some((id) => this.pending.has(id))) throw PENDING;
+    };
+    try {
+      await this.runtime.transaction(
+        "Changes by another program",
+        async (ops) => {
+          check(ids);
+          const byId = ops as unknown as Record<
+            string,
+            Record<string, (input: unknown) => Promise<unknown>>
+          >;
+          await run((id, input) => {
+            const [group, name] = id.split(".") as [string, string];
+            return byId[group]![name]!(input);
+          }, check);
+        },
+        { actor: BRIDGE_ACTOR, history: false },
+      );
+      return true;
+    } catch (error) {
+      if (error === PENDING) return false;
+      throw error;
+    }
+  }
+
   private async applyPlan(plan: Plan): Promise<string[]> {
     const changed: string[] = [];
     const ws = this.workspaceId;
     // Removals first (a removed name may be reused by a created one), parents first: deleting a
     // document deletes its subtree.
     const removals = [...plan.removed].sort((a, b) => a.key.length - b.key.length);
+    const kept = new Set<string>();
     for (const entry of removals) {
       if (this.entries.get(entry.id) !== entry) continue;
       // Changed by an operation whose file is not written yet: writing it recreates the file.
       if (this.pending.has(entry.id)) continue;
       try {
         const doc = await this.store.getDoc(entry.id, { includeBody: false });
-        if (doc && !doc.document.deletedAt) {
-          const { deletedIds } = (await this.exec("doc.delete", { id: entry.id })) as {
-            deletedIds: string[];
-          };
-          // Now that nothing can change it: an operation may have since the check above.
-          const ahead = await this.changedByOperation(deletedIds);
-          if (ahead.length) {
-            await this.exec("doc.restore", { id: entry.id });
-            this.writeSoon(ahead);
+        if (doc) {
+          const removed = await this.unlessPending([entry.id], async (exec, check) => {
+            if (!doc.document.deletedAt) {
+              const { deletedIds } = (await exec("doc.delete", { id: entry.id })) as {
+                deletedIds: string[];
+              };
+              check(deletedIds);
+            }
+            await exec("doc.purge", { id: entry.id });
+          });
+          if (!removed) {
+            // Kept for a document inside it; looked at again once that is written.
+            if (!this.pending.has(entry.id)) kept.add(entry.id);
             continue;
           }
         }
-        if (doc) await this.exec("doc.purge", { id: entry.id });
       } catch (error) {
         this.onError(error);
       }
@@ -1801,6 +1846,12 @@ export class Bridge {
         changed.push(e.id);
       }
       await this.forget(gone.map((e) => e.id));
+    }
+
+    if (kept.size > 0) {
+      void this.queue
+        .run(() => this.syncPaths([""], kept))
+        .catch((error: unknown) => this.fail(error));
     }
 
     // Moves and creations, parents before children.
@@ -1905,58 +1956,18 @@ export class Bridge {
     if (this.pending.has(id)) return false;
     const doc = await this.store.getDoc(id, { includeBody: true });
     if (!doc) return true;
-    // An operation can have committed since the check, or be about to tell: its change is in what
-    // was just read, and `expectedVersion` would not notice it being replaced.
-    const entry = this.entries.get(id);
-    if (entry && this.aheadOfFile(entry, doc.document, doc.body?.markdown ?? null)) {
-      this.writeSoon([id]);
-      return false;
-    }
     const content = obs.read ? obs.read.content : readContent("");
+    const body = doc.body?.markdown ?? null;
+    let applied = false;
     try {
-      return await this.applyContent(
-        id,
-        doc.document,
-        doc.body?.markdown ?? null,
-        content,
-        doc.body?.version,
-      );
+      const ran = await this.unlessPending([id], async (exec) => {
+        applied = await this.applyContent(id, doc.document, body, content, doc.body?.version, exec);
+      });
+      return ran && applied;
     } catch (error) {
       this.onError(error);
       return true;
     }
-  }
-
-  // Those of these documents that an operation changed and whose files are not written yet.
-  private async changedByOperation(ids: readonly string[]): Promise<string[]> {
-    const out: string[] = [];
-    for (const [id, row] of await this.readRows(ids, new Set(ids))) {
-      const entry = this.entries.get(id);
-      if (entry?.file && this.aheadOfFile(entry, row.document, row.body?.markdown ?? null)) {
-        out.push(id);
-      }
-    }
-    return out;
-  }
-
-  // Writes these documents' files after the current task, merging what is on disk. The operation
-  // that changed them does so too, but may not have told yet.
-  private writeSoon(ids: string[]): void {
-    void this.queue
-      .run(() => this.writeEvents([], ids), { urgent: true })
-      .catch((error: unknown) => this.fail(error));
-  }
-
-  // Whether the database holds something else than the last agreed text of the document's file: an
-  // operation changed it and the file is not written yet. Relation and file values are left out:
-  // what their links resolve to changes with other documents.
-  private aheadOfFile(entry: Entry, doc: Document, body: string | null): boolean {
-    const agreed = entry.lca === null ? null : readContent(entry.lca);
-    if ((body ?? "") !== (agreed?.body ?? "")) return true;
-    const links = new Set(this.rowSchema(doc.parentId)?.map((p) => p.key));
-    const own = (properties: Properties) =>
-      JSON.stringify(Object.entries(properties).filter(([key]) => !links.has(key)));
-    return own(doc.properties) !== own(agreed?.properties ?? {});
   }
 
   // The file changed but its content was not applied (see contentFromDisk): keep the agreed state
@@ -1997,10 +2008,11 @@ export class Bridge {
     body: string | null,
     content: FileContent,
     version?: string,
+    exec: Exec = (op, input) => this.exec(op, input),
   ): Promise<boolean> {
     if (body !== content.body) {
       try {
-        await this.exec("doc.updateBody", {
+        await exec("doc.updateBody", {
           id,
           markdown: content.body,
           ...(version !== undefined ? { expectedVersion: version } : {}),
@@ -2020,7 +2032,7 @@ export class Bridge {
       if (!Object.hasOwn(properties, key)) unset.push(key);
     }
     if (Object.keys(set).length || unset.length) {
-      await this.exec("doc.setProperties", { id, set, unset });
+      await exec("doc.setProperties", { id, set, unset });
     }
     return true;
   }

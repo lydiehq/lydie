@@ -8,6 +8,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -47,6 +48,17 @@ function mdFiles(root: string): string[] {
   return out;
 }
 
+// Frontmatter as another program may leave it: a new key above the others, which change places.
+function otherKeyOrder(text: string, line: string): string {
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const block = /^---\r?\n([\s\S]*?)\r?\n---(?=\r?\n|$)/.exec(text);
+  if (!block) return `---${eol}${line}${eol}---${eol}${text}`;
+  const lines = block[1]!.split(/\r?\n/);
+  // Only plain `key: value` lines can change places.
+  const kept = lines.every((l) => /^[\w-]+: \S/.test(l)) ? lines.reverse() : lines;
+  return ["---", line, ...kept, "---"].join(eol) + text.slice(block[0].length);
+}
+
 async function run(seed: number, steps: number, watch: boolean) {
   const random = rng(seed);
   const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)]!;
@@ -61,7 +73,7 @@ async function run(seed: number, steps: number, watch: boolean) {
     watch: watch ? { debounceMs: 5, renameWindowMs: 40 } : false,
   });
   const ws = vault.workspaceId;
-  const tokens: string[] = [];
+  let tokens: string[] = [];
   // A database whose rows and .base file both sides change.
   const db = await vault.runtime.ops.database.create({ workspaceId: ws, title: "Tasks" });
   const noteProp = await vault.runtime.ops.database.addProperty({
@@ -84,16 +96,25 @@ async function run(seed: number, steps: number, watch: boolean) {
   const replaced = new Set<string>();
   // - of a row's file: it may no longer be in the collection.
   const movedOnDisk = new Set<string>();
+  // Deleted by the other program, with their files. They stay deleted unless an operation changed
+  // them before the bridge noticed; operations after that fail too.
+  const deletedOnDisk = new Map<string, string>();
+  const changedAfterDelete = new Set<string>();
   // Runs an operation on a picked document; false when it failed for one of those reasons.
   const onPicked = async (id: string, operation: () => Promise<unknown>): Promise<boolean> => {
     try {
       await operation();
+      if (deletedOnDisk.has(id)) changedAfterDelete.add(id);
       return true;
     } catch (error) {
       if (!watch || !isLydieError(error)) throw error;
-      const gone = error.code === "not_found" && replaced.has(id) && error.message.includes(id);
+      const gone =
+        error.code === "not_found" &&
+        (replaced.has(id) || deletedOnDisk.has(id)) &&
+        error.message.includes(id);
       const left =
-        movedOnDisk.has(id) && error.message.startsWith(`${id} is not a live row of database`);
+        (movedOnDisk.has(id) || deletedOnDisk.has(id)) &&
+        error.message.startsWith(`${id} is not a live row of database`);
       if (!gone && !left) throw error;
       return false;
     }
@@ -108,6 +129,8 @@ async function run(seed: number, steps: number, watch: boolean) {
       "diskAppend",
       "opRename",
       "diskRename",
+      "diskProperties",
+      "diskDelete",
       "opCreate",
       "diskCreate",
       "opMove",
@@ -170,6 +193,27 @@ async function run(seed: number, steps: number, watch: boolean) {
         if (edited.has(doc.id) && !readContent(readFileSync(path, "utf8")).id) replaced.add(doc.id);
         movedOnDisk.add(doc.id);
         renameSync(path, target);
+        break;
+      }
+      case "diskProperties": {
+        if (!doc) break;
+        const path = join(folder, vault.bridge.pathOf(doc.id)!);
+        if (!existsSync(path)) break;
+        writeFileSync(path, otherKeyOrder(readFileSync(path, "utf8"), `k${i}: ${token}`));
+        edited.add(doc.id);
+        tokens.push(token);
+        break;
+      }
+      case "diskDelete": {
+        if (!doc) break;
+        const path = join(folder, vault.bridge.pathOf(doc.id)!);
+        if (!existsSync(path)) break;
+        // What it said goes with it.
+        const text = readFileSync(path, "utf8");
+        tokens = tokens.filter((t) => !new RegExp(`\\b${t}\\b`).test(text));
+        rmSync(path);
+        deletedOnDisk.set(doc.id, path);
+        changedAfterDelete.delete(doc.id);
         break;
       }
       case "opCreate":
@@ -241,6 +285,16 @@ async function run(seed: number, steps: number, watch: boolean) {
   const missing = tokens.filter((t) => !new RegExp(`\\b${t}\\b`).test(all));
   expect(missing).toEqual([]);
 
+  // What the other program deleted is gone.
+  for (const [id, path] of deletedOnDisk) {
+    if (changedAfterDelete.has(id)) continue;
+    expect({ path, document: await vault.store.getDoc(id), onDisk: existsSync(path) }).toEqual({
+      path,
+      document: null,
+      onDisk: false,
+    });
+  }
+
   // The database definition follows its .base file.
   const base = parseYaml(readFileSync(join(folder, "Tasks/Tasks.base"), "utf8")) as {
     views: { name: string }[];
@@ -248,23 +302,46 @@ async function run(seed: number, steps: number, watch: boolean) {
   const def = await vault.runtime.ops.database.get({ id: db.database.id });
   expect(def.views.map((v) => v.name)).toEqual(base.views.map((v) => v.name));
 
-  // Database and folder agree.
-  const docs = await vault.store.listTree(ws);
-  const paths = new Set<string>();
-  for (const d of docs) {
-    const path = vault.bridge.pathOf(d.id)!;
-    paths.add(path);
-    if (!path.endsWith(".md")) continue;
-    const content = readContent(readFileSync(join(folder, path), "utf8"));
-    const row = await vault.store.getDoc(d.id);
-    expect({ path, body: row?.body?.markdown, properties: row?.document.properties }).toEqual({
-      path,
-      body: content.body,
-      properties: content.properties,
-    });
-    expect(d.title).toBe(path.slice(path.lastIndexOf("/") + 1, -3));
+  const agree = async () => {
+    const now = mdFiles(folder);
+    const paths = new Set<string>();
+    for (const d of await vault.store.listTree(ws)) {
+      const path = vault.bridge.pathOf(d.id)!;
+      paths.add(path);
+      if (!path.endsWith(".md")) continue;
+      const content = readContent(readFileSync(join(folder, path), "utf8"));
+      const row = await vault.store.getDoc(d.id);
+      expect({ path, body: row?.body?.markdown, properties: row?.document.properties }).toEqual({
+        path,
+        body: content.body,
+        properties: content.properties,
+      });
+      expect(d.title).toBe(path.slice(path.lastIndexOf("/") + 1, -3));
+    }
+    expect(now.filter((f) => !paths.has(f))).toEqual([]);
+  };
+  await agree();
+
+  // At rest no document counts as changed by an operation: whatever its history, the other
+  // program's edit is taken as it is, and its delete stands.
+  const last = new Map<string, string>();
+  for (const path of files) {
+    const text = otherKeyOrder(readFileSync(join(folder, path), "utf8"), "last: edit");
+    last.set(path, `${text}\nthe end\n`);
+    writeFileSync(join(folder, path), last.get(path)!);
   }
-  expect(files.filter((f) => !paths.has(f))).toEqual([]);
+  await vault.bridge.rescan();
+  await vault.bridge.idle();
+  expect(new Map(mdFiles(folder).map((f) => [f, readFileSync(join(folder, f), "utf8")]))).toEqual(
+    last,
+  );
+  await agree();
+  for (const path of files) rmSync(join(folder, path));
+  await vault.bridge.rescan();
+  await vault.bridge.idle();
+  await vault.bridge.rescan();
+  expect(mdFiles(folder)).toEqual([]);
+  expect(await live()).toEqual([]);
 }
 
 for (const seed of [1, 2, 3, 4]) {

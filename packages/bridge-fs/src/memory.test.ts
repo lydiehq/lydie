@@ -685,19 +685,19 @@ describe("external changes", () => {
 
   // Operations that commit while a rescan is applying a change, before their own files are written.
   describe("an operation that commits during a rescan", () => {
-    // Runs `operation` right before the bridge's first `id` operation, up to its commit (its files
-    // wait for the rescan). Returns a function that waits for all of it.
-    function before(vault: Vault, id: string, operation: () => Promise<unknown>) {
-      const execute = vault.runtime.execute.bind(vault.runtime);
+    // Runs `operation` right before the bridge's next transaction, up to its commit (its files wait
+    // for the rescan). Returns a function that waits for all of it.
+    function beforeBridge(vault: Vault, operation: () => Promise<unknown>) {
+      const transaction = vault.runtime.transaction.bind(vault.runtime);
       let op: { running: Promise<unknown> } | null = null;
-      const spy = spyOn(vault.runtime, "execute").mockImplementation((async (
-        ...args: Parameters<typeof execute>
+      const spy = spyOn(vault.runtime, "transaction").mockImplementation((async (
+        ...args: Parameters<typeof transaction>
       ) => {
-        if (args[0] === id && !op) op = await committed(vault, operation);
-        return execute(...args);
-      }) as typeof execute);
-      return async () => {
         spy.mockRestore();
+        op = await committed(vault, operation);
+        return transaction(...args);
+      }) as typeof transaction);
+      return async () => {
         expect(op).not.toBeNull();
         await op!.running;
         await vault.bridge.idle();
@@ -758,7 +758,7 @@ describe("external changes", () => {
       const files = memoryVaultFiles({ "Folder/Note.md": "old\n", "Folder/Other.md": "other\n" });
       const vault = await openMemoryVault(files);
       const id = (await idOf(vault, "Note"))!;
-      const done = before(vault, "doc.delete", () =>
+      const done = beforeBridge(vault, () =>
         vault.runtime.ops.doc.updateBody({ id, markdown: "written meanwhile\n" }),
       );
       await files.remove("Folder", { recursive: true });
@@ -768,6 +768,58 @@ describe("external changes", () => {
       expect(await titles(vault)).toEqual(["Folder", "  Note"]);
       expect(vault.bridge.pathOf(id)).toBe("Folder/Note.md");
     });
+
+    // The bridge's transaction is already waiting for the writer when the operation commits: the
+    // tightest order there is.
+    for (const change of ["edited", "deleted"] as const) {
+      test(`keeps its edit when the bridge waits right behind it (file ${change})`, async () => {
+        const files = memoryVaultFiles({ "Note.md": "one\n\ntwo\n" });
+        const vault = await openMemoryVault(files);
+        const id = (await idOf(vault, "Note"))!;
+        const { db } = vault.store.ports;
+        const transaction = vault.runtime.transaction.bind(vault.runtime);
+        const writing = Promise.withResolvers<void>();
+        const queued = Promise.withResolvers<void>();
+        const write = db.write.bind(db);
+        let running: Promise<unknown> | null = null;
+        const spies = [
+          spyOn(vault.runtime, "transaction").mockImplementation((async (
+            ...args: Parameters<typeof transaction>
+          ) => {
+            if (!running) {
+              running = vault.runtime.ops.doc.updateBody({
+                id,
+                edits: [{ oldStr: "two", newStr: "two, by an agent" }],
+              });
+              // It holds the writer, and commits only once the bridge is in line.
+              await writing.promise;
+              const own = transaction(...args);
+              queued.resolve();
+              return own;
+            }
+            return transaction(...args);
+          }) as typeof transaction),
+          spyOn(db, "write").mockImplementationOnce(((fn: Parameters<typeof write>[0]) =>
+            write(async (tx) => {
+              const result = await fn(tx);
+              writing.resolve();
+              await queued.promise;
+              return result;
+            })) as typeof write),
+        ];
+        if (change === "edited") await files.write("Note.md", "one, on disk\n\ntwo\n");
+        else await files.remove("Note.md");
+        await vault.bridge.rescan(["Note.md"]);
+        await running;
+        await vault.bridge.idle();
+        for (const spy of spies) spy.mockRestore();
+        const expected =
+          change === "edited" ? "one, on disk\n\ntwo, by an agent\n" : "one\n\ntwo, by an agent\n";
+        expect(files.snapshot()).toEqual({ "Note.md": expected });
+        expect((await vault.store.getDoc(id))?.body?.markdown).toBe(expected);
+        expect(vault.bridge.pathOf(id)).toBe("Note.md");
+      });
+    }
 
     test("keeps the property it adds to a collection whose file is read again", async () => {
       const files = memoryVaultFiles();

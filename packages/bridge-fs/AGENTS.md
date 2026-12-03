@@ -227,10 +227,13 @@ VaultChange = { type: "create" | "update" | "delete"; path } | { type: "rescan" 
   which moves the file once to the last title. Links rewritten to a name that a later rename
   replaces keep pointing at their target (`keepTargets`), so the next move finds them.
 - **Operations during a rescan**: one can commit between the rescan's look at a document and its
-  write. Before applying a file's content or purging, the database is compared with the last agreed
-  text (`aheadOfFile`); if it is ahead, the file is written instead, merging both. A `.base` file
-  that did not change since it was last read or written never replaces a definition that did
-  (`agreedBases`).
+  change to it. Applying a file's content and purging a document are therefore one transaction each
+  that first checks `pending` (`unlessPending`): if an operation's change is not written yet, nothing
+  is changed, and writing it merges both or recreates the file. Never decide this by comparing the
+  database with a parse of the file: they differ in rightful ways (key order, relation ids and
+  links), and a wrong answer brings back a note someone deleted. After reopening nothing is pending,
+  so the folder wins. A `.base` file that did not change since it was last read or written never
+  replaces a definition that did (`agreedBases`).
 - **Own writes** are recognised by hash (the index is updated before the watcher reports them).
 - **Writing over an external change** the bridge has not processed yet: three-way merge with the last
   agreed text (`merge3`); a true conflict keeps the disk version in the file, writes the other one to
