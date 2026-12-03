@@ -258,32 +258,6 @@ function Meter({ usage, account }: { usage: ChatState["usage"]; account: string 
   );
 }
 
-// Resolves the passages the chat's agent left in pencil in the pages this turn changed (they
-// become ink). Returns how many.
-async function keepPencil(app: AppApi, state: ChatState): Promise<number> {
-  const sessions = new Set(state.sessionIds);
-  const rows = (
-    await Promise.all(
-      state.pages
-        .filter((page) => page.change !== "trashed")
-        .map((page) => app.backend.query("thread.list", { documentId: page.id })),
-    )
-  ).flat();
-  const open = rows.filter(
-    (row) =>
-      row.parentId === null &&
-      row.kind === "edit" &&
-      !row.resolvedAt &&
-      row.sessionId !== null &&
-      sessions.has(row.sessionId),
-  );
-  if (open.length === 0) return 0;
-  await app.backend.transaction("Keep the agent's changes", async (ops) => {
-    for (const row of open) await ops.thread.resolve({ id: row.id });
-  });
-  return open.length;
-}
-
 // Reverts what the chat's agent changed, newest session first.
 async function undoSessions(app: AppApi, sessionIds: readonly string[]) {
   let reverted = 0;
@@ -414,21 +388,6 @@ export function Chat({
         ...(kept > 0 ? { description: `${kept} could not be undone and were kept.` } : {}),
       });
     }, fail("Could not undo the changes"));
-  };
-
-  // What the agent wrote in pencil from this chat becomes ink: its passages are no longer
-  // marked for review. (Dropping them instead is "Undo its changes".)
-  const keep = () => {
-    keepPencil(app, state).then(
-      (kept) =>
-        app.notify({
-          title:
-            kept === 0
-              ? "Nothing was waiting in pencil"
-              : `Kept ${kept} ${kept === 1 ? "passage" : "passages"}`,
-        }),
-      fail("Could not keep its changes"),
-    );
   };
 
   const remove = async () => {
@@ -604,19 +563,14 @@ export function Chat({
               </ul>
             )}
             {canUndo && (
-              <>
-                <Button size="xs" variant="ghost" className="text-gray-500" onPress={keep}>
-                  Keep its changes
-                </Button>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  className="text-gray-500"
-                  onPress={() => void undo()}
-                >
-                  Undo its changes
-                </Button>
-              </>
+              <Button
+                size="xs"
+                variant="ghost"
+                className="text-gray-500"
+                onPress={() => void undo()}
+              >
+                Undo its changes
+              </Button>
             )}
           </div>
         )}

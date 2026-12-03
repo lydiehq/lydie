@@ -4,12 +4,11 @@ import { TextSelection, useEditorState } from "@lydie/plugin-api/editor";
 import type { Editor } from "@lydie/plugin-api/editor";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
+import { commentsOf } from "./comments.ts";
 import { threadsKey, threadsState } from "./extension.ts";
 import type { Marked, ThreadsMeta } from "./extension.ts";
 import { Margin } from "./Margin.tsx";
 import type { MarginItem } from "./Margin.tsx";
-import { commentsOf, pencilOf } from "./pencil.ts";
-import { PencilCard } from "./Pencil.tsx";
 import {
   clearDraft,
   draftOf,
@@ -36,25 +35,24 @@ export function openThread(editor: Editor, id: string | null) {
 }
 
 // Mounted once per editor: feeds the document's open threads to the editor (the highlighted
-// passages, and an agent's passages in pencil), keeps their anchors up to date while the text is
-// edited, and shows the comments beside the text with the one being written.
+// passages), keeps their anchors up to date while the text is edited, and shows the comments
+// beside the text with the one being written.
 export function ThreadsLayer({ editor, docId, tabId }: EditorOverlayProps) {
   const ops = useOps();
   const { data } = useQuery("thread.list", { documentId: docId });
-  const all = useMemo(() => assembleThreads(data), [data]);
-  const threads = useMemo(() => commentsOf(all), [all]);
-  const pencil = useMemo(() => pencilOf(all), [all]);
+  const threads = useMemo(() => commentsOf(assembleThreads(data)), [data]);
   const [shown, setShown] = useDeviceSetting(SHOWN_KEY, true);
   const draft = useSyncExternalStore(subscribe, () => draftOf(tabId));
   const withResolved = useSyncExternalStore(subscribe, () => resolvedShownIn(tabId));
 
-  // Pencil is shown whether or not comments are: it is about the text itself.
   const marked = useMemo(
     () =>
-      [...(shown ? threads : []), ...pencil].flatMap((t): Marked[] =>
-        t.anchor && !t.resolvedAt ? [{ id: t.id, kind: t.kind, anchor: t.anchor }] : [],
-      ),
-    [threads, pencil, shown],
+      shown
+        ? threads.flatMap((t): Marked[] =>
+            t.anchor && !t.resolvedAt ? [{ id: t.id, kind: t.kind, anchor: t.anchor }] : [],
+          )
+        : [],
+    [threads, shown],
   );
   useEffect(() => setMeta(editor, { threads: marked }), [editor, marked]);
 
@@ -124,53 +122,41 @@ export function ThreadsLayer({ editor, docId, tabId }: EditorOverlayProps) {
         .map((thread) => ({ thread, range: view.ranges?.get(thread.id) ?? null }))
     : [];
 
-  const activePencil = pencil.find((t) => t.id === view.active);
-
   return (
-    <>
-      {activePencil && (
-        <PencilCard
-          key={activePencil.id}
-          editor={editor}
-          thread={activePencil}
-          onClose={() => openThread(editor, null)}
-        />
-      )}
-      <Margin
-        editor={editor}
-        items={items}
-        active={activePencil ? null : view.active}
-        open={(id) => openThread(editor, id)}
-        draft={
-          draft && tabId
-            ? {
-                onPage: !draft.anchor,
-                key: draft.seq,
-                content: (
-                  <Composer
-                    key={draft.seq}
-                    label="Comment"
-                    placeholder={draft.anchor ? "Add a comment" : "Comment on this page"}
-                    submitLabel="Add comment"
-                    buttons="always"
-                    autoFocus
-                    onCancel={closeDraft}
-                    onSubmit={async (body) => {
-                      await ops.thread.create({
-                        documentId: docId,
-                        kind: "comment",
-                        body,
-                        ...(draft.anchor ? { ...draft.anchor, exact: true } : {}),
-                      });
-                      closeDraft();
-                    }}
-                  />
-                ),
-              }
-            : null
-        }
-      />
-    </>
+    <Margin
+      editor={editor}
+      items={items}
+      active={view.active}
+      open={(id) => openThread(editor, id)}
+      draft={
+        draft && tabId
+          ? {
+              onPage: !draft.anchor,
+              key: draft.seq,
+              content: (
+                <Composer
+                  key={draft.seq}
+                  label="Comment"
+                  placeholder={draft.anchor ? "Add a comment" : "Comment on this page"}
+                  submitLabel="Add comment"
+                  buttons="always"
+                  autoFocus
+                  onCancel={closeDraft}
+                  onSubmit={async (body) => {
+                    await ops.thread.create({
+                      documentId: docId,
+                      kind: "comment",
+                      body,
+                      ...(draft.anchor ? { ...draft.anchor, exact: true } : {}),
+                    });
+                    closeDraft();
+                  }}
+                />
+              ),
+            }
+          : null
+      }
+    />
   );
 }
 

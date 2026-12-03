@@ -60,9 +60,6 @@ Licence: AGPL-3.0-only.
 - **Under the title**: the plan the agent runs on and how full its context is (`Meter`, from
   `AgentInfo.account` and `ChatState.usage`; nothing until the agent reports them). Settings →
   Chats says "Signed in: …" for an agent that reported an account.
-- **Keep its changes** (beside "Undo its changes"): resolves the open edit threads the chat's
-  sessions left in the pages the turn changed (`thread.resolve` in one transaction), so pencil
-  becomes ink. Undo drops them.
 - **Collections**: a turn that adds pages to a collection opens the collection beside, once, and
   says "Added 8 pages to Books"; the rows are not opened as tabs. The databases plugin makes
   them land one after another.

@@ -1257,7 +1257,7 @@
       ],
       "operation": "thread.list",
       "summary": "List a document's threads",
-      "description": "The notes and comments left beside a document, oldest first, each with its replies. Open threads only unless `state` says otherwise. Edits (passages an agent wrote that nobody has reviewed yet) are listed only with `kind: edit`.",
+      "description": "The notes and comments left beside a document, oldest first, each with its replies. Open threads only unless `state` says otherwise. Edits (no longer created) are listed only with `kind: edit`.",
       "readOnly": true,
       "destructive": false,
       "args": [
@@ -1285,7 +1285,7 @@
           "type": "string",
           "required": false,
           "nullable": false,
-          "description": "note: context for the next reader, kept quietly beside the text. comment: expects an answer. edit: a passage an agent wrote that no person has reviewed yet; resolving it keeps the text. Edits are recorded by Lydie, never created by callers."
+          "description": "note: context for the next reader, kept quietly beside the text. comment: expects an answer. edit: no longer created; earlier versions marked passages an agent wrote with it."
         }
       ]
     },

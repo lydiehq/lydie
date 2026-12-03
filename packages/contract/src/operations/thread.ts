@@ -146,8 +146,8 @@ export const threadList = defineQuery({
   summary: "List a document's threads",
   description:
     "The notes and comments left beside a document, oldest first, each with its replies. Open " +
-    "threads only unless `state` says otherwise. Edits (passages an agent wrote that nobody has " +
-    "reviewed yet) are listed only with `kind: edit`.",
+    "threads only unless `state` says otherwise. Edits (no longer created) are listed only " +
+    "with `kind: edit`.",
   input: z.object({
     documentId: Uuid,
     state: z.enum(["open", "resolved", "all"]).default("open"),

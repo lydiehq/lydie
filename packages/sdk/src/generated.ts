@@ -1961,7 +1961,7 @@ export type ApiOperations = {
   };
   // POST /workspaces/{workspaceId}/templates/{template}/install: Install a template
   "template.install": {
-    input: { workspaceId: WorkspaceId; template: "reading-list" } & {
+    input: { workspaceId: WorkspaceId; template: "reading-list" | "recipes" } & {
       parentId?: Uuid | null;
       teamspaceId?: string | null;
     };

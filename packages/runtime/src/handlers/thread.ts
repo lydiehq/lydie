@@ -1,14 +1,6 @@
-import {
-  assembleThreads,
-  describeQuote,
-  findQuote,
-  isUuid,
-  LydieError,
-  sameAuthor,
-} from "@lydie/contract";
-import type { Document, Operations, Thread, ThreadAnchor, ThreadRow } from "@lydie/contract";
+import { assembleThreads, describeQuote, findQuote, LydieError, sameAuthor } from "@lydie/contract";
+import type { Operations, Thread, ThreadAnchor, ThreadRow } from "@lydie/contract";
 
-import { insertedPassages, MAX_EDIT_MARKS, MAX_MARK_QUOTE } from "../pencil.ts";
 import type { DbRead, ThreadsRead } from "../ports.ts";
 import type { Handlers, MutationContext } from "../runtime.ts";
 import { requireDoc, requireLive, unsupported } from "./doc.ts";
@@ -45,103 +37,12 @@ async function requireThread(tx: DbRead, id: string): Promise<ThreadRow> {
 }
 
 // A document's open notes and comments, for `doc.get`. Empty on a backend without threads. Edit
-// marks are left out: they are not something to read, only text waiting for a person.
+// threads (left over from earlier versions) are left out: they are not something to read.
 export async function openThreads(tx: DbRead, documentId: string): Promise<Thread[]> {
   if (!tx.threads) return [];
   return assembleThreads(await tx.threads.list(documentId)).filter(
     (t) => t.resolvedAt === null && t.kind !== "edit",
   );
-}
-
-// The key under which `doc.updateBody` pins the edit marks it recorded into its logged input. It
-// is not part of the operation's input schema, so no caller can pass marks; a replay of the log
-// (the hosted core applying an upload) reads them from the logged entry and records exactly these.
-export const EDIT_MARKS_KEY = "editMarks";
-
-export type EditMark = { id: string; quote: string; prefix: string; suffix: string };
-
-function editMarksIn(value: unknown): EditMark[] {
-  if (!Array.isArray(value)) return [];
-  return value
-    .filter(
-      (m): m is EditMark =>
-        typeof m === "object" &&
-        m !== null &&
-        typeof m.id === "string" &&
-        isUuid(m.id) &&
-        typeof m.quote === "string" &&
-        m.quote.length > 0 &&
-        m.quote.length <= MAX_MARK_QUOTE &&
-        typeof m.prefix === "string" &&
-        typeof m.suffix === "string",
-    )
-    .slice(0, MAX_EDIT_MARKS)
-    .map((m) => ({
-      id: m.id,
-      quote: m.quote,
-      prefix: m.prefix.slice(-200),
-      suffix: m.suffix.slice(0, 200),
-    }));
-}
-
-// After an agent changed a page's body: each passage it wrote becomes an edit thread (pencil in
-// the app) until a person keeps it (`thread.resolve`) or erases it. Not for people or the system,
-// not for a page that had no body (all of it would be pencil), and not while undoing (what an
-// undo puts back was there before). Undoing the write deletes the marks with it. `replay`: the
-// logged input of the write being replayed, whose pinned marks are recorded as they are.
-export async function recordEditMarks(
-  ctx: MutationContext,
-  doc: Document,
-  before: string,
-  after: string,
-  replay?: Record<string, unknown>,
-): Promise<void> {
-  const threads = ctx.tx.threads;
-  if (!threads || ctx.actor.type !== "agent") return;
-  let marks: EditMark[];
-  if (replay) {
-    marks = editMarksIn(replay[EDIT_MARKS_KEY]);
-  } else {
-    if (ctx.undoing || !before.trim()) return;
-    const text = ctx.extract(after).text;
-    marks = insertedPassages(ctx.extract(before).text, text).map((range) => ({
-      id: ctx.ids.uuid(),
-      ...describeQuote(text, range),
-    }));
-  }
-  const recorded: EditMark[] = [];
-  for (const mark of marks) {
-    // A replay that ran before (a retried upload) has them already.
-    if (await threads.get(mark.id)) continue;
-    const row: ThreadRow = {
-      id: mark.id,
-      workspaceId: doc.workspaceId,
-      documentId: doc.id,
-      parentId: null,
-      kind: "edit",
-      anchor: { quote: mark.quote, prefix: mark.prefix, suffix: mark.suffix },
-      body: "",
-      resolvedAt: null,
-      resolvedBy: null,
-      sessionId: ctx.sessionId,
-      createdAt: ctx.now,
-      updatedAt: ctx.now,
-      deletedAt: null,
-      createdBy: ctx.actorRef,
-      updatedBy: ctx.actorRef,
-    };
-    await threads.insert(row);
-    ctx.inverse("thread.delete", { id: mark.id });
-    // Not activity of its own: the body change is the activity.
-    ctx.emit(
-      "thread.created",
-      doc.workspaceId,
-      { id: mark.id, documentId: doc.id, thread: assembleThreads([row])[0]! },
-      { quiet: true },
-    );
-    recorded.push(mark);
-  }
-  if (recorded.length > 0) ctx.pin({ [EDIT_MARKS_KEY]: recorded });
 }
 
 async function threadOf(tx: DbRead, root: ThreadRow): Promise<Thread> {
@@ -343,7 +244,7 @@ export const threadHandlers: Handlers<Operations> = {
       threads: all.filter(
         (t) =>
           (input.state === "all" || (t.resolvedAt === null) === (input.state === "open")) &&
-          // Edit marks only when asked for by kind.
+          // Edits (left over from earlier versions) only when asked for by kind.
           (input.kind ? t.kind === input.kind : t.kind !== "edit"),
       ),
     };

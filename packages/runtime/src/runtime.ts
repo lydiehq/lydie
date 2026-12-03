@@ -115,10 +115,6 @@ export type MutationContext = BaseContext & {
   // The schema rewrite this execution belongs to: set while undoing (or redoing) one, from the
   // journal's inverse step. Never set from an operation's input.
   readonly rewrite?: SchemaRewrite;
-  // Set while this runs as an undo or redo step (a recorded inverse), whoever runs it: what it puts
-  // back was written before, so an agent undoing its session does not mark the text it restores
-  // as its own writing. Never set from an operation's input.
-  readonly undoing?: boolean;
   // What the history journal records as this operation's input, when the input itself is large
   // and something smaller says the same (a body edit instead of the whole body). It must be a valid
   // input of the operation. The upload queue still gets the real input.
@@ -488,7 +484,6 @@ export function createRuntime<R extends Registry = Operations>(
         });
       },
       ...(applyOptions.rewrite ? { rewrite: applyOptions.rewrite } : {}),
-      ...(applyOptions.undo ? { undoing: true } : {}),
       journal(value) {
         journaled = value;
       },

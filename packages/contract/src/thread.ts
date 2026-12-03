@@ -5,19 +5,18 @@ import { ActorRef, parseActorRef, Timestamp, Uuid, WorkspaceId } from "./entitie
 // Threads: what people and agents say about a document without putting it in the body. A note is
 // context that stays (why the text says this, what it was checked against); a comment expects an
 // answer. Both are anchored to the page or to a quoted passage, and neither is ever published.
-// An edit is neither: it marks a passage an agent wrote that no person has reviewed yet ("pencil"
-// in the app). The runtime records one when an agent changes a page's body; nobody creates one.
+// An edit is neither: earlier versions recorded one for each passage an agent wrote. Nothing makes
+// them any more; the kind stays so that stored ones are read as what they are, not as comments.
 
 export const ThreadKind = z.enum(["note", "comment", "edit"]).meta({
   id: "ThreadKind",
   description:
     "note: context for the next reader, kept quietly beside the text. comment: expects an " +
-    "answer. edit: a passage an agent wrote that no person has reviewed yet; resolving it keeps " +
-    "the text. Edits are recorded by Lydie, never created by callers.",
+    "answer. edit: no longer created; earlier versions marked passages an agent wrote with it.",
 });
 export type ThreadKind = z.infer<typeof ThreadKind>;
 
-// What a caller may start: an edit is only ever recorded with an agent's body change.
+// What a caller may start.
 export const NewThreadKind = z.enum(["note", "comment"]);
 export type NewThreadKind = z.infer<typeof NewThreadKind>;
 

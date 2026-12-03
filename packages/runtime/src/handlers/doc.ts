@@ -15,7 +15,7 @@ import { bodyLinkRows, cachedRelationKeys, propertyLinks } from "../property-lin
 import type { Handlers, MutationContext, Prepares } from "../runtime.ts";
 import { applyEdits, bodyVersion, linkKey } from "../text.ts";
 import type { Extracted, ExtractedLink } from "../text.ts";
-import { openThreads, recordEditMarks } from "./thread.ts";
+import { openThreads } from "./thread.ts";
 
 export async function requireDoc(tx: DbRead, id: string): Promise<Document> {
   const doc = await tx.docs.get(id);
@@ -561,7 +561,6 @@ export const docHandlers: Handlers<Operations> = {
     const stamp = bodyStamp(ctx, doc);
     if (stamp) await ctx.tx.docs.update(doc.id, stamp);
     ctx.inverse("doc.updateBody", bodyInverse(doc.id, current.markdown, markdown, version));
-    await recordEditMarks(ctx, doc, current.markdown, markdown);
     // A whole large body as input: journal the edit it amounts to instead (LYD-244).
     if (input.markdown !== undefined) {
       const forward = bodyInverse(doc.id, markdown, current.markdown, current.version);
