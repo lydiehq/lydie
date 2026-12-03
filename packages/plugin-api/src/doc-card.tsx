@@ -212,7 +212,7 @@ function Spans({ spans }: { spans: readonly Span[] }) {
       span.italic ? "italic" : "",
       span.strike ? "line-through" : "",
       span.code ? "rounded bg-gray-950/[0.05] px-1 font-mono text-[11.5px]" : "",
-      span.link ? "text-blue-600" : "",
+      span.link ? "underline decoration-gray-950/25 underline-offset-2" : "",
     ]
       .filter(Boolean)
       .join(" ");

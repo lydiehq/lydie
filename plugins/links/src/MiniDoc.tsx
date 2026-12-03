@@ -7,6 +7,9 @@ import type { ReactNode } from "react";
 
 import { defaultLabel } from "./targets.ts";
 
+// As editor-content.css draws links; here they are text, not links.
+const LINK = "underline decoration-gray-950/25 decoration-1 underline-offset-[0.2em]";
+
 const BLOCK_ID = /\s\^[A-Za-z0-9-]+$/;
 
 function marks(node: JSONContent, text: ReactNode, key: number): ReactNode {
@@ -19,7 +22,7 @@ function marks(node: JSONContent, text: ReactNode, key: number): ReactNode {
     else if (mark.type === "highlight") out = <mark key={key}>{out}</mark>;
     else if (mark.type === "link")
       out = (
-        <span key={key} className="text-blue-700 underline">
+        <span key={key} className={`text-gray-600 ${LINK}`}>
           {out}
         </span>
       );
@@ -46,7 +49,7 @@ function inline(nodes: readonly JSONContent[] | undefined): ReactNode[] {
           alias: string | null;
         };
         return (
-          <span key={i} className="text-blue-700">
+          <span key={i} className={`font-medium ${LINK}`}>
             {attrs.alias ?? defaultLabel(attrs)}
           </span>
         );
@@ -147,7 +150,7 @@ function block(node: JSONContent, key: number): ReactNode {
       return <span key={key}>{`[${String(node.attrs?.alt ?? "image")}]`}</span>;
     case "embed":
       return (
-        <p key={key} className="text-blue-700">
+        <p key={key} className="text-gray-600">
           {`↳ ${String(node.attrs?.target ?? "")}`}
         </p>
       );

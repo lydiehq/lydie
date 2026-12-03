@@ -1,13 +1,19 @@
 /*
  * Document typography, after Linear's: body text close to the headings' contrast, markers as
- * strong as the text, coloured links without an underline, inline code in a bordered chip.
+ * strong as the text, inline code in a bordered chip. Links are Notion's: the text's own colour
+ * over a thin grey underline.
  */
 .editor-content {
   --editor-content-color: var(--color-gray-900);
   --editor-content-heading-color: var(--color-gray-950);
   --editor-content-strong-color: var(--color-gray-950);
-  /* Indigo-700 is a light periwinkle in dark mode (dark.css). */
-  --editor-content-link-color: var(--color-indigo-700);
+  --editor-content-link-color: var(--color-gray-600);
+  --editor-content-link-underline: color-mix(in oklab, var(--color-gray-950) 25%, transparent);
+  --editor-content-link-underline-hover: color-mix(
+    in oklab,
+    var(--color-gray-950) 60%,
+    transparent
+  );
   --editor-content-code-color: var(--color-gray-950);
   --editor-content-code-bg: color-mix(in oklab, var(--color-gray-950) 6%, transparent);
   --editor-content-code-border: color-mix(in oklab, var(--color-gray-950) 14%, transparent);
@@ -317,16 +323,20 @@
     margin-top: 0;
   }
 
-  /* Links are told by their colour; the underline shows only on hover. */
-  a:not(:where(:is(h2, h3, h4) *)) {
-    color: var(--editor-content-link-color);
-    text-decoration: none;
+  /* Links are told by their underline. A web link's text is a step lighter than the text around it
+     (not in a heading). What an embed shows (a collection, a file card) styles its own links. */
+  a:not(:where([data-type="embed"] *)) {
+    color: inherit;
+    text-decoration: underline 1px var(--editor-content-link-underline);
     text-underline-offset: 0.2em;
-    text-decoration-thickness: 1px;
   }
 
-  a:hover {
-    text-decoration-line: underline;
+  a:not(:where([data-type="embed"] *, :is(h1, h2, h3, h4, h5, h6) *)) {
+    color: var(--editor-content-link-color);
+  }
+
+  a:not(:where([data-type="embed"] *)):hover {
+    text-decoration-color: var(--editor-content-link-underline-hover);
   }
 
   /* a::before {
@@ -1016,23 +1026,20 @@ active. */
     }
   }
 
-  /* As a plain link; a page that does not exist yet is muted and keeps a dotted underline. */
-  a[data-type="wiki-link"] {
-    color: var(--editor-content-link-color);
-    text-decoration: none;
-    text-decoration-thickness: 1px;
-    text-underline-offset: 0.2em;
+  /* A link to a page (`.wikilink` on share pages): the text's colour, a little heavier. One that
+     does not exist yet is muted with a dotted underline. */
+  a:is([data-type="wiki-link"], .wikilink) {
+    color: inherit;
     cursor: pointer;
+
+    &:not(:where(:is(strong, th, h1, h2, h3, h4, h5, h6) *)) {
+      font-weight: var(--font-weight-medium);
+    }
 
     &[data-unresolved="true"] {
       color: var(--editor-content-muted-color);
-      text-decoration-line: underline;
+      text-decoration-color: currentColor;
       text-decoration-style: dotted;
-    }
-
-    &:hover {
-      text-decoration-line: underline;
-      text-decoration-style: solid;
     }
   }
 
@@ -1273,7 +1280,6 @@ active. */
     [data-type="embed"],
     [data-type="raw-block"],
     [data-type="raw-inline"],
-    [data-type="wiki-link"],
     [data-type="footnote-reference"],
     img,
     hr
@@ -1281,6 +1287,12 @@ active. */
   .ProseMirror-selectednode > :is([data-type="embed"], [data-type="raw-block"]) {
     outline: 2px solid color-mix(in oklab, var(--color-blue-500) 50%, transparent);
     outline-offset: 2px;
+  }
+
+  /* A selected (clicked) page link is tinted as selected text, with no ring. */
+  .ProseMirror-selectednode[data-type="wiki-link"] {
+    border-radius: 3px;
+    background-color: color-mix(in oklab, var(--color-blue-500) 18%, transparent);
   }
 
   /* A collection is selected as a node after it is inserted or dropped; it draws no ring. */

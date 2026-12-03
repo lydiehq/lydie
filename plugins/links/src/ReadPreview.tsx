@@ -1,5 +1,5 @@
 // The hover card for links outside the editor (backlinks, search results, the tree), through
-// `useHoverPreview`: the same preview and open buttons as the editor's popover, without editing.
+// `useHoverPreview`: the same preview and open button as the editor's popover, without editing.
 import { docPath, useApp } from "@lydie/plugin-api";
 import { Button } from "@lydie/plugin-api/ui";
 
@@ -7,7 +7,7 @@ import {
   CardActions,
   DocPreview,
   ExternalPreview,
-  OpenButtons,
+  OpenButton,
   UnresolvedPreview,
   useResolved,
 } from "./LinkCard.tsx";
@@ -44,7 +44,7 @@ export function ReadPreview({ target, sourceId }: { target: string; sourceId?: s
     <>
       <DocPreview id={id} heading={part.heading} blockId={part.blockId} />
       <CardActions>
-        <OpenButtons
+        <OpenButton
           path={docPath(id, {
             heading: part.heading ?? undefined,
             blockId: part.blockId ?? undefined,
