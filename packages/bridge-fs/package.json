@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./service": "./src/service.ts",
     "./memory": "./src/memory-files.ts",
+    "./native-watch": "./src/native-watch.ts",
     "./extract-worker": "./src/extract-worker.ts"
   },
   "scripts": {
