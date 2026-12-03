@@ -562,7 +562,8 @@ ImportPage { id /* newImportId() */, parentId /* a plan page or null: the root *
   properties? /* frontmatter, icon, cover */, database?: { titleName?, properties: ImportProperty[],
     templates? /* ids of pages under it that are row templates */ },
   values? /* a row's, by ImportProperty.id; relations hold page ids, files importFileRef */ }
-ImportProperty { id, name, type, key?, config? /* relation.databaseId: a plan page */ }
+ImportProperty { id, name, type, key?, config? /* relation.databaseId: a plan page;
+  a two-way relation is a property on each side, naming the other in relation.reversePropertyId */ }
 ImportFile { id, name, contentType, pageId, size, read() }
 ImportWarning { message, source? }
 importLink(pageId), importDatabaseEmbed(pageId), importFileRef(fileId)   // placeholders in bodies:
@@ -577,10 +578,11 @@ runImport(app, plan, { onProgress?({ phase, done, total }), signal? }) → Impor
 //   { rootId, rootTitle, pages, databases, files, failedFiles, warnings, stopped }
 //   phases: pages (all created, no bodies), databases (database.create on every one, then
 //   addProperty), bodies (doc.updateBody, placeholders resolved), files (attachments.add), values
-//   (database.setValues, a value at a time for a step the database refuses). Small transactions,
-//   history: false. The root page goes at the top level with a number if its title is taken;
-//   attachment names get one too. Links are the page's path from the top ("Notion/Projects/Plan")
-//   or its id when the path is not unique or has [ ] | # ^ / (a collection: `![[<id>.base]]`).
+//   (database.setValues, a value at a time for a step the database refuses), then the sides of
+//   two-way relations are connected. Small transactions, history: false. The root page goes at
+//   the top level with a number if its title is taken; attachment names get one too. Links are the
+//   page's path from the top ("Notion/Projects/Plan") or its id when the path is not unique or has
+//   [ ] | # ^ / (a collection: `![[<id>.base]]`).
 importTitle, uniqueName, uniqueFileName, linkTargets, resolvePlaceholders   // its pure parts
 
 importEntries(files, { stripRoot? }) → ImportEntry[] { path, size, read(), text() }

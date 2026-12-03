@@ -38,6 +38,8 @@ export type SchemaContext = {
   pageOfNotionId(id: string): string | null;
   // The database a plan page is a row of, or null.
   databaseOf(pageId: string): string | null;
+  // The only database with this title, or null.
+  databaseNamed(title: string): string | null;
   // The plan file for an export path, attached to `pageId`; null when it is not in the export.
   fileOf(path: string, pageId: string): string | null;
   isFile(path: string): boolean;
@@ -306,14 +308,17 @@ export function buildDatabase(input: DatabaseInput, ctx: SchemaContext): BuiltDa
         }
       }
       relationTarget = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+      // Without links only its name can say: Notion names a relation after its database.
+      const empty = !present.some((c) => c.text || c.links.length);
+      if (empty) relationTarget = ctx.databaseNamed(column.name);
       if (relationTarget) config.relation = { databaseId: relationTarget };
       else {
         type = "text";
-        if (present.some((c) => c.text)) {
-          warnOnce(
-            `“${column.name}” relates to a database that is not in the export; its titles were imported as text.`,
-          );
-        }
+        warnOnce(
+          empty
+            ? `“${column.name}” is a relation without any pages, and the export doesn't say which database it is to. It was imported as an empty text property.`
+            : `“${column.name}” relates to a database that is not in the export; its titles were imported as text.`,
+        );
       }
     }
 

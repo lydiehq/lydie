@@ -62,9 +62,14 @@ turns off every time.
   (groups guessed from option names, listed to do → in progress → complete), date (time and range
   flags from the values; `dates.ts`, day-first inferred from the export), checkbox, url, email,
   phone, files (export files become `importFileRef`s), relation (to the database most linked
-  rows belong to; none in the export: text), unique id (prefix from "TASK-12"). People become a
+  rows belong to; without links, the one with the property's name; none in the export: text, with
+  a warning), unique id (prefix from "TASK-12"). People become a
   multi-select of names, created/edited by text, created/edited time dates, formulas and rollups
   their results (number, checkbox, date or text); each with one warning per property.
+- Two-way relations (`relations.ts`, `pairRelations`): the export has a property on each side and
+  nothing that connects them. Two relations between the same databases (or in one) with exactly the
+  same links, and no third with them, become one two-way relation. Those that share at least half
+  their links, or match several, stay one-way with a warning.
 - Second pass (`body.ts`, `prepareBody`): the body in the editor's HTML, then
   `app.editor.fromHtml`. Callouts (kind from the icon), toggles (closed toggles, `[!toggle]-`,
   whose first block is the line with its formatting; a toggle heading's line is the heading),
@@ -90,4 +95,4 @@ The editor conversion and `runImport` are tested in @lydie/app.
 
 Notion's API (OAuth) import, which keeps views, formulas and comments (the HTML export has
 only a formula's results, never its expression, so formulas come in as values); the Markdown & CSV
-export; two-way relations (imported as two one-way relations).
+export.
