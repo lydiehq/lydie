@@ -267,19 +267,30 @@ function lineHeightOf(dom: Element | null) {
 // Notion the marker belongs to the block, so the handle goes left of it: measured from the list's
 // left edge, a top-level item's handle shares the paragraphs' column. Task items keep their
 // checkbox inside the <li> and need nothing. A table's wrapper is the text column itself,
-// unpadded, so its handle is measured from the column's edge, not a padded box's. A bare embed (a collection) is laid out the same way by the host (editor-content.css), but its
-// title is text: its handle sits where a paragraph's does, a block padding (the wrapper's right
-// padding) left of the text column.
+// unpadded, so its handle is measured from the column's edge, not a padded box's. A bare embed (a
+// collection) spans the page (editor-content.css) and its title is text, in the text column
+// (`[data-embed-column]`): its handle sits where a paragraph's does, a block padding (the title's
+// right margin) left of the text column.
 function handleAnchor(dom: Element | null) {
   const table = dom?.querySelector(":scope > table");
   const embed = !table && dom?.querySelector("[data-embed-bare]");
-  if (dom && (table || embed)) {
+  if (dom && embed) {
     return {
       getBoundingClientRect: () => {
         const box = dom.getBoundingClientRect();
-        const style = getComputedStyle(dom);
-        const inset = Number.parseFloat(style.paddingLeft);
-        const left = box.left + inset - (embed ? Number.parseFloat(style.paddingRight) : 0);
+        const title = embed.querySelector("[data-embed-column], [data-embed-inset]");
+        if (!title) return box;
+        const padding = Number.parseFloat(getComputedStyle(title).marginRight) || 0;
+        const left = title.getBoundingClientRect().left - padding;
+        return new DOMRect(left, box.top, box.right - left, box.height);
+      },
+    };
+  }
+  if (dom && table) {
+    return {
+      getBoundingClientRect: () => {
+        const box = dom.getBoundingClientRect();
+        const left = box.left + Number.parseFloat(getComputedStyle(dom).paddingLeft);
         return new DOMRect(left, box.top, box.right - left, box.height);
       },
     };

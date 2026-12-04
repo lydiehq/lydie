@@ -175,6 +175,10 @@ const TABLE_INSET = "[--table-inset:max(0.5rem,calc(50%-372px))]";
 // The page's padding less the table's leading gutter (and the board's own), so the first column
 // lines up with the title.
 const TABLE_INSET_FULL = "[--table-inset:calc(var(--page-pad,5rem)-3rem)]";
+// In a page the table spans the editor's whole width, as on its own page: `--embed-start` is where
+// the page's text starts (editor-content.css; unset where the embed has only its own column, as
+// in a row of columns), and the other views start there (`data-embed-inset`).
+const EMBED_TABLE_INSET = "[--table-inset:max(0px,calc(var(--embed-start,3rem)-3rem))]";
 const BOARD_INSET = "[--view-inset:max(0.5rem,calc(50%-332px))]";
 const BOARD_INSET_FULL = "[--view-inset:calc(var(--page-pad,5rem)-0.5rem)]";
 
@@ -275,7 +279,8 @@ function Screen({
         {!compact && <AgentRunBar stateKey={stateKey} />}
       </div>
       <div
-        className={`flex min-h-0 flex-col ${compact ? "" : `grow ${viewInset(ctx.view.type, fullWidth, sheet)}`}`}
+        className={`flex min-h-0 flex-col ${compact ? (ctx.view.type === "table" ? EMBED_TABLE_INSET : "") : `grow ${viewInset(ctx.view.type, fullWidth, sheet)}`}`}
+        {...(compact && ctx.view.type !== "table" ? { "data-embed-inset": "" } : {})}
       >
         <ActiveView compact={compact} />
       </div>
@@ -286,17 +291,18 @@ function Screen({
 
 function ActiveView({ compact }: { compact: boolean }) {
   const { view } = useViewContext();
-  const maxHeight = compact ? 420 : undefined;
+  // In a page a table and a list are as tall as their pages and scroll with that page; a board's
+  // columns scroll inside themselves, so it keeps a height.
   switch (view.type) {
     case "board":
-      return <BoardView maxHeight={maxHeight} />;
+      return <BoardView maxHeight={compact ? 420 : undefined} />;
     case "list":
-      return <ListView maxHeight={maxHeight} />;
+      return <ListView flow={compact} />;
     case "calendar":
       return <CalendarView />;
     case "chart":
       return <ChartView size={compact ? "card" : "page"} />;
     default:
-      return <TableView {...(maxHeight ? { maxHeight } : {})} />;
+      return <TableView flow={compact} />;
   }
 }

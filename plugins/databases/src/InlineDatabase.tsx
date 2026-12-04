@@ -127,9 +127,10 @@ export function InlineDatabase({ target, sourceId }: { target: string; sourceId?
 
   return (
     <div
-      // `data-embed-bare`: the editor draws no box around it and gives it the page's whole width
-      // from the text column on, like a table: the title and bar keep to the text column
-      // (`data-embed-column`), the view runs on to the right when it is wider.
+      // `data-embed-bare`: the editor draws no box around it and gives it the page's whole width:
+      // the title and bar keep to the text column (`data-embed-column`), the views start there
+      // (`data-embed-inset`) and run on to the right when they are wider, and a table spans the
+      // whole width, so it scrolls sideways from edge to edge.
       className="w-full min-w-0"
       data-embed-bare=""
       data-testid="inline-database"
@@ -148,12 +149,18 @@ export function InlineDatabase({ target, sourceId }: { target: string; sourceId?
     >
       {!parsed ? null : !match ? (
         isLoading ? (
-          <ScreenSkeleton compact />
+          <div data-embed-inset="">
+            <ScreenSkeleton compact />
+          </div>
         ) : (
-          <EmptyState title={`No collection named “${parsed.name}”`} className="py-6" />
+          <div data-embed-inset="">
+            <EmptyState title={`No collection named “${parsed.name}”`} className="py-6" />
+          </div>
         )
       ) : !definition ? (
-        <ScreenSkeleton compact />
+        <div data-embed-inset="">
+          <ScreenSkeleton compact />
+        </div>
       ) : (
         <>
           <div className="group/embed flex items-center gap-2" data-embed-column="">

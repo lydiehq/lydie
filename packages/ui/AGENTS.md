@@ -289,9 +289,10 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   figures, since Inter's tabular ones widen hyphens and commas), including v2 node types, tables (a rounded card: `separate` borders, hairline rules, tinted header row, the
   text column wide; cells wrap, and a table that still does not fit scrolls sideways inside the
   column, clipped at its edges) with their hover "+" bars, collection embeds
-  (`[data-embed-bare]`, starting at the text column and running on across the editor's whole
-  width), with their `[data-embed-column]` parts (title, bar
-  of views) capped at the text column (`--editor-text-width`, none on full-width pages), and block dragging (the blue drop line gliding between gaps, the dimmed source, the
+  (`[data-embed-bare]`, across the editor's whole width when they are a block of the page; their
+  parts start at the text column, `--embed-start`: `[data-embed-inset]`, and `[data-embed-column]`
+  (title, bar of views), which is also capped at the text column (`--editor-text-width`, none on
+  full-width pages); a part without either, a table, spans the width), and block dragging (the blue drop line gliding between gaps, the dimmed source, the
   lifted preview card), typeset math (`[data-math-view]`, source only while `[data-editing]`) and
   to-do checkboxes drawn as CheckboxMark (`[data-checkbox-mark]`, from the editor's input
   `:checked`; keep it in step with `boxStyles` in `Checkbox.tsx`); `dark.css`, the dark theme).

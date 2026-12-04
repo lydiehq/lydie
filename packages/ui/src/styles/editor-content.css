@@ -94,6 +94,24 @@
     padding-right: var(--editor-block-padding-x, 1rem);
   }
 
+  /* The embed itself takes the whole width and its parts start at the text column
+     (`--embed-start`), so a table in it can span the page and scroll sideways from edge to edge,
+     its first column on the text column. Only for an embed that is a block of the page itself:
+     in a row of columns it keeps to its column. */
+  &[data-doc-content]
+    > :not(.doc-block-wide):not([data-doc-block-wide]):has(
+      > [data-type="embed"] [data-embed-bare]
+    ) {
+    padding-inline: 0;
+    --embed-start: var(--editor-content-line-start, var(--editor-block-padding-x, 1rem));
+    --embed-end: var(--editor-block-padding-x, 1rem);
+  }
+
+  [data-embed-bare] :is([data-embed-column], [data-embed-inset]) {
+    margin-left: var(--embed-start, 0px);
+    margin-right: var(--embed-end, 0px);
+  }
+
   /* The text column's width (a full-width page sets `--editor-text-width: none`). */
   [data-embed-bare] [data-embed-column] {
     max-width: var(

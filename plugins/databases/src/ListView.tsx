@@ -19,6 +19,7 @@ import { ObjectCover } from "./Card.tsx";
 import { useViewContext } from "./context.tsx";
 import { ROW_OBJECT } from "./CoverObject.tsx";
 import type { CoverStyle } from "./CoverObject.tsx";
+import { scrollParent, shownOf } from "./flow-scroll.ts";
 import { barWidth, PLACEHOLDERS } from "./skeleton.tsx";
 import { groupLabel, placeholderItems, tableItems, visibleColumns } from "./view-model.ts";
 import type { Column } from "./view-model.ts";
@@ -28,26 +29,45 @@ const BASE_ROW = 36;
 // Rows with a book or a cassette at the start (`layout.cover` + `layout.coverStyle`).
 const OBJECT_ROW = 84;
 
-export function useVirtualScroll() {
+// `flow`: the element is as tall as its content and scrolls with the page around it; `top` and
+// `height` are then what that page shows of it.
+export function useVirtualScroll(flow = false) {
   const ref = useRef<HTMLDivElement>(null);
   const [state, setState] = useState({ top: 0, height: 600, width: 800 });
+  const frame = useRef<number | null>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const measure = () =>
+    const outer = flow ? scrollParent(el) : null;
+    const measure = () => {
+      const { top, height } = flow
+        ? shownOf(el, outer)
+        : { top: el.scrollTop, height: el.clientHeight };
       setState((s) =>
-        s.height === el.clientHeight && s.width === el.clientWidth
+        s.top === top && s.height === height && s.width === el.clientWidth
           ? s
-          : { ...s, height: el.clientHeight, width: el.clientWidth },
+          : { top, height, width: el.clientWidth },
       );
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-  const frame = useRef<number | null>(null);
+    if (!outer) return () => observer.disconnect();
+    observer.observe(outer);
+    const onScroll = () => {
+      frame.current ??= requestAnimationFrame(() => {
+        frame.current = null;
+        measure();
+      });
+    };
+    outer.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      observer.disconnect();
+      outer.removeEventListener("scroll", onScroll);
+    };
+  }, [flow]);
   const onScroll = () => {
-    if (frame.current !== null) return;
+    if (flow || frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = null;
       const el = ref.current;
@@ -57,11 +77,12 @@ export function useVirtualScroll() {
   return { ref, ...state, onScroll };
 }
 
-export function ListView({ maxHeight }: { maxHeight?: number | undefined }) {
+// `flow`: embedded in a page, as tall as its pages and scrolling with that page.
+export function ListView({ flow = false }: { flow?: boolean }) {
   const ctx = useViewContext();
   const { definition, view, params } = ctx;
   // Destructured: the React Compiler takes a read from an object holding a ref for a ref read.
-  const { ref: scrollRef, top: scrollTop, height, onScroll } = useVirtualScroll();
+  const { ref: scrollRef, top: scrollTop, height, onScroll } = useVirtualScroll(flow);
   // Until the first result (`pending`) the list draws placeholder lines.
   const [shape, setShape] = useState<{
     total: number;
@@ -132,8 +153,11 @@ export function ListView({ maxHeight }: { maxHeight?: number | undefined }) {
       role="list"
       aria-label="Pages"
       aria-busy={shape.pending}
-      className="relative min-h-0 grow overflow-auto"
-      style={maxHeight ? { maxHeight } : undefined}
+      className={
+        flow
+          ? `relative ${!shape.pending && shape.total === 0 && !grouped ? "min-h-40" : ""}`
+          : "relative min-h-0 grow overflow-auto"
+      }
       data-testid="list-view"
     >
       <div className="relative" style={{ height: tops ? tops.at(-1)! : items.length * rowHeight }}>
