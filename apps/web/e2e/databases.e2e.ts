@@ -1023,6 +1023,32 @@ describe("templates and starters", () => {
       );
     }
   });
+
+  test("a rollup shows its numbers in the format its menu sets", async () => {
+    await api(`(host) => host.app.runCommand("databases.new")`);
+    await pickStarter("Projects & tasks");
+    await titleSelected("Projects");
+    const id = (await database().getAttribute("data-database-id"))!;
+    await api(
+      `async (host, databaseId) => {
+        const [def] = await host.backend.query("database.get", { id: databaseId });
+        const p = def.properties.find((p) => p.name === "Open tasks");
+        const rollup = { ...p.config.rollup, function: "percentChecked" };
+        await host.backend.ops.database.updateProperty({ id: p.id, config: { ...p.config, rollup } });
+      }`,
+      id,
+    );
+    // One of the two tasks is done. A share is a percentage until another format is picked.
+    const row = rowNamed("Example project");
+    await row.getByText("50%", { exact: true }).waitFor();
+    await grid().getByRole("button", { name: "Open tasks property" }).click();
+    const format = page.getByRole("button", { name: /Number format/ });
+    expect(await format.textContent()).toContain("Percent");
+    await shot("rollup-format");
+    await format.click();
+    await page.getByRole("option", { name: "Currency", exact: true }).click();
+    await row.getByText("$0.50", { exact: true }).waitFor();
+  });
 });
 
 describe("inline collections and properties", () => {

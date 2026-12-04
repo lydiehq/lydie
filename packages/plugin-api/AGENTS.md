@@ -372,7 +372,7 @@ PropertyValueView({ property, value, related?, wrap?, maxRelated? }), OptionPill
   rest as "+N" on that line; hover preview via `links` "preview"
   contributions, click opens), fileLabel
 PropertyLike { id, name, type, key, config, databaseId? }; rowValue(property, row), relatedRows,
-  valueText, parseValueText, isEmptyValue, formatNumber, formatDate, parseDateValue, joinDate, todayIso,
+  valueText, parseValueText, isEmptyValue, formatNumber, numberConfig, formatDate, parseDateValue, joinDate, todayIso,
   TYPE_LABELS, TYPE_ICONS / <TypeIcon type /> (MingCute icon per type: use these wherever a type
   shows), TYPE_GLYPHS (plain text, only where an icon cannot go), ADDABLE_TYPES, PAGE_TYPES, OPTION_COLORS, optionsOf, optionFor,
   isEditableType, isListType, convertPageValue, VIEW_LABELS, VIEW_ICONS (per view type: the

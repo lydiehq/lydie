@@ -105,7 +105,7 @@ InverseStep { op, input }, HistoryEntry, HistorySession, Warning, BodyEdit
 // Filters ⇄ Bases statements: toBaseFilter(Root), fromBaseFilter, conditionExpr, exprCondition,
 //   propertyRef, propertyRefString, ME_TOKEN ("@me"), rollupFormula
 // Values: checkValue, convertValue (type changes), toFileValue / fromFileValue (ids ⇄ links),
-//   operatorsFor(type), groupable(type), sortable(type)
+//   operatorsFor(type), groupable(type), sortable(type), formatsNumbers(type)
 // Team rows synced from the core (empty locally): WorkspaceMemberRow, TeamspaceRow, TeamspaceMemberRow,
 //   DocumentGrantRow, DocumentAccess, AccessLevelValue, ACCESS_LEVELS
 

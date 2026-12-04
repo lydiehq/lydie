@@ -20,6 +20,7 @@ export {
   convertValue,
   checkValue,
   ExpressionError,
+  formatsNumbers,
   formatUniqueId,
   FORMULA_FUNCTIONS,
   FORMULA_GROUPS,
