@@ -42,7 +42,7 @@ export {
 } from "./filters.ts";
 export type { BaseFilter, FilterMapping, RefProperty } from "./filters.ts";
 export { rollupFormula } from "./rollup-formula.ts";
-export { operatorsFor, groupable, sortable } from "./types.ts";
+export { operatorsFor, groupable, sortable, formatsNumbers } from "./types.ts";
 export {
   checkValue,
   convertValue,

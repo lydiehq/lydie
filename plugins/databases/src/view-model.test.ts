@@ -135,6 +135,19 @@ describe("summaries", () => {
     expect(summarize("Earliest", due, rows)).toBe("Dec 1, 2025");
     expect(summarize("Latest", due, rows)).toBe("Jan 5, 2026");
   });
+  test("in the column's number format", () => {
+    const as = (config: DatabaseProperty["config"]) => ({ ...num, config });
+    const euro = as({ numberFormat: "currency", currency: "EUR" });
+    expect(summarize("Sum", euro, rows)).toBe("€8.00");
+    expect(summarize("Max", euro, rows)).toBe("€5.00");
+    expect(summarize("Count", euro, rows)).toBe("3");
+    const shares = [row({ Points: 1 / 6 }), row({ Points: 1 / 3 })];
+    expect(summarize("Average", as({ numberFormat: "percent" }), shares)).toBe("25%");
+    expect(summarize("Average", num, shares)).toBe("0.25");
+    // Whole numbers still average to a fraction.
+    const ratings = [row({ Points: 4 }), row({ Points: 5 })];
+    expect(summarize("Average", as({ numberFormat: "integer" }), ratings)).toBe("4.5");
+  });
 });
 
 describe("windowing", () => {

@@ -162,8 +162,7 @@ Licence: AGPL-3.0-only.
 - Starters (LYD-499): "New collection" and the slash item "Collection" open `StarterPicker.tsx`
   (overlay `databases.starters`, Blank focused). `starters.ts` is the data (pure, tested: names
   only, 3 to 8 properties, 2 or 3 views, at most 3 pages and 2 templates per collection);
-  `start-collection.ts` makes it from existing operations in one `backend.transaction`. Rollups
-  cannot carry a number format (the runtime drops it), so no starter shows a percentage.
+  `start-collection.ts` makes it from existing operations in one `backend.transaction`.
 - The collection-wide filter (`database.update({ filter })`) has no UI on purpose: it exists for
   `.base` files.
 
@@ -320,7 +319,7 @@ Obsidian and read by the file bridge) set nothing off.
   pages the picker offers, edited with `FilterEditor` over the other collection's properties;
   choices only, linked pages stay), rollup (its target: any property of the related collection
   but the rollup itself, formulas and rollups included, LYD-487), formula editor with the contract's parser,
-  number format). The formula editor's "Functions" panel (LYD-500, `formula-reference.ts`, pure
+  number format for numbers, rollups and formulas). The formula editor's "Functions" panel (LYD-500, `formula-reference.ts`, pure
   and tested) lists the collection's properties (as the evaluator reads them: `note.X`,
   `formula.X` for formulas, rollups and authors, `file.name`/`ctime`/`mtime`) and the contract's
   `FORMULA_FUNCTIONS` by group, searchable; hovering or focusing an item shows its signature,

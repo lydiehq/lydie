@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import type { DatabaseProperty, ViewRow } from "@lydie/plugin-api/databases";
+import type { DatabaseProperty, RollupFunction, ViewRow } from "@lydie/plugin-api/databases";
 
 import { cellText, fillLine, parseCell } from "./cell-values.ts";
 
@@ -139,5 +139,31 @@ describe("fill", () => {
       { kind: "skip" },
       { kind: "skip" },
     ]);
+  });
+});
+
+describe("number formats of computed columns", () => {
+  const text = (property: DatabaseProperty, value: unknown) =>
+    cellText(property, { ...row("a"), computed: { [property.id]: value } });
+  const rollup = (fn: RollupFunction, config: DatabaseProperty["config"] = {}) =>
+    prop("R", "rollup", {
+      rollup: { relationPropertyId: ROW, targetPropertyId: ROW, function: fn },
+      ...config,
+    });
+  const euro = { numberFormat: "currency", currency: "EUR" } as const;
+
+  test("a rollup and a formula show theirs", () => {
+    expect(text(rollup("sum", euro), 1026)).toBe("€1,026.00");
+    expect(text(rollup("showOriginal", euro), [280, 650])).toBe("€280.00, €650.00");
+    expect(text(prop("F", "formula", euro), 6974)).toBe("€6,974.00");
+    expect(text(prop("F", "formula", euro), "n/a")).toBe("n/a");
+    expect(text(rollup("sum"), 1026)).toBe("1026");
+  });
+
+  test("a share of the linked pages is a percentage unless it says otherwise", () => {
+    expect(text(rollup("percentNotEmpty"), 1 / 6)).toBe("17%");
+    expect(text(rollup("percentNotEmpty", { numberFormat: "number", decimals: 2 }), 1 / 6)).toBe(
+      "0.17",
+    );
   });
 });

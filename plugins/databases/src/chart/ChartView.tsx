@@ -3,7 +3,13 @@
 // (`chart-model.ts` decides what to draw; this file only draws it, in SVG by hand). It reads the
 // view like the others do (saved view, personal changes, search) and asks for the grouping the
 // chart needs: the view's own, by day of a date property for a heatmap, none for a number.
-import { formatNumber, todayIso, useDatabaseView } from "@lydie/plugin-api/databases";
+import {
+  formatNumber,
+  formatsNumbers,
+  numberConfig,
+  todayIso,
+  useDatabaseView,
+} from "@lydie/plugin-api/databases";
 import type {
   ChartSettings,
   Color,
@@ -214,8 +220,8 @@ function measureCaption(settings: ChartSettings | undefined, p: DatabaseProperty
 }
 
 function formatValue(value: number, p: DatabaseProperty | undefined): string {
-  if (p?.type === "number" && p.config.numberFormat && p.config.numberFormat !== "number")
-    return formatNumber(value, p.config);
+  const config = p && formatsNumbers(p.type) ? numberConfig(p) : null;
+  if (config?.numberFormat && config.numberFormat !== "number") return formatNumber(value, config);
   return compactNumber(value);
 }
 

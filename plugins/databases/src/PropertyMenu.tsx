@@ -3,8 +3,10 @@
 import { useApp, useOps, useQuery, useQuerySelect, useTab, useWorkspace } from "@lydie/plugin-api";
 import {
   ADDABLE_TYPES,
+  formatsNumbers,
   groupable,
   isStoredType,
+  numberConfig,
   parseExpression,
   ROLLUP_FUNCTIONS,
   TYPE_LABELS,
@@ -333,10 +335,12 @@ function TypeSettings({ property, close }: { property: DatabaseProperty; close: 
           }}
         />
       )}
-      {property.type === "number" && (
+      {property.type === "rollup" && <RollupSettings property={property} onChange={updateConfig} />}
+      {property.type === "formula" && <FormulaEditor property={property} onSave={updateConfig} />}
+      {formatsNumbers(property.type) && (
         <Select
           aria-label="Number format"
-          selectedKey={property.config.numberFormat ?? "number"}
+          selectedKey={numberConfig(property).numberFormat ?? "number"}
           onSelectionChange={(key) =>
             updateConfig({
               ...property.config,
@@ -357,8 +361,6 @@ function TypeSettings({ property, close }: { property: DatabaseProperty; close: 
           onChange={(config) => changeType("relation", config)}
         />
       )}
-      {property.type === "rollup" && <RollupSettings property={property} onChange={updateConfig} />}
-      {property.type === "formula" && <FormulaEditor property={property} onSave={updateConfig} />}
       {property.type === "uniqueId" && (
         <PrefixInput
           key={property.config.prefix ?? ""}

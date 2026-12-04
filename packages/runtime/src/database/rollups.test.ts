@@ -270,3 +270,24 @@ describe("rollups of rollups and formulas", () => {
     await expect(to(r2.id)).rejects.toThrow("cannot roll up itself");
   });
 });
+
+it("rollups and formulas keep a number format; other types drop it", async () => {
+  const t = setup();
+  const tasks = await t.collection("Tasks");
+  const projects = await t.collection("Projects");
+  const hours = await t.add(tasks, "Hours", "number");
+  const relation = await t.relation(projects, "Tasks", tasks);
+  const euro = { numberFormat: "currency", currency: "EUR" } as const;
+  const sum = { relationPropertyId: relation.id, targetPropertyId: hours.id, function: "sum" };
+  expect((await t.add(projects, "Cost", "rollup", { rollup: sum, ...euro })).config).toMatchObject(
+    euro,
+  );
+  const left = await t.add(projects, "Left", "formula", { expression: "1", ...euro });
+  expect(left.config).toMatchObject(euro);
+  const changed = await t.ops.database.updateProperty({
+    id: left.id,
+    config: { ...left.config, numberFormat: "percent" },
+  });
+  expect(changed.config.numberFormat).toBe("percent");
+  expect((await t.add(projects, "Note", "text", euro)).config).toEqual({});
+});

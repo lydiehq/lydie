@@ -1,6 +1,7 @@
 import {
   checkValue,
   convertValue,
+  formatsNumbers,
   formatUniqueId,
   isSheet,
   isStoredType,
@@ -250,7 +251,7 @@ async function normaliseConfig(
       throw new LydieError("invalid_input", `Invalid formula: ${(error as Error).message}`);
     }
   } else delete out.expression;
-  if (type !== "number") {
+  if (!formatsNumbers(type)) {
     delete out.numberFormat;
     delete out.decimals;
     delete out.currency;

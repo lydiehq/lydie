@@ -1,6 +1,12 @@
 // Reading, formatting and parsing property values for display and editing. Pure functions shared
 // by the properties panel and the database views.
-import { convertValue, formatUniqueId, isStoredType, parseUniqueId } from "@lydie/contract";
+import {
+  convertValue,
+  formatsNumbers,
+  formatUniqueId,
+  isStoredType,
+  parseUniqueId,
+} from "@lydie/contract";
 import type {
   Color,
   PropertyConfig,
@@ -226,6 +232,14 @@ export function formatNumber(value: number, config: PropertyConfig): string {
   }
 }
 
+// How a property's numbers show. A rollup that gives a share of the linked pages (0 to 1) is a
+// percentage unless another format is set.
+export function numberConfig({ type, config }: PropertyLike): PropertyConfig {
+  if (type === "rollup" && !config.numberFormat && config.rollup?.function.startsWith("percent"))
+    return { ...config, numberFormat: "percent" };
+  return config;
+}
+
 // Text for a value: what a cell copies, what search and summaries read.
 export function valueText(
   property: PropertyLike,
@@ -234,8 +248,6 @@ export function valueText(
 ): string {
   if (isEmptyValue(value)) return "";
   switch (property.type) {
-    case "number":
-      return typeof value === "number" ? formatNumber(value, property.config) : String(value);
     case "checkbox":
       return value === true ? "Yes" : "No";
     case "uniqueId":
@@ -255,17 +267,22 @@ export function valueText(
     case "relation":
       if (related) return related.map((r) => r.title || "Untitled").join(", ");
       return Array.isArray(value) ? value.join(", ") : String(value);
-    default:
+    default: {
+      const number = formatsNumbers(property.type) ? numberConfig(property) : null;
+      if (number && typeof value === "number") return formatNumber(value, number);
       if (Array.isArray(value)) {
         return value
           .map((v) =>
             typeof v === "object" && v !== null && "title" in v
               ? String((v as RelatedRow).title)
-              : String(v),
+              : number && typeof v === "number"
+                ? formatNumber(v, number)
+                : String(v),
           )
           .join(", ");
       }
       return typeof value === "object" ? JSON.stringify(value) : String(value);
+    }
   }
 }
 

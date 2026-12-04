@@ -67,6 +67,11 @@ export function groupable(type: PropertyType): boolean {
   return type !== "files" && type !== "rollup" && type !== "uniqueId" && type !== "button";
 }
 
+// Types whose numbers show in a number format (config.numberFormat, decimals, currency).
+export function formatsNumbers(type: PropertyType): boolean {
+  return type === "number" || type === "rollup" || type === "formula";
+}
+
 export function sortable(type: PropertyType): boolean {
   return type !== "files" && type !== "button";
 }
