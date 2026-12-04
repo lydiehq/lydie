@@ -387,7 +387,17 @@ export class WindowManager {
       this.env.onClosed?.(context);
     });
 
-    win.once("ready-to-show", () => (this.env.background ? win.showInactive() : win.show()));
+    let shown = false;
+    const show = () => {
+      if (shown || win.isDestroyed()) return;
+      shown = true;
+      if (this.env.background) win.showInactive();
+      else win.show();
+    };
+    win.once("ready-to-show", show);
+    // On Wayland a hidden window may never paint, depending on the graphics driver, and then this
+    // event never comes and Lydie runs without a window (electron/electron#48859).
+    if (process.platform === "linux") win.webContents.once("did-finish-load", show);
     await win.loadURL(this.env.urlFor(kind));
     return context;
   }
