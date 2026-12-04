@@ -284,7 +284,7 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   (menus and dropdowns, whose section titles stick to the top), `scroll-fade-<n>` the depth; it is
   a mask, so backgrounds, borders and shadows go on a wrapper (the sidebar trees and favorites,
   the settings navigation, the palette, menus, view tabs); `editor-content.css`, the document typography (after Linear's: body text
-  in gray-900, semibold headings and bold, markers as strong as the text and inside the text column,
+  in gray-900 (gray-950, the headings' white, in dark mode), in a column 720px wide less its padding, semibold headings and bold, markers as strong as the text and inside the text column,
   links as Notion's: the text's colour (a web link's a step lighter, a page link's in medium weight) over a thin grey underline, except inside embeds, inline code as a bordered chip; proportional
   figures, since Inter's tabular ones widen hyphens and commas), including v2 node types, tables (a rounded card: `separate` borders, hairline rules, tinted header row, the
   text column wide; cells wrap, and a table that still does not fit scrolls sideways inside the

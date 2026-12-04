@@ -45,7 +45,7 @@ type Props = {
 function columnOf(editor: Editor): number | null {
   const value = getComputedStyle(editor.view.dom).getPropertyValue("--editor-block-max-width");
   if (value.trim().endsWith("%")) return null;
-  return Number.parseFloat(value) || 680;
+  return Number.parseFloat(value) || 720;
 }
 
 function rectOf(editor: Editor, range: Range): DOMRect | null {
