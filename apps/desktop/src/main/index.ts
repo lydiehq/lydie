@@ -100,8 +100,17 @@ function parseArgs(argv: readonly string[], cwd = process.cwd()): LaunchRequest 
 // Shows a window in front, also when it was minimized.
 function bringToFront(win: BrowserWindow) {
   if (win.isMinimized()) win.restore();
+  // Wayland lets no app raise its own window: GNOME only says that "Lydie is ready". A window that is
+  // shown anew does come to the front.
+  if (process.platform === "linux" && onWayland() && win.isVisible() && !win.isFocused())
+    win.hide();
   win.show();
   win.focus();
+}
+
+function onWayland(): boolean {
+  if (app.commandLine.getSwitchValue("ozone-platform") === "x11") return false;
+  return process.env.XDG_SESSION_TYPE === "wayland" || !!process.env.WAYLAND_DISPLAY;
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -437,10 +446,8 @@ async function start() {
   const quickCapture = () => {
     void lastAppWindow().then((target) => {
       if (!target) return;
-      if (target.win.isMinimized()) target.win.restore();
-      target.win.show();
       if (process.platform === "darwin") app.focus({ steal: true });
-      target.win.focus();
+      bringToFront(target.win);
       windows?.deliverAction(target, QUICK_CAPTURE_ACTION);
     });
   };
