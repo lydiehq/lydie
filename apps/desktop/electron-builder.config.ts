@@ -222,9 +222,9 @@ const config: Configuration = {
   // target, not under `linux`: electron-builder merges a target's options into `linux` by
   // reference, so an AppImage override would change the .deb's entry too.
   deb: { packageName: "lydie", desktop: newWindowAction("/opt/Lydie/lydie") },
-  // The AppImage starts through AppRun (with electron-builder's default --no-sandbox), and tools
-  // that integrate it rewrite each Exec to the AppImage's path.
-  appImage: { desktop: newWindowAction("AppRun --no-sandbox") },
+  // The AppImage starts through AppRun, which adds --no-sandbox where Chromium's sandbox cannot work,
+  // and tools that integrate it rewrite each Exec to the AppImage's path.
+  appImage: { desktop: newWindowAction("AppRun") },
   // The AppImage carries its own FUSE: the default runtime needs libfuse2, and on arm64 a libz.so that
   // only developer packages have, so it did not start on a plain Ubuntu 26.04.
   toolsets: { appimage: "1.0.3" },
