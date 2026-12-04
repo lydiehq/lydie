@@ -98,11 +98,17 @@ Licence: AGPL-3.0-only.
 - `links` embed renderer `database-embed` (`*.base` targets): `InlineDatabase`, compact, with
   "Open as page". It shows the collection the source page's embed link resolved to (`doc.links`;
   a path such as `Reading list 2/Books.base` tells two "Books" apart), else the first with the
-  name; unboxed (`data-embed-bare`: the editor's embed border and padding are dropped and,
-  like a table, it spans the editor's width from the text column on: the title and the bar of
-  views keep to the text column (`data-embed-column`, max width in editor-content.css), the view
-  below runs on to the right when it is wider, so a board's columns are not cut at the text's
-  edge); events kept inside the embed (Cmd+Z runs the app's undo).
+  name; unboxed (`data-embed-bare`: the editor's embed border and padding are dropped and it
+  spans the editor's whole width: the title and the bar of views keep to the text column
+  (`data-embed-column`, max width in editor-content.css), a board, list or calendar starts there
+  (`data-embed-inset`) and runs on to the right, and a table spans the whole width with the text
+  column's start as its inset (`--embed-start`, `EMBED_TABLE_INSET`), so its names line up with
+  the text and it scrolls sideways from edge to edge). A table and a list in an embed are as
+  tall as their pages and scroll with the page around them, with no box of their own (`flow`,
+  `flow-scroll.ts`): they render what that page's scroll container shows of them, keys and drags
+  scroll that container, and a hit is tested against where the table is now. The header does not
+  stay in view there. A board keeps a height (420 px), since its columns scroll inside themselves;
+  events kept inside the embed (Cmd+Z runs the app's undo).
 - Commands: "New collection" (`databases.new`, bound to `database.create`: asks what to start from,
   then top level, unique titles, opened with its title selected for naming); "Import CSV as collection…" (`databases.importCsv`: a
   file picker for .csv/.tsv/.txt, then a top-level collection titled after the file, unique, made
@@ -343,7 +349,10 @@ Obsidian and read by the file bridge) set nothing off.
   `cell-values.ts` (copy text, type-aware paste parsing, fill lines; pure, tested).
   Rules: never position anything by measuring cells (geometry comes from the store); render rows
   only when the window moves (scroll updates it once per frame); keep the selection in the store,
-  not in props. The title column is frozen (`FROZEN`); the view config has no setting for more.
+  not in props. Rows have one height (`layout.rowHeight`), whatever is in them: "wrap cells"
+  (`layout.wrapCells`, no UI) shows as many lines of a text value as the row holds (`LINES`: one
+  in a short row, so nothing wraps there) and ends them with an ellipsis; pills and chips never
+  wrap. The title column is frozen (`FROZEN`); the view config has no setting for more.
   On a collection's own page the wrapper sets `--table-inset` (DatabaseScreen `TABLE_INSET`); the
   table measures it and scrolls it as a leading margin, so the table bleeds left when scrolled.
   "Open" on the title cell is mounted under the pointer only (a Button per row costs frames while

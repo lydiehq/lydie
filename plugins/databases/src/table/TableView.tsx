@@ -70,6 +70,7 @@ import { useAgentRows } from "../AgentRun.tsx";
 import { useViewContext } from "../context.tsx";
 import type { CreateRowOp } from "../context.tsx";
 import { useFilterUi } from "../filter-ui.tsx";
+import { scrollParent, shownOf } from "../flow-scroll.ts";
 import { PLACEHOLDERS } from "../skeleton.tsx";
 import { tableFromRows } from "../table-import.ts";
 import { writeTable } from "../table-write.ts";
@@ -93,9 +94,14 @@ import { FOOTER, SummaryRow } from "./SummaryRow.tsx";
 import { cellId, LEADING, TableRow } from "./TableRow.tsx";
 
 const HEIGHTS = { short: 34, medium: 56, tall: 88, extra: 120 } as const;
+// The lines of text a row of each height holds. Rows do not grow with their text, so wrapped
+// text is cut after these (one line: not wrapped at all).
+const LINES = { short: 1, medium: 2, tall: 4, extra: 5 } as const;
 // The title column stays in place while scrolling sideways. The view config has no setting for
 // more frozen columns; the engine takes any number.
 const FROZEN = 1;
+// In a page, a drag this close to the page's top or bottom edge scrolls it.
+const EDGE = 24;
 const MIN_WIDTH = 60;
 const MAX_WIDTH = 1200;
 
@@ -133,7 +139,9 @@ function sameColumns(a: readonly Column[], b: readonly Column[]) {
   );
 }
 
-export function TableView({ maxHeight }: { maxHeight?: number }) {
+// `flow`: embedded in a page. The table is as tall as its pages and scrolls up and down with
+// that page (only sideways inside itself); what it renders follows what the page shows of it.
+export function TableView({ flow = false }: { flow?: boolean }) {
   const ctx = useViewContext();
   const { definition, view, params, databaseId } = ctx;
   const app = useApp();
@@ -145,6 +153,8 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
   const [store] = useState(createGridStore);
   const gridId = `g${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const scroller = useRef<HTMLDivElement>(null);
+  // In a page (`flow`): what scrolls the table up and down.
+  const outer = useRef<HTMLElement | null>(null);
   // A row drag's ghost and the pointer it follows.
   const ghost = useRef<HTMLDivElement>(null);
   const ghostAt = useRef({ x: 0, y: 0 });
@@ -162,7 +172,7 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
   const [widthDrafts, setWidthDrafts] = useState<ReadonlyMap<string, number>>(new Map());
 
   const rowHeight = HEIGHTS[view.config.layout.rowHeight ?? "short"];
-  const wrap = view.config.layout.wrapCells ?? false;
+  const lines = view.config.layout.wrapCells ? LINES[view.config.layout.rowHeight ?? "short"] : 1;
   // The same array while the columns are the same (a filter change emits a new definition and
   // view): rows memoised on it then skip re-rendering until their data changes.
   const shown = useMemo(
@@ -281,6 +291,13 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
 
   const readScroll = (): Scroll => {
     const el = scroller.current;
+    if (flow && el) {
+      return {
+        ...shownOf(el, outer.current),
+        left: el.scrollLeft,
+        width: viewportSize.current.width,
+      };
+    }
     return {
       top: el?.scrollTop ?? 0,
       left: el?.scrollLeft ?? 0,
@@ -300,12 +317,14 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
       viewportSize.current = { width: el.clientWidth, height: el.clientHeight };
       store.scrolled(readScroll());
     };
+    outer.current = flow ? scrollParent(el) : null;
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
+    if (outer.current) observer.observe(outer.current);
     return () => observer.disconnect();
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- readScroll reads refs only
-  }, [store]);
+  }, [store, flow]);
 
   useLayoutEffect(() => {
     const el = insetProbe.current;
@@ -345,12 +364,22 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
     });
   };
   useEffect(() => () => cancelAnimationFrame(scrollFrame.current), []);
+  // The page's scrolling moves the window too.
+  useEffect(() => {
+    const el = outer.current;
+    if (!flow || !el) return;
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- onScroll reads refs and the store only
+  }, [flow, store]);
 
   function reveal(cell: Cell) {
     const el = scroller.current;
-    const target = store.revealTarget(cell, readScroll());
+    const from = readScroll();
+    const target = store.revealTarget(cell, from);
     if (!el || !target) return;
-    el.scrollTop = target.top;
+    if (flow) outer.current?.scrollBy({ top: target.top - from.top });
+    else el.scrollTop = target.top;
     el.scrollLeft = target.left;
     // Render the new window now, not at the next scroll event.
     store.scrolled(readScroll());
@@ -764,10 +793,7 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
     const state = store.getState();
     if (state.mode.kind === "editing" || (!rescued && event.target !== scroller.current)) return;
     const command = keyCommand(event, state, {
-      page: Math.max(
-        1,
-        Math.floor((viewportSize.current.height - HEADER - FOOTER) / rowHeight) - 1,
-      ),
+      page: Math.max(1, Math.floor((readScroll().height - HEADER - FOOTER) / rowHeight) - 1),
       editable: (col) => {
         const type = columns[col]?.property.type;
         return type !== undefined && isEditableType(type);
@@ -891,8 +917,13 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
 
   // ---- Pointer gestures (positions from the geometry, not from the cells)
 
-  const hitAt = (clientX: number, clientY: number, box: DOMRect) =>
-    hitTest(geometry, clientX - box.left, clientY - box.top, readScroll());
+  // In a page the grid's box is the whole table and moves with the page: read where it is now,
+  // and nothing of it is scrolled away inside it.
+  const hitAt = (clientX: number, clientY: number, box: DOMRect) => {
+    if (!flow) return hitTest(geometry, clientX - box.left, clientY - box.top, readScroll());
+    const at = scroller.current?.getBoundingClientRect() ?? box;
+    return hitTest(geometry, clientX - at.left, clientY - at.top, { ...readScroll(), top: 0 });
+  };
 
   // Window listeners for one drag; scrolls when the pointer leaves the body.
   function track(
@@ -903,9 +934,14 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
     if (!el) return;
     const box = el.getBoundingClientRect();
     const move = (event: PointerEvent) => {
-      if (event.clientY < box.top + HEADER) el.scrollTop -= rowHeight;
+      if (flow) {
+        const page = outer.current;
+        const edge = page?.getBoundingClientRect();
+        if (page && edge && event.clientY < edge.top + EDGE) page.scrollTop -= rowHeight;
+        else if (page && edge && event.clientY > edge.bottom - EDGE) page.scrollTop += rowHeight;
+      } else if (event.clientY < box.top + HEADER) el.scrollTop -= rowHeight;
       else if (event.clientY > box.bottom - FOOTER) el.scrollTop += rowHeight;
-      onMove(event, box);
+      onMove(event, flow ? el.getBoundingClientRect() : box);
     };
     const up = (event: PointerEvent) => {
       window.removeEventListener("pointermove", move);
@@ -1207,8 +1243,7 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
         onPaste={onPaste}
         onPointerDown={onPointerDown}
         onClick={onClick}
-        className="relative min-h-0 grow overflow-auto outline-none"
-        style={maxHeight ? { maxHeight } : undefined}
+        className={`relative outline-none ${flow ? "overflow-x-auto overflow-y-hidden" : "min-h-0 grow overflow-auto"}`}
       >
         <div
           ref={content}
@@ -1240,7 +1275,7 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
             columns={columns}
             frozenLefts={frozenLefts}
             geometry={geometry}
-            wrap={wrap}
+            lines={lines}
             manual={manual || grouped}
             peekedId={ctx.peekedId}
             groupProperty={groupProperty}
@@ -1390,7 +1425,7 @@ type BodyProps = {
   columns: readonly Column[];
   frozenLefts: readonly number[];
   geometry: Geometry;
-  wrap: boolean;
+  lines: number;
   manual: boolean;
   peekedId: string | null;
   groupProperty: DatabaseProperty | undefined;
@@ -1408,7 +1443,7 @@ const Body = memo(function Body({
   columns,
   frozenLefts,
   geometry,
-  wrap,
+  lines,
   manual,
   peekedId,
   groupProperty,
@@ -1456,7 +1491,7 @@ const Body = memo(function Body({
         spacer={spacer}
         top={top}
         height={geometry.rowHeight}
-        wrap={wrap}
+        lines={lines}
         draggable={manual}
         peeked={row !== undefined && row.id === peekedId}
       />,
