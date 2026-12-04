@@ -225,6 +225,9 @@ const config: Configuration = {
   // The AppImage starts through AppRun (with electron-builder's default --no-sandbox), and tools
   // that integrate it rewrite each Exec to the AppImage's path.
   appImage: { desktop: newWindowAction("AppRun --no-sandbox") },
+  // The AppImage carries its own FUSE: the default runtime needs libfuse2, and on arm64 a libz.so that
+  // only developer packages have, so it did not start on a plain Ubuntu 26.04.
+  toolsets: { appimage: "1.0.3" },
   publish: publish(),
 };
 
