@@ -34,19 +34,17 @@ const OBJECT_ROW = 84;
 export function useVirtualScroll(flow = false) {
   const ref = useRef<HTMLDivElement>(null);
   const [state, setState] = useState({ top: 0, height: 600, width: 800 });
-  const frame = useRef<number | null>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const outer = flow ? scrollParent(el) : null;
     const measure = () => {
-      const { top, height } = flow
-        ? shownOf(el, outer)
-        : { top: el.scrollTop, height: el.clientHeight };
+      const shown = flow ? shownOf(el, outer) : { top: el.scrollTop, height: el.clientHeight };
+      const width = el.clientWidth;
       setState((s) =>
-        s.top === top && s.height === height && s.width === el.clientWidth
+        s.top === shown.top && s.height === shown.height && s.width === width
           ? s
-          : { top, height, width: el.clientWidth },
+          : { top: shown.top, height: shown.height, width },
       );
     };
     measure();
@@ -54,18 +52,23 @@ export function useVirtualScroll(flow = false) {
     observer.observe(el);
     if (!outer) return () => observer.disconnect();
     observer.observe(outer);
-    const onScroll = () => {
-      frame.current ??= requestAnimationFrame(() => {
-        frame.current = null;
+    // The page's scrolling: at most one update per frame.
+    let pending = 0;
+    const scrolled = () => {
+      if (pending) return;
+      pending = requestAnimationFrame(() => {
+        pending = 0;
         measure();
       });
     };
-    outer.addEventListener("scroll", onScroll, { passive: true });
+    outer.addEventListener("scroll", scrolled, { passive: true });
     return () => {
       observer.disconnect();
-      outer.removeEventListener("scroll", onScroll);
+      outer.removeEventListener("scroll", scrolled);
+      cancelAnimationFrame(pending);
     };
   }, [flow]);
+  const frame = useRef<number | null>(null);
   const onScroll = () => {
     if (flow || frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
