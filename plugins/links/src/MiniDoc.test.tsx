@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 import { MiniDoc } from "./MiniDoc.tsx";
 
@@ -30,5 +31,25 @@ describe("MiniDoc", () => {
       { "data-type": "column", style: { flexGrow: 60 } },
     ]);
     expect((columns[1]!.props.children as Element[])[0]!.type).toBe("p");
+  });
+
+  test("colours text and highlights with the editor's markup", () => {
+    const html = renderToStaticMarkup(
+      MiniDoc({
+        nodes: [
+          {
+            type: "paragraph",
+            content: [
+              { type: "text", text: "a", marks: [{ type: "textColor", attrs: { color: "red" } }] },
+              { type: "text", text: "b", marks: [{ type: "highlight", attrs: { color: "pink" } }] },
+              { type: "text", text: "c", marks: [{ type: "highlight", attrs: { color: null } }] },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(html).toContain('<span data-text-color="red">a</span>');
+    expect(html).toContain('<mark data-color="pink">b</mark>');
+    expect(html).toContain("<mark>c</mark>");
   });
 });

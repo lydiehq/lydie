@@ -121,7 +121,9 @@ export const schema = new Schema({
     bold: {},
     italic: {},
     strike: {},
-    highlight: {},
+    // color: null for the plain `==x==`, else a name from colors.ts (SPEC.md, "Colours").
+    highlight: { attrs: { color: { default: null } } },
+    textColor: { attrs: { color: { default: null } } },
     // Markdown allows code inside links and emphasis, so code does not exclude other marks.
     code: {},
   },

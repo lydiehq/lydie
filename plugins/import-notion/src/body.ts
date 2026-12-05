@@ -296,13 +296,31 @@ function links(body: Element, ctx: BodyContext) {
   }
 }
 
+// Notion's colours are Lydie's (the editor's `highlight` and `textColor`), name for name.
+const NOTION_COLOR =
+  /(?:^|\s)highlight-(gray|brown|orange|yellow|green|blue|purple|pink|red)(_background)?(?:\s|$)/;
+
+// `highlight-red` is a text colour, `highlight-red_background` a highlight; both become the
+// editor's markup, yellow the plain highlight. "default" and unknown names stay plain text, as
+// does a colour inside another of its kind (the outer one wins). Marks come in document order, so
+// an outer one is already converted when its inner ones are read.
 function marks(body: Element) {
-  for (const mark of body.querySelectorAll("mark")) {
-    // Background colours are highlights; text colours have no Markdown, so the text stays plain.
-    if (!/_background/.test(mark.getAttribute("class") ?? "")) hoist(mark);
+  const doc = body.ownerDocument;
+  for (const mark of Array.from(body.querySelectorAll("mark"))) {
+    const match = NOTION_COLOR.exec(mark.getAttribute("class") ?? "");
+    const color = match?.[1];
+    const background = Boolean(match?.[2]);
+    const outer = mark.parentElement?.closest(background ? "mark" : "span[data-text-color]");
+    if (!color || outer) {
+      hoist(mark);
+      continue;
+    }
+    const out = doc.createElement(background ? "mark" : "span");
+    if (!background) out.setAttribute("data-text-color", color);
+    else if (color !== "yellow") out.setAttribute("data-color", color);
+    out.append(...mark.childNodes);
+    mark.replaceWith(out);
   }
-  // Nested highlights are one highlight.
-  for (const mark of body.querySelectorAll("mark mark")) hoist(mark);
   for (const time of body.querySelectorAll("time")) {
     time.replaceWith((time.textContent ?? "").replace(/^@/, ""));
   }

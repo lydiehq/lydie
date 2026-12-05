@@ -48,6 +48,8 @@ export function EditorBubbleToolbar({
           {items.map((item, index) =>
             item === "separator" ? (
               <Separator key={`separator-${index}`} orientation="vertical" className="h-4" />
+            ) : "element" in item ? (
+              <Fragment key={item.id}>{item.element}</Fragment>
             ) : (
               <Button
                 key={item.id}

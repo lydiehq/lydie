@@ -127,12 +127,24 @@ describe("prepareBody", () => {
     );
   });
 
-  test("highlights keep backgrounds; text colours go", () => {
+  test("text colours and backgrounds become the editor's, yellow the plain highlight", () => {
     const { out } = prepare(
-      '<p><mark class="highlight-pink"><mark class="highlight-yellow_background">both</mark></mark> <mark class="highlight-red">red</mark> <time>@March 1, 2024</time></p>',
+      '<p><mark class="highlight-pink"><mark class="highlight-yellow_background">both</mark></mark> <mark class="highlight-red">red</mark> <mark class="highlight-gray_background">gray</mark> <time>@March 1, 2024</time></p>',
     );
     expect(out).toBe(
-      '<p><mark class="highlight-yellow_background">both</mark> red March 1, 2024</p>',
+      '<p><span data-text-color="pink"><mark>both</mark></span> <span data-text-color="red">red</span> <mark data-color="gray">gray</mark> March 1, 2024</p>',
+    );
+  });
+
+  test("every Notion colour, and the ones that are not colours", () => {
+    const names = ["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"];
+    const { out } = prepare(
+      `<p>${names.map((n) => `<mark class="highlight-${n}">t</mark><mark class="highlight-${n}_background">b</mark>`).join("")}</p>` +
+        '<p><mark class="highlight-default">d</mark><mark class="highlight-default_background">e</mark><mark class="highlight-teal">f</mark><mark class="highlight-red_background"><mark class="highlight-blue_background">g</mark></mark></p>',
+    );
+    expect(out).toBe(
+      `<p>${names.map((n) => `<span data-text-color="${n}">t</span>${n === "yellow" ? "<mark>b</mark>" : `<mark data-color="${n}">b</mark>`}`).join("")}</p>` +
+        '<p>def<mark data-color="red">g</mark></p>',
     );
   });
 

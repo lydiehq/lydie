@@ -12,6 +12,11 @@ const LINK = "underline decoration-gray-950/25 decoration-1 underline-offset-[0.
 
 const BLOCK_ID = /\s\^[A-Za-z0-9-]+$/;
 
+// editor-content.css colours `data-color` and `data-text-color` by name.
+function colorOf(attrs: Record<string, unknown> | undefined): string | undefined {
+  return typeof attrs?.color === "string" ? attrs.color : undefined;
+}
+
 function marks(node: JSONContent, text: ReactNode, key: number): ReactNode {
   let out = text;
   for (const mark of node.marks ?? []) {
@@ -19,7 +24,18 @@ function marks(node: JSONContent, text: ReactNode, key: number): ReactNode {
     else if (mark.type === "italic") out = <em key={key}>{out}</em>;
     else if (mark.type === "strike") out = <s key={key}>{out}</s>;
     else if (mark.type === "code") out = <code key={key}>{out}</code>;
-    else if (mark.type === "highlight") out = <mark key={key}>{out}</mark>;
+    else if (mark.type === "highlight")
+      out = (
+        <mark key={key} data-color={colorOf(mark.attrs)}>
+          {out}
+        </mark>
+      );
+    else if (mark.type === "textColor")
+      out = (
+        <span key={key} data-text-color={colorOf(mark.attrs)}>
+          {out}
+        </span>
+      );
     else if (mark.type === "link")
       out = (
         <span key={key} className={`text-gray-600 ${LINK}`}>

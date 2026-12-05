@@ -20,7 +20,10 @@ in CI. External: `yaml`, `zod` (schemas in the manifest), `prosemirror-model` (t
 - Everything in the main entry is pure and deterministic: the same document renders to the same
   bytes and hash.
 - `html.ts` is the safe Markdown → HTML that share pages and connectors both use. It builds from the
-  parsed document, escapes every text and attribute and limits URLs; keep it that way.
+  parsed document, escapes every text and attribute and limits URLs; keep it that way. Colours
+  are the editor's markup (`<mark data-color>`, `<span data-text-color>`), which share pages
+  colour through editor-content.css; `toHtml` (connectors) also sets `inlineColors`, inline styles
+  in the light theme's colours, since a destination has no Lydie stylesheet.
 - `bun:test` is imported only by `src/contract-suite.ts` (the `./contract-suite` subpath), never by
   the main entry.
 

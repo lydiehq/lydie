@@ -76,7 +76,9 @@ turns off every time.
   to-dos (task lists), equations (TeX from KaTeX's annotation), code
   languages, columns, images and files of the export (embeds of `importFileRef`), links to pages
   (wiki links to `importLink`, also notion.so addresses), inline databases (embeds of
-  `importDatabaseEmbed`), background highlights (text colours dropped), and Notion's quirks:
+  `importDatabaseEmbed`), text and background colours (Notion's nine are Lydie's: `<mark
+  class="highlight-red">` becomes a text colour, `highlight-red_background` a highlight, yellow
+  the plain one; "default" is plain text; block colours are not read), and Notion's quirks:
   one list per item merged, `div.indented` unwrapped, a stray break before formatting removed,
   two breaks split a paragraph. A body that fails to convert is left empty with a warning.
 

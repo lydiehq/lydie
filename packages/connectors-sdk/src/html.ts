@@ -1,4 +1,5 @@
-import { columnShares, parse } from "@lydie/markdown";
+import { columnShares, isColor, parse } from "@lydie/markdown";
+import type { Color } from "@lydie/markdown";
 import type { Mark, Node } from "prosemirror-model";
 
 // Markdown → HTML for read-only share pages and for connectors (render-kit.ts's `toHtml`). Built from the parsed document, never from raw
@@ -18,7 +19,35 @@ export type RenderOptions = {
   wrapBlock?: (node: Node, html: string) => string;
   // Math as `\(…\)` / `\[…\]` text, which MathJax and KaTeX plugins pick up.
   mathDelimiters?: boolean;
+  // Text and highlight colours as inline styles as well, for pages without editor-content.css.
+  inlineColors?: boolean;
 };
+
+// editor-content.css's light-theme colours (`--doc-text-*`, `--doc-highlight-*` over white).
+const INLINE_COLORS: Record<Color, { text: string; highlight: string }> = {
+  gray: { text: "#737373", highlight: "#e7e7e7" },
+  brown: { text: "#8b5c47", highlight: "#eddace" },
+  orange: { text: "#ca3500", highlight: "#ffd8ad" },
+  yellow: { text: "#a65f00", highlight: "#ffee84" },
+  green: { text: "#008236", highlight: "#b6f7cf" },
+  blue: { text: "#155dfc", highlight: "#c1dfff" },
+  purple: { text: "#9810fa", highlight: "#ebd5ff" },
+  pink: { text: "#c6005c", highlight: "#fecde8" },
+  red: { text: "#e7000b", highlight: "#ffcccc" },
+};
+
+// The editor's markup (`data-color`, `data-text-color`), which editor-content.css colours.
+function colorAttrs(kind: "text" | "highlight", value: unknown, options: RenderOptions): string {
+  if (!isColor(value)) return "";
+  const name = kind === "text" ? "data-text-color" : "data-color";
+  const style = options.inlineColors
+    ? attr(
+        "style",
+        `${kind === "text" ? "color" : "background-color"}: ${INLINE_COLORS[value][kind]}`,
+      )
+    : "";
+  return attr(name, value) + style;
+}
 
 const ESCAPES: Record<string, string> = {
   "&": "&amp;",
@@ -123,7 +152,11 @@ function wrapMark(mark: Mark, html: string, options: RenderOptions): string {
     case "strike":
       return `<s>${html}</s>`;
     case "highlight":
-      return `<mark>${html}</mark>`;
+      return `<mark${colorAttrs("highlight", mark.attrs.color, options)}>${html}</mark>`;
+    case "textColor": {
+      const attrs = colorAttrs("text", mark.attrs.color, options);
+      return attrs ? `<span${attrs}>${html}</span>` : html;
+    }
     case "code":
       return `<code>${html}</code>`;
     case "link": {

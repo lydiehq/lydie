@@ -20,6 +20,7 @@ Lydie Markdown is CommonMark 0.31.2, plus:
 | Embeds            | `![[file.png]]`, `![[file.png\|300]]`, `![[Note#Heading]]`                            | A paragraph made only of embeds becomes embed blocks.                                                                                                                |
 | Callouts          | `> [!kind]` + optional `+`/`-` fold + optional title                                  | Any blockquote whose first line matches. Kind keeps its case.                                                                                                        |
 | Highlight         | `==text==`                                                                            | Exactly two `=`, flanking rules as for `~~`.                                                                                                                         |
+| Colours           | `==🔴text==`, `<span style="…">`, `<mark style="…">`                                  | Highlight and text colours, exactly as in "Colours" below. Other HTML stays raw.                                                                                     |
 | Comments          | `%%text%%` inline (may span lines), and `%%` blocks starting a line                   | A block comment may contain blank lines and must close with `%%` at a line end.                                                                                      |
 | Tags              | `#tag`, `#nested/tag`                                                                 | Plain text in the document; found by `extract`. Must contain a non-digit.                                                                                            |
 | Block ids         | `text ^id`, or `^id` on its own line after a list, table or quote                     | Plain text in the document; found by `extract`, added by `assignBlockId`.                                                                                            |
@@ -49,7 +50,9 @@ verbatim (see "Raw fallbacks").
 | `**x**` / `__x__`                    | mark `bold`                                                                                                                                                              |
 | `*x*` / `_x_`                        | mark `italic`                                                                                                                                                            |
 | `~~x~~`                              | mark `strike`                                                                                                                                                            |
-| `==x==`                              | mark `highlight`                                                                                                                                                         |
+| `==x==`                              | mark `highlight` (`color` null)                                                                                                                                          |
+| `==🔴x==`, `<mark style="…">`        | mark `highlight(color)`                                                                                                                                                  |
+| `<span style="…">`                   | mark `textColor(color)`                                                                                                                                                  |
 | `` `x` ``                            | mark `code`                                                                                                                                                              |
 | `[x](url "t")`, autolinks            | mark `link(href, title)`                                                                                                                                                 |
 | `![alt](src "t")`                    | inline `image(src, alt, title)`                                                                                                                                          |
@@ -65,7 +68,7 @@ the exact source. They are written back unchanged.
 
 | Construct                                                                                        | Fallback                                        |
 | ------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
-| HTML blocks, HTML inline                                                                         | `rawBlock` / `rawInline`                        |
+| HTML blocks, HTML inline (except the colour tags, see "Colours")                                 | `rawBlock` / `rawInline`                        |
 | `%%` block comments, `%%` inline comments                                                        | `rawBlock` / `rawInline`                        |
 | Link reference definitions `[a]: /url`                                                           | `rawBlock`                                      |
 | Reference links and images `[a][b]`, `[a][]`, `![a][b]`                                          | `rawInline`                                     |
@@ -77,6 +80,48 @@ the exact source. They are written back unchanged.
 | A list item whose first child is not a paragraph (`- # heading`, `- ```code`)                    | the whole top-level block becomes `rawBlock`    |
 | A multi-line raw construct nested inside a container, whose slice would carry container prefixes | the whole top-level block becomes `rawBlock`    |
 
+## Colours
+
+Notion's nine colours, for text and for highlights: `gray`, `brown`, `orange`, `yellow`, `green`,
+`blue`, `purple`, `pink`, `red` (`src/colors.ts`). Each has exactly one written form:
+
+| Colour                                        | Highlight                                                   | Text                                 |
+| --------------------------------------------- | ----------------------------------------------------------- | ------------------------------------ |
+| none (the theme's highlight, yellow in Lydie) | `==x==`                                                     |                                      |
+| red, orange, yellow, green, blue, purple      | `==🔴x==` `==🟠x==` `==🟡x==` `==🟢x==` `==🔵x==` `==🟣x==` | `<span style="color: red">x</span>`  |
+| gray, brown, pink                             | `<mark style="background-color: gray">x</mark>`             | `<span style="color: gray">x</span>` |
+
+- The emoji form is Obsidian's (1.14): the emoji right after the opening `==`. Only those six count,
+  only the first (`==🔴🟢x==` is red with the text "🟢x"), and only when text follows it directly:
+  with nothing or whitespace after it (`==🔴==`, `==🔴 x==`) the emoji is text in a plain highlight.
+  A plain highlight whose text starts with one of the six is written with a character reference
+  (`==&#x1F534; x==`).
+- Lydie's "yellow" is the plain highlight; `==🟡x==` reads as `yellow` and is kept as written.
+- The tags are recognised only exactly as above: lower case, double quotes, one space after the
+  colon, no semicolon, a name from the list (for `<mark>`, only gray, brown and pink), closed by
+  the first `</span>` / `</mark>` among the same siblings, with no other tag of that name between
+  and no whitespace just inside. Anything else (`style="color:red"`, `<span color="red">`, a
+  `<mark>` for red) stays `rawInline`, as all HTML does.
+- Combined: each mark is written in its own form, nested (`<span style="color: red">==🔵x==</span>`).
+  A tag never crosses an emphasis or link boundary (`**<span …>x**</span>` is raw), since the
+  tags pair among siblings.
+
+Why these forms. Obsidian shows `==🔴x==` red, and GitHub (which has no `==`) shows it as text with
+the emoji. For text colour and the other three highlights Obsidian has nothing, so the choice was
+between inline HTML and more emoji:
+
+- `<span style="color: …">` / `<mark style="background-color: …">` (chosen): Obsidian renders the
+  style (its HTML docs show `<span style>`), with the CSS named colour, not the theme's (yellow text
+  is pale on white there). GitHub strips `style` but keeps the text, the Markdown inside it, and
+  `<mark>` as a highlight. A Markdown viewer that allows HTML shows the colour. Markdown inside an
+  inline tag still renders in all three, because the tags are separate inline HTML and the text
+  between them is ordinary Markdown.
+- Notion's `<span color="red">` (its Markdown for agents): readable, but `color` is not an HTML
+  attribute, so the colour shows nowhere outside Lydie and Notion.
+- `class` or `data-*` attributes: need a stylesheet, which Obsidian and GitHub do not have.
+- More emoji (`==⚪x==`, `==🟤x==`): Obsidian shows the emoji in a default highlight, GitHub shows
+  `==⚪x==`; there is no pink circle, and it cannot say text colour at all.
+
 ## Serialisation
 
 `serialize` writes canonical Lydie Markdown for content that has no source:
@@ -85,6 +130,8 @@ the exact source. They are written back unchanged.
   numbering, two-space-free nesting (content indented under the marker), tight lists.
 - `**bold**`, `*italic*`, `~~strike~~`, `==highlight==`, backtick code spans sized to their
   content, `[text](url "title")`, bare URLs where GFM autolinks them back, otherwise `<url>`.
+- Colours as in "Colours". Of marks covering the same text, the colour tags go outside, then links,
+  then delimiters, so delimiters stay next to the text where the flanking rules hold.
 - Fenced code with backticks (tildes if the info string contains a backtick), at least three and
   longer than any fence inside.
 - Hard breaks as `\` + newline. Blocks separated by one blank line. A thematic break that would start
@@ -97,7 +144,7 @@ the exact source. They are written back unchanged.
 Markdown cannot hold some editor states, so before saving the document is normalised (and the
 result is what reading the file back gives): empty paragraphs are dropped (except the first child
 of a list item and the only child of a container); whitespace at paragraph edges, around line
-breaks and just inside emphasis delimiters is removed; line breaks at paragraph edges are removed;
+breaks and just inside emphasis delimiters and colour marks is removed; line breaks at paragraph edges are removed;
 table cells are single paragraphs without line breaks (a hard break becomes `<br>`).
 
 ## Splice-preserving save
@@ -146,7 +193,9 @@ Nodes: `doc`, `paragraph`, `text`, `heading(level)`, `bulletList`, `orderedList(
 `mathBlock`, `footnoteReference(label)`, `footnoteDefinition(label)`, `directive(name, attrs)`,
 `columnList`, `column(width)`, `rawBlock(source)`, `rawInline(source)`.
 
-Marks: `link(href, title)`, `bold`, `italic`, `strike`, `highlight`, `code`.
+Marks: `link(href, title)`, `bold`, `italic`, `strike`, `highlight(color)`, `textColor(color)`,
+`code`. `color` is one of the names below; `highlight.color` is null for the plain highlight.
+`importDoc` drops a `textColor` and clears a `highlight` colour outside that list.
 
 Additions and changes relative to the original brief, which the editor must mirror (it does, except
 inline images and one-paragraph cells: LYD-156):

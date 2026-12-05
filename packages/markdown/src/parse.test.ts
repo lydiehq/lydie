@@ -54,7 +54,7 @@ describe("parse", () => {
   test("highlight, comments and math", () => {
     const p = parse("==hi== %%c%% $x$ and $5 or $6").doc.firstChild!.toJSON();
     expect(p.content).toEqual([
-      { type: "text", marks: [{ type: "highlight" }], text: "hi" },
+      { type: "text", marks: [{ type: "highlight", attrs: { color: null } }], text: "hi" },
       { type: "text", text: " " },
       { type: "rawInline", attrs: { source: "%%c%%" } },
       { type: "text", text: " " },

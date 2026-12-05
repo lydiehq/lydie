@@ -381,6 +381,7 @@ export function toHtml(markdown: string, options: HtmlOptions): string {
         ? options.assetUrl(src)
         : undefined,
     blockSeparator: "\n",
+    inlineColors: true,
     ...(options.wrapBlock ? { wrapBlock: options.wrapBlock } : {}),
     ...(options.mathDelimiters ? { mathDelimiters: true } : {}),
   });

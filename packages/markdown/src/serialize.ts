@@ -5,6 +5,15 @@
 // containers mix freshly serialised children with verbatim slices of the original source.
 import type { Mark, Node } from "prosemirror-model";
 
+import {
+  emojiColor,
+  HIGHLIGHT_EMOJI,
+  HIGHLIGHT_TAG_CLOSE,
+  highlightTagOpen,
+  isColor,
+  TEXT_COLOR_CLOSE,
+  textColorOpen,
+} from "./colors";
 import { asParagraph, normalizeForMarkdown } from "./normalize";
 import type { Hints } from "./parse";
 import { schema } from "./schema";
@@ -356,8 +365,25 @@ const DELIM: Record<string, [string, string]> = {
   bold: ["**", "**"],
   italic: ["*", "*"],
   strike: ["~~", "~~"],
-  highlight: ["==", "=="],
 };
+
+// Colours Obsidian has no emoji for are written as tags (SPEC.md, "Colours").
+function isTagMark(mark: Mark): boolean {
+  if (mark.type === schema.marks.textColor) return true;
+  const color = mark.type === schema.marks.highlight ? mark.attrs.color : null;
+  return isColor(color) && !HIGHLIGHT_EMOJI[color];
+}
+
+function colorDelims(mark: Mark): [string, string] | null {
+  const color = mark.attrs.color;
+  if (mark.type === schema.marks.textColor) {
+    return isColor(color) ? [textColorOpen(color), TEXT_COLOR_CLOSE] : ["", ""];
+  }
+  if (mark.type !== schema.marks.highlight) return null;
+  if (!isColor(color)) return ["==", "=="];
+  const emoji = HIGHLIGHT_EMOJI[color];
+  return emoji ? [`==${emoji}`, "=="] : [highlightTagOpen(color), HIGHLIGHT_TAG_CLOSE];
+}
 
 function inlineItems(node: Node): Item[] {
   const items: Item[] = [];
@@ -382,10 +408,11 @@ export function serializeInline(node: Node, ctx: SerializeCtx): string {
   };
   const closeMark = (mark: Mark): string => {
     if (mark.type === schema.marks.link) return linkClose(mark);
-    const d = delim(mark);
-    return d;
+    return colorDelims(mark)?.[1] ?? delim(mark);
   };
   const delim = (mark: Mark): string => {
+    const color = colorDelims(mark);
+    if (color) return color[0];
     const name = mark.type.name;
     if (name === "italic") return hints?.em === "_" ? "_" : "*";
     if (name === "bold") return hints?.strong === "__" ? "__" : "**";
@@ -420,17 +447,39 @@ export function serializeInline(node: Node, ctx: SerializeCtx): string {
         continue;
       }
     }
-    // Marks that last longer open first (outside), so they need not close and reopen.
+    // Marks that last longer open first (outside), so they need not close and reopen. Of marks
+    // as long, tags go outside (delimiters stay next to the text, where flanking rules hold),
+    // then links.
+    const rank = (m: Mark) => (isTagMark(m) ? 0 : m.type === schema.marks.link ? 1 : 2);
     const opening = marks
       .filter((m) => !stack.some((s) => s.eq(m)))
-      .sort(
-        (a, b) =>
-          runLength(items, i, b) - runLength(items, i, a) ||
-          (a.type === schema.marks.link ? -1 : b.type === schema.marks.link ? 1 : 0),
-      );
+      .sort((a, b) => runLength(items, i, b) - runLength(items, i, a) || rank(a) - rank(b));
     for (const m of opening) {
       out += m.type === schema.marks.link ? "[" : delimFor(m, out, items, i);
       stack.push(m);
+    }
+    // A plain highlight whose text starts with a colour emoji: a character reference keeps the
+    // emoji from colouring it.
+    const innermost = opening[opening.length - 1];
+    if (
+      innermost?.type === schema.marks.highlight &&
+      !isColor(innermost.attrs.color) &&
+      child.isText &&
+      !child.marks.some((m) => m.type === schema.marks.code) &&
+      emojiColor(child.text ?? "")
+    ) {
+      const point = child.text!.codePointAt(0)!;
+      out += `&#x${point.toString(16).toUpperCase()};`;
+      const rest = child.text!.slice(2);
+      if (rest)
+        out += inlineAtom(
+          schema.text(rest, child.marks),
+          ctx,
+          ";",
+          nextChar(items, i),
+          stack.some((m) => m.type === schema.marks.link),
+        );
+      continue;
     }
     const insideLink = stack.some((m) => m.type === schema.marks.link);
     const after = nextChar(items, i);

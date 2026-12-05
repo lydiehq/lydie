@@ -2,6 +2,7 @@
 import { Fragment, Node } from "prosemirror-model";
 import type { Mark } from "prosemirror-model";
 
+import { isColor } from "./colors";
 import { schema } from "./schema";
 
 // A ProseMirror node from any schema with the Lydie names (e.g. the TipTap editor's), or its JSON.
@@ -34,11 +35,18 @@ function pickAttrs(known: Record<string, unknown>, attrs: Record<string, unknown
 function importNode(json: JsonNode): Node {
   const type = schema.nodes[json.type];
   if (!type) throw new Error(`@lydie/markdown: unknown node type "${json.type}"`);
-  const marks = (json.marks ?? []).map((m) => {
+  const marks: Mark[] = [];
+  for (const m of json.marks ?? []) {
     const markType = schema.marks[m.type];
     if (!markType) throw new Error(`@lydie/markdown: unknown mark type "${m.type}"`);
-    return markType.create(pickAttrs(markType.spec.attrs ?? {}, m.attrs));
-  });
+    const attrs = pickAttrs(markType.spec.attrs ?? {}, m.attrs);
+    // A colour Markdown has no form for: no text colour, the plain highlight.
+    if ("color" in attrs && !isColor(attrs.color)) {
+      if (markType === schema.marks.textColor) continue;
+      attrs.color = null;
+    }
+    marks.push(markType.create(attrs));
+  }
   if (type === schema.nodes.text) return schema.text(json.text ?? "", marks);
   const content = (json.content ?? [])
     .filter((c) => !(c.type === "text" && !c.text))
@@ -61,7 +69,7 @@ export function asParagraph(node: Node): Node {
 
 // ---------------------------------------------------------------------------------------------
 
-const WS_MARKS = new Set(["bold", "italic", "strike", "highlight"]);
+const WS_MARKS = new Set(["bold", "italic", "strike", "highlight", "textColor"]);
 
 // Rewrites a document into the form its Markdown serialisation parses back to: whitespace that
 // Markdown cannot hold (paragraph edges, around line breaks, inside emphasis edges) is removed,
