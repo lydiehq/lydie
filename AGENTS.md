@@ -27,6 +27,7 @@ MIT below are MIT.
 | `@lydie/mcp-local`, `@lydie/cli` | Local MCP server and CLI over the runtime.                                                                 | contract, runtime, store, bridge-fs (cli also mcp-local)                   |
 | `plugins/*`                      | Built-in features.                                                                                         | `@lydie/plugin-api` only                                                   |
 | `apps/web`, `apps/desktop`       | Thin shells implementing `@lydie/platform`.                                                                | every package above except cli (mcp-local: desktop only), plus `plugins/*` |
+| `apps/clipper`                   | Web clipper browser extension: saves a page to an inbox (`inbox.capture`), cloud or folder.                | contract, markdown, editor, ui                                             |
 
 The "May depend on" column is enforced by `scripts/check-boundaries.ts` (`bun run check:boundaries`),
 which is authoritative: change the table there first, then here.
@@ -76,7 +77,8 @@ version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
   `main` runs all of them, so a test the selection missed still fails within a merge.
 - Speed: the Linux jobs turn `fsync()` into a no-op (`eatmydata`; the runner is thrown away), the
   Windows jobs keep Defender's real-time scanning out of the workspace.
-- `web-e2e`: `apps/web` `test:e2e`, `test:e2e:links` and `test:e2e:try` in Chromium. The databases suites (performance
+- `web-e2e`: `apps/web` `test:e2e`, `test:e2e:links` and `test:e2e:try` in Chromium, and
+  `apps/clipper` `test:e2e` (the extension loaded in Chromium). The databases suites (performance
   budgets) and `test:e2e:settings` (needs a hosted core) are not run.
 - `windows-tests`: the same tests as `checks` on Windows (`.gitattributes` gives every checkout
   LF, whatever `core.autocrlf` says).

@@ -258,8 +258,14 @@ Parity with Bases (help.obsidian.md/bases/functions, checked Nov 2026; added in 
   moves the document to the trash (so redo can restore it).
 - `inbox.capture` (composite, LYD-385): finds the top-level page named `inbox` (case-insensitive) or
   creates it, then appends a list item (`captureLine`, `appendTo`) or, with a title, creates a page
-  inside it. Its steps run without their own scope check (`exec`): the composite's `inbox:write`
-  authorises them.
+  inside it (`url` → `Link`, `type` → `Type`, then `properties`). The first titled capture turns
+  the inbox into a collection (`database.create` with its id, a list view, then
+  `database.changeSchema` adding `INBOX_PROPERTIES`: Link, Type, Site, Captured); an inbox that was a
+  collection and was turned back into a page (its database row has `deletedAt`) is left a page.
+  An inbox collection whose Type select lacks the captured type (made before that type existed)
+  gets the option (`database.addOption`), since `doc.create` adds none. `attachments` become
+  `attachment.create` steps on the new page. Its steps run without their own scope check
+  (`exec`): the composite's `inbox:write` authorises them.
 - `doc.update` (composite, LYD-443; MCP `update_doc`): runs `doc.rename`, then the properties
   (`database.writeRows` for a row of a live database, so values are checked and named by id, key
   or name; `doc.setProperties` otherwise), then `doc.updateBody` last, because a hosted body write

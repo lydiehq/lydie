@@ -9597,7 +9597,7 @@
       "post": {
         "operationId": "inbox.capture",
         "summary": "Add to the inbox",
-        "description": "Adds to the workspace's inbox, a top-level page named Inbox that is created when missing. Without a title the text is appended to the inbox as a list item (prefixed with `time`, e.g. 09:41, when given). With a title it becomes a page inside the inbox, with the text as its body and `url` as its `source` property. Needs only the inbox:write scope, so a capture-only token (a web clipper, an automation) cannot read or change anything else. Returns ids only, never content.",
+        "description": "Adds to the workspace's inbox, a top-level page named Inbox that is created when missing. Without a title the text is appended to the inbox as a list item (prefixed with `time`, e.g. 09:41, when given). With a title it becomes a page inside the inbox, with the text as its body, `url` as its Link property, `type` as its Type and `properties` as its other properties; the first titled capture turns the inbox into a collection with Link, Type, Site and Captured properties (unless it was a collection once and was turned back into a page). `attachments` (titled captures only) become files of the new page, stored first (hosted: an upload URL from POST /workspaces/{workspaceId}/inbox/uploads). Needs only the inbox:write scope, so a capture-only token (a web clipper, an automation) cannot read or change anything else. Returns ids only, never content.",
         "tags": ["inbox"],
         "parameters": [
           {
@@ -9633,6 +9633,22 @@
                     "type": "string",
                     "maxLength": 4096,
                     "format": "uri"
+                  },
+                  "type": {
+                    "description": "What a titled capture is (its Type property).",
+                    "$ref": "#/components/schemas/CaptureType"
+                  },
+                  "properties": {
+                    "description": "More properties of a titled capture, by frontmatter key (e.g. Site, Author, Published). Link and Type come from `url` and `type`.",
+                    "$ref": "#/components/schemas/Properties"
+                  },
+                  "attachments": {
+                    "description": "Files whose bytes are stored. The text shows one with `![[<filename>]]`.",
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/CaptureAttachmentInput"
+                    }
                   },
                   "time": {
                     "description": "Local time of the capture (HH:mm), shown before an appended item.",
@@ -9693,6 +9709,100 @@
         "x-lydie-destructive": false,
         "x-lydie-idempotent": false,
         "x-lydie-undoable": true
+      }
+    },
+    "/workspaces/{workspaceId}/inbox/uploads": {
+      "post": {
+        "operationId": "inbox.prepareUpload",
+        "summary": "Get an upload URL for a file to capture",
+        "description": "The same as attachment.prepareUpload for a file that inbox.capture will attach to the page it makes: checks the limits and returns a signed URL (15 minutes) to PUT the file's bytes to, or `upload` null when the same bytes are already stored. Needs only the inbox:write scope and membership of the workspace.",
+        "tags": ["inbox"],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LydieVersion"
+          },
+          {
+            "name": "workspaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "contentType": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "size": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                },
+                "required": ["contentType", "size", "sha256"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "upload": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/BlobUpload"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "maxBytes": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": ["upload", "maxBytes"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-lydie-kind": "mutation",
+        "x-lydie-scopes": ["inbox:write"],
+        "x-lydie-destructive": false,
+        "x-lydie-idempotent": true,
+        "x-lydie-undoable": false
       }
     },
     "/workspaces/{workspaceId}/invitations": {
@@ -11988,6 +12098,35 @@
           }
         },
         "required": ["actions"]
+      },
+      "CaptureAttachmentInput": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "contentType": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": ["filename", "contentType", "size", "sha256"]
+      },
+      "CaptureType": {
+        "type": "string",
+        "enum": ["article", "selection", "bookmark", "recipe", "post"]
       },
       "ChartKind": {
         "type": "string",

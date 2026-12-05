@@ -82,6 +82,13 @@ describe("parseLaunchArgs on Windows", () => {
     });
   });
 
+  it("takes a start by the web clipper's relay", () => {
+    expect(parseLaunchArgs([exe, "--clipper"], windows([]))).toEqual({
+      diagnostics: false,
+      clipper: true,
+    });
+  });
+
   it("takes a file:// URI", () => {
     expect(parseLaunchArgs([exe, "file:///C:/My%20Notes"], windows(["C:\\My Notes"])).folder).toBe(
       "C:\\My Notes",

@@ -167,6 +167,10 @@ jobs:
         if: ${{ !cancelled() && steps.flows.conclusion != 'skipped' }}
         working-directory: apps/web
         run: bun run test:e2e:try
+      - name: Web clipper extension
+        if: ${{ !cancelled() && steps.flows.conclusion != 'skipped' }}
+        working-directory: apps/clipper
+        run: bun run test:e2e
 
       - name: Upload screenshots
         if: failure()

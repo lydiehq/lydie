@@ -13,6 +13,8 @@ import { app, BrowserWindow, dialog, globalShortcut, Menu, session, shell } from
 import { APP_SCHEME, DEEP_LINK_SCHEME, DIAGNOSTICS_HOST, WEB_HOST } from "../shared/bootstrap.ts";
 import { agentsFromEnv, chatHost, createAgents, registerAgentsService } from "./agents.ts";
 import { createAppLock } from "./app-lock-system.ts";
+import { startClipper } from "./clipper.ts";
+import type { Clipper } from "./clipper.ts";
 import { registerDiagnosticsService } from "./diagnostics-service.ts";
 import { DownloadTracker } from "./downloads.ts";
 import { saveExportDialog } from "./export-dialog.ts";
@@ -54,7 +56,11 @@ const diagnosticsAllowed = !app.isPackaged;
 // Test runs: no Dock icon and windows never take focus, so they do not interrupt whoever is
 // working on the machine. Playwright drives the pages over CDP, which needs no OS focus.
 const background = !app.isPackaged && !!process.env.LYDIE_BACKGROUND;
-if (background && process.platform === "darwin") app.setActivationPolicy("accessory");
+// Started by the web clipper's relay: no window and, on macOS, no Dock icon until one opens.
+const startedForClipper = process.argv.includes("--clipper");
+if ((background || startedForClipper) && process.platform === "darwin") {
+  app.setActivationPolicy("accessory");
+}
 // A window the system reports as hidden behind others gets no frames, so CSS transitions never
 // finish and React Aria never removes a closing dialog. Playwright's own Chromium sets these too.
 if (background) {
@@ -128,6 +134,7 @@ if (!app.requestSingleInstanceLock()) {
 async function start() {
   const pendingLinks: string[] = [];
   let windows: WindowManager | null = null;
+  let clipper: Clipper | null = null;
 
   // Set once the account service exists: takes provider sign-in returns before window routing.
   let takeSignInLink: ((url: string) => boolean) | null = null;
@@ -390,6 +397,7 @@ async function start() {
     // Start indexing while the page loads.
     onOpened: (context) => {
       rememberWorkspace(context);
+      clipper?.refresh();
       if (context.scope.kind !== "local") return;
       vaults.acquire(context.scope.folder.id, context.id).catch((error: unknown) => {
         console.error("[lydie] could not open the folder's database", error);
@@ -398,6 +406,7 @@ async function start() {
     onClosed: (context) => {
       void vaults.release(context.id);
       void hosted.forget(context.id);
+      clipper?.refresh();
     },
   });
   registerVaultServices(
@@ -518,6 +527,8 @@ async function start() {
   app.on("second-instance", (_event, argv, workingDirectory) => {
     const request = parseArgs(argv, workingDirectory);
     if (request.folder || request.newWindow) void openLaunchRequest(request);
+    // The clipper's relay, racing an app that was already starting: nothing to show.
+    else if (request.clipper && !request.deepLink) return;
     else if (request.deepLink) {
       deliverLink(request.deepLink);
       // Only the tray icon was left: the window that opens takes the link.
@@ -541,6 +552,7 @@ async function start() {
   app.on("will-quit", (event) => {
     shortcuts.dispose();
     keepRunning.dispose();
+    void clipper?.close();
     if (quitting) return;
     event.preventDefault();
     // state.json is written here, after the windows have closed and saved their bounds, and
@@ -554,9 +566,30 @@ async function start() {
     quitting = Promise.allSettled([store.flush(), databases]).finally(() => app.quit());
   });
 
+  // Folders for the web clipper (native messaging), before the first window so a relay waiting
+  // for a started app connects as soon as it can.
+  clipper = await startClipper({
+    mainDir,
+    windows: () => windows,
+    vaults,
+    store,
+    appLock,
+    show: async (folder) => {
+      const context = await openLaunchRequest({ folder, diagnostics: false });
+      if (!context) return;
+      if (process.platform === "darwin") app.focus({ steal: true });
+      bringToFront(context.win);
+    },
+    startedForClipper,
+    windowlessQuits: () => process.platform === "darwin" || keepRunning.quitsWithLastWindow(),
+  });
+
   const launch = parseArgs(process.argv);
   if (!launch.folder && pendingFolders.length > 0) launch.folder = pendingFolders.shift();
-  const first = await openLaunchRequest(await withRestore(launch));
+  const first =
+    launch.clipper && !launch.folder && !launch.deepLink
+      ? null
+      : await openLaunchRequest(await withRestore(launch));
   openFolder = (folder) => void openLaunchRequest({ folder, diagnostics: false });
   for (const folder of pendingFolders.splice(0)) openFolder(folder);
   if (process.env.LYDIE_MEASURE && first) {

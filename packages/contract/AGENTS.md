@@ -56,6 +56,22 @@ operations                                // every operation (typed by id)
 type OperationId, Operations, Registry, AnyOperation, InputOf<O>, ParsedInputOf<O>, OutputOf<O>, UndoSpec
 SCOPES, type Scope, hasScope(granted, scope) // "docs:read" | "docs:write" | "inbox:write";
                                           // docs:write covers inbox:write
+CAPTURE_TYPES, CaptureType                // inbox.capture's `type`: article | selection |
+                                          // bookmark | recipe | video | post (the inbox's Type options)
+CaptureAttachment, MAX_CAPTURE_ATTACHMENTS // inbox.capture's `attachments` (≤ 20, titled
+                                          // captures only, filenames unique ignoring case):
+                                          // { filename, contentType, size, sha256 }, bytes
+                                          // stored first (hosted: the core's inbox.prepareUpload)
+encodeClipperKey(c), decodeClipperKey(key) → ClipperConnection | null
+                                          // "lydie-clip:" + base64url {v:1, apiUrl, workspaceId,
+                                          // token}: the web clipper's key (src/clipper-key.ts)
+CLIPPER_NATIVE_HOST, CLIPPER_NATIVE_PROTOCOL, CLIPPER_NATIVE_MIN_PROTOCOL, CLIPPER_EXTENSION_IDS,
+NativeRequest, NativeCapture, FolderDestination, RELAY_LAUNCH, type NativeResponse, RelayState, …
+                                          // the clipper ⇄ desktop app protocol over native
+                                          // messaging (src/clipper-native.ts): hello, destinations,
+                                          // upload (a file's bytes, base64, ≤ CLIPPER_NATIVE_MAX_FILE),
+                                          // capture (inbox.capture's input without workspaceId),
+                                          // show. A shape change raises CLIPPER_NATIVE_PROTOCOL.
 ```
 
 Operations (mutations marked M; `undo` none marked ✗):

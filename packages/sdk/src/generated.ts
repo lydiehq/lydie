@@ -269,6 +269,15 @@ export type ButtonConfig = { label?: string; actions: AutomationAction[] };
 
 export type ButtonConfigInput = { label?: string; actions: AutomationAction[] };
 
+export type CaptureAttachmentInput = {
+  filename: string;
+  contentType: string;
+  size: number;
+  sha256: string;
+};
+
+export type CaptureType = "article" | "selection" | "bookmark" | "recipe" | "post";
+
 export type ChartKind = "bar" | "line" | "donut" | "number" | "heatmap";
 
 export type ChartMeasure = "count" | "sum" | "average" | "min" | "max" | "checked";
@@ -1751,10 +1760,18 @@ export type ApiOperations = {
       markdown: string;
       title?: string;
       url?: string;
+      type?: CaptureType;
+      properties?: Properties;
+      attachments?: CaptureAttachmentInput[];
       time?: string;
       inbox?: string;
     };
     output: { inboxId: Uuid; documentId: Uuid; created: boolean };
+  };
+  // POST /workspaces/{workspaceId}/inbox/uploads: Get an upload URL for a file to capture
+  "inbox.prepareUpload": {
+    input: { workspaceId: WorkspaceId } & { contentType: string; size: number; sha256: string };
+    output: { upload: BlobUpload | null; maxBytes: number };
   };
   // POST /invitations/accept: Accept an invitation
   "invitation.accept": {
@@ -2220,6 +2237,11 @@ export const apiRoutes = {
   },
   "history.undoSession": { method: "POST", path: "/history/sessions/{sessionId}/undo", query: [] },
   "inbox.capture": { method: "POST", path: "/workspaces/{workspaceId}/inbox", query: [] },
+  "inbox.prepareUpload": {
+    method: "POST",
+    path: "/workspaces/{workspaceId}/inbox/uploads",
+    query: [],
+  },
   "invitation.accept": { method: "POST", path: "/invitations/accept", query: [] },
   "invitation.create": { method: "POST", path: "/workspaces/{workspaceId}/invitations", query: [] },
   "invitation.decline": { method: "POST", path: "/invitations/decline", query: [] },

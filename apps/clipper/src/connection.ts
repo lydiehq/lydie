@@ -1,0 +1,111 @@
+// Saving a clip: `inbox.capture` on a cloud workspace's API with a capture-only token
+// (inbox:write), which can add to the inbox and nothing else, so the clipper works without Lydie
+// open and cannot read the workspace. The token comes from connecting with OAuth
+// (`connections.ts`), or from a clipper key (Settings → Agents & API, `encodeClipperKey`).
+import { LYDIE_VERSION, LYDIE_VERSION_HEADER } from "@lydie/contract";
+import type { ClipperConnection, inboxCapture } from "@lydie/contract";
+import type { z } from "zod";
+
+import type { Clip } from "./clip/build.ts";
+
+// `auth`: how the token was got, which decides what a refused token tells the person.
+export type CaptureTarget = ClipperConnection & { auth?: "oauth" | "key" };
+
+// The part of `fetch` the clipper uses (tests pass their own).
+export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+export type CaptureInput = z.input<typeof inboxCapture.input>;
+export type CaptureOutput = z.output<typeof inboxCapture.output>;
+
+export function validConnection(c: ClipperConnection): boolean {
+  if (!c.workspaceId.trim() || !c.token.trim()) return false;
+  try {
+    return /^https?:$/.test(new URL(c.apiUrl).protocol);
+  } catch {
+    return false;
+  }
+}
+
+export function normaliseApiUrl(url: string): string {
+  return url.trim().replace(/\/+$/, "").replace(/\/v1$/, "");
+}
+
+// The capture's input (`inbox.capture`): always a titled page, so the inbox gets a row.
+export function captureInput(workspaceId: string, clip: Clip): CaptureInput {
+  return {
+    workspaceId,
+    title: clip.title.trim().slice(0, 255) || clip.url,
+    markdown: clip.markdown.trim() ? clip.markdown : clip.url,
+    url: clip.url,
+    type: clip.type,
+    ...(Object.keys(clip.properties).length ? { properties: clip.properties } : {}),
+    ...(clip.attachments?.length ? { attachments: clip.attachments } : {}),
+  };
+}
+
+export class CaptureError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    // Connecting again is what helps (the token was refused).
+    readonly reconnect = false,
+  ) {
+    super(message);
+  }
+}
+
+// What a failed capture tells the person clipping.
+function messageFor(status: number, body: unknown, auth: CaptureTarget["auth"]): string {
+  // The API's errors are `{ error: { code, message } }`.
+  const error = body && typeof body === "object" && "error" in body ? body.error : null;
+  const detail =
+    error && typeof error === "object" && "message" in error && typeof error.message === "string"
+      ? error.message
+      : "";
+  if (status === 401) {
+    return auth === "oauth"
+      ? "Lydie signed the clipper out. Connect it again."
+      : "The clipper key was not accepted. Paste a new one in the settings.";
+  }
+  if (status === 403) {
+    return auth === "oauth"
+      ? "The clipper may not add to this workspace’s inbox. Connect it again."
+      : "This key may not add to the inbox. Make a key with “Add to the inbox only”.";
+  }
+  if (status === 413) return "The page is too large to save.";
+  return detail || `Lydie answered ${status}.`;
+}
+
+export async function capture(
+  connection: CaptureTarget,
+  clip: Clip,
+  fetcher: Fetch = (input, init) => fetch(input, init),
+): Promise<CaptureOutput> {
+  const { workspaceId, ...body } = captureInput(connection.workspaceId, clip);
+  const url = `${normaliseApiUrl(connection.apiUrl)}/v1/workspaces/${encodeURIComponent(workspaceId)}/inbox`;
+  let response: Response;
+  try {
+    response = await fetcher(url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${connection.token.trim()}`,
+        "Content-Type": "application/json",
+        [LYDIE_VERSION_HEADER]: LYDIE_VERSION,
+      },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new CaptureError("Lydie could not be reached. Check your connection.", 0);
+  }
+  const json: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const reconnect =
+      connection.auth === "oauth" && (response.status === 401 || response.status === 403);
+    throw new CaptureError(
+      messageFor(response.status, json, connection.auth),
+      response.status,
+      reconnect,
+    );
+  }
+  return json as CaptureOutput;
+}

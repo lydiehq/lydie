@@ -6247,7 +6247,7 @@
       "post": {
         "operationId": "inbox.capture",
         "summary": "Add to the inbox",
-        "description": "Adds to the workspace's inbox, a top-level page named Inbox that is created when missing. Without a title the text is appended to the inbox as a list item (prefixed with `time`, e.g. 09:41, when given). With a title it becomes a page inside the inbox, with the text as its body and `url` as its `source` property. Needs only the inbox:write scope, so a capture-only token (a web clipper, an automation) cannot read or change anything else. Returns ids only, never content.",
+        "description": "Adds to the workspace's inbox, a top-level page named Inbox (made when missing). Without a title the text is appended as a list item, after `time` (e.g. 09:41) when given. With a title it becomes a page in the inbox: the text as its body, `url` as its Link, `type` as its Type, `properties` as its other properties and `attachments` as its files (stored first; hosted: POST /workspaces/{workspaceId}/inbox/uploads); the first one makes the inbox a collection. Needs only inbox:write, so a capture-only token (a web clipper, an automation) can't read or change anything else. Returns ids only.",
         "tags": [
           "inbox"
         ],
@@ -6285,6 +6285,22 @@
                     "type": "string",
                     "maxLength": 4096,
                     "format": "uri"
+                  },
+                  "type": {
+                    "description": "What a titled capture is (its Type property).",
+                    "$ref": "#/components/schemas/CaptureType"
+                  },
+                  "properties": {
+                    "description": "More properties, by frontmatter key (e.g. Site, Author, Published).",
+                    "$ref": "#/components/schemas/Properties"
+                  },
+                  "attachments": {
+                    "description": "Files whose bytes are stored. The text shows one with `![[<filename>]]`.",
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/CaptureAttachmentInput"
+                    }
                   },
                   "time": {
                     "description": "Local time of the capture (HH:mm), shown before an appended item.",
@@ -7902,6 +7918,47 @@
         },
         "required": [
           "actions"
+        ]
+      },
+      "CaptureAttachmentInput": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "contentType": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "filename",
+          "contentType",
+          "size",
+          "sha256"
+        ]
+      },
+      "CaptureType": {
+        "type": "string",
+        "enum": [
+          "article",
+          "selection",
+          "bookmark",
+          "recipe",
+          "video",
+          "post"
         ]
       },
       "ChartKind": {
