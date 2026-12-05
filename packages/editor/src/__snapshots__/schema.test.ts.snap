@@ -5,13 +5,18 @@ exports[`Lydie schema matches the snapshot of every node, mark and attribute 1`]
   "marks": {
     "bold": {},
     "code": {},
-    "highlight": {},
+    "highlight": {
+      "color": null,
+    },
     "italic": {},
     "link": {
       "href": null,
       "title": null,
     },
     "strike": {},
+    "textColor": {
+      "color": null,
+    },
   },
   "nodes": {
     "blockquote": {

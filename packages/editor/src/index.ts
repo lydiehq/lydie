@@ -92,8 +92,29 @@ export {
   tableSize,
 } from "./extensions/table-tools";
 export type { TableAlign, TableAxis, TableEdit, TableTarget } from "./extensions/table-tools";
-export { blockTypeActions, getActiveBlockType, markActions, setLinkHref } from "./formatting";
-export type { FormattingAction } from "./formatting";
+export {
+  backgroundColorActions,
+  blockTypeActions,
+  getActiveBlockType,
+  lastColorAction,
+  markActions,
+  setLinkHref,
+  textColorActions,
+} from "./formatting";
+export type { ColorAction, FormattingAction } from "./formatting";
+export {
+  COLORS,
+  Colors,
+  getLastColor,
+  Highlight,
+  highlightColorOf,
+  isColor,
+  isColorActive,
+  setLastColor,
+  TextColor,
+  textColorOf,
+} from "./extensions/colors";
+export type { Color, ColorChoice, ColorKind } from "./extensions/colors";
 export { defaultSlashItems } from "./slash-items";
 
 // React

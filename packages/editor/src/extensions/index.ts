@@ -1,5 +1,4 @@
 import type { AnyExtension, Editor, NodeViewRenderer } from "@tiptap/core";
-import { Highlight } from "@tiptap/extension-highlight";
 import { TaskList } from "@tiptap/extension-list";
 import { TableKit } from "@tiptap/extension-table";
 import { CharacterCount, Placeholder, Selection } from "@tiptap/extensions";
@@ -7,6 +6,7 @@ import { StarterKit } from "@tiptap/starter-kit";
 import type { Doc as YDoc } from "yjs";
 
 import { Callout } from "./callout";
+import { Colors, Highlight, TextColor } from "./colors";
 import { Column, ColumnList } from "./columns";
 import { Code, CodeBlock, Image, Link, OrderedList } from "./core-overrides";
 import { Directive } from "./directive";
@@ -63,7 +63,15 @@ export const LYDIE_NODE_NAMES = [
   "rawInline",
 ] as const;
 
-export const LYDIE_MARK_NAMES = ["bold", "italic", "strike", "code", "link", "highlight"] as const;
+export const LYDIE_MARK_NAMES = [
+  "bold",
+  "italic",
+  "strike",
+  "code",
+  "link",
+  "highlight",
+  "textColor",
+] as const;
 
 export type LydieNodeName = (typeof LYDIE_NODE_NAMES)[number];
 export type LydieMarkName = (typeof LYDIE_MARK_NAMES)[number];
@@ -139,6 +147,7 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
     Image,
     Link.configure({ openOnClick: false, autolink: true, defaultProtocol: "https" }),
     Highlight,
+    TextColor,
     CodeBlock,
     Callout,
     WikiLink.configure({ onOpen: options.onOpenWikiLink ?? null }),
@@ -167,6 +176,7 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
       onOpenWikiLink: options.onOpenWikiLink ?? null,
     }),
     Toggle,
+    Colors,
     EscapeSelectsBlock,
     DragFeedback,
     SlashCommands.configure({

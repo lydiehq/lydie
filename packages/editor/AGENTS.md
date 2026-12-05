@@ -32,7 +32,7 @@ heading, blockId, alias), embed (block atom: target, heading, blockId, alias), m
 (block, content text*), footnoteReference (inline atom: label), footnoteDefinition (block+: label),
 directive (block+: name, attrs: Record<string,string>), columnList (block, column+), column
 (block+: width=null, percent of the row), rawBlock (block atom: source), rawInline (inline atom:
-source)`. Marks: `bold, italic, strike, code, link(href, title), highlight`.
+source)`. Marks: `bold, italic, strike, code, link(href, title), highlight(color), textColor(color)`.
 
 The code mark excludes only itself (TipTap's excludes every mark), as in @lydie/markdown, so
 ``[`x`](url)`` keeps its link. `embed` carries the same attributes as Markdown's; `embedSource(attrs)`
@@ -120,6 +120,11 @@ Headless:
   `align`, Markdown's `:-:`). Markdown pins the header: row 0 cannot be moved, deleted, duplicated
   or have a row inserted above it, and nothing moves into it. `selectTableLine` (a row/column
   CellSelection), `tableSize`, `columnAlign`.
+- Colours (`extensions/colors.ts`, see "Colours" below): `Highlight` (TipTap's, with `color`),
+  `TextColor`, `Colors` (commands); `textColorActions` and `backgroundColorActions` (Notion's
+  menu: default and the nine `COLORS`, each a `ColorAction` with `kind` and `color`),
+  `lastColorAction()`, `getLastColor`/`setLastColor`, `isColorActive(editor, choice)`,
+  `textColorOf`/`highlightColorOf` (an element's colour as pasting reads it).
 - Helpers: `parseWikiLink`, `wikiLinkLabel`, `calloutLabel`, `parseFold`, `directiveLabel`,
   `filterSlashItems`, `suggestionToAttrs`, `blockTypeActions` (the "Turn into" kinds, then H4/H5),
   `markActions`, `getActiveBlockType`,
@@ -259,6 +264,25 @@ Notion's shortcuts (`notion-shortcuts.ts`, priority 110, above TipTap's own bind
   once a letter follows, only in paragraphs and headings and not in inline code. Items: "new
   sub-page" (`create: true`, calls `createSubPage(query)` and inserts the link when it resolves,
   position mapped meanwhile), then `searchDocuments` hits.
+
+## Colours
+
+Text colours and highlights in Notion's nine colours (`COLORS`, from `@lydie/markdown/colors`; the
+Markdown forms are in its SPEC.md, "Colours"). `highlight.color` is null for the plain highlight,
+which is also what "Yellow background" sets, so `==x==` stays `==x==`; `textColor.color` is always
+a colour. Both render a data attribute only (`<mark data-color>`, `<span data-text-color>`) and
+`@lydie/ui`'s editor-content.css draws the colours, so no inline style reaches a copy or the file.
+
+- Commands: `applyColor({ kind: "text" | "background", color })` (`color: null` removes it) and
+  `applyLastColor()`; `setTextColor(color)`, `unsetTextColor()`, TipTap's `setHighlight`,
+  `toggleHighlight`, `unsetHighlight`.
+- Mod-Shift-H (`applyLastColor`, Notion's): the last colour picked from the menu, removed again
+  where the whole selection already has it; the plain highlight until a colour was picked. The
+  last colour is shared by every editor in the window and kept in localStorage
+  (`lydie:last-color`).
+- Pasting reads Lydie's data attributes, Notion's export classes (`highlight-red` text,
+  `highlight-red_background` highlight), named CSS colours in `style` (what the Markdown tags and
+  Obsidian write) and `<font color>`. Any other colour is dropped: Markdown has no form for it.
 
 ## Columns
 

@@ -1,5 +1,7 @@
 import type { Editor } from "@tiptap/core";
 
+import { COLORS, getLastColor, isColorActive } from "./extensions/colors";
+import type { Color, ColorChoice, ColorKind } from "./extensions/colors";
 import { TURN_INTO_OPTIONS, turnIntoTargets, turnIntoTypeOf } from "./extensions/turn-into";
 import type { TurnIntoType } from "./extensions/turn-into";
 
@@ -94,9 +96,42 @@ export const markActions: FormattingAction[] = [
     label: "Highlight",
     shortcut: "Mod-Shift-h",
     isActive: (editor) => editor.isActive("highlight"),
-    run: (editor) => editor.chain().focus().toggleHighlight().run(),
+    // The last used colour, as Notion's shortcut; the plain highlight until one was used.
+    run: (editor) => editor.chain().focus().applyLastColor().run(),
   },
 ];
+
+export type ColorAction = FormattingAction & ColorChoice;
+
+const capitalize = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
+
+function colorAction(kind: ColorKind, color: Color | null): ColorAction {
+  const noun = kind === "text" ? "text" : "background";
+  return {
+    id: `${kind}-${color ?? "default"}`,
+    kind,
+    color,
+    label: `${capitalize(color ?? "default")} ${noun}`,
+    isActive: (editor) => isColorActive(editor, { kind, color }),
+    run: (editor) => editor.chain().focus().applyColor({ kind, color }).run(),
+  };
+}
+
+// Notion's colour menu: default (no colour) and its nine colours, for text and for background.
+export const textColorActions: ColorAction[] = [null, ...COLORS].map((color) =>
+  colorAction("text", color),
+);
+export const backgroundColorActions: ColorAction[] = [null, ...COLORS].map((color) =>
+  colorAction("background", color),
+);
+
+// The last used colour's action, for the menu's "Last used" entry.
+export function lastColorAction(): ColorAction | null {
+  const last = getLastColor();
+  if (!last?.color) return null;
+  const list = last.kind === "text" ? textColorActions : backgroundColorActions;
+  return list.find((action) => action.color === last.color) ?? null;
+}
 
 export function getActiveBlockType(editor: Editor): FormattingAction {
   return blockTypeActions.find((action) => action.isActive(editor)) ?? blockTypeActions[0]!;
