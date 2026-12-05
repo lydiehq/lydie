@@ -35,15 +35,33 @@ function type(input: HTMLElement, text: string) {
   fireEvent.change(input, { target: { value: text } });
 }
 
-// The emoji arrive from their own chunk.
+// The emoji and the set's names and drawings arrive from their own chunks.
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 20))));
 
 describe("IconPicker", () => {
-  it("opens on doodles, picked in the chosen colour", async () => {
+  it("opens on the set's icons, suggested then by category, picked in the chosen colour", async () => {
+    const onPick = mock();
+    render(<IconPicker onPick={onPick} suggestedIcons={["rocket", "no-such-icon"]} />);
+    await settle();
+    expect(screen.getByRole("tab", { name: "Icons" }).getAttribute("aria-selected")).toBe("true");
+    const headers = screen.getAllByRole("presentation").map((el) => el.textContent);
+    expect(headers.indexOf("Suggested")).toBeLessThan(headers.indexOf("Files"));
+    expect(screen.getAllByRole("option")[0]?.getAttribute("aria-label")).toBe("Rocket");
+    fireEvent.click(screen.getByRole("option", { name: "Archive" }));
+    expect(onPick).toHaveBeenLastCalledWith("mingcute:archive");
+    fireEvent.click(screen.getByRole("radio", { name: "Colour blue" }));
+    fireEvent.click(screen.getByRole("option", { name: "Archive" }));
+    expect(onPick).toHaveBeenLastCalledWith("mingcute:archive:blue");
+    await settle();
+    const drawn = document.querySelector("svg[data-icon=archive]");
+    expect(drawn?.innerHTML).toContain("<path");
+  });
+
+  it("keeps the doodles on their own tab", async () => {
     const onPick = mock();
     render(<IconPicker onPick={onPick} />);
     await settle();
-    expect(screen.getByRole("tab", { name: "Doodles" }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("tab", { name: "Doodles" }));
     fireEvent.click(screen.getByRole("option", { name: "Star" }));
     expect(onPick).toHaveBeenLastCalledWith("doodle:star");
     fireEvent.click(screen.getByRole("radio", { name: "Colour blue" }));
@@ -51,7 +69,7 @@ describe("IconPicker", () => {
     expect(onPick).toHaveBeenLastCalledWith("doodle:star:blue");
   });
 
-  it("opens on emoji when the icon is one, and recolours the doodle that is the icon", async () => {
+  it("opens on the icon's kind, and recolours the icon or doodle that is the icon", async () => {
     const onRecolor = mock();
     const { unmount } = render(<IconPicker value="🚀" onPick={mock()} />);
     await settle();
@@ -65,9 +83,18 @@ describe("IconPicker", () => {
     expect(screen.getByRole("option", { name: "Star" }).getAttribute("aria-selected")).toBe("true");
     fireEvent.click(screen.getByRole("radio", { name: "Colour red" }));
     expect(onRecolor).toHaveBeenCalledWith("doodle:star:red");
+    cleanup();
+    render(<IconPicker value="mingcute:archive:green" onPick={mock()} onRecolor={onRecolor} />);
+    await settle();
+    expect(screen.getByRole("tab", { name: "Icons" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("option", { name: "Archive" }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Colour pink" }));
+    expect(onRecolor).toHaveBeenLastCalledWith("mingcute:archive:pink");
   });
 
-  it("searches doodles and emoji; Enter takes the first match, never the text typed", async () => {
+  it("searches icons, emoji and doodles; Enter takes the first match, never the text typed", async () => {
     const onPick = mock();
     render(<IconPicker value="🚀" onPick={onPick} />);
     await settle();
@@ -77,13 +104,14 @@ describe("IconPicker", () => {
     await settle();
     fireEvent.keyDown(search, { key: "Enter" });
     expect(onPick).not.toHaveBeenCalled();
-    expect(screen.getByText("No doodle or emoji matches.")).toBeTruthy();
+    expect(screen.getByText("No icon, emoji or doodle matches.")).toBeTruthy();
     type(search, "rocket");
     await settle();
-    // Both kinds, the open tab's first.
-    const options = screen.getAllByRole("option").map((o) => o.getAttribute("aria-label"));
-    expect(options[0]).toBe("rocket");
-    expect(options).toContain("Rocket");
+    // Every kind, the open tab's first.
+    const options = screen.getAllByRole("option");
+    expect(options[0]?.getAttribute("aria-label")).toBe("rocket");
+    expect(document.querySelector("svg[data-icon=rocket]")).toBeTruthy();
+    expect(document.querySelector("svg[data-doodle=rocket]")).toBeTruthy();
     fireEvent.keyDown(search, { key: "Enter" });
     expect(onPick).toHaveBeenCalledTimes(1);
     expect(onPick).toHaveBeenLastCalledWith("🚀");

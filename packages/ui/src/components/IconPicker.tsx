@@ -17,6 +17,9 @@ import type { Key } from "react-aria-components";
 
 import { loadEmoji, searchEmoji } from "../emoji/emoji";
 import type { Emoji, EmojiGroup } from "../emoji/emoji";
+import { loadIconSet, parseSetIcon, searchSetIcons, setIcon } from "../icon-sets/icon-sets";
+import type { IconSetIndex, SetIconInfo } from "../icon-sets/icon-sets";
+import { SetIcon } from "../icon-sets/SetIcon";
 import { DoodleIcon } from "../identity/Doodle";
 import { DOODLE_COLORS, doodleIcon, DOODLES, parseDoodleIcon } from "../identity/doodles";
 import type { Doodle, DoodleColor } from "../identity/doodles";
@@ -26,23 +29,28 @@ import { SearchField } from "./SearchField";
 import { SectionedGridLayout } from "./sectioned-grid-layout";
 
 export type IconPickerProps = {
-  // The icon now: an emoji, a doodle (`doodle:star:blue`) or none.
+  // The icon now: a set's (`mingcute:pizza:blue`), an emoji, a doodle (`doodle:star:blue`) or none.
   value?: string | null | undefined;
   // Something was chosen: the host sets it and closes the picker.
   onPick: (icon: string) => void;
-  // The doodle that is the icon now, in another colour. The picker stays open.
+  // The icon or doodle that is the icon now, in another colour. The picker stays open.
   onRecolor?: ((icon: string) => void) | undefined;
   // Shows "Remove".
   onRemove?: (() => void) | undefined;
   // Emoji offered first on the emoji tab.
   suggested?: readonly string[] | undefined;
+  // Names of the set's icons offered first on the icons tab.
+  suggestedIcons?: readonly string[] | undefined;
 };
 
-type TabId = "doodles" | "emoji";
+type TabId = "icons" | "emoji" | "doodles";
+const TABS: TabId[] = ["icons", "emoji", "doodles"];
+const SET = "mingcute";
 
-// One cell of the grid: an emoji or a doodle. `id` is unique in the list (a suggested emoji is
+// One cell of the grid: an icon, an emoji or a doodle. `id` is unique in the list (a suggested emoji is
 // also in its group, so it has its own); `icon` is what picking it gives.
 type Cell = { id: string; name: string } & (
+  | { kind: "icon"; icon: SetIconInfo }
   | { kind: "emoji"; emoji: string }
   | { kind: "doodle"; doodle: Doodle }
 );
@@ -85,21 +93,38 @@ function searchDoodles(query: string): Doodle[] {
   });
 }
 
+const iconCells = (list: readonly SetIconInfo[], prefix = ""): Cell[] =>
+  list.map((icon) => ({
+    kind: "icon",
+    id: `${prefix}${icon.set}:${icon.name}`,
+    name: icon.label,
+    icon,
+  }));
 const doodleCells = (list: readonly Doodle[]): Cell[] =>
   list.map((doodle) => ({ kind: "doodle", id: `doodle:${doodle.id}`, name: doodle.name, doodle }));
 const emojiCells = (list: readonly Emoji[], prefix = ""): Cell[] =>
   list.map((e) => ({ kind: "emoji", id: `${prefix}${e.emoji}`, name: e.name, emoji: e.emoji }));
 
-// Picks an icon: one of our doodles in a colour, or any emoji. One search covers both; nothing
-// but what is in the lists can be chosen. React Aria's Autocomplete over a grid ListBox: focus
+// Picks an icon: one from the set or a doodle, in a colour, or any emoji. One search covers all
+// three; nothing but what is in the lists can be chosen. React Aria's Autocomplete over a grid ListBox: focus
 // stays in the search while the arrow keys move through the cells, Enter takes the one they are
 // on (after typing, the first match), Escape clears the search and then closes the popover.
-export function IconPicker({ value, onPick, onRecolor, onRemove, suggested }: IconPickerProps) {
+export function IconPicker({
+  value,
+  onPick,
+  onRecolor,
+  onRemove,
+  suggested,
+  suggestedIcons,
+}: IconPickerProps) {
   const current = parseDoodleIcon(value);
-  const [tab, setTab] = useState<TabId>(value && !current ? "emoji" : "doodles");
+  const currentIcon = parseSetIcon(value);
+  const isEmoji = Boolean(value) && !current && !currentIcon;
+  const [tab, setTab] = useState<TabId>(isEmoji ? "emoji" : current ? "doodles" : "icons");
   const [query, setQuery] = useState("");
-  const [color, setColor] = useState<DoodleColor>(current?.color ?? "gray");
+  const [color, setColor] = useState<DoodleColor>(current?.color ?? currentIcon?.color ?? "gray");
   const [groups, setGroups] = useState<EmojiGroup[] | null>(null);
+  const [index, setIndex] = useState<IconSetIndex | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const [layout] = useState(() => new SectionedGridLayout());
 
@@ -108,6 +133,12 @@ export function IconPicker({ value, onPick, onRecolor, onRemove, suggested }: Ic
     void loadEmoji().then((loaded) => {
       if (live) setGroups(loaded);
     });
+    void loadIconSet(SET).then(
+      (loaded) => {
+        if (live) setIndex(loaded);
+      },
+      () => {},
+    );
     return () => {
       live = false;
     };
@@ -125,16 +156,33 @@ export function IconPicker({ value, onPick, onRecolor, onRemove, suggested }: Ic
   }, [groups]);
   const sections = useMemo((): Section[] => {
     if (searching) {
-      const parts: Section[] = [];
-      const doodles = searchDoodles(query);
-      const found = groups ? searchEmoji(groups, query) : [];
-      if (doodles.length > 0)
-        parts.push({ id: "doodles", title: "Doodles", cells: doodleCells(doodles) });
-      if (found.length > 0) parts.push({ id: "emoji", title: "Emoji", cells: emojiCells(found) });
+      const found: Record<TabId, Cell[]> = {
+        icons: index ? iconCells(searchSetIcons(index, query)) : [],
+        emoji: groups ? emojiCells(searchEmoji(groups, query)) : [],
+        doodles: doodleCells(searchDoodles(query)),
+      };
+      const titles: Record<TabId, string> = { icons: "Icons", emoji: "Emoji", doodles: "Doodles" };
       // The open tab's kind first.
-      return tab === "emoji" ? parts.reverse() : parts;
+      return [tab, ...TABS.filter((t) => t !== tab)]
+        .filter((kind) => found[kind].length > 0)
+        .map((kind) => ({ id: kind, title: titles[kind], cells: found[kind] }));
     }
     if (tab === "doodles") return [{ id: "doodles", title: null, cells: doodleCells(DOODLES) }];
+    if (tab === "icons") {
+      if (!index) return [];
+      const picks = (suggestedIcons ?? []).flatMap((name) => index.byName.get(name) ?? []);
+      const categories = index.categories.map((category) => ({
+        id: `category:${category.name}`,
+        title: category.name,
+        cells: iconCells(category.icons),
+      }));
+      return picks.length > 0
+        ? [
+            { id: "suggested", title: "Suggested", cells: iconCells(picks, "suggested:") },
+            ...categories,
+          ]
+        : categories;
+    }
     const out: Section[] = [];
     if (suggested && suggested.length > 0) {
       const emojis = suggested.map((emoji) => ({
@@ -148,32 +196,37 @@ export function IconPicker({ value, onPick, onRecolor, onRemove, suggested }: Ic
       out.push({ id: `group:${group.name}`, title: group.name, cells: emojiCells(group.emojis) });
     }
     return out;
-  }, [searching, query, tab, groups, names, suggested]);
+  }, [searching, query, tab, groups, index, names, suggested, suggestedIcons]);
 
   const iconOf = (cell: Cell) =>
-    cell.kind === "doodle" ? doodleIcon(cell.doodle.id, color) : cell.emoji;
+    cell.kind === "icon"
+      ? setIcon(cell.icon.set, cell.icon.name, color)
+      : cell.kind === "doodle"
+        ? doodleIcon(cell.doodle.id, color)
+        : cell.emoji;
   const cells = useMemo(
     () => new Map(sections.flatMap((s) => s.cells.map((c) => [c.id, c]))),
     [sections],
   );
-  // The icon now, wherever it shows (an emoji can be in Suggested and in its group).
+  // The icon now, wherever it shows (in Suggested and in its group).
   const selected = useMemo(() => {
-    const chosen = value && !current ? bare(value) : null;
-    const out: Key[] = [];
-    for (const cell of cells.values()) {
-      if (
-        cell.kind === "doodle" ? cell.doodle.id === current?.doodle.id : bare(cell.emoji) === chosen
-      )
-        out.push(cell.id);
-    }
-    return out;
-  }, [cells, value, current]);
+    const chosen = value && isEmoji ? bare(value) : null;
+    const isCurrent = (cell: Cell) =>
+      cell.kind === "icon"
+        ? cell.icon.set === currentIcon?.set && cell.icon.name === currentIcon.name
+        : cell.kind === "doodle"
+          ? cell.doodle.id === current?.doodle.id
+          : bare(cell.emoji) === chosen;
+    return [...cells.values()].filter(isCurrent).map((cell): Key => cell.id);
+  }, [cells, value, isEmoji, current, currentIcon]);
 
   const renderCell = (cell: Cell) => (
     <ListBoxItem id={cell.id} textValue={cell.name} aria-label={cell.name} className={cellClass}>
       {/* The name on hover too. */}
       <span title={cell.name} className="flex size-full items-center justify-center">
-        {cell.kind === "emoji" ? (
+        {cell.kind === "icon" ? (
+          <SetIcon set={cell.icon.set} name={cell.icon.name} color={color} size={22} />
+        ) : cell.kind === "emoji" ? (
           <span className="text-[22px] leading-none">{cell.emoji}</span>
         ) : (
           <DoodleIcon doodle={cell.doodle} color={color} size={24} />
@@ -197,8 +250,9 @@ export function IconPicker({ value, onPick, onRecolor, onRemove, suggested }: Ic
     >
       <div className="flex items-center justify-between gap-2">
         <TabList aria-label="Kind of icon" className="flex gap-0.5">
-          <PickerTab id="doodles">Doodles</PickerTab>
+          <PickerTab id="icons">Icons</PickerTab>
           <PickerTab id="emoji">Emoji</PickerTab>
+          <PickerTab id="doodles">Doodles</PickerTab>
         </TabList>
         {onRemove && (
           <Button size="xs" variant="ghost" onPress={onRemove}>
@@ -210,11 +264,11 @@ export function IconPicker({ value, onPick, onRecolor, onRemove, suggested }: Ic
         <SearchField
           size="sm"
           aria-label="Search icons"
-          placeholder={tab === "doodles" ? "Search doodles and emoji" : "Search emoji and doodles"}
+          placeholder="Search icons, emoji and doodles"
           autoFocus
         />
         <TabPanel id={tab} className="flex h-[324px] flex-col gap-1 outline-none">
-          {tab === "doodles" && !searching && (
+          {tab !== "emoji" && !searching && (
             <RadioGroup
               aria-label="Colour"
               orientation="horizontal"
@@ -224,6 +278,8 @@ export function IconPicker({ value, onPick, onRecolor, onRemove, suggested }: Ic
                 setColor(name);
                 if (current && current.color !== name)
                   onRecolor?.(doodleIcon(current.doodle.id, name));
+                if (currentIcon && currentIcon.color !== name)
+                  onRecolor?.(setIcon(currentIcon.set, currentIcon.name, name));
               }}
               className="flex h-7 shrink-0 items-center gap-2 px-2"
             >
@@ -240,7 +296,11 @@ export function IconPicker({ value, onPick, onRecolor, onRemove, suggested }: Ic
           <Virtualizer layout={layout} layoutOptions={GRID}>
             <ListBox
               ref={list}
-              aria-label={searching ? "Doodles and emoji" : tab === "doodles" ? "Doodles" : "Emoji"}
+              aria-label={
+                searching
+                  ? "Icons, emoji and doodles"
+                  : { icons: "Icons", emoji: "Emoji", doodles: "Doodles" }[tab]
+              }
               layout="grid"
               selectionMode="single"
               selectedKeys={selected}
@@ -255,7 +315,11 @@ export function IconPicker({ value, onPick, onRecolor, onRemove, suggested }: Ic
               items={sections}
               renderEmptyState={() => (
                 <p className="px-1 py-6 text-center text-sm text-gray-500">
-                  {groups || tab === "doodles" ? "No doodle or emoji matches." : "Loading emoji…"}
+                  {!searching && tab === "icons" && !index
+                    ? "Loading icons…"
+                    : !searching && tab === "emoji" && !groups
+                      ? "Loading emoji…"
+                      : "No icon, emoji or doodle matches."}
                 </p>
               )}
               className={listClass}

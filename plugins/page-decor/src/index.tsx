@@ -1,5 +1,5 @@
 // Page icons and covers, stored as frontmatter properties (see `PAGE_ICON_KEY` in the plugin API)
-// so files stay portable: `icon: 🚀` and `cover: blue` (a colour), `cover: gradient:dusk`, or an
+// so files stay portable: `icon: 🚀` or `icon: mingcute:pizza:blue`, and `cover: blue` (a colour), `cover: gradient:dusk`, or an
 // image (an attachment's file name or an https URL, with `cover-position: 0–100`). Changes are
 // `doc.setProperties` operations, so Mod+Z undoes them.
 import {
@@ -31,10 +31,15 @@ import {
   IconPicker,
   LinkRegular,
   loadEmoji,
+  loadIconSet,
   parseDoodleIcon,
+  parseSetIcon,
   PicRegular,
   Popover,
   searchEmoji,
+  searchSetIcons,
+  setIcon,
+  setIconLabel,
   WithTooltip,
 } from "@lydie/plugin-api/ui";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -46,6 +51,12 @@ import type { CoverTab } from "./CoverPicker.tsx";
 // Emoji a page is often about, offered first on the picker's emoji tab.
 const SUGGESTED =
   "📄 📝 📌 📎 📚 📖 🗂️ 🗓️ ✅ ⭐ 🔥 🚀 💡 🎯 🧭 🧪 🛠️ 🔒 🌱 🌍 🏠 🏢 💼 💰 📈 📊 ⏰ 🎨 🎵 🎬 📷 ❤️ 😀 🤔 👋 🙌 🐛 🧠 🍀 ☕".split(
+    " ",
+  );
+
+// MingCute icons offered first: on the picker's icons tab, and in the palette before a search.
+const SUGGESTED_ICONS =
+  "document book-2 notebook star bookmark folder calendar check-circle task flag-1 bulb rocket target home-2 building-2 briefcase wallet-4 chart-bar pen palette music camera heart user-3 group bug code terminal lock-2 earth leaf fire clock-2 trophy gift map compass mail chat-1 key-1 tag inbox archive".split(
     " ",
   );
 
@@ -131,6 +142,7 @@ function IconPopover({
         onRecolor={onRecolor}
         onRemove={onRemove}
         suggested={SUGGESTED}
+        suggestedIcons={SUGGESTED_ICONS}
       />
     </DecorPopover>
   );
@@ -508,11 +520,11 @@ function PageDecor({ docId }: DocumentSlotProps) {
   );
 }
 
-// ---- The same choices in the palette, as a page of their own ("Set page icon" › a doodle)
+// The same choices in the palette, as a page of their own ("Set page icon" › an icon).
 
 const bare = (text: string) => text.replaceAll("️", "");
-// Emoji shown for a search; the page's picker has every one.
-const EMOJI_MATCHES = 50;
+// Icons and emoji shown for a search; the page's picker has every one.
+const MATCHES = 50;
 // The cover choices that open the page's picker, and its tab they open: "Any color…" for the
 // system's colour picker there.
 const PICKER_CHOICES: Record<string, CoverTab> = {
@@ -539,14 +551,19 @@ function searchDoodles(query: string) {
 let emojiNames: Map<string, string> | null = null;
 
 const iconChoices: CommandChoices = {
-  placeholder: "Search doodles and emoji",
+  placeholder: "Search icons, emoji and doodles",
   async list(query, app) {
-    const [groups, properties] = await Promise.all([loadEmoji(), activeProperties(app)]);
+    const [groups, index, properties] = await Promise.all([
+      loadEmoji(),
+      loadIconSet("mingcute"),
+      activeProperties(app),
+    ]);
     emojiNames ??= new Map(groups.flatMap((g) => g.emojis.map((e) => [bare(e.emoji), e.name])));
     const now = pageIconOf(properties);
     const doodle = parseDoodleIcon(now);
-    // In the colour of the page's doodle, so picking another keeps it.
-    const color = doodle?.color ?? "gray";
+    const fromSet = parseSetIcon(now);
+    // In the colour of the page's icon, so picking another keeps it.
+    const color = doodle?.color ?? fromSet?.color ?? "gray";
     const q = query.trim();
     const choice = (icon: string, title: string, group: string, current: boolean) => ({
       id: icon,
@@ -555,23 +572,38 @@ const iconChoices: CommandChoices = {
       icon: <DocIcon properties={{ [PAGE_ICON_KEY]: icon }} />,
       ...(current ? { current } : {}),
     });
-    const doodles = (q ? searchDoodles(q) : DOODLES).map((d) =>
+    const icons = (
+      q
+        ? searchSetIcons(index, q, MATCHES)
+        : SUGGESTED_ICONS.map((name) => ({ set: "mingcute" as const, name }))
+    ).map(({ set, name }) =>
+      choice(
+        setIcon(set, name, color),
+        setIconLabel(name),
+        q ? "Icons" : "Suggested icons",
+        fromSet?.set === set && fromSet.name === name,
+      ),
+    );
+    // Doodles are secondary: listed before a search only when the page has one.
+    const doodles = (q ? searchDoodles(q) : doodle ? DOODLES : []).map((d) =>
       choice(doodleIcon(d.id, color), d.name, "Doodles", d.id === doodle?.doodle.id),
     );
     const emoji = (
       q
-        ? searchEmoji(groups, q, EMOJI_MATCHES)
+        ? searchEmoji(groups, q, MATCHES)
         : SUGGESTED.map((e) => ({ emoji: e, name: emojiNames?.get(bare(e)) ?? e }))
     ).map((e) =>
       choice(
         e.emoji,
         sentence(e.name),
         q ? "Emoji" : "Suggested emoji",
-        now !== null && !doodle && bare(e.emoji) === bare(now),
+        now !== null && !doodle && !fromSet && bare(e.emoji) === bare(now),
       ),
     );
     // The kind the page has now first, as the picker opens on its tab.
-    return now && !doodle ? [...emoji, ...doodles] : [...doodles, ...emoji];
+    if (doodle) return [...doodles, ...icons, ...emoji];
+    if (now && !fromSet) return [...emoji, ...icons, ...doodles];
+    return [...icons, ...emoji, ...doodles];
   },
 };
 

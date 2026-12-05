@@ -973,14 +973,14 @@ describe("page icons and quick capture", () => {
     const add = view.getByTestId("page-decor").getByRole("button", { name: "Add icon" });
     await add.click();
     const picker = page.getByTestId("icon-picker");
-    await picker.getByRole("tab", { name: "Doodles", selected: true }).waitFor();
+    await picker.getByRole("tab", { name: "Icons", selected: true }).waitFor();
     await page.mouse.move(0, 0);
     await until(
       async () => (await add.evaluate((el) => getComputedStyle(el.parentElement!).opacity)) === "1",
       2000,
       "buttons stay while the picker is open",
     );
-    // One search covers doodles and emoji, the open tab's first. Enter takes the first match;
+    // One search covers icons, emoji and doodles, the open tab's first. Enter takes the first match;
     // the text typed is never the icon.
     await picker.getByRole("tab", { name: "Emoji" }).click();
     const search = picker.getByRole("searchbox", { name: "Search icons" });
@@ -1011,14 +1011,24 @@ describe("page icons and quick capture", () => {
       3000,
       "icon undone",
     );
-    // A doodle in a colour, kept as text in the page's properties.
+    // An icon from the set in a colour, kept as text in the page's properties; its drawing
+    // arrives in its own small chunk.
     await view.getByRole("textbox", { name: "Title" }).hover();
     await add.click();
     // The swatch's radio input is visually hidden: click the swatch (its label).
-    await picker
-      .locator("label")
-      .filter({ has: page.getByRole("radio", { name: "Colour blue" }) })
-      .click();
+    const swatch = (name: string) =>
+      picker.locator("label").filter({ has: page.getByRole("radio", { name: `Colour ${name}` }) });
+    await swatch("green").click();
+    // In Suggested and in its category.
+    await picker.getByRole("option", { name: "Archive", exact: true }).first().click();
+    await tabs(page)
+      .filter({ hasText: "Rocket" })
+      .locator("[data-page-icon='mingcute:archive:green'] svg[data-icon=archive] path")
+      .waitFor();
+    // A doodle, on its own tab.
+    await view.getByRole("button", { name: "Change page icon" }).click();
+    await picker.getByRole("tab", { name: "Doodles" }).click();
+    await swatch("blue").click();
     await picker.getByRole("option", { name: "Spiral" }).click();
     await tabs(page)
       .filter({ hasText: "Rocket" })
