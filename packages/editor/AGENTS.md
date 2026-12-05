@@ -150,7 +150,8 @@ React:
   `react/drag-handle-pointer.ts` re-aims TipTap's hit test into that block, keeps the handle while
   the pointer travels to it, and puts it back on that block after a change the editor did not type
   (TipTap moves it to the top-level block); a quote's, a footnote definition's and a toggle's first
-  line is the block itself (as a list item's), a callout's and a directive's header row;
+  line is the block itself (as a list item's), a callout's and a directive's header row; in an
+  editor too narrow for the margin it is pushed inside the scroller;
   the handle is as tall as the block's first line; for a bulleted or numbered item it is measured
   from the list's left edge, so it sits left of the marker as in Notion; a table's is measured
   from the text column (its wrapper, which scrolls a wide table inside the column), and a bare embed's (a collection, which the

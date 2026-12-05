@@ -1,3 +1,4 @@
+import { shift } from "@floating-ui/dom";
 import type { AnyExtension, Editor, FocusPosition, JSONContent } from "@tiptap/core";
 import type { RuleContext } from "@tiptap/extension-drag-handle";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
@@ -165,6 +166,13 @@ const DRAG_HANDLE_NESTED = {
       },
     },
   ],
+};
+// Left of the block, and pushed inside the editor's scroller when the editor is too narrow for it
+// to fit in the margin (a split pane).
+const HANDLE_POSITION = {
+  placement: "left-start" as const,
+  strategy: "absolute" as const,
+  middleware: [shift({ crossAxis: true, padding: 2 })],
 };
 const BUBBLE_OPTIONS = { placement: "bottom" as const };
 
@@ -429,6 +437,7 @@ function BlockDragHandle({
       editor={editor}
       pluginKey={dragHandleKey}
       nested={DRAG_HANDLE_NESTED}
+      computePositionConfig={HANDLE_POSITION}
       getReferencedVirtualElement={() => handleAnchor(target.current)}
       // TipTap hides the handle when a drag ends, but the drop's own transaction has already
       // re-targeted it to whatever block now sits at the dragged block's old position, and a hover
