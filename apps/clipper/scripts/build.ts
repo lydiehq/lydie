@@ -1,7 +1,7 @@
-// Builds the extension into dist/, ready for "Load unpacked": the popup and settings pages (Vite,
-// React, Tailwind), page.js, the reader injected into the clipped tab, as one classic script (a
-// script injected from a file cannot be a module), and background.js, the service worker that
-// connects to Lydie. `--watch` rebuilds on change.
+// Builds the extension into dist/, ready for "Load unpacked": the popup, settings and offscreen
+// pages (Vite, React, Tailwind), page.js, the reader injected into the clipped tab, and
+// background.js, the service worker (connecting to Lydie, the toolbar icon), each as one classic
+// script (a script injected from a file cannot be a module). `--watch` rebuilds on change.
 import { join } from "node:path";
 
 import babel from "@rolldown/plugin-babel";
@@ -26,7 +26,11 @@ await build({
     // Loaded from disk, not the network: one large chunk costs nothing.
     chunkSizeWarningLimit: 2000,
     rollupOptions: {
-      input: { popup: join(root, "popup.html"), options: join(root, "options.html") },
+      input: {
+        popup: join(root, "popup.html"),
+        options: join(root, "options.html"),
+        offscreen: join(root, "offscreen.html"),
+      },
     },
     watch,
   },

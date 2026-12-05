@@ -292,6 +292,13 @@ describe("the page reader", () => {
 });
 
 describe("the extension", () => {
+  test("watches the colour scheme for its toolbar icon", async () => {
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+    const watching = async () => worker.evaluate(() => chrome.offscreen.hasDocument());
+    for (let i = 0; i < 50 && !(await watching()); i++) await Bun.sleep(100);
+    expect(await watching()).toBe(true);
+  });
+
   test("loads, and the popup asks to be connected", async () => {
     expect(extensionId).toMatch(/^[a-p]{32}$/);
     const errors: string[] = [];

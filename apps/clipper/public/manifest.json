@@ -9,9 +9,8 @@
     "default_title": "Save to Lydie",
     "default_popup": "popup.html",
     "default_icon": {
-      "16": "icons/icon-16.png",
-      "32": "icons/icon-32.png",
-      "48": "icons/icon-48.png"
+      "16": "icons/mark-black-16.png",
+      "32": "icons/mark-black-32.png"
     }
   },
   "icons": {
@@ -27,7 +26,7 @@
   "background": {
     "service_worker": "background.js"
   },
-  "permissions": ["activeTab", "scripting", "storage", "identity"],
+  "permissions": ["activeTab", "identity", "offscreen", "scripting", "storage"],
   "host_permissions": ["https://api.lydie.co/*"],
   "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
   "commands": {

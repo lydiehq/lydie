@@ -125,6 +125,12 @@ is authoritative.
   connection offers "Connect again". The shortcut that opens the popup is Alt+Shift+L
   (`_execute_action`).
 
+- **Icons.** `public/icons/`, drawn by `scripts/icons.ts` (`bun scripts/icons.ts`, committed). The
+  toolbar button is the bare mark, black or white. An extension's icon cannot follow the colour
+  scheme by itself, so `src/background.ts` (the service worker) opens `offscreen.html`, which
+  watches `prefers-color-scheme` and reports it, and the worker sets the icon (`offscreen`
+  permission). The extensions page shows the Lydie icon (`icon-N.png`), which reads on both.
+
 ## Commands
 
 ```bash
