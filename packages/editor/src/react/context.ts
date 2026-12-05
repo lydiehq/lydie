@@ -1,3 +1,4 @@
+import type { JSONContent } from "@tiptap/core";
 import { createContext, useContext } from "react";
 import type { ReactNode } from "react";
 
@@ -14,6 +15,10 @@ export type EmbedRenderProps = {
   // The raw text between `![[` and `]]` (may include `#heading` or `#^block`).
   target: string;
   selected: boolean;
+  // The editor the embed is in may be changed (`replaceWith` does nothing otherwise).
+  editable: boolean;
+  // Puts these blocks (ProseMirror JSON) where the embed is, as one undoable edit.
+  replaceWith: (content: JSONContent[]) => void;
 };
 
 // A table handle's menu: what the grip on a row or column offers. `icon` names the glyph, so the
