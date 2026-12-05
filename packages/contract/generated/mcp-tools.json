@@ -437,6 +437,44 @@
       }
     },
     {
+      "name": "create_synced_block",
+      "title": "Create synced block",
+      "description": "Create a synced block. Makes a page under `id` holding `markdown`, titled by its first line; its embed line (`embed`) shows and edits it wherever it is put. `oldStr`: body text to move into it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "UUID (lowercase, with hyphens)."
+          },
+          "markdown": {
+            "type": "string"
+          },
+          "oldStr": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "title": "Create synced block",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "lydie/operation": "doc.createSyncedBlock",
+        "lydie/scopes": [
+          "docs:write"
+        ]
+      }
+    },
+    {
       "name": "fetch_doc",
       "title": "Fetch document",
       "description": "Get a document. Returns a document's metadata and, unless includeBody is false, its Markdown body, with `threads`: the open notes and comments left beside it, when there are any.",

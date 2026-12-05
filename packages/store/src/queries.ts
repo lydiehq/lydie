@@ -338,7 +338,8 @@ export function outgoingLinks(sourceId: string): StoreQuery<OutgoingLink> {
                  l.source_block_id AS source_block_id, l.source_property AS source_property,
                  t.id AS target_id, t.title AS target_title, t.parent_id AS target_parent_id,
                  t.workspace_id AS target_workspace_id,
-                 json_extract(t.properties, '$.icon') AS target_icon
+                 json_extract(t.properties, '$.icon') AS target_icon,
+                 l.target_id AS resolved_id
           FROM links l
           LEFT JOIN documents t ON t.id = l.target_id AND t.deleted_at IS NULL
           WHERE l.source_id = ?
@@ -352,7 +353,9 @@ export function outgoingLinks(sourceId: string): StoreQuery<OutgoingLink> {
 
 function withTargetIcon(row: Record<string, unknown>): OutgoingLink {
   const link = toOutgoingLink(row);
-  if (!link.target) return link;
+  if (!link.target) {
+    return typeof row.resolved_id === "string" ? { ...link, targetId: row.resolved_id } : link;
+  }
   const icon = typeof row.target_icon === "string" ? row.target_icon : null;
   return { ...link, target: { ...link.target, icon } };
 }

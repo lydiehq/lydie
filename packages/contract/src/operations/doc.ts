@@ -294,6 +294,38 @@ export const docUpdate = defineOperation({
   cli: { command: ["doc", "update"], args: ["id"] },
 });
 
+// A synced block is a page of its own that other pages embed whole (`![[Page]]`): editing any embed
+// edits that page, so every copy shows the change. A folder stays plain Markdown that Obsidian
+// reads (there the embeds are read-only transclusions).
+export const docCreateSyncedBlock = defineOperation({
+  id: "doc.createSyncedBlock",
+  summary: "Create a synced block",
+  description:
+    "Makes a page under `id` holding `markdown`, titled by its first line; its embed line " +
+    "(`embed`) shows and edits it wherever it is put. `oldStr`: body text to move into it.",
+  input: z
+    .object({
+      id: Uuid,
+      markdown: z.string().optional(),
+      oldStr: z.string().min(1).optional(),
+    })
+    .refine((v) => v.markdown !== undefined || v.oldStr !== undefined, {
+      message: "Pass markdown, oldStr or both",
+    }),
+  output: z.object({
+    document: Document.describe("The synced block's page."),
+    embed: z.string().describe("The line that shows it in a page: `![[target]]`."),
+  }),
+  scopes: ["docs:write"],
+  destructive: false,
+  idempotent: false,
+  undo: "inverse",
+  composite: true,
+  rest: { method: "POST", path: "/documents/{id}/synced-blocks" },
+  mcp: { name: "create_synced_block", title: "Create synced block" },
+  cli: { command: ["doc", "sync-block"], args: ["id"] },
+});
+
 export const docGet = defineQuery({
   id: "doc.get",
   summary: "Get a document",

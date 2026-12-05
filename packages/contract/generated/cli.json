@@ -399,6 +399,43 @@
     {
       "command": [
         "doc",
+        "sync-block"
+      ],
+      "operation": "doc.createSyncedBlock",
+      "summary": "Create a synced block",
+      "description": "Makes a page under `id` holding `markdown`, titled by its first line; its embed line (`embed`) shows and edits it wherever it is put. `oldStr`: body text to move into it.",
+      "readOnly": false,
+      "destructive": false,
+      "args": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "description": "UUID (lowercase, with hyphens)."
+        }
+      ],
+      "flags": [
+        {
+          "key": "markdown",
+          "name": "markdown",
+          "type": "string",
+          "required": false,
+          "nullable": false
+        },
+        {
+          "key": "oldStr",
+          "name": "old-str",
+          "type": "string",
+          "required": false,
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "command": [
+        "doc",
         "get"
       ],
       "operation": "doc.get",

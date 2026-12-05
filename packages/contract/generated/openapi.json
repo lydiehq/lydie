@@ -4786,6 +4786,92 @@
         "x-lydie-undoable": true
       }
     },
+    "/documents/{id}/synced-blocks": {
+      "post": {
+        "operationId": "doc.createSyncedBlock",
+        "summary": "Create a synced block",
+        "description": "Makes a page under `id` holding `markdown`, titled by its first line; its embed line (`embed`) shows and edits it wherever it is put. `oldStr`: body text to move into it.",
+        "tags": [
+          "doc"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LydieVersion"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "markdown": {
+                    "type": "string"
+                  },
+                  "oldStr": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "document": {
+                      "description": "The synced block's page.",
+                      "$ref": "#/components/schemas/Document"
+                    },
+                    "embed": {
+                      "type": "string",
+                      "description": "The line that shows it in a page: `![[target]]`."
+                    }
+                  },
+                  "required": [
+                    "document",
+                    "embed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-lydie-kind": "mutation",
+        "x-lydie-scopes": [
+          "docs:write"
+        ],
+        "x-lydie-destructive": false,
+        "x-lydie-idempotent": false,
+        "x-lydie-undoable": true
+      }
+    },
     "/documents/{id}/unlinked-mentions": {
       "get": {
         "operationId": "doc.unlinkedMentions",
@@ -9469,6 +9555,10 @@
               }
             ],
             "description": "The live document it resolves to; null when it resolves to nothing or to the trash."
+          },
+          "targetId": {
+            "description": "Only while target is null: the id it resolves to, in the trash or not readable here.",
+            "$ref": "#/components/schemas/Uuid"
           }
         },
         "required": [
