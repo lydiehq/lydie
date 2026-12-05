@@ -338,7 +338,8 @@ useTitleBarInset(platform), titleBarInset
   document dragged in from the sidebar still opens a ghost pill in the row (`TabDropGap`).
 - **Tab titles** run to the tab's padding and fade out at the end (a mask on the title, also over
   a plugin's `tabTitle`; no ellipsis). The close button takes no room: where it shows (active,
-  hovered) the fade ends under its left edge (`--tab-fade-end`), so it lies over the title.
+  hovered) the fade ends a few px before its left edge (`--tab-fade-end`), so it lies over the
+  title with a gap. It sits 1px below centre, level with the title's lowercase.
 - **Opening a tab**: a tab that joins a row grows in from no width and fades in (CSS
   `@starting-style`), pushing what follows along. The growth is 160ms on `ease`, which starts
   gently, so the new tab button glides over rather than jumps (an ease-out did); the fade waits
