@@ -14,7 +14,7 @@ import {
   useQuery,
   useQuerySelect,
 } from "@lydie/plugin-api";
-import type { PluginDef, ViewProps } from "@lydie/plugin-api";
+import type { DocumentRef, PluginDef, ViewProps } from "@lydie/plugin-api";
 import { pageRowViewParams } from "@lydie/plugin-api/databases";
 import { createRuntime } from "@lydie/runtime";
 import { groupsOf } from "@lydie/runtime/layout";
@@ -78,6 +78,10 @@ const testPlugin = definePlugin({
       id: "test.stamp",
       label: "Stamp page",
       run: (doc) => void menuRuns.push(doc.id),
+      many: {
+        label: (docs) => `Stamp ${docs.length} pages`,
+        run: (docs) => void menuRuns.push(docs.map((d) => d.id).join(",")),
+      },
     });
   },
 });
@@ -137,6 +141,49 @@ async function waitFor(predicate: () => boolean, ms = 3000) {
     if (Date.now() - start > ms) throw new Error("Timed out");
     await settle(10);
   }
+}
+
+type TestHost = Awaited<ReturnType<typeof setup>>["host"];
+
+async function openPalette(host: TestHost) {
+  await act(async () => host.app.runCommand("core.palette"));
+  const box = await screen.findByRole("combobox", { name: "Command palette" });
+  await waitFor(() => screen.queryByTestId("picker-context") !== null);
+  return box;
+}
+
+async function selectionSetup() {
+  const { host, backend } = await setup();
+  render(<LydieApp host={host} />);
+  const open = async (id: string) => {
+    await act(async () => host.app.openDoc(id));
+    await settle();
+  };
+  const select = async (titles: readonly string[], options: { withContent?: boolean } = {}) => {
+    const docs: DocumentRef[] = [];
+    for (const title of titles) {
+      const doc = await backend.ops.doc.create({
+        workspaceId: WS,
+        title,
+        ...(options.withContent ? { markdown: `${title} body` } : {}),
+      });
+      docs.push({ id: doc.id, title, parentId: null });
+    }
+    const cleared = { count: 0 };
+    let withdraw = () => {};
+    await act(async () => {
+      withdraw = host.app.documentSelection.publish({
+        docs,
+        top: docs,
+        clear: () => {
+          cleared.count++;
+        },
+      });
+    });
+    return { docs, cleared, withdraw: () => act(() => withdraw()) };
+  };
+  const titles = () => screen.getAllByRole("option").map((o) => o.textContent ?? "");
+  return { host, backend, open, select, titles };
 }
 
 function resetCounts() {
@@ -461,6 +508,90 @@ describe("shell", () => {
     expect(titles().some((t) => t.includes("Delete document") || t.includes("Stamp page"))).toBe(
       false,
     );
+  });
+
+  test("palette: a selection is the pill before the open document; its actions lead", async () => {
+    menuRuns.length = 0;
+    const { host, backend, open, select, titles } = await selectionSetup();
+    const plan = await backend.ops.doc.create({ workspaceId: WS, title: "Plan" });
+    await open(plan.id);
+    const { docs } = await select(["One", "Two", "Three"]);
+    const box = await openPalette(host);
+    expect(screen.getByTestId("picker-context").textContent).toContain("3 documents");
+    expect(titles().slice(0, 3)).toEqual([
+      expect.stringContaining("Open 3 documents in new tabs"),
+      expect.stringContaining("Stamp 3 pages"),
+      expect.stringContaining("Delete 3 documents"),
+    ]);
+    expect(
+      titles().some((t) => /Stamp page|Delete document|Restore document|Add to favorites/.test(t)),
+    ).toBe(false);
+
+    await act(async () => fireEvent.change(box, { target: { value: "stamp" } }));
+    expect(titles()[0]).toContain("Stamp 3 pages");
+    await act(async () => fireEvent.keyDown(box, { key: "Enter" }));
+    await settle();
+    expect(menuRuns).toEqual([docs.map((d) => d.id).join(",")]);
+  });
+
+  test("palette: Delete N documents trashes the selection and clears it", async () => {
+    const { host, backend, select, titles } = await selectionSetup();
+    const { docs, cleared } = await select(["One", "Two", "Three"], { withContent: true });
+    const box = await openPalette(host);
+    await act(async () => fireEvent.change(box, { target: { value: "delete" } }));
+    expect(titles()[0]).toContain("Delete 3 documents");
+    await act(async () => fireEvent.keyDown(box, { key: "Enter" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Move 3 documents to the trash?",
+    });
+    await act(async () =>
+      fireEvent.click(within(dialog).getByRole("button", { name: "Move to trash" })),
+    );
+    await waitFor(() => cleared.count > 0);
+    for (const doc of docs) {
+      const [row] = await backend.query("doc.get", { id: doc.id, includeBody: false });
+      expect(row?.document.deletedAt).not.toBeNull();
+    }
+    expect(cleared.count).toBe(1);
+  });
+
+  test("palette: removing the selection's pill moves to the open document, then to none", async () => {
+    const { host, backend, open, select, titles } = await selectionSetup();
+    const plan = await backend.ops.doc.create({ workspaceId: WS, title: "Plan" });
+    await open(plan.id);
+    await select(["One", "Two"]);
+    const box = await openPalette(host);
+    expect(screen.getByTestId("picker-context").textContent).toContain("2 documents");
+    await act(async () => fireEvent.keyDown(box, { key: "Backspace" }));
+    await waitFor(
+      () => screen.getByTestId("picker-context").textContent?.includes("Plan") ?? false,
+    );
+    expect(titles()[0]).toContain("Stamp page");
+    expect(titles().some((t) => t.includes("Delete 2 documents"))).toBe(false);
+    await act(async () => fireEvent.keyDown(box, { key: "Backspace" }));
+    expect(screen.queryByTestId("picker-context")).toBeNull();
+  });
+
+  test("palette: with no document open, removing the selection's pill leaves none", async () => {
+    const { host, select } = await selectionSetup();
+    await select(["One", "Two"]);
+    const box = await openPalette(host);
+    expect(screen.getByTestId("picker-context").textContent).toContain("2 documents");
+    await act(async () => fireEvent.keyDown(box, { key: "Backspace" }));
+    expect(screen.queryByTestId("picker-context")).toBeNull();
+  });
+
+  test("palette: a withdrawn selection leaves the open document as the pill", async () => {
+    const { host, backend, open, select } = await selectionSetup();
+    const plan = await backend.ops.doc.create({ workspaceId: WS, title: "Plan" });
+    await open(plan.id);
+    const { withdraw } = await select(["One", "Two"]);
+    await withdraw();
+    await openPalette(host);
+    await waitFor(
+      () => screen.getByTestId("picker-context").textContent?.includes("Plan") ?? false,
+    );
+    expect(screen.queryByText(/2 documents/)).toBeNull();
   });
 
   test("palette: a command with choices opens them as a page; the chosen one is its args", async () => {

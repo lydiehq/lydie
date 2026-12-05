@@ -1,4 +1,9 @@
-import type { ChildEntry, DocumentTreeDropTarget } from "@lydie/plugin-api";
+import type {
+  ChildEntry,
+  DocumentRef,
+  DocumentSelection,
+  DocumentTreeDropTarget,
+} from "@lydie/plugin-api";
 
 import type { TreeRow } from "./tree-model.ts";
 
@@ -31,6 +36,30 @@ export function topmost(rows: readonly TreeRow[], ids: ReadonlySet<string>): Chi
     }
   }
   return out;
+}
+
+export const refOf = (doc: ChildEntry): DocumentRef => ({
+  id: doc.id,
+  title: doc.title,
+  parentId: doc.parentId,
+});
+
+// The selected rows as the app's selection, when there are two or more: only rows on screen
+// count (a selected page inside a folder that was closed drops out).
+export function selectionOf(
+  rows: readonly TreeRow[],
+  ids: ReadonlySet<string>,
+  tabId: string | null,
+  clear: () => void,
+): DocumentSelection | null {
+  const docs = rows.flatMap((r) => (r.kind === "doc" && ids.has(r.id) ? [refOf(r.doc)] : []));
+  if (docs.length < 2) return null;
+  return {
+    docs,
+    top: topmost(rows, ids).map(refOf),
+    ...(tabId ? { scope: tabId } : {}),
+    clear,
+  };
 }
 
 // Whether a row is one of the documents or inside one of them (a drop there would move a

@@ -321,6 +321,24 @@ export type DocumentMenuItemDef = {
   danger?: boolean;
   when?: (doc: DocumentRef) => boolean;
   run(doc: DocumentRef, app: AppApi): void | Promise<void>;
+  // The same for several selected documents at once ("Add 4 documents to favorites"), offered
+  // when `when` holds for each of them. Without it the item is for one document only.
+  many?: {
+    label(docs: readonly DocumentRef[]): string;
+    run(docs: readonly DocumentRef[], app: AppApi): void | Promise<void>;
+  };
+};
+
+// Two or more documents selected in a list (the sidebar's tree). Actions go to them before the
+// open document: the command palette's, and the list's own menu (`selectionActions`).
+export type DocumentSelection = {
+  // Every selected document, in the list's order.
+  docs: readonly DocumentRef[];
+  // Those not inside another selected one: trashing or moving them takes the rest along.
+  top: readonly DocumentRef[];
+  // The undo scope of the list's tab; without one, the active tab's when the action runs.
+  scope?: string;
+  clear(): void;
 };
 
 export const documentMenuLabel = (def: Pick<DocumentMenuItemDef, "label">, doc: DocumentRef) =>
@@ -481,6 +499,14 @@ export type AppApi = {
     subscribe: (listener: () => void) => () => void;
   };
   overlays: { open(id: string, props?: unknown): void; close(id: string): void };
+  // One for the window, shared by every plugin. A list publishes its selection while it has two or
+  // more documents and withdraws it with the returned disposer; when several lists have one, the
+  // latest published is current.
+  documentSelection: {
+    get: () => DocumentSelection | null;
+    subscribe: (listener: () => void) => () => void;
+    publish: (selection: DocumentSelection) => () => void;
+  };
   panels: {
     toggle(side: "left" | "right"): void;
     show(panelId: string): void;
