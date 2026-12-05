@@ -11,7 +11,6 @@ import type { AppInfo, Capabilities, OperatingSystem, WorkspaceScope } from "@ly
 import { app, BrowserWindow, dialog, globalShortcut, Menu, session, shell } from "electron";
 
 import { APP_SCHEME, DEEP_LINK_SCHEME, DIAGNOSTICS_HOST, WEB_HOST } from "../shared/bootstrap.ts";
-import { agentsFromEnv, chatHost, createAgents, registerAgentsService } from "./agents.ts";
 import { createAppLock } from "./app-lock-system.ts";
 import { registerDiagnosticsService } from "./diagnostics-service.ts";
 import { DownloadTracker } from "./downloads.ts";
@@ -246,20 +245,10 @@ async function start() {
   });
   takeSignInLink = (url) => hosted.takeSignInLink(url);
   registerDiagnosticsService(services);
-  // Chats with agents (folder windows): each agent is a process of its own, stopped with its vault.
-  const agents = createAgents({
-    dataDir: app.getPath("userData"),
-    version: app.getVersion(),
-    secrets,
-    ...(!app.isPackaged && process.env.LYDIE_AGENTS
-      ? { agents: agentsFromEnv(process.env.LYDIE_AGENTS) }
-      : {}),
-  });
   // Local-folder windows share one vault per folder; its database lives in userData.
   // The local MCP server of a vault is off until the user turns it on (vault service mcpSetEnabled).
   const vaults = new VaultManager({
     dataDir: app.getPath("userData"),
-    onClose: (folder) => agents.closeWorkspace(folder),
     mcp: (vault) => createMcpControl(vault, { dataDir: app.getPath("userData") }),
     exports: (folder) => saveExportDialog(basename(folder)),
     extractWorker: () => new Worker(extractWorkerPath),
@@ -409,19 +398,6 @@ async function start() {
       return vaults.acquireServing(context.scope.folder.id, context.id);
     },
     (caller) => hosted.backendFor(caller.windowId),
-  );
-  registerAgentsService(
-    services,
-    agents,
-    async (caller) => {
-      const context = windows?.all().find((c) => c.id === caller.windowId);
-      if (!context || context.scope.kind !== "local") noFolder();
-      return chatHost(
-        await vaults.acquireServing(context.scope.folder.id, context.id),
-        app.getPath("userData"),
-      );
-    },
-    secrets,
   );
   hosted.register(services, {
     platformScopeOf: (windowId) => windows?.all().find((c) => c.id === windowId)?.scope ?? null,

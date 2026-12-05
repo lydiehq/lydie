@@ -42,7 +42,7 @@ Vault = { folder, workspaceId, databasePath, store, runtime, bridge, blob, index
 // Default: `src/extract-worker.ts`, which runs under Bun; a bundle passes its build of
 // `@lydie/bridge-fs/extract-worker` (the desktop app: `?modulePath`); null: this thread only.
 defaultDataDir(), databasePathFor(folder, dataDir), LOCAL_USER, runnableOperations()
-canonicalFolder(folder)               // the folder's identity (database, MCP token, chats), see "Paths"
+canonicalFolder(folder)               // the folder's identity (database, MCP token), see "Paths"
 nodeVaultFiles(root, { hooks? }) : VaultFiles   // a directory on this disk; WriteHooks (beforeRename)
 VaultFiles, VaultChange, VaultStat, VaultDirEntry, VaultFileData, FileRead   // types
 // `@lydie/bridge-fs/memory`: memoryVaultFiles(initial?) : MemoryVaultFiles (VaultFiles +
@@ -156,7 +156,7 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   module, so `windows-paths.test.ts` checks the Windows rules with `path.win32` on any OS. On
   Windows, paths from `.lydie/` refuse names Windows would read as another file (`:`, device
   names, trailing dot or space; `isPlainRelativePath`), and watcher paths with `:` are ignored. A folder's identity
-  (database, MCP token, chats) is `canonicalFolder`: the native real path on Windows, so `c:\notes` and
+  (database, MCP token) is `canonicalFolder`: the native real path on Windows, so `c:\notes` and
   `C:\Notes` are one folder. Renames and deletes in the folder (`retryLocked`) are retried for about
   a second on Windows while another program holds the file (EBUSY, EPERM, EACCES). The watcher
   (`native-watch.ts`, also the desktop app's own, as `@lydie/bridge-fs/native-watch`) uses

@@ -44,9 +44,6 @@ export type VaultManagerOptions = {
   // Where workspace.export saves a folder's zip.
   exports?: (folder: string) => Exports;
   onError?: (error: unknown) => void;
-  // A folder's vault is about to close (its last window went away, or the app quits): whatever
-  // else works on it stops first (agents).
-  onClose?: (folder: string) => Promise<void> | void;
   // A thread for extracting Markdown while a folder is indexed: the bundle's build of
   // `@lydie/bridge-fs/extract-worker` (`?modulePath` in index.ts). Without it, extraction runs in
   // the main process.
@@ -186,7 +183,6 @@ export class VaultManager {
       close: async () => {
         try {
           const host = await ready;
-          await this.options.onClose?.(folder);
           host.vaultHandlers.close();
           await host.mcp?.close();
           await host.backend.close();

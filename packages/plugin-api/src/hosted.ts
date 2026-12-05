@@ -4,7 +4,6 @@
 // optional: a plugin checks for it and degrades (local mode, Electron, tests).
 import type { InputOf, OperationId, Operations, OutputOf } from "@lydie/contract";
 
-import type { AgentsApi } from "./agents.ts";
 import type { RejectedChange, SyncState } from "./backend.ts";
 import type {
   HostedInput,
@@ -29,7 +28,7 @@ export type AccountUser = {
   image: string | null;
   // Two-step verification is on: a password sign-in also asks for a code.
   twoFactorEnabled?: boolean;
-  // A Lydie admin: sees features that are not out yet (the chats plugin).
+  // A Lydie admin: sees features that are not out yet.
   admin?: boolean;
 };
 
@@ -383,8 +382,6 @@ export type HostServices = {
   collab?: CollabApi;
   // "vault": the folder's settings and its local MCP server.
   vault?: VaultApi;
-  // "agents": starts coding agents on this device and talks to them (desktop folder windows).
-  agents?: AgentsApi;
   // Every plugin.
   about?: AboutInfo;
 };

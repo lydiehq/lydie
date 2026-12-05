@@ -1102,7 +1102,6 @@ export function createHost(options: HostOptions): Host {
       documentTree: { register: register("documentTree") },
       importers: { register: register("importer") },
       home: { register: register("home") },
-      layers: { register: register("layer") },
     };
     try {
       const cleanup = plugin.activate(ctx);

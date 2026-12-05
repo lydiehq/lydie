@@ -89,15 +89,14 @@ BackendStatus = { sync: "local-only" | "signed-out" | "auth-expired" | "offline"
 definePlugin({ id, name, description?, essential?, optIn?, permissions?, activate(ctx) → void | cleanup })
 //   id: kebab-case, unique ("core" is the shell's, "shared" is taken). A second plugin with an id
 //   already started is not started. activate throwing removes everything it registered.
-PluginPermission = "account" | "vault" | "device" | "plugins" | "agents"   // what the plugin's app may reach:
+PluginPermission = "account" | "vault" | "device" | "plugins"   // what the plugin's app may reach:
 //   account → services.account; vault → services.vault; device →
-//   appLock, screenCapture, keepRunning, shortcuts, updater; plugins → plugins.setEnabled (throws without); agents →
-//   services.agents. Without the
-//   permission the member is absent. services.collab and services.about are everyone's.
+//   appLock, screenCapture, keepRunning, shortcuts, updater; plugins → plugins.setEnabled (throws without).
+//   Without the permission the member is absent. services.collab and services.about are everyone's.
 ctx: { plugin, app /* this plugin's */, fail(error) /* a lazily loaded plugin could not start:
   its registrations are removed, Settings → Plugins shows the error */, commands, views, sidebar,
   panels, statusBar, settings, overlays, documentMenu, links, editor, documents, workspaceMenu,
-  documentTree, importers, home, layers }    // each .register(def) → disposer
+  documentTree, importers, home }    // each .register(def) → disposer
 //   Ids are unique per kind: a second registration of an id is refused (a no-op disposer, recorded
 //   in the plugin's errors), the first stays. Command ids start with "<plugin id>.".
 //   Every callback that takes an `app` (CommandDef.run/when/paletteTitle/choices.list,
@@ -197,8 +196,6 @@ AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, si
   //   CORS (desktop only; @lydie/platform `Net`): feeds without CORS headers. Everyone's, no permission
 HomeLeadDef { id, order?, when?(app), component({ tab }) }   // what the home page leads with, in
   //   place of its box to find or create a page (the first whose `when` allows it); kind "home"
-LayerDef { id, component }   // over the whole window, always there (docked chats); it places
-  //   itself (`fixed`) and takes no room while it has nothing to show; kind "layer"
 DRAG_TYPES { doc, tab }    // drag-and-drop MIME types shared with the host
 
 // React (src/react.tsx)
@@ -229,7 +226,7 @@ Providers (host only): BackendProvider, HostProvider (HostBridge { app, appFor?(
 
 // Host services (types in src/hosted.ts); every part optional
 app.services?: HostServices { account?: AccountApi, collab?: CollabApi, vault?: VaultApi,
-  agents?: AgentsApi, about?: AboutInfo }   // the first four in depth:
+  about?: AboutInfo }   // the first three in depth:
   //   "/hosted" below
 app.plugins?: { list() → PluginInfo[], subscribe?(fn), setEnabled(id, on) }   // per device,
 //   applied on reload. PluginInfo { id, name, description, enabled, essential, permissions,
@@ -465,22 +462,6 @@ CollabApi { open(docId) → CollabSession { ydoc, awareness, user, state, loaded
   seconds; nothing when it is here, else a promise for when it is (`prefetchDoc` calls it) */ }
 VaultApi { folder, mcp: { status, setEnabled } | null, settings: { get, current, set(FolderSettingsPatch),
   subscribe } | null }   // a folder workspace (desktop); FolderSettings, McpServerStatus
-AgentsApi { list() → AgentInfo[] { id, name, keyName, hasKey, signIn, options: ChatOption[] { id,
-  name, category, value, choices } /* its models, once it has run here */ },
-  setKey(agentId, key | null),
-  chats: Observable<ChatSummary[] { id, title, agentId, updatedAt, options }>,
-  create(agentId, options?) → ChatSummary, setOption(chatId, optionId, value),
-  rename(chatId, title), remove(chatId), chat(chatId) → Observable<ChatState>,
-  messages(chatId) → Observable<ChatMessage[] { id, role: user | agent, text, at }>,
-  read(chatId) → Promise<ChatMessage[]>,
-  send({ chatId, agentId, text }), cancel(chatId), permit(chatId, requestId, optionId | null) }
-  //   chats with coding agents on this computer (desktop folder windows; src/agents.ts). A chat
-  //   is not a page. ChatState { chatId, agentId, status: idle | starting | working | waiting |
-  //   error, text /* the message being written */, tools: ChatTool[] { id, title, status, name
-  //   /* "create_doc" */, subject /* a title, a query */, docId } /* this turn's, or the last one's */,
-  //   pages: ChatPage[] { id, change: created | edited | trashed }, turn { startedAt, endedAt |
-  //   null }, permission, error { kind: not-installed | auth | failed, message }, sessionIds
-  //   /* for history.undoSession */ }. The types repeat @lydie/agents' service contract.
 TEAMSPACES_UI (false: hidden for the alpha; the one switch), teamspacesShown(teamspaces) /* the
   switch, or `workspace.teamspaces` rows other than one default teamspace */,
   useTeamspacesShown(), spaceName(teamspace, shown) /* "Workspace" for the default one while

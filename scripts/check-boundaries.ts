@@ -21,14 +21,7 @@ const ALL_BELOW_APP = [
 ];
 
 // Apps are composition roots: they wire the host, the data layer and the built-in plugin set.
-const APP_SHELL = [
-  ...ALL_BELOW_APP,
-  "@lydie/app",
-  "@lydie/bridge-fs",
-  "@lydie/sync",
-  "@lydie/sdk",
-  "@lydie/agents",
-];
+const APP_SHELL = [...ALL_BELOW_APP, "@lydie/app", "@lydie/bridge-fs", "@lydie/sync", "@lydie/sdk"];
 
 export const ALLOWED_INTERNAL: Record<string, readonly string[]> = {
   "@lydie/contract": [],
@@ -51,7 +44,6 @@ export const ALLOWED_INTERNAL: Record<string, readonly string[]> = {
     "@lydie/markdown",
     "@lydie/connectors-sdk",
   ],
-  "@lydie/agents": ["@lydie/platform"],
   "@lydie/mcp-local": ["@lydie/contract", "@lydie/runtime", "@lydie/store", "@lydie/bridge-fs"],
   "@lydie/cli": [
     "@lydie/contract",

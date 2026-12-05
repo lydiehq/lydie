@@ -22,7 +22,6 @@
       },
       "devDependencies": {
         "@babel/core": "catalog:",
-        "@lydie/agents": "workspace:*",
         "@lydie/app": "workspace:*",
         "@lydie/bridge-fs": "workspace:*",
         "@lydie/contract": "workspace:*",
@@ -54,7 +53,6 @@
       "name": "@lydie/web",
       "version": "2.0.0-alpha.8",
       "dependencies": {
-        "@lydie/agents": "workspace:*",
         "@lydie/app": "workspace:*",
         "@lydie/bridge-fs": "workspace:*",
         "@lydie/contract": "workspace:*",
@@ -65,7 +63,6 @@
         "@lydie/plugin-api": "workspace:*",
         "@lydie/plugin-backlinks": "workspace:*",
         "@lydie/plugin-changelog": "workspace:*",
-        "@lydie/plugin-chats": "workspace:*",
         "@lydie/plugin-connectors": "workspace:*",
         "@lydie/plugin-databases": "workspace:*",
         "@lydie/plugin-document-tree": "workspace:*",
@@ -123,17 +120,6 @@
         "tailwindcss": "catalog:",
         "three": "^0.187.0",
         "vite": "catalog:",
-      },
-    },
-    "packages/agents": {
-      "name": "@lydie/agents",
-      "version": "0.0.0",
-      "dependencies": {
-        "@lydie/platform": "workspace:*",
-      },
-      "devDependencies": {
-        "@types/bun": "catalog:",
-        "@types/node": "catalog:",
       },
     },
     "packages/app": {
@@ -457,7 +443,6 @@
       "dependencies": {
         "@fontsource-variable/inter": "^5.3.0",
         "@internationalized/date": "^3.12.4",
-        "@pierre/words": "0.3.0",
         "clsx": "^2.1.1",
         "motion": "catalog:",
         "pdfjs-dist": "^6.5.438",
@@ -523,23 +508,6 @@
     },
     "plugins/changelog": {
       "name": "@lydie/plugin-changelog",
-      "version": "0.0.0",
-      "dependencies": {
-        "@lydie/plugin-api": "workspace:*",
-      },
-      "devDependencies": {
-        "@types/bun": "catalog:",
-        "@types/react": "catalog:",
-        "@types/react-dom": "catalog:",
-        "react": "catalog:",
-        "react-dom": "catalog:",
-      },
-      "peerDependencies": {
-        "react": "catalog:",
-      },
-    },
-    "plugins/chats": {
-      "name": "@lydie/plugin-chats",
       "version": "0.0.0",
       "dependencies": {
         "@lydie/plugin-api": "workspace:*",
@@ -1222,8 +1190,6 @@
 
     "@lifeomic/attempt": ["@lifeomic/attempt@3.1.0", "", {}, "sha512-QZqem4QuAnAyzfz+Gj5/+SLxqwCAw2qmt7732ZXodr6VDWGeYLG6w1i/vYLa55JQM9wRuBKLmXmiZ2P0LtE5rw=="],
 
-    "@lydie/agents": ["@lydie/agents@workspace:packages/agents"],
-
     "@lydie/app": ["@lydie/app@workspace:packages/app"],
 
     "@lydie/bridge-fs": ["@lydie/bridge-fs@workspace:packages/bridge-fs"],
@@ -1253,8 +1219,6 @@
     "@lydie/plugin-backlinks": ["@lydie/plugin-backlinks@workspace:plugins/backlinks"],
 
     "@lydie/plugin-changelog": ["@lydie/plugin-changelog@workspace:plugins/changelog"],
-
-    "@lydie/plugin-chats": ["@lydie/plugin-chats@workspace:plugins/chats"],
 
     "@lydie/plugin-connectors": ["@lydie/plugin-connectors@workspace:plugins/connectors"],
 
@@ -1403,8 +1367,6 @@
     "@peculiar/utils": ["@peculiar/utils@2.0.3", "", { "dependencies": { "tslib": "^2.8.1" } }, "sha512-+oL3HPFRIZ1St2K50lWCXiioIgSoxzz7R1J3uF6neO2yl1sgmpgY6XXJH4BdpoDkMWznQTeYF6oWNDZLCdQ4eQ=="],
 
     "@peculiar/webcrypto": ["@peculiar/webcrypto@1.7.2", "", { "dependencies": { "@peculiar/asn1-schema": "^2.7.0", "@peculiar/json-schema": "^1.1.12", "@peculiar/utils": "^2.0.2", "tslib": "^2.8.1", "webcrypto-core": "^1.9.2" } }, "sha512-ktTSACRJ5WdpfjHjFT2EWJQQPacGv1cPCDfEbdmpAHOxdFiYqPe4lfnXGA3D8Dg9/0kHPYSvyRlgujIOVlTdvQ=="],
-
-    "@pierre/words": ["@pierre/words@0.3.0", "", { "peerDependencies": { "@pierre/highlights": ">=0.5.1", "react": "^18.3.1 || ^19.0.0", "react-dom": "^18.3.1 || ^19.0.0" }, "optionalPeers": ["@pierre/highlights", "react", "react-dom"] }, "sha512-k38qoYj0eUCr+vGQlXlSer78q5EeG7rSge9b2ADBFvLQ0L+OJH5zAdgdgm1jqkFq2Q6zXUuBkZWB5nQgPy2iUQ=="],
 
     "@pnpm/deps.graph-sequencer": ["@pnpm/deps.graph-sequencer@1100.0.1", "", {}, "sha512-pOr5+q1fLYKwFN3LAJuGZEnfXDcQ73zqgDHMtGy+K+uIoUqyY+6MeDCWFwfu+4EFuq76I5EPFofoNAI+Bmmq4A=="],
 

@@ -67,15 +67,12 @@ useTitleBarInset(platform), titleBarInset
 
 ## Design notes
 
-- **Layers** (`shell/Layers.tsx`): `layer` contributions, each in its own boundary, rendered over
-  the panes and under the overlays, dialogs and toasts (the chats plugin's docked chats).
 - **Plugin scope** (`host/scope.ts`, `host/plugin-storage.ts`, the plugins loop in `host/host.ts`):
   every plugin gets an app of its own (`appFor`, one object per plugin, made once; "core", the
   shell's, is `host.app`). It shares the host's members and has its own `storage` (keys under
   `plugin:<id>:`; `storage.shared` under `plugin:shared:`; listeners keyed by the stored key), and
   only what its `permissions` reach: `SERVICE_PERMISSIONS` maps every `HostServices` member
-  (account: "account"; vault: "vault"; agents: "agents"; collab and about:
-  everyone), "device"
+  (account: "account"; vault: "vault"; collab and about: everyone), "device"
   adds appLock, screenCapture, keepRunning, shortcuts and updater (when `capabilities.updater`), and
   `plugins.setEnabled` throws without "plugins".
   The shell has everything. Contributions are stored scoped (`scopeContribution`): every callback

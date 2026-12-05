@@ -596,14 +596,6 @@ export type HomeLeadDef = {
   component: ComponentType<{ tab: TabInfo }>;
 };
 
-// Something over the whole window that is always there, whatever the tabs show (small chats
-// docked in a corner). It places itself (`fixed`); it should take no room while it has nothing
-// to show.
-export type LayerDef = {
-  id: string;
-  component: ComponentType;
-};
-
 // ---- Plugins
 
 export type PluginContext = {
@@ -629,7 +621,6 @@ export type PluginContext = {
   // Sources Settings → Import and export can import from.
   importers: { register(def: ImporterDef): Disposable };
   home: { register(def: HomeLeadDef): Disposable };
-  layers: { register(def: LayerDef): Disposable };
 };
 
 // What a plugin's app may reach beyond documents, views and its own storage. A plugin's app lacks
@@ -639,8 +630,7 @@ export type PluginContext = {
 // "device": the app lock, privacy mode, staying in the tray, system-wide shortcuts and app updates
 //   (`appLock`, `screenCapture`, `keepRunning`, `shortcuts`, `updater`).
 // "plugins": turning plugins on and off (`plugins.setEnabled`).
-// "agents": starting coding agents on this device and talking to them (`services.agents`).
-export type PluginPermission = "account" | "vault" | "device" | "plugins" | "agents";
+export type PluginPermission = "account" | "vault" | "device" | "plugins";
 
 export type PluginDef = {
   // Lower-case kebab-case, unique ("core" and "shared" are taken).
@@ -682,7 +672,6 @@ export type Contributions = {
   documentTree: DocumentTreeDef;
   importer: ImporterDef;
   home: HomeLeadDef;
-  layer: LayerDef;
 };
 
 export type ContributionKind = keyof Contributions;

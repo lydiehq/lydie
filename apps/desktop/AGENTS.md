@@ -8,7 +8,7 @@ Stack: Electron 45, electron-vite 6, electron-builder 26, electron-updater 6, @p
 ## May depend on
 
 `@lydie/app`, `@lydie/platform`, `@lydie/store`, `@lydie/bridge-fs`, `@lydie/mcp-local` (the embedded
-MCP server), `@lydie/agents` (chats with agents). `client/scripts/check-boundaries.ts` is authoritative and runs in CI.
+MCP server). `client/scripts/check-boundaries.ts` is authoritative and runs in CI.
 
 ## Layout
 
@@ -27,7 +27,6 @@ src/main/workspace-fs.ts      Electron-free: file operations confined to the win
 src/main/watcher.ts           @parcel/watcher subscription per window, batched to IPC
 src/main/services.ts          ServiceRegistry for main-process services (zod-validated)
 src/main/vaults.ts            VaultManager (one vault per folder) + backend/vault services routed by window
-src/main/agents.ts            Electron-free: the agents service over the window's vault (chats with agents)
 src/main/windows.ts           WindowManager: one window per scope, bounds, title bar, state events
 src/main/downloads.ts         Electron-free: which `will-download` items are the windows' own `downloads:save`
 src/main/{security,protocol,asset-path,menus,secrets,state-store,measure}.ts
@@ -106,40 +105,6 @@ e2e/                          Playwright-on-Electron tests against the built app
   `windows.state()` and `updater.state()` keep their identity: contextBridge clones every return
   value, which made `useSyncExternalStore` loop (React #185).
 
-## Chats with agents (src/main/agents.ts)
-
-- The agents service ("lydie-agents", `@lydie/agents/service`) in folder windows: the chats
-  (`chats`, `create`, `rename`, `remove`, `messages`), a turn (`send`, `cancel`, `permit`),
-  `agents`, `setKey`, and the `chats`, `chat` and `messages` streams, routed to the calling
-  window's vault (`chatHost`). The manager (`@lydie/agents`) is made with the first request, so
-  nothing of it is evaluated at start. A window on a cloud workspace has no chats yet.
-- A chat is not a page. A folder's chats are JSON files in `userData/chats/<hash of the folder's
-canonical path>/` (`chatsDirectory`, mode 0600): on this device, not in the folder (`.lydie/` is meant to
-  be synced), its database or its sync.
-- Each chat's agent is a child process, started in `userData/agents/<chat id>/` (empty: the agent
-  reaches the notes through MCP, not as files) with the login shell's PATH (macOS and Linux;
-  Windows uses the app's own environment, which has the user's PATH). Agents stop when their
-  vault closes (`VaultManager`'s `onClose`), which the quit path waits for, and after 15 minutes
-  with nothing to do; stopping one stops everything it started.
-- Windows: npm-installed agents (`npx`, `claude`, `codex`) are `.cmd` shims. `@lydie/agents`
-  finds the command with PATH and PATHEXT and runs a shim through `cmd.exe` with escaped
-  arguments, without a console window; nothing found is "not installed"
-  (`packages/agents/AGENTS.md`, "Starting an agent's process").
-- Each chat gets an MCP server of its own on 127.0.0.1 (`startHttpMcp`, a free port) with a token
-  made for it and kept in memory, closed with the agent. The folder's MCP toggle and its token file
-  are not touched. The server's sessions are the chat's history sessions.
-- `chatHost.changes` passes on the vault's events that carry a session (`workspaceChange`):
-  pages created, edited and moved to the trash by an agent, which a chat keeps when the session
-  is one of its own. A created page whose parent is a collection carries `rowOf` (looked up with
-  `database.get`), so a chat counts it on the collection.
-- What agents last said they offer (their models) is `userData/agents/options.json`
-  (`optionsCache`), so a model can be picked before an agent has started.
-- API keys: `secrets.json` under `agent-key:<agent id>` (the OS keychain encrypts it), read when an
-  agent starts and put in that process's environment (`ANTHROPIC_API_KEY`, …). `setKey` and the
-  agent list never return a key.
-- `LYDIE_AGENTS` (unpackaged only): a JSON list of agents instead of the built-in ones; the tests
-  use a scripted agent.
-
 ## Hosted windows (src/main/hosted.ts)
 
 - Windows open from the stored session (`session.load()`): the token and user read from the
@@ -192,11 +157,6 @@ bun run test:e2e          # trackpad addon + electron-vite build, then bun test 
                           # second-instance.e2e.ts: Lydie started again opens a folder path,
                           #   a new window (--new-window), or nothing
                           # keep-running.e2e.ts: staying in the tray (Windows and Linux)
-                          # chat.e2e.ts: the home page's box, a message to a scripted agent (LYDIE_AGENTS),
-                          #   the chat in the sidebar and not among the notes, a page the agent
-                          #   writes opening beside the chat (through the chat's MCP server), a
-                          #   permission answered, the model picked, the chat docked in the corner,
-                          #   still there after a restart, saved as a page, deleted
 bun run dist:mac          # unsigned (ad-hoc) arm64 Lydie.app in dist/mac-arm64/, no dmg/zip
 bun scripts/check-release.ts [--arch arm64,x64] [--signed]   # checks dist/ after packaging and
                           # copies the release files to dist/release/ (used by the release workflow)
@@ -223,7 +183,7 @@ windows shown inactive and never focused, no background throttling, and Chromium
 `disable-backgrounding-occluded-windows` and `disable-renderer-backgrounding`, without which a
 covered window gets no frames and closing dialogs never finish; the e2e launches set it through
 `e2e/env.ts`, `LYDIE_E2E_FOREGROUND=1` turns it off to watch a run), `LYDIE_USER_DATA` (profile
-directory; dev uses "Lydie Dev"), `LYDIE_AGENTS` (unpackaged only: the agents chats offer, as JSON), `LYDIE_WEB_URL` (dev UI URL, unpackaged only), `LYDIE_WEB_DIST` (another web build served over
+directory; dev uses "Lydie Dev"), `LYDIE_WEB_URL` (dev UI URL, unpackaged only), `LYDIE_WEB_DIST` (another web build served over
 the app scheme, unpackaged only; e2e), `LYDIE_MEASURE*`,
 `LYDIE_DISABLE_UPDATER`, `LYDIE_MEASURE_UPDATE`; at package time `LYDIE_UPDATE_REPO` (owner/repo of the GitHub
 releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no feed),

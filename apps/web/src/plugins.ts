@@ -1,8 +1,7 @@
 import { accountPlugin } from "@lydie/plugin-account";
-import type { HostServices, PluginDef } from "@lydie/plugin-api";
+import type { PluginDef } from "@lydie/plugin-api";
 import { backlinksPlugin } from "@lydie/plugin-backlinks";
 import { changelogPlugin } from "@lydie/plugin-changelog";
-import { chatsPlugin } from "@lydie/plugin-chats";
 import { connectorsPlugin } from "@lydie/plugin-connectors";
 import { databasesPlugin } from "@lydie/plugin-databases";
 import { documentTreePlugin } from "@lydie/plugin-document-tree";
@@ -30,17 +29,6 @@ import { vimPlugin } from "@lydie/plugin-vim";
 import { widgetsPlugin } from "@lydie/plugin-widgets";
 
 import { lazyPlugin } from "./lazy-plugin.ts";
-
-// Not out yet: loaded only for a Lydie admin (`AccountUser.admin`), and in the end-to-end builds.
-// For everyone else they are not started and not listed in Settings → Plugins.
-const ADMIN_ONLY = new Set([chatsPlugin.id]);
-
-export function pluginsFor(services: HostServices): PluginDef[] {
-  if (import.meta.env.VITE_LYDIE_E2E === "1") return plugins;
-  const state = services.account?.state.get();
-  const admin = state !== undefined && state.status !== "signed-out" && state.user.admin === true;
-  return admin ? plugins : plugins.filter((plugin) => !ADMIN_ONLY.has(plugin.id));
-}
 
 // Their own chunks: the settings window and the hosted team, sharing and publishing UIs.
 const settingsPlugin = lazyPlugin(
@@ -117,7 +105,6 @@ export const plugins: PluginDef[] = [
   versionsPlugin,
   pageDecorPlugin,
   quickCapturePlugin,
-  chatsPlugin,
   mentionsPlugin,
   settingsPlugin,
   importNotionPlugin,
@@ -134,13 +121,12 @@ export const plugins: PluginDef[] = [
 ];
 
 // For a workspace that is only being tried (`try.tsx`): without what needs an account, talks to
-// us, brings a person's own notes in, or is not out yet.
+// us, or brings a person's own notes in.
 const NOT_IN_TRY = new Set([
   "account",
   "team",
   "sharing",
   "publishing",
-  "chats",
   "feedback",
   "changelog",
   "import-notion",

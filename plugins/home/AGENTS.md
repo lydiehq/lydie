@@ -22,8 +22,7 @@ Registers the view for `/` ("Home"), so it is the new-tab page, the command "Go 
 and a "Home" sidebar entry (order 2; `aria-current` while the focused tab is the
 home page; click opens here, Mod-click in a new tab). It answers "where was I" and "where do I write this":
 
-- **A lead from another feature** (`home` contributions, e.g. the chats plugin's box to ask an
-  agent): the first one whose `when` allows it takes the place of the find box. The sections
+- **A lead from another feature** (`home` contributions): the first one whose `when` allows it takes the place of the find box. The sections
   under it stay.
 - **Find box** (focused when the tab is): title matches first (fuzzy on title or path + title, lifted
   by recent opens here; `rankTitles`), then full-text hits (`doc.search`) not already listed, then
