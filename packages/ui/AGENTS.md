@@ -295,7 +295,7 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   `useReducedMotion()`, and a gliding scroll takes `behavior: smoothScroll()`; never the media query
   alone or `motion/react`'s hook, which miss the setting.
 - **CSS**: `@lydie/ui/styles.css` (theme tokens: neutral oklch grays, `surface` and `elevated`,
-  Inter Variable, 14 px `--text-sm`, shadows surface/container/popover/document-icon/depth, colour `paper`; checkbox
+  Inter Variable, 14 px `--text-sm`, shadows surface/control/container/popover/document-icon/depth (`shadow-control` is `shadow-surface` with the stronger `--control-ring` hairline in dark mode, for checkboxes), colour `paper`; checkbox
   animation; `icon-muted` utility; `surface-depth` utility (a hairline `--depth-border`,
   `bg-clip-padding` and the layered `shadow-depth`; dark values in `dark.css`; `--depth-shine` is
   a top edge catching the light, brighter than the hairline in dark mode only), used by secondary

@@ -42,11 +42,11 @@ const styles = tv({
   variants: {
     isSelected: {
       false:
-        "border-gray-950/20 bg-surface shadow-xs group-hover:border-gray-950/30 group-pressed:border-gray-950/40",
+        "border-gray-950/20 bg-surface shadow-xs group-hover:border-gray-950/30 group-pressed:border-gray-950/40 dark:border-white/40 dark:group-hover:border-white/50 dark:group-pressed:border-white/60",
       true: "border-transparent bg-gray-800 text-surface group-hover:bg-gray-700 group-pressed:bg-gray-600 forced-colors:bg-[Highlight]!",
     },
     isInvalid: {
-      true: "border-red-500 ring-3 ring-red-500/20 forced-colors:border-[Mark]!",
+      true: "border-red-500 dark:border-red-500 ring-3 ring-red-500/20 forced-colors:border-[Mark]!",
     },
     isDisabled: {
       true: "opacity-50 forced-colors:border-[GrayText]!",

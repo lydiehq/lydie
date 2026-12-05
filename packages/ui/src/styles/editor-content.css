@@ -313,7 +313,7 @@
     height: calc(var(--spacing) * 4);
     border-radius: var(--radius-sm);
     background-color: var(--color-surface);
-    box-shadow: var(--shadow-surface);
+    box-shadow: var(--shadow-control);
     outline: 0 solid var(--color-blue-600);
     outline-offset: 2px;
     transition: all 200ms;
