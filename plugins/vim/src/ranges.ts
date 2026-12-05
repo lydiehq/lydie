@@ -126,8 +126,13 @@ function paragraphs(doc: ProseMirrorNode, text: string): Slice {
 // Puts a register that is not whole lines at a position; returns the last cell of it.
 export function putChars(tr: Transaction, register: Register, at: number): number {
   const block = blockAt(tr.doc, at);
-  if (block?.node.type.spec.code || !register.slice) tr.insertText(register.text, at);
-  else tr.replaceRange(at, at, register.slice);
+  const code = Boolean(block?.node.type.spec.code);
+  if (!code && register.slice) tr.replaceRange(at, at, register.slice);
+  else if (!code && register.text.includes("\n")) {
+    // Text from outside with line breaks: each line a paragraph, the first and last joined on.
+    const lines = paragraphs(tr.doc, register.text).content;
+    tr.replaceRange(at, at, new Slice(lines, 1, 1));
+  } else tr.insertText(register.text, at);
   return cellBefore(tr.doc, tr.mapping.map(at, 1));
 }
 
