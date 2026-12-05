@@ -169,13 +169,16 @@ describe("synced blocks", () => {
     await page.keyboard.press("Escape");
 
     // Text typed in the original shows in the copy.
-    await inner(synced().first()).click();
-    await page.keyboard.press(`${MOD}+End`);
+    const original = synced().first();
+    await original.getByText("Water plants", { exact: true }).click();
+    await until(async () => await caretIn(original), 3000, "caret in the original");
+    await page.keyboard.press("End");
     await page.keyboard.press("Enter");
     await page.keyboard.type("Feed cat", { delay: 5 });
+    await original.getByText("Feed cat", { exact: true }).waitFor();
     await page.waitForTimeout(800);
     await openNote("Copy");
-    await synced().first().getByText("Feed cat").waitFor();
+    await synced().first().getByText("Feed cat", { exact: true }).waitFor();
   });
 
   test("arrow keys move the caret in and out of a synced block", async () => {

@@ -129,6 +129,7 @@ test("every listed tool runs with a minimal valid input and returns a well-forme
     delete_doc: () => ({ id: toDelete.id }),
     restore_doc: () => ({ id: toDelete.id }),
     update_doc: () => ({ id: doc.id, title: "Fixture 2" }),
+    create_synced_block: () => ({ id: doc.id, markdown: "- [ ] Shared" }),
     fetch_doc: () => ({ id: doc.id }),
     list_docs: () => ({}),
     search: () => ({ query: "Original" }),
