@@ -513,7 +513,7 @@ describe.skipIf(!up)("team and sharing", () => {
     await field.fill(gus);
     await share.getByRole("button", { name: "Invite" }).click();
     await a.getByText(`Invitation sent to ${gus}`).waitFor({ timeout: 20_000 });
-    await share.getByRole("button", { name: "Done" }).click();
+    await a.keyboard.press("Escape");
     const g = await acceptInvitation(gus);
     expect(g).not.toBeNull();
     await item(g!, "Guest brief").waitFor({ timeout: 30_000 });

@@ -64,7 +64,8 @@ function LevelSelect({
       aria-label={label}
       variant={variant}
       size={size}
-      className={variant === "field" ? "w-36" : undefined}
+      // Not under the field's min-w-[150px], or the field overflows into the gap after it.
+      className={variant === "field" ? "w-40" : undefined}
       isDisabled={isDisabled}
       selectedKey={value}
       onSelectionChange={(key) => onChange(key as AccessLevel | "remove")}
@@ -273,9 +274,6 @@ export function ShareDialog({ close, props }: { close: () => void; props: unknow
           <Heading slot="title" className="grow truncate text-base font-medium text-gray-900">
             Share “{title || "Untitled"}”
           </Heading>
-          <Button size="sm" variant="ghost" onPress={close}>
-            Done
-          </Button>
         </div>
         <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4">
           {!info && sharing.isLoading && <LoadingState />}
@@ -285,7 +283,7 @@ export function ShareDialog({ close, props }: { close: () => void; props: unknow
           {info && (
             <>
               {canManage ? (
-                <form onSubmit={(event) => void invite(event)} className="flex flex-col gap-1">
+                <form onSubmit={(event) => void invite(event)} className="relative">
                   <div className="flex items-center gap-2">
                     {/* sm throughout, the Invite button's height. */}
                     {/* Focus stays in the field, which drives the suggestions below through
@@ -300,6 +298,9 @@ export function ShareDialog({ close, props }: { close: () => void; props: unknow
                       aria-controls={open ? listId : undefined}
                       aria-activedescendant={open ? `${listId}-${index}` : undefined}
                       autoComplete="off"
+                      data-1p-ignore
+                      data-bwignore
+                      data-lpignore="true"
                       placeholder={findOrAdd}
                       value={query}
                       onChange={(event) => setQuery(event.currentTarget.value)}
@@ -322,7 +323,8 @@ export function ShareDialog({ close, props }: { close: () => void; props: unknow
                       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the combobox's popup
                       role="listbox"
                       aria-label="Suggestions"
-                      className="flex flex-col rounded-md p-1 ring ring-gray-950/8"
+                      // Over what follows, like a popover, so the dialog does not move as you type.
+                      className="absolute inset-x-0 top-full z-10 mt-1 flex flex-col rounded-lg bg-elevated p-1 shadow-popover"
                     >
                       {candidates.map((c, i) => (
                         // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- keys and focus stay in the combobox
@@ -358,14 +360,6 @@ export function ShareDialog({ close, props }: { close: () => void; props: unknow
                       ))}
                     </div>
                   )}
-                  {EMAIL.test(query.trim()) &&
-                    !navigated &&
-                    !people.some((m) => m.email?.toLowerCase() === query.trim().toLowerCase()) && (
-                      <p className="text-xs text-gray-500">
-                        Press Enter to invite {query.trim()}. Someone outside the workspace joins as
-                        a guest and sees only this page.
-                      </p>
-                    )}
                 </form>
               ) : (
                 <p className="rounded-md bg-gray-50 p-2 text-xs text-gray-600">

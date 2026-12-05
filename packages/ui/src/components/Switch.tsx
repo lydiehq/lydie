@@ -11,11 +11,11 @@ export interface SwitchProps extends Omit<AriaSwitchProps, "children"> {
 // Also drawn by a menu item with `indicator="switch"`.
 export const switchTrack = tv({
   extend: focusRingFor,
-  base: "relative flex h-4 w-7 px-px items-center shrink-0 cursor-default rounded-full transition duration-200 ease-in-out border border-transparent",
+  base: "relative flex h-4.5 w-7.5 items-center shrink-0 cursor-default rounded-full transition duration-200 ease-in-out border border-transparent",
   variants: {
     // On, the track is the primary button's flat gray.
     isSelected: {
-      false: "bg-gray-400 group-pressed:bg-gray-500",
+      false: "bg-gray-950/15 group-hovered:bg-gray-950/20 group-pressed:bg-gray-950/25",
       // react-aria's hover, not :hover, so a disabled switch does not lighten under the pointer.
       true: "bg-gray-800 group-hovered:bg-gray-700 group-pressed:bg-gray-600 forced-colors:bg-[Highlight]!",
     },
@@ -26,13 +26,13 @@ export const switchTrack = tv({
   },
 });
 
-// Raised (`surface-depth` on the elevated fill) and round, in both states.
+// Raised (`surface-depth` on the elevated fill) and round, filling the track's height.
 export const switchHandle = tv({
-  base: "surface-depth surface-sheen h-3 w-3 transform rounded-full bg-elevated outline -outline-offset-1 outline-transparent transition duration-200 ease-in-out",
+  base: "surface-depth surface-sheen size-4 transform rounded-full bg-elevated outline -outline-offset-1 outline-transparent transition duration-200 ease-in-out",
   variants: {
     isSelected: {
       false: "translate-x-0",
-      true: "translate-x-full",
+      true: "translate-x-3",
     },
     isDisabled: {
       true: "forced-colors:outline-[GrayText]",
