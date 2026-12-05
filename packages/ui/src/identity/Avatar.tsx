@@ -2,9 +2,11 @@ import clsx from "clsx";
 import { useId } from "react";
 import type { CSSProperties } from "react";
 
+import { AGENT_MARKS } from "./agent-marks";
+import type { AgentMark } from "./agent-marks";
 import { MARK_PATH, SQUIRCLE_PATH } from "./cut";
 import { ScribbleIcon } from "./Scribble";
-import { agentScribbleFor } from "./scribbles";
+import { agentScribbleFor, SCRIBBLE_PAPER, scribbleOutline } from "./scribbles";
 
 // Who did something, at a glance: the shape says what kind of thing it is (a person is a circle, a
 // place a squircle), the drawing who it is (people and places get doodles, agents a sparkle,
@@ -62,16 +64,18 @@ type BotAvatarProps = {
   seed: string;
   // The app's own logo, when it registered one.
   logo?: string | null | undefined;
+  // A mark we have for the app, when it registered no logo.
+  mark?: AgentMark | null | undefined;
   // The person it acted for, as a small badge in the corner.
   behalf?: { seed: string; image?: string | null | undefined } | null | undefined;
   size?: number;
   className?: string | undefined;
 };
 
-// An agent acting in the workspace (an MCP client, an API token, the CLI): its logo, or a
-// hand-drawn sparkle in its own pen on the people's paper. With `behalf`, the person it worked
-// for sits in a cut-out at the bottom right.
-export function BotAvatar({ seed, logo, behalf, size = 32, className }: BotAvatarProps) {
+// An agent acting in the workspace (an MCP client, an API token, the CLI): its logo, its mark in
+// the brand's colour on the people's paper, or a hand-drawn sparkle in its own pen on that paper.
+// With `behalf`, the person it worked for sits in a cut-out at the bottom right.
+export function BotAvatar({ seed, logo, mark, behalf, size = 32, className }: BotAvatarProps) {
   const badge = Math.max(10, Math.round(size * 0.5));
   // The badge hangs a little off the corner; the cut-out leaves a gap of about 1.5 px round it.
   const overhang = Math.round(badge * 0.18);
@@ -97,6 +101,8 @@ export function BotAvatar({ seed, logo, behalf, size = 32, className }: BotAvata
             height={size}
             className="rounded-full bg-elevated object-cover"
           />
+        ) : mark ? (
+          <MarkOnPaper mark={mark} size={size} />
         ) : (
           <ScribbleIcon choice={agentScribbleFor(seed)} size={size} shape="circle" />
         )}
@@ -110,6 +116,24 @@ export function BotAvatar({ seed, logo, behalf, size = 32, className }: BotAvata
         />
       )}
     </span>
+  );
+}
+
+function MarkOnPaper({ mark, size }: { mark: AgentMark; size: number }) {
+  const { color, path } = AGENT_MARKS[mark];
+  return (
+    <svg
+      viewBox="0 0 100 100"
+      width={size}
+      height={size}
+      style={{ width: size, height: size }}
+      aria-hidden
+      data-agent-mark={mark}
+      className="shrink-0"
+    >
+      <path d={scribbleOutline("circle")} fill={SCRIBBLE_PAPER} />
+      <path d={path} fill={color} transform="translate(23 23) scale(2.25)" />
+    </svg>
   );
 }
 

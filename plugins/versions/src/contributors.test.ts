@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import type { Activity, Actor } from "@lydie/plugin-api";
 
 import {
+  aboutOf,
   contributorsOf,
   othersWorkedOn,
   whoIs,
@@ -52,6 +53,69 @@ describe("contributorsOf", () => {
     expect(list[0]!.lastAt).toBe("2026-11-16T13:00:00Z");
     // In the order work is told, whatever the order it came in.
     expect(list[1]!.types).toEqual(["doc.created", "doc.bodyUpdated"]);
+    expect(list[1]!.work).toEqual([
+      { label: "Created the page", lastAt: "2026-11-16T09:00:00Z" },
+      { label: "Edited", lastAt: "2026-11-16T12:00:00Z" },
+    ]);
+  });
+
+  it("counts an agent's sessions, and says it changed the page when no line fits", () => {
+    const [entry] = contributorsOf([
+      { ...row(claude, "attachment.created", "2026-11-16T09:00:00Z"), sessionId: "a" },
+      { ...row(claude, "attachment.created", "2026-11-16T10:00:00Z"), sessionId: "b" },
+      { ...row(claude, "attachment.created", "2026-11-16T11:00:00Z"), sessionId: "b" },
+    ]);
+    expect(entry!.sessions).toBe(2);
+    expect(entry!.work).toEqual([{ label: "Changed the page", lastAt: "2026-11-16T11:00:00Z" }]);
+  });
+});
+
+describe("aboutOf", () => {
+  const people = new Map([
+    ["maya", { name: "Maya Lindqvist", email: "maya@example.com", image: null, role: "admin" }],
+    ["jonas", { name: "Jonas Berg", email: null, image: null, role: "member" }],
+  ] as const);
+  const about = (actor: Actor, me: string, sessions: string[] = []) =>
+    aboutOf(
+      contributorsOf(
+        sessions.length > 0
+          ? sessions.map((s) => ({
+              ...row(actor, "doc.bodyUpdated", "2026-11-16T10:00:00Z"),
+              sessionId: s,
+            }))
+          : [row(actor, "doc.bodyUpdated", "2026-11-16T10:00:00Z")],
+      )[0]!,
+      people,
+      me,
+    );
+
+  it("says a person's role and email", () => {
+    expect(about({ type: "user", id: "maya" }, "jonas")).toEqual({
+      kind: "Person",
+      lines: ["Admin of this workspace", "maya@example.com"],
+    });
+    expect(about({ type: "user", id: "gone" }, "jonas").lines).toEqual([
+      "No longer in this workspace",
+    ]);
+    expect(about(you, "local").lines).toEqual(["You, on this computer"]);
+  });
+
+  it("says whom an app works for, and in how many sessions", () => {
+    expect(about(claude, "jonas", ["a", "b"])).toEqual({
+      kind: "App",
+      lines: ["Works for Maya Lindqvist · 2 sessions"],
+    });
+    expect(about(claude, "maya").lines).toEqual(["Works for you"]);
+    const token: Actor = { type: "agent", app: "api-token", id: "t1", onBehalfOf: "maya" };
+    expect(about(token, "maya").lines).toEqual(["Your personal API token"]);
+    expect(about(token, "jonas").lines).toEqual(["Maya Lindqvist's personal API token"]);
+  });
+
+  it("tells file sync from Lydie's own changes", () => {
+    expect(about(sync, "local")).toEqual({
+      kind: "Automatic",
+      lines: ["Changes made to the folder's files outside Lydie"],
+    });
   });
 });
 
@@ -108,6 +172,7 @@ describe("whoIs", () => {
       avatar: {
         kind: "agent",
         seed: "agent:claude-code",
+        mark: "claude",
         behalf: { seed: "maya", image: null },
       },
     });

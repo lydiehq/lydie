@@ -27,6 +27,7 @@ describe("authorOf", () => {
     expect(authorOf("agent:Claude-Code:a1:u1", one).avatar).toEqual({
       kind: "agent",
       seed: "agent:claude-code",
+      mark: "claude",
       behalf: null,
     });
     expect(authorOf("agent:claude-code:a1:u1", two).avatar).toMatchObject({

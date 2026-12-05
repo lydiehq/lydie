@@ -136,7 +136,9 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   96 px with "Choose a doodle" and "Draw your own"; props `seed`, `image`, `shape`, `title`,
   `description`, `onSave(image)` (a rejection keeps the editor open), `readOnly`; the
   account's avatar and a workspace's picture), `BotAvatar` (an agent: an MCP client, API token or the CLI;
-  `logo` if it has one, else a hand-drawn sparkle in a pen on the people's paper,
+  `logo` if it has one, else `mark` (one of `AGENT_MARKS`, `identity/agent-marks.ts`: Claude,
+  Cursor, Windsurf, Zed, Gemini, OpenCode, paths from Simple Icons, CC0; drawn in the brand's
+  colour on the people's paper, `data-agent-mark`), else a hand-drawn sparkle in a pen on that paper,
   `agentScribbleFor(seed)`, one of `AGENT_SCRIBBLES` (one sparkle, or a big and a small one), so it
   reads as a machine at 16 px and never passes for a person; `behalf` puts the person it worked
   for in a cut-out at the bottom right), `LydieAvatar` (the system: the white mark on the

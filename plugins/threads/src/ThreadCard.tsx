@@ -34,7 +34,7 @@ export function AuthorAvatar({ author, size = 20 }: { author: Author; size?: num
   if (avatar.kind === "person")
     return <Avatar seed={avatar.seed} image={avatar.image} size={size} />;
   if (avatar.kind === "agent") {
-    return <BotAvatar seed={avatar.seed} behalf={avatar.behalf} size={size} />;
+    return <BotAvatar seed={avatar.seed} mark={avatar.mark} behalf={avatar.behalf} size={size} />;
   }
   return <LydieAvatar size={size} />;
 }

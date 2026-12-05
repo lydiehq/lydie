@@ -2,7 +2,7 @@
 // session folded with its Undo, hosted windows reading the server, and an older server.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 
-import { BackendProvider, HostProvider } from "@lydie/plugin-api";
+import { activityPathFor, actorRef, BackendProvider, HostProvider } from "@lydie/plugin-api";
 import type { Activity, Backend, HostBridge, LiveState } from "@lydie/plugin-api";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
@@ -66,7 +66,10 @@ function answer(id: string): unknown {
   throw new Error(`unexpected ${id}`);
 }
 
-function show(mode: "local" | "synced" = "local") {
+function show(
+  mode: "local" | "synced" = "local",
+  page: { path?: string; navigate?: (path: string | null) => void } = {},
+) {
   const info = { mode, workspaceId: WS, persistent: true };
   const backend = {
     info,
@@ -120,7 +123,7 @@ function show(mode: "local" | "synced" = "local") {
   return render(
     <BackendProvider backend={backend}>
       <HostProvider host={host}>
-        <ActivityPage />
+        <ActivityPage {...page} />
       </HostProvider>
     </BackendProvider>,
   );
@@ -223,4 +226,21 @@ test("an error can be retried, and an empty log says so", async () => {
   fail = false;
   await act(async () => fireEvent.click(retry));
   expect(await screen.findByText("No activity yet")).toBeDefined();
+});
+
+test("a link to someone's activity filters by exactly their refs, until the filters change", async () => {
+  const navigated: (string | null)[] = [];
+  items = [
+    activity({ actor: claude, sessionId: "s1", type: "doc.renamed", lastAt: minutesAgo(5) }),
+  ];
+  show("local", {
+    path: activityPathFor([actorRef(claude)]),
+    navigate: (path) => navigated.push(path),
+  });
+  await screen.findByTestId("activity-list");
+  const lists = calls.filter((c) => c.id === "activity.list");
+  expect(lists).toHaveLength(1);
+  expect(lists[0]!.input).toMatchObject({ actors: ["agent:claude-code:s1:local"] });
+  fireEvent.click(screen.getByRole("button", { name: "Remove filter Person: Claude Code" }));
+  expect(navigated).toEqual([null]);
 });

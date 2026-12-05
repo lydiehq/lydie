@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, mock } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import {
+  AGENT_MARKS,
   AGENT_SCRIBBLES,
   agentScribbleFor,
   AvatarEditor,
@@ -38,6 +39,17 @@ describe("agents", () => {
     );
     expect(container.querySelector("img")?.getAttribute("src")).toBe("https://x/cursor.png");
     expect(container.querySelectorAll("[data-avatar]")).toHaveLength(1);
+  });
+
+  it("draws a known app's mark in its colour on the paper instead of the sparkle", () => {
+    const { container } = render(<BotAvatar seed="agent:claude-code" mark="claude" size={20} />);
+    const [paper, mark] = container.querySelectorAll("path");
+    expect(container.querySelector("[data-agent-mark]")?.getAttribute("data-agent-mark")).toBe(
+      "claude",
+    );
+    expect(paper?.getAttribute("fill")).toBe(SCRIBBLE_PAPER);
+    expect(mark?.getAttribute("fill")).toBe(AGENT_MARKS.claude.color);
+    expect(container.querySelector("g")).toBeNull();
   });
 });
 
