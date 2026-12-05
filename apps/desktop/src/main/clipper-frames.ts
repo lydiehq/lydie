@@ -2,9 +2,9 @@
 // machine's byte order, then that many bytes of UTF-8 JSON. Electron-free.
 import { endianness } from "node:os";
 
-// What the app reads in one message. A capture is at most 200,000 characters of Markdown, a few
-// times that once escaped as JSON and encoded; browsers allow 64 MiB to a host.
-export const MAX_INBOUND_FRAME = 8 * 1024 * 1024;
+// What the app reads in one message: an upload's file in base64 (at most 20 MiB) is the largest;
+// browsers allow 64 MiB to a host.
+export const MAX_INBOUND_FRAME = 24 * 1024 * 1024;
 // Browsers take at most 1 MB from a host.
 export const MAX_OUTBOUND_FRAME = 1024 * 1024;
 

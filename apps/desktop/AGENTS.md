@@ -337,13 +337,15 @@ with `LYDIE_CLIPPER_HOSTS`, so development and CI never touch a browser profile.
   `XDG_RUNTIME_DIR`/the temp folder when that path is too long for a socket address; on Windows a
   named pipe named after the profile. A connection's first message must carry the secret and an
   allowed extension (Chrome's origin argument, Firefox's add-on id), else it is dropped; messages
-  are capped at 8 MB and parsed with the contract's schemas. Only `hello`, `destinations`,
-  `capture` and `show`: nothing reads notes.
+  are capped at 24 MB (an image of up to 15 MB, in base64) and parsed with the contract's schemas.
+  Only `hello`, `destinations`, `upload`, `capture` and `show`: nothing reads notes.
 - **Folders** (`clipper-app.ts`): those open in windows, then the recent list (still on disk);
   ids are hashes of the path, so the extension can name nothing else. A clip runs `inbox.capture`
   on the folder's vault from `VaultManager` (held as `clipper:<folder>` for two minutes after),
-  as `agent(app "web-clipper")`, which the activity log shows as "Web Clipper". While the app lock
-  is on, no folders are listed and captures are refused.
+  as `agent(app "web-clipper")`, which the activity log shows as "Web Clipper". A clip's images
+  come first, one `upload` each (an image type, checked against its SHA-256), into the vault's
+  `Blob` (staged until the capture's `attachments` names them); a capture naming bytes that are not
+  there is refused. While the app lock is on, no folders are listed and nothing is stored.
 - **Lydie not running**: the relay answers with `userData/clipper/destinations.json` (the list
   the app last wrote; nothing while locked), and starts the app only when the extension saves to
   one (`open -g -j` on macOS; the executable or AppImage, detached and out of the browser's job,

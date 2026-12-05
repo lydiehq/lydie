@@ -4,7 +4,7 @@
 // change of `CLIPPER_NATIVE_PROTOCOL`.
 import { z } from "zod";
 
-import { inboxCapture } from "./operations/inbox.ts";
+import { CaptureAttachment, inboxCapture } from "./operations/inbox.ts";
 
 // The native messaging host's name: lowercase letters, digits, "_" and ".", as browsers require.
 export const CLIPPER_NATIVE_HOST = "co.lydie.clipper";
@@ -39,6 +39,9 @@ export const NativeCapture = z
   .omit({ workspaceId: true, time: true });
 export type NativeCapture = z.input<typeof NativeCapture>;
 
+// The largest file `upload` carries (a clip's image), before base64.
+export const CLIPPER_NATIVE_MAX_FILE = 15 * 1024 * 1024;
+
 const requestId = z.number().int().min(0);
 
 export const NativeRequest = z.discriminatedUnion("type", [
@@ -54,6 +57,15 @@ export const NativeRequest = z.discriminatedUnion("type", [
     type: z.literal("capture"),
     folderId: FolderDestination.shape.id,
     capture: NativeCapture,
+  }),
+  // A file's bytes, stored in the folder ahead of the capture that names it in `attachments`.
+  z.object({
+    id: requestId,
+    type: z.literal("upload"),
+    folderId: FolderDestination.shape.id,
+    contentType: CaptureAttachment.shape.contentType,
+    sha256: CaptureAttachment.shape.sha256,
+    base64: z.string().max(Math.ceil(CLIPPER_NATIVE_MAX_FILE / 3) * 4),
   }),
   // Brings the folder's window forward, opening one.
   z.object({ id: requestId, type: z.literal("show"), folderId: FolderDestination.shape.id }),
@@ -90,6 +102,7 @@ export type NativeResults = {
   hello: NativeHello;
   destinations: NativeDestinations;
   capture: NativeCaptured;
+  upload: Record<string, never>;
   show: Record<string, never>;
 };
 

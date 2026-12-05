@@ -137,7 +137,11 @@ async function start(options: ClipperOptions): Promise<Clipper | null> {
     },
     acquire: async (folder, holder) => {
       const host = await options.vaults.acquire(folder, holder);
-      return { workspaceId: host.vault.workspaceId, runtime: host.vault.runtime };
+      return {
+        workspaceId: host.vault.workspaceId,
+        runtime: host.vault.runtime,
+        blob: host.vault.blob,
+      };
     },
     release: (holder) => options.vaults.release(holder),
     show: options.show,

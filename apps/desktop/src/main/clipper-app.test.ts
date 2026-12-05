@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -50,7 +51,11 @@ function setup(options: { locked?: boolean; open?: string[] } = {}) {
     isDirectory: (path) => existsSync(path),
     acquire: async (folder, holder) => {
       const host = await vaults.acquire(folder, holder);
-      return { workspaceId: host.vault.workspaceId, runtime: host.vault.runtime };
+      return {
+        workspaceId: host.vault.workspaceId,
+        runtime: host.vault.runtime,
+        blob: host.vault.blob,
+      };
     },
     release: (holder) => vaults.release(holder),
     show: async (folder) => void shown.push(folder),
@@ -118,6 +123,60 @@ test("a clip becomes a page in the folder's inbox, by the web clipper", async ()
   timers.at(-1)!.fn();
   await manager!.release("check");
   expect(manager!.open()).toEqual([]);
+}, 20_000);
+
+test("a clip's images are uploaded first and become its files", async () => {
+  const { app, notes } = setup();
+  const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const upload = (hash: string, contentType = "image/png") =>
+    handleMessage(
+      app,
+      JSON.stringify({
+        id: 3,
+        type: "upload",
+        folderId: folderId(notes),
+        contentType,
+        sha256: hash,
+        base64: bytes.toString("base64"),
+      }),
+    );
+  expect(await upload("0".repeat(64))).toMatchObject({ ok: false, error: { code: "bad-request" } });
+  expect(await upload(sha256, "text/html")).toMatchObject({
+    ok: false,
+    error: { code: "bad-request" },
+  });
+  expect(await upload(sha256)).toEqual({ id: 3, ok: true, result: {} });
+
+  const capture = (filename: string, hash: string) =>
+    handleMessage(
+      app,
+      JSON.stringify({
+        id: 4,
+        type: "capture",
+        folderId: folderId(notes),
+        capture: {
+          title: `Post ${filename}`,
+          markdown: `![[${filename}]]\n\nA caption.\n`,
+          type: "post",
+          attachments: [{ filename, contentType: "image/png", size: bytes.length, sha256: hash }],
+        },
+      }),
+    );
+  expect(await capture("missing.png", "f".repeat(64))).toMatchObject({
+    ok: false,
+    error: { code: "bad-request" },
+  });
+  expect(await capture("sam-1.png", sha256)).toMatchObject({ ok: true });
+
+  const host = await manager!.acquire(notes, "check");
+  for (let i = 0; i < 100 && !(await host.vault.blob.has?.(sha256)); i++) await Bun.sleep(20);
+  expect(await host.vault.blob.get(sha256)).toEqual(new Uint8Array(bytes));
+  const files = await host.vault.runtime.ops.attachment.list({
+    workspaceId: host.vault.workspaceId,
+  });
+  expect(files.attachments.map((f) => f.filename)).toEqual(["sam-1.png"]);
+  await manager!.release("check");
 }, 20_000);
 
 test("a folder that is not open or recent cannot be named", async () => {

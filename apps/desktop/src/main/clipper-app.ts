@@ -5,10 +5,11 @@
 import { createHash } from "node:crypto";
 import { sep } from "node:path";
 
+import { CLIPPER_NATIVE_MAX_FILE, isAttachableContentType } from "@lydie/contract";
 import type { Actor, FolderDestination, NativeCaptured, NativeDestinations } from "@lydie/contract";
-import type { Runtime } from "@lydie/runtime";
+import type { Blob, Runtime } from "@lydie/runtime";
 
-import type { ClipperApp, ClipperCapture } from "./clipper-server.ts";
+import type { ClipperApp, ClipperCapture, ClipperUpload } from "./clipper-server.ts";
 import { ClipperError } from "./clipper-server.ts";
 
 // How clips are recorded: the activity log names it "Web Clipper".
@@ -23,7 +24,7 @@ export const CLIPPER_ACTOR: Actor = {
 // don't each open and index the folder.
 export const VAULT_IDLE_MS = 2 * 60_000;
 
-export type ClipperVault = { workspaceId: string; runtime: Runtime };
+export type ClipperVault = { workspaceId: string; runtime: Runtime; blob: Blob };
 
 export type ClipperAppOptions = {
   version: string;
@@ -118,11 +119,38 @@ export function createClipperApp(options: ClipperAppOptions): ClipperApp & {
             locked: false,
             folders: list().map((entry) => ({ ...entry.destination, open: false })),
           },
+    async upload(id: string, file: ClipperUpload): Promise<void> {
+      const { path } = resolve(id);
+      if (!isAttachableContentType(file.contentType) || !file.contentType.startsWith("image/")) {
+        throw new ClipperError("bad-request", "Only a clip's images can be stored.");
+      }
+      if (file.bytes.byteLength > CLIPPER_NATIVE_MAX_FILE) {
+        throw new ClipperError("bad-request", "The file is too large.");
+      }
+      if (createHash("sha256").update(file.bytes).digest("hex") !== file.sha256) {
+        throw new ClipperError("bad-request", "The file does not match its SHA-256.");
+      }
+      try {
+        const vault = await options.acquire(path, holderOf(path));
+        await vault.blob.put(file.sha256, file.bytes, file.contentType);
+      } finally {
+        keep(path);
+      }
+    },
     async capture(id: string, capture: ClipperCapture): Promise<NativeCaptured> {
       const { path, destination } = resolve(id);
       let result;
       try {
         const vault = await options.acquire(path, holderOf(path));
+        // A capture can only name files an upload stored: a row without its bytes is a broken file.
+        for (const file of capture.attachments ?? []) {
+          const stored = vault.blob.has
+            ? await vault.blob.has(file.sha256)
+            : (await vault.blob.get(file.sha256)) !== null;
+          if (!stored) {
+            throw new ClipperError("bad-request", `${file.filename} was not uploaded.`);
+          }
+        }
         const ops = vault.runtime.as(CLIPPER_ACTOR, ["inbox:write"]);
         result = await ops.inbox.capture({ ...capture, workspaceId: vault.workspaceId });
       } finally {

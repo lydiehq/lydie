@@ -69,6 +69,7 @@ CLIPPER_NATIVE_HOST, CLIPPER_NATIVE_PROTOCOL, CLIPPER_NATIVE_MIN_PROTOCOL, CLIPP
 NativeRequest, NativeCapture, FolderDestination, RELAY_LAUNCH, type NativeResponse, RelayState, …
                                           // the clipper ⇄ desktop app protocol over native
                                           // messaging (src/clipper-native.ts): hello, destinations,
+                                          // upload (a file's bytes, base64, ≤ CLIPPER_NATIVE_MAX_FILE),
                                           // capture (inbox.capture's input without workspaceId),
                                           // show. A shape change raises CLIPPER_NATIVE_PROTOCOL.
 ```

@@ -2,8 +2,8 @@
 // (a named pipe on Windows) that only the relay connects to, and the protocol of
 // `@lydie/contract`'s clipper-native.ts on top. Whatever arrives is untrusted: the relay must first
 // prove it read `host.conf` (the secret) and name one of our extensions, every request is parsed
-// with the contract's schemas, and the only things it can do are list folders, capture to one and
-// bring one forward. Nothing can be read.
+// with the contract's schemas, and the only things it can do are list folders, store a clip's file
+// and capture to one, and bring one forward. Nothing can be read.
 import { timingSafeEqual } from "node:crypto";
 import { chmodSync, mkdirSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
@@ -33,6 +33,8 @@ export type ClipperCapture = Extract<
   { type: "capture" }
 >["capture"];
 
+export type ClipperUpload = { contentType: string; sha256: string; bytes: Uint8Array };
+
 // What the protocol needs from the app.
 export type ClipperApp = {
   version: string;
@@ -40,6 +42,7 @@ export type ClipperApp = {
   locked(): boolean;
   folders(): Promise<FolderDestination[]>;
   capture(folderId: string, capture: ClipperCapture): Promise<NativeCaptured>;
+  upload(folderId: string, file: ClipperUpload): Promise<void>;
   show(folderId: string): Promise<void>;
 };
 
@@ -98,6 +101,14 @@ export async function handleMessage(app: ClipperApp, text: string): Promise<Nati
       case "capture":
         if (app.locked()) return fail("locked", LOCKED);
         return { id, ok: true, result: await app.capture(request.folderId, request.capture) };
+      case "upload":
+        if (app.locked()) return fail("locked", LOCKED);
+        await app.upload(request.folderId, {
+          contentType: request.contentType,
+          sha256: request.sha256,
+          bytes: Buffer.from(request.base64, "base64"),
+        });
+        return { id, ok: true, result: {} };
       case "show":
         await app.show(request.folderId);
         return { id, ok: true, result: {} };

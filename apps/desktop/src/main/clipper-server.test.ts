@@ -48,6 +48,7 @@ function fakeApp(overrides: Partial<ClipperApp> = {}): ClipperApp & { captured: 
         folder: { id: "f1", name: "Notes" },
       };
     },
+    upload: async () => {},
     show: async () => {},
     ...overrides,
   };
