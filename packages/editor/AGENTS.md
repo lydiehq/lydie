@@ -109,11 +109,11 @@ Headless:
   `MAX_COLUMNS` = 5 empty columns, in place of an empty paragraph or after the caret's top-level
   block; caret in the first).
 - Columns (`columns.ts`, transforms on a Transaction, see "Columns" below): `dropBeside(tr, source,
-  target)`, `moveBlocks(tr, source, insert)`, `canDropBeside(doc, source, target)`; the geometry
+target)`, `moveBlocks(tr, source, insert)`, `canDropBeside(doc, source, target)`; the geometry
   (`column-layout.ts`, plain numbers): `sideHit(blocks, point)`, `columnShares(widths)` (from
   `@lydie/markdown/columns`, which share pages and embeds use too), `resizeColumns(shares, index,
-  dx, total)`; stacking (`column-resize.ts`): `columnsStacked(state)`, `setColumnsStacked(view,
-  stacked)`, `STACK_BELOW_REM` (40).
+dx, total)`; stacking (`column-resize.ts`): `columnsStacked(state)`, `setColumnsStacked(view,
+stacked)`, `STACK_BELOW_REM` (40).
 - Table edits (`table-tools.ts`, by table position + row/column index, not by selection; what the
   table handles run): `editTable(state, target, edit)` → transaction or null, `canEditTable`, edits
   insert before/after, move before/after, duplicate, clear, delete, align (columns: every cell's
@@ -174,7 +174,7 @@ React:
   starts inside it, e.g. on an attachment's image, moves the embed as its block handle does:
   TipTap's node view keeps drag events from ProseMirror, so the browser's own drag used to drop
   a copy, an `image` with a `blob:` URL, beside it), `filterSlashItems(items,
-  query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
+query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
   (`items, query, selectedIndex, onSelect, onHighlight`); keys and positioning are handled here.
 - Building blocks for plugin extensions (plugins reach TipTap/ProseMirror only through here):
   `Extension`, `getMarkRange`, `EditorState` (for headless tests), `Plugin`, `PluginKey`,

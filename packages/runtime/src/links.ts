@@ -72,8 +72,7 @@ export async function resolveLinks(
     ids.filter((id) => id !== null),
   );
   type Parsed =
-    | { resolved: string | null }
-    | { link: (typeof links)[number]; parts: string[]; key: string };
+    { resolved: string | null } | { link: (typeof links)[number]; parts: string[]; key: string };
   const parsed = links.map((link, i): Parsed => {
     const id = ids[i];
     const found = id ? byId.get(id) : undefined;

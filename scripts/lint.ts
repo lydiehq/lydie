@@ -7,7 +7,7 @@ if (Bun.semver.order(Bun.version, "1.4.6") < 0) {
 }
 
 const { exitCode } = Bun.spawnSync(
-  [process.execPath, "lint", "--type-aware", "--no-script", ...process.argv.slice(2)],
+  [process.execPath, "lint", "--no-script", ...process.argv.slice(2)],
   { stdio: ["inherit", "inherit", "inherit"] },
 );
 process.exit(exitCode);

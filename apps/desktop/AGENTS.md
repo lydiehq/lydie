@@ -114,7 +114,7 @@ e2e/                          Playwright-on-Electron tests against the built app
   window's vault (`chatHost`). The manager (`@lydie/agents`) is made with the first request, so
   nothing of it is evaluated at start. A window on a cloud workspace has no chats yet.
 - A chat is not a page. A folder's chats are JSON files in `userData/chats/<hash of the folder's
-  canonical path>/` (`chatsDirectory`, mode 0600): on this device, not in the folder (`.lydie/` is meant to
+canonical path>/` (`chatsDirectory`, mode 0600): on this device, not in the folder (`.lydie/` is meant to
   be synced), its database or its sync.
 - Each chat's agent is a child process, started in `userData/agents/<chat id>/` (empty: the agent
   reaches the notes through MCP, not as files) with the login shell's PATH (macOS and Linux;

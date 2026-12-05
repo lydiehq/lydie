@@ -7,15 +7,7 @@
 // Obsidian does not have. Parity with Bases is tabled in @lydie/runtime's AGENTS.md.
 
 export type FormulaGroup =
-  | "Global"
-  | "Any"
-  | "Date"
-  | "Text"
-  | "Number"
-  | "List"
-  | "Link"
-  | "File"
-  | "Object";
+  "Global" | "Any" | "Date" | "Text" | "Number" | "List" | "Link" | "File" | "Object";
 
 export type FormulaFunction = {
   name: string;

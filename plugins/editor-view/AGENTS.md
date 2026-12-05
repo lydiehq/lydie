@@ -64,7 +64,7 @@ Loads the body with `useQuery("doc.get", { includeBody })`, converts with `app.e
   width it draws. Full width passes `fullWidth` to the editor and widens the title column
   (`pageColumnClass`); page options stop there on purpose: text size and font are not per page.
   A collection's own page (`useIsDatabase`) gets `data-collection` on the view: `--page-pad:
-  3rem` for the full-width padding, the title smaller and 12 px under the bar (page-decor puts
+3rem` for the full-width padding, the title smaller and 12 px under the bar (page-decor puts
   "Add icon" / "Add cover" on the title's line there; its head folds: below).
   A sheet's page (`useIsSheet`) has no head at all: under the bar only the body slot, in a
   `data-sheet` box (no title, "top" or "header" slots, no editor; the databases plugin shows the

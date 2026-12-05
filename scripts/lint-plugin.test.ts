@@ -21,22 +21,19 @@ async function violations(jsx: string, rule = "icon-button-tooltip") {
   const file = join(dir, `case-${counter++}.tsx`);
   writeFileSync(file, `export const element = (\n${jsx}\n);\n`);
   const proc = Bun.spawn(
-    [
-      process.execPath,
-      "lint",
-      "--no-script",
-      "-c",
-      join(clientRoot, ".oxlintrc.json"),
-      "--format",
-      "json",
-      file,
-    ],
-    { cwd: clientRoot, stdout: "pipe", stderr: "pipe" },
+    [process.execPath, "lint", "--no-script", "--no-type-aware", "--format", "json", file],
+    {
+      cwd: clientRoot,
+      stdout: "pipe",
+      stderr: "pipe",
+    },
   );
   const out = await new Response(proc.stdout).text();
   await proc.exited;
-  const { diagnostics } = JSON.parse(out) as { diagnostics: { code: string }[] };
-  return diagnostics.filter((d) => d.code === `lydie(${rule})`).length;
+  const results = JSON.parse(out) as { messages: { ruleId: string }[] }[];
+  return results
+    .flatMap((result) => result.messages)
+    .filter((message) => message.ruleId === `lydie/${rule}`).length;
 }
 
 describeLint("lydie/icon-button-tooltip", () => {

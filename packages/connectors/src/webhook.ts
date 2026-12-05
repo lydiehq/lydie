@@ -32,10 +32,7 @@ type Config = z.infer<typeof Config>;
 
 export type WebhookEvent = {
   type:
-    | "publication.published"
-    | "publication.updated"
-    | "publication.unpublished"
-    | "connection.test";
+    "publication.published" | "publication.updated" | "publication.unpublished" | "connection.test";
   timestamp: string;
   data: Record<string, unknown>;
 };

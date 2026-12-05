@@ -537,7 +537,7 @@ measured); fixed row height per grid; keep interaction state in the store, data 
   Also re-exported from the contract: `findQuote`, `describeQuote`, `sameAuthor` and the types
   `Thread`, `ThreadAnchor`, `ThreadKind`, `ThreadReply`, `ThreadRow`.
 - `EditorContributions.selectionActions`: `SelectionAction { id, label, icon, run(editor,
-  { docId, tabId }), readOnly? }`, buttons in the selection toolbar after the formatting ones
+{ docId, tabId }), readOnly? }`, buttons in the selection toolbar after the formatting ones
   (the editor-view plugin draws them). `readOnly: true` actions are also shown, on their own, to
   someone who may comment on the page but not edit it.
 

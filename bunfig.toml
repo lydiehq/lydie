@@ -5,4 +5,51 @@ linker = "hoisted"
 [fmt]
 printWidth = 100
 sortImports = { newlinesBetween = true }
-ignorePatterns = ["bun.lock", "packages/contract/generated/**"]
+ignorePatterns = [
+  "bun.lock",
+  "packages/contract/generated/**",
+  "packages/markdown/fixtures/**",
+  "packages/markdown/.cache/**",
+]
+
+[lint]
+plugins = ["./scripts/lint-plugin.ts"]
+ignorePatterns = ["dist/", "out/", "public/", "*.d.ts"]
+reportUnusedDisableDirectives = "off"
+
+[lint.categories]
+correctness = "warn"
+
+[lint.rules]
+"lydie/icon-button-tooltip" = "error"
+"lydie/person-avatar" = "error"
+"jsx-a11y/no-autofocus" = "off"
+"react/no-children-prop" = "off"
+# Existing code breaks these; they fail the run again once it is fixed.
+"@typescript-eslint/unbound-method" = "warn"
+"@typescript-eslint/no-floating-promises" = "warn"
+"@typescript-eslint/no-misused-promises" = "warn"
+"@typescript-eslint/restrict-template-expressions" = "warn"
+"@typescript-eslint/only-throw-error" = "warn"
+"bun:test/valid-expect" = "warn"
+# Recommended by typescript-eslint, but they flag ordinary code here by the hundred.
+"@typescript-eslint/require-await" = "off"
+"@typescript-eslint/no-unsafe-argument" = "off"
+"@typescript-eslint/no-unsafe-assignment" = "off"
+"@typescript-eslint/no-unsafe-call" = "off"
+"@typescript-eslint/no-unsafe-member-access" = "off"
+"@typescript-eslint/no-unsafe-return" = "off"
+"@typescript-eslint/no-unnecessary-type-assertion" = "off"
+"@typescript-eslint/no-meaningless-void-operator" = "off"
+"unicorn/no-useless-spread" = "off"
+"unicorn/no-thenable" = "off"
+"promise/no-callback-in-promise" = "off"
+"import/default" = "off"
+
+[[lint.overrides]]
+files = ["*.test.ts", "*.test.tsx", "*.e2e.ts"]
+rules = { "@typescript-eslint/await-thenable" = "off" }
+
+[[lint.overrides]]
+files = ["apps/web/src/playground/**"]
+rules = { "lydie/person-avatar" = "off" }

@@ -1,4 +1,4 @@
-// Lydie's own lint rules, loaded by `bun lint` as a JS plugin (`jsPlugins` in .oxlintrc.json).
+// Lydie's own lint rules, loaded by `bun lint` as a JS plugin (`plugins` under `[lint]` in bunfig.toml).
 //
 // lydie/person-avatar: see `personAvatar` below.
 //

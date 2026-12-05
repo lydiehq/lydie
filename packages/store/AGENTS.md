@@ -126,26 +126,26 @@ the core's Postgres tables):
   local mode too: the workspace's own, written by `Store.workspaces.put({ id, name })` (a folder
   on every open, a browser workspace once) and renamed by `workspace.rename` (`workspaces` port)
 - `workspace_members(id, workspace_id, user_id, role, user_name, user_email, user_image, created_at,
-  updated_at)`
+updated_at)`
 - `teamspaces(id, workspace_id, name, description, icon, visibility, is_default, created_by, created_at,
-  updated_at)`, `teamspace_members(id, workspace_id, teamspace_id, user_id, role, created_at)`,
+updated_at)`, `teamspace_members(id, workspace_id, teamspace_id, user_id, role, created_at)`,
   `access_scope_members(id, scope_id, workspace_id, level)`, `document_grants(id, workspace_id,
-  document_id, principal_type, principal_id, level, scope_id, created_by, created_at, updated_at)`,
+document_id, principal_type, principal_id, level, scope_id, created_by, created_at, updated_at)`,
   `share_links(id, workspace_id, document_id, include_subpages, expires_at, scope_id, created_by,
-  created_at, updated_at)` (public links without token or password; migration 11 is an empty step
+created_at, updated_at)` (public links without token or password; migration 11 is an empty step
   for it) — hosted only (the core's client schema); empty in local mode.
 - `documents(id, workspace_id, parent_id, title, sort_key, properties JSON, created_at, updated_at,
-  deleted_at, created_by, updated_by, teamspace_id, private_owner_id, restricted, scope_id)` — indexes
+deleted_at, created_by, updated_by, teamspace_id, private_owner_id, restricted, scope_id)` — indexes
   (workspace_id, parent_id, sort_key), (parent_id). No deleted_at index on purpose (SQLite would prefer
   it over the tree index). The last four columns are hosted only.
 - `databases(id = document id, workspace_id, config JSON, created_at, updated_at, deleted_at,
-  created_by, updated_by)`, `database_properties(id, workspace_id, database_id, name, type, key, config
-  JSON, sort_key, …authorship, deleted_at)`, `database_views(id, workspace_id, database_id, name, type,
-  config JSON, sort_key, …authorship, deleted_at)` — see @lydie/contract's database entities.
+created_by, updated_by)`, `database_properties(id, workspace_id, database_id, name, type, key, config
+JSON, sort_key, …authorship, deleted_at)`, `database_views(id, workspace_id, database_id, name, type,
+config JSON, sort_key, …authorship, deleted_at)` — see @lydie/contract's database entities.
 - `links(id, workspace_id, source_id, source_block_id, target_id, target_ref, target_key,
-  target_heading, target_block_id, kind, syntax)`
+target_heading, target_block_id, kind, syntax)`
 - `attachments(id, workspace_id, document_id, filename, content_type, size, sha256, status, created_at,
-  updated_at, deleted_at, created_by, updated_by)` (`status` hosted only: pending | ready)
+updated_at, deleted_at, created_by, updated_by)` (`status` hosted only: pending | ready)
 
 Always local-only PowerSync tables: `document_bodies(id = doc id, workspace_id, markdown, version,
 updated_at)`, `operation_log(id UUID, operation, input, actor, session_id, workspace_id, created_at,

@@ -117,7 +117,7 @@ Wired in `apps/desktop/src/main/hosted.ts` and `apps/web/src/desktop.ts`:
 - The account service (`accountService` here) gives the renderer sign-in, workspaces, any hosted API
   request, collab tokens and the sync status stream.
 - The renderer runs collab: `createCollab({ token: () => account.collabToken, persistence:
-  createIndexedDbYjsPersistence(hostedDatabaseName(userId)), gate })`, with the gate waiting for the
+createIndexedDbYjsPersistence(hostedDatabaseName(userId)), gate })`, with the gate waiting for the
   `doc.access` live query of the remote backend.
 
 ## What the UI shows

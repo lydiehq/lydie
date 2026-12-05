@@ -39,13 +39,7 @@ export type Capabilities = {
 
 // A finger phase of a trackpad (or Magic Mouse) scroll gesture, as AppKit reports it.
 export type ScrollPhase =
-  | "none"
-  | "mayBegin"
-  | "began"
-  | "changed"
-  | "stationary"
-  | "ended"
-  | "cancelled";
+  "none" | "mayBegin" | "began" | "changed" | "stationary" | "ended" | "cancelled";
 
 // One trackpad scroll event with what wheel events lack: when fingers touch, rest and lift, and
 // which events are momentum after the lift.

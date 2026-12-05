@@ -241,13 +241,7 @@ export type AccountApi = {
 
 export type CollabDocState = {
   status:
-    | "loading"
-    | "offline"
-    | "connecting"
-    | "syncing"
-    | "synced"
-    | "unavailable"
-    | "auth-expired";
+    "loading" | "offline" | "connecting" | "syncing" | "synced" | "unavailable" | "auth-expired";
   // view/comment access: the editor must not change the document.
   readOnly: boolean;
   level: string | null;

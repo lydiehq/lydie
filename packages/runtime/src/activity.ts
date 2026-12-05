@@ -23,8 +23,7 @@ export type ActivityHint = { title?: string | null; keys?: readonly string[]; qu
 export type ActivityDraft = Omit<Activity, "id" | "count" | "firstAt" | "lastAt"> & { at: string };
 
 export type ActivityDecision =
-  | { kind: "insert"; row: Activity }
-  | { kind: "update"; id: string; patch: ActivityPatch };
+  { kind: "insert"; row: Activity } | { kind: "update"; id: string; patch: ActivityPatch };
 
 export function activityTarget(event: LydieEvent): string {
   switch (event.type) {

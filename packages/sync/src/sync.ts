@@ -165,8 +165,7 @@ export type HostedSyncOptions = {
   // Passed to PowerSync's connect; false: do not connect PowerSync (uploads only; tests, tools).
   // connectTimeoutMs: how long connect may take before the status says sync is stuck (30 s).
   powersync?:
-    | { retryDelayMs?: number; crudUploadThrottleMs?: number; connectTimeoutMs?: number }
-    | false;
+    { retryDelayMs?: number; crudUploadThrottleMs?: number; connectTimeoutMs?: number } | false;
   // Keep at most this many rejected changes for the UI. Default 200.
   rejectedLimit?: number;
 };

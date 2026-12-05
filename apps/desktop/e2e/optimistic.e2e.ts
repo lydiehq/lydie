@@ -69,8 +69,7 @@ async function freePort() {
 // sometimes produce no frame for hundreds of ms while the page's scripts run on, which `paint`
 // would count against the app. No string eval: the renderer's CSP forbids it.
 type Change =
-  | { kind: "rename"; id: string; title: string }
-  | { kind: "move"; id: string; beforeId: string };
+  { kind: "rename"; id: string; title: string } | { kind: "move"; id: string; beforeId: string };
 
 type Timing = { dom: number; paint: number; roundTrip: number };
 

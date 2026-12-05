@@ -409,8 +409,7 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
             ) as unknown as LiveSource<LiveRow<N>>;
           }
           const build = storeQueries[name] as
-            | ((p: LiveParams<N>) => StoreQuery<LiveRow<N>>)
-            | undefined;
+            ((p: LiveParams<N>) => StoreQuery<LiveRow<N>>) | undefined;
           if (!build) throw new LydieError("invalid_input", `Unknown live query: ${name}`);
           return storeSource(
             build(params),
@@ -439,8 +438,7 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
         return viewItems(result) as unknown as readonly LiveRow<N>[];
       }
       const build = storeQueries[name] as
-        | ((p: LiveParams<N>) => StoreQuery<LiveRow<N>>)
-        | undefined;
+        ((p: LiveParams<N>) => StoreQuery<LiveRow<N>>) | undefined;
       if (!build) throw new LydieError("invalid_input", `Unknown query: ${name}`);
       return store.query(build(params));
     },
