@@ -1,7 +1,8 @@
 # AGENTS.md - @lydie/clipper
 
-The web clipper: a browser extension (Chrome MV3) that saves the page you're reading into a hosted
-workspace's inbox, or copies it as Markdown to paste anywhere. LYD-300; the plan is the "Lydie
+The web clipper: a browser extension (Chrome MV3) that saves the page you're reading into the inbox
+of a cloud workspace or of a folder on this computer (through the desktop app), or copies it as
+Markdown to paste anywhere. LYD-300; the plan is the "Lydie
 Clipper" page in the Lydie workspace. This is the first version (the plan's "Extension MVP"):
 article, selection, bookmark, recipe, video and post.
 
@@ -14,28 +15,52 @@ is authoritative.
 
 ## How it works
 
-- **Connecting** (LYD-542; plan: "Clipper: connecting to Lydie Cloud, folders and the browser" in
-  the Lydie workspace). "Connect to Lydie" signs in with OAuth 2.1 (PKCE, a public client) against
-  the core's authorization server, the one MCP clients use, asking for `inbox:write` only: the
-  clipper can add to one workspace's inbox and read nothing (no "already saved" check, no picking a
-  collection; later, see below). - `auth/oauth.ts`: discovery, dynamic client registration (once per
-  server and redirect URI, remembered), the authorize URL, checking the answer (`state`, `iss`), the
-  token calls. The token response names the workspace (`workspace: { id, name, url }`), which an
-  `inbox:write` token couldn't look up. - `auth/connect.ts` runs it with the browser's sign-in
-  window (`chrome.identity.launchWebAuthFlow`, redirect `https://<extension id>.chromiumapp.org/`).
-  It runs in the service worker (`background.ts`, asked by `auth/messages.ts`), because a popup
-  closes when the sign-in window takes focus; the worker then reopens the popup. Connecting another
-  workspace sends `prompt=consent`, or the server's remembered consent would answer with the first
-  one. - `connections.ts`: the workspaces, in `chrome.storage.local` (never synced: tokens). Access
+- **Where a clip goes** (`destinations.ts`, `save.ts`, `ui/use-destinations.ts`, `ui/SaveTo.tsx`).
+  One "Save to" picker lists every connected cloud workspace ("Studio · Lydie Cloud") and then
+  every folder the Lydie app offers ("Notes", its shortened path), and remembers the last choice
+  (`lastDestination` in `chrome.storage.local`: a connection's id, or `folder:<id>`). At its end,
+  what adds more: "Folders on this Mac…" (asks for `nativeMessaging`) while that isn't granted, and
+  "Add a workspace…" (connecting another). A cloud workspace always saves through its API, a folder
+  through the app. The popup waits for the app's answer only when it decides what to show (no
+  cloud workspace, or a folder was the last choice). With nowhere to save, the same preview has
+  Copy as Markdown as its action, and "Sign in to Lydie" and "Use with the Lydie app" under it
+  ("Get the Lydie app" once the browser says it isn't installed).
+- **Connecting to Lydie Cloud** (LYD-542; plan: "Clipper: connecting to Lydie Cloud, folders and
+  the browser" in the Lydie workspace). "Sign in to Lydie" (the settings' "Connect to Lydie") uses
+  OAuth 2.1 (PKCE, a public client) against the core's authorization server, the one MCP clients
+  use, asking for `inbox:write` only: the clipper can add to one workspace's inbox and read nothing
+  (no "already saved" check, no picking a collection; later, see below).
+  `auth/oauth.ts` does discovery, dynamic client registration (once per server and redirect URI,
+  remembered), the authorize URL, checking the answer (`state`, `iss`) and the token calls. The
+  token response names the workspace (`workspace: { id, name, url }`), which an `inbox:write`
+  token couldn't look up. `auth/connect.ts` runs it with the browser's sign-in window
+  (`chrome.identity.launchWebAuthFlow`, redirect `https://<extension id>.chromiumapp.org/`), in
+  the service worker (`background.ts`, asked by `auth/messages.ts`), because a popup closes when
+  the sign-in window takes focus; the worker then reopens the popup. Connecting another workspace
+  sends `prompt=consent`, or the server's remembered consent would answer with the first one.
+  `connections.ts` keeps the workspaces in `chrome.storage.local` (never synced: tokens). Access
   tokens last an hour; the refresh token rotates on every use and the server ends the whole
   connection when a used one comes back, so `accessToken` refreshes under a Web Lock and reads the
-  stored tokens inside it. `saveClip` refreshes and retries once on a 401. Disconnecting revokes the
-  refresh token (ends the grant). - Lydie Cloud's API is in `host_permissions`, so connecting asks
-  the browser for nothing; another server (the settings' "Other ways to connect": development,
-  self-hosting) asks for its origin (`optional_host_permissions`) on the click. - A clipper key
-  (Settings → Agents & API, `decodeClipperKey` in `@lydie/contract`) still works there, and the
-  first version's stored key becomes a connection. - The popup's "Save to" picker appears with two
-  or more workspaces and remembers the last one.
+  stored tokens inside it. `saveClip` refreshes and retries once on a 401. Disconnecting revokes
+  the refresh token (ends the grant). Lydie Cloud's API is in `host_permissions`, so connecting
+  asks the browser for nothing; another server (the settings' "Other ways to connect":
+  development, self-hosting) asks for its origin (`optional_host_permissions`) on the click. A
+  clipper key (Settings → Agents & API, `decodeClipperKey` in `@lydie/contract`) still works there,
+  and the first version's stored key becomes a connection ("Cloud workspace": a key doesn't say
+  the workspace's name).
+- **Folders on this computer** (`src/native/client.ts`, LYD-538). With the desktop app installed,
+  its folders are places to save too, with no key or pairing: the app registers a native messaging
+  host (`co.lydie.clipper`, its relay) with the browsers, and the popup speaks `@lydie/contract`'s
+  clipper-native.ts protocol over `chrome.runtime.connectNative` (`NativeClient`: one port per
+  popup, ids, time limits). `nativeMessaging` is an optional permission (no warning at install),
+  asked for from a click: "Use with the Lydie app", "Folders on this Mac…" in the picker, or the
+  settings. The app lists the folders it has open or opened recently. When Lydie is not running,
+  the relay answers with the folders it listed last, and saving to one asks the relay to start
+  Lydie in the background (never just opening the popup). Locked (app lock), too old or too new:
+  a line under the picker says so. After saving, "Open in Lydie" brings the folder's window
+  forward. The settings page shows the same status (the folders, not installed, locked, the
+  permission's button) and "Stop using the Lydie app" gives the permission back. Safari has no
+  native messaging: not covered.
 - **Reading the page.** The popup injects `dist/page.js` (`src/page/entry.ts`, a classic IIFE
   script) into the active tab (`activeTab` + `scripting`), then calls `__lydieClip()` in the same
   isolated world. `extractPage` runs Defuddle, with `useAsync: false` so nothing is fetched, on a
@@ -128,15 +153,20 @@ is authoritative.
   the remote `![](…)` images in the Markdown (not in code, not a link's text; at most 20, 15 MB
   each) are fetched, four at a time, within 15 s overall and 10 s each. The popup fetches first
   (a CORS request from the extension's origin); a host that refuses is asked from the tab,
-  through `executeScript` (activeTab), returning base64. Each is hashed (SHA-256), offered to
-  `inbox.prepareUpload` and PUT when `upload` is not null; then the capture carries them as
-  `attachments` and the Markdown says `![[<filename>]]` (`<handle>-<id>-1.jpg` for a post, else
-  the address's file name; the extension follows the bytes). An image that fails stays linked;
-  401/403/404/405 from `prepareUpload` (an older server, a key without the scope) skips copying.
-- **Saving.** `POST {api}/v1/workspaces/{id}/inbox` (`inbox.capture`) with a title, `url`, `type`,
-  `properties` and `attachments`, sending `Lydie-Version`. The runtime makes the inbox a collection
-  the first time (Link, Type, Site, Captured). Its pages are the rows and quick capture's list stays
-  above the views.
+  through `executeScript` (activeTab), returning base64. Each is hashed (SHA-256) and handed to
+  the destination's store (`copyImagesTo`): a cloud workspace's offers it to `inbox.prepareUpload`
+  and PUTs it when `upload` is not null; a folder's sends it to the app as one `upload` message
+  (base64, up to 15 MB, after Lydie is started), which stores it in the folder's vault. Then the
+  capture carries them as `attachments` and the Markdown says `![[<filename>]]`
+  (`<handle>-<id>-1.jpg` for a post, else the address's file name; the extension follows the
+  bytes). An image that fails stays linked; a destination that takes no files (401/403/404/405
+  from `prepareUpload`: an older server, a key without the scope; an app that answers
+  "unsupported") skips copying.
+- **Saving.** To a cloud workspace, `POST {api}/v1/workspaces/{id}/inbox` (`inbox.capture`) with a
+  title, `url`, `type`, `properties` and `attachments`, sending `Lydie-Version`; to a folder, the
+  same input without the workspace in a `capture` message. The runtime makes the inbox a
+  collection the first time (Link, Type, Site, Captured). Its pages are the rows and quick
+  capture's list stays above the views.
 - **Copy as Markdown** (`clip/copy.ts`, `ui/copy-action.ts`, `ui/CopyButton.tsx`). The clip as
   the file it would be in Lydie, for pasting anywhere: frontmatter (`serialize` from
   `@lydie/markdown`) with Link, Type, the clip's properties and Captured (the local day), then the
@@ -144,30 +174,19 @@ is authoritative.
   already opens with that heading keeps its own) and the body. Written as `text/plain` with
   `navigator.clipboard.writeText` (no `clipboardWrite` permission: the popup is focused). Like
   saving, it waits for a video's transcript. Mod+Shift+C copies (Mod+C stays the title field's).
-  Without a connection the popup still reads the page and shows `CopyForm`, the same preview with
-  Copy as Markdown as its action and a note to connect, so it works with no account and no app.
-- **Folders on this computer** (`src/native/`, LYD-538). With the desktop app installed, its
-  folders are places to save too, with no key or pairing: the app registers a native messaging
-  host (`co.lydie.clipper`, its relay) with the browsers, and the popup speaks
-  `@lydie/contract`'s clipper-native.ts protocol over `chrome.runtime.connectNative`
-  (`client.ts`, `NativeClient`: one port per popup, ids, time limits). `nativeMessaging` is an
-  optional permission (no warning at install); the popup asks for it from a click, "Folders on
-  this computer…" in the "Save to" list or a button when there is no cloud connection.
-  `useDestinations` (`destinations.ts`) holds the choice (cloud or a folder, remembered under
-  `native.saveTo` in `chrome.storage.local`) and saves; `SaveTo.tsx` is the picker and its notes.
-  The app lists the folders it has open or opened recently. When Lydie is not running, the relay
-  answers with the folders it listed last, and saving to one asks the relay to start Lydie in the
-  background (never just opening the popup). Locked (app lock), too old or too new: the picker
-  says so. After saving, "Show in Lydie" brings the folder's window forward. Safari has no native
-  messaging: not covered.
+  Images stay links: nothing is copied anywhere. With somewhere to save it is the quiet button
+  beside Save; with nowhere, the popup's main action (and Mod+Enter's), so the clipper works
+  with no account and no app.
 - **UI.** React and `@lydie/ui`. It follows the system's light or dark theme (the `.dark` class on
-  `<html>`). The popup shows a type picker, an editable title, the properties and a preview of
-  the Markdown, with a one-line note when only part of an article is on the page or the page
-  couldn't be read, a thumbnail of a post's first picture, and "Copying images 2 of 5" while it
-  saves. Mod+Enter saves. On YouTube it shows "Reading the transcript…" while the
-  transcript is fetched; saving before then waits for it. Once saved it says where ("Saved to
-  Studio") and links to the page in the web app when the workspace's address is known. A refused
-  connection offers "Connect again". The shortcut that opens the popup is Alt+Shift+L
+  `<html>`). The popup is one form (`ClipForm` in `Popup.tsx`) whether it saves or only copies: a
+  type picker, "Save to", an editable title, the properties and a preview of the Markdown, with a
+  one-line note when only part of an article is on the page or the page couldn't be read, a
+  thumbnail of a post's first picture, and "Copying images 2 of 5" while it saves. Mod+Enter saves
+  (copies, with nowhere to save). On YouTube it shows "Reading the transcript…" while the
+  transcript is fetched; saving before then waits for it. Once saved it says where, alike for
+  both kinds ("Saved to Inbox in Studio", "Saved to Inbox in Notes"), with "Open in Lydie": the
+  page in the web app when the workspace's address is known, the folder's window for a folder. A
+  refused connection offers "Connect again". The shortcut that opens the popup is Alt+Shift+L
   (`_execute_action`).
 
 - **Icons.** `public/icons/`, drawn by `scripts/icons.ts` (`bun scripts/icons.ts`, committed). The
@@ -187,16 +206,21 @@ bun run test:e2e   # builds, then the e2e suite in Chromium (Playwright, LYDIE_E
 
 The e2e suite runs the bundled reader on served pages and opens the popup and settings pages as
 extension pages. A toolbar click can't be automated, so the full clip → save flow is covered
-by the unit tests (`connection.test.ts`), not end to end. `native.e2e.ts` saves to folders
-through Chromium's native messaging, against a scripted host (`fake-host.ts`) registered in the
-test profile; it loads a copy of `dist/` whose manifest has a `key` and asks for
-`nativeMessaging` at install (the optional permission's prompt can't be answered there), and
-stubs `chrome.tabs.query`. The relay and the app are tested in `apps/desktop`.
+by the unit tests (`connection.test.ts`), not end to end. `copy.e2e.ts` copies a read page with no
+destination. `native.e2e.ts` saves to folders (and a clip's image) through Chromium's native
+messaging, against a scripted host (`fake-host.ts`) registered in the test profile; it loads a
+copy of `dist/` whose manifest has a `key` and asks for `nativeMessaging` at install (the optional
+permission's prompt can't be answered there), and stubs `chrome.tabs.query`. The relay and the
+app are tested in `apps/desktop`.
 
 ## Not yet
 
 - Folders without the desktop app (the web app writing through the File System Access API), and
   in Safari. Browser workspaces are not offered: they're a sandbox (plan).
+- Cloud workspaces through the desktop app: the protocol's `destinations` carries folders only,
+  so a cloud workspace the app is signed in to is not offered until the clipper connects to it
+  itself. When it carries them (id and name), match by workspace id, show each once and keep
+  saving through the API.
 - A client-ID metadata document for the store build, so the consent page can trust the name
   "Lydie Clipper" (dynamic registration lets anyone use it); a manifest `key` to fix the
   development id.
