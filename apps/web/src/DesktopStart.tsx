@@ -11,6 +11,7 @@ import { Button as AriaButton } from "react-aria-components";
 
 import { unwrap } from "./desktop.ts";
 import type { NoWorkspaceError } from "./desktop.ts";
+import { ForgotPasswordForm } from "./ForgotPassword.tsx";
 import { rememberWelcome } from "./welcome.ts";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -227,7 +228,7 @@ function NewWorkspace({
 }
 
 function SignIn({ start, reason }: { start: NoWorkspaceError; reason: string }) {
-  const [mode, setMode] = useState<"sign-in" | "sign-up">("sign-in");
+  const [mode, setMode] = useState<"sign-in" | "sign-up" | "forgot">("sign-in");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -247,6 +248,19 @@ function SignIn({ start, reason }: { start: NoWorkspaceError; reason: string }) 
     else if (start.info.wanted) window.location.reload();
     setBusy(false);
   };
+  if (mode === "forgot") {
+    return (
+      <ForgotPasswordForm
+        email={email}
+        onEmailChange={setEmail}
+        request={async (address) =>
+          void unwrap(await start.client.request("requestPasswordReset", { email: address }))
+        }
+        onBack={() => setMode("sign-in")}
+        autoFocus
+      />
+    );
+  }
   return (
     <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-3">
       <p className="text-sm text-gray-600">{reason}</p>
@@ -258,6 +272,19 @@ function SignIn({ start, reason }: { start: NoWorkspaceError; reason: string }) 
         value={password}
         onChange={setPassword}
       />
+      {mode === "sign-in" && (
+        <Button
+          variant="ghost"
+          size="xs"
+          className="-mt-1.5 self-end"
+          onPress={() => {
+            setMode("forgot");
+            setError(null);
+          }}
+        >
+          Forgot password?
+        </Button>
+      )}
       {error && (
         <p role="alert" className="text-sm text-red-600">
           {error}

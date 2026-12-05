@@ -1146,6 +1146,103 @@ describe.skipIf(!up)("account security", () => {
   });
 });
 
+// The password reset email the core "sent" to `email` in development (dev outbox, newest first).
+async function resetToken(email: string): Promise<string> {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const response = await fetch(`${CORE_URL}/dev/outbox?to=${encodeURIComponent(email)}`).catch(
+      () => null,
+    );
+    if (response?.ok) {
+      const body = (await response.json()) as {
+        messages?: { data?: { kind?: string; token?: string } }[];
+      };
+      const token = body.messages?.find((m) => m.data?.kind === "password_reset")?.data?.token;
+      if (token) return token;
+    }
+    await Bun.sleep(250);
+  }
+  throw new Error(`no password reset email for ${email}`);
+}
+
+const passwordWorks = async (email: string, password: string) =>
+  (
+    await fetch(`${CORE_URL}/auth/sign-in/email`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    })
+  ).ok;
+
+describe.skipIf(!up)("passwords", () => {
+  test("forgotten: a link from the email sets a new one; then changed in Settings", async () => {
+    await resetLimits();
+    const email = uniqueEmail("reset");
+    const created = await fetch(`${CORE_URL}/dev/users`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email, password: PASSWORD }),
+    });
+    expect(created.ok).toBe(true);
+
+    const page = await newPage();
+    await page.getByRole("button", { name: /^Workspace:/ }).click();
+    await page.getByRole("button", { name: "Sign in…" }).click();
+    const dialog = page.getByRole("dialog", { name: /Sign in/ });
+    await dialog.getByLabel("Email").fill(email);
+    await dialog.getByRole("button", { name: "Forgot password?" }).click();
+    const forgot = page.getByRole("dialog", { name: "Reset your password" });
+    expect(await forgot.getByLabel("Email").inputValue()).toBe(email);
+    await forgot.getByRole("button", { name: "Send link" }).click();
+    await forgot.getByText("If there's an account for that address").waitFor();
+    await forgot.getByRole("button", { name: "Done" }).click();
+
+    const token = await resetToken(email);
+    await page.goto(new URL(`reset-password?token=${encodeURIComponent(token)}`, server.url).href);
+    const reset = page.getByTestId("reset-password-page");
+    await reset.getByLabel("New password", { exact: true }).fill("a brand new password");
+    await reset.getByLabel("Confirm new password").fill("a brand new passwor");
+    await reset.getByText("The two passwords are not the same.").waitFor();
+    await reset.getByLabel("Confirm new password").fill("a brand new password");
+    await reset.getByRole("button", { name: "Set new password" }).click();
+    await reset.getByRole("heading", { name: "Your password is changed" }).waitFor();
+    expect(new URL(page.url()).search).toBe("");
+    expect(await passwordWorks(email, PASSWORD)).toBe(false);
+    expect(await passwordWorks(email, "a brand new password")).toBe(true);
+
+    // The page signs in with the new password, then opens Lydie.
+    await reset.getByLabel("Email").fill(email);
+    await reset.getByLabel("Password").fill("a brand new password");
+    await reset.getByRole("button", { name: "Sign in" }).click();
+    await reset.getByRole("button", { name: "Open Lydie" }).waitFor();
+
+    // The link works once.
+    await page.goto(new URL(`reset-password?token=${encodeURIComponent(token)}`, server.url).href);
+    await reset.getByLabel("New password", { exact: true }).fill("yet another password");
+    await reset.getByLabel("Confirm new password").fill("yet another password");
+    await reset.getByRole("button", { name: "Set new password" }).click();
+    await reset.getByRole("heading", { name: "This link does not work" }).waitFor();
+    expect(await passwordWorks(email, "a brand new password")).toBe(true);
+
+    await page.goto(server.url);
+    await page.getByTestId("app-shell").waitFor({ timeout: 30_000 });
+    // From the workspace menu: the Home page's search field has the focus, and the shortcut.
+    await page.getByRole("button", { name: /^Workspace:/ }).click();
+    await page.getByRole("button", { name: /^Settings/ }).click();
+    const settings = await openSettingsPage(page, "Account");
+    await settings.getByRole("button", { name: "Change password…" }).click();
+    const change = page.getByRole("dialog", { name: "Change password" });
+    await change.getByLabel("Current password").fill("not it at all");
+    await change.getByLabel("New password", { exact: true }).fill("a changed password");
+    await change.getByLabel("Confirm new password").fill("a changed password");
+    await change.getByRole("button", { name: "Change password" }).click();
+    await change.getByRole("alert").filter({ hasText: "current password is not right" }).waitFor();
+    await change.getByLabel("Current password").fill("a brand new password");
+    await change.getByRole("button", { name: "Change password" }).click();
+    await change.waitFor({ state: "detached" });
+    expect(await passwordWorks(email, "a changed password")).toBe(true);
+  });
+});
+
 describe.skipIf(!up)("API tokens", () => {
   test("an API token works until it is revoked", async () => {
     const a = await newPage();

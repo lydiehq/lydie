@@ -7,7 +7,12 @@
   try {
     // Pages outside the workspace (src/App.tsx routes) have no shell.
     var path = location.pathname;
-    if (/\/invite\/?$|\/s\/[^/]+|\/oauth\/consent\/?$|\/playground\/?$/.test(path)) return;
+    if (
+      /\/invite\/?$|\/s\/[^/]+|\/oauth\/consent\/?$|\/reset-password\/?$|\/playground\/?$/.test(
+        path,
+      )
+    )
+      return;
 
     var shell = { sidebarOpen: true, sidebarWidth: 260 };
     try {
