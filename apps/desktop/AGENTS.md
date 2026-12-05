@@ -247,6 +247,10 @@ releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no fe
   Linux window managers that honour it).
 - `LYDIE_NATIVE_TITLE_BAR=1` keeps the system's frame on Windows and Linux, for desktops where the
   overlay does not work (some Wayland compositors) or for people who prefer it.
+- Wayland (most Linux desktops): a hidden window may never paint, depending on the graphics driver,
+  and then `ready-to-show` never comes (electron/electron#48859), so on Linux a window also shows
+  once its page has loaded. An app cannot raise its own window either: `bringToFront` (index.ts)
+  hides and shows it again, which GNOME does put in front.
 - Scrollbars: the desktop sets `data-os` on `<html>` (`apps/web/public/theme.js`), and
   `apps/web/src/index.css` makes them thin and theme-coloured on Windows and Linux only.
 
@@ -378,8 +382,9 @@ allows https for its own fetches.
   (Wayland app_id, X11 WM_CLASS) from desktopName, so `StartupWMClass=lydie` matches the
   windows. Category Office, `x-scheme-handler/lydie` from `protocols`, hicolor icons from
   `build/icons/` (sizes of `build/icon.png`, see the config), and a "New Window" action
-  (`--new-window`). The AppImage's entry starts `AppRun --no-sandbox` (electron-builder's
-  default: an AppImage cannot carry the setuid sandbox helper). The .deb installs to
+  (`--new-window`). The AppImage uses electron-builder's static runtime (`toolsets.appimage`):
+  it needs no libfuse2, and its `AppRun` adds `--no-sandbox` only where Chromium's sandbox cannot
+  work (an AppImage cannot carry the setuid helper). The .deb installs to
   `/opt/Lydie` with electron-builder's AppArmor profile (Ubuntu 24.04 restricts the user
   namespaces Chromium's sandbox needs).
 - asar is on. `@powersync/**`, `comlink`, `better-sqlite3`, `@parcel/watcher*` and `*.node` are in

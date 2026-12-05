@@ -56,6 +56,7 @@ export async function reportMeasurements(win: BrowserWindow, mainStartedAt: numb
     firstPaintAt,
     workspaceReadyAt: workspace.readyAt,
     firstRowAt: workspace.firstRowAt,
+    visible: win.isVisible(),
     memoryKB: memory,
     totalKB: Object.values(memory).reduce((a, b) => a + b, 0),
     processes: app.getAppMetrics().map((m) => ({ pid: m.pid, type: m.type })),

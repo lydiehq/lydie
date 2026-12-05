@@ -6,12 +6,13 @@
 //   app.asar.unpacked) indexes the notes: polled from here in the database files.
 // - One note, written once while the rest of the folder is still being indexed, reaches the database
 //   through the file watcher (@parcel/watcher), which must be listening before the index starts.
-// - The window shows the workspace and a row in the sidebar (`LYDIE_MEASURE`, src/main/measure.ts).
+// - The window is visible and shows the workspace and a row in the sidebar (`LYDIE_MEASURE`,
+//   src/main/measure.ts).
 // - The app then quits by itself (`LYDIE_MEASURE_QUIT`; no signal needed, so this works the same on
 //   Windows), closes its databases ("[lydie] databases closed") and exits with 0.
 //
 // bun scripts/smoke.ts <executable> [-- extra app arguments]
-// Linux needs a display: run it under xvfb-run.
+// Linux needs a display: run it under xvfb-run, and on a Wayland compositor (weston's headless one).
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -108,7 +109,11 @@ await waitFor("the note written once reached the database (file watcher)", () =>
 );
 await waitFor("the whole folder was indexed", () => indexedCount() === NOTES);
 
-let measurement: { workspaceReadyAt: number | null; firstRowAt: number | null } | null = null;
+let measurement: {
+  workspaceReadyAt: number | null;
+  firstRowAt: number | null;
+  visible: boolean;
+} | null = null;
 await waitFor("the window reported its workspace (LYDIE_MEASURE)", () => {
   const line = app
     .output()
@@ -120,6 +125,7 @@ await waitFor("the window reported its workspace (LYDIE_MEASURE)", () => {
 });
 if (!measurement!.workspaceReadyAt) fail("the window never marked the workspace ready");
 if (!measurement!.firstRowAt) fail("the sidebar never showed a note");
+if (!measurement!.visible) fail("the window is not visible");
 console.log(
   `[smoke] the note was written ${writtenAt - measurement!.firstRowAt!} ms after the first sidebar row`,
 );

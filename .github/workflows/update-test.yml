@@ -97,11 +97,10 @@ jobs:
       - name: Package the old and the new version
         run: bun scripts/update-test.ts build
 
-      # FUSE 2, so the AppImage is mounted as it is for people, not extracted.
-      - name: Install FUSE and a display
+      - name: Install a display
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb libfuse2t64
+          sudo apt-get install -y xvfb
 
       # First: it installs the libraries Electron needs, which the AppImage expects on the system.
       - name: Update the installed .deb

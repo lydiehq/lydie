@@ -373,18 +373,29 @@ jobs:
       - name: Install the .deb
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb "./release/Lydie-$VERSION-${{ matrix.deb }}.deb"
+          sudo apt-get install -y xvfb weston "./release/Lydie-$VERSION-${{ matrix.deb }}.deb"
           sysctl kernel.apparmor_restrict_unprivileged_userns || true
           grep -E '^(Exec|StartupWMClass|MimeType)=' /usr/share/applications/lydie.desktop
 
       - name: Smoke test (.deb)
         run: xvfb-run -a bun apps/desktop/scripts/smoke.ts /opt/Lydie/lydie
 
-      # Extracted instead of mounted: runners have no FUSE 2 (users need libfuse2 to run it).
-      - name: Smoke test (AppImage)
-        env:
-          APPIMAGE_EXTRACT_AND_RUN: "1"
+      # What most Linux desktops use. Without a graphics card a hidden window never paints there.
+      - name: Smoke test (.deb on Wayland)
         run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/wayland"
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          weston --backend=headless --socket=lydie --idle-time=0 > "$RUNNER_TEMP/weston.log" 2>&1 &
+          for _ in $(seq 20); do [ -S "$XDG_RUNTIME_DIR/lydie" ] && break; sleep 0.5; done
+          [ -S "$XDG_RUNTIME_DIR/lydie" ] || { cat "$RUNNER_TEMP/weston.log"; exit 1; }
+          export WAYLAND_DISPLAY=lydie XDG_SESSION_TYPE=wayland
+          bun apps/desktop/scripts/smoke.ts /opt/Lydie/lydie -- --ozone-platform=wayland
+
+      # Without the developer packages runners have and people do not: the AppImage needs no library
+      # for itself.
+      - name: Smoke test (AppImage)
+        run: |
+          sudo apt-get remove -y libfuse2t64 zlib1g-dev || true
           appimage="release/Lydie-$VERSION-${{ matrix.appimage }}.AppImage"
           chmod +x "$appimage"
           xvfb-run -a bun apps/desktop/scripts/smoke.ts "$appimage"
@@ -392,8 +403,8 @@ jobs:
           (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/$appimage" --appimage-extract lydie.desktop >/dev/null)
           entry="$RUNNER_TEMP/squashfs-root/lydie.desktop"
           cat "$entry"
-          for line in 'Exec=AppRun --no-sandbox %U' 'StartupWMClass=lydie' 'Actions=new-window;' \
-            'Exec=AppRun --no-sandbox --new-window'; do
+          for line in 'Exec=AppRun %U' 'StartupWMClass=lydie' 'Actions=new-window;' \
+            'Exec=AppRun --new-window'; do
             grep -qxF "$line" "$entry" || { echo "::error::lydie.desktop in the AppImage has no \"$line\""; exit 1; }
           done
           grep -q '^MimeType=.*x-scheme-handler/lydie;' "$entry"
@@ -491,8 +502,6 @@ jobs:
             echo
             echo "> [!NOTE]"
             echo "> **Linux**: make the AppImage executable first (\`chmod +x Lydie-*.AppImage\`)."
-            echo "> It needs FUSE 2: on Ubuntu 22.04 and later install \`libfuse2\` (\`libfuse2t64\`"
-            echo "> on 24.04), or run it with \`--appimage-extract-and-run\`."
           } >> "$notes"
           echo >> "$notes"
           flags=(--draft --verify-tag --title "$title" --notes-file "$notes" --generate-notes)

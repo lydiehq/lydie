@@ -45,7 +45,7 @@ channel file names differ by OS, so none overwrites another.
   update itself: the app says there is a new version and links to the release, and the person
   installs the new `.deb`. (Installing needs root. electron-updater would do it when the app
   quits, with a password prompt for `/bin/bash` after the windows have closed, or nothing at all
-  where no polkit agent runs.) The AppImage needs `chmod +x` and FUSE 2 (`libfuse2`, `libfuse2t64` on Ubuntu 24.04).
+  where no polkit agent runs.) The AppImage needs `chmod +x`; it carries its own FUSE.
 
 ### Smoke tests
 
@@ -57,7 +57,8 @@ start), the window must show the workspace and a note in the
 sidebar, and the app must then quit by itself, close its databases and exit with 0. It runs on
 the Mac app (arm64), the unpacked Windows app, the installed Windows app on x64 and arm64
 runners (the installer run silently with `/S`, then uninstalled), and the installed `.deb` and
-the AppImage on x64 and arm64 Linux runners (under `xvfb-run`).
+the AppImage on x64 and arm64 Linux runners (under `xvfb-run`; the `.deb` also on Wayland, with
+weston's headless compositor, where a window that only appears on X11 would be missed).
 
 ### Update tests
 
