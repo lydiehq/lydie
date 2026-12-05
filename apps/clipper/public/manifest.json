@@ -22,6 +22,7 @@
   },
   "options_ui": { "page": "options.html", "open_in_tab": true },
   "permissions": ["activeTab", "scripting", "storage"],
+  "optional_permissions": ["nativeMessaging"],
   "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
   "commands": {
     "_execute_action": {

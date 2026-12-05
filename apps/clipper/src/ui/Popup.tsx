@@ -16,6 +16,9 @@ import { useEffect, useState } from "react";
 import { buildClip, TYPE_LABELS, typesFor } from "../clip/build.ts";
 import type { Connection } from "../connection.ts";
 import { capture } from "../connection.ts";
+import { useDestinations } from "../native/destinations.ts";
+import type { Destinations, Saved } from "../native/destinations.ts";
+import { FoldersAction, SaveTo, ShowInLydie } from "../native/SaveTo.tsx";
 import { loadConnection } from "../storage.ts";
 import { useSettledPage } from "./settled-page.ts";
 import { readActiveTab } from "./tab.ts";
@@ -24,7 +27,7 @@ import type { TabRead } from "./tab.ts";
 type Save =
   | { kind: "idle" }
   | { kind: "saving" }
-  | { kind: "saved" }
+  | { kind: "saved"; saved: Saved }
   | { kind: "error"; message: string };
 
 // How much of the body the preview shows.
@@ -33,22 +36,27 @@ const PREVIEW_CHARS = 1200;
 export function Popup() {
   const [connection, setConnection] = useState<Connection | null | undefined>(undefined);
   const [read, setRead] = useState<TabRead | null>(null);
+  const destinations = useDestinations(!!connection);
 
   useEffect(() => {
     void loadConnection().then(setConnection);
     void readActiveTab().then(setRead);
   }, []);
 
-  if (connection === undefined || read === null) return <LoadingState label="Reading the page" />;
-  if (connection === null) {
+  if (connection === undefined || read === null || destinations.status === null)
+    return <LoadingState label="Reading the page" />;
+  if (connection === null && destinations.folders.length === 0) {
     return (
       <EmptyState
         title="Connect the clipper to Lydie"
         description="Paste a clipper key from Settings → Agents & API in Lydie."
         action={
-          <Button size="sm" onPress={() => void chrome.runtime.openOptionsPage()}>
-            Open settings
-          </Button>
+          <div className="flex flex-col items-center gap-2">
+            <Button size="sm" onPress={() => void chrome.runtime.openOptionsPage()}>
+              Open settings
+            </Button>
+            <FoldersAction destinations={destinations} />
+          </div>
         }
       />
     );
@@ -61,15 +69,17 @@ export function Popup() {
       />
     );
   }
-  return <ClipForm connection={connection} read={read} />;
+  return <ClipForm connection={connection} read={read} destinations={destinations} />;
 }
 
 function ClipForm({
   connection,
   read,
+  destinations,
 }: {
-  connection: Connection;
+  connection: Connection | null;
   read: Extract<TabRead, { kind: "page" }>;
+  destinations: Destinations;
 }) {
   const { page, pending: reading } = useSettledPage(read.page, read.settled);
   const types = typesFor(page);
@@ -92,8 +102,10 @@ function ClipForm({
     // A video saved while its transcript is on the way waits for it.
     void read.settled
       .then((latest) => buildClip(latest, type, htmlToMarkdown))
-      .then((ready) => capture(connection, { ...ready, title: shownTitle }))
-      .then(() => setSave({ kind: "saved" }))
+      .then((ready) =>
+        destinations.save({ ...ready, title: shownTitle }, (clip) => capture(connection!, clip)),
+      )
+      .then((saved) => setSave({ kind: "saved", saved }))
       .catch((error: unknown) =>
         setSave({ kind: "error", message: error instanceof Error ? error.message : String(error) }),
       );
@@ -102,12 +114,17 @@ function ClipForm({
   if (save.kind === "saved") {
     return (
       <EmptyState
-        title="Saved to your inbox"
+        title={`Saved to ${save.saved.where}`}
         description={shownTitle}
         action={
-          <Button size="sm" variant="secondary" onPress={() => window.close()}>
-            Done
-          </Button>
+          <div className="flex gap-2">
+            {save.saved.folderId && (
+              <ShowInLydie destinations={destinations} folderId={save.saved.folderId} />
+            )}
+            <Button size="sm" variant="secondary" onPress={() => window.close()}>
+              Done
+            </Button>
+          </div>
         }
       />
     );
@@ -144,6 +161,7 @@ function ClipForm({
           ))}
         </Select>
       </div>
+      <SaveTo destinations={destinations} />
       <TextField label="Title" size="sm" value={shownTitle} onChange={setTitle} autoFocus />
       {entries.length > 0 && (
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
