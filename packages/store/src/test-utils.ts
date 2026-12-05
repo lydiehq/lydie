@@ -16,7 +16,10 @@ const open: TestStore[] = [];
 export async function openTestStore(mode: StoreMode = "local"): Promise<TestStore> {
   const dir = mkdtempSync(join(tmpdir(), "lydie-store-"));
   const path = join(dir, "workspace.sqlite");
-  const store = await openNodeStore({ path, mode });
+  // Maintenance prunes the journal by wall-clock age, and tests' fixed UUIDv7 ids date from 2024:
+  // left on its 2 s timer it would delete a slow test's history midway (LYD-554). It is unref'd
+  // and cleared at close; tests of maintenance open with `maintenanceDelayMs: 0` themselves.
+  const store = await openNodeStore({ path, mode, maintenanceDelayMs: 2 ** 31 - 1 });
   const runtime = createRuntime({ ...store.ports, actor: { type: "user", id: "u1" } });
   const handle = { store, runtime, dir, path };
   open.push(handle);

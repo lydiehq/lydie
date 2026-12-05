@@ -165,13 +165,27 @@ export function initState(doc: ProseMirrorNode): State {
 
 const sourceAt = (doc: ProseMirrorNode, pos: number) => doc.nodeAt(pos)?.textContent ?? "";
 
+// Where a block now starts, or undefined if it was deleted. Its start is mapped from just inside
+// it: the start itself stays put when a block is deleted or inserted there, so its state would pass
+// to the block that takes its place.
+function mapBlock(tr: Transaction, pos: number): number | undefined {
+  const result = tr.mapping.mapResult(pos + 1, -1);
+  return result.deletedAcross ? undefined : result.pos - 1;
+}
+
 export function applyState(tr: Transaction, value: State): State {
   const meta = tr.getMeta(mermaidKey) as Meta | undefined;
   if (!tr.docChanged && !meta) return value;
-  const editing = new Set([...value.editing].map((pos) => tr.mapping.map(pos, -1)));
-  const drawn = new Map(
-    [...value.drawn].map(([pos, source]) => [tr.mapping.map(pos, -1), source] as const),
-  );
+  const editing = new Set<number>();
+  for (const pos of value.editing) {
+    const at = mapBlock(tr, pos);
+    if (at !== undefined) editing.add(at);
+  }
+  const drawn = new Map<number, string>();
+  for (const [pos, source] of value.drawn) {
+    const at = mapBlock(tr, pos);
+    if (at !== undefined) drawn.set(at, source);
+  }
   if (meta && "redraw" in meta) {
     for (const pos of editing) drawn.set(pos, sourceAt(tr.doc, pos));
   } else if (meta) {
