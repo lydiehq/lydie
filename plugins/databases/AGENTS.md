@@ -387,7 +387,12 @@ Obsidian and read by the file bridge) set nothing off.
   are measured as they render (`ResizeObserver`; an estimate before), spacers take the rest's
   room, and a drop's place comes from those heights by binary search (`board-layout.ts`, pure,
   tested), not from every card's box, `ListView.tsx`, `calendar/` (month/week, drag to move,
-  drag edges for ranges, click a day to create; `calendar-model.ts` pure, tested).
+  drag edges for ranges, click a day to create; `calendar-model.ts` pure, tested). A calendar
+  item shows the view's visible properties that have a value under its title (one line in a
+  month, up to three in a week), leaving out the date that places it and buttons
+  (`calendarColumns`). Unlike the other views, a calendar counts a property it does not list in
+  `columns` as hidden (`allColumns`), so it shows only titles until properties are ticked in
+  Display, and the menu's switches read the same rule.
 
 ## Tables of text in and out
 
