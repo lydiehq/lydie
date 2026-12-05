@@ -11,6 +11,7 @@ type Props = {
   items: EditorToolbarItem[];
   blockTypes?: BlockTypeOption[];
   activeBlockType?: string;
+  blockTypeLabel?: string;
   onBlockTypeChange?: (id: string) => void;
   // Replaces the buttons, e.g. with an inline link field.
   children?: ReactNode;
@@ -22,6 +23,7 @@ export function EditorBubbleToolbar({
   items,
   blockTypes,
   activeBlockType,
+  blockTypeLabel,
   onBlockTypeChange,
   children,
   className,
@@ -41,6 +43,7 @@ export function EditorBubbleToolbar({
                 options={blockTypes}
                 value={activeBlockType ?? blockTypes[0]?.id ?? ""}
                 onChange={onBlockTypeChange}
+                label={blockTypeLabel}
               />
               <Separator orientation="vertical" className="h-4" />
             </>

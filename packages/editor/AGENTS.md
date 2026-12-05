@@ -100,7 +100,10 @@ Headless:
   toggle turns it into text; Backspace at the line's start unwraps the toggle; ArrowDown/Right at
   the end of a closed toggle's line skip its hidden blocks, and a caret that lands in them (arrowing
   up, closing the toggle it is in) goes to the end of the line. A new toggle with nothing under its
-  line is closed, one with blocks under it open. The empty line's placeholder is "Toggle".
+  line is closed, one with blocks under it open. The empty line's placeholder is "Toggle". A
+  heading pasted or dropped into the line of a toggle, list item, to-do or quote goes in as text,
+  so the block keeps its kind (`paste-into-line.ts`, Notion's rule); an empty paragraph still
+  becomes the heading, as in Notion.
 - Commands: `setCallout/toggleCallout/unsetCallout`, `insertWikiLink`, `insertEmbed`,
   `insertMathInline`, `setMathBlock`, `insertFootnoteReference`, `setDirective`, `openLinkEditor`,
   `turnIntoText`, `toggleFoldableCallout` (turns the block into a toggle, or unwraps the toggle or
@@ -122,7 +125,9 @@ stacked)`, `STACK_BELOW_REM` (40).
   CellSelection), `tableSize`, `columnAlign`.
 - Helpers: `parseWikiLink`, `wikiLinkLabel`, `calloutLabel`, `parseFold`, `directiveLabel`,
   `filterSlashItems`, `suggestionToAttrs`, `blockTypeActions` (the "Turn into" kinds, then H4/H5),
-  `markActions`, `getActiveBlockType`,
+  `markActions`, `getActiveBlockType` (the first selected block's kind, which Notion checks in its
+  menu), `getBlockTypeLabel` ("Multiple types" when the selection covers blocks of different kinds,
+  as Notion's toolbar says, otherwise the active kind's label),
   `setLinkHref` (ported from v1's formatting-actions), `defaultSlashItems`, `blockRangeOf(state)`
   (the blocks a block command acts on), `linkContent(suggestion)` (what a `[[`/`+` pick inserts),
   `pageSuggestionPluginKey`. Types: `CreateSubPage`; `WikiLinkSuggestion.create` marks the `+`
@@ -302,7 +307,9 @@ through `handleKeyDown`, since TipTap's `keyboardShortcut` command keeps only do
 selection changes, and always returns true); `test/setup.ts` (preloaded via `bunfig.toml`) registers happy-dom, which is enough for
 ProseMirror and React here. `schema.test.ts` (proves headless by importing the schema in a separate
 `bun -e` process without the DOM preload), `extensions/extensions.test.ts` (input rules and
-commands, typed through the input-rule plugin), `extensions/indent-handler.test.ts` (Tab and
+commands, typed through the input-rule plugin), `extensions/paste-into-line.test.ts` (headings pasted into a
+toggle's, list item's, to-do's or quote's line, through `view.pasteHTML`, which runs the paste
+props), `extensions/indent-handler.test.ts` (Tab and
 Shift-Tab on a selected block of every kind never remove it), `react/LydieEditor.test.tsx` (mount, update,
 controlled content, editable, Yjs, the drag handle after a drop), `extensions/columns.test.ts` (insert, drop beside, move out,
 refusals, undo, HTML round trip, and `handleDrop` with stubbed block boxes since happy-dom has no

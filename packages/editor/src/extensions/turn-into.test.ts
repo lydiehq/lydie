@@ -4,6 +4,7 @@ import { Editor } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 
+import { getActiveBlockType, getBlockTypeLabel } from "../formatting";
 import { blockMenuFor } from "../react/block-menu";
 import { createLydieExtensions } from "./index";
 import { turnIntoTargets, turnIntoTypeOf } from "./turn-into";
@@ -69,6 +70,18 @@ function turn(content: JSONContent, at: string, type: TurnIntoType) {
   caretIn(target, at);
   expect(target.commands.turnInto(type)).toBe(true);
   return target;
+}
+
+// Types like a user: each character goes through the input-rule plugin first.
+function type(target: Editor, value: string) {
+  for (const char of value) {
+    const { view } = target;
+    const { from, to } = view.state.selection;
+    const handled = view.someProp("handleTextInput", (f) =>
+      f(view, from, to, char, () => view.state.tr.insertText(char, from, to)),
+    );
+    if (!handled) view.dispatch(view.state.tr.insertText(char, from, to));
+  }
 }
 
 function press(target: Editor, key: string) {
@@ -231,6 +244,18 @@ describe("toggles", () => {
     expect(target.state.selection.$from.parent.textContent).toBe("after");
   });
 
+  it("`# ` at the start of a toggle's line makes a toggle heading, as Notion does", () => {
+    const empty = createEditor(doc(toggle("closed", p())));
+    caretIn(empty, "");
+    type(empty, "# ");
+    expect(blocks(empty)).toEqual([toggle("closed", { type: "heading", attrs: { level: 1 } })]);
+    empty.destroy();
+    const filled = createEditor(doc(toggle("closed", p("line"))));
+    caretIn(filled, "line");
+    type(filled, "# ");
+    expect(blocks(filled)).toEqual([toggle("closed", h(1, "line"))]);
+  });
+
   it("Mod-Alt-7 on a toggle's line unwraps it whole", () => {
     const target = createEditor(doc(toggle("open", p("line"), p("body"))));
     caretIn(target, "line");
@@ -285,4 +310,45 @@ describe("block menu", () => {
       .onAction();
     expect(blocks(target)).toEqual([p("x")]);
   });
+});
+
+describe("block type control", () => {
+  // A text selection from the start of `from`'s block to the end of `to`'s.
+  function select(target: Editor, from: string, to: string) {
+    const starts: Record<string, number> = {};
+    target.state.doc.descendants((node, pos) => {
+      if (node.isTextblock) starts[node.textContent] ??= pos + 1;
+    });
+    const anchor = starts[from]!;
+    const head = starts[to]! + to.length;
+    target.view.dispatch(
+      target.state.tr.setSelection(TextSelection.create(target.state.doc, anchor, head)),
+    );
+  }
+
+  it("names one kind for blocks of one kind", () => {
+    const target = createEditor(doc(toggle("closed", p("a")), toggle("closed", p("b"))));
+    select(target, "a", "b");
+    expect(getActiveBlockType(target).id).toBe("toggle");
+    expect(getBlockTypeLabel(target)).toBe("Toggle list");
+  });
+
+  it.each([
+    [
+      "a toggle list and a toggle heading",
+      doc(toggle("closed", p("a")), toggle("closed", h(1, "b"))),
+      "toggle",
+    ],
+    ["text and a heading", doc(p("a"), h(1, "b")), "paragraph"],
+    ["a heading and text", doc(h(2, "a"), p("b")), "heading2"],
+    ["a list and text", doc(ul(li(p("a"))), p("b")), "bulletList"],
+  ])(
+    "says Multiple types for %s and checks the first block's kind, as Notion",
+    (_name, content, first) => {
+      const target = createEditor(content);
+      select(target, "a", "b");
+      expect(getBlockTypeLabel(target)).toBe("Multiple types");
+      expect(getActiveBlockType(target).id).toBe(first);
+    },
+  );
 });
