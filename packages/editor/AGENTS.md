@@ -64,8 +64,20 @@ Headless:
   `extensions` (extra, e.g. from plugins).
 - `getLydieSchema()`, `describeSchema(schema)`, `LYDIE_NODE_NAMES`, `LYDIE_MARK_NAMES`.
 - `parseHtml(node)` (`html.ts`): a DOM node as a Lydie document (JSON) through the editor's parse
-  rules, as pasting reads HTML. Needs a DOM when called, not when imported. Importers reach it
-  through the host's `app.editor.fromHtml`.
+  rules, as pasting reads HTML. Needs a DOM when called, not when imported.
+- `htmlToMarkdown(html)` (`html.ts`, also `@lydie/editor/html`): HTML as Lydie Markdown, for the
+  web clipper and importers (the host's `app.editor.fromHtml`). Parses into an inert `<template>`
+  (needs `document`), then `normalizeHtml` (`html-normalize.ts`) rewrites web markup into what the
+  parse rules read: MathML (Defuddle's `data-latex`, TeX annotations, KaTeX, MathJax, Wikipedia;
+  `mathml.ts` rebuilds LaTeX when the page has only MathML) → math; Defuddle's, GitHub's and
+  Pandoc's footnotes → footnotes without backrefs; `[data-callout]` and GitHub alerts → callouts;
+  `<details>` → a foldable callout titled with its summary; `<dl>` → a list of `**term**: definition`;
+  `<figcaption>`/`<caption>` → an italic line; spanned tables → full rows (layout and gallery tables →
+  their content); iframes → a linked YouTube thumbnail or a link named by provider, `<video>`/`<audio>`
+  → poster or link; lazy images → their real source; `sup`/`sub` → Unicode (x², H₂O), else `x^(…)`;
+  checkbox lists → task lists; code language from `language-`/`lang-`/`highlight-source-`/`data-lang`.
+  Images travel through the parse as placeholder text so they stay inline with their links
+  (`[![alt](src)](href)`). Lydie's own HTML (`data-type` elements) passes through unchanged.
 - `contentLineStart(fullWidth)`: the `--editor-content-line-start` value the editor sets (where
   the text column starts; collection embeds line up with it). Share pages set it on their body too.
 - Extensions: Callout, WikiLink, WikiLinkSuggestions, Embed, MathInline, MathBlock,
@@ -270,7 +282,8 @@ dragging blocks with the handle beside another block:
 through `handleKeyDown`, since TipTap's `keyboardShortcut` command keeps only document steps, not
 selection changes, and always returns true); `test/setup.ts` (preloaded via `bunfig.toml`) registers happy-dom, which is enough for
 ProseMirror and React here. `schema.test.ts` (proves headless by importing the schema in a separate
-`bun -e` process without the DOM preload), `extensions/extensions.test.ts` (input rules and
+`bun -e` process without the DOM preload), `html.test.ts` (`htmlToMarkdown`, a case per web construct,
+checking that the Markdown reads back the same), `extensions/extensions.test.ts` (input rules and
 commands, typed through the input-rule plugin), `extensions/indent-handler.test.ts` (Tab and
 Shift-Tab on a selected block of every kind never remove it), `react/LydieEditor.test.tsx` (mount, update,
 controlled content, editable, Yjs, the drag handle after a drop), `extensions/columns.test.ts` (insert, drop beside, move out,
