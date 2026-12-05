@@ -1,0 +1,165 @@
+{
+  "url": "https://pinchofyum.com/the-best-soft-chocolate-chip-cookies",
+  "title": "The Best Soft Chocolate Chip Cookies Recipe - Pinch of Yum",
+  "image": "https://pinchofyum.com/tachyon/Chocolate-Chip-Cookies-Recipe.jpg",
+  "jsonLd": [
+    {
+      "@type": "Recipe",
+      "name": "The Best Soft Chocolate Chip Cookies",
+      "description": "These are THE BEST soft chocolate chip cookies! No chilling required. Just ultra thick, soft, classic chocolate chip cookies!",
+      "author": {
+        "@type": "Person",
+        "name": "Lindsay Ostrom",
+        "url": "https://pinchofyum.com/author/lindsay"
+      },
+      "keywords": "chocolate chip cookies, best chocolate chip cookies, soft chocolate chip cookies, easy cookie recipe, small batch cookies",
+      "image": [
+        "https://pinchofyum.com/tachyon/Chocolate-Chip-Cookies-Recipe.jpg?fit=225%2C126",
+        "https://pinchofyum.com/tachyon/Chocolate-Chip-Cookies-Recipe.jpg?fit=260%2C146",
+        "https://pinchofyum.com/tachyon/Chocolate-Chip-Cookies-Recipe.jpg?fit=320%2C180",
+        "https://pinchofyum.com/tachyon/Chocolate-Chip-Cookies-Recipe.jpg"
+      ],
+      "url": "https://pinchofyum.com/the-best-soft-chocolate-chip-cookies",
+      "recipeIngredient": [
+        "8 tablespoons of salted butter",
+        "1/2 cup white sugar (I like to use raw cane sugar with a coarser texture)",
+        "1/4 cup packed light brown sugar",
+        "1 teaspoon vanilla",
+        "1 egg",
+        "1 1/2 cups all purpose flour (6.75 ounces)",
+        "1/2 teaspoon baking soda",
+        "1/4 teaspoon salt (but I always add a little extra)",
+        "3/4 cup chocolate chips (I use a combination of chocolate chips and chocolate chunks)"
+      ],
+      "recipeInstructions": [
+        {
+          "@type": "HowToStep",
+          "text": "Preheat the oven to 350 degrees. Microwave the butter for about 40 seconds to just barely melt it. It shouldn&#8217;t be hot &#8211; but it should be almost entirely in liquid form.",
+          "url": "https://pinchofyum.com/the-best-soft-chocolate-chip-cookies#instruction-step-1",
+          "video": {
+            "@context": "http://schema.org",
+            "@type": "VideoObject",
+            "name": "Chocolate Chip Cookies Step 1",
+            "description": "Microwave the butter for about 40 seconds to just barely melt it. It shouldn't be hot - but it should be almost entirely in liquid form.",
+            "duration": "PT6S",
+            "embedUrl": "https://player.vimeo.com/video/415271234?dnt=1&amp;app_id=122963",
+            "contentUrl": "https://vimeo.com/415271234",
+            "thumbnailUrl": [
+              "https://i.vimeocdn.com/video/888678024-a7c7e9194db31f27cb6212d51699fd315d23dbc58a99633503717c7c559c7e7f-d_295x166?region=us"
+            ],
+            "uploadDate": "2020-05-05T15:49:20+00:00"
+          }
+        },
+        {
+          "@type": "HowToStep",
+          "text": "Using a stand mixer or electric beaters, beat the butter with the sugars until creamy. Add the vanilla and the egg; beat on low speed until just incorporated &#8211; 10-15 seconds or so (if you beat the egg for too long, the cookies will be stiff).",
+          "url": "https://pinchofyum.com/the-best-soft-chocolate-chip-cookies#instruction-step-2",
+          "video": {
+            "@context": "http://schema.org",
+            "@type": "VideoObject",
+            "name": "Chocolate Chip Cookies Step 2",
+            "description": "Using a stand mixer or electric beaters, beat the butter with the sugars until creamy. Add the vanilla and the egg; beat on low speed until just incorporated - 10-15 seconds or so (if you beat the egg for too long, the cookies will be stiff).",
+            "duration": "PT15S",
+            "embedUrl": "https://player.vimeo.com/video/415271313?dnt=1&amp;app_id=122963",
+            "contentUrl": "https://vimeo.com/415271313",
+            "thumbnailUrl": [
+              "https://i.vimeocdn.com/video/888677948-94e407c46a64d950cab538b83e07fcda797c3eaae48ad95466eec068d72609cc-d_295x166?region=us"
+            ],
+            "uploadDate": "2020-05-05T15:49:34+00:00"
+          }
+        },
+        {
+          "@type": "HowToStep",
+          "text": "Add the flour, baking soda, and salt. Mix until crumbles form. Use your hands to press the crumbles together into a dough. It should form one large ball that is easy to handle (right at the stage between &#8220;wet&#8221; dough and &#8220;dry&#8221; dough). Add the chocolate chips and incorporate with your hands.",
+          "url": "https://pinchofyum.com/the-best-soft-chocolate-chip-cookies#instruction-step-3",
+          "video": {
+            "@context": "http://schema.org",
+            "@type": "VideoObject",
+            "name": "Chocolate Chip Cookies Step 3",
+            "description": "Add the flour, baking soda, and salt. Mix until crumbles form. Use your hands to press the crumbles together into a dough. It should form one large ball that is easy to handle (right at the stage between \"wet\" dough and \"dry\" dough). Add the chocolate chips and incorporate with your hands.",
+            "duration": "PT19S",
+            "embedUrl": "https://player.vimeo.com/video/415271543?dnt=1&amp;app_id=122963",
+            "contentUrl": "https://vimeo.com/415271543",
+            "thumbnailUrl": [
+              "https://i.vimeocdn.com/video/888678299-395064e7d521a2b0271c50dfb99ff8e37bb31eebe27944f23e549571f9143fa6-d_295x166?region=us"
+            ],
+            "uploadDate": "2020-05-05T15:50:11+00:00"
+          }
+        },
+        {
+          "@type": "HowToStep",
+          "text": "Roll the dough into 12 large balls (or 9 for HUGELY awesome cookies) and place on a cookie sheet. Bake for 9-11 minutes until the cookies look puffy and dry and just barely golden. Warning, friends: DO NOT OVERBAKE. This advice is probably written on every cookie recipe everywhere, but this is essential for keeping the cookies soft. Take them out even if they look like they&#8217;re not done yet (see picture in the post). They&#8217;ll be pale and puffy.",
+          "url": "https://pinchofyum.com/the-best-soft-chocolate-chip-cookies#instruction-step-4",
+          "video": {
+            "@context": "http://schema.org",
+            "@type": "VideoObject",
+            "name": "Chocolate Chip Cookies Step 4",
+            "description": "Roll the dough into 12 large balls (or 9 for HUGELY awesome cookies) and place on a cookie sheet. Bake for 9-11 minutes until the cookies look puffy and dry and just barely golden.",
+            "duration": "PT16S",
+            "embedUrl": "https://player.vimeo.com/video/415271779?dnt=1&amp;app_id=122963",
+            "contentUrl": "https://vimeo.com/415271779",
+            "thumbnailUrl": [
+              "https://i.vimeocdn.com/video/888678627-ab5a82a46c557def9d487aef1b9f358d7fcb88034fedd0553047fc017868ce0c-d_295x166?region=us"
+            ],
+            "uploadDate": "2020-05-05T15:50:54+00:00"
+          }
+        },
+        {
+          "@type": "HowToStep",
+          "text": "Let them cool on the pan for a good 30 minutes or so (I mean, okay, eat four or five but then let the rest of them cool). They will sink down and turn into these dense, buttery, soft cookies that are the best in all the land. These should stay soft for many days if kept in an airtight container. I also like to freeze them.",
+          "url": "https://pinchofyum.com/the-best-soft-chocolate-chip-cookies#instruction-step-5",
+          "video": {
+            "@context": "http://schema.org",
+            "@type": "VideoObject",
+            "name": "Chocolate Chip Cookies Step 5",
+            "description": "Let them cool on the pan for a good 30 minutes or so (I mean, okay, eat four or five but then let the rest of them cool). They will sink down and turn into these dense, buttery, soft cookies that are the best in all the land.",
+            "duration": "PT8S",
+            "embedUrl": "https://player.vimeo.com/video/415271957?dnt=1&amp;app_id=122963",
+            "contentUrl": "https://vimeo.com/415271957",
+            "thumbnailUrl": [
+              "https://i.vimeocdn.com/video/888678781-0826391c202a49043a8feb16af4659a78aee97479bdd8943dfb1e4be058bc299-d_295x166?region=us"
+            ],
+            "uploadDate": "2020-05-05T15:51:28+00:00"
+          }
+        }
+      ],
+      "prepTime": "PT10M",
+      "cookTime": "PT10M",
+      "totalTime": "PT20M",
+      "recipeYield": ["12", "12 cookies"],
+      "recipeCategory": "Dessert",
+      "cookingMethod": "Bake",
+      "recipeCuisine": "American",
+      "aggregateRating": {
+        "@type": "AggregateRating",
+        "reviewCount": "2095",
+        "ratingValue": "4.5"
+      },
+      "nutrition": {
+        "servingSize": null,
+        "calories": "250 calories",
+        "sugarContent": "20.5 g",
+        "sodiumContent": "169.3 mg",
+        "fatContent": "12.2 g",
+        "saturatedFatContent": "7.5 g",
+        "transFatContent": "0.3 g",
+        "carbohydrateContent": "33.4 g",
+        "fiberContent": "1.4 g",
+        "proteinContent": "3.2 g",
+        "cholesterolContent": "35.9 mg",
+        "@type": "nutritionInformation"
+      },
+      "video": {
+        "@type": "VideoObject",
+        "name": "The Best Soft Chocolate Chip Cookies",
+        "contentUrl": "https://content.jwplatform.com/videos/wk3TBZA0.mp4"
+      },
+      "datePublished": "2020-10-15",
+      "@id": "https://pinchofyum.com/the-best-soft-chocolate-chip-cookies#recipe",
+      "isPartOf": {
+        "@id": "https://pinchofyum.com/the-best-soft-chocolate-chip-cookies#article"
+      },
+      "mainEntityOfPage": "https://pinchofyum.com/the-best-soft-chocolate-chip-cookies"
+    }
+  ]
+}

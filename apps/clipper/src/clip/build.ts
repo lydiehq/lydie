@@ -3,7 +3,7 @@
 import type { CaptureType, Properties } from "@lydie/contract";
 
 import type { PageData } from "../page/extract.ts";
-import { findRecipe, recipeMarkdown } from "./recipe.ts";
+import { findRecipe, type RecipeContext, recipeMarkdown } from "./recipe.ts";
 
 export type Clip = {
   type: CaptureType;
@@ -32,11 +32,15 @@ export function typesFor(page: PageData): CaptureType[] {
   const long = hasArticle && page.wordCount >= ARTICLE_MIN_WORDS;
   return [
     ...(page.selectionHtml.trim() ? (["selection"] as const) : []),
-    ...(findRecipe(page.jsonLd) ? (["recipe"] as const) : []),
+    ...(findRecipe(page.jsonLd, recipeContext(page)) ? (["recipe"] as const) : []),
     ...(long ? (["article"] as const) : []),
     "bookmark" as const,
     ...(hasArticle && !long ? (["article"] as const) : []),
   ];
+}
+
+function recipeContext(page: PageData): RecipeContext {
+  return { url: page.url, title: page.title, image: page.image, card: page.recipeCard };
 }
 
 export function siteOf(page: PageData): string {
@@ -83,17 +87,23 @@ export function buildClip(page: PageData, type: CaptureType, toMarkdown: ToMarkd
     case "article":
       return { ...clip, markdown: toMarkdown(page.contentHtml) || bookmarkMarkdown(page) };
     case "recipe": {
-      const recipe = findRecipe(page.jsonLd);
+      const recipe = findRecipe(page.jsonLd, recipeContext(page));
       if (!recipe) return { ...clip, markdown: bookmarkMarkdown(page) };
       const properties: Properties = { ...clip.properties };
       if (recipe.author && !properties.Author) properties.Author = recipe.author;
       if (recipe.servings) properties.Servings = recipe.servings;
+      if (recipe.prepTime) properties["Prep time"] = recipe.prepTime;
+      if (recipe.cookTime) properties["Cook time"] = recipe.cookTime;
       if (recipe.totalTime) properties["Total time"] = recipe.totalTime;
+      if (recipe.category) properties.Category = recipe.category;
       if (recipe.cuisine) properties.Cuisine = recipe.cuisine;
+      if (recipe.calories !== null) properties.Calories = recipe.calories;
+      if (recipe.rating !== null) properties.Rating = recipe.rating;
+      const notes = page.recipeCard?.notesHtml ? toMarkdown(page.recipeCard.notesHtml) : "";
       return {
         ...clip,
-        title: recipe.name || title,
-        markdown: recipeMarkdown(recipe),
+        title: recipe.name || title.replace(/\s+recipe$/i, ""),
+        markdown: recipeMarkdown(recipe, notes),
         properties,
       };
     }

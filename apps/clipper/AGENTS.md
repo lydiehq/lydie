@@ -24,15 +24,26 @@ is authoritative.
   script) into the active tab (`activeTab` + `scripting`), then calls `__lydieClip()` in the same
   isolated world. `extractPage` runs Defuddle on a copy of the document (Defuddle strips scripts
   from what it's given), with `useAsync: false` so nothing is fetched. It returns plain data
-  (`PageData`): metadata, the article's HTML, the selection's HTML and every JSON-LD object.
-  Links and images are made absolute.
+  (`PageData`): metadata, the article's HTML, the selection's HTML, every JSON-LD object, and a
+  recipe plugin's card when there is one (`page/recipe-card.ts`: ingredient groups and notes,
+  which JSON-LD leaves out). Links and images are made absolute.
 - **Building the clip** (`src/clip/`, pure). `typesFor` orders the types the page offers:
   selection, recipe (schema.org/Recipe JSON-LD), article (120+ words), bookmark. `buildClip` makes
   the title, Markdown and properties for one type. HTML becomes Lydie Markdown through
   `htmlToMarkdown` from `@lydie/editor/html`, the same converter as the app's
-  `editor.fromHtml`. Properties use frontmatter keys: Site, Author and Published (YYYY-MM-DD), plus
-  Servings, Total time and Cuisine for a recipe. Recipe ingredients are a checklist, and steps are
-  numbered lists under their sections.
+  `editor.fromHtml`. Properties use frontmatter keys: Site, Author and Published (YYYY-MM-DD).
+- **Recipes** (`clip/recipe.ts`, `clip/recipe-text.ts`). From schema.org/Recipe JSON-LD: the
+  page's own recipe on a roundup (by URL, then title), with `@id` references resolved. Properties:
+  Servings, Prep time, Cook time, Total time ("12 h 25 min"; prep + cook when missing), Category,
+  Cuisine, Calories and Rating (numbers). Not keywords: sites stuff them. The body is the cover
+  (the widest image, or the og:image when bigger), the description, a video link, ingredients as a
+  checklist, steps as numbered lists under their sections (a step's own name in bold, its photo
+  when no other step shares it), the card's notes, and nutrition per serving. Ingredients get the
+  card's groups only when the card lists the same items in the same order (most matching by
+  words: cards and JSON-LD drift); otherwise the list stays flat. Decimals before cups, spoons and
+  counts become fractions ("0.333 cup" → "⅓ cup"); metric stays decimal. The body is built as a
+  `@lydie/markdown` document and serialized, so ingredient text is escaped only where needed.
+  Fixtures from real sites are in `test/fixtures/recipes/` (JSON-LD and card markup, cut down).
 - **Saving.** `POST {api}/v1/workspaces/{id}/inbox` (`inbox.capture`) with a title, `url`, `type`
   and `properties`, sending `Lydie-Version`. The runtime makes the inbox a collection the first
   time (Link, Type, Site, Captured). Its pages are the rows and quick capture's list stays above

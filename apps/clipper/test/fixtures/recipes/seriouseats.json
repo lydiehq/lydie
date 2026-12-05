@@ -1,0 +1,178 @@
+{
+  "url": "https://www.seriouseats.com/the-best-chili-recipe",
+  "title": "The Best Chili Ever Recipe",
+  "image": "https://www.seriouseats.com/thmb/V9u0mZQAnW_upNkZj4ejM5o3Wvg=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/the-best-chili-recipe-HERO-ca6537699d274a44a868be954b520303.JPG",
+  "jsonLd": [
+    {
+      "@type": ["Recipe"],
+      "aggregateRating": {
+        "@type": "AggregateRating",
+        "ratingCount": "9",
+        "ratingValue": "4.3"
+      },
+      "author": [
+        {
+          "@type": "Person",
+          "name": "J. Kenji López-Alt",
+          "url": "https://www.seriouseats.com/j-kenji-lopez-alt-5118720"
+        }
+      ],
+      "cookTime": "PT240M",
+      "datePublished": "2010-01-22T02:25:00-05:00",
+      "description": "The best beef chili combines puréed chiles, short ribs, tender kidney beans, and an array of umami-boosting ingredients.",
+      "image": {
+        "@type": "ImageObject",
+        "url": "https://www.seriouseats.com/thmb/V9u0mZQAnW_upNkZj4ejM5o3Wvg=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/the-best-chili-recipe-HERO-ca6537699d274a44a868be954b520303.JPG",
+        "contentUrl": "https://www.seriouseats.com/thmb/V9u0mZQAnW_upNkZj4ejM5o3Wvg=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/the-best-chili-recipe-HERO-ca6537699d274a44a868be954b520303.JPG",
+        "width": 1500,
+        "height": 1125
+      },
+      "keywords": "american, bean, beef, chili, low carb, meat",
+      "mainEntityOfPage": {
+        "@id": "https://www.seriouseats.com/the-best-chili-recipe",
+        "@type": ["WebPage"]
+      },
+      "name": "The Best Chili Ever",
+      "nutrition": {
+        "@type": "NutritionInformation",
+        "calories": "684 kcal",
+        "carbohydrateContent": "48 g",
+        "cholesterolContent": "124 mg",
+        "fatContent": "34 g",
+        "fiberContent": "11 g",
+        "proteinContent": "48 g",
+        "saturatedFatContent": "14 g",
+        "servingSize": "Serves 6 to 10",
+        "sodiumContent": "1542 mg",
+        "sugarContent": "11 g",
+        "unsaturatedFatContent": "0 g"
+      },
+      "prepTime": "PT25M",
+      "recipeCategory": ["Chili", "Mains"],
+      "recipeCuisine": ["American"],
+      "recipeIngredient": [
+        "1 pound (450g) dried dark red kidney beans",
+        "3 tablespoons (26g) kosher salt or 6 tablespoons table salt",
+        "3 whole ancho, pasilla, or mulato chiles, seeded and torn into rough 1-inch pieces (about 1/2 ounce)",
+        "2 whole New Mexico red, California, costeño, or choricero chiles, seeded and torn into rough 1-inch pieces (about 1/8 ounce)",
+        "1 whole cascabel, árbol, or pequin chile, seeded and torn in half",
+        "1 1/2 tablespoons (9g) whole cumin seeds",
+        "1 1/2 teaspoons (3g) whole coriander seeds",
+        "2 whole cloves",
+        "1 star anise",
+        "5 pounds (2.3kg) bone-in beef short ribs, trimmed of silver skin and excess fat",
+        "Freshly ground black pepper",
+        "2 tablespoons (30ml) vegetable oil",
+        "1 quart (900ml) low-sodium chicken broth (preferably homemade ), divided",
+        "1 ounce (23g) chopped unsweetened chocolate",
+        "2 tablespoons (30ml) tomato paste",
+        "1 tablespoon (5.4g) extra-finely ground coffee beans",
+        "2 whole anchovy fillets",
+        "2 teaspoons (10ml) soy sauce",
+        "1 teaspoon (5ml) Marmite",
+        "1 large yellow onion, diced fine (about 1 1/2 cups)",
+        "4 cloves garlic, minced (about 1 tablespoon)",
+        "3 fresh Thai bird chiles or 1 jalapeño, finely chopped",
+        "1 tablespoon (3g) dried oregano",
+        "2 bay leaves",
+        "1 (28-ounce; 794g) can crushed tomatoes",
+        "1/4 cup (60ml) cider vinegar, plus more to taste",
+        "1/4 cup (60ml) vodka or bourbon",
+        "2 tablespoons (28g) dark brown sugar",
+        "1 tablespoon (15ml) Buffalo-style hot sauce, such as Frank's RedHot (or more to taste)",
+        "Scallions, sliced finely",
+        "Cheddar, Jack, or Colby cheese, grated",
+        "Sour cream",
+        "Jalapeño or Poblano peppers, diced and seeded",
+        "Onion, diced",
+        "Avocado, diced",
+        "Saltines",
+        "Fritos"
+      ],
+      "recipeInstructions": [
+        {
+          "@type": "HowToStep",
+          "image": [
+            {
+              "@type": "ImageObject",
+              "contentUrl": "https://www.seriouseats.com/thmb/Te_zV424LqUE9dFCk4IeGxrkMxk=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/the-best-chili-recipe-step1-dfed9f7ff12449c6ad0ee44c4b496fa0.JPG"
+            }
+          ],
+          "text": "Place beans, the 6 tablespoons (54g) kosher salt, and 4 quarts (4L) water in a large container or bowl. Allow to soak at room temperature at least 8 hours and up to 1 day. Drain and rinse soaked beans."
+        },
+        {
+          "@type": "HowToStep",
+          "image": [
+            {
+              "@type": "ImageObject",
+              "contentUrl": "https://www.seriouseats.com/thmb/GIv1K9CIplaI3G3votmqAdE7LPY=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/the-best-chili-recipe-step2-194ac1d9fa6342cb82e699c5c75ed731.jpg"
+            }
+          ],
+          "text": "Add dried chiles to a large heavy-bottomed Dutch oven or stockpot and cook over medium-high heat, stirring frequently, until slightly darkened with an intense, roasted aroma, 2 to 5 minutes. Do not allow to smoke. Remove chiles, place in a small bowl, and set aside. Alternatively, place dried chiles on a microwave-safe plate and microwave on high power in 15-second increments until chiles are pliable and toasted-smelling, about 30 seconds total. Reduce the heat to medium; add the cumin, coriander, cloves, and star anise to the Dutch oven and stir, toasting until the spices become fragrant. Remove spices, cool slightly, then transfer to a spice grinder and grind into a powder. Set aside."
+        },
+        {
+          "@type": "HowToStep",
+          "image": [
+            {
+              "@type": "ImageObject",
+              "contentUrl": "https://www.seriouseats.com/thmb/dkq4pHmQiU4yJppewwSLM6kEmRE=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/the-best-chili-recipe-step3-30d51212e1884ef889029ddba15cc9e0.jpg"
+            }
+          ],
+          "text": "Season short ribs on all sides with salt and freshly ground black pepper. Add oil to Dutch oven and heat over high heat until smoking. Add half of short ribs and brown well on all sides (it may be necessary to brown ribs in 3 batches, depending on size of Dutch oven—do not overcrowd pan), 8 to 12 minutes total, reducing heat if fat begins to smoke excessively or meat begins to burn. Transfer to a large rimmed baking sheet or plate. Repeat with remaining short ribs, browning them in the fat remaining in Dutch oven. Once all short ribs are cooked, transfer all rendered fat into a small bowl and reserve separately. Allow short ribs to cool at room temperature."
+        },
+        {
+          "@type": "HowToStep",
+          "image": [
+            {
+              "@type": "ImageObject",
+              "contentUrl": "https://www.seriouseats.com/thmb/D9mJ4t8xAUkes_7KE6B1MXQgRcI=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/the-best-chili-recipe-step4-b59f779fd8364a9d98bfbbc6c24abd78.jpg"
+            }
+          ],
+          "text": "Meanwhile, return Dutch oven to medium-high heat and add 1 cup (240ml) chicken broth, using a flat wooden spoon or stiff spatula to scrape browned bits off of bottom of pan. Reduce heat until chicken broth is at a bare simmer, add toasted chiles to liquid, and cook until chiles have softened and liquid is reduced by half, 5 to 8 minutes. Transfer chiles and liquid to a blender. Add ground spices, chocolate, tomato paste, coffee, anchovies, soy sauce, and Marmite. Blend at high speed, scraping down sides as necessary, until a completely smooth purée has formed, about 2 minutes. Set chile purée aside."
+        },
+        {
+          "@type": "HowToStep",
+          "image": [
+            {
+              "@type": "ImageObject",
+              "contentUrl": "https://www.seriouseats.com/thmb/-ZOTm3TL7Fb3rV9e9fleIR6HdTo=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/the-best-chili-recipe-step5-978724ff6c1049f994299f4007e601f8.jpg"
+            }
+          ],
+          "text": "Trim meat from short rib bones and hand-chop into rough 1/2-inch to 1/4-inch pieces (finer or larger, as you prefer), reserving bones separately. Add any accumulated meat juices to chile purée."
+        },
+        {
+          "@type": "HowToStep",
+          "image": [
+            {
+              "@type": "ImageObject",
+              "contentUrl": "https://www.seriouseats.com/thmb/nLqMB7cCDqGoZtUXlW_kImcW2oU=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/the-best-chili-recipe-step6-587c5c4126b647719432c0e515192a1d.jpg"
+            }
+          ],
+          "text": "Heat 4 tablespoons (60ml) rendered beef fat (if necessary, add vegetable oil to reach 4 tablespoons) in a large Dutch oven or heavy-bottomed stockpot over medium heat until shimmering. Add onions and cook, stirring frequently, until softened but not browned, 6 to 8 minutes. Add garlic, fresh chiles, and oregano and cook, stirring frequently, until fragrant, about 1 minute. Add chile purée and cook, stirring frequently and scraping bottom of pot, until chile mixture begins to fry and leaves a coating on bottom of pan, 2 to 4 minutes. Add remaining chicken stock, chopped beef, beef bones, and bay leaves. Bring to a simmer, scraping bottom of pan to loosen browned bits. Reduce heat to lowest possible setting, add beans, and cook, with cover slightly ajar, until beans are almost tender, about 1 hour. Add crushed tomatoes and cider vinegar and cook, with cover slightly ajar, until beans and beef are fully tender and broth is rich and lightly thickened, 2 to 3 1/2 hours longer, adding water if necessary to keep beans and meat mostly submerged (a little protrusion is okay)."
+        },
+        {
+          "@type": "HowToStep",
+          "image": [
+            {
+              "@type": "ImageObject",
+              "contentUrl": "https://www.seriouseats.com/thmb/QZfMePtKqhWViEbEPLTLHlUWlmA=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/the-best-chili-recipe-step7-25982d43aa73438ea87150b3af2ad235.jpg"
+            }
+          ],
+          "text": "Using tongs, remove and discard bay leaves and bones. (At this point, any excess meat still attached to the bones can be removed, chopped, and added back to the chili, if desired.) Add vodka (or bourbon), brown sugar, and hot sauce and stir to combine. Season to taste with kosher salt, ground black pepper, and additional vinegar."
+        },
+        {
+          "@type": "HowToStep",
+          "image": [
+            {
+              "@type": "ImageObject",
+              "contentUrl": "https://www.seriouseats.com/thmb/6Vh8lEpeUlFw52wpoUxM3dUIMQE=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/the-best-chili-recipe-step-8-9e261857299740459d3a5a793840beca.JPG"
+            }
+          ],
+          "text": "Serve immediately, or, for best flavor, allow to cool and refrigerate overnight, or up to 1 week in a sealed container. Reheat and serve with desired garnishes."
+        }
+      ],
+      "recipeYield": "10",
+      "totalTime": "PT745M"
+    }
+  ]
+}
