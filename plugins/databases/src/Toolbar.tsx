@@ -3,8 +3,16 @@
 // setting goes inside Display. It never wraps: beside it the view tabs scroll.
 // Changes to the view are personal until saved (`ViewContext.updateView`); the search is per tab
 // and never saved.
-import { groupable, sortable, TypeIcon } from "@lydie/plugin-api/databases";
-import type { DatabaseProperty, GroupBy, Sort } from "@lydie/plugin-api/databases";
+import { COLORS, groupable, sortable, TypeIcon } from "@lydie/plugin-api/databases";
+import type {
+  ChartKind,
+  ChartMeasure,
+  ChartSettings as ChartConfig,
+  Color,
+  DatabaseProperty,
+  GroupBy,
+  Sort,
+} from "@lydie/plugin-api/databases";
 import {
   Button,
   CloseRegular,
@@ -19,17 +27,31 @@ import {
   Switch,
   UpRegular,
 } from "@lydie/plugin-api/ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DragEvent, ReactNode } from "react";
 
+import {
+  chartKind,
+  chartMeasure,
+  heatmapDateProperty,
+  MAX_WEEKS,
+  measureCandidates,
+  measureProperty,
+} from "./chart/chart-model.ts";
 import { useDraft, useViewContext } from "./context.tsx";
 import { useFilterUi } from "./filter-ui.tsx";
+import { NewButton } from "./NewButton.tsx";
 import { PopoverButton } from "./ui.tsx";
 import { allColumns, movedColumns, withColumn } from "./view-model.ts";
 import { FilterMenu } from "./ViewChips.tsx";
 
 // Select keys cannot be empty; this one stands for "no property".
 const NONE = "__none";
+
+// Below this width of the bar (a phone, a narrow panel) Filter and Display show only their icons,
+// with their names as tooltips, so the view tabs beside them keep room; and an open search lies
+// over the tabs, since the field and the tabs do not fit side by side.
+const NARROW_BAR = 480;
 
 export function Toolbar({
   search,
@@ -38,24 +60,29 @@ export function Toolbar({
 }: {
   search: string;
   onSearch: (q: string) => void;
-  onNew: () => void;
+  // From this template, or an empty page (null); absent: the default template, if any.
+  onNew: (templateId?: string | null) => void;
 }) {
   const ui = useFilterUi();
+  const { ref, narrow } = useNarrowBar();
+  const [searching, setSearching] = useState(false);
+  const over = narrow && (searching || search !== "");
   return (
     <div
+      ref={ref}
       role="toolbar"
       aria-label="View settings"
-      className="flex shrink-0 items-center gap-0.5 pb-1.5"
+      className={`flex shrink-0 items-center gap-0.5 pb-1.5 ${over ? "absolute inset-0 z-10 bg-surface pt-1" : ""}`}
     >
       <PopoverButton
         label="Filter"
         button={
           <>
             <Filter2Regular aria-hidden />
-            Filter
+            {!narrow && "Filter"}
           </>
         }
-        size="sm"
+        size={narrow ? "icon-sm" : "sm"}
         isOpen={ui.menuOpen}
         onOpenChange={ui.setMenuOpen}
       >
@@ -66,24 +93,59 @@ export function Toolbar({
         button={
           <>
             <Settings6Regular aria-hidden />
-            Display
+            {!narrow && "Display"}
           </>
         }
-        size="sm"
+        size={narrow ? "icon-sm" : "sm"}
         placement="bottom end"
       >
         {() => <DisplayMenu />}
       </PopoverButton>
-      <Search search={search} onSearch={onSearch} />
+      <Search
+        search={search}
+        onSearch={onSearch}
+        open={searching}
+        onOpen={setSearching}
+        fill={over}
+      />
       <NewButton onNew={onNew} />
     </div>
   );
 }
 
+// The bar is the toolbar's parent (tabs and toolbar on one line, `relative` for the open search).
+function useNarrowBar() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const bar = ref.current?.parentElement;
+    if (!bar) return;
+    const measure = () => setNarrow(bar.clientWidth < NARROW_BAR);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, []);
+  return { ref, narrow };
+}
+
 // A magnifier until used: the field shows while it has focus or a query. The field stays mounted
 // and its box grows out of the magnifier (and shrinks back into it), the glyph staying put.
-function Search({ search, onSearch }: { search: string; onSearch: (q: string) => void }) {
-  const [open, setOpen] = useState(false);
+// `fill`: the field takes the toolbar's free width instead of its own.
+function Search({
+  search,
+  onSearch,
+  open,
+  onOpen: setOpen,
+  fill,
+}: {
+  search: string;
+  onSearch: (q: string) => void;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  fill: boolean;
+}) {
   const input = useRef<HTMLInputElement>(null);
   const expanded = open || search !== "";
   useEffect(() => {
@@ -91,7 +153,7 @@ function Search({ search, onSearch }: { search: string; onSearch: (q: string) =>
   }, [open]);
   return (
     <div
-      className={`relative flex h-7.5 flex-none items-center transition-[width] duration-200 ease-out-strong motion-reduce:transition-none ${expanded ? "w-40" : "w-7.5"}`}
+      className={`relative flex h-7.5 items-center transition-[width] duration-200 ease-out-strong motion-reduce:transition-none ${fill ? "min-w-0 flex-1" : `flex-none ${expanded ? "w-40" : "w-7.5"}`}`}
     >
       {/* An sm field among the toolbar's sm buttons, so the toolbar keeps its height while searching. */}
       <Input
@@ -133,6 +195,20 @@ function Search({ search, onSearch }: { search: string; onSearch: (q: string) =>
 function DisplayMenu() {
   const { definition, view } = useViewContext();
   const hidden = allColumns(definition, view).filter((c) => !c.visible).length;
+  if (view.type === "chart") {
+    // A chart has no rows to sort and no columns to show: what it draws, and what it splits by.
+    const kind = chartKind(view.config.layout.chart);
+    return (
+      <div className="flex w-96 flex-col divide-y divide-gray-100" data-testid="display-menu">
+        <ChartSettings />
+        {kind !== "number" && kind !== "heatmap" && (
+          <DisplaySection title="Group">
+            <GroupMenu />
+          </DisplaySection>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="flex w-96 flex-col divide-y divide-gray-100" data-testid="display-menu">
       <DisplaySection title="Sort">
@@ -155,14 +231,6 @@ function DisplaySection({ title, children }: { title: string; children: ReactNod
       <h3 className="text-xs font-medium text-gray-500">{title}</h3>
       {children}
     </section>
-  );
-}
-
-function NewButton({ onNew }: { onNew: () => void }) {
-  return (
-    <Button size="sm" className="ml-1" onPress={onNew}>
-      New
-    </Button>
   );
 }
 
@@ -257,7 +325,9 @@ function GroupMenu() {
   return (
     <div className="flex flex-col gap-2" data-testid="group-menu">
       <GroupPicker
-        label={view.type === "board" ? "Columns by" : "Group by"}
+        label={
+          view.type === "board" ? "Columns by" : view.type === "chart" ? "Split by" : "Group by"
+        }
         value={view.config.groupBy}
         candidates={candidates}
         allowNone={view.type !== "board"}
@@ -606,6 +676,201 @@ function CalendarSettings() {
       >
         Show weekends
       </Switch>
+    </DisplaySection>
+  );
+}
+
+// ---- Chart
+
+const CHART_KIND_LABELS: Record<ChartKind, string> = {
+  bar: "Bars",
+  line: "Line",
+  donut: "Donut",
+  number: "Number",
+  heatmap: "Heatmap",
+};
+
+const MEASURE_LABELS: Record<ChartMeasure, string> = {
+  count: "Count pages",
+  sum: "Sum",
+  average: "Average",
+  min: "Lowest",
+  max: "Highest",
+  checked: "Count checked",
+};
+
+const COLOR_LABELS: Record<Color, string> = {
+  default: "Gray",
+  gray: "Dark gray",
+  brown: "Brown",
+  orange: "Orange",
+  yellow: "Yellow",
+  green: "Green",
+  blue: "Blue",
+  purple: "Purple",
+  pink: "Pink",
+  red: "Red",
+};
+
+function ChartSettings() {
+  const { definition, view, updateView } = useViewContext();
+  const layout = view.config.layout;
+  const chart = layout.chart ?? {};
+  const kind = chartKind(chart);
+  const measure = chartMeasure(chart);
+  const properties = definition.properties;
+  const set = (patch: Partial<ChartConfig>, label: string) => {
+    const next: ChartConfig = { ...chart, ...patch };
+    for (const key of Object.keys(next) as (keyof ChartConfig)[])
+      if (next[key] === undefined) delete next[key];
+    updateView({ layout: { ...layout, chart: next } }, { label });
+  };
+  const candidates = measureCandidates(properties, measure);
+  const measured = measureProperty(properties, chart);
+  const dates = properties.filter(
+    (p) => p.type === "date" || p.type === "createdTime" || p.type === "updatedTime",
+  );
+  const [goal, setGoal] = useDraft(chart.goal === undefined ? "" : String(chart.goal));
+  return (
+    <DisplaySection title="Chart">
+      <SettingRow label="Draw as">
+        <Select
+          size="sm"
+          aria-label="Chart type"
+          selectedKey={kind}
+          onSelectionChange={(key) => set({ kind: key as ChartKind }, "Chart type")}
+        >
+          {(Object.keys(CHART_KIND_LABELS) as ChartKind[]).map((k) => (
+            <SelectItem key={k} id={k}>
+              {CHART_KIND_LABELS[k]}
+            </SelectItem>
+          ))}
+        </Select>
+      </SettingRow>
+      <SettingRow label="Measure">
+        <Select
+          size="sm"
+          aria-label="Chart measure"
+          selectedKey={measure}
+          onSelectionChange={(key) =>
+            set({ measure: key as ChartMeasure, measurePropertyId: undefined }, "Chart measure")
+          }
+        >
+          {(Object.keys(MEASURE_LABELS) as ChartMeasure[]).map((m) => (
+            <SelectItem key={m} id={m}>
+              {MEASURE_LABELS[m]}
+            </SelectItem>
+          ))}
+        </Select>
+      </SettingRow>
+      {measure !== "count" && (
+        <SettingRow label="Of">
+          <Select
+            size="sm"
+            aria-label="Measured property"
+            placeholder={measure === "checked" ? "No checkbox" : "No number"}
+            selectedKey={measured?.id ?? null}
+            onSelectionChange={(key) =>
+              set({ measurePropertyId: String(key) }, "Measured property")
+            }
+          >
+            {candidates.map((p) => (
+              <SelectItem key={p.id} id={p.id}>
+                {p.name}
+              </SelectItem>
+            ))}
+          </Select>
+        </SettingRow>
+      )}
+      {kind === "heatmap" && (
+        <>
+          <SettingRow label="Days from">
+            <Select
+              size="sm"
+              aria-label="Heatmap date property"
+              placeholder="No date"
+              selectedKey={heatmapDateProperty(properties, chart)?.id ?? null}
+              onSelectionChange={(key) => set({ datePropertyId: String(key) }, "Heatmap date")}
+            >
+              {dates.map((p) => (
+                <SelectItem key={p.id} id={p.id}>
+                  {p.name}
+                </SelectItem>
+              ))}
+            </Select>
+          </SettingRow>
+          <SettingRow label="Weeks">
+            <Select
+              size="sm"
+              aria-label="Heatmap weeks"
+              selectedKey={chart.weeks === undefined ? NONE : String(chart.weeks)}
+              onSelectionChange={(key) =>
+                set({ weeks: key === NONE ? undefined : Number(key) }, "Heatmap weeks")
+              }
+            >
+              {[
+                <SelectItem key={NONE} id={NONE}>
+                  {`As many as fit (up to ${MAX_WEEKS})`}
+                </SelectItem>,
+                ...["13", "26", "52"].map((w) => (
+                  <SelectItem key={w} id={w}>
+                    {w}
+                  </SelectItem>
+                )),
+              ]}
+            </Select>
+          </SettingRow>
+        </>
+      )}
+      {kind === "number" && (
+        <SettingRow label="Goal">
+          <Input
+            size="sm"
+            className="w-28"
+            inputMode="decimal"
+            aria-label="Goal"
+            placeholder="None"
+            value={goal}
+            onChange={(event) => setGoal(event.target.value)}
+            onBlur={() => {
+              const n = Number(goal.trim());
+              const next = goal.trim() === "" || !Number.isFinite(n) ? undefined : n;
+              if (next !== chart.goal) set({ goal: next }, "Chart goal");
+            }}
+          />
+        </SettingRow>
+      )}
+      {kind === "line" && (
+        <Switch
+          isSelected={chart.cumulative ?? false}
+          onChange={(cumulative) => set({ cumulative }, "Running total")}
+        >
+          Running total
+        </Switch>
+      )}
+      {kind !== "number" && (
+        <SettingRow label="Colour">
+          <Select
+            size="sm"
+            aria-label="Chart colour"
+            selectedKey={chart.color ?? NONE}
+            onSelectionChange={(key) =>
+              set({ color: key === NONE ? undefined : (key as Color) }, "Chart colour")
+            }
+          >
+            {[
+              <SelectItem key={NONE} id={NONE}>
+                {kind === "heatmap" ? "Green" : "Options' colours"}
+              </SelectItem>,
+              ...COLORS.map((c) => (
+                <SelectItem key={c} id={c}>
+                  {COLOR_LABELS[c]}
+                </SelectItem>
+              )),
+            ]}
+          </Select>
+        </SettingRow>
+      )}
     </DisplaySection>
   );
 }

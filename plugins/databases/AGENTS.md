@@ -1,9 +1,27 @@
 # AGENTS.md - @lydie/plugin-databases
 
 Built-in plugin "Collections" (called databases in the code, contract and folders): a collection is a
-page whose sub-pages share properties and views. Any page with sub-pages can become one and be turned
-back. Its views show on its own page (under the page's text) and inline (`![[Name.base]]` /
-`![[Name.base#View]]` in any document).
+page whose sub-pages share properties and views. A collection is made as one ("New collection", the
+slash item "Collection", "New sheet", a CSV import) and stays one: nothing in the UI turns a page
+into a collection or a collection back into a page (decided Nov 2026, LYD-489). The operations
+`database.create { documentId }` and `database.delete` remain for agents and the API, and the open
+page follows them. Its views show on its own page (under the page's text) and inline
+(`![[Name.base]]` / `![[Name.base#View]]` in any document).
+
+A **sheet** is a collection whose rows are records (`isSheet(definition.database.config)`,
+`rows: "records"` in the contract): the same properties, views and operations, but a row has no
+page body. What differs here:
+
+- Its page has no page head: `CollectionPage.tsx` returns the views alone, and `DatabaseScreen`
+  (`sheet`, never in an embed) puts the name in the bar of views (`SheetTitle.tsx`: an input as
+  wide as the name, renamed on Enter or blur, selected when the tab opens with `focusTitle`) and
+  lets the bar and the views start at the tab's left edge (`SHEET_COLUMN`, `SHEET_TABLE_INSET`).
+- "New sheet" (`databases.newSheet`) makes one at the top level. There is no turning a sheet into
+  a page or a collection of pages, or back, and "Edit description" is not offered for it.
+- "Open" on a row still opens it in the panel or a tab; the editor-view plugin shows a record as
+  its name and values, without an editor.
+- Not done yet: one `.csv` per sheet in a folder (rows are still Markdown files there), links to a
+  row, "row" instead of "page" in the labels, sheets in the tree's and slash menu's "new" lists.
 
 User-facing words: collection (never "database"), page (never "row"), properties, views, filter,
 sort, group / sub-group, summary. Code names (`database.*` operations, `data-testid`s,
@@ -34,17 +52,39 @@ Licence: AGPL-3.0-only.
 ## Contributions
 
 - `documents` body slot `database` (`CollectionPage.tsx`): a collection's page shows its own text
-  (the slot's `fallback` editor) above `DatabaseScreen` when it has any, "Add a description…"
-  otherwise, with "Hide description" / "Show description" per tab. The views then keep at least
-  70vh and scroll inside; the page scrolls past the description. The editor is rendered in the
-  same place for plain pages and collections (wrappers with `contents`), so turning a page into a
-  collection or back never remounts it: keep it that way, a remount shows a stale body.
+  (the slot's `fallback` editor) above `DatabaseScreen` when it has any, with "Hide description"
+  / "Show description" per tab; without one the views follow the title, and "Edit description"
+  in the page's menu (`databases.describe`, tab state `DESCRIBING_KEY`) opens it (and unfolds
+  the head). A collection's own page is laid out as a sheet, not as a page of text: full width
+  unless its frontmatter says `full-width: false` (`pageFullWidthOf(properties, true)`), and the
+  doc view gives it a smaller title 12 px under the page's bar (page-decor's "Add icon" / "Add
+  cover" show on hover at the right of the title's line) and 3rem of padding (`--page-pad`,
+  which the insets below follow). The editor is rendered in the same place for plain pages and
+  collections (wrappers with `contents`), so an agent turning a page into a collection or back
+  (`database.create { documentId }`, `database.delete`) never remounts it: keep it that way, a
+  remount shows a stale body.
+- The head folds as the views scroll (LYD-489). The page does not scroll: it fills the tab, the
+  head (the doc view's title and decor, then the description, at most 35vh and scrolling
+  inside) on top and the views (`data-testid="collection-views"`) in the rest, scrolling inside.
+  A view scrolled down past 12 px folds the head away (`useDocumentHead` from the plugin API:
+  the doc view keeps the state per tab, `head:collapsed`, and folds its part; the description
+  folds here with the same timing, `DOCUMENT_HEAD_TRANSITION`); the views grow into the room.
+  Folded, the collection's icon and name show at the left of the bar of views (`FoldedTitle.tsx`,
+  growing out of a 0-wide grid column, as a sheet's name sits there), and pressing it unfolds
+  the head. Pulling a view back past its top unfolds it too: 40 px more of upward wheel or touch
+  once the scroller has rested at its top for 250 ms, so the flick that reached the top does
+  not. One capture-phase `scroll` listener on the views hears every view's scrollers (table,
+  board columns, list, calendar); horizontal scrolling, scrolls nobody asked for (a scroller's
+  first, unless a wheel down just came) and the resize while the head moves (320 ms) never
+  fold or unfold (`collapse-model.ts`, pure and tested). Not on a sheet (no head) or inline.
+  Where the doc view offers no head to fold, the page scrolls past the description and the views
+  keep at least 70vh, as before.
 - On its own page the bar of views (tabs and toolbar) and the chips keep to the title's column
   (`pageColumnClass(fullWidth)`: as wide as the text, or the full-width page's), so the bar never
   stretches past the title; the views start at the column's left edge and run to the right edge
   of the window (the views' own insets in `DatabaseScreen.tsx`, `pageInset` for the skeleton's
   rows in `skeleton.tsx`; they mirror the title column for normal and full-width pages
-  (`full-width: true`, read by `CollectionPage.tsx`): change them together). Views that scroll
+  (read by `CollectionPage.tsx`): change them together). Views that scroll
   sideways (table, board) span the whole width and take the inset inside their own scrolling
   (`--table-inset`, `--view-inset` with `BOARD_SCROLL`), so they bleed left instead of being cut
   at the column's edge; list and calendar never scroll sideways and are padded.
@@ -56,28 +96,108 @@ Licence: AGPL-3.0-only.
   board `BoardSkeleton`), so nothing moves when the pages arrive. Rows and cards scrolled to
   before their window loads draw the same bars.
 - `links` embed renderer `database-embed` (`*.base` targets): `InlineDatabase`, compact, with
-  "Open as page"; unboxed (`data-embed-bare`: the editor's embed border and padding are dropped and,
-  like a table, it spans the editor's width from the text column on: the title and the bar of
-  views keep to the text column (`data-embed-column`, max width in editor-content.css), the view
-  below runs on to the right when it is wider, so a board's columns are not cut at the text's
-  edge); events kept inside the embed (Cmd+Z runs the app's undo).
-- Commands: "New collection" (`databases.new`, bound to `database.create`: top level, unique title,
-  opened with its title selected for naming); "Turn into collection" (`databases.fromPage`, args: the document id or
-  `{ documentId }`, default the open page; also run by the properties plugin); "Turn back into page"
-  (`databases.toPage`, `database.delete`).
+  "Open as page". It shows the collection the source page's embed link resolved to (`doc.links`;
+  a path such as `Reading list 2/Books.base` tells two "Books" apart), else the first with the
+  name; unboxed (`data-embed-bare`: the editor's embed border and padding are dropped and it
+  spans the editor's whole width: the title and the bar of views keep to the text column
+  (`data-embed-column`, max width in editor-content.css), a board, list or calendar starts there
+  (`data-embed-inset`) and runs on to the right, and a table spans the whole width with the text
+  column's start as its inset (`--embed-start`, `EMBED_TABLE_INSET`), so its names line up with
+  the text and it scrolls sideways from edge to edge). A table and a list in an embed are as
+  tall as their pages and scroll with the page around them, with no box of their own (`flow`,
+  `flow-scroll.ts`): they render what that page's scroll container shows of them, keys and drags
+  scroll that container, and a hit is tested against where the table is now. The header does not
+  stay in view there. A board keeps a height (420 px), since its columns scroll inside themselves;
+  events kept inside the embed (Cmd+Z runs the app's undo).
+- Commands: "New collection" (`databases.new`, bound to `database.create`: asks what to start from,
+  then top level, unique titles, opened with its title selected for naming); "Import CSV as collection…" (`databases.importCsv`: a
+  file picker for .csv/.tsv/.txt, then a top-level collection titled after the file, unique, made
+  by `database.create`, `database.changeSchema` and `database.writeRows` in one
+  `backend.transaction`, one undo step, and opened); "Export view as CSV" (`databases.exportCsv`,
+  only while a tab shows a collection's own page: the view it shows, registered by the screen in
+  `export-target.ts` because the command cannot read tab state).
+- Importer `csv` (Settings → Import and export, `.csv`/`.tsv`, `table-plan.ts`): each file a
+  collection under the import's page "CSV" (`runImport` always writes under a root page).
 - `databases.openView` (hidden, args `{ databaseId, viewId, mode? }`): opens the collection on a
   view by setting its page's tab state (`COLLECTION_STATE_KEY` + `:view`, `CollectionPage.tsx`); in
   the active tab when it already shows the collection. The sidebar tree's view rows run it.
+- An agent at work (`AgentRun.tsx`, model in `agent-run.ts`): on a collection's own page, a line
+  above the views says "Claude is working here" while an agent's newest stamp on the collection
+  (its pages' `createdBy`/`updatedBy`, reported by each view with `useAgentRows`, and the
+  definition's properties and views) is under 20 s old, then "Claude made 14 changes · Undo all"
+  for 30 minutes or until dismissed (kept in the tab's state). Nothing feeds agent activity to a
+  window, so the stamps are the signal; the run to undo is looked up from them
+  (`history.listSessions`, on the hosted API in a synced window, which is why the plugin has the
+  `account` permission) and only the person the agent worked for gets Undo
+  (`history.undoSession`, after a confirm: it reverts the whole run, also outside the
+  collection). A page an agent made in the last 15 s fades in on a green tint (`useFreshRow`,
+  `--animate-row-in` in @lydie/ui), decided when the row first mounts so scrolling does not
+  replay it. Pages that arrive together land one after another (`freshDelay`: 70 ms apart, a
+  new wave after a pause, capped), so a collection an agent fills is seen being filled. Not
+  shown inline.
 - No sidebar section of its own: collections are found in the tree, where they are pages
   (a "Collections" list beside it was removed as redundant).
-- Document menu: "Turn into collection" / "Turn back into page".
-- Slash items (`slash.ts`): "Collection" (a child collection of this page, embedded here) and
+- Document menu: "Edit description" (`databases.describe`) on a collection of pages. No "Turn
+  into collection" / "Turn back into page" (removed: collections are made, not converted).
+- Slash items (`slash.ts`): "Collection" (a child collection of this page, blank or from a starter, embedded here) and
   "View of a collection…" (overlay `databases.pick`, then an embed). "database" still finds them.
-- No row-template UI for now: the data layer still has them (`config.templateIds`, left out of
-  views, LYD-209; `database.listTemplates`; `createRow({ templateId })`), but nothing here marks,
-  lists or uses one.
+- Templates for a collection's new pages (LYD-499): pages of the collection listed in
+  `config.templateIds`, left out of every view, count and relation picker; one may be
+  `config.defaultTemplateId`. The UI says "Templates for {Collection}". `NewButton.tsx` is the
+  toolbar's split "New": the main part makes a page, the chevron lists "Empty page" and the
+  templates, then "New template" and "Edit templates…" (open, rename, duplicate, default, delete).
+  `ctx.createRow` applies the default everywhere the UI adds a page (toolbar, table, board, list,
+  calendar; what the group, filter or day implies wins over the template's values); pass
+  `templateId: null` for an empty page. `ctx.rowInput` (paste) and API/MCP calls apply none.
+  `templates-model.ts` is pure and tested, `templates.ts` the operations, each one undo step. A
+  template is made with `doc.create`, so it takes no unique id. Deleting the default clears it; the
+  page stays in `templateIds`, so restoring it from the trash brings back a template.
+  A template's page shows `TemplateBanner.tsx` (documents slot `top`, before page-decor's cover):
+  "Template for {Collection}", the default switch, and "Done", which closes the panel it is in or
+  opens the collection. The sidebar tree never lists a collection's pages, so templates are not in
+  it either; search and the quick switcher do find them. A sheet has no templates in the UI.
+- In a folder a template is an ordinary Markdown file in the collection's folder, and Obsidian's
+  Bases list it as a row (a known difference). A native filter by file name is not written: it
+  would go stale when a template is renamed, and be read back as a filter the user set.
+- Starters (LYD-499): "New collection" and the slash item "Collection" open `StarterPicker.tsx`
+  (overlay `databases.starters`, Blank focused). `starters.ts` is the data (pure, tested: names
+  only, 3 to 8 properties, 2 or 3 views, at most 3 pages and 2 templates per collection);
+  `start-collection.ts` makes it from existing operations in one `backend.transaction`.
 - The collection-wide filter (`database.update({ filter })`) has no UI on purpose: it exists for
   `.base` files.
+
+## Automations and buttons (LYD-501)
+
+Rules a collection keeps, which @lydie/runtime carries out as operations inside the change that
+sets them off (one undo step, for whoever made the change, also on the hosted core and for agents;
+see the runtime's AGENTS.md, "Automations"). Edits made outside operations (a file changed in
+Obsidian and read by the file bridge) set nothing off.
+
+- Overlay `databases.automations` (`AutomationsDialog.tsx`, loaded lazily through `lazy.tsx`),
+  props `AutomationsProps { databaseId, propertyId?, buttonId? }`. Opened from the page's menu
+  ("Automations…", document menu, any collection), from a stored property's column menu ("Add
+  automation when this changes": a new automation on that property) and from a button's settings.
+  Not on the views' toolbar: automations are the collection's, not a view's.
+- The list: each automation with its on/off switch, name and sentence ("When Status changes to
+  Done, set Completed to today"); a row opens the editor; delete on hover. Each change is one
+  `database.update { automations }` (the whole list), one undo step.
+- The editor: name (default: the sentence), "When" (a page is added, or a stored property
+  changes / changes to / is cleared / is filled in, the value edited with the shared
+  `PropertyEditor`), "Then" (the actions editor), the sentence as a preview, and what is still
+  missing in the footer (`problemOf`).
+- `ActionsEditor.tsx`: one editor for a button's actions and an automation's. Actions: set values
+  on this page, on the pages a relation links to, or add a page to a collection (title with
+  `{Property}`, values, "Link back" through a relation of that collection to this one). Each value
+  is a property, how it is set (a value through `LiteralValue` = `PropertyEditor` in an
+  `EditorPopover`, empty, a day from today, now, whoever made the change, a value of the page, add
+  to it) and its input on the line below.
+- `automation-model.ts` (pure, tested): the sentences (`triggerText`, `actionText`,
+  `automationText`, `buttonText`, `valueText`), what each type can be set to (`valueKindsFor`,
+  `valueOfKind`), new automations and actions, `problemOf`, list edits.
+- The **button** property type ("Actions" in the type picker): the table, cards and the list show
+  `ButtonValue` from the plugin API (the grid ignores presses on buttons, so pressing never starts
+  editing). A new button opens its settings at once; the column menu says how many actions it runs
+  and has "Edit button…" (label and actions, saved with `database.updateProperty`).
 
 ## Personal view changes (`overlay.ts`, `context.tsx`)
 
@@ -115,14 +235,18 @@ Licence: AGPL-3.0-only.
 - `DatabaseScreen.tsx`: view tabs, toolbar, chips, the active view; per-tab view choice
   (`useTabState`), the overlay (`useViewOverlay`), the `F` key.
 - `context.tsx`: `ViewContext` (definition, effective view, params with overlay and search,
-  `updateView`, `openRow`, `peekRow` = open to the side, `createRow`, `moveRow`, `savedView`,
+  `updateView`, `openRow`, `peekRow` = open to the side, `createRow`, `rowInput` (the
+  `database.createRow` input `createRow` would run, for a transaction), `moveRow`, `savedView`,
   `overlay`, `edited`, `saveView`, `resetView`, `saveBlockedReason`), `useDraft` for edits faster
   than a re-render.
 - Look of the controls: view tabs are text pills with a line under the open one, sitting on the
   bar's bottom border; tabs and toolbar share one line that never wraps (as in Notion, the tabs
   take the bar's width and the ones that do not fit go under "N more…", measured from invisible
-  copies before paint, `tabs-model.ts`; the open view always shows, in its place; "add a view"
-  stays beside them; Filter and Display keep their labels in an embed too);
+  copies before paint, `tabs-model.ts`; the open view always shows, in its place, and is the tab
+  whose name truncates when even it does not fit; "add a view" stays beside them; Filter and
+  Display keep their labels in an embed too, unless the bar is under 480 px (a phone, a narrow
+  panel: `NARROW_BAR` in `Toolbar.tsx`), where they are icons with tooltips and an open search
+  lies over the tabs, Filter, Display, the field and New on one line);
   chips are 24px segmented pills ("icon label | operator | value | ×") in `text-xs`; menus have a
   fixed width.
 - The board's look (its classes are in `skeleton.tsx`, so `BoardSkeleton` has the same sizes):
@@ -133,7 +257,7 @@ Licence: AGPL-3.0-only.
   right shows on hover. The dragged card fades in place and the drop line is drawn in the gap
   between cards, so nothing moves while dragging; a column clears its line by the pointer's
   position (`relatedTarget` is null in Safari).
-- `PageSheet.tsx`: `ctx.peekRow` ("Open" on a page, Space in the table, a new page from the
+- `PageSheet.tsx` (its context is `peek.ts`): `ctx.peekRow` ("Open" on a page, Space in the table, a new page from the
   toolbar) shows the page in a panel that slides in from the right over half of the tab: the
   registered `doc` view rendered in a portal on the tab's panel with a tab of its own to read (not
   one in the layout, so scroll and selection are not remembered). The collection beside it stays
@@ -158,21 +282,50 @@ Licence: AGPL-3.0-only.
   The panel's left edge resizes it with the sidebar's elastic handle (`useElasticPanel` /
   `ElasticHandle` from the UI package): width per device in `peekWidth`, half the tab
   by default; dragged shut it closes.
-- View types: table, board, list, calendar. There is no gallery (removed Nov 2026): a stored
+- View types: table, board, list, calendar, chart. There is no gallery (removed Nov 2026): a stored
   view of a type Lydie no longer has opens as a table (`viewTypeOf` in the contract).
-- `ViewTabs.tsx` (add/rename/duplicate/change type/delete/drag to reorder; a view's menu has no
+- `chart/` (LYD-452): a chart view draws the view's pages instead of listing them
+  (`layout.chart` in the view config, `ChartSettings` in the contract; in a `.base` file a table
+  with `lydie.type: chart`, like the calendar). Bars (categories as labelled horizontal bars,
+  dates as columns over an axis), a line (dates, gaps filled with zeros, optionally a running
+  total; averages, lows and highs get an axis that hugs the values), a donut with a legend (beside
+  the ring when the card is wide enough, under it otherwise: a container query), one number (with
+  an optional goal drawn as a bar) and a heatmap (a column per week, a square per day of a date
+  property, as many weeks as fit up to 53 or the chart's `weeks`; streaks and active days under
+  it). Each mark is one group of the view's grouping ("Split by" in Display; the heatmap groups by
+  day itself, the number not at all); the value is a count of pages or the sum, average, lowest,
+  highest of a number, or the number of pages with a checkbox checked. Counts come from the
+  groups (exact at any size); other measures read one window of up to 1,000 pages
+  (`MEASURE_LIMIT`; a heatmap only its weeks). `chart-model.ts` is pure and tested; `ChartView.tsx`
+  draws in SVG by hand, marks in `currentColor` with literal `text-*` classes (option colours, or
+  the chart's one colour), and animates in with `--animate-chart-*` from @lydie/ui. Display for a
+  chart is only "Chart" (draw as, measure, of, days from, weeks, goal, running total, colour) and
+  "Group" for bars, line and donut.
+- An embed that names a chart view (`![[Books.base#Pages per month]]`) is a dashboard card
+  (`data-embed-card`, `DatabaseScreen`'s `card` header: the view's name, the collection as a link,
+  "Open ↗" on hover) with no tabs, toolbar or chips, so cards sit side by side in columns.
+- `ViewTabs.tsx` (add/rename/duplicate/export as CSV/change type/delete/drag to reorder; a view's menu has no
   button, so nothing appears on the open tab: it opens on right-click, a click on the open tab, or
   Shift+F10 / the menu key, and starts with the view's name as a field, saved as the menu closes; "New view" lists the
   types with their `xs` drawings from the UI package and a line on each), `Toolbar.tsx` (
   "Filter", "Display" = sort, group/sub-group, card or calendar settings and properties with order
   and visibility in one popover, a search icon that the field grows out of (width, 200 ms) and
-  shrinks back into, New; keep the
+  shrinks back into, New with its templates; keep the
   toolbar to these, new settings go inside Display; row height and board column colours have no
-  UI), `ViewChips.tsx`, `FilterBuilder.tsx` (advanced) over
+  UI), `ViewChips.tsx`, `FilterBuilder.tsx` (advanced; its `FilterEditor` takes any properties, filter and onChange, so relation settings reuse it) over
   `filter-model.ts` (pure, tested), `PropertyMenu.tsx` (column settings; `TypePicker`: every type in a grouped
   two-column list, used to add a property in one click and to change a type; type config: relation target
-  with "Also show on {Collection}" on by default, rollup, formula editor with the contract's parser,
-  number format).
+  with "Also show on {Collection}" on by default and "Offer" (`relation.filter`, LYD-485: which
+  pages the picker offers, edited with `FilterEditor` over the other collection's properties;
+  choices only, linked pages stay), rollup (its target: any property of the related collection
+  but the rollup itself, formulas and rollups included, LYD-487), formula editor with the contract's parser,
+  number format for numbers, rollups and formulas). The formula editor's "Functions" panel (LYD-500, `formula-reference.ts`, pure
+  and tested) lists the collection's properties (as the evaluator reads them: `note.X`,
+  `formula.X` for formulas, rollups and authors, `file.name`/`ctime`/`mtime`) and the contract's
+  `FORMULA_FUNCTIONS` by group, searchable; hovering or focusing an item shows its signature,
+  description and example (a relation's example uses a property of the linked collection), and a
+  click inserts it at the cursor (inside the parentheses of a call that takes arguments). Add
+  functions in the contract, never here.
 - `table/`: the table on the grid engine (`@lydie/plugin-api/grid`). `TableView.tsx` wires the
   engine's interaction store (active cell, range, editing, picked rows, drags, resize) to the data
   window (`useDatabaseView`, which paints `setValues`/`rename` optimistically) and carries out
@@ -180,7 +333,13 @@ Licence: AGPL-3.0-only.
   operation, or one `backend.transaction` when titles change: one undo step; rows outside the
   loaded window are read first), copy as TSV + HTML table, row drag (`ctx.moveRow`), column move
   and resize (saved once on release through `ctx.updateView`, painted meanwhile via `--c<i>` CSS
-  variables). `TableRow.tsx` (memoised rows; a cell subscribes only to whether it is selected),
+  variables). A paste with more lines than there are pages below its first cell adds pages for the
+  rest (values parsed per column, `ctx.rowInput` so they follow the effective view, created in the
+  paste's transaction; extra columns are clipped); not in a grouped view, where it clips as
+  before. A view without pages pastes from its first cell with nothing selected. A block of 2+
+  lines and 2+ columns pasted into a collection with no pages and only its title property builds
+  it (`table-import.ts`, `table-write.ts`): the first line names the title and new typed
+  properties, the rest are pages, one transaction. `TableRow.tsx` (memoised rows; a cell subscribes only to whether it is selected),
   `Overlay.tsx` (range, rounded active cell, fill handle, drop lines, the editor's anchor; frozen
   part in a sticky layer; its layers are 0 by 0, so every box, drop lines included, takes its
   size from the geometry, never `inset-*`). A row drag fades the row in place and shows a card
@@ -189,9 +348,17 @@ Licence: AGPL-3.0-only.
   `cell-values.ts` (copy text, type-aware paste parsing, fill lines; pure, tested).
   Rules: never position anything by measuring cells (geometry comes from the store); render rows
   only when the window moves (scroll updates it once per frame); keep the selection in the store,
-  not in props. The title column is frozen (`FROZEN`); the view config has no setting for more.
+  not in props. Rows have one height (`layout.rowHeight`), whatever is in them: "wrap cells"
+  (`layout.wrapCells`, no UI) shows as many lines of a text value as the row holds (`LINES`: one
+  in a short row, so nothing wraps there) and ends them with an ellipsis; pills and chips never
+  wrap. The title column is frozen (`FROZEN`); the view config has no setting for more.
   On a collection's own page the wrapper sets `--table-inset` (DatabaseScreen `TABLE_INSET`); the
   table measures it and scrolls it as a leading margin, so the table bleeds left when scrolled.
+  "Open" on the title cell is mounted under the pointer only (a Button per row costs frames while
+  rows are recycled); with a coarse pointer (touch, `useCoarsePointer` in `coarse-pointer.ts`),
+  where there is no hover, it is on every row, and the row checkboxes and the summary row's
+  "Summary" show without hover too (`pointer-coarse:`). Use `pointer-coarse:` for any new
+  hover-only control a touch screen needs.
   Pointer: a plain click edits the cell (the editor opens over the cell, `AnchoredPopover`
   `cover`: non-modal and without animation, so the view still scrolls and takes hover, a click on
   another cell moves the editor there, and scrolling commits and closes it; a checkbox flips; computed cells are only selected), Cmd/Ctrl+click selects without
@@ -212,6 +379,26 @@ Licence: AGPL-3.0-only.
   tested), not from every card's box, `ListView.tsx`, `calendar/` (month/week, drag to move,
   drag edges for ranges, click a day to create; `calendar-model.ts` pure, tested).
 
+## Tables of text in and out
+
+- `table-import.ts` (pure, tested), on `parseTableText` and `inferColumn` of
+  `@lydie/plugin-api/grid`: RFC 4180 parsing (quotes, `""`, line breaks in quotes, CRLF,
+  BOM; blank lines skipped), the delimiter (comma, semicolon or tab) that splits the first lines
+  evenly, and `tableFromRows`: first line = names ("Column N" when empty, "Name" for the title,
+  a number after a repeat), first column = titles, other columns typed from their non-empty
+  values: number (`parseNumberText`; a currency every value shares sets `numberFormat: currency`,
+  all-percent `percent`, thousands `commas`; leading zeros and "+" stay text), checkbox, date
+  (`parseDateRangeText`, day first for the column when one value has a day over 12; time and
+  range set `includeTime`/`range`), url, email, select (at most 12 short values, each used twice
+  on average; options in order of appearance, colours cycled), else text. Any disagreement is text.
+- `table-write.ts`: writes such a table into a collection that has only its title, inside the
+  caller's transaction (`changeSchema` then `writeRows` in calls of 1,000).
+- `table-export.ts` (pure parts tested): the view as this device shows it (saved view plus overlay,
+  not the search) read in pages of 1,000 with groups off, each page once; the visible columns in
+  order; values as `cellText` copies them; RFC 4180, CRLF, UTF-8 with a BOM; named
+  "<Collection> - <View>.csv"; saved with `app.saveFile`. Import of an export round-trips (test).
+  The view's menu "Export as CSV" exports that view (also another tab's view, right-clicked).
+
 ## Controls
 
 Shared components only (`@lydie/plugin-api/ui`): Button, Checkbox, Switch (on/off settings),
@@ -222,8 +409,8 @@ chip, invisible hit areas) and takes the shared recipes (`buttonStyles`, `Checkb
 
 ## Tests
 
-`bun test` (DOM preload from `@lydie/ui`'s `test/setup.ts`, see `bunfig.toml`): filter model, chips
-model, overlays, implied values, slash items, cell values (paste parsing, fill), calendar arithmetic,
-columns/items/summaries/windowing. End to end:
+`bun test` (DOM preload from `@lydie/ui`'s `test/setup.ts`, see `bunfig.toml`): automation
+sentences and editor model, the head's fold (`collapse-model`), filter model, chips model, overlays, implied values, slash items, starters, templates and the "New" menu, cell values (paste parsing, fill), calendar arithmetic,
+columns/items/summaries/windowing, CSV import/export (`table-import`, `table-export`, `table-plan`). End to end:
 `apps/web/e2e/databases.e2e.ts` and `databases-perf.e2e.ts` (`bun run test:e2e:databases` in
 `apps/web`).

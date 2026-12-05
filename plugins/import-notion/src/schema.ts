@@ -1,29 +1,33 @@
 // A Notion database as a Lydie one: its properties from the rows' property tables (which say each
-// property's type) and the database's own table (column order, the title's name, columns no row
-// has a value in), then each row's values. What has no equivalent becomes the closest type that
+// property's type), the tables that show the database (column order, columns no row has a value
+// in) and its CSV (properties the others hide), then each row's values. What has no equivalent becomes the closest type that
 // keeps the values, with a warning: formulas and rollups keep their results, people their names.
 
 import type { PropertyConfigInput, PropertyType, PropertyValue } from "@lydie/plugin-api/databases";
-import { parseNumberText } from "@lydie/plugin-api/grid";
+import { inferColumn, parseNumberText } from "@lydie/plugin-api/grid";
 import { importFileRef, newImportId } from "@lydie/plugin-api/import";
 import type { ImportDatabase, ImportProperty } from "@lydie/plugin-api/import";
 
 import { parseNotionDate } from "./dates.ts";
-import { resolveHref } from "./names.ts";
+import { notionPageOfUrl } from "./names.ts";
+import { typeOfHint } from "./page.ts";
 import type { CollectionTable, Option, PropertyCell } from "./page.ts";
 
 export type DatabaseRow = {
   id: string;
   title: string;
-  // The row page's folder in the export, which its links are relative to.
-  dir: string;
   cells: PropertyCell[];
 };
 
 export type DatabaseInput = {
   id: string;
   title: string;
-  table: CollectionTable | null;
+  // The title property's name, when the CSV or a table says it.
+  titleName: string | null;
+  // The tables that show the database, its own first.
+  tables: readonly CollectionTable[];
+  // Every property the CSV lists.
+  names: readonly string[];
   rows: DatabaseRow[];
 };
 
@@ -34,8 +38,11 @@ export type SchemaContext = {
   pageOfNotionId(id: string): string | null;
   // The database a plan page is a row of, or null.
   databaseOf(pageId: string): string | null;
+  // The only database with this title, or null.
+  databaseNamed(title: string): string | null;
   // The plan file for an export path, attached to `pageId`; null when it is not in the export.
   fileOf(path: string, pageId: string): string | null;
+  isFile(path: string): boolean;
   dayFirst: boolean;
   warn(message: string, source?: string): void;
 };
@@ -52,36 +59,6 @@ const COLORS = new Set([
   "pink",
   "red",
 ]);
-
-// The column icon's class, for columns without values.
-function typeOfHint(hint: string | null): string | null {
-  const h = hint?.toLowerCase().replace(/^types/, "") ?? "";
-  if (!h) return null;
-  const rules: [RegExp, string][] = [
-    [/^title/, "title"],
-    [/multi(ple)?select/, "multi_select"],
-    [/status/, "status"],
-    [/select/, "select"],
-    [/number/, "number"],
-    [/checkbox/, "checkbox"],
-    [/createdby/, "created_by"],
-    [/created/, "created_time"],
-    [/lastedited(by|user)/, "last_edited_by"],
-    [/lastedited/, "last_edited_time"],
-    [/date/, "date"],
-    [/person|people|user/, "person"],
-    [/file|attachment/, "file"],
-    [/url|link/, "url"],
-    [/email/, "email"],
-    [/phone/, "phone_number"],
-    [/formula/, "formula"],
-    [/relation/, "relation"],
-    [/rollup/, "rollup"],
-    [/(unique|autoincrement)id|^id$/, "auto_increment_id"],
-    [/text/, "text"],
-  ];
-  return rules.find(([pattern]) => pattern.test(h))?.[1] ?? null;
-}
 
 const DIRECT: Record<string, PropertyType> = {
   text: "text",
@@ -116,10 +93,13 @@ function statusGroup(name: string): (typeof GROUPS)[number] {
   return "todo";
 }
 
-function options(cells: readonly PropertyCell[], status: boolean) {
+function options(cells: readonly PropertyCell[], type: PropertyType) {
+  const status = type === "status";
   const seen = new Map<string, Option>();
-  for (const cell of cells) {
-    for (const option of cell.options.length ? cell.options : splitText(cell)) {
+  // Those that have a colour first, so a CSV's names do not hide it.
+  const ranked = [...cells].sort((a, b) => Number(b.from !== "csv") - Number(a.from !== "csv"));
+  for (const cell of ranked) {
+    for (const option of optionsIn(cell, type)) {
       if (!seen.has(option.name)) seen.set(option.name, option);
     }
   }
@@ -132,7 +112,13 @@ function options(cells: readonly PropertyCell[], status: boolean) {
   return status ? list.sort((a, b) => GROUPS.indexOf(a.group!) - GROUPS.indexOf(b.group!)) : list;
 }
 
-// A select written as text (formulas, people): its parts.
+const optionsIn = (cell: PropertyCell, type: PropertyType): Option[] => {
+  if (cell.options.length) return cell.options;
+  if (type === "multiSelect") return splitText(cell);
+  return cell.text ? [{ name: cell.text, color: "default" }] : [];
+};
+
+// A list of options written as text (a CSV, people): its parts.
 function splitText(cell: PropertyCell): Option[] {
   const names = cell.people.length
     ? cell.people
@@ -193,46 +179,87 @@ type Column = {
   cells: (PropertyCell | undefined)[];
 };
 
-function columnsOf(input: DatabaseInput): { titleName: string; columns: Column[] } {
+// Which cells say a property's type: the rows' own pages, else a table, else the CSV's text.
+const SOURCES = ["page", "table", "csv"] as const;
+
+function columnsOf(
+  input: DatabaseInput,
+  ctx: SchemaContext,
+): {
+  titleName: string;
+  columns: Column[];
+} {
   const names: string[] = [];
-  const types = new Map<string, Map<string, number>>();
+  const known = new Set<string>();
   // Each row lists the properties in the database's order, leaving some out: a property a row
   // shows first goes after the one the row showed before it.
   for (const row of input.rows) {
     let previous: string | null = null;
     for (const cell of row.cells) {
-      if (!types.has(cell.name)) {
+      if (cell.from !== "page") continue;
+      if (!known.has(cell.name)) {
         names.splice(previous === null ? 0 : names.indexOf(previous) + 1, 0, cell.name);
-        types.set(cell.name, new Map());
+        known.add(cell.name);
       }
       previous = cell.name;
-      const counts = types.get(cell.name)!;
-      counts.set(cell.type, (counts.get(cell.type) ?? 0) + 1);
     }
   }
-  const table = input.table?.columns ?? [];
-  // The title column is the one the rows' property tables leave out (the title is the heading).
-  const titleColumn =
-    table.find((c) => typeOfHint(c.hint) === "title") ??
-    table.find((c) => !types.has(c.name)) ??
+  const shown = input.tables.flatMap((t) => t.columns);
+  // The title is the one the rows' property tables leave out (it is the heading).
+  const titleName =
+    input.titleName ??
+    input.tables.find((t) => t.titleName)?.titleName ??
+    (known.size ? shown.find((c) => !known.has(c.name))?.name : null) ??
     null;
-  const ordered = [
-    ...table.filter((c) => c !== titleColumn).map((c) => c.name),
-    ...names.filter((n) => !table.some((c) => c.name === n)),
-  ];
-  const columns = [...new Set(ordered)].map((name) => {
-    const counts = types.get(name);
-    const notionType = counts
-      ? [...counts.entries()].sort((a, b) => b[1] - a[1])[0]![0]
-      : (typeOfHint(table.find((c) => c.name === name)?.hint ?? null) ?? "text");
-    return {
-      name,
-      notionType,
-      cells: input.rows.map((row) => row.cells.find((c) => c.name === name)),
-    };
-  });
-  return { titleName: titleColumn?.name || "Name", columns };
+  const ordered = new Set([...shown.map((c) => c.name), ...names, ...input.names]);
+  if (titleName) ordered.delete(titleName);
+  const cellsOf = input.rows.map((row) => new Map(row.cells.map((c) => [c.name, c])));
+  const columns: Column[] = [];
+  for (const name of ordered) {
+    const cells = cellsOf.map((row) => row.get(name));
+    const column = shown.find((c) => c.name === name);
+    const hint = column ? (typeOfHint(column.hint) ?? "text") : null;
+    const notionType = typeOf(cells, hint, ctx);
+    // Only in the CSV and always empty: a button, or a property nobody uses.
+    if (notionType !== null) columns.push({ name, notionType, cells });
+  }
+  return { titleName: titleName || "Name", columns };
 }
+
+// `hint` is for a property without values: what its column's icon stands for, or null when no table
+// shows it.
+function typeOf(
+  cells: readonly (PropertyCell | undefined)[],
+  hint: string | null,
+  ctx: SchemaContext,
+): string | null {
+  for (const from of SOURCES) {
+    const counts = new Map<string, number>();
+    for (const cell of cells) {
+      if (cell?.from === from && cell.type) counts.set(cell.type, (counts.get(cell.type) ?? 0) + 1);
+    }
+    if (counts.size) return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]![0];
+  }
+  const filled = cells.filter((c): c is PropertyCell => Boolean(c?.text || c?.links.length));
+  if (filled.length === 0) return hint === "title" ? "text" : hint;
+  if (filled.every((c) => isPageList(c))) return "relation";
+  if (filled.every((c) => c.links.some((l) => l.path && ctx.isFile(l.path)))) return "file";
+  if (filled.every((c) => parseNotionDate(c.text, null, { dayFirst: ctx.dayFirst }))) return "date";
+  const { type } = inferColumn(filled.map((c) => c.text));
+  return type;
+}
+
+// Nothing but links to pages, as a relation shows them.
+function isPageList(cell: PropertyCell): boolean {
+  if (!cell.links.length || !cell.links.every((l) => pageIdOf(l.href))) return false;
+  const bare = (text: string) => text.replace(/[\s,]/g, "");
+  return bare(cell.text) === bare(cell.links.map((l) => l.text).join(""));
+}
+
+const pageIdOf = (href: string) =>
+  notionPageOfUrl(href) ??
+  /([0-9a-f]{32})\.html(?:[?#].*)?$/i.exec(href)?.[1]?.toLowerCase() ??
+  null;
 
 export type BuiltDatabase = {
   database: ImportDatabase;
@@ -241,7 +268,7 @@ export type BuiltDatabase = {
 };
 
 export function buildDatabase(input: DatabaseInput, ctx: SchemaContext): BuiltDatabase {
-  const { titleName, columns } = columnsOf(input);
+  const { titleName, columns } = columnsOf(input, ctx);
   const keys = new Set<string>([titleName.toLowerCase()]);
   const properties: ImportProperty[] = [];
   const values = new Map<string, Record<string, PropertyValue>>(input.rows.map((r) => [r.id, {}]));
@@ -274,26 +301,29 @@ export function buildDatabase(input: DatabaseInput, ctx: SchemaContext): BuiltDa
     let relationTarget: string | null = null;
     if (type === "relation") {
       const counts = new Map<string, number>();
-      for (const [index, cell] of column.cells.entries()) {
-        for (const page of linkedPages(cell, input.rows[index]!.dir, ctx)) {
+      for (const cell of column.cells) {
+        for (const page of linkedPages(cell, ctx)) {
           const db = ctx.databaseOf(page);
           if (db) counts.set(db, (counts.get(db) ?? 0) + 1);
         }
       }
       relationTarget = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+      // Without links only its name can say: Notion names a relation after its database.
+      const empty = !present.some((c) => c.text || c.links.length);
+      if (empty) relationTarget = ctx.databaseNamed(column.name);
       if (relationTarget) config.relation = { databaseId: relationTarget };
       else {
         type = "text";
-        if (present.some((c) => c.text)) {
-          warnOnce(
-            `“${column.name}” relates to a database that is not in the export; its titles were imported as text.`,
-          );
-        }
+        warnOnce(
+          empty
+            ? `“${column.name}” is a relation without any pages, and the export doesn't say which database it is to. It was imported as an empty text property.`
+            : `“${column.name}” relates to a database that is not in the export; its titles were imported as text.`,
+        );
       }
     }
 
     if (type === "select" || type === "multiSelect" || type === "status") {
-      config.options = options(present, type === "status");
+      config.options = options(present, type);
     }
     if (type === "number") Object.assign(config, numberConfig(present.map((c) => c.text)));
 
@@ -337,14 +367,12 @@ export function buildDatabase(input: DatabaseInput, ctx: SchemaContext): BuiltDa
   return { database: { titleName, properties }, values };
 }
 
-function linkedPages(cell: PropertyCell | undefined, dir: string, ctx: SchemaContext): string[] {
+function linkedPages(cell: PropertyCell | undefined, ctx: SchemaContext): string[] {
   if (!cell) return [];
   const out: string[] = [];
   for (const link of cell.links) {
-    const path = resolveHref(link.href, dir);
-    const page = path
-      ? ctx.pageOf(path)
-      : ctx.pageOfNotionId(/([0-9a-f]{32})(?:[?#].*)?$/i.exec(link.href)?.[1]?.toLowerCase() ?? "");
+    const page =
+      (link.path ? ctx.pageOf(link.path) : null) ?? ctx.pageOfNotionId(pageIdOf(link.href) ?? "");
     if (page) out.push(page);
   }
   return out;
@@ -373,7 +401,7 @@ function valueOf(
     case "status":
       return (cell.options[0]?.name ?? text) || undefined;
     case "multiSelect":
-      return (cell.options.length ? cell.options : splitText(cell)).map((o) => o.name);
+      return optionsIn(cell, type).map((o) => o.name);
     case "date": {
       const sources = cell.times.length ? cell.times : text ? [{ text, datetime: null }] : [];
       const first = sources[0];
@@ -389,12 +417,11 @@ function valueOf(
       return date.value;
     }
     case "relation":
-      return [...new Set(linkedPages(cell, row.dir, ctx))];
+      return [...new Set(linkedPages(cell, ctx))];
     case "files": {
       const out: string[] = [];
       for (const link of cell.links) {
-        const path = resolveHref(link.href, row.dir);
-        const file = path ? ctx.fileOf(path, row.id) : null;
+        const file = link.path ? ctx.fileOf(link.path, row.id) : null;
         if (file) out.push(importFileRef(file));
         else if (/^https?:\/\//i.test(link.href)) out.push(link.href);
       }

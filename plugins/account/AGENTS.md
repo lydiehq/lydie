@@ -40,19 +40,21 @@ dialog (`account.handoff`: choose a new or existing hosted workspace → dry-run
 → "Open"; reopening switches the window's scope), the sidebar status item (nothing in a local window, where signing in and copying to the cloud are
 in Settings and the command palette, except "Sign in to open your workspace" when the window was
 meant to open a cloud one; in a hosted one the sync state with a details popover: pending changes, last synced,
-retry time, Retry now, Sign in again, refused changes with dismiss), the Account settings page,
-and `HostedBanner` (session ended / no longer a member: the workspace is missing from the
-account's list, checked on open, focus, every minute and when a change is refused), which the web
-app renders under the content. Offline has no banner: nothing is at risk, and the status item
+retry time, Retry now, Sign in, refused changes with dismiss), the Account settings page,
+and `HostedBanner` (signed out / no longer a member: the workspace is missing from the
+account's list, checked on open, focus, every minute and when a change is refused; sync stuck
+behind another tab, `SyncDetails.stuck`, with "Reload Lydie tabs" where `sync.reloadTabs`
+exists, which the status popover also offers in place of Retry now), which the web app renders
+under the content. Offline has no banner: nothing is at risk, and the status item
 says so (the shell shows it in the tab row while the sidebar is collapsed).
 
 The Account page opens with the avatar (`AvatarCard.tsx`, `AvatarEditor` from the UI package):
 the picture at 96 px, "Choose a doodle" (the ten scribbles and six pens, `scribbleImage`), "Draw
 your own" (`ScribbleCanvas`, `drawnScribbleImage`); a new account starts with a random doodle. Saving calls
-`api.setImage`, so it follows the account into every workspace. A drawing can also go to the
-Lydie site's doodle wall ("Also share it on lydie.co/doodles", `doodle.share`): it shows there once
-approved, and the toast's Open shows it to the sharer at once. The workspace list shows each
-synced workspace's picture (`image` from `workspaces()`; this window's live, `useWorkspaceImage`).
+`api.setImage`, so it follows the account into every workspace. The workspace list shows each
+synced workspace's picture (`image` from `workspaces()`; this window's name and picture live,
+`useWorkspaceName`, `useWorkspaceImage`). A new cloud workspace made by a move takes this
+workspace's name as it is now (`workspaceDetails`).
 
 Two-step verification (LYD-384): the sign-in dialog asks for a code from the authenticator app (or
 a backup code) when `signIn` rejects with "two_factor_required". The Account page's Security section
@@ -81,7 +83,8 @@ write here stays in this browser" with Sign in; signed in, "In this browser only
 unit-tested). The hand-off dialog preselects the workspace copied to before, and its summary says
 that pages already there stay as they are (a second copy brings new pages, not edits to old ones).
 
-A move (LYD-422): when a run copied everything (ok, no conflicts, no missing files), "Open X" calls
+A move (LYD-422): when a run copied everything (ok, no missing files, no page the target already
+had; pages another workspace has are copied again as separate pages, after the review says so), "Open X" calls
 `handoff.discard()` and then reopens, so this browser's workspace is gone and there is one place
 for the notes. Anything short of that leaves it, with the local notice.
 
@@ -92,10 +95,22 @@ person's own. With pages changed the hand-off dialog opens on a question (`Hando
 "You edited 2 documents in this browser while signed out. Move…?", with Move (plans and runs
 straight away, then opens the workspace; a plan with something to read shows the review step
 first), Not now (opens the workspace; the pages stay in this browser) and "Don't ask again"
-(`bring.never`: later sign-ins just open the workspace). The steps that choose a workspace
-open by themselves only for an account with no cloud workspace yet. A folder window stays as it
+(`bring.never`: later sign-ins just open the workspace). An account with no cloud workspace yet
+is not asked anything in this browser's workspace: the hand-off dialog opens on `move`
+(`HandoffProps.move`, "Setting up Lydie Cloud"), which creates a cloud workspace with this
+workspace's name, moves everything and opens it, stopping only at the review when the plan has
+something to read. The same move fills a cloud workspace of the person's own that has no pages
+(`summary.targetDocuments` 0, on a device that never got to a cloud workspace): a first move that
+created it and stopped. A window that opens signed in on such a device (`how: "start"` from
+`activate`) finishes that move, and does nothing else. The steps that choose a workspace open by
+themselves only for a folder of an account with no cloud workspace. A workspace the steps
+created is chosen from then on, so a retry never makes a second one. A folder window stays as it
 is. The browser copy is forgotten only when the plan left nothing behind, which excludes pages the
-target already had (LYD-423).
+target already had (LYD-423). `continueAfterSignIn` never rejects and never stays silent: the
+sign-in dialog has closed by then, so a failure (or a workspace list the core did not answer) is
+an error toast with "Try again". An email sign-up skips the list and the count (a new account has
+neither) and goes straight to the move; the device's own questions (pages changed, the dry run)
+time out instead of holding the move up.
 
 Anyone can create a Lydie Cloud account: signed out, every entry point offers sign in, and the
 sign-in dialog switches to "Create an account".

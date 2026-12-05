@@ -1,7 +1,64 @@
 import { z } from "zod";
 
-import { defineQuery } from "../define.ts";
+import { defineOperation, defineQuery } from "../define.ts";
 import { Timestamp, WorkspaceId } from "../entities.ts";
+import { isUuid } from "../ids.ts";
+import { WORKSPACE_SLUG } from "../slug.ts";
+
+export const WorkspaceName = z.string().trim().min(1).max(200);
+
+export const WorkspaceSlug = z
+  .string()
+  .min(1)
+  .max(80)
+  .regex(WORKSPACE_SLUG, "Lowercase letters and digits, with single hyphens between words")
+  .refine((slug) => slug === slug.toLowerCase() && !isUuid(slug), "Lowercase, and not an id");
+
+export const WorkspaceRole = z
+  .enum(["owner", "admin", "member", "guest"])
+  .meta({ id: "WorkspaceRole", description: "Guests only see pages shared with them." });
+export type WorkspaceRole = z.infer<typeof WorkspaceRole>;
+
+export const WorkspaceSummary = z
+  .object({
+    id: WorkspaceId,
+    name: z.string(),
+    slug: z
+      .string()
+      .nullable()
+      .describe("The workspace's name in web app URLs: /w/<slug>. Null: a workspace on a device."),
+    image: z
+      .string()
+      .nullable()
+      .describe("Its picture: an image URL or an SVG data: URL. Null: the generated one."),
+    role: WorkspaceRole,
+    createdAt: Timestamp,
+    updatedAt: Timestamp,
+  })
+  .meta({ id: "WorkspaceSummary" });
+export type WorkspaceSummary = z.infer<typeof WorkspaceSummary>;
+
+export const workspaceRename = defineOperation({
+  id: "workspace.rename",
+  summary: "Rename a workspace",
+  description:
+    "Changes the name, the slug (the workspace's name in web app URLs, /w/<slug>), or both. " +
+    "The slug stays as it is unless one is given, so links keep working through a rename. " +
+    "Only a cloud workspace has a slug, and a folder's workspace is named after its folder.",
+  input: z.object({
+    workspaceId: WorkspaceId,
+    name: WorkspaceName.optional(),
+    slug: WorkspaceSlug.optional(),
+  }),
+  output: WorkspaceSummary,
+  scopes: ["docs:write"],
+  destructive: false,
+  idempotent: true,
+  undo: "inverse",
+  rest: { method: "PATCH", path: "/workspaces/{workspaceId}" },
+  mcp: { none: "Workspace settings are changed in the app." },
+  cli: { command: ["workspace", "rename"], args: ["workspaceId", "name"] },
+});
 
 export const WorkspaceExport = z
   .object({

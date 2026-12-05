@@ -10,7 +10,6 @@ const DB = "aaaaaaaa-0000-7000-8000-000000000002";
 const FILE = "aaaaaaaa-0000-7000-8000-000000000003";
 
 function prepare(html: string, overrides: Partial<BodyContext> = {}) {
-  const warnings: string[] = [];
   const doc = new DOMParser().parseFromString(
     `<html><body><div class="page-body">${html}</div></body></html>`,
     "text/html",
@@ -19,12 +18,11 @@ function prepare(html: string, overrides: Partial<BodyContext> = {}) {
     dir: "Home 11111111111111111111111111111111",
     pageOf: (path) => (path.endsWith("Plan 22222222222222222222222222222222.html") ? PAGE : null),
     pageOfNotionId: (id) => (id === "22222222222222222222222222222222" ? PAGE : null),
-    databaseOfRow: (path) => (path.includes("Tasks 33333333333333333333333333333333/") ? DB : null),
+    databaseAt: () => DB,
     fileOf: (path) => (path.endsWith("cat.jpg") || path.endsWith("spec.pdf") ? FILE : null),
-    warn: (message) => warnings.push(message),
     ...overrides,
   });
-  return { out, warnings };
+  return { out };
 }
 
 const tex = (source: string) =>
@@ -58,12 +56,25 @@ describe("prepareBody", () => {
     );
   });
 
-  test("toggles fold; toggle headings are headings", () => {
+  test("callouts as exports write them since 2025, one inside another", () => {
+    const box = (icon: string, content: string) =>
+      `<aside class="block-color-gray_background callout" data-notion-callout=""><div style="font-size:1.5em">${icon}</div><div style="width:100%">${content}</div></aside>`;
+    const emoji = '<span class="icon" data-emoji="💡"></span>';
+    const icon =
+      '<img class="icon notion-static-icon" src="https://app.notion.com/icons/warning_gray.svg"/>';
+    expect(prepare(box(emoji, `<p>Try this.</p>${box(icon, "<p>Hot.</p>")}`)).out).toBe(
+      '<div data-type="callout" data-kind="tip"><div data-callout-content=""><p>Try this.</p><div data-type="callout" data-kind="warning"><div data-callout-content=""><p>Hot.</p></div></div></div></div>',
+    );
+  });
+
+  test("toggles are toggles; a toggle heading's line is the heading", () => {
     const { out } = prepare(
-      '<ul class="toggle"><li><details open=""><summary>Details</summary><p>Hidden</p></details></li></ul><details open=""><summary style="font-weight:600;font-size:1.5em;line-height:1.3;margin:0">Section</summary><p>Under it</p></details>',
+      '<ul class="toggle"><li><details open=""><summary>Some <strong>details</strong></summary><p>Hidden</p></details></li></ul><details open=""><summary style="font-weight:600;font-size:1.5em;line-height:1.3;margin:0">Section</summary><p>Under it</p></details><details><summary><h3>Small</h3></summary></details>',
     );
     expect(out).toBe(
-      '<div data-type="callout" data-kind="note" data-fold="-" data-title="Details"><div data-callout-content=""><p>Hidden</p></div></div><h2>Section</h2><p>Under it</p>',
+      '<div data-type="callout" data-kind="toggle" data-fold="-"><div data-callout-content=""><p>Some <strong>details</strong></p><p>Hidden</p></div></div>' +
+        '<div data-type="callout" data-kind="toggle" data-fold="-"><div data-callout-content=""><h2>Section</h2><p>Under it</p></div></div>' +
+        '<div data-type="callout" data-kind="toggle" data-fold="-"><div data-callout-content=""><h3>Small</h3></div></div>',
     );
   });
 
@@ -105,12 +116,15 @@ describe("prepareBody", () => {
     );
   });
 
-  test("inline databases are embeds of the imported collection", () => {
-    const { out, warnings } = prepare(
-      '<div class="collection-content"><h4 class="collection-title">Tasks</h4><table class="collection-content"><thead><tr><th>Name</th></tr></thead><tbody><tr><td class="cell-title"><a href="Home%2011111111111111111111111111111111/Tasks%2033333333333333333333333333333333/Write%2044444444444444444444444444444444.html">Write</a></td></tr></tbody></table></div>',
+  test("inline databases are embeds of the collections their tables show", () => {
+    const table = (name: string) =>
+      `<div class="collection-content"><h4 class="collection-title">${name}</h4><div class="collection-content-wrapper"><table class="collection-content"><thead><tr><th>Name</th></tr></thead><tbody></tbody></table></div><br/></div>`;
+    const { out } = prepare(`${table("Tasks")}<p>Between</p>${table("Ideas")}`, {
+      databaseAt: (index) => `${DB}-${String(index)}`,
+    });
+    expect(out).toBe(
+      `<div data-type="embed" data-target="lydie-import:${DB}-0.base"></div><p>Between</p><div data-type="embed" data-target="lydie-import:${DB}-1.base"></div>`,
     );
-    expect(out).toBe(`<div data-type="embed" data-target="lydie-import:${DB}.base"></div>`);
-    expect(warnings).toEqual([]);
   });
 
   test("highlights keep backgrounds; text colours go", () => {

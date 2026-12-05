@@ -5,6 +5,7 @@ import {
   MenuItem as AriaMenuItem,
   Popover as AriaPopover,
 } from "react-aria-components";
+import { createPortal } from "react-dom";
 import { twMerge } from "tailwind-merge";
 
 import { Separator } from "../layout/Separator";
@@ -36,18 +37,24 @@ export function ContextMenu({ position, items, onAction, onClose, label = "Actio
   const anchor = useRef<HTMLDivElement>(null);
   return (
     <>
-      <div
-        ref={anchor}
-        aria-hidden
-        style={{
-          position: "fixed",
-          left: position?.x ?? 0,
-          top: position?.y ?? 0,
-          width: 1,
-          height: 1,
-          pointerEvents: "none",
-        }}
-      />
+      {/* In the body: an ancestor with containment or a transform would place it from its own
+          corner, not the viewport's. */}
+      {position &&
+        createPortal(
+          <div
+            ref={anchor}
+            aria-hidden
+            style={{
+              position: "fixed",
+              left: position.x,
+              top: position.y,
+              width: 1,
+              height: 1,
+              pointerEvents: "none",
+            }}
+          />,
+          document.body,
+        )}
       <AriaPopover
         triggerRef={anchor}
         isOpen={position !== null}

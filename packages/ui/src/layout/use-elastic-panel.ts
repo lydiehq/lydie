@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 
+import { prefersReducedMotion } from "../motion.ts";
 import {
   animateToZero,
   COLLAPSE_SPRING,
@@ -27,6 +28,10 @@ export type ElasticPanelOptions = PanelBounds &
     // collapsed. The panel follows the props afterwards, so a commit the caller declines springs
     // back.
     onCommit: (next: ElasticPanelState) => void;
+    // Called with the panel's width whenever it is written, every frame of a drag or an
+    // animation, for what must move with the edge (padding beside it). Write to the DOM there,
+    // not to React state.
+    onWidth?: (width: number) => void;
   };
 
 export type ElasticPanel = {
@@ -84,6 +89,7 @@ type Engine = {
   drag: Drag | null;
   panel: HTMLElement | null;
   content: HTMLElement | null;
+  onWidth: ((width: number) => void) | null;
 };
 
 type Ctx = {
@@ -102,10 +108,7 @@ const contentWidth = (e: Engine) =>
 function write(e: Engine) {
   if (e.panel) e.panel.style.width = `${visualWidth(e)}px`;
   if (e.content) e.content.style.width = `${contentWidth(e)}px`;
-}
-
-function reducedMotion() {
-  return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  e.onWidth?.(visualWidth(e));
 }
 
 function settle({ e, setSwitching }: Ctx) {
@@ -123,7 +126,7 @@ function rebase(ctx: Ctx, nextBase: number, transition: Transition, velocity: nu
   e.base = nextBase;
   e.offset = visual - nextBase;
   write(e);
-  if (reducedMotion() || Math.abs(e.offset) < 0.5) return settle(ctx);
+  if (prefersReducedMotion() || Math.abs(e.offset) < 0.5) return settle(ctx);
   const animation = animateToZero(e.offset, velocity, transition, (x) => {
     e.offset = x;
     write(e);
@@ -165,6 +168,7 @@ export function useElasticPanel({
   defaultWidth,
   resizableWhenCollapsed = true,
   onCommit,
+  onWidth,
 }: ElasticPanelOptions): ElasticPanel {
   const restingWidth = collapsed ? collapsedWidth : expandedWidth;
   const direction = side === "left" ? 1 : -1;
@@ -187,6 +191,7 @@ export function useElasticPanel({
         drag: null,
         panel: null,
         content: null,
+        onWidth: null,
       };
     }
     return { e: engine.current, minWidth, setCollapsed, setSwitching };
@@ -239,6 +244,11 @@ export function useElasticPanel({
     }
     commit({ collapsed: nextCollapsed, width: nextExpanded });
   };
+
+  // Before the effect below, whose first frame is written at once.
+  useEffect(() => {
+    ctx().e.onWidth = onWidth ?? null;
+  });
 
   // Follows the props: toggles from elsewhere, and commits that settled differently from what the
   // drag showed.

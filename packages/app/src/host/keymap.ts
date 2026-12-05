@@ -6,6 +6,7 @@ export type Keymap = {
   set(commandId: string, bindings: readonly string[] | null): void;
   overrides(): Readonly<Record<string, readonly string[]>>;
   subscribe(listener: () => void): () => void;
+  close(): void;
 };
 
 const KEY = "keymap";
@@ -14,6 +15,14 @@ export function createKeymap(storage: DeviceStorage): Keymap {
   let overrides: Record<string, readonly string[]> = storage.get(KEY) ?? {};
   const listeners = new Set<() => void>();
   const cache = new Map<string, readonly string[]>();
+  const changed = () => {
+    for (const listener of [...listeners]) listener();
+  };
+  const off = storage.subscribe?.((key) => {
+    if (key !== KEY) return;
+    overrides = storage.get(KEY) ?? {};
+    changed();
+  });
   return {
     bindings(commandId, defaults) {
       const override = overrides[commandId];
@@ -30,12 +39,13 @@ export function createKeymap(storage: DeviceStorage): Keymap {
       else next[commandId] = [...bindings];
       overrides = next;
       storage.set(KEY, overrides);
-      for (const listener of [...listeners]) listener();
+      changed();
     },
     overrides: () => overrides,
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    close: () => off?.(),
   };
 }

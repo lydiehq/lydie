@@ -362,7 +362,8 @@ describe("10,000 rows × 40 columns", () => {
     const after = await measure();
     results.grid10kInset = { before, after };
     // The scroller spans the page; names line up with the title; scrolled, cells pass it.
-    expect(before.gridLeft).toBeLessThan(before.titleLeft - 100);
+    // (A collection's page is full width: the title is 3rem in, the table's gutter before it.)
+    expect(before.gridLeft).toBeLessThan(before.titleLeft - 40);
     expect(Math.abs(before.nameLeft - before.titleLeft)).toBeLessThan(5);
     expect(after.minCellLeft).toBeLessThan(after.titleLeft);
     await scrollGridTo(0);

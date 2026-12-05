@@ -1,7 +1,7 @@
 // `lydie <noun> <verb> [args] [--flags]`: every contract operation with a CLI projection, run on a
 // local folder through @lydie/bridge-fs, plus `lydie mcp` to serve the vault to agents.
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 
 import {
@@ -445,7 +445,7 @@ async function runMcp(parsed: Parsed, io: CliIo): Promise<number> {
     }
     const port = parsed.flags.get("port");
     const origin = parsed.flags.get("allow-origin");
-    const tokenPath = tokenPathFor(realpathSync(folder), defaultDataDir());
+    const tokenPath = tokenPathFor(vault.folder, defaultDataDir());
     const server = await startHttpMcp({
       runtime: vault.runtime,
       workspace: vaultWorkspace(vault),

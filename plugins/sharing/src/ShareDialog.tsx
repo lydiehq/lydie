@@ -1,4 +1,4 @@
-import { useApp, useQuery, useWorkspaceImage } from "@lydie/plugin-api";
+import { useApp, useQuery, useWorkspaceImage, useWorkspaceName } from "@lydie/plugin-api";
 import {
   spaceName,
   useAccount,
@@ -98,6 +98,7 @@ export function ShareDialog({ close, props }: { close: () => void; props: unknow
   const api = app.services!.account!;
   const workspaceId = app.workspace.workspaceId;
   const workspaceImage = useWorkspaceImage();
+  const workspaceName = useWorkspaceName();
   const sharing = useHostedQuery("share.get", { documentId });
   // The synced member rows: live, so someone who joined while the dialog is open is offered,
   // and only the people this user may see in the members list (a guest gets none but their own).
@@ -138,7 +139,7 @@ export function ShareDialog({ close, props }: { close: () => void; props: unknow
   };
   const principalName = (g: DocumentGrant) =>
     g.principalType === "workspace"
-      ? `Everyone at ${app.workspace.workspaceName}`
+      ? `Everyone at ${workspaceName}`
       : g.principalType === "teamspace"
         ? spaceNameOf(g.principalId)
         : memberName(g.principalId);
@@ -147,7 +148,7 @@ export function ShareDialog({ close, props }: { close: () => void; props: unknow
       <Avatar seed={g.principalId} size={20} />
     ) : (
       <SpaceIcon
-        seed={g.principalType === "workspace" ? app.workspace.workspaceName : g.principalId}
+        seed={g.principalType === "workspace" ? workspaceName : g.principalId}
         image={g.principalType === "workspace" ? workspaceImage : null}
         size={20}
       />
@@ -188,13 +189,13 @@ export function ShareDialog({ close, props }: { close: () => void; props: unknow
             label: t.name,
             detail: "Teamspace",
           })),
-        ...(matchesWords(query, "everyone", app.workspace.workspaceName) &&
+        ...(matchesWords(query, "everyone", workspaceName) &&
         !granted.has(`workspace:${workspaceId}`)
           ? [
               {
                 type: "workspace" as const,
                 id: workspaceId,
-                label: `Everyone at ${app.workspace.workspaceName}`,
+                label: `Everyone at ${workspaceName}`,
                 detail: "Members, not guests",
               },
             ]
@@ -344,7 +345,7 @@ export function ShareDialog({ close, props }: { close: () => void; props: unknow
                             <Avatar seed={c.id} image={c.image} size={20} />
                           ) : (
                             <SpaceIcon
-                              seed={c.type === "workspace" ? app.workspace.workspaceName : c.id}
+                              seed={c.type === "workspace" ? workspaceName : c.id}
                               image={c.type === "workspace" ? workspaceImage : null}
                               size={20}
                             />

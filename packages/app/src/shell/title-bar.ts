@@ -11,6 +11,8 @@ export type TitleBarInset = {
   // and in full screen.
   left: number;
   right: number;
+  // Radius of the window's corners where the app draws up to them, else 0.
+  corner: number;
 };
 
 // The icon buttons of the top row (sidebar and panel toggles, back and forward, new tab): a
@@ -19,7 +21,22 @@ export type TitleBarInset = {
 export const topRowButtonClass =
   "[--button-radius:var(--radius-lg)] supports-[corner-shape:squircle]:[--button-radius:0.875rem] supports-[corner-shape:squircle]:[corner-shape:squircle]";
 
-const NONE: TitleBarInset = { custom: false, height: 0, left: 0, right: 0 };
+// The rows along the window's top (tab rows, the right panel's tabs, the sidebar's row for the
+// window buttons) are this tall. A drawn title bar that is taller puts the difference above them
+// (`topRowPad`), so the tabs keep clear of the window's edge; it is part of the row, so it drags
+// the window.
+export const TOP_ROW_HEIGHT = 40;
+
+export function topRowPad(inset: TitleBarInset): number {
+  return Math.max(0, inset.height - TOP_ROW_HEIGHT);
+}
+
+// A card in a corner of the window follows the window's curve, when that is rounder than its own
+// (macOS): `LydieApp` sets `--window-corner` to the radius concentric with the window's, and the
+// cards that can sit in a corner take it for that corner.
+export const windowCorner = "var(--window-corner, var(--radius-lg))";
+
+const NONE: TitleBarInset = { custom: false, height: 0, left: 0, right: 0, corner: 0 };
 const cache = new WeakMap<WindowState, TitleBarInset>();
 
 export function titleBarInset(platform: Platform, state: WindowState): TitleBarInset {
@@ -31,6 +48,7 @@ export function titleBarInset(platform: Platform, state: WindowState): TitleBarI
       height: state.titleBar.height,
       left: state.fullscreen ? 0 : state.titleBar.insetLeft,
       right: state.fullscreen ? 0 : state.titleBar.insetRight,
+      corner: state.cornerRadius,
     };
     cache.set(state, inset);
   }

@@ -17,6 +17,7 @@ import {
 import { useState } from "react";
 import type { DragEvent } from "react";
 
+import { useAgentRows } from "../AgentRun.tsx";
 import { useViewContext } from "../context.tsx";
 import { addDays, gridDays, monthLabel, moveDate, shiftAnchor, span } from "./calendar-model.ts";
 import type { CalendarMode } from "./calendar-model.ts";
@@ -59,6 +60,7 @@ export function CalendarView(_props: { maxHeight?: number | undefined }) {
         }
       : null,
   );
+  useAgentRows(result.rows);
 
   if (!property) {
     return (

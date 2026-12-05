@@ -93,14 +93,20 @@ function addDays(today: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function assistantSection(options: GettingStartedOptions): string {
+const DEFAULT_MCP_URL = "https://api.lydie.co/mcp";
+
+// What a browser workspace's page says that stops being true once it moves to Lydie Cloud.
+const BROWSER_INTRO =
+  "Lydie keeps your notes in this browser. Nothing is sent anywhere until you move them to Lydie Cloud.\n\n";
+
+function assistantSection(options: Pick<GettingStartedOptions, "mode" | "mcpUrl">): string {
   if (options.mode === "hosted") {
-    const url = options.mcpUrl ?? "https://api.lydie.co/mcp";
+    const url = options.mcpUrl ?? DEFAULT_MCP_URL;
     return `## Connect an AI assistant
 
 Claude, Cursor and other assistants can read and edit this workspace through MCP.
 
-1. Add Lydie to your assistant as a remote MCP server: \`${url}\`
+1. Add Lydie to your assistant as a remote MCP server: \`${url}\`. In Claude that is **Settings → Connectors → Add custom connector**.
 2. Sign in when it asks, and choose this workspace.
 3. Ask it to add a book to your reading list.
 
@@ -127,11 +133,34 @@ Claude, Cursor and other assistants can read and edit your notes through MCP onc
 Claude, Cursor and other assistants can read and edit your notes through MCP once they are in Lydie Cloud, or when you open a folder in the desktop app. To put these notes there, sign in and choose **Move to cloud…** in the workspace menu. **Settings → Agents & API** then shows the setup.`;
 }
 
+// A browser workspace's Getting started page as it should read once moved to Lydie Cloud: the
+// note that the notes stay in this browser goes, and the assistant section says how to connect
+// to the cloud workspace instead of how to get there. Only text still as Lydie wrote it changes;
+// whatever the person edited stays. Works on pages from before the sections moved, too.
+export function gettingStartedInCloud(markdown: string, mcpUrl?: string): string {
+  const inBrowser = assistantSection({ mode: "browser" });
+  const inCloud = assistantSection({ mode: "hosted", ...(mcpUrl ? { mcpUrl } : {}) });
+  let out = markdown.startsWith(BROWSER_INTRO) ? markdown.slice(BROWSER_INTRO.length) : markdown;
+  if (out.includes(inBrowser)) out = out.replace(inBrowser, () => inCloud);
+  return out;
+}
+
+// Bringing notes in comes first: people who do are the ones who stay. Not in the try-out, which
+// keeps nothing.
+function importSection(options: GettingStartedOptions): string {
+  if (options.mode === "try") return "";
+  return `## Bring your notes in
+
+- [ ] Coming from Notion, Obsidian or another app? **Settings → Import and export** brings your pages over, with their databases, files and links.
+
+`;
+}
+
 // The page tree, in creation order. Keep it short: about three minutes to read and try.
 export function gettingStarted(options: GettingStartedOptions): StarterPage {
   const intro =
     options.mode === "browser"
-      ? "Lydie keeps your notes in this browser. Nothing is sent anywhere until you move them to Lydie Cloud.\n\n"
+      ? BROWSER_INTRO
       : options.mode === "try"
         ? "This is a try-out: nothing you write here is kept. Open the app to keep your notes.\n\n"
         : "";
@@ -142,6 +171,8 @@ export function gettingStarted(options: GettingStartedOptions): StarterPage {
     // The page icon (frontmatter `icon`, the plugin API's PAGE_ICON_KEY).
     properties: { icon: "👋" },
     markdown: `${intro}This page shows the basics by doing them. Tick each box as you go. When you are done, delete the page: nothing else depends on it.
+
+${importSection(options)}${assistantSection(options)}
 
 ## Write
 
@@ -163,8 +194,6 @@ export function gettingStarted(options: GettingStartedOptions): StarterPage {
 - [ ] Add a book to the reading list below. Each row is a page of its own, with its properties at the top. Switch to the board to move books between columns.
 
 ![[Reading list.base]]
-
-${assistantSection(options)}
 `,
     children: [
       {

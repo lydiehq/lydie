@@ -4,6 +4,7 @@ import { TextSelection, useEditorState } from "@lydie/plugin-api/editor";
 import type { Editor } from "@lydie/plugin-api/editor";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
+import { commentsOf } from "./comments.ts";
 import { threadsKey, threadsState } from "./extension.ts";
 import type { Marked, ThreadsMeta } from "./extension.ts";
 import { Margin } from "./Margin.tsx";
@@ -39,7 +40,7 @@ export function openThread(editor: Editor, id: string | null) {
 export function ThreadsLayer({ editor, docId, tabId }: EditorOverlayProps) {
   const ops = useOps();
   const { data } = useQuery("thread.list", { documentId: docId });
-  const threads = useMemo(() => assembleThreads(data), [data]);
+  const threads = useMemo(() => commentsOf(assembleThreads(data)), [data]);
   const [shown, setShown] = useDeviceSetting(SHOWN_KEY, true);
   const draft = useSyncExternalStore(subscribe, () => draftOf(tabId));
   const withResolved = useSyncExternalStore(subscribe, () => resolvedShownIn(tabId));

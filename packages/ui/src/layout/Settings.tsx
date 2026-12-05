@@ -40,7 +40,13 @@ export function SettingsSection({
 }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className={clsx("min-w-0 scroll-mt-8", className)} {...props}>
+    <section
+      aria-labelledby={id}
+      // The settings' search scrolls to it by this name (`SettingsPageDef.sections`).
+      data-settings-section={typeof title === "string" ? title : undefined}
+      className={clsx("min-w-0 scroll-mt-8", className)}
+      {...props}
+    >
       <div className="mb-3 flex items-end justify-between gap-4">
         <div className="min-w-0">
           <h2 id={id} className="text-sm font-medium text-gray-900">

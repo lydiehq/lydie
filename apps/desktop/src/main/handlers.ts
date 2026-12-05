@@ -12,6 +12,7 @@ import { downloadName } from "./downloads.ts";
 import type { DownloadTracker } from "./downloads.ts";
 import { checkDownloadUrl, checkExternalUrl, checkSender, parseInput } from "./ipc-validation.ts";
 import type { OriginPolicy, ParsedInput } from "./ipc-validation.ts";
+import type { KeepRunning } from "./keep-running.ts";
 import { applyMenu, popupMenu } from "./menus.ts";
 import { netGetText } from "./net-get.ts";
 import type { SecretStore } from "./secrets.ts";
@@ -34,6 +35,7 @@ export type HandlerDeps = {
   grantedFolders: Set<string>;
   takeDeepLinks(): string[];
   shortcuts: ShortcutRegistry;
+  keepRunning: KeepRunning;
   defaultMenu: MenuItemConstructorOptions[];
   // The hosted API, the only origin `downloads:save` fetches from.
   apiUrl: string;
@@ -262,9 +264,18 @@ export function registerHandlers(deps: HandlerDeps) {
   handle("shortcuts:quick-capture", () => deps.shortcuts.quickCapture());
   handle("shortcuts:set-quick-capture", ({ accelerator }) => {
     const ok = deps.shortcuts.setQuickCapture(accelerator);
-    if (ok) deps.store.setQuickCaptureShortcut(accelerator);
+    if (ok) {
+      deps.store.setQuickCaptureShortcut(accelerator);
+      deps.keepRunning.refreshMenu();
+    }
     return ok;
   });
+  handle("app:keep-running", () => ({
+    enabled: deps.keepRunning.enabled(),
+    // Electron reports no failure on a Linux desktop that shows no tray icons.
+    trayCertain: process.platform === "win32",
+  }));
+  handle("app:set-keep-running", ({ enabled }) => deps.keepRunning.setEnabled(enabled));
 
   const subscriptions = new Map<string, () => void>();
   handle("services:request", ({ service, method, input }, context) =>

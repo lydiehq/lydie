@@ -1,6 +1,7 @@
 // A row as a card on the board: optional cover, title and the view's visible properties.
 import { useAttachmentUrl, useQuery } from "@lydie/plugin-api";
 import {
+  ButtonValue,
   isEmptyValue,
   isUrlLike,
   isUuid,
@@ -11,6 +12,7 @@ import {
 import type { ViewLayout, ViewRow } from "@lydie/plugin-api/databases";
 import { memo } from "react";
 
+import { FRESH_ROW, useFreshRow } from "./AgentRun.tsx";
 import { useViewContext } from "./context.tsx";
 import { CoverObject } from "./CoverObject.tsx";
 import type { CoverStyle } from "./CoverObject.tsx";
@@ -27,8 +29,12 @@ export const Card = memo(function Card({
 }) {
   const { view } = useViewContext();
   const cover = view.config.layout.cover;
+  const fresh = useFreshRow(row);
   return (
-    <div className="flex flex-col overflow-hidden rounded-[inherit]">
+    <div
+      data-fresh={fresh || undefined}
+      className={`flex flex-col overflow-hidden rounded-[inherit] ${fresh ? FRESH_ROW : ""}`}
+    >
       {cover && coverHeight > 0 && (
         <div className="shrink-0 overflow-hidden bg-gray-50" style={{ height: coverHeight }}>
           {view.config.layout.coverStyle === "book" ||
@@ -51,6 +57,13 @@ export const Card = memo(function Card({
         </span>
         {columns.slice(1).map((column) => {
           const value = rowValue(column.property, row);
+          if (column.property.type === "button") {
+            return (
+              <div key={column.property.id} className="flex min-w-0">
+                <ButtonValue property={column.property} rowId={row.id} />
+              </div>
+            );
+          }
           if (isEmptyValue(value) && column.property.type !== "checkbox") return null;
           return (
             <div

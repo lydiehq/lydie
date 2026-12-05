@@ -709,18 +709,18 @@ export function databaseViews(
   };
 }
 
-// ---- Team and access (hosted; empty in local mode)
-
-// Zero or one row.
+// Zero or one row: every workspace has one (`Store.workspaces.put` locally, sync when hosted).
 export function workspace(workspaceId: string): StoreQuery<WorkspaceRow> {
   return {
     name: "workspace",
-    sql: `SELECT id, name, image FROM workspaces WHERE id = ?`,
+    sql: `SELECT id, name, image, slug FROM workspaces WHERE id = ?`,
     parameters: [workspaceId],
     map: toWorkspace,
     key: (w) => w.id,
   };
 }
+
+// ---- Team and access (hosted; empty in local mode)
 
 export function workspaceMembers(workspaceId: string): StoreQuery<WorkspaceMemberRow> {
   return {

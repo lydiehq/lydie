@@ -1,10 +1,13 @@
 import { accountPlugin } from "@lydie/plugin-account";
+import type { HostServices, PluginDef } from "@lydie/plugin-api";
 import { backlinksPlugin } from "@lydie/plugin-backlinks";
 import { changelogPlugin } from "@lydie/plugin-changelog";
+import { chatsPlugin } from "@lydie/plugin-chats";
 import { connectorsPlugin } from "@lydie/plugin-connectors";
 import { databasesPlugin } from "@lydie/plugin-databases";
 import { documentTreePlugin } from "@lydie/plugin-document-tree";
 import { editorViewPlugin } from "@lydie/plugin-editor-view";
+import { feedbackPlugin } from "@lydie/plugin-feedback";
 import { homePlugin } from "@lydie/plugin-home";
 import { importMarkdownPlugin } from "@lydie/plugin-import-markdown";
 import { importNotionPlugin } from "@lydie/plugin-import-notion";
@@ -19,11 +22,25 @@ import { quickCapturePlugin } from "@lydie/plugin-quick-capture";
 import { quickSwitcherPlugin } from "@lydie/plugin-quick-switcher";
 import { searchPlugin } from "@lydie/plugin-search";
 import { slashMenuPlugin } from "@lydie/plugin-slash-menu";
+import { templatesPlugin } from "@lydie/plugin-templates";
 import { threadsPlugin } from "@lydie/plugin-threads";
 import { trashPlugin } from "@lydie/plugin-trash";
 import { versionsPlugin } from "@lydie/plugin-versions";
+import { vimPlugin } from "@lydie/plugin-vim";
+import { widgetsPlugin } from "@lydie/plugin-widgets";
 
 import { lazyPlugin } from "./lazy-plugin.ts";
+
+// Not out yet: loaded only for a Lydie admin (`AccountUser.admin`), and in the end-to-end builds.
+// For everyone else they are not started and not listed in Settings → Plugins.
+const ADMIN_ONLY = new Set([chatsPlugin.id]);
+
+export function pluginsFor(services: HostServices): PluginDef[] {
+  if (import.meta.env.VITE_LYDIE_E2E === "1") return plugins;
+  const state = services.account?.state.get();
+  const admin = state !== undefined && state.status !== "signed-out" && state.user.admin === true;
+  return admin ? plugins : plugins.filter((plugin) => !ADMIN_ONLY.has(plugin.id));
+}
 
 // Their own chunks: the settings window and the hosted team, sharing and publishing UIs.
 const settingsPlugin = lazyPlugin(
@@ -79,7 +96,7 @@ const devPlugins = import.meta.env.DEV
   : [];
 
 // The built-in feature set, in activation order.
-export const plugins = [
+export const plugins: PluginDef[] = [
   documentTreePlugin,
   editorViewPlugin,
   linksPlugin,
@@ -96,9 +113,11 @@ export const plugins = [
   threadsPlugin,
   mdxComponentsPlugin,
   mermaidPlugin,
+  widgetsPlugin,
   versionsPlugin,
   pageDecorPlugin,
   quickCapturePlugin,
+  chatsPlugin,
   mentionsPlugin,
   settingsPlugin,
   importNotionPlugin,
@@ -108,5 +127,25 @@ export const plugins = [
   sharingPlugin,
   publishingPlugin,
   changelogPlugin,
+  feedbackPlugin,
+  templatesPlugin,
+  vimPlugin,
   ...devPlugins,
 ];
+
+// For a workspace that is only being tried (`try.tsx`): without what needs an account, talks to
+// us, brings a person's own notes in, or is not out yet.
+const NOT_IN_TRY = new Set([
+  "account",
+  "team",
+  "sharing",
+  "publishing",
+  "chats",
+  "feedback",
+  "changelog",
+  "import-notion",
+  "import-markdown",
+  "playground",
+]);
+
+export const tryPlugins: PluginDef[] = plugins.filter((plugin) => !NOT_IN_TRY.has(plugin.id));

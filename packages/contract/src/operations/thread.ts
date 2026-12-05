@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { defineOperation, defineQuery } from "../define.ts";
 import { Uuid } from "../entities.ts";
-import { Thread, ThreadAnchor, ThreadBody, ThreadKind } from "../thread.ts";
+import { NewThreadKind, Thread, ThreadAnchor, ThreadBody, ThreadKind } from "../thread.ts";
 
 export const threadCreate = defineOperation({
   id: "thread.create",
@@ -15,7 +15,9 @@ export const threadCreate = defineOperation({
     "passage occurs more than once. Without `quote` it is about the whole page.",
   input: z.object({
     documentId: Uuid,
-    kind: ThreadKind.default("note"),
+    kind: NewThreadKind.default("note").describe(
+      "note: context for the next reader, kept quietly beside the text. comment: expects an answer.",
+    ),
     body: ThreadBody.describe("Markdown."),
     quote: z.string().min(1).max(4000).optional(),
     prefix: z.string().max(200).optional(),
@@ -144,7 +146,8 @@ export const threadList = defineQuery({
   summary: "List a document's threads",
   description:
     "The notes and comments left beside a document, oldest first, each with its replies. Open " +
-    "threads only unless `state` says otherwise.",
+    "threads only unless `state` says otherwise. Edits (no longer created) are listed only " +
+    "with `kind: edit`.",
   input: z.object({
     documentId: Uuid,
     state: z.enum(["open", "resolved", "all"]).default("open"),

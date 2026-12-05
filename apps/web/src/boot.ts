@@ -8,8 +8,8 @@ import { docIdOf } from "@lydie/plugin-api";
 
 import { compose } from "./compose.ts";
 import { EMBED, SEED } from "./early.ts";
-import { webBase } from "./hosted.ts";
-import { plugins } from "./plugins.ts";
+import { cachedWorkspaceSlug, webBase } from "./hosted.ts";
+import { pluginsFor } from "./plugins.ts";
 import { openWelcome } from "./welcome.ts";
 
 let booting: Promise<Host> | null = null;
@@ -64,7 +64,7 @@ async function boot(onProgress: (label: string) => void): Promise<Host> {
   const host = await startApp({
     backend: composition.backend,
     platform: composition.platform,
-    plugins,
+    plugins: pluginsFor(composition.services),
     services: composition.services,
   });
   performance.measure("lydie:start-app", { start: t0 });
@@ -82,7 +82,12 @@ async function boot(onProgress: (label: string) => void): Promise<Host> {
   const waiting = composition.services.account?.wanted;
   if (composition.platform.capabilities.browserTab && !EMBED && !waiting) {
     const { mode, workspaceId } = composition.backend.info;
-    syncUrl(host, { base: webBase(), workspaceId: mode === "synced" ? workspaceId : null });
+    syncUrl(
+      host,
+      mode === "synced"
+        ? { base: webBase(), workspaceId, slug: cachedWorkspaceSlug(workspaceId) }
+        : { base: webBase() },
+    );
   }
   if (composition.notice) host.app.notify({ title: composition.notice, kind: "warning" });
   return host;

@@ -3,6 +3,7 @@
 // implementation for the properties panel, table cells and cards), and the contract's pure helpers.
 export { pageRowViewParams, rowIdsOf, useDatabase, useDatabaseView } from "./hooks.ts";
 export type { ViewWindowState } from "./hooks.ts";
+export { ButtonValue, buttonLabel } from "./ButtonValue.tsx";
 export { EditorPopover } from "./EditorPopover.tsx";
 export { useMembers } from "./members.ts";
 export { convertPageValue, PropertyEditor } from "./PropertyEditor.tsx";
@@ -13,18 +14,27 @@ export { VIEW_ICONS, VIEW_LABELS } from "./ViewIcon.tsx";
 export * from "./values.ts";
 
 export {
+  CHART_KINDS,
+  CHART_MEASURES,
   COLORS,
   convertValue,
   checkValue,
   ExpressionError,
+  formatsNumbers,
   formatUniqueId,
+  FORMULA_FUNCTIONS,
+  FORMULA_GROUPS,
   parseExpression,
   parseUniqueId,
   groupable,
+  isSheet,
   isStoredType,
   isUuid,
   LIST_TYPES,
+  MAX_AUTOMATION_ACTIONS,
+  MAX_AUTOMATIONS,
   operatorsFor,
+  pageLayoutOf,
   PROPERTY_TYPES,
   ROLLUP_FUNCTIONS,
   sortable,
@@ -35,6 +45,15 @@ export {
   VIEW_TYPES,
 } from "@lydie/contract";
 export type {
+  Automation,
+  AutomationAction,
+  AutomationInput,
+  AutomationTrigger,
+  AutomationValue,
+  ButtonConfig,
+  ChartKind,
+  ChartMeasure,
+  ChartSettings,
   Color,
   Database,
   DatabaseDefinition,
@@ -47,8 +66,12 @@ export type {
   FilterOp,
   FilterScalar,
   FilterValue,
+  FormulaFunction,
+  FormulaGroup,
   GroupBy,
   GroupKey,
+  PageLayout,
+  PageLayouts,
   PropertyConfig,
   PropertyConfigInput,
   PropertyType,

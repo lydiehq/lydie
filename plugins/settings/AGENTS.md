@@ -16,7 +16,7 @@ Licence: AGPL-3.0-only.
 - Every user-visible action is an operation (contract or hosted API).
 - Select elements in tests by role, label or test id, never by styling classes.
 - Permissions: `account`, `vault`, `device` and `plugins` (account and workspace pages, the
-  folder's settings and MCP server, the app lock, privacy mode and quick-capture shortcut, turning
+  folder's settings and MCP server, the app lock, privacy mode, quick-capture shortcut and app updates, turning
   plugins on and off). Settings → Plugins lists what every plugin declares and why one did not start.
 
 ## What it does
@@ -26,10 +26,22 @@ menu, or a deep link `/settings/<page>/<path>` (web only, through the overlay's 
 page is the overlay's props, which the host keeps in the address bar; the URL follows the open page and Back
 closes it). Layout after the owner's settings format: header (search, title, close), navigation of
 contributed pages grouped by `SettingsPageDef.group` (`navigation.ts`, unit-tested), the page, and
-an optional details panel (`SettingsDetailsPanel` from `@lydie/ui`). Escape closes the innermost
+an optional details panel (`SettingsDetailsPanel` from `@lydie/ui`). On a phone (below `md`,
+`useNarrow`) the settings fill the screen (the dialog removes the Modal's margin and corners
+through `:has`) and the navigation and the page take turns: `/settings` is the list (search in
+the header, no jump to the first page), `/settings/<page>` the page with "‹ Settings" (Back to
+settings) in the header; focus moves to the page's title and back to the list entry. Desktop
+layout is unchanged; the phone layout lives in `max-md:` classes. The search (`searchSettings`)
+finds pages and the sections they declare (`SettingsPageDef.sections`, titled as their
+`SettingsSection`): a section is listed under its page, and choosing it opens the page and scrolls
+to it (`revealSection`, which waits for sections that show late). Add a new section to its page's
+`sections`, with its rows' labels as keywords. The command palette's keys (Mod+K) focus the search
+instead of opening the palette; a field that records a shortcut has `data-records-keys` and gets
+the key itself. Escape closes the innermost
 layer first. Closing fades out like the other dialogs: the Modal closes, and the overlay is
 closed once the content has unmounted (`CloseWhenGone`); the host closing it (Back) is instant. Pages: General (a synced workspace's picture, `AvatarEditor` on a squircle saved with
-`workspace.setImage`, owners and admins only; workspace name, theme, editor font size/line width/spellcheck, and on desktop a Privacy section, `PrivacySetting.tsx`: the app lock
+`workspace.setImage`, owners and admins only; workspace name, `workspace.rename` (not in a folder
+window, whose name is its folder's; owners and admins in a cloud workspace), theme, reduce motion, editor font size/line width/spellcheck, on Windows and Linux desktops "Keep Lydie running when its windows are closed" (`KeepRunningSetting.tsx` over `app.keepRunning`), and on desktop a Privacy section, `PrivacySetting.tsx`: the app lock
 (`AppLockSetting.tsx` over `app.appLock`: turn on, lock now, change, turn off, idle time, Touch ID)
 and "Hide from screen sharing" over `app.screenCapture`), Keyboard shortcuts (record, conflict detection with "Use it here", clear, reset,
 reset all, filter; commands with `bindable: false` are left out unless they still have a key), Files & links (listed only in folder windows, `app.services.vault`: attachments folder, excluded
@@ -41,10 +53,11 @@ create with access (read and write, read only, or add to the inbox only: `inbox:
 expiry, secret shown once and filled into the configs, with a clipper key (`encodeClipperKey`) for
 an inbox-only token, revoke), Import and export
 (`pages/ImportExport.tsx`, `/settings/import-export`; Import: the `importer` contributions by
-`order`, each with Import, which opens `ImportDialog.tsx` in the page (not an overlay): the
+`order`, each with Import, which opens `ImportDialog.tsx` in the page (not an overlay; the open
+importer is the page's path, `/settings/import-export/notion`, so Home can open one directly): the
 importer's instructions, a drop zone and "Choose file…", reading with progress (Stop), a summary
 (`import-summary.ts`: pages, collections with their pages, files and their size) with what did not
-carry over, then `runImport` with a progress bar per phase (Stop keeps what was written), and the
+carry over (files the workspace cannot attach are skipped after reading and named once), then `runImport` with a progress bar per phase (Stop keeps what was written), and the
 result with "Open" (closes Settings, opens the root page); a cloud workspace is told the pages
 upload in the background. Export: "Export workspace" runs `workspace.export` through `export.ts`, on the
 hosted API for synced workspaces (`account.callContract`), else the window's runtime; a local
@@ -75,7 +88,11 @@ Code made 14 changes in 6 pages" (`activity/sessions.ts`), expandable; Undo, for
 signed-in person's agent ran (`history.listSessions`), asks "Undo 5 changes by Claude Code?",
 counting what the undo acts on (the session's journal entries not undone yet,
 `undoableSessions`; not the summary's activity count), runs `history.undoSession` and says how
-many changes were undone and why any were skipped, then reloads), About. Command: "Export
+many changes were undone and why any were skipped, then reloads), About (version, licence,
+source; with `app.updater`, an Updates row, `pages/UpdatesRow.tsx`: where the updater is,
+"Check for updates" (which also downloads what it finds, as the background check does),
+"Restart to update" once downloaded, a "Download" link to the release for a build that cannot
+install it; a background check's error shows only after the person checked). Command: "Export
 workspace" (`settings.export`).
 
 Theme commands: "Switch to light/dark theme", "Use system theme", and "Toggle dark mode"
@@ -83,7 +100,8 @@ Theme commands: "Switch to light/dark theme", "Use system theme", and "Toggle da
 "system"). The default is light (`DEFAULTS.theme`, mirrored in `apps/web/public/theme.js`).
 
 Preferences are per device (`app.storage`, keys in `preferences.ts`); `applyPreferences` applies
-theme (`.dark`/`.system` on `<html>`, and `app.setColorScheme` for native menus), `--editor-font-size`, `--editor-block-max-width` and
+theme (`.dark`/`.system` on `<html>`, and `app.setColorScheme` for native menus), `data-reduce-motion` on `<html>` (off follows the
+system; mirrored in `theme.js`), `--editor-font-size`, `--editor-block-max-width` and
 `spellcheck` on `<html>`. "New documents" (`NewNoteSetting.tsx`, on Files & links) is the
 folder's setting in folder windows (top level, next to the current note, or a folder path, saved
 together with the path), which the host's New document command reads; other windows always put
@@ -91,7 +109,8 @@ new documents at the top level.
 
 ## Tests
 
-`bun test` (navigation, search, deep links, shortcut recording and conflicts; the activity
+`bun test` (navigation, search and its sections, Mod+K, deep links, the phone's list and back button, shortcut recording and conflicts; the activity
 page's wording, date groups, session folding and filters, and `pages/Activity.test.tsx` against a
-fake backend: sessions and Undo, hosted reads, an older server, retry; `import-summary.test.ts`).
+fake backend: sessions and Undo, hosted reads, an older server, retry; `import-summary.test.ts`; `pages/UpdatesRow.test.tsx`: check, download, restart, the release
+link, quiet errors).
 End-to-end: `apps/web/e2e/settings-team.e2e.ts`.

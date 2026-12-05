@@ -1,10 +1,8 @@
 // Page icons and covers, stored as frontmatter properties (see `PAGE_ICON_KEY` in the plugin API)
-// so files stay portable: `icon: 🚀` and `cover: blue` (a colour). A cover written by hand may
-// also be an image (an attachment's file name or an https URL, with `cover-position: 0–100`): it
-// shows and can be repositioned, but the app only sets colours for now. Changes are
+// so files stay portable: `icon: 🚀` and `cover: blue` (a colour), `cover: gradient:dusk`, or an
+// image (an attachment's file name or an https URL, with `cover-position: 0–100`). Changes are
 // `doc.setProperties` operations, so Mod+Z undoes them.
 import {
-  COVER_COLORS,
   coverFillOf,
   definePlugin,
   DocIcon,
@@ -17,25 +15,21 @@ import {
   pageFullWidthOf,
   PageIcon,
   pageIconOf,
+  useAttachmentNamed,
   useCoverUrl,
+  useIsDatabase,
   useOps,
   useQuerySelect,
 } from "@lydie/plugin-api";
-import type {
-  AppApi,
-  CommandChoice,
-  CommandChoices,
-  CoverColor,
-  DocumentSlotProps,
-} from "@lydie/plugin-api";
+import type { AppApi, CommandChoice, CommandChoices, DocumentSlotProps } from "@lydie/plugin-api";
 import {
   AriaDialog,
   Button,
   doodleIcon,
   DOODLES,
   EmojiRegular,
-  focusRingClass,
   IconPicker,
+  LinkRegular,
   loadEmoji,
   parseDoodleIcon,
   PicRegular,
@@ -44,7 +38,10 @@ import {
   WithTooltip,
 } from "@lydie/plugin-api/ui";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ReactNode, RefObject } from "react";
+import type { CSSProperties, ReactNode, RefObject } from "react";
+
+import { COLOR_CHOICES, CoverPicker, GRADIENT_CHOICES, RAINBOW, sentence } from "./CoverPicker.tsx";
+import type { CoverTab } from "./CoverPicker.tsx";
 
 // Emoji a page is often about, offered first on the picker's emoji tab.
 const SUGGESTED =
@@ -59,11 +56,11 @@ function isUrl(value: string) {
 // "Set page icon" and "Set page cover" run without a choice (a keybinding, "Any color…") open the
 // pickers on the page: the request waits here until that page's decor takes it.
 type Picker = "icon" | "cover";
-let requested: { docId: string; picker: Picker } | null = null;
+let requested: { docId: string; picker: Picker; tab: CoverTab } | null = null;
 const takers = new Set<() => void>();
 
-function openPicker(app: AppApi, docId: string, picker: Picker) {
-  requested = { docId, picker };
+function openPicker(app: AppApi, docId: string, picker: Picker, tab: CoverTab = "gallery") {
+  requested = { docId, picker, tab };
   for (const take of takers) take();
   // Not on screen: open the page, whose decor takes the request.
   if (requested) app.openDoc(docId);
@@ -76,15 +73,13 @@ function DecorPopover({
   onClose,
   label,
   placement,
-  className,
   children,
 }: {
   anchor: RefObject<HTMLElement | null>;
   isOpen: boolean;
   onClose: () => void;
   label: string;
-  placement: "bottom start" | "top end";
-  className?: string;
+  placement: "bottom start" | "bottom end";
   children: ReactNode;
 }) {
   return (
@@ -94,23 +89,14 @@ function DecorPopover({
       onOpenChange={(open) => !open && onClose()}
       placement={placement}
     >
-      <AriaDialog aria-label={label} className={`p-2 outline-none ${className ?? ""}`}>
+      {/* The popover's height is capped to the room below (or above) the anchor: scroll within it. */}
+      <AriaDialog
+        aria-label={label}
+        className="max-h-[inherit] overflow-y-auto overscroll-contain p-2 outline-none"
+      >
         {children}
       </AriaDialog>
     </Popover>
-  );
-}
-
-// Focus starts on the first choice.
-function FocusFirst({ children }: { children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    ref.current?.querySelector<HTMLElement>("button, input")?.focus();
-  }, []);
-  return (
-    <div ref={ref} className="contents">
-      {children}
-    </div>
   );
 }
 
@@ -146,104 +132,6 @@ function IconPopover({
         onRemove={onRemove}
         suggested={SUGGESTED}
       />
-    </DecorPopover>
-  );
-}
-
-const COLOR_NAMES = Object.keys(COVER_COLORS) as CoverColor[];
-
-const SWATCH = "size-6 rounded-full ring-1 ring-inset";
-const swatchRing = (selected: boolean) => (selected ? "ring-gray-950/60" : "ring-gray-950/10");
-
-// `#abc` as `#aabbcc`, the only form a colour input takes.
-function longHex(hex: string) {
-  return hex.length === 4 ? `#${[...hex.slice(1)].map((c) => c + c).join("")}` : hex;
-}
-
-// Any colour, from the system's picker: a colour input laid over a rainbow swatch (the colour
-// itself once it is one), so a press on the swatch opens it. Kept as a hex (`cover: "#3b82f6"`).
-// Each `input` while the picker is open is a preview (the cover follows, nothing is written);
-// the colour is written once the picker closes (the input's `change`, which React does not
-// expose: its onChange is every `input`).
-function CustomColor({
-  current,
-  onPick,
-  onPreview,
-}: {
-  current: string | null;
-  onPick: (hex: string) => void;
-  onPreview: (hex: string) => void;
-}) {
-  const swatch = useRef<HTMLSpanElement>(null);
-  // On the swatch: `change` bubbles, and the tooltip wraps the input.
-  useEffect(() => {
-    const el = swatch.current;
-    if (!el) return;
-    const changed = (event: Event) => onPick((event.target as HTMLInputElement).value);
-    el.addEventListener("change", changed);
-    return () => el.removeEventListener("change", changed);
-  }, [onPick]);
-  const hex = current?.startsWith("#") ? longHex(current) : null;
-  return (
-    <span
-      ref={swatch}
-      className={`relative ${SWATCH} ${swatchRing(hex !== null)} has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-blue-600`}
-      style={{
-        background: hex ?? "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)",
-      }}
-    >
-      <WithTooltip label="Any color">
-        <input
-          type="color"
-          aria-label="Any cover color"
-          defaultValue={hex ?? "#3b82f6"}
-          onInput={(event) => onPreview(event.currentTarget.value)}
-          className="absolute inset-0 size-full cursor-pointer opacity-0"
-        />
-      </WithTooltip>
-    </span>
-  );
-}
-
-function ColorPicker({
-  anchor,
-  isOpen,
-  current,
-  onPick,
-  onPreview,
-  onClose,
-  placement,
-}: {
-  anchor: RefObject<HTMLElement | null>;
-  isOpen: boolean;
-  current: string | null;
-  onPick: (color: string) => void;
-  onPreview: (color: string) => void;
-  onClose: () => void;
-  placement: "bottom start" | "top end";
-}) {
-  return (
-    <DecorPopover
-      anchor={anchor}
-      isOpen={isOpen}
-      onClose={onClose}
-      label="Choose a cover color"
-      placement={placement}
-      className="flex gap-1.5"
-    >
-      <FocusFirst>
-        {COLOR_NAMES.map((color) => (
-          <button
-            key={color}
-            type="button"
-            aria-label={`Cover color ${color}`}
-            aria-pressed={current === color}
-            onClick={() => onPick(color)}
-            className={`${SWATCH} ${swatchRing(current === color)} ${COVER_COLORS[color]} ${focusRingClass}`}
-          />
-        ))}
-        <CustomColor current={current} onPick={onPick} onPreview={onPreview} />
-      </FocusFirst>
     </DecorPopover>
   );
 }
@@ -297,24 +185,27 @@ function Cover({
   docId,
   cover,
   position,
-  onColor,
-  onPreview,
+  actions,
+  picking,
+  onChange,
 }: {
   docId: string;
   cover: string;
   position: number;
-  onColor: (color: string) => void;
-  onPreview: (color: string | null) => void;
+  // The buttons' row, which the picker opens at.
+  actions: RefObject<HTMLDivElement | null>;
+  // The picker is open there.
+  picking: boolean;
+  onChange: () => void;
 }) {
   const ops = useOps();
   const url = useCoverUrl(cover);
   const fill = coverFillOf(cover);
+  const named = useAttachmentNamed(fill || isUrl(cover) ? null : cover);
   const [dragging, setDragging] = useState<number | null>(null);
-  const [coloring, setColoring] = useState(false);
   const [tone, setTone] = useState<"light" | "dark" | null>(null);
   const [loaded, setLoaded] = useState<string | null>(null);
   const start = useRef<{ y: number; pos: number } | null>(null);
-  const actions = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const img = useRef<HTMLImageElement>(null);
   const shown = dragging ?? position;
@@ -341,8 +232,10 @@ function Cover({
       style={fill?.style}
       data-testid="page-cover"
       data-page-cover=""
+      data-cover={cover}
       data-cover-tone={tone ?? undefined}
-      data-cover-color={fill ? cover.toLowerCase() : undefined}
+      // A single colour, which the doc view paints the tab with: no gradient.
+      data-cover-color={fill && !fill.style?.backgroundImage ? cover.toLowerCase() : undefined}
     >
       {fill ? null : url ? (
         <img
@@ -351,7 +244,7 @@ function Cover({
           alt=""
           onLoad={() => setLoaded(url)}
           draggable={false}
-          className={`size-full object-cover ${dragging !== null ? "cursor-grabbing" : ""}`}
+          className={`size-full object-cover ${dragging !== null ? "cursor-grab touch-none active:cursor-grabbing" : ""}`}
           style={{ objectPosition: `50% ${shown}%` }}
           onPointerDown={(e) => {
             if (!(e.currentTarget.dataset.reposition === "true")) return;
@@ -368,71 +261,69 @@ function Cover({
           }}
           data-reposition={dragging !== null ? "true" : "false"}
         />
-      ) : (
+      ) : named.isLoading || named.attachment ? null : (
         <div className="flex size-full items-center justify-center text-xs text-gray-400">
-          {isUrl(cover) ? "Loading cover…" : `Cover not found: ${cover}`}
+          Cover not found: {cover}
         </div>
+      )}
+      {url && loaded === url && tone === null && (
+        // An image whose colours cannot be read (from another origin): the bar's ink is the white
+        // one then, so the image is darkened under it.
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-linear-to-b from-black/40 to-transparent"
+        />
       )}
       <div
         ref={actions}
         className={`absolute right-3 bottom-2 flex gap-1 ${
-          coloring ? "" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"
+          picking || dragging !== null
+            ? ""
+            : "opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"
         }`}
       >
         {dragging === null ? (
           <>
-            {!fill && (
-              <Button size="xs" variant="secondary" onPress={() => setDragging(position)}>
+            <Button size="sm" variant="secondary" onPress={onChange}>
+              Change cover
+            </Button>
+            {!fill && url && (
+              <Button size="sm" variant="secondary" onPress={() => setDragging(position)}>
                 Reposition
               </Button>
             )}
-            <Button size="xs" variant="secondary" onPress={() => setColoring(!coloring)}>
-              Color
-            </Button>
-            <ColorPicker
-              anchor={actions}
-              isOpen={coloring}
-              current={fill ? cover.toLowerCase() : null}
-              placement="top end"
-              onClose={() => {
-                setColoring(false);
-                onPreview(null);
-              }}
-              onPreview={onPreview}
-              onPick={onColor}
-            />
-            <Button
-              size="xs"
-              variant="secondary"
-              onPress={() =>
-                void ops.doc.setProperties(
-                  { id: docId, unset: [PAGE_COVER_KEY, PAGE_COVER_POSITION_KEY] },
-                  { label: "Remove cover" },
-                )
-              }
-            >
-              Remove
-            </Button>
           </>
         ) : (
-          <Button
-            size="xs"
-            variant="primary"
-            onPress={() => {
-              void ops.doc.setProperties(
-                { id: docId, set: { [PAGE_COVER_POSITION_KEY]: dragging } },
-                { label: "Reposition cover" },
-              );
-              setDragging(null);
-            }}
-          >
-            Save position
-          </Button>
+          <>
+            <Button size="sm" variant="secondary" onPress={() => setDragging(null)}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              onPress={() => {
+                void ops.doc.setProperties(
+                  { id: docId, set: { [PAGE_COVER_POSITION_KEY]: dragging } },
+                  { label: "Reposition cover" },
+                );
+                setDragging(null);
+              }}
+            >
+              Save position
+            </Button>
+          </>
         )}
       </div>
     </div>
   );
 }
+
+// Where the pointer shows the buttons above the title. At once: the delay is for hiding them.
+const BAR_SHOWN =
+  "group-hover/decor:opacity-100 group-hover/decor:delay-0 " +
+  "group-has-[~*_[data-page-title]:hover]/decor:opacity-100 group-has-[~*_[data-page-title]:hover]/decor:delay-0 " +
+  "focus-within:opacity-100 focus-within:delay-0 " +
+  "pointer-coarse:group-has-[~*_[data-page-title]:focus]/decor:opacity-100";
 
 function PageDecor({ docId }: DocumentSlotProps) {
   const ops = useOps();
@@ -441,19 +332,23 @@ function PageDecor({ docId }: DocumentSlotProps) {
     { id: docId },
     (s) => s.data[0]?.document.properties ?? null,
   );
+  const collection = useIsDatabase(docId);
   const [picking, setPicking] = useState(false);
-  const [coloring, setColoring] = useState(false);
+  // The cover picker: where it opened (by the buttons above the title, or on the cover) and its
+  // tab. It stays there when the first cover is set from it.
+  const [covering, setCovering] = useState<{ at: "bar" | "cover"; tab: CoverTab } | null>(null);
   // A colour shown while the system's colour picker is open, before it is written.
   const [preview, setPreview] = useState<string | null>(null);
   const iconAnchor = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
+  const coverActions = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const take = () => {
       if (requested?.docId !== docId) return;
-      const { picker } = requested;
+      const { picker, tab } = requested;
       requested = null;
       if (picker === "icon") setPicking(true);
-      else setColoring(true);
+      else setCovering({ at: coverActions.current ? "cover" : "bar", tab });
     };
     take();
     takers.add(take);
@@ -464,19 +359,28 @@ function PageDecor({ docId }: DocumentSlotProps) {
   if (!properties) return null;
   const icon = pageIconOf(properties);
   const decor = pageCoverOf(properties);
-  const column = pageColumnClass(pageFullWidthOf(properties));
+  const column = pageColumnClass(pageFullWidthOf(properties, collection));
   const cover = preview ?? decor?.cover ?? null;
   const position = decor?.position ?? 50;
-  const fill = coverFillOf(cover);
-  // The picker stays open, so colours can be tried one after another; Escape or a press outside
-  // closes it. The preview stays until the page has the colour, so the cover does not flash back.
-  const setCover = (color: string) => {
+  // The preview stays until the page has the colour, so the cover does not flash back.
+  const setCover = (next: string) => {
     void ops.doc
       .setProperties(
-        { id: docId, set: { [PAGE_COVER_KEY]: color }, unset: [PAGE_COVER_POSITION_KEY] },
+        { id: docId, set: { [PAGE_COVER_KEY]: next }, unset: [PAGE_COVER_POSITION_KEY] },
         { label: decor ? "Change cover" : "Add cover" },
       )
       .finally(() => setPreview(null));
+  };
+  const closeCovers = () => {
+    setCovering(null);
+    setPreview(null);
+  };
+  const removeCover = () => {
+    closeCovers();
+    void ops.doc.setProperties(
+      { id: docId, unset: [PAGE_COVER_KEY, PAGE_COVER_POSITION_KEY] },
+      { label: "Remove cover" },
+    );
   };
   const setIcon = (value: string | null, keepOpen = false) => {
     if (!keepOpen) setPicking(false);
@@ -489,38 +393,69 @@ function PageDecor({ docId }: DocumentSlotProps) {
   };
   // The buttons sit in the room the page already has above the title, or above the icon when
   // there is one (the icon is close to the title), so a page is no taller for them.
-  const barPlace = icon ? "-translate-y-8" : cover ? "translate-y-3" : "translate-y-4";
+  // A collection's page has almost no room above its title (12 px, the doc view's: its views get
+  // the window), so there they sit at the right end of the title's line.
+  const barPlace = icon
+    ? "-ml-[7px] -translate-y-8"
+    : collection
+      ? "ml-auto translate-y-5"
+      : cover
+        ? "-ml-[7px] translate-y-3"
+        : "-ml-[7px] translate-y-5";
   return (
-    <div className="group/decor flex flex-col" data-testid="page-decor">
+    <div className="group/decor relative flex flex-col" data-testid="page-decor">
+      {/* The room between here and the title (the doc view's: 48 px and the title's 8 px margin; a
+          collection's 12 px). Part of what shows the buttons, so there is no gap between them and
+          the title where the pointer loses them. First, so the buttons lie over it. */}
+      <div
+        aria-hidden
+        data-testid="page-decor-reach"
+        className="absolute inset-x-0 top-full h-14 in-data-collection:h-3"
+      />
       {cover && (
         <Cover
           docId={docId}
           cover={cover}
           position={position}
-          onColor={setCover}
-          onPreview={setPreview}
+          actions={coverActions}
+          picking={covering?.at === "cover"}
+          onChange={() => setCovering(covering ? null : { at: "cover", tab: "gallery" })}
         />
       )}
       {/* The icon is 16 px above the title (whose own room above is 48 px), with or without a cover. */}
-      <div className={`${column} ${icon ? `-mb-8 ${cover ? "" : "pt-10"}` : ""}`}>
-        {/* Hidden until the pointer is on them, the cover or the title (`data-page-title`, the
-            doc view's), as in Notion; they stay while one of their pickers is open. Always
-            rendered: the pickers the page menu asks for open here too. */}
+      <div
+        className={`${column} ${icon ? `${collection ? "-mb-3" : "-mb-8"} ${cover ? "" : "pt-10"}` : ""}`}
+      >
+        {/* Hidden until the pointer is on the cover, the title (`data-page-title`, the doc view's) or
+            anywhere between and beside them, as in Notion, and a moment longer, so a pointer that
+            strays does not lose them; on a touch screen, while the title has focus. They stay
+            while one of their pickers is open. Always rendered: the pickers the page menu asks
+            for open here too. */}
         <div
           ref={bar}
-          className={`relative -mb-7 -ml-1.5 flex h-7 w-fit gap-1 transition-opacity duration-100 ${barPlace} ${
-            picking || coloring
-              ? "opacity-100"
-              : "opacity-0 group-hover/decor:opacity-100 group-has-[~*_[data-page-title]:hover]/decor:opacity-100 focus-within:opacity-100"
+          className={`relative -mb-7 flex h-7 w-fit gap-0.5 transition-opacity duration-100 ${barPlace} ${
+            picking || covering ? "opacity-100" : `opacity-0 delay-200 ${BAR_SHOWN}`
           }`}
         >
           {!icon && (
-            <Button size="xs" variant="ghost" onPress={() => setPicking(!picking)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="text-gray-500"
+              onPress={() => setPicking(!picking)}
+            >
+              <EmojiRegular aria-hidden data-icon="inline-start" />
               Add icon
             </Button>
           )}
           {!cover && (
-            <Button size="xs" variant="ghost" onPress={() => setColoring(!coloring)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="text-gray-500"
+              onPress={() => setCovering(covering ? null : { at: "bar", tab: "gallery" })}
+            >
+              <PicRegular aria-hidden data-icon="inline-start" />
               Add cover
             </Button>
           )}
@@ -551,18 +486,23 @@ function PageDecor({ docId }: DocumentSlotProps) {
           {...(icon ? { onRemove: () => setIcon(null) } : {})}
           onClose={() => setPicking(false)}
         />
-        <ColorPicker
-          anchor={bar}
-          isOpen={coloring}
-          current={fill && cover ? cover.toLowerCase() : null}
-          placement="bottom start"
-          onClose={() => {
-            setColoring(false);
-            setPreview(null);
-          }}
-          onPreview={setPreview}
-          onPick={setCover}
-        />
+        <DecorPopover
+          anchor={covering?.at === "cover" ? coverActions : bar}
+          isOpen={covering !== null}
+          onClose={closeCovers}
+          label="Choose a cover"
+          placement={covering?.at === "cover" ? "bottom end" : "bottom start"}
+        >
+          <CoverPicker
+            docId={docId}
+            cover={cover}
+            initialTab={covering?.tab ?? "gallery"}
+            onPick={setCover}
+            onPreview={setPreview}
+            onRemove={decor ? removeCover : undefined}
+            onClose={closeCovers}
+          />
+        </DecorPopover>
       </div>
     </div>
   );
@@ -571,11 +511,15 @@ function PageDecor({ docId }: DocumentSlotProps) {
 // ---- The same choices in the palette, as a page of their own ("Set page icon" › a doodle)
 
 const bare = (text: string) => text.replaceAll("️", "");
-const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 // Emoji shown for a search; the page's picker has every one.
 const EMOJI_MATCHES = 50;
-// The cover choice that opens the page's picker, for the system's colour picker.
-const ANY_COLOR = "any";
+// The cover choices that open the page's picker, and its tab they open: "Any color…" for the
+// system's colour picker there.
+const PICKER_CHOICES: Record<string, CoverTab> = {
+  any: "gallery",
+  upload: "upload",
+  link: "link",
+};
 
 async function activeProperties(app: AppApi) {
   const id = docIdOf(app.activeTab()?.path);
@@ -631,41 +575,51 @@ const iconChoices: CommandChoices = {
   },
 };
 
-function Swatch({ className = "", background }: { className?: string; background?: string }) {
+function Swatch({ className = "", style }: { className?: string; style?: CSSProperties }) {
   return (
     <span
       aria-hidden
       className={`size-3.5 rounded-full ring-1 ring-gray-950/10 ring-inset ${className}`}
-      style={background ? { background } : undefined}
+      style={style}
     />
   );
 }
 
 const coverChoices: CommandChoices = {
-  placeholder: "Search colors",
+  placeholder: "Search covers",
   async list(query, app) {
-    const now = pageCoverOf(await activeProperties(app))?.cover.toLowerCase() ?? null;
-    const hex = now?.startsWith("#") && coverFillOf(now) ? now : null;
+    const now = pageCoverOf(await activeProperties(app))?.cover ?? null;
+    const fill = coverFillOf(now);
+    const value = fill && now ? now.toLowerCase() : null;
+    const hex = value?.startsWith("#") ? value : null;
+    const current = (is: boolean) => (is ? { current: true } : {});
     const all: CommandChoice[] = [
-      ...COLOR_NAMES.map((color) => ({
-        id: color,
-        title: sentence(color),
-        icon: <Swatch className={COVER_COLORS[color]} />,
-        ...(now === color ? { current: true } : {}),
+      ...COLOR_CHOICES.map(({ id, name, className }) => ({
+        id,
+        title: name,
+        group: "Colors",
+        icon: <Swatch className={className} />,
+        ...current(value === id),
       })),
       {
-        id: ANY_COLOR,
+        id: "any",
         title: "Any color…",
-        icon: (
-          <Swatch
-            background={hex ?? "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)"}
-          />
-        ),
-        ...(hex ? { current: true } : {}),
+        group: "Colors",
+        icon: <Swatch style={{ background: hex ?? RAINBOW }} />,
+        ...current(hex !== null),
       },
+      ...GRADIENT_CHOICES.map(({ id, name, style }) => ({
+        id,
+        title: name,
+        group: "Gradients",
+        icon: <Swatch style={style ?? {}} />,
+        ...current(value === id),
+      })),
+      { id: "upload", title: "Upload an image…", group: "Image", icon: <PicRegular /> },
+      { id: "link", title: "Link to an image…", group: "Image", icon: <LinkRegular /> },
     ];
     const q = query.trim().toLowerCase();
-    return q ? all.filter((c) => c.title.toLowerCase().includes(q)) : all;
+    return q ? all.filter((c) => `${c.title} ${c.group}`.toLowerCase().includes(q)) : all;
   },
 };
 
@@ -684,13 +638,13 @@ function setFromPalette(app: AppApi, picker: Picker, args: unknown) {
       { id: docId, set: { [PAGE_COVER_KEY]: args }, unset: [PAGE_COVER_POSITION_KEY] },
       options,
     );
-  } else openPicker(app, docId, picker);
+  } else openPicker(app, docId, picker, PICKER_CHOICES[String(args)]);
 }
 
 export const pageDecorPlugin = definePlugin({
   id: "page-decor",
   name: "Page icons and covers",
-  description: "An emoji icon and a cover image per page, kept as frontmatter properties.",
+  description: "An icon and a cover per page, kept as frontmatter properties.",
   activate(ctx) {
     ctx.documents.register({ id: "page-decor", slot: "top", order: 0, component: PageDecor });
     for (const [picker, title, icon, choices] of [

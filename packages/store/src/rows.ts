@@ -225,7 +225,7 @@ export function toThreadRow(row: Row): ThreadRow {
     workspaceId: String(row.workspace_id),
     documentId: String(row.document_id),
     parentId: str(row.parent_id),
-    kind: row.kind === "note" || row.kind === "comment" ? row.kind : null,
+    kind: row.kind === "note" || row.kind === "comment" || row.kind === "edit" ? row.kind : null,
     body: String(row.body ?? ""),
     anchor: quote
       ? { quote, prefix: str(row.quote_prefix) ?? "", suffix: str(row.quote_suffix) ?? "" }
@@ -395,6 +395,7 @@ export function toWorkspace(row: Row): WorkspaceRow {
     id: String(row.id),
     name: typeof row.name === "string" ? row.name : "",
     image: str(row.image),
+    slug: str(row.slug),
   };
 }
 

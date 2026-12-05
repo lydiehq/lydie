@@ -45,6 +45,9 @@ export type SyncStatus = {
   // Signed in, and this engine's first full download has not finished yet: a workspace with no
   // rows on this device may just not have arrived (a new workspace, a new device).
   awaitingFirstSync: boolean;
+  // PowerSync's connect has not returned: its workers are stuck, often behind another tab of
+  // this browser that stopped answering. Reloading the browser's tabs frees them.
+  stalled: boolean;
 };
 
 // `BackendStatus` from @lydie/plugin-api, which has no "signed-out"/"auth-expired" states yet:
@@ -81,14 +84,21 @@ type EngineFacts = {
   uploading: AttachmentProgress;
   rejected: number;
   started: boolean;
+  // PowerSync's connect has not returned within `connectTimeoutMs`. It does not wait for the
+  // network, so this means its workers are stuck, e.g. behind another tab's.
+  stalled?: boolean;
   // When the engine was created (ms). A `lastSyncedAt` from before it is an earlier session's.
   openedAt: number;
 };
+
+export const STALLED_MESSAGE =
+  "Sync is not starting. Another Lydie tab in this browser may have stopped responding.";
 
 export function deriveStatus(facts: EngineFacts): SyncStatus {
   const { store } = facts;
   let state: SyncPhase;
   let error: string | null = null;
+  let stalled = false;
   if (facts.session === "signed-out") state = "signed-out";
   else if (facts.session === "expired") state = "auth-expired";
   else if (!facts.started) state = "offline";
@@ -104,6 +114,13 @@ export function deriveStatus(facts: EngineFacts): SyncStatus {
     state = store.sync;
     if (state === "synced" && (store.pendingOperations > 0 || store.pendingUploads > 0)) {
       state = "syncing";
+    }
+    // Workers another tab keeps alive may still sync for this one; otherwise say so, instead
+    // of "offline" for good.
+    if (facts.stalled && state !== "synced" && state !== "syncing") {
+      state = "error";
+      error = STALLED_MESSAGE;
+      stalled = true;
     }
   }
   return {
@@ -124,6 +141,7 @@ export function deriveStatus(facts: EngineFacts): SyncStatus {
       facts.session === "signed-in" &&
       state !== "error" &&
       !syncedSince(store.lastSyncedAt, facts.openedAt),
+    stalled,
   };
 }
 
@@ -145,7 +163,10 @@ export type HostedSyncOptions = {
   put?: PutTransport;
   backoff?: BackoffOptions;
   // Passed to PowerSync's connect; false: do not connect PowerSync (uploads only; tests, tools).
-  powersync?: { retryDelayMs?: number; crudUploadThrottleMs?: number } | false;
+  // connectTimeoutMs: how long connect may take before the status says sync is stuck (30 s).
+  powersync?:
+    | { retryDelayMs?: number; crudUploadThrottleMs?: number; connectTimeoutMs?: number }
+    | false;
   // Keep at most this many rejected changes for the UI. Default 200.
   rejectedLimit?: number;
 };
@@ -336,16 +357,29 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
   let offSession: (() => void) | null = null;
   let lastPending = -1;
 
+  // Which connect call is current: a stuck one that returns after a later one must not clear
+  // that one's watchdog.
+  let connecting = 0;
+
   async function connect() {
     if (options.powersync === false) return;
-    await store.db.connect(connector, {
-      ...(options.powersync?.retryDelayMs !== undefined
-        ? { retryDelayMs: options.powersync.retryDelayMs }
-        : {}),
-      ...(options.powersync?.crudUploadThrottleMs !== undefined
-        ? { crudUploadThrottleMs: options.powersync.crudUploadThrottleMs }
-        : {}),
-    });
+    const call = ++connecting;
+    const watchdog = setTimeout(() => {
+      if (call === connecting && running) update({ stalled: true });
+    }, options.powersync?.connectTimeoutMs ?? 30_000);
+    try {
+      await store.db.connect(connector, {
+        ...(options.powersync?.retryDelayMs !== undefined
+          ? { retryDelayMs: options.powersync.retryDelayMs }
+          : {}),
+        ...(options.powersync?.crudUploadThrottleMs !== undefined
+          ? { crudUploadThrottleMs: options.powersync.crudUploadThrottleMs }
+          : {}),
+      });
+    } finally {
+      clearTimeout(watchdog);
+      if (call === connecting && facts.stalled) update({ stalled: false });
+    }
   }
 
   const engine: HostedSync = {
@@ -382,8 +416,9 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
         }
       });
       if (facts.session === "signed-in") {
-        await connect();
+        // Uploads go to the API, not through PowerSync: they need not wait for it to connect.
         pump();
+        await connect();
       }
     },
     async stop() {
@@ -396,8 +431,9 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
       offSession?.();
       offStore = offSession = null;
       await pumping?.catch(() => {});
+      connecting++;
       if (options.powersync !== false) await store.db.disconnect();
-      update({ started: false, retryAt: null });
+      update({ started: false, retryAt: null, stalled: false });
     },
     async flush() {
       await connector.drain(abort.signal);

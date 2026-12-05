@@ -61,6 +61,8 @@ export type TestPlatformControls = {
   deepLink(url: string): void;
   setWindowState(state: Partial<WindowState>): void;
   setUpdateState(state: UpdateState): void;
+  // Every `updater` call, in order: "check", "download", "restartToUpdate".
+  readonly updaterCalls: string[];
   // Sends a trackpad scroll event to `trackpad` listeners (with `capabilities.trackpad`).
   trackpadScroll(event: TrackpadScroll): void;
   readonly applicationMenu: MenuItem[];
@@ -278,6 +280,7 @@ export function createTestPlatform(options: TestPlatformOptions = {}): TestPlatf
     maximized: false,
     fullscreen: false,
     titleBar: { style: "native", height: 0, insetLeft: 0, insetRight: 0 },
+    cornerRadius: 0,
   };
   const windowChanges = listeners<WindowState>();
   let updateState: UpdateState = { status: "disabled", reason: "Test platform" };
@@ -289,6 +292,7 @@ export function createTestPlatform(options: TestPlatformOptions = {}): TestPlatf
   const shortcutListeners = new Map<string, () => void>();
   const takenShortcuts = new Set<string>();
   let quickCapture: string | null = DEFAULT_QUICK_CAPTURE;
+  let keepRunning = false;
   const checkAccelerator = (accelerator: string) => {
     if (!isAccelerator(accelerator)) {
       throw new PlatformError("invalid-argument", `Not a shortcut: ${accelerator}`);
@@ -306,6 +310,7 @@ export function createTestPlatform(options: TestPlatformOptions = {}): TestPlatf
     clipboard: { text: "" } as { text: string; html?: string },
     secrets: new Map<string, string>(),
     title: "",
+    updaterCalls: [] as string[],
   };
 
   const test: TestPlatformControls = {
@@ -352,6 +357,9 @@ export function createTestPlatform(options: TestPlatformOptions = {}): TestPlatf
     setUpdateState(state) {
       updateState = state;
       updateChanges.emit(state);
+    },
+    get updaterCalls() {
+      return control.updaterCalls;
     },
     trackpadScroll: (event) => trackpadListeners.emit(event),
     get applicationMenu() {
@@ -460,6 +468,18 @@ export function createTestPlatform(options: TestPlatformOptions = {}): TestPlatf
         return true;
       },
     },
+    keepRunning:
+      capabilities.os === "windows" || capabilities.os === "linux"
+        ? {
+            async state() {
+              return { enabled: keepRunning, trayCertain: capabilities.os === "windows" };
+            },
+            async setEnabled(enabled) {
+              keepRunning = enabled;
+              return true;
+            },
+          }
+        : null,
     menus: {
       setApplicationMenu(items) {
         control.applicationMenu = items;
@@ -502,9 +522,15 @@ export function createTestPlatform(options: TestPlatformOptions = {}): TestPlatf
     updater: {
       state: () => updateState,
       onStateChange: (listener) => updateChanges.add(listener),
-      async check() {},
-      async download() {},
-      restartToUpdate() {},
+      async check() {
+        control.updaterCalls.push("check");
+      },
+      async download() {
+        control.updaterCalls.push("download");
+      },
+      restartToUpdate() {
+        control.updaterCalls.push("restartToUpdate");
+      },
     },
     services: createLocalServiceChannel(),
     async openExternal(url) {

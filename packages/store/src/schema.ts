@@ -32,6 +32,7 @@ export function createSchema(mode: StoreMode = "local") {
       {
         name: column.text,
         image: column.text,
+        slug: column.text,
         created_by: column.text,
         created_at: column.text,
         updated_at: column.text,
@@ -334,4 +335,5 @@ export const PLAIN_TABLES = [
   "attachment_uploads",
   "doc_conflicts",
   "device_layouts",
+  "document_versions",
 ] as const;

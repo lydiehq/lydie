@@ -4,6 +4,7 @@
 // optional: a plugin checks for it and degrades (local mode, Electron, tests).
 import type { InputOf, OperationId, Operations, OutputOf } from "@lydie/contract";
 
+import type { AgentsApi } from "./agents.ts";
 import type { RejectedChange, SyncState } from "./backend.ts";
 import type {
   HostedInput,
@@ -28,6 +29,8 @@ export type AccountUser = {
   image: string | null;
   // Two-step verification is on: a password sign-in also asks for a code.
   twoFactorEnabled?: boolean;
+  // A Lydie admin: sees features that are not out yet (the chats plugin).
+  admin?: boolean;
 };
 
 // "expired": the server refused the stored session; edits keep queueing until the user signs in.
@@ -71,6 +74,8 @@ export type HandoffSummary = {
   attachmentBytes: number;
   operations: number;
   existingInTarget: readonly string[];
+  // Documents the target already has, trash included: 0 for a new (or never filled) workspace.
+  targetDocuments: number;
   conflicts: readonly { id: string; title: string; workspaceId: string }[];
   missingBytes: readonly string[];
   warnings: readonly string[];
@@ -128,6 +133,9 @@ export type SyncDetails = {
   error: string | null;
   // When the next attempt is due after a failure.
   retryAt: string | null;
+  // Sync cannot start: another window of this app in the same browser has probably stopped
+  // responding and holds what sync needs. `sync.reloadTabs` frees it where there is one.
+  stuck?: boolean;
 };
 
 export type HostedApiError = Error & {
@@ -222,6 +230,8 @@ export type AccountApi = {
     readonly details: Observable<SyncDetails>;
     // Try again now instead of waiting for the back-off.
     retry(): void;
+    // Reloads the app in every tab of this browser (web only): what frees sync when it is stuck.
+    reloadTabs?(): void;
   } | null;
   // Builds a link into the web app (invitations, public pages), e.g. `/s/<token>`.
   webUrl(path: string): string;
@@ -263,6 +273,10 @@ export type CollabSession = {
 export type CollabApi = {
   // One session per document; call `release` when done (the pool shares sessions).
   open(documentId: string): CollabSession;
+  // Fetches a document's body ahead of its being opened and keeps it for a few seconds, so an
+  // `open` then finds it loaded. Nothing when the body is here, else a promise for when it is; a
+  // page the server does not have yet (just created) does not resolve it, so bound the wait.
+  prefetch?(documentId: string): void | Promise<void>;
 };
 
 // ---- Host facts
@@ -365,8 +379,8 @@ export type HostServices = {
   collab?: CollabApi;
   // "vault": the folder's settings and its local MCP server.
   vault?: VaultApi;
+  // "agents": starts coding agents on this device and talks to them (desktop folder windows).
+  agents?: AgentsApi;
   // Every plugin.
   about?: AboutInfo;
-  // "account": renames this workspace (local browser workspaces keep the name on this device).
-  renameWorkspace?: (name: string) => Promise<void>;
 };

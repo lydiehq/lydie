@@ -3,6 +3,7 @@
 // then where you were.
 import {
   atTop,
+  ContributionBoundary,
   DocIcon,
   docPath,
   documentMenuItems,
@@ -30,6 +31,8 @@ import {
 import { useDeferredValue, useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode, Ref } from "react";
 
+import { AssistantSuggestion } from "./AssistantSuggestion.tsx";
+import { ImportSuggestions } from "./ImportSuggestions.tsx";
 import { ago, forget, jumpList, rankTitles, recentKey, snippetParts, withKeys } from "./recents.ts";
 import type { Candidate, Opened } from "./recents.ts";
 
@@ -48,18 +51,30 @@ export function HomeView({ tab }: ViewProps) {
     if (tab.isFocused) input.current?.focus();
   }, [tab.isFocused]);
   const welcomeId = gettingStartedId(app.workspace.workspaceId);
+  // What another feature leads the page with, in place of the box to find or create a page.
+  const lead =
+    useContributions("home")
+      .toSorted((x, y) => (x.order ?? 100) - (y.order ?? 100))
+      .find((def) => def.when?.(app) ?? true) ?? null;
 
   return (
     <div className="h-full overflow-y-auto" data-testid="home">
       <div className="mx-auto flex w-full max-w-[600px] flex-col gap-8 px-6 pt-[14vh] pb-16">
-        <FindBox
-          ref={input}
-          onFocus={() => setNow(Date.now())}
-          query={query}
-          onQueryChange={setQuery}
-          opened={opened}
-        />
+        {lead ? (
+          <ContributionBoundary pluginId={lead.pluginId} label="Home">
+            <lead.component tab={tab} />
+          </ContributionBoundary>
+        ) : (
+          <FindBox
+            ref={input}
+            onFocus={() => setNow(Date.now())}
+            query={query}
+            onQueryChange={setQuery}
+            opened={opened}
+          />
+        )}
         {!query.trim() && <GettingStarted id={welcomeId} />}
+        {!query.trim() && <NewWorkspaceImports welcomeId={welcomeId} />}
         {!query.trim() && (
           <JumpBackIn
             opened={opened}
@@ -243,7 +258,7 @@ function FindBox({
   return (
     <div className="flex flex-col gap-1">
       {/* The page's one hero control, deliberately larger than the shared fields: 44 px, the
-          editor's 15 px body size (no theme size matches it). */}
+          editor's 16 px body size. */}
       <div className="flex h-11 items-center gap-2.5 rounded-xl bg-gray-950/4 px-3.5 focus-within:bg-gray-950/6">
         <Search2Regular className="size-4 shrink-0 text-gray-400" />
         <input
@@ -262,7 +277,7 @@ function FindBox({
           onKeyDown={onKeyDown}
           onFocus={onFocus}
           placeholder="Find or create a document…"
-          className="h-full grow bg-transparent text-[15px] text-gray-900 outline-none placeholder:text-gray-400"
+          className="h-full grow bg-transparent text-base text-gray-900 outline-none placeholder:text-gray-400"
         />
       </div>
       {searching && (
@@ -363,6 +378,20 @@ function GettingStarted({ id }: { id: string }) {
         <span className="truncate text-gray-400">The basics in three minutes</span>
       </PageLink>
     </section>
+  );
+}
+
+// ---- Bring your notes in, and connect an assistant: while the workspace is new, that is, while
+// its Getting started page is there (an existing folder or vault opened in Lydie has none).
+
+function NewWorkspaceImports({ welcomeId }: { welcomeId: string }) {
+  const doc = useQuery("doc.get", { id: welcomeId, includeBody: false }).data[0]?.document;
+  if (!doc || doc.deletedAt) return null;
+  return (
+    <>
+      <ImportSuggestions />
+      <AssistantSuggestion />
+    </>
   );
 }
 

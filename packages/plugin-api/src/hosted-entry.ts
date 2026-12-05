@@ -3,6 +3,7 @@
 // built-in features' hooks over them. Shared code for the built-in plugins that changes with the
 // hosted service: not part of the stable plugin surface. The main entry keeps the types `AppApi`
 // itself names (`HostServices`, `PluginsApi`, `PluginInfo`, `AboutInfo`, `Observable`).
+export type * from "./agents.ts";
 export type * from "./hosted.ts";
 export type * from "./hosted-operations.ts";
 export * from "./hosted-react.tsx";

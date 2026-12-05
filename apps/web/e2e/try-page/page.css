@@ -1,0 +1,26 @@
+/* The page's own styles, with class and variable names the app's stylesheet also has. */
+:root {
+  --text-sm: 40px;
+  --color-gray-100: rgb(1, 2, 3);
+}
+body {
+  margin: 24px;
+  color: rgb(4, 5, 6);
+}
+h1 {
+  margin: 10px 0;
+}
+.text-sm {
+  font-size: var(--text-sm);
+}
+.bg-gray-100 {
+  background-color: var(--color-gray-100);
+}
+#box {
+  width: 960px;
+  height: 600px;
+  visibility: hidden;
+}
+#box[data-shown] {
+  visibility: visible;
+}

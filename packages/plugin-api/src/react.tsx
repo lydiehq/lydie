@@ -1,5 +1,5 @@
 // React bindings for plugins. The host provides the values; plugins only call the hooks.
-import type { TabState } from "@lydie/contract";
+import type { TabState, WorkspaceRow } from "@lydie/contract";
 import {
   createContext,
   use,
@@ -237,15 +237,20 @@ export function useWorkspace() {
   return useBackend().info;
 }
 
-// The workspace's picture as it is now, for `SpaceIcon`'s `image`: synced workspaces only, null
-// for the generated one.
+// The workspace's own row as it is now: its name, picture and, in the cloud, its address. Null
+// until it has loaded; the host loads it before the first paint (`preloadWorkspace`).
+export function useWorkspaceDetails(): WorkspaceRow | null {
+  const { workspaceId } = useWorkspace();
+  return useQuerySelect("workspace.get", { workspaceId }, (state) => state.data[0] ?? null);
+}
+
+export function useWorkspaceName(): string {
+  return useWorkspaceDetails()?.name ?? "";
+}
+
+// For `SpaceIcon`'s `image`: null for the generated picture.
 export function useWorkspaceImage(): string | null {
-  const { mode, workspaceId } = useWorkspace();
-  return useQuerySelect(
-    "workspace.get",
-    mode === "synced" ? { workspaceId } : null,
-    (state) => state.data[0]?.image ?? null,
-  );
+  return useWorkspaceDetails()?.image ?? null;
 }
 
 // ---- Tabs
@@ -345,7 +350,7 @@ export function useObservable<T>(observable: Observable<T> | null | undefined): 
 }
 
 // A per-device setting in the calling plugin's storage (`app.storage`), re-rendering when it changes
-// in this window.
+// here or in another window of this device.
 export function useDeviceSetting<T>(key: string, initial: T): [T, (value: T) => void] {
   const app = useApp();
   const subscribe = useCallback(

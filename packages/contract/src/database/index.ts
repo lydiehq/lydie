@@ -28,6 +28,8 @@ export type {
   PropertyRef,
   Unary,
 } from "./expression.ts";
+export { FORMULA_FUNCTIONS, FORMULA_GROUPS } from "./formula-functions.ts";
+export type { FormulaFunction, FormulaGroup } from "./formula-functions.ts";
 export {
   conditionExpr,
   exprCondition,
@@ -40,7 +42,7 @@ export {
 } from "./filters.ts";
 export type { BaseFilter, FilterMapping, RefProperty } from "./filters.ts";
 export { rollupFormula } from "./rollup-formula.ts";
-export { operatorsFor, groupable, sortable } from "./types.ts";
+export { operatorsFor, groupable, sortable, formatsNumbers } from "./types.ts";
 export {
   checkValue,
   convertValue,

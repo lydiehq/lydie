@@ -11,12 +11,18 @@ import {
 import { fromBase, toBase } from "./base-file.ts";
 import { toBaseObject } from "./base.ts";
 import type { BaseDefinition } from "./base.ts";
-import { DatabaseConfig, ViewConfig, ViewConfigPatch, viewTypeOf } from "./entities.ts";
+import {
+  DatabaseConfig,
+  pageLayoutOf,
+  ViewConfig,
+  ViewConfigPatch,
+  viewTypeOf,
+} from "./entities.ts";
 import type { FilterNode, PropertyInput, ViewInput } from "./entities.ts";
 import { parseExpression, printExpression, refsIn } from "./expression.ts";
 import { conditionExpr, exprCondition, fromBaseFilter, toBaseFilterRoot } from "./filters.ts";
 import type { FilterMapping } from "./filters.ts";
-import { operatorsFor } from "./types.ts";
+import { groupable, operatorsFor, sortable } from "./types.ts";
 import { checkValue, convertValue, fromFileValue, toFileValue } from "./values.ts";
 
 const id = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, "0")}`;
@@ -88,6 +94,12 @@ describe("expressions", () => {
     "a - (b - c)",
     "-x.abs()",
     "values.reduce(acc + value, 0) / values.length",
+    "note.Tasks.filter(!value.asFile().properties.Done).map(value.asFile().properties.Estimate).reduce(acc + value, 0)",
+    'Tasks.map(value.asFile().properties["Due date"].format("YYYY")).unique().join(", ")',
+    "[[1, 2], [3]].map(value.map(value * index).sum()).flat()",
+    'file(link("[[Atlas]]")).properties.Budget - (a - b).abs()',
+    'items.filter(value.isType("number") && (value > 2 || index == 0)).length',
+    'if(Tasks.isEmpty(), "none", Tasks.length + " tasks")',
   ])("parses and prints %s", (source) => {
     const printed = printExpression(parseExpression(source));
     expect(printExpression(parseExpression(printed))).toBe(printed);
@@ -107,6 +119,67 @@ describe("expressions", () => {
     ]);
     expect(() => parseExpression("a +")).toThrow();
     expect(() => parseExpression('"open')).toThrow();
+  });
+
+  it("keeps list functions' expressions as written, with their own names", () => {
+    const source =
+      "note.Tasks.filter(!value.asFile().properties.Done).map(value.asFile().properties.Estimate).reduce(acc + value, 0)";
+    // Already canonical: printed exactly as written.
+    expect(printExpression(parseExpression(source))).toBe(source);
+    // Arguments stay expressions, evaluated per item by the runtime.
+    const e = parseExpression("Tasks.filter(value > index)");
+    expect(e).toMatchObject({
+      kind: "call",
+      callee: { kind: "member", property: "filter" },
+      args: [{ kind: "binary", op: ">", left: { kind: "ident", name: "value" } }],
+    });
+    // value, index and acc are the item, not properties; names outside the lambda still are.
+    expect(refsIn(parseExpression(source))).toEqual([{ ns: "note", name: "Tasks" }]);
+    expect(refsIn(parseExpression("Tags.reduce(acc + value + Extra, index)"))).toEqual([
+      { ns: "note", name: "Tags" },
+      { ns: "note", name: "Extra" },
+      { ns: "note", name: "index" },
+    ]);
+    expect(printExpression(parseExpression("(a.map(value)).length"))).toBe("a.map(value).length");
+    expect(printExpression(parseExpression("(-a).abs()"))).toBe("(-a).abs()");
+  });
+
+  it("round-trips list functions through a .base file", () => {
+    const formula: PropertyInput = {
+      id: id(60),
+      name: "Open estimate",
+      type: "formula",
+      key: "open_estimate",
+      config: {
+        expression:
+          "note.Tasks.filter(!value.asFile().properties.Done).map(value.asFile().properties.Estimate).reduce(acc + value, 0)",
+      },
+    };
+    const filter: FilterNode = {
+      type: "expression",
+      expression: 'tags.filter(value.startsWith("a")).length > 1',
+    };
+    const def = {
+      id: id(61),
+      config: DatabaseConfig.parse({}),
+      properties: [...properties, formula],
+      views: [
+        {
+          id: id(62),
+          name: "Table",
+          type: "table",
+          sortKey: "a0",
+          config: ViewConfig.parse({ filter }),
+        },
+      ],
+    } as unknown as BaseDefinition;
+    const text = toBase(def, { folder: "Tasks" });
+    const yaml = parseYaml(text) as { formulas: Record<string, string> };
+    expect(yaml.formulas.open_estimate).toBe(formula.config!.expression!);
+    const read = fromBase(text, { newId, existing: def });
+    const back = read.definition.properties.find((p) => p.key === "open_estimate");
+    expect(back?.config.expression).toBe(formula.config!.expression!);
+    expect(read.definition.views[0]!.config.filter).toEqual(filter);
   });
 });
 
@@ -368,6 +441,141 @@ describe(".base files", () => {
     const read = fromBaseObjectText(yaml);
     expect(read.definition.config.source).toBeNull();
     expect(read.definition.views.length).toBe(def.views.length);
+  });
+
+  it("keeps page layouts in the lydie block", () => {
+    const base = definition();
+    const pageLayouts = {
+      by: base.properties[1]!.id,
+      layouts: [
+        { id: id(900), name: "Bug", match: ["Bug"], pinned: [base.properties[1]!.id], hidden: [] },
+        { id: id(901), name: "Other", match: [], pinned: [], hidden: [base.properties[2]!.id] },
+      ],
+    };
+    const def = { ...base, config: { ...base.config, pageLayouts } };
+    const text = toBase(def, { folder: "Tasks" });
+    const yaml = parseYaml(text) as { lydie: Record<string, unknown> };
+    expect(yaml.lydie.pageLayouts).toEqual(pageLayouts);
+    expect(fromBase(text, { newId }).definition.config.pageLayouts).toEqual(pageLayouts);
+    // Without any, the config has none (not an empty set).
+    expect(
+      fromBase(toBase(base, { folder: "Tasks" }), { newId }).definition.config,
+    ).not.toHaveProperty("pageLayouts");
+    // Layouts that do not parse are dropped, not the file.
+    yaml.lydie.pageLayouts = { layouts: "nope" };
+    const read = fromBaseObjectText(yaml);
+    expect(read.definition.config).not.toHaveProperty("pageLayouts");
+    expect(read.definition.views.length).toBe(def.views.length);
+  });
+
+  it("keeps automations and button properties in the lydie block", () => {
+    const base = definition();
+    const status = base.properties[1]!.id;
+    const due = base.properties[4]!.id;
+    const automations = DatabaseConfig.parse({
+      automations: [
+        {
+          id: id(910),
+          name: "Close when done",
+          trigger: { type: "valueChanged", propertyId: status, to: { op: "eq", value: "Done" } },
+          actions: [{ type: "setValues", values: { [due]: { today: true } } }],
+        },
+        {
+          id: id(911),
+          name: "Log new pages",
+          enabled: false,
+          trigger: { type: "pageAdded" },
+          actions: [
+            {
+              type: "addPage",
+              databaseId: id(90),
+              title: "Log: {Name}",
+              values: { [id(92)]: { copy: status } },
+              linkBack: id(91),
+            },
+          ],
+        },
+      ],
+    }).automations!;
+    const button: PropertyInput = {
+      id: id(912),
+      name: "Mark done",
+      type: "button",
+      key: "mark_done",
+      config: {
+        button: {
+          label: "Done",
+          actions: [{ type: "setValues", on: "page", values: { [status]: "Done" } }],
+        },
+      },
+    };
+    const def = {
+      ...base,
+      properties: [...base.properties, button],
+      config: { ...base.config, automations },
+    };
+    const text = toBase(def, { folder: "Tasks", resolveProperty });
+    const yaml = parseYaml(text) as { lydie: Record<string, unknown>; formulas: object };
+    expect(yaml.lydie.automations).toEqual(automations);
+    // Obsidian sees an empty formula column, not an unknown type.
+    expect(yaml.formulas).toMatchObject({ mark_done: "null" });
+    const read = fromBase(text, { newId });
+    expect(read.warnings).toEqual([]);
+    expect(read.definition.config.automations).toEqual(automations);
+    expect(read.definition.properties.find((p) => p.id === button.id)).toEqual(button);
+    expect(toBase({ id: def.id, ...read.definition }, { folder: "Tasks", resolveProperty })).toBe(
+      text,
+    );
+    // Without any, the config has none; one that does not parse is skipped with a warning.
+    expect(
+      fromBase(toBase(base, { folder: "Tasks" }), { newId }).definition.config,
+    ).not.toHaveProperty("automations");
+    yaml.lydie.automations = [{ id: "nope" }, automations[0]];
+    const partly = fromBaseObjectText(yaml);
+    expect(partly.definition.config.automations).toEqual([automations[0]!]);
+    expect(partly.warnings).toEqual(["Skipped an automation that could not be read"]);
+  });
+
+  it("gives a button no value, sort, group or filter", () => {
+    expect(operatorsFor("button")).toEqual([]);
+    expect(groupable("button")).toBe(false);
+    expect(sortable("button")).toBe(false);
+    expect(checkValue({ type: "button" }, "x").ok).toBe(false);
+  });
+
+  it("keeps the default template in the lydie block", () => {
+    const base = definition();
+    const def = { ...base, config: { ...base.config, defaultTemplateId: id(60) } };
+    const text = toBase(def, { folder: "Tasks" });
+    const yaml = parseYaml(text) as { lydie: Record<string, unknown> };
+    expect(yaml.lydie.defaultTemplate).toBe(id(60));
+    const read = fromBase(text, { newId });
+    expect(read.definition.config).toEqual(def.config);
+    expect(toBase({ id: def.id, ...read.definition }, { folder: "Tasks" })).toBe(text);
+    // Without one, the config has none.
+    expect(
+      fromBase(toBase(base, { folder: "Tasks" }), { newId }).definition.config,
+    ).not.toHaveProperty("defaultTemplateId");
+    // A default that is not one of the templates (a hand edit) is dropped.
+    yaml.lydie.defaultTemplate = id(61);
+    expect(fromBaseObjectText(yaml).definition.config).not.toHaveProperty("defaultTemplateId");
+  });
+
+  it("picks a page's layout by its value", () => {
+    const layouts = {
+      by: "kind",
+      layouts: [
+        { id: id(1), name: "Default", match: [], pinned: [], hidden: [] },
+        { id: id(2), name: "Bug", match: ["Bug", "Crash"], pinned: [], hidden: [] },
+      ],
+    };
+    expect(pageLayoutOf(layouts, "Crash")?.name).toBe("Bug");
+    expect(pageLayoutOf(layouts, ["Idea", "Bug"])?.name).toBe("Bug");
+    expect(pageLayoutOf(layouts, "Idea")?.name).toBe("Default");
+    expect(pageLayoutOf(layouts, null)?.name).toBe("Default");
+    expect(pageLayoutOf({ ...layouts, by: null }, "Bug")?.name).toBe("Default");
+    expect(pageLayoutOf({ by: null, layouts: [] }, "Bug")).toBeNull();
+    expect(pageLayoutOf(undefined, "Bug")).toBeNull();
   });
 
   it("prefers edits made in Obsidian over the lydie block", () => {

@@ -7,6 +7,18 @@
 @source "../../../packages/plugin-api/src";
 @source "../../../plugins";
 
+/* Windows and Linux draw wide grey scrollbars with arrows, foreign next to macOS's overlay ones:
+   thin, on the theme's grays, track-less. The desktop sets `data-os` (public/theme.js). In the base
+   layer, so a utility such as `[scrollbar-width:none]` still wins. */
+@layer base {
+  :root:is([data-os="windows"], [data-os="linux"]) {
+    scrollbar-color: color-mix(in oklab, var(--color-gray-950) 22%, transparent) transparent;
+  }
+  :root:is([data-os="windows"], [data-os="linux"]) * {
+    scrollbar-width: thin;
+  }
+}
+
 /* The loading label over the boot shell fades in late, so a quick start shows only the frame. */
 @keyframes boot-label {
   from {

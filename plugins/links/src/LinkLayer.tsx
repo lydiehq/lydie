@@ -20,29 +20,19 @@ import {
   Edit2Regular,
   FloatingCard,
   LinkRegular,
-  Tooltip,
-  TooltipTrigger,
+  smoothScroll,
   UnlinkRegular,
 } from "@lydie/plugin-api/ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
-import {
-  applyLink,
-  canConvert,
-  convert,
-  copyTextOf,
-  currentHit,
-  labelOf,
-  targetTextOf,
-  unlink,
-} from "./actions.ts";
+import { applyLink, copyTextOf, currentHit, labelOf, targetTextOf, unlink } from "./actions.ts";
 import { anchorFor, hitAt, linkStoreOf } from "./extension.ts";
 import type { LinkHit, LinkStore, LinkUiState } from "./extension.ts";
 import {
   DocPreview,
   ExternalPreview,
   IconAction,
-  OpenButtons,
+  OpenButton,
   UnresolvedPreview,
   useResolved,
 } from "./LinkCard.tsx";
@@ -78,7 +68,7 @@ export function scrollToPart(
     );
   }
   if (!el) return false;
-  el.scrollIntoView({ block: "start", behavior: "smooth" });
+  el.scrollIntoView({ block: "start", behavior: smoothScroll() });
   el.setAttribute("data-flash", "true");
   setTimeout(() => el?.removeAttribute("data-flash"), 1200);
   return true;
@@ -312,11 +302,12 @@ function HoverPreview({
   const external = hit.kind === "href" && isExternalHref(hit.href);
   const resolved = useResolved(external ? null : link.target, docId);
   const backend = useBackend();
+  const collab = useApp().services?.collab ?? null;
   const targetId = resolved.state === "found" ? resolved.id : null;
   // The card shows where the link goes; a click often follows.
   useEffect(() => {
-    if (targetId) void prefetchDoc(backend, targetId);
-  }, [backend, targetId]);
+    if (targetId) void prefetchDoc(backend, targetId, collab);
+  }, [backend, collab, targetId]);
   const anchor = useCallback(() => {
     const el = state.anchor.isConnected ? state.anchor : anchorFor(editor, hit);
     return el ? el.getBoundingClientRect() : null;
@@ -439,7 +430,7 @@ function LinkMenu({
           Create note
         </Button>
       ) : (
-        <OpenButtons
+        <OpenButton
           path={
             resolved.state === "found"
               ? docPath(resolved.id, {
@@ -484,22 +475,6 @@ function LinkMenu({
       >
         <LinkRegular aria-hidden className="size-3.5" />
       </IconAction>
-      {editable && canConvert(hit) && (
-        // The brackets are a glyph, not a label: it gets a tooltip like the icon buttons.
-        <TooltipTrigger>
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-label={hit.kind === "wiki" ? "Convert to Markdown link" : "Convert to wiki link"}
-            onPress={run(() => convert(editor, hit))}
-          >
-            {hit.kind === "wiki" ? "[ ]( )" : "[[ ]]"}
-          </Button>
-          <Tooltip placement="top" offset={8}>
-            {hit.kind === "wiki" ? "Convert to Markdown link" : "Convert to wiki link"}
-          </Tooltip>
-        </TooltipTrigger>
-      )}
       {editable && (
         <IconAction label="Remove link" onPress={run(() => unlink(editor, hit))}>
           <UnlinkRegular aria-hidden className="size-3.5" />

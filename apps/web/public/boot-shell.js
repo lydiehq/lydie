@@ -18,7 +18,16 @@
     if (new URLSearchParams(location.search).get("embed") === "1") {
       shell = { sidebarOpen: true, sidebarWidth: 220 };
     }
-    var left = shell.sidebarOpen ? Math.min(420, Math.max(200, shell.sidebarWidth || 260)) : 6;
+    // A narrow window starts with the sidebar closed (a drawer over the page once opened).
+    var narrow = window.matchMedia && window.matchMedia("(max-width: 767px)").matches;
+    var left =
+      shell.sidebarOpen && !narrow ? Math.min(420, Math.max(200, shell.sidebarWidth || 260)) : 6;
+
+    // The desktop's drawn title bar is taller than the tab row (TOP_ROW_HEIGHT, topRowPad).
+    var top = 40;
+    try {
+      top = Math.max(top, window.lydiePlatform.windows.state().titleBar.height);
+    } catch (_) {}
 
     var dark = document.documentElement.classList.contains("dark");
     var background = dark ? "#121212" : "#faf9f6";
@@ -30,7 +39,9 @@
     el.setAttribute("aria-hidden", "true");
     el.style.cssText = "position:fixed;inset:0;z-index:-1;background:" + background;
     el.innerHTML =
-      '<div style="position:absolute;box-sizing:border-box;top:40px;right:6px;bottom:6px;left:' +
+      '<div style="position:absolute;box-sizing:border-box;top:' +
+      top +
+      "px;right:6px;bottom:6px;left:" +
       left +
       "px;border-radius:10px;background:" +
       card +

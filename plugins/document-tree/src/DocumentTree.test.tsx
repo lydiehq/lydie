@@ -61,7 +61,7 @@ function setup(
   const toasts: ToastOptions[] = [];
   const handles = new Map<string, unknown>();
   const backend = {
-    info: { mode: "synced", workspaceId: "ws", workspaceName: "Team", persistent: true },
+    info: { mode: "synced", workspaceId: "ws", persistent: true },
     status: { get: () => SYNCED, subscribe: () => () => {} },
     execute: async (id: string, input: unknown) => {
       executed.push({ id, input });

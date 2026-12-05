@@ -2,21 +2,26 @@
 
 The file bridge: keeps the local database an index of a folder of Markdown files and the folder in
 step with operations. The folder is the source of truth (plan §1): everything the bridge writes to
-the database can be rebuilt from the folder and its `.lydie/`. Node only (Electron main, CLI, MCP).
+the database can be rebuilt from the folder and its `.lydie/`. Runs in Node (Electron main, CLI,
+MCP); the bridge reaches the folder only through the files port (see "Files port").
 
 Licence: AGPL-3.0-only.
 
 ## May depend on
 
 `@lydie/store`, `@lydie/markdown`, `@lydie/contract`, `@lydie/runtime` (createRuntime, resolveLink,
-linkKey, targetKey, uuid). External: `yaml` (reads `lydie.id` of .base files). `client/scripts/check-boundaries.ts` is authoritative and runs in CI.
+linkKey, targetKey, uuid). External: `yaml` (reads `lydie.id` of .base files), `@parcel/watcher`
+(the Node files only). `client/scripts/check-boundaries.ts` is authoritative and runs in CI.
 
 ## Public API (`src/index.ts`)
 
 ```ts
-openVault({ folder, databasePath?, dataDir?, actor?, watch?: boolean | WatchOptions, hooks?, onError?,
-            gettingStarted?, indexInBackground?, extractWorker? })
+openVault({ folder, files?, databasePath?, dataDir?, actor?, watch?: boolean | WatchOptions, hooks?,
+            onError?, gettingStarted?, indexInBackground?, extractWorker? })
   : Promise<Vault>
+// files: the folder's VaultFiles (see "Files port"). Default: nodeVaultFiles(realpath(folder),
+// { hooks }). With other files, `folder` only names the workspace (status, the default database
+// path: a hash of the string), `hooks` does nothing and git version history falls back to snapshots.
 Vault = { folder, workspaceId, databasePath, store, runtime, bridge, blob, index: IndexReport,
           indexed: Promise<IndexReport>, gettingStartedId, status(): VaultStatus,
           subscribe(events => …), close() }
@@ -31,10 +36,17 @@ Vault = { folder, workspaceId, databasePath, store, runtime, bridge, blob, index
 // into a folder that held nothing but system files (.DS_Store, Thumbs.db, …), write the Getting
 // started page (LYD-313) in one transaction off the undo stack; `gettingStartedId` is its id, else
 // null. A folder with notes, an `.obsidian/` or an earlier `.lydie/` never gets it.
+// Every open writes the workspace's row (`Store.workspaces.put`) with the folder's name, which is
+// its name: the runtime refuses `workspace.rename` here ("Rename the folder instead").
 // extractWorker: starts a thread for the index's Markdown extraction (see "Indexing cost").
 // Default: `src/extract-worker.ts`, which runs under Bun; a bundle passes its build of
 // `@lydie/bridge-fs/extract-worker` (the desktop app: `?modulePath`); null: this thread only.
 defaultDataDir(), databasePathFor(folder, dataDir), LOCAL_USER, runnableOperations()
+canonicalFolder(folder)               // the folder's identity (database, MCP token, chats), see "Paths"
+nodeVaultFiles(root, { hooks? }) : VaultFiles   // a directory on this disk; WriteHooks (beforeRename)
+VaultFiles, VaultChange, VaultStat, VaultDirEntry, VaultFileData, FileRead   // types
+// `@lydie/bridge-fs/memory`: memoryVaultFiles(initial?) : MemoryVaultFiles (VaultFiles +
+// snapshot({ lydie? }), watching), for tests.
 
 bridge.status / onStatus(fn)          // VaultStatus { state, folder, workspaceId, indexed, total,
                                       //   documents, watching, lastIndex, error }
@@ -52,6 +64,53 @@ readContent(source), prefixLength(source), deriveId(workspaceId, key)
 contract operations it has handlers for (`runnableOperations`), so a contract change ahead of the
 runtime does not stop vaults from opening.
 
+## Files port (`files.ts`)
+
+**All access to the vault folder goes through one `VaultFiles`** (the bridge's `files` option).
+Nothing in the bridge, scan, meta, settings or databases code may import `node:fs` or build an
+absolute path into the folder. A new place for a folder (one picked in a browser, a cloud drive)
+is a `VaultFiles` implementation under the same bridge, never a new sync peer (plan §4).
+
+```ts
+VaultFiles = {
+  stat(path): Promise<{ kind: "file" | "dir" | "other"; mtime; size } | null>  // no symlink following
+  list(dir): Promise<{ name; kind }[] | null>       // null: not a readable folder
+  read(path): Promise<{ bytes; mtime; size } | null>
+  readText(path): Promise<string | null>            // lossy UTF-8
+  write(path, data): Promise<{ mtime; size }>       // atomic, creates parents
+  move(from, to): Promise<boolean>                  // refuses to overwrite (case-only renames
+                                                    // allowed); false: nothing at `from`
+  remove(path, { recursive? }?): Promise<void>      // nothing there is fine
+  removeIfEmpty(dir): Promise<boolean>              // ignores .DS_Store; true when gone
+  mkdir(path): Promise<void>                        // with parents
+  contains(path, { followLast? }?): Promise<boolean> // stays inside once links are resolved
+  watch(listener: (changes: VaultChange[]) => void): Promise<{ close() }>
+}
+VaultChange = { type: "create" | "update" | "delete"; path } | { type: "rescan" }
+```
+
+- Paths are vault-relative POSIX (`Notes/Idea.md`), "" is the folder; a document key is its
+  folder's path and `filePath(key)` its note's.
+- `watch` reports every change, the port's own writes included (the bridge recognises its own
+  writes by hash). Debouncing, the rename window and ignoring `.git`, `node_modules`, `.obsidian`,
+  `.DS_Store` and temp files are `watch.ts`'s (`watchFolder`), the same for every implementation.
+- Paths from data that travels with the folder (`.lydie/attachments.json`, `.lydie/trash.json`,
+  the attachments folder setting) must be `isPlainRelativePath` (meta.ts drops records that are
+  not) and pass `contains` before an attachment is read, placed or deleted (`resolveVault` in
+  bridge.ts). The Node files resolve symlinks (`resolveInside`); memory files have none.
+- `readFileState(files, path)` adds the text (null when not UTF-8) and SHA-256 to `read`.
+- Implementations: `node-files.ts` (`nodeVaultFiles`: `node:fs`, temp file + fsync + rename,
+  `WriteHooks` for crash tests, @parcel/watcher with native ignores) and `memory-files.ts`
+  (`memoryVaultFiles`: case-sensitive names, strictly increasing mtimes, no symlinks). `files.test.ts` runs one
+  contract against both; `memory.test.ts` runs the bridge's main paths on memory files, with a
+  `folder` that does not exist on disk.
+- The shape follows `@lydie/platform`'s `WorkspaceFiles` (relative paths, stat/list/read/write/
+  rename/delete/watch), so an adapter from it is thin: `move` = stat + `rename`, `removeIfEmpty` =
+  `list` + `delete`, `watch` maps `FileChange` one to one. bridge-fs does not depend on platform.
+- Outside the port, on purpose: the database, snapshots (`version-store.ts`, beside the database),
+  git (`git-versions.ts`, needs the folder on this disk), `exportsTo` (a directory the CLI saves
+  zips to) and `vault.ts`'s Node wiring (realpath, data directory).
+
 ## On-disk rules
 
 - **Documents.** Every `.md` file and every folder is a document; `Note.md` and `Note/` together are
@@ -61,8 +120,11 @@ runtime does not stop vaults from opening.
   `.lydie/workspace.json` are not indexed. Symlinks are skipped. Files that are not UTF-8 are never
   indexed and never written.
 - **Title = file name.** Renames rename the file (and folder). A title a file cannot hold (`/:*?"<>|#^[]`,
-  a taken name) is turned into a file name, and the title then follows the name, so a rebuild gives
-  the same title. Names are unique case-insensitively, Obsidian style ("Name 1").
+  control characters, leading dots, trailing dots and spaces, a Windows device name such as `CON` or
+  `nul.txt`, which gets a "-") is turned into a file name valid on every OS, and the title then
+  follows the name, so a rebuild gives the same title. Names are unique case-insensitively, Obsidian
+  style ("Name 1"). A file whose name only macOS or Linux allows (`a:b.md`, `CON.md`) is indexed and
+  kept under its name.
 - **Body and properties.** The database body is the file minus its frontmatter (and BOM). Frontmatter
   values the contract can hold (string, number, boolean, null, string list) are `properties`; others
   stay in the file untouched. Property edits rewrite only changed keys (@lydie/markdown `save`). Body
@@ -86,6 +148,21 @@ runtime does not stop vaults from opening.
   `order.json`, `trash.json`, `attachments.json`, `staging/`. All small and vault-relative.
 - **Writes** are atomic (hidden temp file + fsync + rename); leftovers of a crash are deleted on open.
   In local mode the bridge empties the upload queue once an operation's files landed.
+- **Paths** (Windows, `node-files.ts` and `paths.ts`): keys, links and `.lydie/` hold
+  folder-relative paths with forward slashes on every OS; OS paths are made only in
+  `nodeVaultFiles` (`join(root, key)`). Watcher
+  paths go through `relativeKey`, confinement through `isInside` (case-insensitive on Windows,
+  another drive or share is outside, `\\?\` prefixes read as plain paths); both take a path
+  module, so `windows-paths.test.ts` checks the Windows rules with `path.win32` on any OS. On
+  Windows, paths from `.lydie/` refuse names Windows would read as another file (`:`, device
+  names, trailing dot or space; `isPlainRelativePath`), and watcher paths with `:` are ignored. A folder's identity
+  (database, MCP token, chats) is `canonicalFolder`: the native real path on Windows, so `c:\notes` and
+  `C:\Notes` are one folder. Renames and deletes in the folder (`retryLocked`) are retried for about
+  a second on Windows while another program holds the file (EBUSY, EPERM, EACCES). The watcher
+  (`native-watch.ts`, also the desktop app's own, as `@lydie/bridge-fs/native-watch`) uses
+  @parcel/watcher's `windows` backend there, so it never probes for Watchman, and keeps a folder's
+  subscription until the process ends: ending one can crash it (parcel-bundler/watcher#262). Never
+  call the library's `unsubscribe` directly.
 
 ## Databases (`databases.ts`)
 
@@ -124,14 +201,22 @@ runtime does not stop vaults from opening.
 
 ## How it runs
 
-- **Open** (`bridge.load()` reads `.lydie/`, `bridge.open()` indexes then watches): scan, compare
+- **Open** (`bridge.load()` reads `.lydie/`, `bridge.open()` starts the watcher, then indexes; what
+  it reports meanwhile waits for the index on the queue, as one batch, so a change made while
+  indexing is not missed; `status.watching` is true once both are done): scan, compare
   with `file_index` (mtime+size, then sha256), read what changed, pair
   vanished and new files by hash (renames while closed keep their ids), write the database directly
   in a few transactions, resolving links in memory with the runtime's own `resolveLink`.
-- **Watch** (@parcel/watcher, debounced; delete-only batches wait `renameWindowMs` for the other half
+- **Watch** (the port's `watch`, debounced; delete-only batches wait `renameWindowMs` for the other half
   of a rename): rescan the reported paths, pair renames by hash, then by id, folders by their
   contents, and apply the difference as operations by `BRIDGE_ACTOR` (`history: false`: journaled
   for session undo, never on an undo stack).
+  One half of a move can be reported long before the other, and a scan lists folders one after
+  another, so a file moved meanwhile can be found nowhere or twice. A document is purged, or a file
+  that matches one becomes a new document, only after a scan of the whole folder that began when the
+  old place was already empty (`mayHaveMoved`; the index does the same). An ordinary delete takes
+  that one scan. A note edited and moved before the bridge saw either, with no `id:` in its file,
+  has nothing to be recognised by: it is a new document.
 - **Operations → files**: the runtime's events port. For each touched document the bridge makes the
   files match the database, then resolves, so an operation completes when its files landed. Those
   tasks jump ahead of queued watcher batches; while a document has unwritten changes, a watcher
@@ -146,6 +231,14 @@ runtime does not stop vaults from opening.
 - **Bursts of renames** (typing a title): the renames that commit meanwhile share the next write,
   which moves the file once to the last title. Links rewritten to a name that a later rename
   replaces keep pointing at their target (`keepTargets`), so the next move finds them.
+- **Operations during a rescan**: one can commit between the rescan's look at a document and its
+  change to it. Applying a file's content and purging a document are therefore one transaction each
+  that first checks `pending` (`unlessPending`): if an operation's change is not written yet, nothing
+  is changed, and writing it merges both or recreates the file. Never decide this by comparing the
+  database with a parse of the file: they differ in rightful ways (key order, relation ids and
+  links), and a wrong answer brings back a note someone deleted. After reopening nothing is pending,
+  so the folder wins. A `.base` file that did not change since it was last read or written never
+  replaces a definition that did (`agreedBases`).
 - **Own writes** are recognised by hash (the index is updated before the watcher reports them).
 - **Writing over an external change** the bridge has not processed yet: three-way merge with the last
   agreed text (`merge3`); a true conflict keeps the disk version in the file, writes the other one to
@@ -194,9 +287,11 @@ paths and resolve in the reopened vault.
 ## Tests and tools
 
 ```bash
-bun --filter=@lydie/bridge-fs run test     # ~6 s: write, index (rebuild rule, help-vault no-op if
+bun --filter=@lydie/bridge-fs run test     # write, index (rebuild rule, help-vault no-op if
                                             # downloaded), external (rescan + real watcher), merge,
-                                            # crash (child process killed before rename), converge
+                                            # crash (child process killed before rename), converge,
+                                            # files (port contract), memory (bridge on memory files),
+                                            # close (nothing held once closed; Windows shows it)
 bun --filter=@lydie/bridge-fs run bench    # 10k generated notes + Obsidian help vault
 ```
 
@@ -275,7 +370,8 @@ The vault gives the runtime one `Versions` port (plan §4, "One mechanism per jo
   - Commits carry `Lydie-Kind` (auto | restore), `Lydie-Actor` (one per actor ref) and
     `Lydie-Restored-From` trailers. Other commits are listed as `external` with their subject and
     author as `label`. Versions follow renames (`git log --follow`). A version is the file's body
-    at that commit; frontmatter stays what the file has now.
+    at that commit; frontmatter stays what the file has now, and so do line endings
+    (`withEndingsOf`): `core.autocrlf` commits LF for a file that is CRLF on disk.
   - The user's git identity is used. Only without one do commits get `Lydie <lydie@localhost>`.
     Hooks are skipped (`--no-verify`). No checkpoint while the repository is mid-merge, rebase,
     cherry-pick, revert or bisect, or on a detached HEAD.

@@ -43,7 +43,8 @@ Loads the body with `useQuery("doc.get", { includeBody })`, converts with `app.e
   a module map that the commands read for `app.activeTab()`.
 - **Slash menu**: the editor's blocks plus every plugin's items, ranked by `slash-ranking.ts` (fuzzy title > keyword, recently used first, registry commands (the slash-menu plugin's document commands) only when typing); uses are stored per device (`slash-recents`).
 - **Preload**: the view's `preload` is `prefetchDoc`, so the host opens a page once its queries
-  have results; breadcrumbs prefetch their page on hover (`useDocPrefetch`). While a hosted
+  have results and, hosted, its collaborative body is loaded (so the live editor is bound in the
+  first paint, never the empty local one); breadcrumbs prefetch their page on hover (`useDocPrefetch`). While a hosted
   window's first download is on its way (`awaitingFirstSync`), a page that is not here shows as
   loading, not as missing.
 - **Hosted body** (as in v1): until the collaborative document is loaded (`useCollabDocument`
@@ -54,17 +55,37 @@ Loads the body with `useQuery("doc.get", { includeBody })`, converts with `app.e
 - **Page menu** (`PageMenu.tsx`, LYD-292): a ••• button at the right of the breadcrumbs bar, as in
   Notion, after the `documents` "actions" slots (Share). "Full width" (a checkable item with a
   switch) sets `full-width: true` in the frontmatter or removes the key (`doc.setProperties`,
-  undoable); then every `documentMenu` contribution, the same items as the sidebar's row menu,
+  undoable; a collection's page is full width by itself, so there off writes `full-width: false`
+  and on removes the key, `fullWidthInput`); then every `documentMenu` contribution, the same items as the sidebar's row menu,
   with their icons, one section per `group` (`menuGroups`: groups by their first item's `order`).
   Command `editor-view.toggle-full-width` ("Toggle full width") does the
   same from the palette, where it reads "Turn on full width" or "Turn off full width": its
   `paletteTitle` reads `shownFullWidth` (`PageMenu.tsx`), which each `DocView` fills with the
   width it draws. Full width passes `fullWidth` to the editor and widens the title column
   (`pageColumnClass`); page options stop there on purpose: text size and font are not per page.
+  A collection's own page (`useIsDatabase`) gets `data-collection` on the view: `--page-pad:
+  3rem` for the full-width padding, the title smaller and 12 px under the bar (page-decor puts
+  "Add icon" / "Add cover" on the title's line there; its head folds: below).
+  A sheet's page (`useIsSheet`) has no head at all: under the bar only the body slot, in a
+  `data-sheet` box (no title, "top" or "header" slots, no editor; the databases plugin shows the
+  name in its bar of views). A sheet's row (`useIsSheet(parentId)`) is `RecordBody`: the title and
+  the "header" slot (its values) in a `data-record` scroller, with no editor and no collab session,
+  so nothing is typed into a body it does not have.
   Toggling glides (300 ms, ease-in-out): `useWidthTransition` sets `data-width-transition` on the
   view while it runs, only for a toggle on the same page, so opening another page snaps.
-- **Breadcrumbs** (`Breadcrumbs.tsx`, as in v1): a bar above the page, parents › title, centred
-  between an empty column and the actions (equal `flex-1 basis-0` columns). Each crumb has the
+- **A head that folds** (`useDocumentHead` in the plugin API, LYD-489): on a collection's own
+  page (not a sheet, not a sheet's row) the page does not scroll (`overflow-hidden` on the scroll
+  container): the body slot (the databases plugin) fills it, and the head, the "top" slot and
+  the title column with the "header" slot, is one block (`data-doc-head`) that the body may fold
+  away through `DocumentHeadProvider`. Folding closes a grid row (1fr → 0fr) while the head fades
+  and slides up 16 px (`DOCUMENT_HEAD_TRANSITION`: 240 ms ease-out, instant with reduced motion);
+  folded, it is `inert` and the view has `data-head-collapsed`. The state is tab state
+  `head:collapsed` (`HEAD_COLLAPSED_KEY`), so it returns with the tab; a page opened anew starts
+  unfolded. Folded, the bar does not lie over a cover (there is none on screen). The head's
+  wrappers are there on every page (`contents`, no box, where nothing folds), so a page that
+  becomes a collection keeps its tree and the editor is not remounted.
+- **Breadcrumbs** (`Breadcrumbs.tsx`, as in v1): a bar above the page, parents › title, at the
+  left, in the room the actions at the right leave. Each crumb has the
   ghost `xs` button look (`buttonStyles`), muted, so it hovers like Share and •••.
   Each parent is a live `doc.get` (at most 8 up) and opens on click (`app.modeFor(event)`; middle
   click too). On a page that opens on a cover (an element with
@@ -77,8 +98,9 @@ Loads the body with `useQuery("doc.get", { includeBody })`, converts with `app.e
   follow) turns by `data-over-cover` (the cover's `data-cover-tone`, dark until known) once the
   edge passes the bar's middle. There is no fade over the cover. A colour cover
   (`data-cover-color`) tints the tab (`useSetTabTint`, not in a host's panel) with its computed
-  background, mixed toward the card's colour as the edge crosses the bar, so tab and cover read
-  as one and part smoothly. Pulled past the top (macOS rubber-banding), the gap above a colour
+  background while any of the cover still reaches the card's top, mixed toward the card's colour
+  only over its last 12 px (`TINT_FADE`), so the tab is always the colour that touches it (faded
+  by the edge's way through the bar, it stood dimmed over a strip of the full colour). Pulled past the top (macOS rubber-banding), the gap above a colour
   cover shows its colour: an underlay behind the scroll container (content above the top is not
   drawn, so the cover cannot run on upward), as tall as the cover is on screen less
   `UNDERLAY_SLACK`, so it stays behind the cover when it follows scrolling a frame late. It sets `--page-bar-overlay` (the bar's height) meanwhile, which the

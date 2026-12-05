@@ -61,37 +61,6 @@ export function unlink(editor: Editor, hit: LinkHit) {
   }
 }
 
-// Wiki link ⇄ Markdown link, keeping the label and the target.
-export function convert(editor: Editor, hit: LinkHit) {
-  const live = currentHit(editor, hit);
-  if (!live) return;
-  if (live.kind === "wiki") {
-    const label = labelOf(live);
-    editor
-      .chain()
-      .focus()
-      .insertContentAt(rangeOf(live), {
-        type: "text",
-        text: label,
-        marks: [{ type: "link", attrs: { href: targetToHref(live.attrs) } }],
-      })
-      .run();
-    return;
-  }
-  if (isExternalHref(live.href)) return;
-  const target = hrefToTarget(live.href);
-  const alias = live.text && live.text !== defaultLabel(target) ? live.text : null;
-  editor
-    .chain()
-    .focus()
-    .insertContentAt(rangeOf(live), { type: "wikiLink", attrs: { ...target, alias } })
-    .run();
-}
-
-export function canConvert(hit: LinkHit): boolean {
-  return hit.kind === "wiki" || !isExternalHref(hit.href);
-}
-
 // Writes the edited (or new) link over `from..to`. A URL target makes a Markdown link; anything
 // else keeps the link's syntax; new links use `format` (a folder's link format; default wiki).
 export function applyLink(

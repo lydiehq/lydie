@@ -1,8 +1,9 @@
 // Page icons and covers are frontmatter properties, so a vault stays readable elsewhere:
 //   icon: "🚀"                  an emoji (or any short text), or one of our doodles:
 //                                `doodle:star`, in a colour `doodle:star:blue`
-//   cover: "banner.png"          an attachment file name, an http(s) URL, or a colour
-//                                (`blue`, see COVER_COLORS, or a hex such as "#e8d5c4")
+//   cover: "banner.png"          an attachment file name, an http(s) URL, a colour (`blue`, see
+//                                COVER_COLORS, or a hex such as "#e8d5c4") or a gradient
+//                                (`gradient:dusk`, see COVER_GRADIENTS)
 //   cover-position: 35           vertical focus of a cover image, 0 (top) to 100 (bottom)
 //   full-width: true             the page uses the window's width
 // Every place that shows a document (tree, tabs, switcher, links) uses `DocIcon`.
@@ -48,8 +49,14 @@ export function userPropertyEntries(
   return Object.entries(properties ?? {}).filter(([key]) => !PAGE_OPTION_KEYS.has(key));
 }
 
-export function pageFullWidthOf(properties: Record<string, unknown> | null | undefined): boolean {
+// A page is full width when it says so. A collection's own page (`collection`) is unless it says
+// no: its views are what the page is for, so they get the window.
+export function pageFullWidthOf(
+  properties: Record<string, unknown> | null | undefined,
+  collection = false,
+): boolean {
   const value = properties?.[PAGE_FULL_WIDTH_KEY];
+  if (value === undefined || value === null) return collection;
   return value === true || value === "true" || value === "yes";
 }
 
@@ -63,10 +70,11 @@ export const PAGE_WIDTH_TRANSITION =
   "motion-safe:[[data-width-transition]_&]:[transition:max-width_300ms_ease-in-out,padding_300ms_ease-in-out]";
 
 // The column a page's title and decorations sit in, lined up with the editor's text
-// (editor-content.css: 680px blocks with 1rem padding; full width: no cap, 5rem padding).
+// (editor-content.css: 720px blocks with 1rem padding; full width: no cap, 5rem padding, or
+// `--page-pad` where an ancestor sets it: a collection's own page keeps less).
 // Both widths are lengths (`max-w-full`, not `none`), so the change between them can animate.
 export function pageColumnClass(fullWidth: boolean): string {
-  return `mx-auto w-full ${fullWidth ? "max-w-full px-20" : "max-w-[680px] px-4"} ${PAGE_WIDTH_TRANSITION}`;
+  return `mx-auto w-full ${fullWidth ? "max-w-full px-[var(--page-pad,5rem)]" : "max-w-[720px] px-4"} ${PAGE_WIDTH_TRANSITION}`;
 }
 
 export function pageIconOf(properties: Record<string, unknown> | null | undefined): string | null {
@@ -126,38 +134,122 @@ function isUrl(value: string) {
   return /^https?:\/\//i.test(value);
 }
 
-// The colours a cover can be instead of an image, by the name kept in the file (`cover: blue`).
-// Solid shades from 400-600, which the dark theme leaves as they are: a cover keeps its colour in
-// both modes (tints of the surface looked muddy on a dark page). Gray and brown are literal: the
-// gray ramp mirrors in dark mode, and Tailwind has no brown.
+// The colours a cover can be instead of an image, by the name kept in the file (`cover: blue`), in
+// the order pickers show them: strong ones, then soft ones. They look the same in both themes:
+// shades 400-600, which the dark theme leaves as they are, or literals (the gray ramp mirrors in
+// dark mode, the pale shades turn dark, and Tailwind has no brown).
 export const COVER_COLORS = {
   gray: "bg-[oklch(0.556_0_0)]",
   brown: "bg-[oklch(0.55_0.08_55)]",
+  red: "bg-red-500",
   orange: "bg-orange-500",
   yellow: "bg-yellow-400",
   green: "bg-green-500",
+  teal: "bg-teal-500",
   blue: "bg-blue-500",
+  indigo: "bg-indigo-500",
   purple: "bg-purple-500",
   pink: "bg-pink-500",
-  red: "bg-red-500",
+  black: "bg-[oklch(0.25_0_0)]",
+  sand: "bg-[oklch(0.9_0.035_80)]",
+  blush: "bg-[oklch(0.88_0.055_15)]",
+  mint: "bg-[oklch(0.9_0.06_160)]",
+  sky: "bg-[oklch(0.88_0.055_235)]",
+  lavender: "bg-[oklch(0.86_0.06_300)]",
 } as const;
 export type CoverColor = keyof typeof COVER_COLORS;
 
-export type CoverFill = { className: string; style?: { backgroundColor: string } };
+// The gradients a cover can be, by the name in the file (`cover: gradient:dusk`). `color` is the
+// gradient's colour on the whole: it says whether the cover is light or dark. Literal colours, the
+// same in both themes.
+export const COVER_GRADIENTS = {
+  dawn: {
+    color: "oklch(0.87 0.08 50)",
+    image:
+      "linear-gradient(100deg in oklab, oklch(0.9 0.06 85), oklch(0.85 0.1 45) 50%, oklch(0.82 0.1 10))",
+  },
+  peach: {
+    color: "oklch(0.78 0.14 45)",
+    image: "linear-gradient(100deg in oklab, oklch(0.86 0.13 80), oklch(0.72 0.18 25))",
+  },
+  sunset: {
+    color: "oklch(0.64 0.19 20)",
+    image:
+      "linear-gradient(100deg in oklab, oklch(0.75 0.17 60), oklch(0.64 0.22 20) 50%, oklch(0.5 0.2 330))",
+  },
+  berry: {
+    color: "oklch(0.58 0.22 345)",
+    image: "linear-gradient(100deg in oklab, oklch(0.68 0.21 5), oklch(0.48 0.22 310))",
+  },
+  dusk: {
+    color: "oklch(0.6 0.14 310)",
+    image:
+      "linear-gradient(100deg in oklab, oklch(0.5 0.15 275), oklch(0.62 0.16 320) 55%, oklch(0.78 0.12 45))",
+  },
+  iris: {
+    color: "oklch(0.58 0.19 285)",
+    image: "linear-gradient(100deg in oklab, oklch(0.6 0.19 260), oklch(0.6 0.22 305))",
+  },
+  ocean: {
+    color: "oklch(0.62 0.14 235)",
+    image: "linear-gradient(100deg in oklab, oklch(0.48 0.16 260), oklch(0.76 0.12 205))",
+  },
+  lagoon: {
+    color: "oklch(0.78 0.11 190)",
+    image: "linear-gradient(100deg in oklab, oklch(0.7 0.12 225), oklch(0.86 0.12 160))",
+  },
+  meadow: {
+    color: "oklch(0.8 0.15 140)",
+    image: "linear-gradient(100deg in oklab, oklch(0.7 0.14 160), oklch(0.89 0.15 115))",
+  },
+  haze: {
+    color: "oklch(0.89 0.05 270)",
+    image:
+      "linear-gradient(100deg in oklab, oklch(0.9 0.05 220), oklch(0.88 0.06 300) 55%, oklch(0.91 0.05 20))",
+  },
+  aurora: {
+    color: "oklch(0.36 0.08 220)",
+    image:
+      "radial-gradient(60% 120% at 25% 0% in oklab, oklch(0.72 0.15 165 / 0.85), transparent), radial-gradient(55% 130% at 80% 10% in oklab, oklch(0.58 0.2 300 / 0.85), transparent), linear-gradient(oklch(0.27 0.06 260), oklch(0.22 0.05 270))",
+  },
+  night: {
+    color: "oklch(0.29 0.06 275)",
+    image: "linear-gradient(100deg in oklab, oklch(0.2 0.03 265), oklch(0.4 0.11 285))",
+  },
+} as const;
+export type CoverGradient = keyof typeof COVER_GRADIENTS;
 
-// How a solid-colour cover is painted: a palette name by its class, a hex colour (`"#e8d5c4"`,
-// written by hand) as is. null when the cover is an image.
+const GRADIENT_PREFIX = "gradient:";
+
+// The cover value of a gradient: "gradient:dusk".
+export function coverGradient(name: CoverGradient): string {
+  return `${GRADIENT_PREFIX}${name}`;
+}
+
+export type CoverFill = {
+  className: string;
+  style?: { backgroundColor: string; backgroundImage?: string };
+};
+
+// How a cover that is no image is painted: a palette name by its class, a hex colour (`"#e8d5c4"`)
+// as is, a gradient over its own colour. null when the cover is an image.
 export function coverFillOf(cover: string | null | undefined): CoverFill | null {
   const value = cover?.trim().toLowerCase();
   if (!value) return null;
   if (Object.hasOwn(COVER_COLORS, value)) return { className: COVER_COLORS[value as CoverColor] };
   if (/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/.test(value))
     return { className: "", style: { backgroundColor: value } };
+  if (value.startsWith(GRADIENT_PREFIX)) {
+    const name = value.slice(GRADIENT_PREFIX.length);
+    if (!Object.hasOwn(COVER_GRADIENTS, name)) return null;
+    const { color, image } = COVER_GRADIENTS[name as CoverGradient];
+    return { className: "", style: { backgroundColor: color, backgroundImage: image } };
+  }
   return null;
 }
 
 // A URL for a cover: an http(s) URL as is, or the attachment with that file name (null while it
-// loads, when there is no such attachment, or when the cover is a colour).
+// loads, when there is no such attachment, or when the cover is a colour or gradient).
 export function useCoverUrl(cover: string | null): string | null {
   const file = cover && !isUrl(cover) && !coverFillOf(cover) ? cover : null;
   const match = useAttachmentNamed(file).attachment;

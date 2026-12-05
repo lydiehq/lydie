@@ -43,9 +43,9 @@ export const buttonStyles = tv({
     },
     size: {
       xs: "h-5.5 gap-1 px-2 text-xs [--button-radius:var(--radius-md)] has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3.5",
-      sm: "h-7 gap-1 px-2.5 text-[0.8125rem] [--button-radius:var(--radius-md)] has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-4",
-      md: "h-7.5 gap-1.5 px-2.5 text-[0.8125rem] [--button-radius:var(--radius-lg)] has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&_svg:not([class*='size-'])]:size-4",
-      lg: "h-8.5 gap-1.5 px-2.5 text-[0.8125rem] [--button-radius:var(--radius-lg)] has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&_svg:not([class*='size-'])]:size-4",
+      sm: "h-7 gap-1 px-2.5 text-sm [--button-radius:var(--radius-md)] has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-4",
+      md: "h-7.5 gap-1.5 px-2.5 text-sm [--button-radius:var(--radius-lg)] has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&_svg:not([class*='size-'])]:size-4",
+      lg: "h-8.5 gap-1.5 px-2.5 text-sm [--button-radius:var(--radius-lg)] has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&_svg:not([class*='size-'])]:size-4",
       xl: "h-10.5 gap-2.5 px-8 text-sm [--button-radius:var(--radius-xl)] [&_svg:not([class*='size-'])]:size-5",
       "icon-2xs": "size-5 [--button-radius:var(--radius-sm)] [&_svg:not([class*='size-'])]:size-4",
       "icon-xs": "size-6 [--button-radius:var(--radius-md)] [&_svg:not([class*='size-'])]:size-4",

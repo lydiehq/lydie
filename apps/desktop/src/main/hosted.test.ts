@@ -112,6 +112,24 @@ describe("desktop window scopes", () => {
   });
 });
 
+test("a workspace whose last window closed is busy until its database is closed", async () => {
+  const m = await manager({
+    signedIn: true,
+    preferred: "hosted:w1",
+    fetch: async () => Response.json({ user, workspaces: [] }),
+  });
+  await m.scopeFor("win", { kind: "none" });
+  expect(await m.backendFor("win")).not.toBeNull();
+  let closed = false;
+  // Closing the last window quits the app on Windows and Linux, while this still runs.
+  const closing = m.forget("win").then(() => (closed = true));
+  expect(m.busy()).toBe(true);
+  await m.closeAll();
+  expect(m.busy()).toBe(false);
+  await closing;
+  expect(closed).toBe(true);
+});
+
 test("nodeFetch sends no Sec-Fetch headers", async () => {
   let seen: Record<string, string> = {};
   const server = Bun.serve({
@@ -172,7 +190,7 @@ describe("sign in with Google from the desktop app", () => {
     // Other deep links still go to windows.
     expect(m.takeSignInLink("lydie://open?doc=1")).toBe(false);
     expect(m.takeSignInLink(`${RETURN}?login=ott-1`)).toBe(true);
-    expect(await done).toEqual(user);
+    expect(await done).toEqual({ ...user, admin: false });
     expect(m.session.token()).toBe("session-1");
   });
 

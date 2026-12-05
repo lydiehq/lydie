@@ -78,7 +78,12 @@ function visible(state: MemoryState) {
         .sort(bySort)
         .map(({ id, name, type, config }) => ({ id, name, type, config })),
     }));
-  return { docs, bodies, links, attachments, threads, blocks, databases };
+  const workspaces = [...state.workspaces.values()].map(({ id, name, slug }) => ({
+    id,
+    name,
+    slug,
+  }));
+  return { docs, bodies, links, attachments, threads, blocks, databases, workspaces };
 }
 
 // A tasks database related (two-way) to a projects database, with rows.
@@ -194,8 +199,57 @@ const databaseScenarios: Record<string, Scenario> = {
           id: t.db,
           filter: { type: "condition", propertyId: t.estimate.id, op: "gt", value: 1 },
           templateIds: [t.a.id],
+          defaultTemplateId: t.a.id,
           source: { connector: "letterboxd", settings: { username: "dave" } },
+          automations: [
+            {
+              id: "00000000-0000-7000-8000-00000000a002",
+              name: "New pages start",
+              trigger: { type: "pageAdded" },
+              actions: [{ type: "setValues", values: { Status: "Not started" } }],
+            },
+          ],
         });
+    },
+  },
+  "database.pressButton": {
+    // The button sets values and adds a page; the values it sets set off an automation.
+    async arrange(ctx) {
+      const t = await tasksDb(ctx);
+      await ctx.ops.database.update({
+        id: t.db,
+        automations: [
+          {
+            id: "00000000-0000-7000-8000-00000000a001",
+            name: "Estimate when done",
+            trigger: {
+              type: "valueChanged",
+              propertyId: "Status",
+              to: { op: "eq", value: "Done" },
+            },
+            actions: [{ type: "setValues", values: { Estimate: { add: 1 } } }],
+          },
+        ],
+      });
+      const button = await ctx.ops.database.addProperty({
+        databaseId: t.db,
+        name: "Finish",
+        type: "button",
+        config: {
+          button: {
+            actions: [
+              { type: "setValues", values: { Status: "Done", Due: { today: true } } },
+              {
+                type: "addPage",
+                databaseId: t.projects.database.id,
+                title: "From {Name}",
+                linkBack: "Tasks",
+              },
+            ],
+          },
+        },
+      });
+      return () => ctx.ops.database.pressButton({ propertyId: button.id, rowId: t.a.id });
     },
   },
   "database.delete": {
@@ -655,6 +709,20 @@ const scenarios: Record<string, Scenario> = {
       return () => runtime.ops.history.undoSession({ sessionId: "s1" });
     },
   },
+  "workspace.rename": {
+    async arrange({ ports, ops }) {
+      const at = "2026-11-12T09:00:00.000Z";
+      ports.state.workspaces.set(WS, {
+        id: WS,
+        name: "My notes",
+        slug: "my-notes",
+        image: null,
+        createdAt: at,
+        updatedAt: at,
+      });
+      return () => ops.workspace.rename({ workspaceId: WS, name: "Work", slug: "work" });
+    },
+  },
   "inbox.capture": {
     async arrange({ ops }) {
       await ops.doc.create({ workspaceId: WS, title: "Inbox", markdown: "- 09:00 first\n" });
@@ -664,6 +732,13 @@ const scenarios: Record<string, Scenario> = {
 };
 
 Object.assign(scenarios, databaseScenarios);
+scenarios["template.install"] = {
+  async arrange({ ops }) {
+    const parent = await ops.doc.create({ workspaceId: WS, title: "Parent" });
+    return () =>
+      ops.template.install({ workspaceId: WS, template: "reading-list", parentId: parent.id });
+  },
+};
 
 describe("undo", () => {
   const undoable = Object.values(operations).filter((op) => op.undo === "inverse");

@@ -151,7 +151,10 @@ Marks: `link(href, title)`, `bold`, `italic`, `strike`, `highlight`, `code`.
 Additions and changes relative to the original brief, which the editor must mirror (it does, except
 inline images and one-paragraph cells: LYD-156):
 
-- `image` is **inline** (Markdown images are inline). TipTap's Image needs `inline: true`.
+- `image` is **inline** (Markdown images are inline). TipTap's Image needs `inline: true`. Until
+  it has that, an editor image among blocks (or alone in a table cell) is taken as a paragraph of
+  its own by `normalizeForMarkdown`, so `save`/`serialize` write `![alt](src)` on its own line;
+  reconcile's steps keep the editor's positions (blocks are compared normalised).
 - `embed` has `target, heading, blockId, alias` (same as `wikiLink`); `alias` holds the `|…` part,
   which for images is the size (`300`, `100x200`). An editor that keeps only `target` drops the rest
   on the next save of that block.

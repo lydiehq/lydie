@@ -15,6 +15,13 @@ export function routeOf(pathname: string): Route {
   return "workspace";
 }
 
+// Pages any workspace can show, whose bare URL (no `w/<slug>/`) does not name this browser's
+// workspace: the window opens the workspace opened last, as at the base. `template/<slug>`: the
+// "Open in Lydie" link of a template (plugins/templates).
+export function opensLastWorkspace(below: string): boolean {
+  return /^template\/[^/]+\/?$/.test(below);
+}
+
 // Whether a URL names a hosted workspace (`w/<slug or id>/…`), the part of `linkedScope`
 // (scope.ts) this needs: true or false below the app's base, null at the base itself (the
 // preference decides) or outside it. Not `linkedScope` itself: it would bring the contract's
@@ -23,6 +30,6 @@ export function urlNamesHosted(base: string, pathname: string): boolean | null {
   if (pathname === base.slice(0, -1)) return null;
   if (!pathname.startsWith(base)) return null;
   const below = pathname.slice(base.length);
-  if (below === "" || below === "index.html") return null;
+  if (below === "" || below === "index.html" || opensLastWorkspace(below)) return null;
   return /^w\/[^/]+/.test(below);
 }

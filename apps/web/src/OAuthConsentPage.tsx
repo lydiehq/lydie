@@ -16,6 +16,8 @@ import { decide, describeScope, loadRequest, safeLogo } from "./oauth-consent.ts
 import type { ConsentRequest, LoadResult } from "./oauth-consent.ts";
 import { api, AuthForm, session, useSessionState } from "./standalone.tsx";
 
+const NEW_WORKSPACE = "My notes";
+
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export function OAuthConsentPage() {
@@ -93,17 +95,31 @@ function Consent({ request: req, email }: { request: ConsentRequest; email: stri
       .catch((e: unknown) => setError(message(e)));
   }, []);
 
+  // Someone who signed up to connect an app has no workspace yet: approving makes one for it.
+  const none = workspaces?.length === 0;
+  const target = async (): Promise<string | null> => {
+    if (!none) return workspaceId;
+    const created = await session.createWorkspace({ name: NEW_WORKSPACE, gettingStarted: true });
+    // Chosen from then on: approving again after a failure does not make a second one.
+    setWorkspaces([created]);
+    setWorkspaceId(created.id);
+    return created.id;
+  };
+
   const send = async (approve: boolean) => {
     setBusy(approve ? "approve" : "deny");
     setError(null);
-    const choice = { approve, ...(approve && workspaceId ? { workspaceId } : {}) };
-    try {
-      const to = await decide(api, req.id, choice);
-      window.location.assign(to);
-    } catch (e) {
-      setError(message(e));
-      setBusy(null);
-    }
+    const chosen = approve ? target() : Promise.resolve(null);
+    const to = chosen.then((id) =>
+      decide(api, req.id, { approve, ...(id ? { workspaceId: id } : {}) }),
+    );
+    to.then(
+      (url) => window.location.assign(url),
+      (e: unknown) => {
+        setError(message(e));
+        setBusy(null);
+      },
+    );
   };
 
   return (
@@ -145,8 +161,11 @@ function Consent({ request: req, email }: { request: ConsentRequest; email: stri
           ))}
         </Select>
       )}
-      {workspaces?.length === 0 && (
-        <p className="text-sm text-gray-600">You have no cloud workspace to connect yet.</p>
+      {none && (
+        <p className="text-sm text-gray-600">
+          You have no cloud workspace yet. Approving creates one called “{NEW_WORKSPACE}” for it to
+          work in.
+        </p>
       )}
       {error && (
         <p role="alert" className="text-sm text-red-600">
@@ -159,7 +178,7 @@ function Consent({ request: req, email }: { request: ConsentRequest; email: stri
         </Button>
         <Button
           isPending={busy === "approve"}
-          isDisabled={!workspaceId || busy !== null}
+          isDisabled={(!workspaceId && !none) || busy !== null}
           onPress={() => void send(true)}
         >
           Approve

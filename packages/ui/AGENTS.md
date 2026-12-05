@@ -132,9 +132,7 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   workspace id; new accounts and cloud workspaces get a random doodle as their `image` from the
   core, so the seeded one is only a fallback), `AvatarEditor` (`AvatarEditor.tsx`: a picture at
   96 px with "Choose a doodle" and "Draw your own"; props `seed`, `image`, `shape`, `title`,
-  `description`, `onSave(image)` (a rejection keeps the editor open), `readOnly`, `share`
-  (`{ label, onShare(drawing) }`: a checkbox under a drawing, off by default; `onShare` gets the
-  strokes, pen and shape after the picture is saved); the
+  `description`, `onSave(image)` (a rejection keeps the editor open), `readOnly`; the
   account's avatar and a workspace's picture), `BotAvatar` (an agent: an MCP client, API token or the CLI;
   `logo` if it has one, else a hand-drawn sparkle in a pen on the people's paper,
   `agentScribbleFor(seed)`, one of `AGENT_SCRIBBLES` (one sparkle, or a big and a small one), so it
@@ -182,14 +180,31 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   React Aria's GridLayout has no sections), so the emoji tab mounts a few rows, not 2,000 cells.
   Never give a React Aria field an `onKeyDown` that does not call `e.continuePropagation()`: its
   handler stops every key it gets, Escape included (the bug that kept this picker open).
+- **PickerTab** (`components/PickerTab.tsx`): the small tab at the top of a picker's popover (the
+  icon picker's, the cover picker's), in `TabList`.
+- **SwatchGrid** (`components/SwatchGrid.tsx`): colours, gradients or pictures as tiles to pick from
+  (`items` { id, name, className?, style? }, `columns`, `value`, `onPick(id)`), a grid `ListBox`.
 - **QrCode** (`src/components/QrCode.tsx`): `value`, `label`, `size`; an `<img>` of an SVG built
   with `uqr`, dark on white in both themes.
+- **PdfViewer** (`src/components/PdfViewer.tsx`, `src/components/pdf/`): `data` (bytes; copied,
+  pdf.js hands its input to the worker), `label`, `initialPage?`. pdf.js (`pdfjs-dist`) loads on
+  first use (`loadPdfJs`, about 1.7 MB with the worker, its own chunks); the worker is a build file
+  (`?url`, declared in `pdf/asset-url.d.ts`), so `worker-src 'self'` covers it and pdf.js 6 needs
+  no eval. Pages are stacked in a box of at most 640 px, each drawn to a canvas when within 600 px
+  of the viewport and again when the box changes width (`renderScale`, capped at 4×); a page that
+  leaves that range gives its canvas's pixels back (width 0, its room kept), so a long PDF holds
+  only the pages near the viewport. `initialPage` is applied once per document and page, not again
+  on a resize. A page counter
+  shows for more than one page. No text layer yet (LYD-474, highlights). `pageFromFragment("page=3")`
+  reads Obsidian's `#page=N`. Test ids: `pdf-viewer` (`data-pages`), `pdf-page` (`data-page`,
+  `data-drawn` once drawn).
 - **Settings** (`src/layout/Settings.tsx`): SettingsSections, SettingsSection, SettingsCard,
   SettingsRow, SettingsCardHeader, SettingsCardBlock, SettingsCardEmpty, SettingsListItem (whole
   item is one button with `onPress`; `meta` facts on one line, a `note` under them that wraps), SettingsDetailsPanel (non-modal, right of the settings
   content; registers with `SettingsEscapeContext`/`createEscapeStack` so Escape closes it first),
   SettingsDetailsList, useSettingsSave + SettingsSaveStatus, SettingsTextInput (saves on blur or
-  Enter, Escape reverts). `Modal` has a `size="screen"` for the settings window. Section titles
+  Enter, Escape reverts). `Modal` has a `size="screen"` for the settings window, which stays
+  below the window's buttons (`--window-buttons-height`, set by the host on `<html>`). Section titles
   sit on the page's text edge and boxes bleed into the gutter by their padding plus border
   (`settingsBoxBleedClass`, on SettingsCard; add it to other boxes in a section).
 - **Illustrations** (`src/illustrations/`): isometric line drawings for empty states, one per state
@@ -198,7 +213,7 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   BoardIllustration, NoAccessIllustration, NotFoundIllustration, FirstDocumentIllustration,
   TemplatesIllustration; MarkIllustration, the mark's two pieces lying flat, one dropped after
   the other, not used yet). `views.tsx`: one per collection view type (TableViewIllustration,
-  BoardViewIllustration, ListViewIllustration, CalendarViewIllustration), one or two plain objects each in the shape of the view, for the "New view" menu.
+  BoardViewIllustration, ListViewIllustration, CalendarViewIllustration, ChartViewIllustration), one or two plain objects each in the shape of the view, for the "New view" menu.
   `size` is `md` on a page, `sm` in a side panel, `xs` beside a label in a menu (36 px, its
   strokes at 60 %: they are in screen pixels, so the kit's pieces scale them through `useLine`,
   and a drawing's own `strokeWidth` should too); `className` overrides
@@ -236,7 +251,10 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   CodeLanguagePicker, DragHandleGrip (`label` shows e.g. "H2" in place of the grip until the
   handle is hovered), TableHandleMenu (the grip pill on a table's row or column and its Menu,
   sections split by separators; fills `@lydie/editor`'s `renderTableHandle`; type
-  TableHandleMenuAction); types EditorToolbarAction/Item, BlockTypeOption,
+  TableHandleMenuAction), BlockHandleMenu (the block handle's menu, anchored to its `trigger`:
+  "Turn into" as a submenu with the current kind checked, then the actions with their shortcuts
+  (formatted by the host), a destructive one after a separator; fills `@lydie/editor`'s
+  `renderBlockMenu`; types BlockHandleMenuItem/Action); types EditorToolbarAction/Item, BlockTypeOption,
   CommandListItem.
 - **Icons**: v1's document icons, drawn in CSS (spans, so they sit inline): DocumentThumbnailIcon
   (a page with lines; `showFoldDecoration`: a page with sub-pages, a shorter page with another
@@ -245,10 +263,18 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   CollapseArrow: v1's filled caret (the tree's and the properties panel's expand/collapse).
   Plus ~100 vendored MingCute icons (`src/icons/mingcute.tsx`,
   `AddRegular`, `FileRegular`, `Search2Regular`, `Heading1Regular`, …; types `Icon`, `IconProps`).
+  Brand marks, filled in `currentColor` at 1em: `GitHubIcon` (connected folders), `NotionIcon`
+  and `MarkdownIcon` (the importers; paths from Simple Icons, CC0).
   The drag grip is `DotsVerticalRegular` turned 90°. `@lydie/editor`'s callout inlines MingCute's
   "information" and "right" paths (it cannot import this package).
+- **Motion** (`src/motion.ts`): motion is reduced when the system asks for it or the person does
+  (Settings → General, `data-reduce-motion` on `<html>`). CSS animations and transitions stop by
+  themselves (`styles/index.css`), and `motion-reduce:`/`motion-safe:` follow both. Motion from
+  JavaScript (`element.animate`, `requestAnimationFrame`, `motion`) asks `prefersReducedMotion()` or
+  `useReducedMotion()`, and a gliding scroll takes `behavior: smoothScroll()`; never the media query
+  alone or `motion/react`'s hook, which miss the setting.
 - **CSS**: `@lydie/ui/styles.css` (theme tokens: neutral oklch grays, `surface` and `elevated`,
-  Inter Variable, 13 px `--text-sm`, shadows surface/container/popover/document-icon/depth, colour `paper`; checkbox
+  Inter Variable, 14 px `--text-sm`, shadows surface/container/popover/document-icon/depth, colour `paper`; checkbox
   animation; `icon-muted` utility; `surface-depth` utility (a hairline `--depth-border`,
   `bg-clip-padding` and the layered `shadow-depth`; dark values in `dark.css`; `--depth-shine` is
   a top edge catching the light, brighter than the hairline in dark mode only), used by secondary
@@ -258,14 +284,15 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   (menus and dropdowns, whose section titles stick to the top), `scroll-fade-<n>` the depth; it is
   a mask, so backgrounds, borders and shadows go on a wrapper (the sidebar trees and favorites,
   the settings navigation, the palette, menus, view tabs); `editor-content.css`, the document typography (after Linear's: body text
-  in gray-900, semibold headings and bold, markers as strong as the text and inside the text column,
-  links in indigo-700 with an underline only on hover, inline code as a bordered chip; proportional
+  in gray-900 (gray-950, the headings' white, in dark mode), in a column 720px wide less its padding, semibold headings and bold, markers as strong as the text and inside the text column,
+  links as Notion's: the text's colour (a web link's a step lighter, a page link's in medium weight) over a thin grey underline, except inside embeds, inline code as a bordered chip; proportional
   figures, since Inter's tabular ones widen hyphens and commas), including v2 node types, tables (a rounded card: `separate` borders, hairline rules, tinted header row, the
   text column wide; cells wrap, and a table that still does not fit scrolls sideways inside the
   column, clipped at its edges) with their hover "+" bars, collection embeds
-  (`[data-embed-bare]`, starting at the text column and running on across the editor's whole
-  width), with their `[data-embed-column]` parts (title, bar
-  of views) capped at the text column (`--editor-text-width`, none on full-width pages), and block dragging (the blue drop line gliding between gaps, the dimmed source, the
+  (`[data-embed-bare]`, across the editor's whole width when they are a block of the page; their
+  parts start at the text column, `--embed-start`: `[data-embed-inset]`, and `[data-embed-column]`
+  (title, bar of views), which is also capped at the text column (`--editor-text-width`, none on
+  full-width pages); a part without either, a table, spans the width), and block dragging (the blue drop line gliding between gaps, the dimmed source, the
   lifted preview card), typeset math (`[data-math-view]`, source only while `[data-editing]`) and
   to-do checkboxes drawn as CheckboxMark (`[data-checkbox-mark]`, from the editor's input
   `:checked`; keep it in step with `boxStyles` in `Checkbox.tsx`); `dark.css`, the dark theme).
@@ -280,9 +307,10 @@ hairline, for a value lifted out of its place to be edited (`EditorPopover` in p
 cells and properties).
 
 Raised things on a page take `surface-depth`: a hairline border and a layered drop, with no rim (of
-the shell, only the active tab's top edge catches the light, `--depth-shine`). `shadow-popover`,
-`shadow-dialog` and the editor's callouts carry a rim, their top edge catching the light
-(`--depth-rim`, strongest in dark mode). Raised controls (secondary buttons, the switch handle) add `surface-sheen`, their face
+the shell, only the active tab's top edge catches the light, `--depth-shine`). `shadow-dialog` and
+the editor's callouts carry a rim, their top edge catching the light (`--depth-rim`, strongest in
+dark mode); popovers and menus (`shadow-popover`) do not. A focused or hovered menu item is
+`bg-gray-950/6` (`dropdownItemStyles`), an overlay, so it shows on `elevated` in both themes. Raised controls (secondary buttons, the switch handle) add `surface-sheen`, their face
 lit from above (dark mode only); cards do not, as a page would show the band.
 
 Write light-mode classes only; `dark.css` makes the colours follow the theme. Under `.dark` the

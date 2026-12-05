@@ -238,6 +238,32 @@ describe("save", () => {
       "---\ntitle: T\n---\n# Setext\n\n- a\n- b\n\n**x** *y*\n",
     );
   });
+
+  // The editor's images are blocks (LYD-156): one typed or dropped between paragraphs is a
+  // paragraph of its own in Markdown, and saving it no longer throws.
+  test("an image among blocks, as the editor has it, saves as a paragraph of its own", () => {
+    const image = { type: "image", attrs: { src: "a.png", alt: "A", title: null } };
+    const p = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
+    const doc = { type: "doc", content: [p("intro"), image, p("after")] };
+    expect(serialize(doc)).toBe("intro\n\n![A](a.png)\n\nafter\n");
+    const src = "intro\n\nafter\n";
+    const out = save({ original: src, doc });
+    expect(out.source).toBe("intro\n\n![A](a.png)\n\nafter\n");
+    expect(out.verified).toBe(true);
+    // In a list item and a table cell too.
+    const item = { type: "listItem", content: [p("one"), image] };
+    expect(serialize({ type: "doc", content: [{ type: "bulletList", content: [item] }] })).toBe(
+      "- one\n\n  ![A](a.png)\n",
+    );
+    const cell = (content: Json[]) => ({ type: "tableCell", content });
+    const table = {
+      type: "table",
+      content: [{ type: "tableRow", content: [cell([p("h")]), cell([image])] }],
+    };
+    expect(serialize({ type: "doc", content: [table] })).toBe(
+      "| h | ![A](a.png) |\n| --- | --- |\n",
+    );
+  });
 });
 
 describe("save: verifying only what changed", () => {

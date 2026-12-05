@@ -1,4 +1,5 @@
 import { definePlugin } from "@lydie/plugin-api";
+import { MarkdownIcon } from "@lydie/plugin-api/ui";
 
 function Instructions() {
   return (
@@ -19,6 +20,7 @@ export const importMarkdownPlugin = definePlugin({
       id: "markdown",
       name: "Markdown files",
       description: "A folder of notes, such as an Obsidian vault or a Lydie export.",
+      icon: <MarkdownIcon />,
       order: 20,
       accept: [".zip", ".md", ".markdown"],
       instructions: <Instructions />,

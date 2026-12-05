@@ -1,13 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  channelFileName,
   channelOf,
   compareVersions,
+  newerReleaseTags,
+  oldBlockMapPath,
   parseAppUpdateConfig,
   parseVersion,
-  pickReleaseTag,
   releaseTagsFromAtom,
   resolveGithubFeed,
+  updateMethod,
 } from "./update-feed.ts";
 
 function atom(...tags: string[]): string {
@@ -70,6 +73,55 @@ describe("versions", () => {
   });
 });
 
+describe("channelFileName", () => {
+  const cases: [platform: "darwin" | "win32" | "linux", arch: string, file: string][] = [
+    ["darwin", "arm64", "alpha-mac.yml"],
+    ["darwin", "x64", "alpha-mac.yml"],
+    ["win32", "x64", "alpha.yml"],
+    ["win32", "arm64", "alpha.yml"],
+    ["linux", "x64", "alpha-linux.yml"],
+    ["linux", "arm64", "alpha-linux-arm64.yml"],
+  ];
+
+  test("one file per platform, and per arch on Linux", () => {
+    for (const [platform, arch, file] of cases) {
+      expect(channelFileName("alpha", platform, arch)).toBe(file);
+    }
+    expect(channelFileName("latest", "linux", "x64")).toBe("latest-linux.yml");
+    expect(() => channelFileName("alpha", "freebsd", "x64")).toThrow();
+  });
+
+  test("matches the file electron-updater reads", async () => {
+    // The provider electron-updater's GenericProvider extends; it adds the platform to the channel.
+    const { Provider } = (await import("electron-updater/out/providers/Provider.js")).default;
+    class Probe extends Provider<never> {
+      constructor(platform: "darwin" | "win32" | "linux") {
+        super({ platform, isUseMultipleRangeRequest: false, executor: null as never });
+      }
+      file(channel: string) {
+        return `${this.getCustomChannelName(channel)}.yml`;
+      }
+      getLatestVersion(): Promise<never> {
+        throw new Error("unused");
+      }
+      resolveFiles(): never {
+        throw new Error("unused");
+      }
+    }
+    const saved = process.env.TEST_UPDATER_ARCH;
+    try {
+      for (const [platform, arch, file] of cases) {
+        // electron-updater reads the Linux arch from process.arch unless this is set.
+        process.env.TEST_UPDATER_ARCH = arch;
+        expect(new Probe(platform).file("alpha")).toBe(file);
+      }
+    } finally {
+      if (saved === undefined) delete process.env.TEST_UPDATER_ARCH;
+      else process.env.TEST_UPDATER_ARCH = saved;
+    }
+  });
+});
+
 describe("parseAppUpdateConfig", () => {
   test("reads electron-builder's flat yaml", () => {
     expect(
@@ -78,7 +130,7 @@ describe("parseAppUpdateConfig", () => {
   });
 });
 
-describe("pickReleaseTag", () => {
+describe("newerReleaseTags", () => {
   const tags = releaseTagsFromAtom(
     atom(
       "v2.0.0",
@@ -102,49 +154,146 @@ describe("pickReleaseTag", () => {
   });
 
   test("an alpha build stays on alpha, even when a newer stable or beta is first in the feed", () => {
-    expect(pickReleaseTag(tags, "2.0.0-alpha.1")).toBe("v2.0.0-alpha.10");
+    expect(newerReleaseTags(tags, "2.0.0-alpha.1")).toEqual([
+      "v2.0.0-alpha.10",
+      "v2.0.0-alpha.9",
+      "v2.0.0-alpha.2",
+    ]);
   });
 
   test("a beta build only sees betas", () => {
-    expect(pickReleaseTag(tags, "2.0.0-beta.1")).toBe("v2.1.0-beta.1");
+    expect(newerReleaseTags(tags, "2.0.0-beta.1")).toEqual(["v2.1.0-beta.1"]);
+  });
+
+  test("only versions newer than the running one", () => {
+    expect(newerReleaseTags(tags, "2.0.0-alpha.9")).toEqual(["v2.0.0-alpha.10"]);
+    expect(newerReleaseTags(tags, "2.0.0-alpha.10")).toEqual([]);
   });
 
   test("no release on the channel", () => {
-    expect(pickReleaseTag(tags, "2.0.0-rc.1")).toBeNull();
+    expect(newerReleaseTags(tags, "2.0.0-rc.1")).toEqual([]);
+  });
+});
+
+describe("updateMethod", () => {
+  const build = { packageJson: null as unknown, packageType: null, appImage: undefined };
+
+  test("a macOS build installs only with a Developer ID signature", () => {
+    const mac = (packageJson: unknown) =>
+      updateMethod({ ...build, platform: "darwin", packageJson });
+    expect(mac({ lydie: { signed: true } })).toBe("install");
+    expect(mac({ lydie: { signed: false } })).toBe("download");
+    expect(mac({ name: "@lydie/desktop" })).toBe("download");
+    expect(mac(null)).toBe("download");
+  });
+
+  test("Windows installs whatever the signature", () => {
+    const packageJson = { lydie: { signed: false } };
+    expect(updateMethod({ ...build, platform: "win32", packageJson })).toBe("install");
+  });
+
+  test("on Linux only an AppImage installs; a .deb is replaced by hand", () => {
+    const linux = { ...build, platform: "linux" };
+    expect(updateMethod({ ...linux, appImage: "/home/maya/Lydie.AppImage" })).toBe("install");
+    expect(updateMethod({ ...linux, packageType: "deb" })).toBe("download");
+    // Started from a terminal that is itself an AppImage.
+    expect(updateMethod({ ...linux, packageType: "deb", appImage: "/opt/Term.AppImage" })).toBe(
+      "download",
+    );
+    expect(updateMethod(linux)).toBe("none");
+  });
+});
+
+describe("oldBlockMapPath", () => {
+  const file = "Lydie-Setup-2.0.0-x64.exe.blockmap";
+
+  test("a stable build's own release instead of the latest one", () => {
+    expect(oldBlockMapPath(`/lydiehq/lydie/releases/latest/download/${file}`, "2.0.0")).toBe(
+      `/lydiehq/lydie/releases/download/v2.0.0/${file}`,
+    );
+  });
+
+  test("a release's own folder and other feeds stay", () => {
+    const path = `/lydiehq/lydie/releases/download/v2.0.0/${file}`;
+    expect(oldBlockMapPath(path, "2.0.0")).toBe(path);
+    expect(oldBlockMapPath(`/${file}`, "2.0.0")).toBe(`/${file}`);
   });
 });
 
 describe("resolveGithubFeed", () => {
+  const mac = { platform: "darwin", arch: "arm64" };
+  const releases = "https://github.com/lydiehq/lydie/releases";
+
+  // GitHub with these tags in its feed, of which `released` have their files published.
+  function github(tags: string[], released: string[], requested: string[] = []) {
+    return async (url: string) => {
+      requested.push(url);
+      if (url === `${releases}.atom`) return atom(...tags);
+      return released.some((tag) => url === `${releases}/download/${tag}/alpha-mac.yml`)
+        ? "version: x"
+        : null;
+    };
+  }
+
   test("a prerelease reads its channel file from the newest release on its channel", async () => {
     const requested: string[] = [];
-    const feed = await resolveGithubFeed(config, "2.0.0-alpha.1", async (url) => {
-      requested.push(url);
-      return atom("v2.0.0", "v2.0.0-alpha.3", "v2.0.0-alpha.2");
-    });
-    expect(requested).toEqual(["https://github.com/lydiehq/lydie/releases.atom"]);
+    const tags = ["v2.0.0", "v2.0.0-alpha.3", "v2.0.0-alpha.2"];
+    const feed = await resolveGithubFeed(
+      config,
+      "2.0.0-alpha.1",
+      mac,
+      github(tags, tags, requested),
+    );
+    expect(requested).toEqual([
+      `${releases}.atom`,
+      `${releases}/download/v2.0.0-alpha.3/alpha-mac.yml`,
+    ]);
     expect(feed).toEqual({
       url: "https://github.com/lydiehq/lydie/releases/download/v2.0.0-alpha.3",
       channel: "alpha",
+      releaseUrl: "https://github.com/lydiehq/lydie/releases/tag/v2.0.0-alpha.3",
     });
   });
 
   test("a release reads latest-mac.yml of GitHub's latest release, without the feed", async () => {
-    const feed = await resolveGithubFeed(config, "2.0.0", async () => {
+    const feed = await resolveGithubFeed(config, "2.0.0", mac, async () => {
       throw new Error("not fetched");
     });
     expect(feed).toEqual({
       url: "https://github.com/lydiehq/lydie/releases/latest/download",
       channel: "latest",
+      releaseUrl: "https://github.com/lydiehq/lydie/releases/latest",
     });
   });
 
+  test("skips tags without a published release, which GitHub's feed lists too", async () => {
+    const tags = ["v2.0.0-alpha.5", "v2.0.0-alpha.4", "v2.0.0-alpha.3"];
+    const fetchText = github(tags, ["v2.0.0-alpha.3"]);
+    const feed = await resolveGithubFeed(config, "2.0.0-alpha.2", mac, fetchText);
+    expect(feed?.url).toBe(`${releases}/download/v2.0.0-alpha.3`);
+    expect(await resolveGithubFeed(config, "2.0.0-alpha.3", mac, fetchText)).toBeNull();
+    // The running version's own release is not published yet.
+    expect(await resolveGithubFeed(config, "2.0.0-alpha.5", mac, fetchText)).toBeNull();
+  });
+
   test("null when the channel has no published release", async () => {
-    expect(await resolveGithubFeed(config, "2.0.0-alpha.1", async () => atom())).toBeNull();
+    expect(await resolveGithubFeed(config, "2.0.0-alpha.1", mac, github([], []))).toBeNull();
+  });
+
+  test("a failed request is an error, not an absent release", async () => {
+    const fetchText = async (url: string) => {
+      if (url.endsWith(".atom")) return atom("v2.0.0-alpha.3");
+      throw new Error("HTTP 503");
+    };
+    expect(resolveGithubFeed(config, "2.0.0-alpha.1", mac, fetchText)).rejects.toThrow("503");
+    expect(resolveGithubFeed(config, "2.0.0-alpha.1", mac, async () => null)).rejects.toThrow(
+      "404",
+    );
   });
 
   test("needs a repository", async () => {
     expect(
-      resolveGithubFeed({ provider: "github" }, "2.0.0-alpha.1", async () => atom()),
+      resolveGithubFeed({ provider: "github" }, "2.0.0-alpha.1", mac, async () => atom()),
     ).rejects.toThrow("no GitHub repository");
   });
 });

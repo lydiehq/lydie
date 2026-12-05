@@ -20,6 +20,10 @@ MIT below are MIT.
 | `@lydie/bridge-fs`               | File bridge: folder ⇄ database. Node only.                                                                 | store, markdown, contract, runtime                                         |
 | `@lydie/sync`                    | Cloud sync peer.                                                                                           | contract, runtime, store, sdk                                              |
 | `@lydie/sdk` (MIT)               | Generated TypeScript client for the hosted API.                                                            | contract                                                                   |
+| `@lydie/connectors-sdk` (MIT)    | The `Connector` interface, the render kit (site Markdown, safe HTML) and the connector contract suite.     | contract, markdown                                                         |
+| `@lydie/connectors`              | The built-in connectors (GitHub, WordPress, webhook), their registry and fakes of their destinations.      | connectors-sdk, markdown, editor                                           |
+| `@lydie/publishing`              | The publishing engine: runs publications through connectors over a host port, and an in-memory host.       | contract, runtime, markdown, connectors-sdk                                |
+| `@lydie/agents`                  | Chats with coding agents: starts one the person has installed and speaks ACP to it. Node only.             | platform                                                                   |
 | `@lydie/mcp-local`, `@lydie/cli` | Local MCP server and CLI over the runtime.                                                                 | contract, runtime, store, bridge-fs (cli also mcp-local)                   |
 | `plugins/*`                      | Built-in features.                                                                                         | `@lydie/plugin-api` only                                                   |
 | `apps/web`, `apps/desktop`       | Thin shells implementing `@lydie/platform`.                                                                | every package above except cli (mcp-local: desktop only), plus `plugins/*` |
@@ -54,6 +58,10 @@ bun run seed --out <file.sqlite>   # the same seeded database, for manual testin
 bun run seed:demo --out <folder>   # a realistic workspace (someone's notes, journal, projects,
                                    # three databases) as a folder to open in the app; the
                                    # content is scripts/seed/demo.ts, written through operations
+bun e2e/dashboards-shots.ts        # in apps/web, with `bun run dev` running: seeds the four
+                                   # dashboard pages of scripts/seed/dashboards.ts (collections,
+                                   # chart views, widgets) in a fresh browser profile and saves a
+                                   # picture of each to /tmp
 ```
 
 ## CI
@@ -63,10 +71,17 @@ version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
 
 - `checks`: `bun install --frozen-lockfile`, then lint, format:check, typecheck, test,
   check:boundaries and check:generated (`generate --check` in `@lydie/contract` and `@lydie/sdk`).
-- `web-e2e`: `apps/web` `test:e2e` and `test:e2e:links`, and `apps/clipper` `test:e2e` (the
-  extension loaded in Chromium). The databases suites (performance budgets) and
-  `test:e2e:settings` (needs a hosted core) are not run.
-- `desktop-e2e`: `apps/desktop` `test:e2e` against the built Electron app on macOS.
+- `bun-lint-canary`: `bun lint --type-aware` on Bun canary, for comparison with oxlint. Advisory: it
+  never fails the workflow. It replaces oxlint in `lint` once a Bun release ships `bun lint`.
+- `web-e2e`: `apps/web` `test:e2e`, `test:e2e:links` and `test:e2e:try` in Chromium, and
+  `apps/clipper` `test:e2e` (the extension loaded in Chromium). The databases suites (performance
+  budgets) and `test:e2e:settings` (needs a hosted core) are not run.
+- `windows-tests`: `bun run test` on Windows (`.gitattributes` gives every checkout
+  LF, whatever `core.autocrlf` says).
+- `desktop-e2e`: `apps/desktop` `test:e2e` against the built Electron app on macOS, Linux (under
+  `xvfb-run`, with AppArmor's user-namespace restriction lifted for Chromium's sandbox) and
+  Windows. Suites that cannot run on an OS skip themselves there with `describe.skipIf` and a
+  comment (`swipe.e2e.ts`: macOS only).
 
 ## Tests
 

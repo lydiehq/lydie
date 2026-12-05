@@ -96,4 +96,26 @@ describe("threads", () => {
     const left = await store.db.getAll<{ document_id: string }>("SELECT document_id FROM threads");
     expect(left).toHaveLength(1);
   });
+
+  it("records nothing beside a page an agent writes in", async () => {
+    const { store } = await openTestStore();
+    const runtime = createRuntime({ ...store.ports, actor: user, ...deterministic() });
+    const doc = await runtime.ops.doc.create({ workspaceId: WS, title: "Plan", markdown: "One." });
+    await runtime
+      .as(agent, "*", { sessionId: "mcp-1" })
+      .doc.updateBody({ id: doc.id, edits: [{ type: "append", newStr: "Two." }] });
+    expect(await store.db.getAll("SELECT id FROM threads")).toEqual([]);
+  });
+
+  it("leaves out the edit threads earlier versions stored", async () => {
+    const { store } = await openTestStore();
+    const { ops } = createRuntime({ ...store.ports, actor: user, ...deterministic() });
+    const doc = await ops.doc.create({ workspaceId: WS, title: "Plan", markdown: "One." });
+    const { id } = await ops.thread.create({ documentId: doc.id, body: "x", quote: "One." });
+    await store.db.execute("UPDATE threads SET kind = 'edit', body = '' WHERE id = ?", [id]);
+    expect((await ops.thread.list({ documentId: doc.id })).threads).toEqual([]);
+    expect((await ops.doc.get({ id: doc.id })).threads ?? []).toEqual([]);
+    const { threads } = await ops.thread.list({ documentId: doc.id, kind: "edit" });
+    expect(threads.map((t) => t.id)).toEqual([id]);
+  });
 });

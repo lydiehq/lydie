@@ -8,10 +8,17 @@
 // document, step), so running it again (after a crash, a closed tab, or a partial failure) sends
 // the same ids and the server answers `duplicate` for whatever it already applied.
 //
-// One id changes: the Getting started page's id is derived from its workspace's id, so it takes
-// the target's derived id (Home finds the page by it). Links to it are by title, so only its
-// children's parent, its attachments and its own operations follow.
-import { gettingStartedId, isStoredType, uuidFromBits } from "@lydie/contract";
+// Two kinds of id change. The Getting started page's id is derived from its workspace's id, so it
+// takes the target's derived id (Home finds the page by it). And a page or file another workspace
+// already has (this one was copied there before) gets a new id (`copies`). Links are by title and
+// embeds by file name, so only children's parents, rows, relation values, attachments and the
+// operations themselves follow.
+import {
+  gettingStartedId,
+  gettingStartedInCloud,
+  isStoredType,
+  uuidFromBits,
+} from "@lydie/contract";
 import type { DatabaseConfig, DatabaseProperty, DatabaseView } from "@lydie/contract";
 import { queries } from "@lydie/store";
 import type { Store } from "@lydie/store";
@@ -94,7 +101,11 @@ export type HandoffSummary = {
   operations: number;
   // Ids already in the target workspace: an earlier, interrupted hand-off. They are skipped.
   existingInTarget: string[];
-  // Ids used by another workspace you can see. These documents cannot be copied.
+  // Documents the target already has, trash included: 0 for a new (or never filled) workspace.
+  targetDocuments: number;
+  // Documents whose ids another workspace you can see already uses: this workspace was copied
+  // there before (an earlier move, or one still running in another tab). They are copied again
+  // under new ids (`HandoffPlan.copies`).
   conflicts: Array<{ id: string; title: string; workspaceId: string }>;
   // Attachments whose bytes are not on this device; their records are copied without the file.
   missingBytes: string[];
@@ -111,6 +122,11 @@ export type HandoffPlan = {
   // The source's Getting started page (`from`) and the id it takes in the target (`to`), unless
   // the target already has a Getting started page of its own (decided by the run, `claim`).
   gettingStarted: { from: string; to: string } | null;
+  // New ids for documents and attachments whose ids another workspace already uses (source →
+  // target), derived from the target and the old id so a resumed run sends the same ones. The
+  // server refuses an id it already has anywhere, and a skipped page would take its children
+  // with it.
+  copies: Record<string, string>;
 };
 
 export type HandoffPhase = "documents" | "bodies" | "attachments" | "trash" | "done";
@@ -146,8 +162,9 @@ export type HandoffResult = {
   rejected: RejectedChange[];
   bodies: { pushed: number; skipped: number; failed: string[] };
   attachments: { uploaded: number; missing: string[]; failed: string[] };
-  // Source ids that took another id in the target (the Getting started page), so the app can move
-  // what it keeps per document on this device (favorites, recent pages).
+  // Source document ids that took another id in the target (the Getting started page, pages
+  // another workspace already has), so the app can move what it keeps per document on this device
+  // (favorites, recent pages).
   renamed: Record<string, string>;
 };
 
@@ -218,24 +235,46 @@ export async function planHandoff(
   const from = gettingStartedId(source.workspaceId);
   const to = gettingStartedId(target.workspaceId);
   let toInTarget = false;
+  let targetDocuments = 0;
   const existingInTarget: string[] = [];
   const conflicts: HandoffSummary["conflicts"] = [];
+  const attachmentIds = new Set(attachments.map((a) => a.id));
+  const takenAttachments = new Set<string>();
   const { workspaces } = await target.api.get<{ workspaces: Array<{ id: string }> }>(
     "/v1/workspaces",
   );
   for (const workspace of workspaces) {
+    const path = `/v1/workspaces/${encodeURIComponent(workspace.id)}`;
     const { entries } = await target.api.get<{ entries: Array<{ id: string; title: string }> }>(
-      `/v1/workspaces/${encodeURIComponent(workspace.id)}/tree?includeDeleted=true`,
+      `${path}/tree?includeDeleted=true`,
     );
+    if (workspace.id === target.workspaceId) targetDocuments = entries.length;
     for (const entry of entries) {
       if (workspace.id === target.workspaceId && entry.id === to) toInTarget = true;
       if (!ids.has(entry.id)) continue;
       if (workspace.id === target.workspaceId) existingInTarget.push(entry.id);
       else conflicts.push({ id: entry.id, title: entry.title, workspaceId: workspace.id });
     }
+    // Files keep their ids too, so an earlier copy elsewhere holds them as well. (In the target
+    // they are an earlier attempt's, which the same operation ids make duplicates.)
+    if (workspace.id === target.workspaceId || attachmentIds.size === 0) continue;
+    const listed = await target.api
+      .get<{ attachments: Array<{ id: string }> }>(`${path}/attachments?includeDeleted=true`)
+      .catch(() => null);
+    for (const a of listed?.attachments ?? []) {
+      if (attachmentIds.has(a.id)) takenAttachments.add(a.id);
+    }
   }
-  const gettingStarted =
-    from !== to && ids.has(from) && !conflicts.some((c) => c.id === from) ? { from, to } : null;
+  const gettingStarted = from !== to && ids.has(from) ? { from, to } : null;
+  const copies: Record<string, string> = {};
+  for (const { id } of conflicts) {
+    const doc = docs.find((d) => d.id === id)!;
+    copies[id] = await deterministicUuid(`${target.workspaceId}:copy:${id}`, doc.createdAt);
+  }
+  for (const a of attachments) {
+    if (!takenAttachments.has(a.id)) continue;
+    copies[a.id] = await deterministicUuid(`${target.workspaceId}:copy:${a.id}`, a.createdAt);
+  }
   // Only a guess for the summary: with other pages already copied, the target's page is most
   // likely this one, renamed by the earlier attempt.
   if (gettingStarted && toInTarget && existingInTarget.length > 0) existingInTarget.push(from);
@@ -262,10 +301,6 @@ export async function planHandoff(
   if (missingBytes.length > 0) {
     warnings.push(`${missingBytes.length} attachment file(s) are not on this device.`);
   }
-  if (conflicts.length > 0) {
-    warnings.push(`${conflicts.length} document id(s) are already used in another workspace.`);
-  }
-
   const trashed = docs.filter((d) => d.deletedAt !== null).length;
   const summary: HandoffSummary = {
     documents: docs.length,
@@ -282,11 +317,12 @@ export async function planHandoff(
       attachments.length +
       attachments.filter((a) => a.deletedAt !== null).length,
     existingInTarget,
+    targetDocuments,
     conflicts,
     missingBytes,
     warnings,
   };
-  return { source, target, summary, docs, databases, attachments, gettingStarted };
+  return { source, target, summary, docs, databases, attachments, gettingStarted, copies };
 }
 
 // Rows per database.setValues of relation values.
@@ -392,10 +428,7 @@ export async function runHandoff(
   plan: HandoffPlan,
   options: HandoffOptions = {},
 ): Promise<HandoffResult> {
-  const { source, target } = plan;
-  const conflictIds = new Set(plan.summary.conflicts.map((c) => c.id));
-  const docs = plan.docs.filter((d) => !conflictIds.has(d.id));
-  const databases = plan.databases.filter((d) => !conflictIds.has(d.id));
+  const { source, target, docs, databases, copies } = plan;
   const checkpointKey = `lydie.handoff:${source.workspaceId}:${target.workspaceId}`;
   // Databases are a step of their own (a resumed run must not skip them), reported as part of
   // "documents".
@@ -418,7 +451,9 @@ export async function runHandoff(
     rejected: [],
     bodies: { pushed: 0, skipped: 0, failed: [] },
     attachments: { uploaded: 0, missing: [], failed: [] },
-    renamed: {},
+    renamed: Object.fromEntries(
+      Object.entries(copies).filter(([id]) => docs.some((d) => d.id === id)),
+    ),
   };
 
   const op = (
@@ -468,7 +503,7 @@ export async function runHandoff(
 
   // The Getting started page's id in the target, once decided (`claim`).
   let renamed: { from: string; to: string } | null = null;
-  const idOf = (id: string) => (renamed && id === renamed.from ? renamed.to : id);
+  const idOf = (id: string) => (renamed && id === renamed.from ? renamed.to : (copies[id] ?? id));
 
   // Relation values are set after the databases (step 2), when the core can index them as links.
   const relationKeys = new Map(
@@ -483,6 +518,13 @@ export async function runHandoff(
       : Array.isArray(value)
         ? value.map((v) => (v === LOCAL_USER_ID ? target.userId : v))
         : value;
+
+  // The Getting started page of this browser's workspace says the notes are in this browser and
+  // how to move them: in the cloud it says how to connect an assistant there instead.
+  const welcome = gettingStartedId(source.workspaceId);
+  const mcpUrl = `${target.api.baseUrl.replace(/\/+$/, "")}/mcp`;
+  const bodyOf = (id: string, markdown: string) =>
+    id === welcome ? gettingStartedInCloud(markdown, mcpUrl) : markdown;
 
   async function create(doc: SourceDoc): Promise<AppliedOperation> {
     const found = await source.store.getDoc(doc.id, { includeBody: true });
@@ -503,7 +545,7 @@ export async function runHandoff(
       sortKey: doc.sortKey,
     };
     // The server derives links from the Markdown (and keeps the body once it can convert it).
-    if (found?.body?.markdown) input.markdown = found.body.markdown;
+    if (found?.body?.markdown) input.markdown = bodyOf(doc.id, found.body.markdown);
     if (doc.parentId === null) input.teamspaceId = target.teamspaceId;
     return op(`${id}:create`, doc.createdAt, "doc.create", input);
   }
@@ -533,8 +575,13 @@ export async function runHandoff(
         else if (ok) result.applied++;
       },
     }).drain(options.signal);
-    if (ok) result.renamed[gettingStarted.from] = gettingStarted.to;
-    else renamed = null;
+    if (ok) {
+      result.renamed[gettingStarted.from] = gettingStarted.to;
+    } else {
+      renamed = null;
+      const copy = copies[gettingStarted.from];
+      if (copy) result.renamed[gettingStarted.from] = copy;
+    }
     return ok;
   }
 
@@ -657,7 +704,9 @@ export async function runHandoff(
     const withBodies: Array<{ id: string; markdown: string }> = [];
     for (const doc of docs) {
       const found = await source.store.getDoc(doc.id, { includeBody: true });
-      if (found?.body?.markdown) withBodies.push({ id: doc.id, markdown: found.body.markdown });
+      if (found?.body?.markdown) {
+        withBodies.push({ id: doc.id, markdown: bodyOf(doc.id, found.body.markdown) });
+      }
     }
     progress("bodies", 0, withBodies.length);
     let done = 0;
@@ -732,7 +781,7 @@ export async function runHandoff(
       creates.push(
         await op(`${a.id}:attach`, a.createdAt, "attachment.create", {
           workspaceId: target.workspaceId,
-          id: a.id,
+          id: idOf(a.id),
           documentId: a.documentId && idOf(a.documentId),
           filename: a.filename,
           contentType: a.contentType,
@@ -761,7 +810,11 @@ export async function runHandoff(
     }
     for (const a of plan.attachments) {
       if (!a.deletedAt || result.attachments.failed.includes(a.id)) continue;
-      deletes.push(await op(`${a.id}:delete`, a.deletedAt, "attachment.delete", { id: a.id }));
+      deletes.push(
+        await op(`${a.id}:delete`, a.deletedAt, "attachment.delete", {
+          id: idOf(a.id),
+        }),
+      );
     }
     await send("trash", deletes);
     await finish("trash");

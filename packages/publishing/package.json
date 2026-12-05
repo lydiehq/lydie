@@ -1,0 +1,26 @@
+{
+  "name": "@lydie/publishing",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./memory": "./src/memory.ts"
+  },
+  "scripts": {
+    "test": "bun test ./src",
+    "typecheck": "bun check"
+  },
+  "dependencies": {
+    "@lydie/connectors-sdk": "workspace:*",
+    "@lydie/contract": "workspace:*",
+    "@lydie/markdown": "workspace:*",
+    "@lydie/runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "zod": "catalog:"
+  }
+}

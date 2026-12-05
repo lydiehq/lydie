@@ -41,6 +41,7 @@ export type ActivityData = {
   keys?: string[];
   change?: "database" | "properties" | "views" | "options";
   count?: number;
+  automation?: AutomationRef;
 };
 
 export type ActivitySubject = {
@@ -167,6 +168,60 @@ export type AuthSession = {
   expiresAt: Timestamp;
 };
 
+export type Automation = {
+  id: Uuid;
+  name: string;
+  enabled: boolean;
+  trigger: AutomationTrigger;
+  actions: AutomationAction[];
+};
+
+export type AutomationAction =
+  | {
+      type: "setValues";
+      on?: "page" | { relationPropertyId: PropertyRef };
+      values: Record<string, AutomationValue>;
+    }
+  | {
+      type: "addPage";
+      databaseId: Uuid;
+      title?: string;
+      values?: Record<string, AutomationValue>;
+      linkBack?: PropertyRef;
+    };
+
+export type AutomationInput = {
+  id: Uuid;
+  name: string;
+  enabled?: boolean;
+  trigger: AutomationTrigger;
+  actions: AutomationAction[];
+};
+
+export type AutomationRef = { kind: "automation" | "button"; id: Uuid; name: string };
+
+export type AutomationTrigger =
+  | { type: "pageAdded" }
+  | {
+      type: "valueChanged";
+      propertyId: PropertyRef;
+      to?: {
+        op: FilterOp;
+        value?:
+          | (string | number | boolean | RelativeDate | MeValue)
+          | (string | number | boolean | RelativeDate | MeValue)[]
+          | null;
+      };
+    };
+
+export type AutomationValue =
+  | PropertyValue
+  | { now: true }
+  | { today: true; amount?: number; unit?: "day" | "week" | "month" | "year" }
+  | { me: true }
+  | { copy: PropertyRef }
+  | { add: number };
+
 export type Backlink = {
   source: { id: Uuid; title: string; parentId: Uuid | null; workspaceId: WorkspaceId };
   kind: "link" | "embed";
@@ -208,6 +263,36 @@ export type BodyEditInput = {
   oldStr?: string;
   newStr: string;
   replaceAll?: boolean;
+};
+
+export type ButtonConfig = { label?: string; actions: AutomationAction[] };
+
+export type ButtonConfigInput = { label?: string; actions: AutomationAction[] };
+
+export type ChartKind = "bar" | "line" | "donut" | "number" | "heatmap";
+
+export type ChartMeasure = "count" | "sum" | "average" | "min" | "max" | "checked";
+
+export type ChartSettings = {
+  kind?: ChartKind;
+  measure?: ChartMeasure;
+  measurePropertyId?: PropertyRef;
+  datePropertyId?: PropertyRef;
+  weeks?: number;
+  goal?: number;
+  cumulative?: boolean;
+  color?: Color;
+};
+
+export type ChartSettingsInput = {
+  kind?: ChartKind;
+  measure?: ChartMeasure;
+  measurePropertyId?: PropertyRef;
+  datePropertyId?: PropertyRef;
+  weeks?: number;
+  goal?: number;
+  cumulative?: boolean;
+  color?: Color;
 };
 
 export type ChildEntry = {
@@ -294,13 +379,21 @@ export type Database = {
 };
 
 export type DatabaseConfig = {
+  rows?: DatabaseRows;
+  pageLayouts?: PageLayouts;
+  automations?: Automation[];
   filter: FilterNode | null;
+  source: DatabaseSource | null;
   templateIds: Uuid[];
   extra: Record<string, unknown>;
 };
 
 export type DatabaseConfigInput = {
+  rows?: DatabaseRows;
+  pageLayouts?: PageLayoutsInput;
+  automations?: AutomationInput[];
   filter?: FilterNode | null;
+  source?: DatabaseSourceInput | null;
   templateIds?: Uuid[];
   extra?: Record<string, unknown>;
 };
@@ -333,6 +426,12 @@ export type DatabaseProperty = {
   createdBy?: ActorRef | null;
   updatedBy?: ActorRef | null;
 };
+
+export type DatabaseRows = "pages" | "records";
+
+export type DatabaseSource = { connector: string; settings: Record<string, string> };
+
+export type DatabaseSourceInput = { connector: string; settings?: Record<string, string> };
 
 export type DatabaseSummary = {
   id: Uuid;
@@ -580,6 +679,26 @@ export type OutgoingLink = {
   } | null;
 };
 
+export type PageLayout = {
+  id: Uuid;
+  name: string;
+  match: string[];
+  pinned: PropertyRef[];
+  hidden: PropertyRef[];
+};
+
+export type PageLayoutInput = {
+  id: Uuid;
+  name: string;
+  match?: string[];
+  pinned?: PropertyRef[];
+  hidden?: PropertyRef[];
+};
+
+export type PageLayouts = { by: PropertyRef | null; layouts: PageLayout[] };
+
+export type PageLayoutsInput = { by?: PropertyRef | null; layouts?: PageLayoutInput[] };
+
 // workspace = everyone in the workspace except guests.
 export type PrincipalType = "user" | "teamspace" | "workspace";
 
@@ -597,6 +716,21 @@ export type PropertyConfig = {
   rollup?: RollupConfig;
   expression?: string;
   prefix?: string;
+  button?: ButtonConfig;
+  extra?: Record<string, unknown>;
+};
+
+export type PropertyConfigAgentSpecInput = {
+  options?: { id?: Uuid; name: string; color?: Color; group?: StatusGroup }[];
+  numberFormat?: "number" | "integer" | "commas" | "percent" | "currency";
+  decimals?: number;
+  currency?: string;
+  includeTime?: boolean;
+  range?: boolean;
+  relation?: RelationConfigInput;
+  rollup?: RollupConfigInput;
+  expression?: string;
+  prefix?: string;
   extra?: Record<string, unknown>;
 };
 
@@ -611,6 +745,7 @@ export type PropertyConfigInput = {
   rollup?: RollupConfigInput;
   expression?: string;
   prefix?: string;
+  button?: ButtonConfigInput;
   extra?: Record<string, unknown>;
 };
 
@@ -625,6 +760,7 @@ export type PropertyConfigSpecInput = {
   rollup?: RollupConfigInput;
   expression?: string;
   prefix?: string;
+  button?: ButtonConfigInput;
   extra?: Record<string, unknown>;
 };
 
@@ -652,7 +788,8 @@ export type PropertyType =
   | "createdTime"
   | "updatedTime"
   | "createdBy"
-  | "updatedBy";
+  | "updatedBy"
+  | "button";
 
 export type PropertyValue = string | number | boolean | null | string[];
 
@@ -726,6 +863,7 @@ export type RelationConfig = {
   twoWay: boolean;
   reversePropertyId: Uuid | null;
   limit: "one" | "many";
+  filter?: FilterNode | null;
 };
 
 export type RelationConfigInput = {
@@ -733,6 +871,7 @@ export type RelationConfigInput = {
   twoWay?: boolean;
   reversePropertyId?: Uuid | null;
   limit?: "one" | "many";
+  filter?: FilterNode | null;
 };
 
 export type RelativeDate = {
@@ -867,8 +1006,8 @@ export type ThreadAnchor = { quote: string; prefix: string; suffix: string };
 
 export type ThreadAnchorInput = { quote: string; prefix?: string; suffix?: string };
 
-// note: context for the next reader, kept quietly beside the text. comment: expects an answer.
-export type ThreadKind = "note" | "comment";
+// note: context for the next reader, kept quietly beside the text. comment: expects an answer. edit: a passage an agent wrote that no person has reviewed yet; resolving it keeps the text. Edits are recorded by Lydie, never created by callers.
+export type ThreadKind = "note" | "comment" | "edit";
 
 export type ThreadReply = {
   id: Uuid;
@@ -975,12 +1114,14 @@ export type ViewLayout = {
   cardSize?: number;
   cover?: { type: "property"; propertyId: PropertyRef } | { type: "pageContent" } | null;
   coverFit?: "cover" | "contain";
+  coverStyle?: "flat" | "book" | "cassette";
   coverAspectRatio?: number;
   markers?: "bullet" | "number" | "none";
   calendarPropertyId?: PropertyRef;
   calendarMode?: "month" | "week";
   showWeekends?: boolean;
   colorColumns?: boolean;
+  chart?: ChartSettings;
 };
 
 export type ViewLayoutInput = {
@@ -989,12 +1130,14 @@ export type ViewLayoutInput = {
   cardSize?: number;
   cover?: { type: "property"; propertyId: PropertyRef } | { type: "pageContent" } | null;
   coverFit?: "cover" | "contain";
+  coverStyle?: "flat" | "book" | "cassette";
   coverAspectRatio?: number;
   markers?: "bullet" | "number" | "none";
   calendarPropertyId?: PropertyRef;
   calendarMode?: "month" | "week";
   showWeekends?: boolean;
   colorColumns?: boolean;
+  chart?: ChartSettingsInput;
 };
 
 // A view's id or name (case-insensitive).
@@ -1022,9 +1165,7 @@ export type ViewRow = {
   computed: Record<string, unknown>;
 };
 
-export type ViewType = "table" | "board" | "list" | "calendar";
-
-export type WallDoodle = { id: string; shape: "circle" | "squircle"; image: string };
+export type ViewType = "table" | "board" | "list" | "calendar" | "chart";
 
 export type Warning = { code: "no_match" | "ambiguous_match"; message: string; editIndex?: number };
 
@@ -1039,7 +1180,7 @@ export type WorkspaceRole = "owner" | "admin" | "member" | "guest";
 export type WorkspaceSummary = {
   id: WorkspaceId;
   name: string;
-  slug: string;
+  slug: string | null;
   image: string | null;
   role: WorkspaceRole;
   createdAt: Timestamp;
@@ -1211,13 +1352,18 @@ export type ApiOperations = {
   // POST /databases/{databaseId}/schema: Change a database's properties
   "database.changeSchema": {
     input: { databaseId: Uuid } & {
-      add?: { name: string; type: PropertyType; key?: string; config?: PropertyConfigSpecInput }[];
+      add?: {
+        name: string;
+        type: PropertyType;
+        key?: string;
+        config?: PropertyConfigAgentSpecInput;
+      }[];
       update?: {
         property: PropertyRef;
         name?: string;
         type?: PropertyType;
         key?: string;
-        config?: PropertyConfigSpecInput;
+        config?: PropertyConfigAgentSpecInput;
       }[];
       remove?: PropertyRef[];
     };
@@ -1245,6 +1391,7 @@ export type ApiOperations = {
       beforeId?: Uuid;
       sortKey?: SortKey;
       viewType?: ViewType;
+      rows?: DatabaseRows;
       titlePropertyId?: Uuid;
       viewId?: Uuid;
     };
@@ -1341,6 +1488,11 @@ export type ApiOperations = {
     input: { id: Uuid } & { afterId?: Uuid; beforeId?: Uuid; sortKey?: SortKey };
     output: DatabaseView;
   };
+  // POST /database-rows/{rowId}/press: Press a button
+  "database.pressButton": {
+    input: { rowId: Uuid } & { propertyId: Uuid };
+    output: { changed: Uuid[]; created: Uuid[] };
+  };
   // POST /databases/{databaseId}/query: Query a database
   "database.query": {
     input: { databaseId: Uuid } & {
@@ -1403,7 +1555,13 @@ export type ApiOperations = {
   };
   // PATCH /databases/{id}: Update database settings
   "database.update": {
-    input: { id: Uuid } & { filter?: FilterNode | null; templateIds?: Uuid[] };
+    input: { id: Uuid } & {
+      filter?: FilterNode | null;
+      templateIds?: Uuid[];
+      source?: DatabaseSourceInput | null;
+      pageLayouts?: PageLayoutsInput | null;
+      automations?: AutomationInput[] | null;
+    };
     output: Database;
   };
   // PATCH /database-properties/{propertyId}/options/{optionId}: Rename or recolour a select option
@@ -1563,23 +1721,6 @@ export type ApiOperations = {
   "doc.updateBody": {
     input: { id: Uuid } & { markdown?: string; edits?: BodyEditInput[]; expectedVersion?: string };
     output: { document: Document; version: string; warnings: Warning[] };
-  };
-  // GET /doodles/wall: List shared doodles
-  "doodle.list": {
-    input: { yours?: string };
-    output: {
-      doodles: WallDoodle[];
-      yours: { id: string; shape: "circle" | "squircle"; image: string; approved: boolean } | null;
-    };
-  };
-  // POST /doodles: Share your doodle
-  "doodle.share": {
-    input: {
-      shape?: "circle" | "squircle";
-      pen: "#2747c9" | "#20232b" | "#d93a3a" | "#1f8a5b" | "#6a4bd1" | "#7a4a2a";
-      strokes: number[][][];
-    };
-    output: { id: string; url: string };
   };
   // GET /history/sessions/{sessionId}: List a session's changes
   "history.listBySession": {
@@ -1818,10 +1959,18 @@ export type ApiOperations = {
     };
     output: Teamspace;
   };
+  // POST /workspaces/{workspaceId}/templates/{template}/install: Install a template
+  "template.install": {
+    input: { workspaceId: WorkspaceId; template: "reading-list" | "recipes" } & {
+      parentId?: Uuid | null;
+      teamspaceId?: string | null;
+    };
+    output: { document: Document; documents: number };
+  };
   // POST /documents/{documentId}/threads: Leave a note or a comment
   "thread.create": {
     input: { documentId: Uuid } & {
-      kind?: ThreadKind;
+      kind?: "note" | "comment";
       body: string;
       quote?: string;
       prefix?: string;
@@ -1978,6 +2127,7 @@ export const apiRoutes = {
   "database.moveProperty": { method: "POST", path: "/database-properties/{id}/move", query: [] },
   "database.moveRow": { method: "POST", path: "/database-rows/{rowId}/move", query: [] },
   "database.moveView": { method: "POST", path: "/database-views/{id}/move", query: [] },
+  "database.pressButton": { method: "POST", path: "/database-rows/{rowId}/press", query: [] },
   "database.query": { method: "POST", path: "/databases/{databaseId}/query", query: [] },
   "database.renameProperty": {
     method: "POST",
@@ -2058,8 +2208,6 @@ export const apiRoutes = {
   },
   "doc.update": { method: "PATCH", path: "/documents/{id}", query: [] },
   "doc.updateBody": { method: "PATCH", path: "/documents/{id}/body", query: [] },
-  "doodle.list": { method: "GET", path: "/doodles/wall", query: ["yours"] },
-  "doodle.share": { method: "POST", path: "/doodles", query: [] },
   "history.listBySession": {
     method: "GET",
     path: "/history/sessions/{sessionId}",
@@ -2140,6 +2288,11 @@ export const apiRoutes = {
     query: [],
   },
   "teamspace.update": { method: "PATCH", path: "/teamspaces/{teamspaceId}", query: [] },
+  "template.install": {
+    method: "POST",
+    path: "/workspaces/{workspaceId}/templates/{template}/install",
+    query: [],
+  },
   "thread.create": { method: "POST", path: "/documents/{documentId}/threads", query: [] },
   "thread.delete": { method: "DELETE", path: "/threads/{id}", query: [] },
   "thread.edit": { method: "PATCH", path: "/threads/{id}", query: [] },

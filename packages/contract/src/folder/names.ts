@@ -5,13 +5,18 @@
 // oxlint-disable-next-line no-control-regex
 const ILLEGAL = /[\\/:*?"<>|#^[\]\u0000-\u001f]/g;
 
+// Device names Windows reserves, with or without an extension ("CON", "nul.md", "COM1.txt"). A
+// folder may be synced to Windows, so no name Lydie makes is one of them.
+const RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?=\s*(\.|$))/i;
+
 // A file name for a title: characters Obsidian rejects in names (or that break links) become "-",
-// leading dots and trailing dots/spaces are dropped, long names are cut.
+// leading dots and trailing dots/spaces are dropped, long names are cut, and a reserved Windows
+// device name gets a "-" ("CON" → "CON-").
 export function fileNameFor(title: string): string {
   let name = title.normalize("NFC").replace(ILLEGAL, "-").trim();
   name = name.replace(/^\.+/, "").replace(/[. ]+$/, "");
-  if (name.length > 200) name = name.slice(0, 200).trim();
-  return name || "Untitled";
+  if (name.length > 200) name = name.slice(0, 200).replace(/[.\s]+$/, "");
+  return name.replace(RESERVED, "$1-") || "Untitled";
 }
 
 // The title of a document named `name`, valid for the contract's `Title`.

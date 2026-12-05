@@ -7,6 +7,7 @@ import type {
   DatabaseView,
   FilterNode,
   GroupBy,
+  PageLayouts,
   ViewColumn,
   ViewConfigPatch,
   ViewWindow,
@@ -91,6 +92,32 @@ export function resolveFilterRefs(
   properties: readonly DatabaseProperty[],
 ): FilterNode | null | undefined {
   return node ? resolveFilter(node, propertyIdOf(properties)) : node;
+}
+
+// Page layouts with every property named by its id. The property picking a page's layout holds
+// one kind of page per value: a select or status (or multi-select: any of its values).
+export function resolvePageLayouts(
+  layouts: PageLayouts,
+  properties: readonly DatabaseProperty[],
+): PageLayouts {
+  const id = propertyIdOf(properties);
+  const by = layouts.by === null ? null : id(layouts.by);
+  const byProperty = by ? properties.find((p) => p.id === by) : null;
+  if (byProperty && !["select", "status", "multiSelect"].includes(byProperty.type)) {
+    throw new LydieError(
+      "invalid_input",
+      `Page layouts are picked by a select or status property; ${byProperty.name} is not one`,
+    );
+  }
+  return {
+    by,
+    layouts: layouts.layouts.map((layout) => {
+      const pinned = [...new Set(layout.pinned.map(id))];
+      // Pinned wins over hidden.
+      const hidden = [...new Set(layout.hidden.map(id))].filter((p) => !pinned.includes(p));
+      return { ...layout, match: [...new Set(layout.match)], pinned, hidden };
+    }),
+  };
 }
 
 export function resolveWindow(window: ViewWindow, properties: readonly DatabaseProperty[]) {

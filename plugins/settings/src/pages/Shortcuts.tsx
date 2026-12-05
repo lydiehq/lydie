@@ -37,8 +37,9 @@ function ShortcutRow({ command, commands }: { command: CommandInfo; commands: Co
 
   return (
     <li className="flex flex-col gap-1 px-4 py-2" data-testid="shortcut-row">
-      <div className="flex items-center gap-3 text-sm">
-        <span className="grow text-gray-800">
+      {/* On a phone the title takes its own line: with the three buttons it does not fit. */}
+      <div className="flex items-center gap-3 text-sm max-md:flex-wrap max-md:gap-y-1">
+        <span className="grow text-gray-800 max-md:basis-full">
           {command.title}
           {command.group && <span className="ml-2 text-xs text-gray-400">{command.group}</span>}
         </span>
@@ -49,6 +50,7 @@ function ShortcutRow({ command, commands }: { command: CommandInfo; commands: Co
             // oxlint-disable-next-line jsx-a11y/no-autofocus -- recording starts on click
             autoFocus
             readOnly
+            data-records-keys
             placeholder="Press keys…"
             onBlur={() => setRecording(false)}
             onKeyDown={(event) => {
@@ -166,7 +168,7 @@ export function ShortcutsPage() {
               value={filter}
               onChange={setFilter}
               size="sm"
-              className="w-64 font-normal"
+              className="w-64 max-w-full font-normal"
             />
           }
           actions={

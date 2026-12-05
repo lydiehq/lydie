@@ -32,9 +32,13 @@ export type NodeStoreOptions = CreateStoreOptions & {
 };
 
 // Maps a file inside `app.asar` to its copy in `app.asar.unpacked` (electron-builder `asarUnpack`).
-// Other URLs are returned unchanged.
-export function unpackedAsar(url: URL): URL {
-  return new URL(url.href.replace(/\/app\.asar\//, "/app.asar.unpacked/"));
+// Takes a file URL or a path; a Windows path separates with backslashes (`C:\...\app.asar\...`),
+// and either separator may follow the archive's name. Anything else is returned unchanged.
+export function unpackedAsar(url: URL): URL;
+export function unpackedAsar(path: string): string;
+export function unpackedAsar(location: URL | string): URL | string {
+  const map = (text: string) => text.replace(/([\\/])app\.asar(?=[\\/])/, "$1app.asar.unpacked");
+  return typeof location === "string" ? map(location) : new URL(map(location.href));
 }
 
 // The schema version a database file records, read without PowerSync: opening a newer database

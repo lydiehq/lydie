@@ -40,7 +40,7 @@ test("scrolling, a save and navigating render only the rows that change", async 
   const listeners = new Set<() => void>();
   const handles = new Map<string, unknown>();
   const backend = {
-    info: { mode: "local", workspaceId: "ws", workspaceName: "W", persistent: true },
+    info: { mode: "local", workspaceId: "ws", persistent: true },
     status: { get: () => STATUS, subscribe: () => () => {} },
     query: async () => [],
     live: (name: string, params: Record<string, unknown>) => {

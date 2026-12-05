@@ -9,6 +9,7 @@ import {
 } from "@lydie/editor";
 import type { Editor, JSONContent, SlashCommandItem, WikiLinkSuggestion } from "@lydie/editor";
 import {
+  BlockHandleMenu,
   BoldRegular,
   BulbRegular,
   Button,
@@ -344,7 +345,7 @@ export function EditorDemo() {
         )}
         <div className="flex grow overflow-y-auto scrollbar scrollbar-thumb-gray-200 scrollbar-track-white">
           <div className="mx-auto flex w-full shrink-0 grow flex-col pt-12">
-            <div className="mx-auto w-full max-w-[680px] px-4">
+            <div className="mx-auto w-full max-w-[720px] px-4">
               <h1 className="my-2 py-4 text-[1.75rem] leading-[calc(2/1.75)] font-medium tracking-[-0.05rem] text-gray-950">
                 The Diátaxis Framework: How to Structure Technical Documentation
               </h1>
@@ -380,6 +381,7 @@ export function EditorDemo() {
               )}
               dragHandle={(block) => <DragHandleGrip label={block?.label} />}
               renderTableHandle={(handle) => <TableHandleMenu {...handle} />}
+              renderBlockMenu={(menu) => <BlockHandleMenu {...menu} />}
               renderCodeLanguagePicker={(picker) => <CodeLanguagePicker {...picker} />}
               className="grow"
             />

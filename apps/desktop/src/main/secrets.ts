@@ -14,6 +14,15 @@ export function secureStorageExpected(): boolean {
   return safeStorage.getSelectedStorageBackend() !== "basic_text";
 }
 
+// Shown where a sign-in or an API key cannot be kept. Linux: Chromium picks the keyring from the
+// desktop environment, and finds none on some (a bare window manager, a minimal install), even
+// with one running; `--password-store=gnome-libsecret` (or `kwallet6`) names it.
+const NO_KEYCHAIN =
+  process.platform === "linux"
+    ? "Lydie found no keyring to keep your sign-in in. Install and unlock GNOME Keyring or KWallet " +
+      "(or start Lydie with --password-store=gnome-libsecret), then try again."
+    : "No OS keychain is available for secure storage";
+
 export class SecretStore {
   private values: Record<string, string>;
   private writing: Promise<void> = Promise.resolve();
@@ -28,7 +37,7 @@ export class SecretStore {
 
   private async check() {
     if (!secureStorageExpected() || !(await safeStorage.isAsyncEncryptionAvailable())) {
-      throw new PlatformError("unavailable", "No OS keychain is available for secure storage");
+      throw new PlatformError("unavailable", NO_KEYCHAIN);
     }
   }
 

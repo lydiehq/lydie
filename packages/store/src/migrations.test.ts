@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { uuidFromUlid } from "@lydie/contract";
-import { createRuntime } from "@lydie/runtime";
+import { createRuntime, createSnapshotVersions } from "@lydie/runtime";
 import { PowerSyncDatabase } from "@powersync/node";
 import Database from "better-sqlite3";
 
@@ -94,6 +94,20 @@ describe("migrations", () => {
     expect(sessions).toEqual([]);
     expect(await store.db.getAll("SELECT id FROM op_history")).toHaveLength(1);
     expect(await store.db.getAll("SELECT type FROM activity")).toEqual([{ type: "doc.renamed" }]);
+    // Version 12: snapshots of bodies, for a workspace without a folder.
+    const snapshots = createSnapshotVersions(store.versions);
+    await snapshots.record({
+      documentId: tree[0]!.id,
+      workspaceId: "ws1",
+      before: null,
+      after: "now",
+      actor: "u1",
+      at: "2026-11-30T10:00:00.000Z",
+    });
+    expect((await snapshots.list(tree[0]!.id, 10)).map((v) => v.kind)).toEqual(["auto"]);
+    expect(await store.db.getAll("SELECT markdown FROM document_versions")).toEqual([
+      { markdown: "now" },
+    ]);
     // The dangling ![[Gamma]] embed resolves to the renamed document.
     expect((await store.backlinks(tree[1]!.id)).map((b) => b.kind)).toContain("embed");
   });

@@ -9,6 +9,7 @@ import type { Exports } from "@lydie/runtime";
 import { createMemoryPorts } from "@lydie/runtime/memory";
 import { openNodeStore } from "@lydie/store/node";
 
+import { removeTempDatabases, tempDatabase } from "../../test/temp.ts";
 import { createEventHub, createLocalBackend } from "./local.ts";
 import { handledOperations } from "./registry.ts";
 import { applyLiveEvent, createRemoteBackend } from "./remote.ts";
@@ -20,6 +21,7 @@ const cleanup: (() => Promise<void>)[] = [];
 
 afterEach(async () => {
   for (const fn of cleanup.splice(0).reverse()) await fn();
+  await removeTempDatabases();
 });
 
 type StatusOverride = NonNullable<Parameters<typeof createLocalBackend>[0]["status"]>;
@@ -32,9 +34,8 @@ async function openLocal(
   } = {},
 ) {
   const { exports, ...backendExtra } = extra;
-  const tmp = process.env.TMPDIR ?? "/tmp";
-  const path = `${tmp.replace(/\/$/, "")}/lydie-app-${crypto.randomUUID()}.sqlite`;
-  const store = await openNodeStore({ path });
+  const store = await openNodeStore({ path: tempDatabase() });
+  await store.workspaces.put({ id: WS, name: "Test" });
   const hub = createEventHub();
   const { blob } = createMemoryPorts();
   const runtime = createRuntime({
@@ -50,17 +51,13 @@ async function openLocal(
     runtime,
     blob,
     events: hub,
-    info: { workspaceId: WS, workspaceName: "Test", persistent: true },
+    info: { workspaceId: WS, persistent: true },
     lingerMs: 0,
     ...backendExtra,
   });
   cleanup.push(async () => {
     await backend.close();
     await store.close();
-    for (const suffix of ["", "-wal", "-shm"])
-      await Bun.file(path + suffix)
-        .delete()
-        .catch(() => {});
   });
   return backend;
 }
@@ -116,9 +113,17 @@ for (const [kind, open] of [
       expect(backend.info).toEqual({
         mode: "local",
         workspaceId: WS,
-        workspaceName: "Test",
         persistent: true,
       });
+    });
+
+    test("the workspace's row follows a rename", async () => {
+      const backend = await open();
+      const handle = backend.live("workspace.get", { workspaceId: WS });
+      await waitFor(handle, (s) => s.data[0]?.name === "Test");
+      await backend.ops.workspace.rename({ workspaceId: WS, name: "Work" });
+      const renamed = await waitFor(handle, (s) => s.data[0]?.name === "Work");
+      expect(renamed.data).toEqual([{ id: WS, name: "Work", image: null, slug: null }]);
     });
 
     test("operations and typed errors", async () => {

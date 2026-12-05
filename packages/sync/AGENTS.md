@@ -55,18 +55,34 @@ formatScope, parseScope, hostedDatabaseName(userId), createScopePreference(kv).{
 createHostedBackendParts({ scope, baseUrl, version, secrets, openStore, createRuntime, blob?,
   yjs?: (user, store) => YjsPersistence /* e.g. store.yjs */, session?, fetch?, put?,
   WebSocketPolyfill? }): Promise<HostedParts<R>>   // collab is gated with whenServerHas
+  // createRuntime({ store, actor, user, versions }): pass `versions` to @lydie/runtime's
+  // createRuntime; it is createHostedVersions(session.api)
+createHostedVersions(api, { timeoutMs? (15 s) }): HostedVersions { list, get, restore }
+  // the runtime's `VersionsPort` in a synced window: GET /v1/documents/{id}/versions[/{v}],
+  // POST …/{v}/restore. The server keeps the versions; a restore is merged into the live
+  // document there (collab) and the runtime writes no body and queues no upload for it. get and
+  // restore answer null on 404; no connection or no answer in time is a LydieError("internal",
+  // VERSIONS_OFFLINE), a 401 "forbidden" (sign in again), other errors keep the server's code
+  // and message. Tests: src/versions.test.ts against the fake core (its `bodies`, `versions`,
+  // `addVersion`: list, get and a restore that keeps the replaced body as before_write)
 whenServerHas(store, docId, signal)   // resolves once the page's access row has synced down
   // { user, session, store, runtime, sync, collab, status, backendStatus, needsReopen, start(), close() }
   // throws SignInRequiredError when signed out
 
 // Sync engine
 createHostedSync({ store, api, session, blob?, put?, backoff?, powersync? }): HostedSync
+  // powersync: { retryDelayMs?, crudUploadThrottleMs?, connectTimeoutMs? (30 s) } | false
+  // start() starts uploading before PowerSync connects (uploads go to the API). A connect that
+  // has not returned after connectTimeoutMs means PowerSync's workers are stuck (it does not
+  // wait for the network): the status is "error" with STALLED_MESSAGE and `stalled: true`
+  // unless PowerSync syncs anyway, so the window shows what it has instead of "offline" and
+  // skeletons for good, and the web app can offer to reload its tabs.
   // { connector, attachments, status: Observable<SyncStatus>, rejected, warnings, dismissRejected(ids?),
   //   start(), stop(), flush() }
   // rejected changes are saved in store.meta ("sync_rejected") and come back after a restart
   // until dismissed (LYD-188)
 SyncStatus { state: signed-out|auth-expired|offline|connecting|syncing|synced|error, pendingOperations,
-  pendingUploads, uploading, conflicts, rejected, lastSyncedAt, error, retryAt,
+  pendingUploads, uploading, conflicts, rejected, lastSyncedAt, error, retryAt, stalled,
   awaitingFirstSync /* signed in, not "error", and no full sync since the engine was created
     (PowerSync's lastSyncedAt is older): the window's data may not be here yet */ }
 toBackendStatus(status) -> plugin-api BackendStatus shape; deriveStatus(facts)
@@ -80,7 +96,10 @@ RejectedChange { operationId, operation, input, workspaceId, createdAt, reason, 
 
 // Collab
 createCollab({ api | token, persistence, url?, user?, reconnect?, compactEvery?, flushMs? (500),
-  idleDisconnectMs?, gate?: (docId, signal) => Promise<void>, WebSocketPolyfill? }): Collab
+  idleDisconnectMs?, gate?: (docId, signal) => Promise<void>, signedIn?: Observable<boolean>,
+  WebSocketPolyfill? }): Collab
+  // signedIn: a refused session stops the token retries ("auth-expired") until it is true again,
+  // then every document reconnects (createHostedBackendParts passes the session's)
   // updates are stored merged (Y.mergeUpdates), one append per document at most every flushMs,
   // and at once when the document is released, before whenSynced resolves, on close, and on
   // pagehide or when the page is hidden; compactEvery counts those appends
@@ -88,7 +107,12 @@ createCollab({ api | token, persistence, url?, user?, reconnect?, compactEvery?,
   // (the server has it); so pages created offline or a moment ago are never refused or lost
   // providers use Hocuspocus' sessionAwareness (each one its own session on the server), so a
   // document closed and opened again at once never reaches the closing connection
-  // { open(docId): CollabDocument, status, setUser(user), pushPending(timeoutMs?), close() }
+  // { open(docId): CollabDocument, warm(docId, holdMs?), status, setUser(user), pushPending(timeoutMs?), close() }
+  // warm: opens a document ahead of its being asked for and holds it `holdMs` (10 s), so an
+  // `open` then finds it loaded. Returns nothing when its body is here (a copy stored on this
+  // device, or the server's has arrived), else a promise for when it is; a document the server
+  // lacks (gated) does not resolve it, so callers bound the wait. Hover prefetch and the apps'
+  // background fetch of likely pages (`apps/web/src/warm-bodies.ts`) use it.
 CollabDocument { id, ydoc, awareness, state: Observable<CollabDocState>, loaded, whenSynced(ms?), release() }
 CollabDocState { status: loading|offline|connecting|syncing|synced|unavailable|auth-expired, readOnly,
   level, unsyncedChanges, reason, lastSyncedAt }
@@ -117,8 +141,12 @@ runHandoff(plan, { bodies?: { toYjs, collab? }, storage?, put?, onProgress?, sig
   // `gettingStartedId(target)`, so Home finds it, and its children and attachments follow. Its create
   // goes alone once its parents exist; a target with its own page refuses it and it keeps its id
   // (the server's first outcome per operation id makes a resumed run decide the same).
-  // `result.renamed` lists the ids that changed (source → target), for the app's per-device
-  // settings (LYD-349).
+  // Pages and files another workspace already has (`summary.conflicts`: an earlier move, or one
+  // still running in another tab) are copied again under new ids (`plan.copies`, derived from
+  // the target and the old id, so a resumed run sends the same), with their children, rows,
+  // relation values and attachments following; skipping them left their children refused.
+  // `result.renamed` lists the document ids that changed (source → target), for the app's
+  // per-device settings (LYD-349).
 deterministicUuid(key, time)
 
 // Desktop account service (main process ⇄ renderer; types + name + toWire)
@@ -126,9 +154,12 @@ accountService, AccountServiceContract { state, scope, setScope, signIn, signUp,
   createWorkspace, request, collabToken, sync, retrySync; streams state, sync }, toWire(run) → Wire<T>
 
 // HTTP
-createApiClient({ baseUrl, token, fetch?, version?, onUnauthorized? }), ApiError (kind: network | server
+createApiClient({ baseUrl, token, fetch?, version?, onUnauthorized?, ended? }), ApiError (kind: network | server
   | auth | client; retryable; code from `{ error: { code } }` or Better Auth's `{ code }`),
   request options keepSessionOn401 (a 401 refusing the request, not the session) and timeoutMs
-  (gives up with a "network" error, as if offline; for requests something waits on), backoffDelay, sleep,
+  (gives up with a "network" error, as if offline; for requests something waits on). `ended()`
+  true (the session's state is "expired"): authenticated requests fail at once as a 401 "auth"
+  error without the network, so an open window stops calling the core until the next sign-in.
+  backoffDelay, sleep,
   createMutex
 ```

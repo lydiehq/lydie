@@ -19,6 +19,7 @@ import {
   ContextMenu,
   EmptyState,
   focusRingClass,
+  prefersReducedMotion,
   SyncIndicator,
   WithTooltip,
 } from "@lydie/ui";
@@ -44,7 +45,14 @@ import { ResizeHandle } from "./ResizeHandle.tsx";
 import { SidebarIcon } from "./SidebarIcon.tsx";
 import { hideDragImage, prepareDragImage, tabDrag } from "./tab-drag.ts";
 import type { ActiveTabDrag } from "./tab-drag.ts";
-import { dragStyle, noDragStyle, topRowButtonClass, useTitleBarInset } from "./title-bar.ts";
+import {
+  dragStyle,
+  noDragStyle,
+  TOP_ROW_HEIGHT,
+  topRowButtonClass,
+  topRowPad,
+  useTitleBarInset,
+} from "./title-bar.ts";
 
 export const TAB_MIME = DRAG_TYPES.tab;
 export const DOC_MIME = DRAG_TYPES.doc;
@@ -68,20 +76,43 @@ export function windowOf(layout: Layout, windowId: string) {
   return layout.windows.find((w) => w.id === windowId) ?? layout.windows[0]!;
 }
 
+type Ends = {
+  topLeft: string;
+  topRight: string;
+  top: string[];
+  bottomLeft: string;
+  bottomRight: string;
+};
+
 // The group at the top left (gets the title-bar inset when the sidebar is closed) and at the top
-// right (gets the right-panel toggle).
-function corners(shape: Shape): { topLeft: string; topRight: string } {
-  const walk = (s: Shape, side: "left" | "right"): string => {
+// right (gets the right-panel toggle), and every group along the window's top (their tab rows are
+// as tall as the title bar). The groups at the bottom corners can be in the window's corners.
+function corners(shape: Shape): Ends {
+  const walk = (s: Shape, side: "left" | "right", end: "top" | "bottom" = "top"): string => {
     if (s.type === "group") return s.id;
     const pick =
       s.direction === "row"
         ? side === "left"
           ? s.children[0]!
           : s.children.at(-1)!
-        : s.children[0]!;
-    return walk(pick, side);
+        : end === "top"
+          ? s.children[0]!
+          : s.children.at(-1)!;
+    return walk(pick, side, end);
   };
-  return { topLeft: walk(shape, "left"), topRight: walk(shape, "right") };
+  const top = (s: Shape): string[] =>
+    s.type === "group"
+      ? [s.id]
+      : s.direction === "row"
+        ? s.children.flatMap(top)
+        : top(s.children[0]!);
+  return {
+    topLeft: walk(shape, "left"),
+    topRight: walk(shape, "right"),
+    top: top(shape),
+    bottomLeft: walk(shape, "left", "bottom"),
+    bottomRight: walk(shape, "right", "bottom"),
+  };
 }
 
 // A view stays mounted while its tab moves within a page (to a heading).
@@ -97,30 +128,31 @@ export function WindowLayout() {
     (s) => shapeOf(windowOf(s, host.windowId).root),
     jsonEqual,
   );
+  // The panes the window opens with are here already: none of them arrives.
+  useState(() => {
+    for (const id of groupIds(shape)) seenPanes.add(id);
+  });
   const ends = corners(shape);
   return <NodeView shape={shape} ends={ends} />;
 }
 
-function NodeView({ shape, ends }: { shape: Shape; ends: { topLeft: string; topRight: string } }) {
+function NodeView({ shape, ends }: { shape: Shape; ends: Ends }) {
   if (shape.type === "group") {
     return (
       <GroupView
         groupId={shape.id}
+        top={ends.top.includes(shape.id)}
         topLeft={ends.topLeft === shape.id}
         topRight={ends.topRight === shape.id}
+        bottomLeft={ends.bottomLeft === shape.id}
+        bottomRight={ends.bottomRight === shape.id}
       />
     );
   }
   return <SplitView shape={shape} ends={ends} />;
 }
 
-function SplitView({
-  shape,
-  ends,
-}: {
-  shape: Extract<Shape, { type: "split" }>;
-  ends: { topLeft: string; topRight: string };
-}) {
+function SplitView({ shape, ends }: { shape: Extract<Shape, { type: "split" }>; ends: Ends }) {
   const host = useHostInternal();
   const container = useRef<HTMLDivElement>(null);
   const start = useRef<number[] | null>(null);
@@ -164,13 +196,14 @@ function SplitView({
       );
     }
     children.push(
-      <div
+      <Pane
         key={child.id}
-        className="flex min-h-0 min-w-0"
-        style={{ flex: `${shape.sizes[i] ?? 1} 1 0px` }}
+        id={child.id}
+        arrives={child.type === "group"}
+        size={shape.sizes[i] ?? 1}
       >
         <NodeView shape={child} ends={ends} />
-      </div>,
+      </Pane>,
     );
   });
   return (
@@ -178,6 +211,64 @@ function SplitView({
       ref={container}
       className={clsx("flex min-h-0 min-w-0 grow", row ? "flex-row" : "flex-col")}
     >
+      {children}
+    </div>
+  );
+}
+
+// Panes that have been on screen. One that has not, and is a pane of tabs opened beside another,
+// slides in from its far edge instead of appearing at its full size.
+const seenPanes = new Set<string>();
+const PANE_IN_MS = 340;
+
+function groupIds(shape: Shape): string[] {
+  return shape.type === "group" ? [shape.id] : shape.children.flatMap(groupIds);
+}
+
+function Pane({
+  id,
+  arrives,
+  size,
+  children,
+}: {
+  id: string;
+  // A pane of tabs (not a nested split, whose panes were here before it).
+  arrives: boolean;
+  size: number;
+  children: ReactNode;
+}) {
+  const el = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = el.current;
+    const fresh = arrives && !seenPanes.has(id);
+    seenPanes.add(id);
+    if (!node || !fresh || typeof node.animate !== "function") return;
+    if (prefersReducedMotion()) return;
+    // It comes in from the edge it was opened towards, over its own place: the panes beside it
+    // take their new size at once, so nothing in them is laid out again on every frame.
+    const along = node.parentElement?.classList.contains("flex-col") ? "Y" : "X";
+    const parent = node.parentElement;
+    if (parent) parent.style.overflow = "hidden";
+    const animation = node.animate(
+      [
+        { transform: `translate${along}(28%)`, opacity: 0 },
+        { transform: "none", opacity: 1 },
+      ],
+      { duration: PANE_IN_MS, easing: "cubic-bezier(0.23, 1, 0.32, 1)" },
+    );
+    const done = () => {
+      if (parent) parent.style.overflow = "";
+    };
+    // Cut short (the pane closed again) is not an error.
+    animation.finished.catch(() => {});
+    animation.addEventListener("finish", done);
+    animation.addEventListener("cancel", done);
+    return () => animation.cancel();
+    // Once, when the pane first shows.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <div ref={el} className="flex min-h-0 min-w-0" style={{ flex: `${size} 1 0px` }}>
       {children}
     </div>
   );
@@ -316,12 +407,18 @@ function hasDragData(event: DragEvent) {
 
 const GroupView = memo(function GroupView({
   groupId,
+  top,
   topLeft,
   topRight,
+  bottomLeft,
+  bottomRight,
 }: {
   groupId: string;
+  top: boolean;
   topLeft: boolean;
   topRight: boolean;
+  bottomLeft: boolean;
+  bottomRight: boolean;
 }) {
   const host = useHostInternal();
   const { tabIds, activeTabId } = useGroup(groupId);
@@ -386,6 +483,7 @@ const GroupView = memo(function GroupView({
         tabIds={tabIds}
         activeTabId={activeTabId}
         focused={focused}
+        top={top}
         topLeft={topLeft}
         topRight={topRight}
       />
@@ -396,6 +494,12 @@ const GroupView = memo(function GroupView({
           "surface-depth relative min-h-0 grow overflow-hidden rounded-[10px] bg-surface",
           tabsAtEdge && activeTabId !== null && tabIds[0] === activeTabId && "rounded-tl-none",
         )}
+        // In a corner of the window, the card follows its curve (`--corner-bl` and `--corner-br`
+        // are set by `LydieApp` while nothing is beside the layout on that side).
+        style={{
+          borderBottomLeftRadius: bottomLeft ? "var(--corner-bl, var(--radius-lg))" : undefined,
+          borderBottomRightRadius: bottomRight ? "var(--corner-br, var(--radius-lg))" : undefined,
+        }}
         onDragOver={(event) => {
           if (!hasDragData(event)) return;
           event.preventDefault();
@@ -514,6 +618,7 @@ function TabBar({
   tabIds,
   activeTabId,
   focused,
+  top,
   topLeft,
   topRight,
 }: {
@@ -522,6 +627,8 @@ function TabBar({
   activeTabId: string | null;
   // Whether this group has focus (with splits, its active tab is drawn stronger).
   focused: boolean;
+  // Along the window's top, not under another group.
+  top: boolean;
   topLeft: boolean;
   topRight: boolean;
 }) {
@@ -530,6 +637,10 @@ function TabBar({
   const sidebarOpen = useSyncExternalStore(
     host.shell.subscribe,
     () => host.shell.get().sidebarOpen,
+  );
+  const sidebarWidth = useSyncExternalStore(
+    host.shell.subscribe,
+    () => host.shell.get().sidebarWidth,
   );
   const panelOpen = useSyncExternalStore(host.shell.subscribe, () => host.shell.get().panelOpen);
   const sidebarKeys = useShortcut("core.toggleSidebar");
@@ -555,7 +666,7 @@ function TabBar({
     const added = tabIds.filter((id) => !seen.includes(id) && !tabDrag.landed(id));
     if (added.length > 0) setOpening([...opening.filter((id) => tabIds.includes(id)), ...added]);
     const closed = seen.filter((id) => !tabIds.includes(id) && !host.layout.getTab(id));
-    const stay = matchMedia("(prefers-reduced-motion: reduce)").matches
+    const stay = prefersReducedMotion()
       ? []
       : [...leaving.filter((id) => !tabIds.includes(id)), ...closed];
     setLeaving(stay);
@@ -585,7 +696,7 @@ function TabBar({
   // would run to the tabs' 190px basis, which the row caps far sooner, so it would look abrupt.
   useLayoutEffect(() => {
     const tabs = list.current?.querySelectorAll<HTMLElement>("[role=tab]:not([data-pinned])");
-    if (!settle || !tabs || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!settle || !tabs || prefersReducedMotion()) return;
     // Every width first: an animation already started puts its tab back at the frozen width,
     // which would give the tabs after it more room.
     const widths = [...tabs].map((tab) => [tab, tab.getBoundingClientRect().width] as const);
@@ -597,8 +708,16 @@ function TabBar({
       for (const animation of animations) animation.cancel();
     };
   }, [settle]);
-  // With the sidebar collapsed, the window buttons sit in this row.
-  const insetLeft = topLeft && !sidebarOpen ? inset.left : 0;
+  // With the sidebar collapsed, the window buttons sit in this row. The row gives them the room
+  // the sidebar does not cover: `--sidebar-width` is the sidebar's width as drawn, which `LydieApp`
+  // writes on this row every frame it opens or closes, so the row's buttons and tabs slide with
+  // its edge instead of jumping under the window buttons and back. Until it is written (a row
+  // that has just become the top-left one), the width the sidebar rests at.
+  const insetLeft =
+    topLeft && inset.left > 0
+      ? `max(0px, ${inset.left}px - var(--sidebar-width, ${sidebarOpen ? sidebarWidth : 0}px))`
+      : 0;
+  const pad = top ? topRowPad(inset) : 0;
   const openNewTab = () => host.dispatch({ type: "open", path: HOME_PATH, groupId, mode: "tab" });
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -687,9 +806,15 @@ function TabBar({
     // its empty part opens a new tab.
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions
     <div
-      className="group/tab-row flex h-10 min-w-0 shrink-0 items-center gap-1"
-      style={{ paddingLeft: insetLeft, ...(inset.custom ? dragStyle : {}) }}
+      className="group/tab-row flex min-w-0 shrink-0 items-center gap-1"
+      style={{
+        height: TOP_ROW_HEIGHT + pad,
+        paddingTop: pad,
+        paddingLeft: insetLeft,
+        ...(inset.custom ? dragStyle : {}),
+      }}
       data-testid="tab-bar"
+      data-window-inset={topLeft ? "" : undefined}
       onPointerLeave={release}
       onDoubleClick={(event) => {
         if ((event.target as HTMLElement).dataset.tabBarSpace !== undefined) openNewTab();
@@ -1008,11 +1133,13 @@ const TabButton = memo(function TabButton({
           hideDragImage(event.dataTransfer);
           const el = event.currentTarget;
           const row = [...(el.parentElement?.querySelectorAll("[role=tab]") ?? [])];
+          const frame = el.closest("[data-framed]")?.getBoundingClientRect();
           tabDrag.start({
             tabId,
             groupId,
             index: Math.max(0, row.indexOf(el)),
             rect: el.getBoundingClientRect(),
+            origin: { x: frame?.left ?? 0, y: frame?.top ?? 0 },
             x: event.clientX,
             y: event.clientY,
           });
@@ -1115,7 +1242,7 @@ const TabButton = memo(function TabButton({
           className={clsx(
             "flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden [&_*]:text-clip",
             "[mask-image:linear-gradient(to_right,black_calc(100%_-_var(--tab-fade-end,0px)_-_16px),transparent_calc(100%_-_var(--tab-fade-end,0px)))]",
-            !pinned && (active ? "[--tab-fade-end:12px]" : "group-hover/tab:[--tab-fade-end:12px]"),
+            !pinned && (active ? "[--tab-fade-end:20px]" : "group-hover/tab:[--tab-fade-end:20px]"),
           )}
         >
           {Title && view ? (
@@ -1157,7 +1284,8 @@ const TabButton = memo(function TabButton({
                 variant: "ghost",
                 size: "icon-2xs",
                 className: clsx(
-                  "absolute right-2 text-gray-500 hover:text-gray-800 active:bg-gray-950/8",
+                  // 1px down: level with the title's lowercase, not its capitals.
+                  "absolute right-2 translate-y-px text-gray-500 hover:text-gray-800 active:bg-gray-950/8",
                   active ? "opacity-100" : "opacity-0 group-hover/tab:opacity-100",
                 ),
               })}
@@ -1183,8 +1311,9 @@ function ActiveTabShape({ atEdge, tint }: { atEdge: boolean; tint: string | null
       className="pointer-events-none absolute inset-x-0 -top-[3px] -bottom-[7px] -z-10"
     >
       <TabSide foot={!atEdge} tint={tint} />
+      {/* bg-clip-padding: the top edge over the canvas, as the sides' (`TabSide`). */}
       <span
-        className="absolute inset-y-0 border-t border-(--depth-shine) bg-surface"
+        className="absolute inset-y-0 border-t border-(--depth-shine) bg-surface bg-clip-padding"
         style={{ left: TAB_CORNER, right: TAB_CORNER, ...(tint ? { backgroundColor: tint } : {}) }}
       />
       <TabSide foot right tint={tint} />
@@ -1250,6 +1379,11 @@ function TabSide({ foot, right, tint }: { foot: boolean; right?: boolean; tint: 
         className="fill-surface"
         style={tint ? { fill: tint } : undefined}
       />
+      {/* The card's hairline is a translucent border over the window's canvas (its background
+          stops inside it), so this one is laid over the canvas too: over the tab's fill, and over
+          the card's own hairline where the foot meets it, it would come out lighter and doubled,
+          a visible step at the join and a dark rim round a tinted tab. */}
+      <path d={outline} fill="none" className="stroke-canvas" />
       <path d={outline} fill="none" stroke={`url(#${shine})`} />
     </svg>
   );

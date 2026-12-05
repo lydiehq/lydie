@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import type { Actor } from "@lydie/contract";
 
 import { createMemoryPorts } from "./memory/index.ts";
+import type { Db, Versions, VersionsPort } from "./ports.ts";
 import { createRuntime } from "./runtime.ts";
 import { createMemoryVersionStore, createSnapshotVersions, pruneVersions } from "./versions.ts";
 import type { VersionRecord } from "./versions.ts";
@@ -85,6 +86,94 @@ describe("version history operations", () => {
     ).rejects.toMatchObject({
       code: "not_found",
     });
+  });
+
+  it("calls the provider outside the database's transactions", async () => {
+    const ports = createMemoryPorts();
+    let open = 0;
+    const db: Db = {
+      read: async (fn) => {
+        open++;
+        try {
+          return await ports.db.read(fn);
+        } finally {
+          open--;
+        }
+      },
+      write: async (fn) => {
+        open++;
+        try {
+          return await ports.db.write(fn);
+        } finally {
+          open--;
+        }
+      },
+    };
+    const inside: string[] = [];
+    const watch = <A extends unknown[], T>(name: string, fn: (...args: A) => T) => {
+      return (...args: A): T => {
+        if (open > 0) inside.push(name);
+        return fn(...args);
+      };
+    };
+    const snapshots = createSnapshotVersions(createMemoryVersionStore());
+    const versions: Required<Versions> = {
+      list: watch("list", snapshots.list),
+      get: watch("get", snapshots.get),
+      record: watch("record", snapshots.record),
+      checkpoint: watch("checkpoint", snapshots.checkpoint),
+    };
+    const runtime = createRuntime({ ...ports, db, versions, actor: user });
+    const { ops } = runtime;
+    const doc = await ops.doc.create({ workspaceId: WS, title: "A", markdown: "one" });
+    await runtime.as(agent).doc.updateBody({ id: doc.id, markdown: "two" });
+    const { versions: list } = await ops.doc.listVersions({ id: doc.id });
+    await ops.doc.getVersion({ id: doc.id, versionId: list.at(-1)!.id });
+    await ops.doc.restoreVersion({ id: doc.id, versionId: list.at(-1)!.id });
+    expect(await runtime.history.undo()).toBe(true);
+    expect(inside).toEqual([]);
+  });
+
+  it("restores through a provider that keeps versions elsewhere, without queueing an upload", async () => {
+    const ports = createMemoryPorts();
+    const restores: [string, string][] = [];
+    let n = 0;
+    const versions: VersionsPort = {
+      list: async () => [],
+      get: async () => null,
+      async restore(documentId, versionId) {
+        restores.push([documentId, versionId]);
+        if (versionId === "gone") return null;
+        n++;
+        return { versionId: `v${n}`, previousVersionId: `p${n}`, version: `b${n}` };
+      },
+    };
+    const runtime = createRuntime({ ...ports, versions, actor: user });
+    const doc = await runtime.ops.doc.create({ workspaceId: WS, title: "A", markdown: "now" });
+    const queued = ports.state.oplog.length;
+
+    const result = await runtime.ops.doc.restoreVersion({ id: doc.id, versionId: "old" });
+    expect(result).toEqual({ versionId: "v1", previousVersionId: "p1", version: "b1" });
+    // The server made the change: nothing here, and nothing to upload.
+    expect(ports.state.bodies.get(doc.id)?.markdown).toBe("now");
+    expect(ports.state.oplog).toHaveLength(queued);
+    expect(ports.events.published.at(-1)).toMatchObject({
+      type: "doc.bodyUpdated",
+      data: { id: doc.id, version: "b1" },
+    });
+
+    // Undo restores the version the server kept of the body it replaced, the same way.
+    expect(await runtime.history.undo()).toBe(true);
+    expect(restores).toEqual([
+      [doc.id, "old"],
+      [doc.id, "p1"],
+    ]);
+    expect(ports.state.oplog).toHaveLength(queued);
+
+    const missing = await runtime.ops.doc
+      .restoreVersion({ id: doc.id, versionId: "gone" })
+      .catch((error: unknown) => error);
+    expect(missing).toMatchObject({ code: "not_found" });
   });
 
   it("says so when the backend keeps no versions", async () => {

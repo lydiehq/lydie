@@ -121,59 +121,43 @@ export function IconAction({
 
 type OpenAction = (mode: OpenOptions["mode"]) => void;
 
-// The three ways to open, the same in every card. With the page's `path`, "Open" is a link to it.
-export function OpenButtons({
-  onOpen,
-  label = "Open",
-  path,
-}: {
-  onOpen: OpenAction;
-  label?: string;
-  path?: TabPath | null;
-}) {
+// The same in every card. With the page's `path` it is a link to it. A new tab or the side are for
+// the click's modifiers, as on the link itself.
+export function OpenButton({ onOpen, path }: { onOpen: OpenAction; path?: TabPath | null }) {
   const app = useApp();
-  return (
+  const content = (
     <>
-      {path ? (
-        <PageLink
-          path={path}
-          onOpen={onOpen}
-          className={buttonStyles({ size: "sm", variant: "ghost" })}
-        >
-          <ExternalLinkRegular aria-hidden className="size-3.5" />
-          {label}
-        </PageLink>
-      ) : (
-        <Button
-          size="sm"
-          variant="ghost"
-          onPress={(e) =>
-            onOpen(
-              app.modeFor({
-                metaKey: e.metaKey,
-                ctrlKey: e.ctrlKey,
-                shiftKey: e.shiftKey,
-                altKey: e.altKey,
-              }),
-            )
-          }
-        >
-          <ExternalLinkRegular aria-hidden className="size-3.5" />
-          {label}
-        </Button>
-      )}
-      <Button size="sm" variant="ghost" aria-label="Open in new tab" onPress={() => onOpen("tab")}>
-        New tab
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-label="Open to the side"
-        onPress={() => onOpen("split")}
-      >
-        Side
-      </Button>
+      <ExternalLinkRegular aria-hidden className="size-3.5" />
+      Open
     </>
+  );
+  if (path)
+    return (
+      <PageLink
+        path={path}
+        onOpen={onOpen}
+        className={buttonStyles({ size: "sm", variant: "ghost" })}
+      >
+        {content}
+      </PageLink>
+    );
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      onPress={(e) =>
+        onOpen(
+          app.modeFor({
+            metaKey: e.metaKey,
+            ctrlKey: e.ctrlKey,
+            shiftKey: e.shiftKey,
+            altKey: e.altKey,
+          }),
+        )
+      }
+    >
+      {content}
+    </Button>
   );
 }
 

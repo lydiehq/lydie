@@ -1,5 +1,5 @@
 // The panel's building blocks. Rows have the document tree's form (its `DocumentTree.tsx` rows):
-// 30 px tall in a 32 px slot, rounded-lg, 13 px medium gray-600 names, a 16 px icon in a 20 px box,
+// 30 px tall in a 32 px slot, rounded-lg, 14 px medium gray-600 names, a 16 px icon in a 20 px box,
 // gray-950/3 on hover and /5 while open, its focus ring. Keep the two in step.
 import { TYPE_LABELS, TypeIcon } from "@lydie/plugin-api/databases";
 import type { PropertyType } from "@lydie/plugin-api/databases";

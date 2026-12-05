@@ -52,7 +52,7 @@ const view = {
   },
 } as unknown as DatabaseView;
 const definition = {
-  database: { id: "db" },
+  database: { id: "db", config: {} },
   properties: [property("title", "title"), status],
   views: [view],
 } as unknown as DatabaseDefinition;
@@ -75,7 +75,7 @@ const rows = Array.from({ length: COUNT }, (_, i) => row(i));
 function setup() {
   const handles = new Map<string, unknown>();
   const backend = {
-    info: { mode: "local", workspaceId: "ws", workspaceName: "W", persistent: true },
+    info: { mode: "local", workspaceId: "ws", persistent: true },
     live: (name: string, params: { window?: { limit: number } }) => {
       const key = JSON.stringify([name, params]);
       if (handles.has(key)) return handles.get(key);

@@ -46,7 +46,7 @@ import {
   SHARED_STORAGE_AREA,
 } from "./plugin-storage.ts";
 import { ALL_PERMISSIONS, scopeContribution, scopeServices } from "./scope.ts";
-import { createStore, DISABLED_PLUGINS_KEY } from "./stores.ts";
+import { createStore, pluginEnabled, setPluginEnabled } from "./stores.ts";
 import type { DeviceStorage, Store } from "./stores.ts";
 import { createTabPool } from "./tab-pool.ts";
 import type { TabPool } from "./tab-pool.ts";
@@ -353,8 +353,16 @@ export function createHost(options: HostOptions): Host {
               path,
               ...(state ? { state } : {}),
             });
-      if (openOptions.after) void openOptions.after.then(go, () => {});
-      else go();
+      // Shown beside, not instead: the pane it was opened from is the focused one again.
+      const show =
+        openOptions.focus === false
+          ? () => {
+              go();
+              dispatch({ type: "focusGroup", groupId: group.id });
+            }
+          : go;
+      if (openOptions.after) void openOptions.after.then(show, () => {});
+      else show();
       return;
     }
     // Opening what the active tab already shows just focuses it.
@@ -538,12 +546,17 @@ export function createHost(options: HostOptions): Host {
   // are its own (`appFor`).
 
   const storageListeners = new Map<string, Set<() => void>>();
+  const storageChanged = (key: string) => {
+    for (const listener of [...(storageListeners.get(key) ?? [])]) listener();
+  };
+  // Another window's change reaches this one's listeners as its own would.
+  const offStorage = storage.subscribe?.(storageChanged);
   // One area of device storage, by key prefix; listeners are keyed by the stored (full) key.
   const storageArea = (prefix: string): PluginStorage => ({
     get: <T>(key: string) => storage.get<T>(prefix + key),
     set: (key, value) => {
       storage.set(prefix + key, value);
-      for (const listener of [...(storageListeners.get(prefix + key) ?? [])]) listener();
+      storageChanged(prefix + key);
     },
     subscribe: (key, listener) => {
       let set = storageListeners.get(prefix + key);
@@ -554,7 +567,12 @@ export function createHost(options: HostOptions): Host {
   });
   const sharedStorage = storageArea(pluginStoragePrefix(SHARED_STORAGE_AREA));
 
-  const device: Pick<AppApi, "shortcuts" | "appLock" | "screenCapture"> = {
+  const device: Pick<
+    AppApi,
+    "shortcuts" | "appLock" | "updater" | "screenCapture" | "keepRunning"
+  > = {
+    // A shell without one (the browser, a development build) says so in `capabilities`.
+    ...(platform.capabilities.updater ? { updater: platform.updater } : {}),
     ...(platform.shortcuts
       ? {
           shortcuts: {
@@ -573,6 +591,7 @@ export function createHost(options: HostOptions): Host {
           },
         }
       : {}),
+    ...(platform.keepRunning ? { keepRunning: platform.keepRunning } : {}),
   };
 
   const available = options.available ?? options.plugins;
@@ -589,7 +608,6 @@ export function createHost(options: HostOptions): Host {
   };
   const pluginsApi = {
     list: () => {
-      const disabled = new Set(storage.get<string[]>(DISABLED_PLUGINS_KEY) ?? []);
       return available
         .filter((p) => p.id !== "core")
         .map((p) => {
@@ -598,7 +616,7 @@ export function createHost(options: HostOptions): Host {
             id: p.id,
             name: p.name,
             description: p.description ?? null,
-            enabled: Boolean(p.essential) || !disabled.has(p.id),
+            enabled: pluginEnabled(storage, p),
             essential: Boolean(p.essential),
             permissions: p.permissions ?? [],
             ...(error ? { error } : {}),
@@ -607,16 +625,22 @@ export function createHost(options: HostOptions): Host {
     },
     subscribe: (listener: () => void) => pluginErrors.subscribe(listener),
     setEnabled: (id: string, enabled: boolean) => {
-      const disabled = new Set(storage.get<string[]>(DISABLED_PLUGINS_KEY) ?? []);
-      if (enabled) disabled.delete(id);
-      else disabled.add(id);
-      storage.set(DISABLED_PLUGINS_KEY, [...disabled]);
+      const plugin = available.find((p) => p.id === id);
+      setPluginEnabled(storage, plugin ?? { id }, enabled);
     },
   };
 
   const shared: Omit<
     AppApi,
-    "linkClicks" | "storage" | "services" | "plugins" | "shortcuts" | "appLock" | "screenCapture"
+    | "linkClicks"
+    | "storage"
+    | "services"
+    | "plugins"
+    | "shortcuts"
+    | "appLock"
+    | "updater"
+    | "screenCapture"
+    | "keepRunning"
   > = {
     backend,
     workspace: backend.info,
@@ -635,6 +659,11 @@ export function createHost(options: HostOptions): Host {
     activeTab: activeTabStable,
     subscribeActiveTab,
     setTabState: (tabId, state) => layout.dispatch({ type: "setTabState", tabId, state }),
+    tabs: () =>
+      [...groupsOf(windowOf().root)].flatMap((group) =>
+        group.tabs.flatMap((tab) => tabInfo(tab.id) ?? []),
+      ),
+    navigateTab: (tabId, path) => dispatch({ type: "navigate", tabId, path }),
     historyScope,
     runCommand: (id, args) => runCommand(id, args, "api"),
     formatKeybinding: (binding) => formatKeybinding(binding, mac),
@@ -671,6 +700,7 @@ export function createHost(options: HostOptions): Host {
     setColorScheme: (scheme) => platform.setColorScheme?.(scheme),
     confirm,
     download: (options) => download(platform, options),
+    saveFile: (options) => platform.dialogs.saveFile(options),
     editor: createEditorFacilities(contributions),
   };
 
@@ -1061,6 +1091,8 @@ export function createHost(options: HostOptions): Host {
       documents: { register: register("documentSlot") },
       documentTree: { register: register("documentTree") },
       importers: { register: register("importer") },
+      home: { register: register("home") },
+      layers: { register: register("layer") },
     };
     try {
       const cleanup = plugin.activate(ctx);
@@ -1246,6 +1278,8 @@ export function createHost(options: HostOptions): Host {
     tabInfo,
     dispose() {
       held?.cancel();
+      offStorage?.();
+      keymap.close();
       for (const off of disposers.splice(0).reverse()) off();
       for (const request of confirms.get()) request.resolve(false);
     },

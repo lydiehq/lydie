@@ -31,6 +31,9 @@ import type {
   ThreadsRead,
   ThreadsWrite,
   ViewPatch,
+  WorkspaceRecord,
+  WorkspacesRead,
+  WorkspacesWrite,
 } from "@lydie/runtime";
 import type { CommonPowerSyncDatabase, LockContext } from "@powersync/common";
 
@@ -67,6 +70,7 @@ import {
   toThreadRow,
   toTreeEntry,
   toView,
+  toWorkspace,
   VIEW_COLUMNS,
 } from "./rows.ts";
 import { runViewQuery } from "./views.ts";
@@ -374,6 +378,7 @@ function docsWrite(tx: LockContext): DocsWrite {
       await tx.execute(`DELETE FROM yjs_updates WHERE doc_id IN ${each}`, [list]);
       await tx.execute(`DELETE FROM yjs_snapshots WHERE id IN ${each}`, [list]);
       await tx.execute(`DELETE FROM doc_conflicts WHERE id IN ${each}`, [list]);
+      await tx.execute(`DELETE FROM document_versions WHERE document_id IN ${each}`, [list]);
       await tx.execute(`DELETE FROM documents WHERE id IN ${each}`, [list]);
     },
   };
@@ -619,6 +624,39 @@ function attachments(tx: LockContext): AttachmentsRead & AttachmentsWrite {
       await tx.execute("DELETE FROM attachments WHERE id = ?", [id]);
       await tx.execute("DELETE FROM attachment_uploads WHERE id = ?", [id]);
     },
+  };
+}
+
+const WORKSPACE_PATCH = { name: "name", slug: "slug", updatedAt: "updated_at" } as const;
+
+function workspaces(tx: LockContext): WorkspacesRead & WorkspacesWrite {
+  return {
+    async get(id) {
+      const row = await tx.getOptional<Row>(
+        "SELECT id, name, slug, image, created_at, updated_at FROM workspaces WHERE id = ?",
+        [id],
+      );
+      return row ? toWorkspaceRecord(row) : null;
+    },
+    async update(id, patch) {
+      const sets = (Object.entries(patch) as [keyof typeof WORKSPACE_PATCH, unknown][]).map(
+        ([key, value]) => [WORKSPACE_PATCH[key], value] as const,
+      );
+      if (sets.length === 0) return;
+      await tx.execute(
+        `UPDATE workspaces SET ${sets.map(([column]) => `${column} = ?`).join(", ")} WHERE id = ?`,
+        [...sets.map(([, value]) => value), id],
+      );
+    },
+  };
+}
+
+function toWorkspaceRecord(row: Row): WorkspaceRecord {
+  const at = typeof row.created_at === "string" ? row.created_at : "";
+  return {
+    ...toWorkspace(row),
+    createdAt: at,
+    updatedAt: typeof row.updated_at === "string" ? row.updated_at : at,
   };
 }
 
@@ -1068,6 +1106,7 @@ function readApi(tx: LockContext): DbRead {
     history: history(tx),
     activity: activity(tx),
     databases: databases(tx),
+    workspaces: workspaces(tx),
     search: createSearchPort(tx),
   };
 }
@@ -1095,6 +1134,7 @@ export function createDbPort(db: CommonPowerSyncDatabase, options: DbPortOptions
           history: history(tx),
           activity: activity(tx),
           databases: databases(tx),
+          workspaces: workspaces(tx),
           search: createSearchPort(tx),
           oplog: operationLog(tx, uploadQueue),
           async savepoint(inner) {

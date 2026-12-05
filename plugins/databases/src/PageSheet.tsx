@@ -24,10 +24,14 @@ import {
   ElasticHandle,
   FullscreenRegular,
   LayoutRightRegular,
+  prefersReducedMotion,
   useElasticPanel,
 } from "@lydie/plugin-api/ui";
 import { createContext, use, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentType, ReactNode, RefObject, SyntheticEvent } from "react";
+
+import { PeekContext } from "./peek.ts";
+import type { Peek } from "./peek.ts";
 
 const ENTER_MS = 450;
 const EXIT_MS = 200;
@@ -46,22 +50,8 @@ const BESIDE = 240;
 // As the ••• of a page's breadcrumb bar (editor-view's PageMenu).
 const CONTROL = "text-gray-950/45 hover:text-gray-700";
 
-export type Peek = {
-  // The page open in the panel, or null.
-  docId: string | null;
-  open: (docId: string) => void;
-  // Slides the panel out, as its × does.
-  close: () => void;
-};
-
-const PeekContext = createContext<Peek | null>(null);
 // What a panel covers when it is opened from inside another panel: that panel.
 const ContainerContext = createContext<HTMLElement | null>(null);
-
-// The panel of this collection; null where there is no host (pages then open to the side).
-export function usePeek(): Peek | null {
-  return use(PeekContext);
-}
 
 // `stateKey`: where the tab keeps the open page (a collection's own page). Without it, and in a
 // panel (which is not a tab of the layout), the open page is only kept while mounted.
@@ -89,10 +79,6 @@ export function PageSheetHost({ stateKey, children }: { stateKey?: string; child
     </PeekContext>
   );
 }
-
-const reducedMotion = () =>
-  typeof window.matchMedia === "function" &&
-  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // What an Escape could have changed: the selection, the focus and the open menus.
 function uiSignature(): string {
@@ -130,7 +116,7 @@ function PageSheet({
   const view = useContributions("view").find((v) => matchesPath(v.path, docPath(docId)));
   const [panel, setPanel] = useState<HTMLElement | null>(null);
   const [state, setState] = useState<"entering" | "open" | "closing">(() =>
-    reducedMotion() ? "open" : "entering",
+    prefersReducedMotion() ? "open" : "entering",
   );
   const wrapper = useRef<HTMLDivElement>(null);
   const room = container?.clientWidth ?? 1200;
@@ -211,7 +197,7 @@ function PageSheet({
     const behind = [...container.children].filter(
       (el): el is HTMLElement => el !== self && el instanceof HTMLElement && !el.inert,
     );
-    const animated = !reducedMotion();
+    const animated = !prefersReducedMotion();
     const animations = behind.flatMap((el) => {
       el.inert = true;
       if (!animated || typeof el.animate !== "function") return [];
@@ -246,7 +232,7 @@ function PageSheet({
 
   const close = () => {
     if (state === "closing" || expanding) return;
-    if (reducedMotion()) return onClose();
+    if (prefersReducedMotion()) return onClose();
     setState("closing");
     closeTimer.current = setTimeout(onClose, EXIT_MS);
   };
@@ -295,7 +281,13 @@ function PageSheet({
   const openFull = () => {
     const self = wrapper.current;
     if (expanding || closing) return;
-    if (stacked || !self || !panel || reducedMotion() || typeof self.animate !== "function") {
+    if (
+      stacked ||
+      !self ||
+      !panel ||
+      prefersReducedMotion() ||
+      typeof self.animate !== "function"
+    ) {
       return move("replace");
     }
     setExpanding(true);
@@ -513,7 +505,7 @@ function SheetPage({
   const fadeIn = useRef(swapped);
   useLayoutEffect(() => {
     const el = layer.current;
-    if (!el || typeof el.animate !== "function" || reducedMotion()) return;
+    if (!el || typeof el.animate !== "function" || prefersReducedMotion()) return;
     if (leaving) {
       el.animate([{ opacity: 1 }, { opacity: 0 }], {
         duration: SWAP_MS,

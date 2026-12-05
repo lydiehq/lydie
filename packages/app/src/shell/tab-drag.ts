@@ -16,7 +16,8 @@ export type TabDragStrip = {
   settled: boolean;
 };
 
-// Where the dragged tab is drawn, in viewport coordinates. Changes with every pointer move.
+// Where the dragged tab is drawn (`position: fixed`): in viewport coordinates, or a framed app's
+// own (`origin`). Changes with every pointer move.
 export type TabDragPosition = { left: number; top: number; width: number; docked: boolean };
 
 type Drag = {
@@ -27,6 +28,8 @@ type Drag = {
   // The pointer's offset in the tab where it was picked up.
   grabX: number;
   grabY: number;
+  // Where fixed elements are placed from: the viewport's corner, or a framed app's.
+  origin: { x: number; y: number };
   x: number;
   y: number;
   overGroupId: string | null;
@@ -67,8 +70,8 @@ function emit() {
       };
     }
     const docked = drag.overGroupId !== null;
-    const left = docked ? drag.dockLeft : drag.x - drag.grabX;
-    const top = docked ? drag.dockTop : drag.y - drag.grabY;
+    const left = (docked ? drag.dockLeft : drag.x - drag.grabX) - drag.origin.x;
+    const top = (docked ? drag.dockTop : drag.y - drag.grabY) - drag.origin.y;
     if (!position || position.left !== left || position.top !== top || position.docked !== docked) {
       position = { left, top, width: drag.width, docked };
     }
@@ -123,6 +126,7 @@ export const tabDrag = {
     groupId: string;
     index: number;
     rect: { left: number; top: number; width: number; height: number };
+    origin: { x: number; y: number };
     x: number;
     y: number;
   }) {
@@ -138,6 +142,7 @@ export const tabDrag = {
         height: init.rect.height,
         grabX: init.x - init.rect.left,
         grabY: init.y - init.rect.top,
+        origin: init.origin,
         x: init.x,
         y: init.y,
         overGroupId: init.groupId,

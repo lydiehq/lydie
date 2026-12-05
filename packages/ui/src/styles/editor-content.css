@@ -1,13 +1,19 @@
 /*
  * Document typography, after Linear's: body text close to the headings' contrast, markers as
- * strong as the text, coloured links without an underline, inline code in a bordered chip.
+ * strong as the text, inline code in a bordered chip. Links are Notion's: the text's own colour
+ * over a thin grey underline.
  */
 .editor-content {
   --editor-content-color: var(--color-gray-900);
   --editor-content-heading-color: var(--color-gray-950);
   --editor-content-strong-color: var(--color-gray-950);
-  /* Indigo-700 is a light periwinkle in dark mode (dark.css). */
-  --editor-content-link-color: var(--color-indigo-700);
+  --editor-content-link-color: var(--color-gray-600);
+  --editor-content-link-underline: color-mix(in oklab, var(--color-gray-950) 25%, transparent);
+  --editor-content-link-underline-hover: color-mix(
+    in oklab,
+    var(--color-gray-950) 60%,
+    transparent
+  );
   --editor-content-code-color: var(--color-gray-950);
   --editor-content-code-bg: color-mix(in oklab, var(--color-gray-950) 6%, transparent);
   --editor-content-code-border: color-mix(in oklab, var(--color-gray-950) 14%, transparent);
@@ -20,15 +26,20 @@
   --editor-list-indent: calc(var(--spacing) * 5);
   --editor-list-item-indent: calc(var(--spacing) * 1);
 
+  /* On the dark page the text is as light as the headings: a step dimmer reads as grey there. */
+  :where(.dark) & {
+    --editor-content-color: var(--color-gray-950);
+  }
+
   color: var(--editor-content-color);
-  font-size: var(--editor-font-size, 15px);
+  font-size: var(--editor-font-size, 16px);
   line-height: 1.6;
   /* The app's body sets tabular figures, and Inter's also widen hyphens, commas and periods. */
   font-variant-numeric: normal;
 
   &[data-doc-content] > :not(.doc-block-wide):not([data-doc-block-wide]) {
     width: 100%;
-    max-width: var(--editor-block-max-width, 680px);
+    max-width: var(--editor-block-max-width, 720px);
     margin-inline: auto;
     padding-inline: var(--editor-block-padding-x, 1rem);
   }
@@ -72,7 +83,7 @@
       > table:not([data-editor-widget-table])
     ) {
     width: calc(100% - 2 * var(--editor-block-padding-x, 1rem));
-    max-width: calc(var(--editor-block-max-width, 680px) - 2 * var(--editor-block-padding-x, 1rem));
+    max-width: calc(var(--editor-block-max-width, 720px) - 2 * var(--editor-block-padding-x, 1rem));
     padding-inline: 0;
     overflow-x: auto;
   }
@@ -88,11 +99,29 @@
     padding-right: var(--editor-block-padding-x, 1rem);
   }
 
+  /* The embed itself takes the whole width and its parts start at the text column
+     (`--embed-start`), so a table in it can span the page and scroll sideways from edge to edge,
+     its first column on the text column. Only for an embed that is a block of the page itself:
+     in a row of columns it keeps to its column. */
+  &[data-doc-content]
+    > :not(.doc-block-wide):not([data-doc-block-wide]):has(
+      > [data-type="embed"] [data-embed-bare]
+    ) {
+    padding-inline: 0;
+    --embed-start: var(--editor-content-line-start, var(--editor-block-padding-x, 1rem));
+    --embed-end: var(--editor-block-padding-x, 1rem);
+  }
+
+  [data-embed-bare] :is([data-embed-column], [data-embed-inset]) {
+    margin-left: var(--embed-start, 0px);
+    margin-right: var(--embed-end, 0px);
+  }
+
   /* The text column's width (a full-width page sets `--editor-text-width: none`). */
   [data-embed-bare] [data-embed-column] {
     max-width: var(
       --editor-text-width,
-      calc(var(--editor-block-max-width, 680px) - 2 * var(--editor-block-padding-x, 1rem))
+      calc(var(--editor-block-max-width, 720px) - 2 * var(--editor-block-padding-x, 1rem))
     );
   }
 
@@ -101,7 +130,6 @@
   }
 
   p {
-    font-size: 0.875rem;
     line-height: 1.8;
   }
 
@@ -318,16 +346,20 @@
     margin-top: 0;
   }
 
-  /* Links are told by their colour; the underline shows only on hover. */
-  a:not(:where(:is(h2, h3, h4) *)) {
-    color: var(--editor-content-link-color);
-    text-decoration: none;
+  /* Links are told by their underline. A web link's text is a step lighter than the text around it
+     (not in a heading). What an embed shows (a collection, a file card) styles its own links. */
+  a:not(:where([data-type="embed"] *)) {
+    color: inherit;
+    text-decoration: underline 1px var(--editor-content-link-underline);
     text-underline-offset: 0.2em;
-    text-decoration-thickness: 1px;
   }
 
-  a:hover {
-    text-decoration-line: underline;
+  a:not(:where([data-type="embed"] *, :is(h1, h2, h3, h4, h5, h6) *)) {
+    color: var(--editor-content-link-color);
+  }
+
+  a:not(:where([data-type="embed"] *)):hover {
+    text-decoration-color: var(--editor-content-link-underline-hover);
   }
 
   /* a::before {
@@ -464,10 +496,6 @@
 
   table:not([data-editor-widget-table]) :is(th, td) > * + * {
     margin-top: calc(var(--spacing) * 2);
-  }
-
-  table:not([data-editor-widget-table]) :is(th, td) p {
-    font-size: inherit;
   }
 
   table:not([data-editor-widget-table]) td code {
@@ -897,7 +925,6 @@ active. */
       display: flex;
       align-items: center;
       gap: calc(var(--spacing) * 2);
-      font-size: 0.875rem;
       font-weight: var(--font-weight-medium);
       color: var(--editor-content-heading-color);
     }
@@ -915,23 +942,127 @@ active. */
     }
   }
 
-  /* As a plain link; a page that does not exist yet is muted and keeps a dotted underline. */
-  a[data-type="wiki-link"] {
-    color: var(--editor-content-link-color);
-    text-decoration: none;
-    text-decoration-thickness: 1px;
-    text-underline-offset: 0.2em;
+  /* A Notion toggle (@lydie/editor's toggle view): no box, a chevron beside its first block (the
+     line, a paragraph or a heading), the blocks under it indented and hidden while it is closed.
+     Child combinators throughout, so a toggle inside a toggle has its own state. */
+  [data-type="callout"][data-toggle] {
+    /* A grid, not padding: a top-level block's padding is the text column's (above). */
+    display: grid;
+    grid-template-columns: 1.625rem minmax(0, 1fr);
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    padding: 0;
+
+    > [data-toggle-button] {
+      grid-area: 1 / 1;
+      align-self: start;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 1.375rem;
+      /* One line of the toggle's line: a paragraph's, or its heading's. */
+      height: calc(1em * 1.8);
+      border-radius: 4px;
+      /* As a list's markers. */
+      color: var(--editor-content-marker-color);
+      cursor: pointer;
+
+      &:hover {
+        background-color: color-mix(in oklab, var(--color-gray-950) 6%, transparent);
+      }
+    }
+    &[data-toggle-line="h1"] > [data-toggle-button] {
+      height: calc(var(--text-2xl) * var(--text-2xl--line-height));
+    }
+    &[data-toggle-line="h2"] > [data-toggle-button] {
+      height: calc(var(--text-xl) * var(--text-xl--line-height));
+    }
+    &[data-toggle-line="h3"] > [data-toggle-button] {
+      height: calc(var(--text-lg) * var(--text-lg--line-height));
+    }
+
+    > [data-callout-content] {
+      grid-area: 1 / 2;
+      display: block;
+      margin-top: 0;
+
+      > :first-child {
+        margin-top: 0;
+      }
+      > * + * {
+        margin-top: calc(var(--spacing) * 2);
+      }
+      /* The heading's own level label would sit on the chevron. */
+      > :first-child::before {
+        display: none;
+      }
+    }
+
+    &[data-folded="true"] > [data-callout-content] > :not(:first-child) {
+      display: none;
+    }
+
+    > [data-toggle-empty] {
+      grid-area: 2 / 2;
+      display: none;
+      margin-top: calc(var(--spacing) * 1);
+      padding: 0;
+      line-height: 1.8;
+      color: var(--editor-content-muted-color, var(--color-gray-500));
+      text-align: left;
+      cursor: text;
+    }
+    &[data-folded="false"][data-toggle-bare="true"] > [data-toggle-empty]:not([hidden]) {
+      display: block;
+    }
+  }
+
+  /* Toggles one after another read as a list. */
+  :is([data-toggle], details[data-type="toggle"])
+    + :is([data-toggle], details[data-type="toggle"]) {
+    margin-top: calc(var(--spacing) * 1);
+  }
+
+  /* A toggle outside the editor (share pages, @lydie/connectors-sdk's HTML): a <details>. */
+  details[data-type="toggle"] {
+    > summary {
+      cursor: pointer;
+      line-height: 1.8;
+
+      > :is(h1, h2, h3, h4, h5, h6) {
+        display: inline;
+        margin: 0;
+      }
+      > :is(h1, h2, h3, h4, h5, h6)::before {
+        display: none;
+      }
+    }
+
+    > .toggle-body {
+      padding-left: 1.375rem;
+
+      > * + * {
+        margin-top: calc(var(--spacing) * 2);
+      }
+    }
+  }
+
+  /* A link to a page (`.wikilink` on share pages): the text's colour, a little heavier. One that
+     does not exist yet is muted with a dotted underline. */
+  a:is([data-type="wiki-link"], .wikilink) {
+    color: inherit;
     cursor: pointer;
+
+    &:not(:where(:is(strong, th, h1, h2, h3, h4, h5, h6) *)) {
+      font-weight: var(--font-weight-medium);
+    }
 
     &[data-unresolved="true"] {
       color: var(--editor-content-muted-color);
-      text-decoration-line: underline;
+      text-decoration-color: currentColor;
       text-decoration-style: dotted;
-    }
-
-    &:hover {
-      text-decoration-line: underline;
-      text-decoration-style: solid;
     }
   }
 
@@ -946,8 +1077,10 @@ active. */
     color: var(--editor-content-heading-color);
   }
 
-  /* An embed that brings its own layout (a collection): no box, the full text column. */
-  [data-type="embed"]:has([data-embed-bare]) {
+  /* An embed that brings its own layout (a collection): no box, the full text column. A chart
+     card draws its own box. */
+  [data-type="embed"]:has([data-embed-bare]),
+  [data-type="embed"]:has([data-embed-card]) {
     display: block;
     border: 0;
     border-radius: 0;
@@ -1007,7 +1140,7 @@ active. */
   }
 
   [data-type="math-block"][data-math-view] > [data-math-preview] {
-    font-size: var(--editor-font-size, 15px);
+    font-size: var(--editor-font-size, 16px);
   }
 
   [data-type="math-block"][data-math-view] > [data-math-preview] .katex-display {
@@ -1170,7 +1303,6 @@ active. */
     [data-type="embed"],
     [data-type="raw-block"],
     [data-type="raw-inline"],
-    [data-type="wiki-link"],
     [data-type="footnote-reference"],
     img,
     hr
@@ -1178,6 +1310,12 @@ active. */
   .ProseMirror-selectednode > :is([data-type="embed"], [data-type="raw-block"]) {
     outline: 2px solid color-mix(in oklab, var(--color-blue-500) 50%, transparent);
     outline-offset: 2px;
+  }
+
+  /* A selected (clicked) page link is tinted as selected text, with no ring. */
+  .ProseMirror-selectednode[data-type="wiki-link"] {
+    border-radius: 3px;
+    background-color: color-mix(in oklab, var(--color-blue-500) 18%, transparent);
   }
 
   /* A collection is selected as a node after it is inserted or dropped; it draws no ring. */

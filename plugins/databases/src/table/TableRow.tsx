@@ -3,7 +3,7 @@
 // a cell subscribes to the interaction store only for whether it is selected, so moving the active
 // cell re-renders the two cells it leaves and enters (the outline itself is the overlay's).
 import { docPath, PageLink, useApp } from "@lydie/plugin-api";
-import { PropertyValueView, relatedRows, rowValue } from "@lydie/plugin-api/databases";
+import { ButtonValue, PropertyValueView, relatedRows, rowValue } from "@lydie/plugin-api/databases";
 import type { ViewRow } from "@lydie/plugin-api/databases";
 import { inRect, rectOf, useStoreSelector } from "@lydie/plugin-api/grid";
 import type { GridStore, GridStoreState } from "@lydie/plugin-api/grid";
@@ -16,7 +16,10 @@ import {
   Skeleton,
 } from "@lydie/plugin-api/ui";
 import { memo, useState } from "react";
+import type { ReactNode } from "react";
 
+import { FRESH_ROW, useFreshRow, useFreshStyle } from "../AgentRun.tsx";
+import { useCoarsePointer } from "../coarse-pointer.ts";
 import { useViewContext } from "../context.tsx";
 import { barShare, barWidth } from "../skeleton.tsx";
 import type { Column } from "../view-model.ts";
@@ -50,7 +53,8 @@ type Props = {
   spacer: number;
   top: number;
   height: number;
-  wrap: boolean;
+  // Lines of text a cell shows: more than one when the view wraps and its rows have the room.
+  lines: number;
   draggable: boolean;
   // The page is open in the panel.
   peeked: boolean;
@@ -70,7 +74,7 @@ export const TableRow = memo(function TableRow({
   spacer,
   top,
   height,
-  wrap,
+  lines,
   draggable,
   peeked,
 }: Props) {
@@ -94,7 +98,7 @@ export const TableRow = memo(function TableRow({
         col={col}
         column={column}
         left={frozenLefts[col] ?? LEADING}
-        wrap={wrap}
+        lines={lines}
         peeked={peeked}
       />,
     );
@@ -114,12 +118,14 @@ export const TableRow = memo(function TableRow({
         col={col}
         column={column}
         left={null}
-        wrap={wrap}
+        lines={lines}
         peeked={peeked}
       />,
     );
   }
   const name = row ? row.title || "Untitled" : null;
+  const fresh = useFreshRow(row);
+  const arrival = useFreshStyle(fresh);
   return (
     <div
       role="row"
@@ -127,8 +133,9 @@ export const TableRow = memo(function TableRow({
       aria-selected={picked}
       data-row-id={row?.id}
       data-r={index}
-      className={`group/row absolute left-0 flex ${picked ? "bg-blue-50" : "bg-surface hover:bg-gray-50"} ${dragged ? "opacity-40" : ""}`}
-      style={{ top, height, width: "var(--grid-w)" }}
+      data-fresh={fresh || undefined}
+      className={`group/row absolute left-0 flex ${picked ? "bg-blue-50" : "bg-surface hover:bg-gray-50"} ${dragged ? "opacity-40" : ""} ${fresh ? FRESH_ROW : ""}`}
+      style={{ top, height, width: "var(--grid-w)", ...arrival }}
     >
       <div aria-hidden className="shrink-0" style={{ width: "var(--inset)" }} />
       <div
@@ -153,7 +160,7 @@ export const TableRow = memo(function TableRow({
           role="checkbox"
           aria-checked={picked}
           aria-label={name ? `Select ${name}` : "Select page"}
-          className={`absolute inset-y-0 flex items-center ${picked ? "" : "opacity-0 group-hover/row:opacity-100"}`}
+          className={`absolute inset-y-0 flex items-center ${picked ? "" : "opacity-0 group-hover/row:opacity-100 pointer-coarse:opacity-100"}`}
           style={{ left: SELECT_X }}
         >
           <CheckboxMark isSelected={picked} />
@@ -173,7 +180,8 @@ type CellProps = {
   column: Column;
   // Sticky left offset for a frozen column, null for a scrolling one.
   left: number | null;
-  wrap: boolean;
+  // Lines of text a cell shows: more than one when the view wraps and its rows have the room.
+  lines: number;
   peeked: boolean;
 };
 
@@ -185,14 +193,14 @@ const GridCell = memo(function GridCell({
   col,
   column,
   left,
-  wrap,
+  lines,
   peeked,
 }: CellProps) {
   const selected = useStoreSelector(store, (s) => isSelected(s, index, col));
   const { property } = column;
   const frozen = left !== null;
-  // The "Open" button is mounted only under the pointer: a Button on every row costs frames while
-  // rows are recycled.
+  // The "Open" button is mounted only under the pointer (on every row on a touch screen): a Button
+  // on every row costs frames while rows are recycled.
   const [hovered, setHovered] = useState(false);
   const hover =
     property.type === "title"
@@ -217,40 +225,62 @@ const GridCell = memo(function GridCell({
           className={`h-3 ${property.type === "title" ? barWidth(index) : barShare(index + col)}`}
         />
       ) : property.type === "title" ? (
-        <TitleContent row={row} wrap={wrap} hovered={hovered} peeked={peeked} />
+        <TitleContent row={row} lines={lines} hovered={hovered} peeked={peeked} />
+      ) : property.type === "button" ? (
+        <ButtonValue property={property} rowId={row.id} />
       ) : (
-        <PropertyValueView
-          property={property}
-          value={rowValue(property, row)}
-          related={relatedRows(property, row)}
-          wrap={wrap}
-        />
+        <Wrapped lines={WRAPS.has(property.type) ? lines : 1}>
+          <PropertyValueView
+            property={property}
+            value={rowValue(property, row)}
+            related={relatedRows(property, row)}
+            wrap={lines > 1 && WRAPS.has(property.type)}
+          />
+        </Wrapped>
       )}
     </div>
   );
 });
 
+// Values that are text wrap; pills and chips keep to one line.
+const WRAPS: ReadonlySet<string> = new Set(["text", "url", "email", "phone", "formula"]);
+// Literal classes, for Tailwind.
+const CLAMP: Record<number, string> = {
+  2: "line-clamp-2",
+  4: "line-clamp-4",
+  5: "line-clamp-5",
+};
+
+// Wrapped text ends with an ellipsis on the last line the row holds, never cut through a line.
+function Wrapped({ lines, children }: { lines: number; children: ReactNode }) {
+  if (lines <= 1) return children;
+  return <span className={`min-w-0 ${CLAMP[lines] ?? "line-clamp-2"}`}>{children}</span>;
+}
+
 function TitleContent({
   row,
-  wrap,
+  lines,
   hovered,
   peeked,
 }: {
   row: ViewRow;
-  wrap: boolean;
+  // Lines of text a cell shows: more than one when the view wraps and its rows have the room.
+  lines: number;
   hovered: boolean;
   peeked: boolean;
 }) {
   const name = row.title || "Untitled";
+  // A touch leaves the cell as soon as the finger lifts, so there "Open" is on every row.
+  const coarse = useCoarsePointer();
   return (
     <>
       <span
         data-row-title=""
-        className={`min-w-0 text-gray-900 ${wrap ? "break-words whitespace-pre-wrap" : "truncate"}`}
+        className={`min-w-0 text-gray-900 ${lines > 1 ? `break-words whitespace-pre-wrap ${CLAMP[lines] ?? "line-clamp-2"}` : "truncate"}`}
       >
         {row.title || <span className="text-gray-400">Untitled</span>}
       </span>
-      {(hovered || peeked) && (
+      {(hovered || peeked || coarse) && (
         <span className="ml-auto flex shrink-0 gap-0.5">
           <OpenButton id={row.id} name={name} peeked={peeked} />
         </span>
@@ -259,7 +289,7 @@ function TitleContent({
   );
 }
 
-// Mounted only on the hovered row and the open one, so it can be the real Button and read the
+// Mounted only on the hovered row and the open one (every row on touch), so it can be the real Button and read the
 // view's context. On the open one it closes the panel. Otherwise it is a link to the page: a plain
 // click opens it to the side, a modified one as any link (`linkMode`).
 function OpenButton({ id, name, peeked }: { id: string; name: string; peeked: boolean }) {

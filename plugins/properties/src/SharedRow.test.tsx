@@ -59,7 +59,7 @@ const rows: Record<string, unknown[]> = {
 const executed: { id: string; input: unknown }[] = [];
 
 const backend = {
-  info: { mode: "synced", workspaceId: "ws", workspaceName: "Team", persistent: true },
+  info: { mode: "synced", workspaceId: "ws", persistent: true },
   execute: async (id: string, input: unknown) => {
     executed.push({ id, input });
     return {};

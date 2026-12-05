@@ -11,6 +11,7 @@ import type {
   ViewType,
   ViewWindowInput,
 } from "@lydie/contract";
+import { resolveSchemas } from "@lydie/runtime";
 import type { ViewQuery } from "@lydie/runtime";
 import type { CommonPowerSyncDatabase } from "@powersync/common";
 
@@ -99,6 +100,15 @@ export function createViews(db: CommonPowerSyncDatabase) {
           )
         ).map(toProperty)
       : [];
+    // Collections whose formulas or rollups those targets are, hop by hop (LYD-487).
+    const schemas = await resolveSchemas(properties, targets, async (ids) =>
+      (
+        await read(
+          `SELECT ${PROPERTY_COLUMNS} FROM database_properties WHERE database_id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL ORDER BY sort_key, id`,
+          [JSON.stringify(ids)],
+        )
+      ).map(toProperty),
+    );
     const config = ViewConfig.parse({ ...(saved?.config ?? {}), ...(params.view?.config ?? {}) });
     return {
       type: params.view?.type ?? saved?.type ?? "table",
@@ -107,6 +117,7 @@ export function createViews(db: CommonPowerSyncDatabase) {
         databaseId: database.id,
         properties,
         targets,
+        schemas,
         databaseFilter: database.config.filter,
         templateIds: database.config.templateIds,
         config,
@@ -137,13 +148,13 @@ export function createViews(db: CommonPowerSyncDatabase) {
     // The resolved definition, reused until the schema or views change (row edits only re-query).
     let resolved: { query: ViewQuery; type: ViewType } | null = null;
     // The change counters (derived `doc_parent_versions`) of the databases whose rows the view
-    // shows or reads (relation targets), as of the last run. A write elsewhere in the workspace
-    // leaves them alone, and the view does not re-run for it.
+    // shows or reads (relation targets, and theirs for rollups of rollups), as of the last run. A
+    // write elsewhere in the workspace leaves them alone, and the view does not re-run for it.
     let versions: string | null = null;
     const versionsOf = async (query: ViewQuery) => {
       const parents = [
         query.databaseId,
-        ...query.properties.flatMap((p) =>
+        ...[...query.properties, ...(query.schemas ?? [])].flatMap((p) =>
           p.type === "relation" && p.config.relation ? [p.config.relation.databaseId] : [],
         ),
       ];

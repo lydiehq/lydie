@@ -274,6 +274,10 @@ describe("helpers", () => {
       "heading1",
       "heading2",
       "heading3",
+      // Their keywords hold "heading"; the headings themselves match by title first.
+      "toggleHeading1",
+      "toggleHeading2",
+      "toggleHeading3",
     ]);
   });
 });

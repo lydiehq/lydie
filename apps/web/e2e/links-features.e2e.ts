@@ -182,16 +182,21 @@ describe("link preview and menu", () => {
     await shot("split");
   });
 
-  test("menu buttons open in a new tab and to the side", async () => {
+  test("the menu opens the page here, and offers only open, edit, copy and remove", async () => {
     await note("Gamma", "Gamma body");
     await note("Delta", "Link [[Gamma]] here");
     await link("Gamma").click();
-    await menu().getByRole("button", { name: "Open in new tab" }).click();
-    await until(async () => (await tabs(page).count()) === 2, 3000, "new tab");
-    await tabs(page).filter({ hasText: "Delta" }).click();
-    await link("Gamma").click();
-    await menu().getByRole("button", { name: "Open to the side" }).click();
-    await until(async () => (await paneCount()) === 2, 3000, "split");
+    const open = menu().getByRole("link", { name: "Open" });
+    await open.waitFor();
+    expect(
+      await menu()
+        .getByRole("button")
+        .evaluateAll((buttons) => buttons.map((b) => b.getAttribute("aria-label"))),
+    ).toEqual(["Edit link", "Copy link", "Remove link"]);
+    await shot("menu");
+    await open.click();
+    await until(async () => (await focusedTitle()) === "Gamma", 3000, "opened");
+    expect(await tabs(page).count()).toBe(1);
   });
 
   test("keyboard: Mod+K beside or over a hovered link opens the palette; on a selected link, the menu", async () => {
@@ -250,7 +255,7 @@ describe("link preview and menu", () => {
     ).toBeTrue();
   });
 
-  test("edit a link's target with heading autocomplete, copy, convert and unlink", async () => {
+  test("edit a link's target with heading autocomplete, copy and unlink", async () => {
     await note("Omega", "## First", "a", "## Second", "b");
     await note("Psi", "go [[Omega]] end");
     await link("Omega").click();
@@ -271,13 +276,6 @@ describe("link preview and menu", () => {
     await clickAgain(link("Omega > Second"));
     await menu().getByRole("button", { name: "Copy link" }).click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("[[Omega#Second]]");
-
-    await clickAgain(link("Omega > Second"));
-    await menu().getByRole("button", { name: "Convert to Markdown link" }).click();
-    await activeEditor(page).locator("a[href='Omega.md#Second']").waitFor();
-    await clickAgain(activeEditor(page).locator("a[href='Omega.md#Second']"));
-    await menu().getByRole("button", { name: "Convert to wiki link" }).click();
-    await link("Omega > Second").waitFor();
 
     await clickAgain(link("Omega > Second"));
     await menu().getByRole("button", { name: "Remove link" }).click();
@@ -383,7 +381,258 @@ describe("link preview and menu", () => {
     await embed.getByRole("link", { name: "Open Embedded" }).click();
     await until(async () => (await focusedTitle()) === "Embedded", 3000, "opened");
   });
+
+  test("dragging an uploaded image by the picture moves it, without a copy", async () => {
+    // Listen first: Playwright turns on file chooser interception with a round trip it does not
+    // wait for, so a listener added just before Enter can miss the dialog on a slow machine.
+    const chooser = page.waitForEvent("filechooser");
+    chooser.catch(() => {}); // awaited below; this only keeps an early failure from going unhandled
+    await note("Pictures", "before");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("/image", { delay: 20 });
+    await page
+      .getByRole("listbox", { name: "Insert block" })
+      .getByRole("option", { name: /Image or file/, selected: true })
+      .waitFor();
+    await page.keyboard.press("Enter");
+    await (
+      await chooser
+    ).setFiles({
+      name: "pic.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(PNG, "base64"),
+    });
+    const editor = activeEditor(page);
+    const picture = editor.locator("img[alt='pic.png']");
+    await picture.waitFor();
+    await until(
+      async () =>
+        await picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0),
+      5000,
+      "image loaded",
+    );
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.type("after one");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("after two");
+
+    // Top-level blocks: the embed by its target, the rest by their text.
+    const blocks = () =>
+      editor.evaluate((root) =>
+        [...(root.querySelector(".ProseMirror") ?? root).children].map((block) =>
+          block.querySelector("[data-type=embed]") || block.matches("[data-type=embed]")
+            ? "pic"
+            : (block.textContent ?? ""),
+        ),
+      );
+    expect(await blocks()).toEqual(["before", "pic", "after one", "after two"]);
+
+    // A native drag from the picture itself (not the block handle) to just below "after one".
+    const from = (await picture.boundingBox())!;
+    const to = (await editor.getByText("after one").boundingBox())!;
+    const x = from.x + from.width / 2;
+    const startY = from.y + from.height / 2;
+    const endY = to.y + to.height - 2;
+    await page.mouse.move(x, startY);
+    await page.mouse.down();
+    for (let i = 1; i <= 10; i++) await page.mouse.move(x, startY + ((endY - startY) * i) / 10);
+    await page.mouse.up();
+    await until(async () => (await blocks()).indexOf("pic") === 2, 3000, "moved");
+    expect(await blocks()).toEqual(["before", "after one", "pic", "after two"]);
+    expect(await editor.locator("img").count()).toBe(1);
+  });
+
+  // Uploads files through the slash menu's "Image or file" into a new note.
+  async function upload(
+    title: string,
+    files: { name: string; mimeType: string; buffer: Buffer }[],
+  ) {
+    const chooser = page.waitForEvent("filechooser");
+    chooser.catch(() => {});
+    await note(title, "before");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("/image", { delay: 20 });
+    await page
+      .getByRole("listbox", { name: "Insert block" })
+      .getByRole("option", { name: /Image or file/, selected: true })
+      .waitFor();
+    await page.keyboard.press("Enter");
+    await (await chooser).setFiles(files);
+  }
+
+  test("an uploaded PDF shows its pages, not a page that does not exist", async () => {
+    await upload("Papers", [
+      { name: "spec.pdf", mimeType: "application/pdf", buffer: pdfWithPages(2) },
+    ]);
+    const editor = activeEditor(page);
+    const embed = editor.locator("[data-testid=file-embed][data-kind=pdf]");
+    await embed.waitFor();
+    expect(await embed.innerText()).toMatch(/spec\.pdf\s*PDF · \d+ B/);
+    expect(await embed.getByRole("link", { name: "Download" }).getAttribute("download")).toBe(
+      "spec.pdf",
+    );
+    expect(await editor.innerText()).not.toContain("does not exist yet");
+
+    const viewer = embed.getByTestId("pdf-viewer");
+    await until(async () => (await viewer.getAttribute("data-pages")) === "2", 15_000, "opened");
+    const first = viewer.locator("[data-testid=pdf-page][data-page='1'][data-drawn]");
+    await first.waitFor({ timeout: 15_000 });
+    // pdf.js drew the page's text: dark pixels on the white page.
+    const inked = await first.locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
+      const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+      let dark = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i]! < 100 && data[i + 3]! > 0) dark++;
+      return dark;
+    });
+    expect(inked).toBeGreaterThan(50);
+    await shot("pdf");
+  });
+
+  test("a long PDF draws only the pages near where the reader is", async () => {
+    await upload("Long read", [
+      { name: "long.pdf", mimeType: "application/pdf", buffer: pdfWithPages(12) },
+    ]);
+    const viewer = activeEditor(page).getByTestId("pdf-viewer");
+    await until(async () => (await viewer.getAttribute("data-pages")) === "12", 15_000, "opened");
+    const pageOne = viewer.locator("[data-testid=pdf-page][data-page='1']");
+    await pageOne.and(page.locator("[data-drawn]")).waitFor({ timeout: 15_000 });
+    // To the end: the last page is drawn, the first gives its pixels back but keeps its room.
+    await viewer
+      .locator("> div")
+      .first()
+      .evaluate((box) => (box.scrollTop = box.scrollHeight));
+    await viewer
+      .locator("[data-testid=pdf-page][data-page='12'][data-drawn]")
+      .waitFor({ timeout: 15_000 });
+    await until(
+      async () => (await pageOne.getAttribute("data-drawn")) === null,
+      5000,
+      "page 1 released",
+    );
+    expect(await pageOne.locator("canvas").evaluate((c: HTMLCanvasElement) => c.width)).toBe(0);
+    expect((await pageOne.boundingBox())!.height).toBeGreaterThan(100);
+    // Back to the top: drawn again.
+    await viewer
+      .locator("> div")
+      .first()
+      .evaluate((box) => (box.scrollTop = 0));
+    await pageOne.and(page.locator("[data-drawn]")).waitFor({ timeout: 15_000 });
+  });
+
+  test("a PDF opened at a page stays where the reader scrolled when the window resizes", async () => {
+    await upload("At a page", [
+      { name: "paged.pdf", mimeType: "application/pdf", buffer: pdfWithPages(6) },
+    ]);
+    // Point the embed at page 4.
+    await note("Page link", "![[paged.pdf#page=4]]");
+    const viewer = activeEditor(page).getByTestId("pdf-viewer");
+    const box = viewer.locator("> div").first();
+    const tops = () =>
+      viewer
+        .locator("[data-testid=pdf-page]")
+        .evaluateAll((pages) => pages.map((p) => (p as HTMLElement).offsetTop));
+    await until(
+      async () => {
+        const at = await box.evaluate((b) => b.scrollTop);
+        return at > 0 && at === (await tops())[3];
+      },
+      15_000,
+      "opened at page 4",
+    );
+    await box.evaluate((b) => (b.scrollTop = 0));
+    // Narrower than the page column, so the viewer itself changes width and redraws.
+    const widthBefore = await box.evaluate((b) => b.clientWidth);
+    await page.setViewportSize({ width: 640, height: 800 });
+    await until(
+      async () => (await box.evaluate((b) => b.clientWidth)) < widthBefore,
+      3000,
+      "viewer narrower",
+    );
+    await page.waitForTimeout(500);
+    expect(await box.evaluate((b) => b.scrollTop)).toBe(0);
+  });
+
+  test("other files show a card or a player, and a missing file says so", async () => {
+    await upload("Files", [
+      { name: "notes.zip", mimeType: "application/zip", buffer: Buffer.alloc(2048, 1) },
+      { name: "tone.wav", mimeType: "audio/wav", buffer: silentWav() },
+    ]);
+    const editor = activeEditor(page);
+    const card = editor.locator("[data-testid=file-embed][data-kind=file]");
+    await card.waitFor();
+    expect(await card.innerText()).toMatch(/notes\.zip\s*ZIP · 2 KB/);
+    expect(await card.getByRole("link", { name: "Download" }).getAttribute("download")).toBe(
+      "notes.zip",
+    );
+    const audio = editor.locator("[data-testid=file-embed][data-kind=audio] audio[controls]");
+    await audio.waitFor();
+    expect(await audio.getAttribute("src")).toMatch(/^blob:/);
+    await shot("file-card");
+
+    await note("Missing file", "![[gone.pdf]]");
+    const missing = activeEditor(page).locator("[data-testid=file-embed][data-kind=missing]");
+    await missing.waitFor();
+    expect(await missing.innerText()).toBe("File not found: gone.pdf");
+    expect(await missing.getAttribute("data-embed-card")).toBe("");
+    expect(await activeEditor(page).getByRole("button", { name: "Create note" }).count()).toBe(0);
+
+    // A page whose title looks like a file name is still a page.
+    await note("Notes 1.2", "versioned text");
+    await note("Versions", "![[Notes 1.2]]");
+    await activeEditor(page).getByTestId("embed").getByText("versioned text").waitFor();
+  });
 });
+
+// A PDF of `pages` US-letter pages, each with a line of large text, with a correct xref table.
+function pdfWithPages(pages: number): Buffer {
+  const objects: string[] = [];
+  const kids = Array.from({ length: pages }, (_, i) => `${4 + i * 2} 0 R`).join(" ");
+  objects.push("<< /Type /Catalog /Pages 2 0 R >>");
+  objects.push(`<< /Type /Pages /Kids [${kids}] /Count ${pages} >>`);
+  objects.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+  for (let i = 0; i < pages; i++) {
+    const stream = `BT /F1 48 Tf 72 640 Td (Page ${i + 1} of the spec) Tj ET`;
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`,
+    );
+    objects.push(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+  }
+  let body = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objects.forEach((object, i) => {
+    offsets.push(body.length);
+    body += `${i + 1} 0 obj\n${object}\nendobj\n`;
+  });
+  const xref = body.length;
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) body += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(body, "latin1");
+}
+
+// A tenth of a second of 8 kHz mono silence.
+function silentWav(): Buffer {
+  const samples = 800;
+  const wav = Buffer.alloc(44 + samples);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(36 + samples, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(8000, 24);
+  wav.writeUInt32LE(8000, 28);
+  wav.writeUInt16LE(1, 32);
+  wav.writeUInt16LE(8, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(samples, 40);
+  wav.fill(128, 44);
+  return wav;
+}
+
+// A 240×120 teal PNG.
+const PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAPAAAAB4CAIAAABD1OhwAAAA+UlEQVR42u3SAQkAAAzDsEm51Em/jXMCUVCaaeGNSIChwdBgaDA0hgZDg6HB0GBoDA2GBkODocHQGBoMDYYGQ4OhMTQYGgwNhgZDY2gwNBgaDA2GxtBgaDA0GBoMjaHB0GBoMDSGBkODocHQYGgMDYYGQ4OhwdAYGgwNhgZDg6ExNBgaDA2GBkNjaDA0GBoMDYbG0GBoMDQYGgyNocHQYGgwNBgaQ4OhwdBgaAwNhgZDg6HB0BgaDA2GBkODoTE0GBoMDYYGQ2NoMDQYGgwNhsbQYGgwNBgaDI2hwdBgaDA0GBpDg6HB0GBoDK0ChgZDg6HB0BgaDA23LE9Gl2OWx85OAAAAAElFTkSuQmCC";
 
 describe("slash menu", () => {
   test("filters fuzzily, inserts blocks, and lists the recently used first", async () => {
@@ -571,6 +820,148 @@ describe("outline and backlinks", () => {
   });
 });
 
+describe("page covers", () => {
+  const view = () => page.locator("[data-testid=tab-view][data-focused]");
+  const cover = () => view().getByTestId("page-cover");
+  const picker = () => page.getByTestId("cover-picker");
+  const png = Buffer.from(PNG, "base64");
+  const button = (name: string) => view().getByRole("button", { name, exact: true });
+  const opacity = (name: string) =>
+    button(name).evaluate((el) => Number(getComputedStyle(el.parentElement!).opacity));
+  const image = () => cover().locator("img");
+
+  async function openPicker() {
+    await activeTitle(page).hover();
+    await button("Add cover").click();
+    await picker().waitFor();
+  }
+
+  test("the buttons above the title stay while the pointer goes to them from anywhere on it", async () => {
+    await note("Hover", "Text");
+    const title = (await activeTitle(page).boundingBox())!;
+    const row = (await button("Add icon").boundingBox())!;
+    // Up from the title's far end, which is not under the buttons, and beside the column.
+    for (const x of [title.x + 20, title.x + title.width - 20, title.x - 60]) {
+      await page.mouse.move(title.x + 20, title.y + title.height + 250);
+      await until(async () => (await opacity("Add icon")) === 0, 2000, "hidden away from them");
+      await page.mouse.move(title.x + 20, title.y + 10);
+      await until(async () => (await opacity("Add icon")) === 1, 2000, "shown over the title");
+      for (let y = title.y - 1; y >= row.y; y -= 4) {
+        await page.mouse.move(x, y);
+        // Longer than they wait before hiding.
+        await page.waitForTimeout(350);
+        expect(await opacity("Add icon")).toBe(1);
+        expect((await button("Add icon").boundingBox())!.y).toBe(row.y);
+      }
+    }
+  });
+
+  test("a color or gradient is set at once, the picker stays open, and Mod+Z goes back", async () => {
+    await note("Colors", "Text");
+    await openPicker();
+    await picker().getByRole("option", { name: "Teal", exact: true }).click();
+    await page.locator("[data-cover-color=teal]").waitFor();
+    await picker().getByRole("option", { name: "Dusk", exact: true }).click();
+    await until(
+      async () =>
+        (await cover().evaluate((el) => getComputedStyle(el).backgroundImage)).includes("gradient"),
+      3000,
+      "gradient",
+    );
+    await picker().getByRole("option", { name: "Dusk", selected: true }).waitFor();
+    await shot("cover-gallery");
+    await page.keyboard.press("Escape");
+    await picker().waitFor({ state: "detached" });
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press(`${MOD}+z`);
+    await page.locator("[data-cover-color=teal]").waitFor();
+    await cover().hover();
+    await button("Change cover").click();
+    await picker().getByRole("button", { name: "Remove" }).click();
+    await cover().waitFor({ state: "detached" });
+    await button("Add cover").waitFor();
+  });
+
+  test("an uploaded image is the page's cover, also when its name is taken", async () => {
+    await note("First", "Text");
+    for (const name of ["First", "Second"]) {
+      if (name === "Second") await note(name, "Text");
+      await openPicker();
+      await picker().getByRole("tab", { name: "Upload" }).click();
+      const choosing = page.waitForEvent("filechooser");
+      await picker().getByRole("button", { name: "Choose image…" }).click();
+      const chooser = await choosing;
+      await chooser.setFiles({ name: "notes.pdf", mimeType: "application/pdf", buffer: png });
+      await picker().getByRole("alert").filter({ hasText: "PNG" }).waitFor();
+      const again = page.waitForEvent("filechooser");
+      await picker().getByRole("button", { name: "Choose image…" }).click();
+      await (await again).setFiles({ name: "image.png", mimeType: "image/png", buffer: png });
+      await picker().waitFor({ state: "detached" });
+      await until(
+        () => image().evaluate((el) => (el as HTMLImageElement).naturalWidth > 0),
+        5000,
+        "image shown",
+      );
+      const shown = await cover().getAttribute("data-cover");
+      expect(shown).toBe(name === "First" ? "image.png" : "image 2.png");
+    }
+    await cover().hover();
+    await button("Reposition").click();
+    const box = (await cover().boundingBox())!;
+    await page.mouse.move(box.x + 300, box.y + 150);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 300, box.y + 100, { steps: 4 });
+    await page.mouse.up();
+    await button("Save position").click();
+    await until(
+      async () => (await image().evaluate((el) => el.style.objectPosition)) !== "50% 50%",
+      3000,
+      "repositioned",
+    );
+  });
+
+  test("a link to an image is the cover; one that shows nothing is refused", async () => {
+    await context.route("https://images.example.com/**", (route) =>
+      route.request().url().endsWith("/peak.png")
+        ? route.fulfill({ contentType: "image/png", body: png })
+        : route.fulfill({ contentType: "text/html", body: "<p>A page</p>" }),
+    );
+    await note("Linked", "Text");
+    // From the palette, which opens the picker on the page at that tab.
+    await page.keyboard.press(`${MOD}+k`);
+    await page.keyboard.type("Set page cover");
+    await page.getByRole("option", { name: "Set page cover" }).click();
+    await page.keyboard.type("link to");
+    await page.getByRole("option", { name: "Link to an image…" }).click();
+    const field = picker().getByRole("textbox", { name: "Link to an image" });
+    await field.waitFor();
+    await until(
+      () => field.evaluate((el) => el === document.activeElement),
+      2000,
+      "focus in the field",
+    );
+    await page.keyboard.type("http://images.example.com/peak.png");
+    await page.keyboard.press("Enter");
+    await picker().getByRole("alert").filter({ hasText: "https://" }).waitFor();
+    await field.fill("https://images.example.com/about");
+    await page.keyboard.press("Enter");
+    await picker().getByRole("alert").filter({ hasText: "No image" }).waitFor();
+    await field.fill("images.example.com/peak.png");
+    await page.keyboard.press("Enter");
+    await picker().waitFor({ state: "detached" });
+    expect(await image().getAttribute("src")).toBe("https://images.example.com/peak.png");
+    // Opened with a press on its tab, the field has focus too.
+    await cover().hover();
+    await button("Change cover").click();
+    await picker().getByRole("tab", { name: "Link" }).click();
+    await until(
+      () => field.evaluate((el) => el === document.activeElement),
+      2000,
+      "focus in the field after a press",
+    );
+  });
+});
+
 describe("page icons and quick capture", () => {
   test("an icon set on a page shows in its tab, the switcher and link previews; Mod+Z removes it", async () => {
     await note("Rocket", "Launch plans");
@@ -672,5 +1063,140 @@ describe("mentions", () => {
     });
     await link(today).waitFor();
     await shot("mentions");
+  });
+});
+
+describe("pasting and dropping files", () => {
+  // The page's top-level blocks: an embed by its target, the rest by their text (blank ones left out).
+  const blocks = () =>
+    activeEditor(page).evaluate((root) =>
+      [...(root.querySelector(".ProseMirror") ?? root).children]
+        .map((block) => {
+          const embed = block.matches("[data-type=embed]")
+            ? block
+            : block.querySelector("[data-type=embed]");
+          return embed ? `embed:${embed.getAttribute("data-target")}` : (block.textContent ?? "");
+        })
+        .filter((text) => text.trim() !== ""),
+    );
+
+  const attachmentNames = () =>
+    page.evaluate(async () => {
+      const { host } = (window as any).__lydie;
+      const rows = await host.backend.query("attachment.list", {
+        workspaceId: host.app.workspace.workspaceId,
+      });
+      return rows.map((row: { filename: string }) => row.filename).sort();
+    });
+
+  // Dispatches what the browser sends for a paste or a drop of real files.
+  async function transfer(
+    kind: "paste" | "drop" | "dragover",
+    selector: string,
+    files: { name: string; type: string; base64: string }[],
+    data: Record<string, string> = {},
+    at: "top" | "bottom" = "bottom",
+  ) {
+    return page.evaluate(
+      ({ kind, selector, files, data, at }) => {
+        const transfer = new DataTransfer();
+        for (const file of files) {
+          const bytes = Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0));
+          transfer.items.add(new File([bytes], file.name, { type: file.type }));
+        }
+        for (const [type, value] of Object.entries(data)) transfer.setData(type, value);
+        const target = document.querySelector(selector)!;
+        const box = target.getBoundingClientRect();
+        const init = { bubbles: true, cancelable: true };
+        const event =
+          kind === "paste"
+            ? new ClipboardEvent("paste", { ...init, clipboardData: transfer })
+            : new DragEvent(kind, {
+                ...init,
+                dataTransfer: transfer,
+                clientX: box.left + 4,
+                clientY: at === "top" ? box.top + 2 : box.bottom - 2,
+              });
+        target.dispatchEvent(event);
+        return event.defaultPrevented;
+      },
+      { kind, selector, files, data, at },
+    );
+  }
+
+  const focusedEditor = "[data-testid=tab-view][data-focused] .ProseMirror";
+
+  test("a pasted screenshot is uploaded and shown where the caret is", async () => {
+    await note("Pasted", "first", "second");
+    // The caret at the end of "first" (typing left it at the end of "second").
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("End");
+    await transfer("paste", focusedEditor, [{ name: "image.png", type: "image/png", base64: PNG }]);
+    await activeEditor(page).locator("img[alt='image.png']").waitFor();
+    expect(await blocks()).toEqual(["first", "embed:image.png", "second"]);
+    expect(await attachmentNames()).toEqual(["image.png"]);
+  });
+
+  test("a paste of text that comes with a picture of it pastes the text", async () => {
+    await note("Rich paste", "start");
+    await page.keyboard.press("Enter");
+    await transfer(
+      "paste",
+      focusedEditor,
+      [{ name: "image.png", type: "image/png", base64: PNG }],
+      {
+        "text/html": "<p>Quarterly plan</p>",
+        "text/plain": "Quarterly plan",
+      },
+    );
+    await activeEditor(page).getByText("Quarterly plan").waitFor();
+    expect(await blocks()).toEqual(["start", "Quarterly plan"]);
+    expect(await attachmentNames()).toEqual([]);
+  });
+
+  test("files dropped on a page land between the blocks under the pointer", async () => {
+    await note("Dropped", "alpha", "beta", "gamma");
+    const handled = await transfer(
+      "drop",
+      `${focusedEditor} > :nth-child(1)`,
+      [
+        { name: "one.png", type: "image/png", base64: PNG },
+        { name: "two.png", type: "image/png", base64: PNG },
+      ],
+      {},
+      "bottom",
+    );
+    expect(handled).toBeTrue();
+    await activeEditor(page).locator("img[alt='two.png']").waitFor();
+    expect(await blocks()).toEqual(["alpha", "embed:one.png", "embed:two.png", "beta", "gamma"]);
+
+    // The upper half of a block: before it.
+    await transfer(
+      "drop",
+      `${focusedEditor} > p:last-child`,
+      [{ name: "three.png", type: "image/png", base64: PNG }],
+      {},
+      "top",
+    );
+    await activeEditor(page).locator("img[alt='three.png']").waitFor();
+    expect(await blocks()).toEqual([
+      "alpha",
+      "embed:one.png",
+      "embed:two.png",
+      "beta",
+      "embed:three.png",
+      "gamma",
+    ]);
+  });
+
+  test("a file dropped beside the editor does not replace the app", async () => {
+    await note("Stays", "text");
+    const where = page.url();
+    const file = [{ name: "stray.pdf", type: "application/pdf", base64: btoa("%PDF-1.4") }];
+    // The browser opens a file whose dragover and drop nobody cancels.
+    expect(await transfer("dragover", "[data-testid=app-shell]", file)).toBeTrue();
+    expect(await transfer("drop", "[data-testid=app-shell]", file)).toBeTrue();
+    expect(page.url()).toBe(where);
+    expect(await attachmentNames()).toEqual([]);
   });
 });

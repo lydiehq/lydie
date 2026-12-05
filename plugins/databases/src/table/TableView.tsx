@@ -66,9 +66,14 @@ import type {
   RefObject,
 } from "react";
 
+import { useAgentRows } from "../AgentRun.tsx";
 import { useViewContext } from "../context.tsx";
+import type { CreateRowOp } from "../context.tsx";
 import { useFilterUi } from "../filter-ui.tsx";
+import { scrollParent, shownOf } from "../flow-scroll.ts";
 import { PLACEHOLDERS } from "../skeleton.tsx";
+import { tableFromRows } from "../table-import.ts";
+import { writeTable } from "../table-write.ts";
 import { AnchoredPopover } from "../ui.tsx";
 import {
   allColumns,
@@ -89,9 +94,14 @@ import { FOOTER, SummaryRow } from "./SummaryRow.tsx";
 import { cellId, LEADING, TableRow } from "./TableRow.tsx";
 
 const HEIGHTS = { short: 34, medium: 56, tall: 88, extra: 120 } as const;
+// The lines of text a row of each height holds. Rows do not grow with their text, so wrapped
+// text is cut after these (one line: not wrapped at all).
+const LINES = { short: 1, medium: 2, tall: 4, extra: 5 } as const;
 // The title column stays in place while scrolling sideways. The view config has no setting for
 // more frozen columns; the engine takes any number.
 const FROZEN = 1;
+// In a page, a drag this close to the page's top or bottom edge scrolls it.
+const EDGE = 24;
 const MIN_WIDTH = 60;
 const MAX_WIDTH = 1200;
 
@@ -100,6 +110,8 @@ type ViewWindowGroups = ReturnType<typeof useDatabaseView>["groups"];
 type Write = {
   renames: { id: string; title: string }[];
   updates: Map<string, { rowId: string; set: Record<string, PropertyValue> }>;
+  // New pages (a paste longer than the pages below it).
+  creates?: CreateRowOp[];
 };
 
 // The whole page shows the grabbing hand during a row drag. Returns what puts the cursor back.
@@ -127,7 +139,9 @@ function sameColumns(a: readonly Column[], b: readonly Column[]) {
   );
 }
 
-export function TableView({ maxHeight }: { maxHeight?: number }) {
+// `flow`: embedded in a page. The table is as tall as its pages and scrolls up and down with
+// that page (only sideways inside itself); what it renders follows what the page shows of it.
+export function TableView({ flow = false }: { flow?: boolean }) {
   const ctx = useViewContext();
   const { definition, view, params, databaseId } = ctx;
   const app = useApp();
@@ -139,6 +153,8 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
   const [store] = useState(createGridStore);
   const gridId = `g${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const scroller = useRef<HTMLDivElement>(null);
+  // In a page (`flow`): what scrolls the table up and down.
+  const outer = useRef<HTMLElement | null>(null);
   // A row drag's ghost and the pointer it follows.
   const ghost = useRef<HTMLDivElement>(null);
   const ghostAt = useRef({ x: 0, y: 0 });
@@ -156,7 +172,7 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
   const [widthDrafts, setWidthDrafts] = useState<ReadonlyMap<string, number>>(new Map());
 
   const rowHeight = HEIGHTS[view.config.layout.rowHeight ?? "short"];
-  const wrap = view.config.layout.wrapCells ?? false;
+  const lines = view.config.layout.wrapCells ? LINES[view.config.layout.rowHeight ?? "short"] : 1;
   // The same array while the columns are the same (a filter change emits a new definition and
   // view): rows memoised on it then skip re-rendering until their data changes.
   const shown = useMemo(
@@ -244,10 +260,11 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
   // The data window follows the rendered rows (page-aligned, so it changes rarely).
   const win = useStoreSelector(
     store,
-    (s) => dataWindow(items, s.viewport, shape.total),
+    (s) => dataWindow(items, s.viewport, shape.pending ? undefined : shape.total),
     (a, b) => a.offset === b.offset && a.limit === b.limit,
   );
   const result = useDatabaseView({ ...params, window: win });
+  useAgentRows(result.rows);
   useLayoutEffect(() => {
     if (result.isLoading) return;
     setShape((s) =>
@@ -274,6 +291,13 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
 
   const readScroll = (): Scroll => {
     const el = scroller.current;
+    if (flow && el) {
+      return {
+        ...shownOf(el, outer.current),
+        left: el.scrollLeft,
+        width: viewportSize.current.width,
+      };
+    }
     return {
       top: el?.scrollTop ?? 0,
       left: el?.scrollLeft ?? 0,
@@ -293,12 +317,14 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
       viewportSize.current = { width: el.clientWidth, height: el.clientHeight };
       store.scrolled(readScroll());
     };
+    outer.current = flow ? scrollParent(el) : null;
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
+    if (outer.current) observer.observe(outer.current);
     return () => observer.disconnect();
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- readScroll reads refs only
-  }, [store]);
+  }, [store, flow]);
 
   useLayoutEffect(() => {
     const el = insetProbe.current;
@@ -338,12 +364,22 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
     });
   };
   useEffect(() => () => cancelAnimationFrame(scrollFrame.current), []);
+  // The page's scrolling moves the window too.
+  useEffect(() => {
+    const el = outer.current;
+    if (!flow || !el) return;
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- onScroll reads refs and the store only
+  }, [flow, store]);
 
   function reveal(cell: Cell) {
     const el = scroller.current;
-    const target = store.revealTarget(cell, readScroll());
+    const from = readScroll();
+    const target = store.revealTarget(cell, from);
     if (!el || !target) return;
-    el.scrollTop = target.top;
+    if (flow) outer.current?.scrollBy({ top: target.top - from.top });
+    else el.scrollTop = target.top;
     el.scrollLeft = target.left;
     // Render the new window now, not at the next scroll event.
     store.scrolled(readScroll());
@@ -382,16 +418,17 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
       .catch(failed);
   };
 
-  const write = (label: string, { renames, updates }: Write) => {
-    if (renames.length === 0 && updates.size === 0) return Promise.resolve();
-    if (updates.size > 10_000) {
+  const write = (label: string, { renames, updates, creates = [] }: Write) => {
+    if (renames.length === 0 && updates.size === 0 && creates.length === 0)
+      return Promise.resolve();
+    if (updates.size + creates.length > 10_000) {
       app.notify({
         title: "Too many pages at once",
         description: "Change at most 10,000 pages in one step.",
       });
       return Promise.resolve();
     }
-    if (renames.length === 0)
+    if (renames.length === 0 && creates.length === 0)
       return ops.database
         .setValues({ databaseId, updates: [...updates.values()] }, { label })
         .then(() => {});
@@ -402,6 +439,7 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
           for (const r of renames) await tx.doc.rename(r);
           if (updates.size)
             await tx.database.setValues({ databaseId, updates: [...updates.values()] });
+          for (const input of creates) await tx.database.createRow(input);
         },
         { scope: scope() },
       )
@@ -555,34 +593,77 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
     );
 
   async function paste(selection: GridSelection, matrix: Matrix) {
-    const targets = pasteTargets(selection, matrix, store.getState().size);
-    if (targets.length === 0) return;
-    const top = targets[0]!.row;
-    const bottom = targets.at(-1)!.row;
-    const rows = await rowsBetween(top, bottom);
+    if (await buildFromPaste(matrix)) return;
+    const size = store.getState().size;
+    const targets = pasteTargets(selection, matrix, size);
+    // Lines past the last page become new pages, as a spreadsheet grows. Not in a grouped view,
+    // where it is not clear which group they would join.
+    const rect = rectOf(selection);
+    const extra = grouped ? [] : matrix.slice(Math.max(0, size.rows - rect.top));
+    if (targets.length === 0 && extra.length === 0) return;
+    const pasted = targets.map((t) => ({ col: t.col, text: t.text }));
+    for (const line of extra) line.forEach((text, c) => pasted.push({ col: rect.left + c, text }));
     const lookups = [
       ...new Set(
-        targets.flatMap((t) => {
+        pasted.flatMap((t) => {
           const p = columns[t.col]?.property;
           return p && needsRelationLookup(p, t.text) ? [p] : [];
         }),
       ),
     ];
     const resolvers = await resolversFor(lookups);
-    const w: Write = { renames: [], updates: new Map() };
-    for (const target of targets) {
-      const row = rows[target.row - top];
-      const property = columns[target.col]?.property;
-      if (!row || !property) continue;
-      if (property.type === "title") {
-        const title = target.text.replace(/\s+/g, " ").trim();
-        if (title && title !== row.title) w.renames.push({ id: row.id, title });
-        continue;
+    const w: Write = { renames: [], updates: new Map(), creates: [] };
+    if (targets.length > 0) {
+      const top = targets[0]!.row;
+      const rows = await rowsBetween(top, targets.at(-1)!.row);
+      for (const target of targets) {
+        const row = rows[target.row - top];
+        const property = columns[target.col]?.property;
+        if (!row || !property) continue;
+        if (property.type === "title") {
+          const title = target.text.replace(/\s+/g, " ").trim();
+          if (title && title !== row.title) w.renames.push({ id: row.id, title });
+          continue;
+        }
+        const parsed = parseCell(property, target.text, resolvers);
+        if (parsed) setIn(w, row, property, parsed.value);
       }
-      const parsed = parseCell(property, target.text, resolvers);
-      if (parsed) setIn(w, row, property, parsed.value);
+    }
+    for (const line of extra) {
+      let title: string | undefined;
+      const values: Record<string, PropertyValue> = {};
+      line.forEach((text, c) => {
+        const property = columns[rect.left + c]?.property;
+        if (!property) return;
+        if (property.type === "title") {
+          title = text.replace(/\s+/g, " ").trim() || undefined;
+          return;
+        }
+        const parsed = parseCell(property, text, resolvers);
+        if (parsed && parsed.value !== null) values[property.id] = parsed.value;
+      });
+      if (title === undefined && Object.keys(values).length === 0) continue;
+      w.creates!.push(ctx.rowInput({ ...(title ? { title } : {}), values }));
     }
     await write("Paste", w);
+  }
+
+  // A table pasted into a collection with no pages and no properties but its title builds it:
+  // the first line names the properties (typed from their values), the rest are pages.
+  async function buildFromPaste(matrix: Matrix): Promise<boolean> {
+    if (matrix.length < 2 || Math.max(...matrix.map((r) => r.length)) < 2) return false;
+    if (definition.properties.some((p) => p.type !== "title")) return false;
+    const any = await backend.query("database.view", {
+      databaseId,
+      view: { config: { filter: null, groupBy: null, subGroupBy: null } },
+      window: { offset: 0, limit: 1 },
+    });
+    if (any.some((item) => item.kind === "row")) return false;
+    const table = tableFromRows(matrix);
+    await backend.transaction("Paste table", (tx) => writeTable(tx, definition, table), {
+      scope: scope(),
+    });
+    return true;
   }
 
   async function fill(source: Rect, target: Rect, label = "Fill") {
@@ -712,10 +793,7 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
     const state = store.getState();
     if (state.mode.kind === "editing" || (!rescued && event.target !== scroller.current)) return;
     const command = keyCommand(event, state, {
-      page: Math.max(
-        1,
-        Math.floor((viewportSize.current.height - HEADER - FOOTER) / rowHeight) - 1,
-      ),
+      page: Math.max(1, Math.floor((readScroll().height - HEADER - FOOTER) / rowHeight) - 1),
       editable: (col) => {
         const type = columns[col]?.property.type;
         return type !== undefined && isEditableType(type);
@@ -825,20 +903,27 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
 
   const onPaste = (event: ClipboardEvent<HTMLDivElement>) => {
     const state = store.getState();
-    if (state.mode.kind === "editing" || !state.selection || event.target !== scroller.current)
-      return;
+    // A view without pages has no cell to select: a paste there starts at its first cell.
+    const selection =
+      state.selection ?? (!shape.pending && shape.total === 0 ? single({ row: 0, col: 0 }) : null);
+    if (state.mode.kind === "editing" || !selection || event.target !== scroller.current) return;
     event.preventDefault();
     const matrix = clipboardMatrix({
       html: event.clipboardData.getData("text/html"),
       text: event.clipboardData.getData("text/plain"),
     });
-    void paste(state.selection, matrix).catch(failed);
+    void paste(selection, matrix).catch(failed);
   };
 
   // ---- Pointer gestures (positions from the geometry, not from the cells)
 
-  const hitAt = (clientX: number, clientY: number, box: DOMRect) =>
-    hitTest(geometry, clientX - box.left, clientY - box.top, readScroll());
+  // In a page the grid's box is the whole table and moves with the page: read where it is now,
+  // and nothing of it is scrolled away inside it.
+  const hitAt = (clientX: number, clientY: number, box: DOMRect) => {
+    if (!flow) return hitTest(geometry, clientX - box.left, clientY - box.top, readScroll());
+    const at = scroller.current?.getBoundingClientRect() ?? box;
+    return hitTest(geometry, clientX - at.left, clientY - at.top, { ...readScroll(), top: 0 });
+  };
 
   // Window listeners for one drag; scrolls when the pointer leaves the body.
   function track(
@@ -849,9 +934,14 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
     if (!el) return;
     const box = el.getBoundingClientRect();
     const move = (event: PointerEvent) => {
-      if (event.clientY < box.top + HEADER) el.scrollTop -= rowHeight;
+      if (flow) {
+        const page = outer.current;
+        const edge = page?.getBoundingClientRect();
+        if (page && edge && event.clientY < edge.top + EDGE) page.scrollTop -= rowHeight;
+        else if (page && edge && event.clientY > edge.bottom - EDGE) page.scrollTop += rowHeight;
+      } else if (event.clientY < box.top + HEADER) el.scrollTop -= rowHeight;
       else if (event.clientY > box.bottom - FOOTER) el.scrollTop += rowHeight;
-      onMove(event, box);
+      onMove(event, flow ? el.getBoundingClientRect() : box);
     };
     const up = (event: PointerEvent) => {
       window.removeEventListener("pointermove", move);
@@ -1153,8 +1243,7 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
         onPaste={onPaste}
         onPointerDown={onPointerDown}
         onClick={onClick}
-        className="relative min-h-0 grow overflow-auto outline-none"
-        style={maxHeight ? { maxHeight } : undefined}
+        className={`relative outline-none ${flow ? "overflow-x-auto overflow-y-hidden" : "min-h-0 grow overflow-auto"}`}
       >
         <div
           ref={content}
@@ -1186,7 +1275,7 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
             columns={columns}
             frozenLefts={frozenLefts}
             geometry={geometry}
-            wrap={wrap}
+            lines={lines}
             manual={manual || grouped}
             peekedId={ctx.peekedId}
             groupProperty={groupProperty}
@@ -1227,8 +1316,10 @@ export function TableView({ maxHeight }: { maxHeight?: number }) {
   );
 }
 
-// The data window for the rendered items: the positions they show, a page either side.
-function dataWindow(items: readonly TableItem[], viewport: Viewport, total: number) {
+// The data window for the rendered items: the positions they show, a page either side. An empty
+// view's total is a total: read as unknown, it asked for another window than a view of a few
+// pages, and undoing to empty and back flipped between the two windows' stale results forever.
+function dataWindow(items: readonly TableItem[], viewport: Viewport, total: number | undefined) {
   let first = Number.POSITIVE_INFINITY;
   let last = 0;
   for (let i = viewport.rowStart; i < viewport.rowEnd; i++) {
@@ -1239,7 +1330,7 @@ function dataWindow(items: readonly TableItem[], viewport: Viewport, total: numb
     }
   }
   if (first === Number.POSITIVE_INFINITY) first = 0;
-  return windowFor(first, Math.max(last, first + 1), total || undefined);
+  return windowFor(first, Math.max(last, first + 1), total);
 }
 
 function sameGroups(a: ViewWindowGroups, b: ViewWindowGroups) {
@@ -1334,7 +1425,7 @@ type BodyProps = {
   columns: readonly Column[];
   frozenLefts: readonly number[];
   geometry: Geometry;
-  wrap: boolean;
+  lines: number;
   manual: boolean;
   peekedId: string | null;
   groupProperty: DatabaseProperty | undefined;
@@ -1352,7 +1443,7 @@ const Body = memo(function Body({
   columns,
   frozenLefts,
   geometry,
-  wrap,
+  lines,
   manual,
   peekedId,
   groupProperty,
@@ -1400,7 +1491,7 @@ const Body = memo(function Body({
         spacer={spacer}
         top={top}
         height={geometry.rowHeight}
-        wrap={wrap}
+        lines={lines}
         draggable={manual}
         peeked={row !== undefined && row.id === peekedId}
       />,

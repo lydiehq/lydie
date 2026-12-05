@@ -1,14 +1,19 @@
 import { z } from "zod";
 
 import {
+  Automation,
   Database,
   DatabaseDefinition,
   DatabaseProperty,
+  DatabaseRows,
   DatabaseSource,
   DatabaseView,
   DefinitionInput,
   FilterNode,
   GroupKey,
+  MAX_AUTOMATIONS,
+  PageLayouts,
+  PropertyConfigAgentInput,
   PropertyConfigInput,
   PropertyKeyName,
   PropertyReference,
@@ -55,7 +60,8 @@ export const databaseCreate = defineOperation({
   description:
     "Creates a database: a document whose children are its rows. With documentId, turns an " +
     "existing document into a database (its children become rows). Starts with a title " +
-    "property and one view.",
+    'property and one view. With rows "records" it is a sheet: its rows have a title and ' +
+    "values but no body and no sub-pages.",
   input: z.object({
     workspaceId: WorkspaceId,
     id: Uuid.optional().describe("Client-minted id of the new database document."),
@@ -75,6 +81,10 @@ export const databaseCreate = defineOperation({
       ),
     ...placement,
     viewType: ViewType.default("table"),
+    rows: DatabaseRows.default("pages").describe(
+      'What a row is: "pages" (each row is a page) or "records" (a sheet: rows without a ' +
+        "body). Not with documentId.",
+    ),
     titlePropertyId: Uuid.optional(),
     viewId: Uuid.optional(),
   }),
@@ -93,20 +103,35 @@ export const databaseUpdate = defineOperation({
   id: "database.update",
   summary: "Update database settings",
   description:
-    "Sets the filter applied to every view, the row templates and the connector rows are synced " +
-    "from (source; null disconnects, the rows stay).",
+    "Sets the filter applied to every view, the row templates and the default one (used by the " +
+    "app's New; null clears it; it must be one of the templates, and leaving it out of " +
+    "templateIds clears it), the connector rows are synced " +
+    "from (source; null disconnects, the rows stay) and the page layouts (which properties a " +
+    "page pins, shows and hides, picked by a select or status value; null: every property " +
+    "shown) and the automations (when a page is added or a value changes, set values or add a " +
+    "page; run inside the operation that set them off, by whoever made it).",
   input: z.object({
     id: Uuid,
     filter: FilterNode.nullable().optional(),
     templateIds: z.array(Uuid).optional(),
+    defaultTemplateId: Uuid.nullable().optional(),
     source: DatabaseSource.nullable().optional(),
+    pageLayouts: PageLayouts.nullable().optional(),
+    automations: z
+      .array(Automation)
+      .max(MAX_AUTOMATIONS)
+      .nullable()
+      .optional()
+      .describe("The collection's automations, all of them (null: none)."),
   }),
   output: Database,
   ...write,
   destructive: false,
   idempotent: true,
   rest: { method: "PATCH", path: "/databases/{id}" },
-  mcp: { none: "The database-wide filter and row templates are set in the app." },
+  mcp: {
+    none: "The database-wide filter, row templates, page layouts and automations are set in the app.",
+  },
   cli: { command: ["db", "update"], args: ["id"] },
 });
 
@@ -634,6 +659,30 @@ export const databaseSetValues = defineOperation({
   cli: { command: ["db", "row", "set"], args: ["databaseId"] },
 });
 
+export const databasePressButton = defineOperation({
+  id: "database.pressButton",
+  summary: "Press a button",
+  description:
+    "Runs a button property's actions on one row, in one step: values set on the row or the rows " +
+    "it links to, rows added in a database. Automations those changes set off run too.",
+  input: z.object({
+    propertyId: Uuid.describe("The button property."),
+    rowId: Uuid.describe("The row it is pressed on."),
+  }),
+  output: z.object({
+    changed: z.array(Uuid).describe("Rows whose values changed."),
+    created: z.array(Uuid).describe("Rows added."),
+  }),
+  scopes: ["docs:write"],
+  destructive: false,
+  idempotent: false,
+  undo: "inverse",
+  composite: true,
+  rest: { method: "POST", path: "/database-rows/{rowId}/press" },
+  mcp: { none: "Buttons are pressed in the app; write_database_rows sets the same values." },
+  cli: { command: ["db", "row", "press"], args: ["rowId", "propertyId"] },
+});
+
 export const databaseMoveRow = defineOperation({
   id: "database.moveRow",
   summary: "Move a database row",
@@ -753,7 +802,8 @@ export const databaseWriteRows = defineOperation({
     "updated (title renames it); delete: true moves it to the trash. values are keyed by property " +
     "id, frontmatter key or name; relation values are row ids; select values are option names " +
     '(new names become options); uniqueId values are numbers (pass 12 or "LYD-12"; new rows ' +
-    "get the next number). unset clears properties. markdown sets the row's page content.",
+    "get the next number). unset clears properties. markdown sets the row's page content " +
+    "(not in a sheet, whose rows have none).",
   input: z.object({
     databaseId: Uuid,
     rows: z
@@ -787,7 +837,8 @@ export const databaseChangeSchema = defineOperation({
   description:
     "Adds, changes and removes properties in one step. update can rename (name), change the type " +
     "(values are converted), the frontmatter key or the config (options, relation, number " +
-    "format, formula expression). Removed properties keep their values in the rows.",
+    "format, formula expression; a button's actions are set in the app). Removed properties " +
+    "keep their values in the rows.",
   input: z.object({
     databaseId: Uuid,
     add: z
@@ -796,7 +847,7 @@ export const databaseChangeSchema = defineOperation({
           name: z.string().trim().min(1).max(200),
           type: PropertyType,
           key: PropertyKeyName.optional(),
-          config: PropertyConfigInput.optional(),
+          config: PropertyConfigAgentInput.optional(),
         }),
       )
       .default([]),
@@ -807,7 +858,7 @@ export const databaseChangeSchema = defineOperation({
           name: z.string().trim().min(1).max(200).optional(),
           type: PropertyType.optional(),
           key: PropertyKeyName.optional(),
-          config: PropertyConfigInput.optional(),
+          config: PropertyConfigAgentInput.optional(),
         }),
       )
       .default([]),

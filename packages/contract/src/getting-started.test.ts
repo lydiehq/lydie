@@ -1,7 +1,12 @@
 import { describe, expect, it } from "bun:test";
 
 import { Uuid } from "./entities.ts";
-import { gettingStarted, gettingStartedId, starterId } from "./getting-started.ts";
+import {
+  gettingStarted,
+  gettingStartedId,
+  gettingStartedInCloud,
+  starterId,
+} from "./getting-started.ts";
 import type { GettingStartedMode, StarterNode } from "./getting-started.ts";
 import { uuidFromUlid } from "./ids.ts";
 
@@ -55,5 +60,52 @@ describe("Getting started content (LYD-313)", () => {
     const tryout = gettingStarted({ mode: "try", today: "2026-11-15" });
     expect(tryout.markdown).toContain("nothing you write here is kept");
     expect(tryout.markdown).not.toContain("**Move to cloud…**");
+  });
+
+  it("leads with bringing notes in and connecting an assistant, except in the try-out", () => {
+    for (const mode of ["browser", "folder", "hosted"] as const) {
+      const { markdown } = gettingStarted({ mode, today: "2026-11-15" });
+      const imports = markdown.indexOf("## Bring your notes in");
+      const assistant = markdown.indexOf("## Connect an AI assistant");
+      expect(imports).toBeGreaterThan(0);
+      expect(imports).toBeLessThan(assistant);
+      expect(assistant).toBeLessThan(markdown.indexOf("## Write"));
+      expect(markdown).toContain("**Settings → Import and export**");
+    }
+    const tryout = gettingStarted({ mode: "try", today: "2026-11-15" });
+    expect(tryout.markdown).not.toContain("## Bring your notes in");
+  });
+
+  it("rewrites a moved browser page for the cloud, keeping what the person changed", () => {
+    const browser = gettingStarted({ mode: "browser", today: "2026-11-15" }).markdown;
+    const hosted = gettingStarted({
+      mode: "hosted",
+      mcpUrl: "https://x.test/mcp",
+      today: "2026-11-15",
+    }).markdown;
+    expect(gettingStartedInCloud(browser, "https://x.test/mcp")).toBe(hosted);
+
+    // Boxes ticked and a line added: those stay, the stale parts still go.
+    const edited = browser.replace("- [ ] Type `/`", "- [x] Type `/`") + "\nMy own line\n";
+    const moved = gettingStartedInCloud(edited, "https://x.test/mcp");
+    expect(moved).toContain("- [x] Type `/`");
+    expect(moved).toContain("My own line");
+    expect(moved).not.toContain("in this browser");
+    expect(moved).not.toContain("**Move to cloud…**");
+    expect(moved).toContain("`https://x.test/mcp`");
+
+    // A page from before the sections moved: the assistant section at the end.
+    const section = browser.slice(
+      browser.indexOf("## Connect an AI assistant"),
+      browser.indexOf("## Write"),
+    );
+    const older = browser.replace(section, "") + "\n" + section.trim() + "\n";
+    const movedOlder = gettingStartedInCloud(older);
+    expect(movedOlder).not.toContain("**Move to cloud…**");
+    expect(movedOlder).toContain("`https://api.lydie.co/mcp`");
+
+    // Rewritten by the person: left alone.
+    const own = "My notes on Lydie.\n";
+    expect(gettingStartedInCloud(own)).toBe(own);
   });
 });

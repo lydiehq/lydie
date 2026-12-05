@@ -20,6 +20,10 @@ composition root.
   database, runtime and Getting started page. The workspace id is minted on
   first run (`localStorage` `lydie:local-workspace`) together with the Getting started page
   (`createGettingStarted`, one transaction, not on the undo stack), which the window opens.
+  Its name is the `workspaces` row in its database (`workspace.get`, `workspace.rename`); the
+  record keeps a copy (`mirrorWorkspaceName`) only so a window of another workspace can list it,
+  and reads it when asked (`browserWorkspace`). A database from before the row gets one with
+  the record's name (`ensureWorkspaceRow`).
 - First run elsewhere (`src/welcome.ts`, LYD-313): a desktop folder window opens
   `backend.info.welcomeDocId` (the main process wrote the page into a new, empty folder). A new
   hosted workspace (`createWorkspace({ gettingStarted: true })`, from "New cloud workspace…" or the
@@ -32,8 +36,28 @@ composition root.
   (`deleteWebDatabaseFiles`; a hosted window does it at once). The next local window mints a new
   workspace; its record names its database (`db`) when the first name is still waiting to be
   deleted. Attachment bytes stay (content-addressed, shared with hosted windows).
+- Where PowerSync shares its workers between tabs (Chromium, Firefox), tabs share them only when
+  they load the same worker file (`assets/worker-<hash>.js`). A tab on an older build (kept by
+  the service worker, or open since before a deploy) keeps its own workers, which hold the
+  database's locks and the sync stream: a tab on the new build then never syncs and its sidebar
+  can stay empty until the old tab is gone. `src/worker-build.ts` (started by `early.ts`, before
+  the database opens) announces each tab's worker on a BroadcastChannel; a tab hearing another
+  worker reloads, so the tab that started last wins. A reload that comes back on yet another
+  build does not reload again. Tabs from before this existed do not listen: the first deploy
+  with it still needs them reloaded by hand.
+- A tab that stops answering (stuck in a worker call, frozen, asleep) while it holds one of
+  PowerSync's cross-tab locks blocks every other tab: they cannot sync, or not even open the
+  database (PowerSync issues #1231, #1130, #785; reproduced in Chromium, LYD-477). Taking the
+  lock over is not safe (a frozen tab may be mid-write), so the way out is the one people found
+  by hand, every tab reloading: `src/reload-tabs.ts` (`listenForReloadAll`, started by `early.ts`
+  before the database opens; `reloadAllTabs`). It is offered as "Reload Lydie tabs" by the
+  account plugin when sync is stuck (`SyncDetails.stuck`, `sync.reloadTabs`) and by the loading
+  screen when opening takes over 20 s (`LydieWeb.tsx`, not in Electron). A frozen tab gets the
+  message when it wakes.
 - Browsers without PowerSync multi-tab support (Safari, iOS, Android) hold a Web Lock: a second tab
-  shows "Lydie is open in another tab" with "Use Lydie here" (`src/single-tab.ts`).
+  shows "Lydie is open in another tab" with "Use Lydie here" (`src/single-tab.ts`). A page coming
+  back from a provider sign-in (`?login=`) takes the lock over at once: the tab that left may
+  still hold it, and the token it brings lasts three minutes.
 - When OPFS is missing the store runs in memory: the sidebar says so, and the Getting started page
   is created again on every start.
 - The local database asks for `navigator.storage.persist()` once open (not in embed or benchmark).
@@ -52,10 +76,15 @@ composition root.
   app uses the same ones. `vite.config.ts` adds `startupPreloads()` (`vite-startup.ts`), which only
   this app's own `index.html` needs.
 
-## The try-out (`src/try.tsx`, exported as `@lydie/web/try`)
+## The try-outs (`src/try.tsx`, exported as `@lydie/web/try`)
 
-`mountTry(element, { appUrl, about, show })` starts the whole app inside a page that is not the
-app (the marketing site's home page, which paints a captured copy of the shell first).
+The whole app inside a page that is not the app, on a workspace in memory (`startTry`). Two kinds:
+`mountTry`, where the app is the page, and `mountTemplateTry`, where it is a box on the page with a
+template in it.
+
+### The app is the page: `mountTry(element, { appUrl, about, show })`
+
+The page paints a captured copy of the shell first.
 
 - The page's own content (`about`, an element) becomes the first tab, "About Lydie" (path
   `/about`, with a sidebar item above Home). It is moved into the tab, not copied, so its scroll
@@ -73,6 +102,43 @@ app (the marketing site's home page, which paints a captured copy of the shell f
 - The page brings the app's stylesheet (`@lydie/web/styles.css`); `try.tsx` imports none.
 - Narrow pages (`NARROW`, under 768 px) start with the sidebar collapsed.
 
+### A template in a box: `mountTemplateTry(element, { slug, appUrl, stylesheet, theme? })`
+
+Installs the template (`template.install`, not on the undo stack), opens its top page with the
+sidebar closed, and shows a banner whose button goes to `<appUrl>/template/<slug>`, the real
+install. Resolves once the page and its collection have painted; until then the page keeps the box
+hidden but laid out. Memory only, as above. `tryPlugins` (`src/plugins.ts`) leaves out what needs an
+account, talks to us or brings a person's notes in.
+
+The app was written to have the document to itself. What keeps it and the page apart:
+
+- **Styles** (`scope-css.ts`, `scopedAppCss` from `@lydie/web/vite`): the page has a CSS file that
+  imports `@lydie/web/styles.css`, and the build rewrites it to apply only in the app's box and to
+  what the app adds to the body (menus, dialogs, drag images). It uses a native `@scope`, so every
+  selector keeps its specificity. Rules for the document (`:root`, `html`, `body`, `.dark`) go to
+  those elements instead. The page passes the file's URL (`?url`) as `stylesheet`; it is loaded
+  after `markPage` (`src/embed.ts`) has marked the body's own children, or it would style them.
+  Stylesheets that come with lazy chunks (KaTeX's) are not scoped: they must use class names of
+  their own. `canEmbed()` is false in browsers without `@scope`.
+- **Keys** (`keepKeysInside`): the app's window-wide shortcuts hear keys only while the last press
+  or focus was in the app.
+- **Places**: `LydieApp`'s `framed` (`packages/app/AGENTS.md`, "Framed").
+- It takes over the page's `dark` class on `<html>` (the settings plugin's theme).
+
+Any page that does this needs `'wasm-unsafe-eval'` if it has a `script-src`, and
+`worker-src 'self' blob:`. Test: `bun run test:e2e:try` (`e2e/try-page` is a page whose styles clash
+with the app's on purpose; also run it with `BROWSER=webkit`) and `scope-css.test.ts`.
+
+## Hosted bodies ahead of time
+
+A hosted page's body is not in the synced metadata: it comes from the collab service the first
+time the page is opened on a device and is stored there from then on. `src/warm-bodies.ts`
+(`warmBodies(backend, collab)`, started by both hosted compositions) fetches the likely ones in
+the background once the window is synced: the workspace's top level, then the 25 most recently
+edited pages, 40 at most, one at a time through `collab.warm` (5 s each at most). Opening any of
+them then reads this device's copy. Hover and press prefetch (`prefetchDoc`) cover the rest
+through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
+
 ## Bundle splitting
 
 - Hosted-only code (the sync engine, the collab pool, the hand-off, Yjs) is reached only through
@@ -84,7 +150,9 @@ app (the marketing site's home page, which paints a captured copy of the shell f
   only one lazy chunk uses stays out of the startup. A module that does something when imported
   (registers a global, starts a fetch) must be listed there instead. `createIcon` (`@lydie/ui`) is
   marked `/* @__NO_SIDE_EFFECTS__ */`, so icons nothing uses are dropped.
-- `src/plugins.ts`: settings, team, sharing and publishing are `lazyPlugin`s (`src/lazy-plugin.ts`):
+- `src/plugins.ts`: `pluginsFor(services)` is the set `boot.ts` starts: plugins that are not out
+  yet (`ADMIN_ONLY`: chats) only for a Lydie admin (`AccountUser.admin`) and in the end-to-end
+  builds (`VITE_LYDIE_E2E`). Settings, team, sharing and publishing are `lazyPlugin`s (`src/lazy-plugin.ts`):
   id, name and permissions up front (the entry is what the host sees: the plugin gets the app its
   entry's permissions allow, and a loaded plugin that declares others is warned about), code in
   their own chunks, loaded once the page is idle (or when activated, if that is first), activated
@@ -160,7 +228,10 @@ app (the marketing site's home page, which paints a captured copy of the shell f
 - The URL says which workspace a window opens (`src/scope.ts`, used by `compose.ts`):
   `w/<slug or id>/…` is that hosted workspace (resolved from `lydie:hosted-workspace-slugs`, a
   cache of `session.workspaces()`, else by asking), the app's base is the workspace opened last (the
-  `lydie.scope` preference), any other URL is this browser's own. Signed out: the browser's
+  `lydie.scope` preference), any other URL is this browser's own. A page any workspace shows
+  (`opensLastWorkspace` in `src/routes.ts`: `template/<slug>`, a template's "Open in Lydie" link)
+  opens the workspace opened last, as the base does; in a hosted window `compose-browser.ts` moves
+  the URL under the workspace's prefix before the app reads it. Signed out: the browser's
   workspace opens with the sign-in dialog (`account.wanted`), the URL is left alone, and signing
   in reloads it (a provider sign-in comes back to it through `returnTo` in the sign-in intent).
   Signed in, a workspace this browser has not listed before is looked up (`session.workspaces()`);
@@ -195,11 +266,17 @@ app (the marketing site's home page, which paints a captured copy of the shell f
   icon" has the macOS app icon variants and theme colour (its mark is `MARK_PATH`).
   "Empty states" (`src/playground/empty-states/`) shows every empty-state drawing from `@lydie/ui`
   with the text it has in the app, in `EmptyState` or alone, light or dark, at panel and page
-  sizes, and the collection view drawings at menu size.
+  sizes, and the collection view drawings at menu size. "Logo balls" (`src/playground/logo-balls/`)
+  drops the mark many times over into a flat box. Each ball is the mark as a solid (`mark-ball.ts`:
+  the band cut straight through a ball, exactly the mark from the front) drawn in one colour with
+  no light, always facing the viewer. Rapier moves them in the plane and turns them only within
+  it; three.js draws them. Both are dev dependencies of this app only.
 - Pages outside the app, lazy-loaded (`App.tsx`), sharing one session and an inline sign-in form
   (`src/standalone.tsx`): `/invite?token=` (accept an invitation), `/s/<slug>` (a public page) and
   `/oauth/consent?request=` (an app asks to use the hosted MCP server: client, scopes in plain
-  words, workspace picker, Approve / Deny; logic in `src/oauth-consent.ts`, unit-tested).
+  words, workspace picker, Approve / Deny; logic in `src/oauth-consent.ts`, unit-tested). An
+  account with no workspace yet (signed up to connect the app) gets "My notes", with the Getting
+  started page, by approving.
 - "Sign in" (command palette, Settings → Account) is a stub dialog (hosted sync wiring: see
   `packages/sync/INTEGRATION.md`).
 

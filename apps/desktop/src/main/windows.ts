@@ -74,7 +74,10 @@ export type WindowEnvironment = {
 
 const isMac = process.platform === "darwin";
 const DEFAULT_SIZE = { width: 1200, height: 800 };
-const TRAFFIC_LIGHTS = { x: 16, y: 14 };
+// The title bar is 4 px taller than the app's 40 px tab row, which sits at its bottom, so the
+// tabs keep clear of the window's edge. The 12 px window buttons are centred on that row.
+const TITLE_BAR_HEIGHT = 44;
+const TRAFFIC_LIGHTS = { x: 16, y: 18 };
 
 function scopeKey(scope: WorkspaceScope): string {
   switch (scope.kind) {
@@ -87,12 +90,47 @@ function scopeKey(scope: WorkspaceScope): string {
   }
 }
 
-function titleBar(win: BrowserWindow | null): TitleBar {
-  if (!isMac) return { style: "native", height: 0, insetLeft: 0, insetRight: 0 };
-  const fullscreen = win?.isFullScreen() ?? false;
-  // Three 12 px buttons with 8 px gaps after the 16 px offset, plus breathing room.
-  return { style: "hidden-inset", height: 40, insetLeft: fullscreen ? 0 : 80, insetRight: 0 };
+// Windows and Linux: the tab row is the title bar, and the system draws its window buttons over
+// its right end (Window Controls Overlay). `LYDIE_NATIVE_TITLE_BAR=1` keeps the system's frame,
+// for Linux desktops where the overlay does not work or is not wanted.
+const overlay = !isMac && process.env.LYDIE_NATIVE_TITLE_BAR !== "1";
+// As tall as the tab row: the buttons span it, as a browser's do beside its tabs.
+const OVERLAY_HEIGHT = 40;
+// Until the page measures the buttons (`navigator.windowControlsOverlay`, in the preload): three
+// 46 px buttons, as Windows draws them.
+const OVERLAY_INSET_RIGHT = 138;
+
+// The window background behind the tab row (`--color-canvas` in packages/ui) and a symbol colour
+// for each theme. `nativeTheme` follows the app's theme (`app:set-color-scheme`).
+function overlayStyle() {
+  const dark = nativeTheme.shouldUseDarkColors;
+  return dark
+    ? { color: "#121212", symbolColor: "#d4d4d4", height: OVERLAY_HEIGHT }
+    : { color: "#faf9f6", symbolColor: "#3f3f3f", height: OVERLAY_HEIGHT };
 }
+
+function titleBar(win: BrowserWindow | null): TitleBar {
+  const fullscreen = win?.isFullScreen() ?? false;
+  if (overlay) {
+    return {
+      style: "overlay",
+      height: OVERLAY_HEIGHT,
+      insetLeft: 0,
+      insetRight: fullscreen ? 0 : OVERLAY_INSET_RIGHT,
+    };
+  }
+  if (!isMac) return { style: "native", height: 0, insetLeft: 0, insetRight: 0 };
+  // Three 12 px buttons with 8 px gaps after the 16 px offset, plus breathing room.
+  return {
+    style: "hidden-inset",
+    height: TITLE_BAR_HEIGHT,
+    insetLeft: fullscreen ? 0 : 80,
+    insetRight: 0,
+  };
+}
+
+// A window without a toolbar: 16 pt since macOS 26, 10 pt before.
+const CORNER_RADIUS = isMac ? (Number.parseInt(process.getSystemVersion(), 10) >= 26 ? 16 : 10) : 0;
 
 function windowState(win: BrowserWindow | null): WindowState {
   return {
@@ -100,6 +138,7 @@ function windowState(win: BrowserWindow | null): WindowState {
     maximized: win?.isMaximized() ?? false,
     fullscreen: win?.isFullScreen() ?? false,
     titleBar: titleBar(win),
+    cornerRadius: win?.isFullScreen() ? 0 : CORNER_RADIUS,
   };
 }
 
@@ -119,7 +158,19 @@ export class WindowManager {
   private readonly byContents = new Map<number, WindowContext>();
   private lastFocusedId: string | null = null;
 
-  constructor(private readonly env: WindowEnvironment) {}
+  constructor(private readonly env: WindowEnvironment) {
+    // The window buttons' colours follow the theme, when the app or the system changes it.
+    if (overlay) nativeTheme.on("updated", () => this.restyleOverlays());
+  }
+
+  private restyleOverlays() {
+    const style = overlayStyle();
+    for (const context of this.all()) {
+      if (context.win.isDestroyed()) continue;
+      context.win.setTitleBarOverlay(style);
+      context.win.setBackgroundColor(style.color);
+    }
+  }
 
   all(): WindowContext[] {
     return [...this.byContents.values()];
@@ -215,7 +266,8 @@ export class WindowManager {
     const bootstrap: WindowBootstrap = {
       windowId: id,
       scope: Object.freeze(scope),
-      capabilities: this.env.capabilities,
+      // The window decides its title bar (`LYDIE_NATIVE_TITLE_BAR` included).
+      capabilities: { ...this.env.capabilities, customTitleBar: isMac || overlay },
       app: this.env.appInfo,
       window: windowState(null),
       update: this.env.updateState(),
@@ -232,6 +284,7 @@ export class WindowManager {
       backgroundColor: nativeTheme.shouldUseDarkColors ? "#121212" : "#faf9f6",
       title: scope.kind === "local" ? scope.folder.name : "Lydie",
       ...(isMac ? { titleBarStyle: "hiddenInset", trafficLightPosition: TRAFFIC_LIGHTS } : {}),
+      ...(overlay ? { titleBarStyle: "hidden", titleBarOverlay: overlayStyle() } : {}),
       webPreferences: {
         preload: this.env.preload,
         contextIsolation: true,
@@ -334,7 +387,17 @@ export class WindowManager {
       this.env.onClosed?.(context);
     });
 
-    win.once("ready-to-show", () => (this.env.background ? win.showInactive() : win.show()));
+    let shown = false;
+    const show = () => {
+      if (shown || win.isDestroyed()) return;
+      shown = true;
+      if (this.env.background) win.showInactive();
+      else win.show();
+    };
+    win.once("ready-to-show", show);
+    // On Wayland a hidden window may never paint, depending on the graphics driver, and then this
+    // event never comes and Lydie runs without a window (electron/electron#48859).
+    if (process.platform === "linux") win.webContents.once("did-finish-load", show);
     await win.loadURL(this.env.urlFor(kind));
     return context;
   }

@@ -51,8 +51,8 @@ createLiveRegistry, liveKey, stabilize, encodeRows, applyLiveEvent   // transpor
 // "@lydie/app"
 startApp({ backend, platform, plugins, storage?, poolSize?, holdMs?, layoutDebounceMs?, services? }): Promise<Host>
   // services → app.services; plugins turned off in Settings → Plugins (DISABLED_PLUGINS_KEY) are
-  // not activated unless `essential`
-<LydieApp host sidebarFooter? banner? />
+  // not activated unless `essential`; `optIn` ones only when turned on there (ENABLED_PLUGINS_KEY)
+<LydieApp host sidebarFooter? banner? framed? />
 syncUrl(host, { base, workspaceId?, history? }): () => void   // see "URLs"; browserHistory()
 appUrl(base, path, workspace?, search?, title?) → string, parseAppUrl(below, hash?) → { workspace, path },
 belowBase(base, pathname)   // also at `@lydie/app/url`, without the shell
@@ -67,13 +67,17 @@ useTitleBarInset(platform), titleBarInset
 
 ## Design notes
 
+- **Layers** (`shell/Layers.tsx`): `layer` contributions, each in its own boundary, rendered over
+  the panes and under the overlays, dialogs and toasts (the chats plugin's docked chats).
 - **Plugin scope** (`host/scope.ts`, `host/plugin-storage.ts`, the plugins loop in `host/host.ts`):
   every plugin gets an app of its own (`appFor`, one object per plugin, made once; "core", the
   shell's, is `host.app`). It shares the host's members and has its own `storage` (keys under
   `plugin:<id>:`; `storage.shared` under `plugin:shared:`; listeners keyed by the stored key), and
   only what its `permissions` reach: `SERVICE_PERMISSIONS` maps every `HostServices` member
-  (account and renameWorkspace: "account"; vault: "vault"; collab and about: everyone), "device"
-  adds appLock, screenCapture and shortcuts, and `plugins.setEnabled` throws without "plugins".
+  (account: "account"; vault: "vault"; agents: "agents"; collab and about:
+  everyone), "device"
+  adds appLock, screenCapture, keepRunning, shortcuts and updater (when `capabilities.updater`), and
+  `plugins.setEnabled` throws without "plugins".
   The shell has everything. Contributions are stored scoped (`scopeContribution`): every callback
   that takes the app gets its plugin's, whoever calls it, and document menu items, sidebar actions
   and selection actions that throw become an error toast (commands already did, in `runCommand`).
@@ -89,6 +93,10 @@ useTitleBarInset(platform), titleBarInset
   the plugin registered. All of these land in `host.pluginErrors` and in Settings → Plugins
   (`PluginInfo.error`, live through `plugins.subscribe`); an essential plugin that fails also
   shows an error toast. Test: `shell/plugin-scope.test.tsx`.
+- **Other windows**: `DeviceStorage.subscribe` (localStorage's `storage` event, which every
+  other tab or desktop window of the origin gets) hands a key another window changed to this
+  window's `app.storage` listeners and the keymap, so a theme, a shortcut or a plugin's setting
+  follows at once. Test: "what another window changes…" in `shell/plugin-scope.test.tsx`.
 - **Plugin storage keys**: before areas, plugins' keys sat directly under `plugin:` by convention.
   `migratePluginStorage` runs at every start and moves the ones that changed name
   (`LEGACY_STORAGE_PREFIXES`: `plugin:editor.*` and `plugin:appearance.*` to settings',
@@ -207,8 +215,9 @@ useTitleBarInset(platform), titleBarInset
 - **URLs** (`host/url.ts`, `host/url-sync.ts`; the web shell starts `syncUrl`): the address bar
   follows the focused tab. A tab's path (`Tab.path`: `/`, `/d/<docId>#heading`, `/trash`,
   whatever a view registers) is its URL below the base, with a `w/<slug>/` prefix when
-  `workspaceId` is passed (hosted; the slug is `backend.info.workspaceSlug`, else the id; both
-  are read). A document's URL carries its title, `d/<title>-<id as 32 hex>`: the title is read
+  `workspaceId` is passed (hosted; the slug of the live `workspace.get` row, else `slug`, the
+  one this device saw before, else the id; the id and every slug seen while the page is open are
+  read, and a new slug rewrites the current entry). A document's URL carries its title, `d/<title>-<id as 32 hex>`: the title is read
   live for the focused tab and rewrites the entry when it arrives or changes; only the id counts
   when a URL is read, so stale titles and bare ids open the same page. The window's query
   string is kept. The focused tab navigating adds a history entry; a focus change, a closed tab or a
@@ -255,6 +264,31 @@ useTitleBarInset(platform), titleBarInset
   collapsed, being offline shows at the right of the top-right tab row (`OfflineStatus` in
   `LayoutView.tsx`: the status item with `replacesSyncIndicator`, else `SyncIndicator`), since the
   sidebar footer that says it is out of view; there is no offline banner.
+- **Top row height** (`TOP_ROW_HEIGHT`, `topRowPad` in `shell/title-bar.ts`): the rows along the
+  window's top are 40 px. A drawn title bar that is taller (`inset.height`, 44 on macOS) puts the
+  difference above them as padding, so the tabs keep clear of the window's edge: the tab rows of
+  the groups along the top (`corners().top`, not a group under a split), the right panel's row,
+  `PanelToggle`, the sidebar's window-button row, the peek and its ledge.
+  `apps/web/public/boot-shell.js` reads the same height.
+  With 44 the active tab's top is 6 px from the window's edge, the gap the cards keep to the
+  other edges.
+- **Window buttons and dialogs**: where the system draws its window buttons over the page,
+  `LydieApp` sets `--window-buttons-height` on `<html>`, for dialogs that reach the window's top
+  (`Modal`'s `size="screen"`, the settings). Unset on the web, with native frames and in full screen.
+- **Window corners** (`inset.corner`, from the platform's `WindowState.cornerRadius`; `windowCorner`
+  in `shell/title-bar.ts`): where the window's corners are rounder than a card's (macOS), what
+  sits in a bottom corner takes the radius concentric with the window's (`--window-corner`, the
+  window's less the 6 px gap, set on the shell): the layout's bottom-left and bottom-right cards
+  (`corners()`; `--corner-bl` while the sidebar is closed, `--corner-br` while the right panel
+  is), the right panel's card, or the banner when one shows under them. Unset elsewhere, so
+  every corner falls back to `rounded-lg`.
+- **What follows the sidebar's edge** (`followSidebar` in `LydieApp.tsx`, `useElasticPanel`'s
+  `onWidth`): closed, the sidebar leaves a 6 px gap left of the content and, with a drawn title
+  bar, the room for the window buttons in the top-left tab row. Both are a function of the
+  sidebar's width as drawn (`max(0, 6 - width)` on `main`; `--sidebar-width` on the row marked
+  `data-window-inset`, whose padding is `max(0px, inset - width)`), written every frame, so the
+  row's buttons and tabs slide with the edge. Deriving them from `sidebarOpen` made them jump
+  under the window buttons when the sidebar started to open.
 - **Elastic panels** (`useElasticPanel` and `ElasticHandle` from `@lydie/ui`, `layout/use-elastic-panel.ts`,
   motion in `layout/elastic.ts`; also used by the collections plugin's page drawer): the sidebar and the right panel
   collapse to 0 and reopen from their toggles in the tab row. Drags rubber-band past the limits, snap past the midpoint with hysteresis
@@ -276,6 +310,22 @@ useTitleBarInset(platform), titleBarInset
   The first collapse on a device (`shell.peekHintSeen`) shows `PeekHint`: a pulsing mark on the
   edge and "Hover the edge to show the sidebar" beside it, for 6 s or until the peek opens; it
   never takes the pointer. Test: "the first collapse on a device…".
+- **Narrow windows** (phones, under 768 px, `NARROW` in `LydieApp.tsx`): the sidebar is a drawer
+  over the content (`sidebar-drawer`, `min(300px, 85vw)`, a backdrop that closes it), never a
+  column beside it, and the window starts with it closed whatever was saved (a layout effect,
+  before the first paint; `apps/web/public/boot-shell.js` paints the same). It closes when the
+  focused tab goes to another page, on Escape, or on a tap on the backdrop. Without a hovering
+  pointer (`(hover: none)`) there is no peek ledge and no `PeekHint`, and the sidebar's rows hide
+  their shortcuts (`pointer-coarse:hidden`). Test: "on a phone the sidebar…" in `shell.test.tsx`.
+- **Framed** (`LydieApp`'s `framed`): the app fills a box on a page that is not its own (the
+  try-out, `apps/web`) instead of the window. The shell takes the box's height and has layout
+  containment, so `fixed` inside the shell means the box's edges (peek, toasts). Anything drawn
+  inside the shell at viewport coordinates must subtract the box's corner (`[data-framed]`; the
+  dragged tab does, `tab-drag.ts`) or be rendered in the body, as menus, dialogs and
+  `ContextMenu`'s anchor are.
+- **A pane opened beside** (`Pane` in `shell/LayoutView.tsx`) comes in from the edge it was
+  opened towards (a transform and a fade over its own place, WAAPI; the panes beside it take
+  their size at once). Not when the window is restored, and not with reduced motion.
 - **Drop indicators** (`shell/LayoutView.tsx`, after Dia): dragging a tab or document over a group
   shows `DropPreview`, a frosted inset card over the half (or whole) it would take, with a pill
   naming the result ("Split right"). It glides between zones (top/right/bottom/left transitions)
@@ -288,7 +338,8 @@ useTitleBarInset(platform), titleBarInset
   document dragged in from the sidebar still opens a ghost pill in the row (`TabDropGap`).
 - **Tab titles** run to the tab's padding and fade out at the end (a mask on the title, also over
   a plugin's `tabTitle`; no ellipsis). The close button takes no room: where it shows (active,
-  hovered) the fade ends under its left edge (`--tab-fade-end`), so it lies over the title.
+  hovered) the fade ends a few px before its left edge (`--tab-fade-end`), so it lies over the
+  title with a gap. It sits 1px below centre, level with the title's lowercase.
 - **Opening a tab**: a tab that joins a row grows in from no width and fades in (CSS
   `@starting-style`), pushing what follows along. The growth is 160ms on `ease`, which starts
   gently, so the new tab button glides over rather than jumps (an ease-out did); the fade waits
@@ -303,9 +354,15 @@ useTitleBarInset(platform), titleBarInset
   animated from the frozen width (WAAPI, 350ms), since a CSS transition would run to the 190px
   basis, which the row caps long before it ends. Not the tabs a row starts with (a restored
   layout, a new split), nor a tab a drag drops there.
+- **Stray file drops** (`shell/file-drop-guard.ts`): a file dragged over the window where nothing
+  takes it (the editor, the import dialog, a collection's file cell cancel the event first) is
+  refused on the window (`dropEffect` "none", drop cancelled), so the browser never opens it in
+  place of the app. Test: `file-drop-guard.test.ts`.
 - **Workspace menu**: the sidebar's workspace button opens a popover of `workspaceMenu`
   contributions (`shell/WorkspaceMenu.tsx`); without any it runs `core.openSettings`, which opens
-  the settings plugin's overlay.
+  the settings plugin's overlay. Under the workspace's name the button says where the notes are
+  kept (`shell/workspace-place.ts`: "Lydie Cloud", "On this Mac" / "On this computer" for a
+  folder, "In this browser"). Nothing is said in a window that keeps nothing (the try-out, no OPFS).
 
 ## Tests
 

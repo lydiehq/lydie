@@ -1,4 +1,4 @@
-import { useApp, useWorkspaceImage } from "@lydie/plugin-api";
+import { useApp, useWorkspaceImage, useWorkspaceName } from "@lydie/plugin-api";
 import { useAccount } from "@lydie/plugin-api/hosted";
 import type { HostedWorkspaceSummary, WorkspaceScope } from "@lydie/plugin-api/hosted";
 import {
@@ -98,6 +98,7 @@ export function WorkspaceSection({ close }: { close: () => void }) {
   const [hosted, setHosted] = useState<HostedWorkspaceSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const currentImage = useWorkspaceImage();
+  const currentName = useWorkspaceName();
   const signedIn = state.status === "signed-in";
 
   useEffect(() => {
@@ -153,14 +154,8 @@ export function WorkspaceSection({ close }: { close: () => void }) {
         </Row>
       ))}
       {api.scope.kind === "hosted" && !hosted && (
-        <Row
-          current
-          onPress={close}
-          hint="Cloud"
-          icon={app.workspace.workspaceName}
-          image={currentImage}
-        >
-          {app.workspace.workspaceName}
+        <Row current onPress={close} hint="Cloud" icon={currentName} image={currentImage}>
+          {currentName}
         </Row>
       )}
       {hosted?.map((w) => {
@@ -171,11 +166,11 @@ export function WorkspaceSection({ close }: { close: () => void }) {
             current={current}
             hint={w.role === "guest" ? "Guest" : "Cloud"}
             onPress={() => go({ kind: "hosted", workspaceId: w.id })}
-            icon={w.name}
-            // The list is fetched once; this window's picture is live.
+            icon={current ? currentName : w.name}
+            // The list is fetched once; this window's name and picture are live.
             image={current ? currentImage : w.image}
           >
-            {w.name}
+            {current ? currentName : w.name}
           </Row>
         );
       })}
@@ -214,28 +209,22 @@ export function AccountSection({ close }: { close: () => void }) {
   };
   return (
     <div className="flex flex-col py-1">
-      {state.status === "signed-out" ? (
+      {/* A session the server refused ("expired") is signed out as far as the person can tell. */}
+      {state.status !== "signed-in" ? (
         <Row glyph={<User3Regular />} onPress={() => open("account.signIn")}>
           Sign in…
         </Row>
       ) : (
-        <>
-          {state.status === "expired" && (
-            <Row glyph={<User3Regular />} onPress={() => open("account.signIn")}>
-              Sign in again…
-            </Row>
-          )}
-          <Row
-            glyph={<ExitRegular />}
-            hint={state.user.email}
-            onPress={() => {
-              close();
-              void api.signOut().then(() => app.notify({ title: "Signed out" }));
-            }}
-          >
-            Sign out
-          </Row>
-        </>
+        <Row
+          glyph={<ExitRegular />}
+          hint={state.user.email}
+          onPress={() => {
+            close();
+            void api.signOut().then(() => app.notify({ title: "Signed out" }));
+          }}
+        >
+          Sign out
+        </Row>
       )}
     </div>
   );

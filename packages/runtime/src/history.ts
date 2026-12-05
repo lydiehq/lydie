@@ -166,7 +166,11 @@ const ASPECTS: Record<string, (input: Record<string, unknown>) => string[]> = {
   "database.renameView": () => ["name"],
   "database.updateView": () => ["config"],
   "database.moveView": () => ["position"],
+  "workspace.rename": (input) => ["name", "slug"].filter((aspect) => aspect in input),
 };
+
+// Operations whose entity is named by another key than `id`.
+const ENTITY_KEY: Record<string, string> = { "workspace.rename": "workspaceId" };
 
 // `database.setValues` names its rows inside the input: one touch per row and property.
 function rowValueTouches(input: Record<string, unknown>): string[] {
@@ -197,8 +201,9 @@ export function touchesOf(
       for (const touch of rowValueTouches(record)) out.add(touch);
       return;
     }
-    if (typeof record.id !== "string") return;
-    for (const aspect of ASPECTS[op]?.(record) ?? ["*"]) out.add(`${record.id}|${aspect}`);
+    const id = record[ENTITY_KEY[op] ?? "id"];
+    if (typeof id !== "string") return;
+    for (const aspect of ASPECTS[op]?.(record) ?? ["*"]) out.add(`${id}|${aspect}`);
   };
   if (inverse && inverse.length > 0) for (const step of inverse) add(step.op, step.input);
   else add(operation, input);

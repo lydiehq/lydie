@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 
 import { useHostInternal } from "./context.ts";
 import { SidebarIcon } from "./SidebarIcon.tsx";
-import { noDragStyle, topRowButtonClass, useTitleBarInset } from "./title-bar.ts";
+import { noDragStyle, topRowButtonClass, topRowPad, useTitleBarInset } from "./title-bar.ts";
 import type { TitleBarInset } from "./title-bar.ts";
 
 // Button `icon-sm`, and the gap the top row keeps between the toggle and the window buttons.
@@ -33,8 +33,8 @@ export function PanelToggle() {
   const keys = useShortcut("core.togglePanel");
   return (
     <div
-      className="absolute top-0 right-1.5 z-20 flex h-10 items-center"
-      style={{ ...noDragStyle, marginRight: panelToggleOffset(inset) }}
+      className="absolute right-1.5 z-20 flex h-10 items-center"
+      style={{ ...noDragStyle, top: topRowPad(inset), marginRight: panelToggleOffset(inset) }}
     >
       <Button
         variant="ghost"

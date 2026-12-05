@@ -69,7 +69,7 @@ export function FavoritesSection() {
                 path={docPath(doc.id)}
                 title={doc.title}
                 aria-current={current ? "page" : undefined}
-                onMouseEnter={() => void prefetchDoc(backend, doc.id)}
+                onMouseEnter={() => void prefetchDoc(backend, doc.id, app.services?.collab)}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   setMenu({ doc, x: event.clientX, y: event.clientY });

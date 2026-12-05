@@ -223,10 +223,13 @@ export type Downloads = {
 };
 
 export type TitleBar = {
-  readonly style: "native" | "hidden-inset";
+  // "hidden-inset": macOS, the traffic lights over the app's top left. "overlay": Windows and
+  // Linux, the system's window buttons drawn over the app's top right (Window Controls Overlay).
+  readonly style: "native" | "hidden-inset" | "overlay";
   // Height the app should give its own title bar area.
   readonly height: number;
-  // Space reserved for OS window buttons (macOS traffic lights on the left). 0 in full screen.
+  // Space reserved for OS window buttons (macOS traffic lights on the left, the overlay's buttons
+  // on the right). 0 in full screen.
   readonly insetLeft: number;
   readonly insetRight: number;
 };
@@ -236,6 +239,10 @@ export type WindowState = {
   readonly maximized: boolean;
   readonly fullscreen: boolean;
   readonly titleBar: TitleBar;
+  // Radius of the window's own corners, where the app draws up to them (a hidden title bar on
+  // macOS), so what sits in a corner can follow its curve. 0 where the corners are square or the
+  // system's frame is around the page: the browser, native frames, full screen.
+  readonly cornerRadius: number;
 };
 
 export type OpenWindowOptions = {
@@ -344,6 +351,17 @@ export type ScreenCapture = {
   setBlocked(blocked: boolean): Promise<void>;
 };
 
+// Windows and Linux: the app stays in the system tray when its last window closes, so quick capture
+// keeps working. Off by default. `trayCertain` is false on Linux, where some desktops show no tray
+// icons and an app cannot tell.
+export type KeepRunningState = { readonly enabled: boolean; readonly trayCertain: boolean };
+
+export type KeepRunning = {
+  state(): Promise<KeepRunningState>;
+  // Applies at once. Resolves false, staying off, when no tray icon can be made.
+  setEnabled(enabled: boolean): Promise<boolean>;
+};
+
 // An https GET made by the shell itself, outside the page's cross-origin rules (desktop): feeds such
 // as a Letterboxd RSS that send no CORS headers. Text bodies only, at most `NET_MAX_BYTES`; no
 // cookies or credentials are sent, and addresses on this computer or the local network are refused.
@@ -414,7 +432,17 @@ export type UpdateState =
   | { readonly status: "disabled"; readonly reason: string }
   | { readonly status: "idle" }
   | { readonly status: "checking" }
-  | { readonly status: "available"; readonly version: string }
+  | {
+      readonly status: "available";
+      readonly version: string;
+      // The release's page, for reading its notes or downloading it by hand; null when the feed
+      // has none (a generic feed).
+      readonly releaseUrl: string | null;
+      // Whether this build can install it in place. A macOS build without a Developer ID
+      // signature cannot (Squirrel.Mac installs only an update signed like the running app): it
+      // does not download, and the person installs the release by hand.
+      readonly installable: boolean;
+    }
   | { readonly status: "not-available" }
   | {
       readonly status: "downloading";
@@ -460,6 +488,8 @@ export type Platform = {
   readonly appLock?: AppLock | null;
   // Privacy mode (desktop); absent or null where the shell cannot keep windows out of captures.
   readonly screenCapture?: ScreenCapture | null;
+  // Staying in the tray without windows (desktop on Windows and Linux); absent or null elsewhere.
+  readonly keepRunning?: KeepRunning | null;
   // Trackpad gestures with their phases (`capabilities.trackpad`); absent or null elsewhere.
   readonly trackpad?: Trackpad | null;
   // Absent (or null) where the shell has none: the app then hands the link to the browser.

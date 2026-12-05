@@ -21,6 +21,24 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Tailwind's own, plus the app's "Reduce motion" setting (`data-reduce-motion` on <html>, see
+   motion.ts): less motion when either the system or the person asks for it. */
+@custom-variant motion-reduce {
+  @media (prefers-reduced-motion: reduce) {
+    @slot;
+  }
+  &:where([data-reduce-motion] *) {
+    @slot;
+  }
+}
+@custom-variant motion-safe {
+  @media (prefers-reduced-motion: no-preference) {
+    &:where(:not([data-reduce-motion] *)) {
+      @slot;
+    }
+  }
+}
+
 @theme {
   /* Neutral grays replace Tailwind's default (blue-tinted) gray. */
   --color-gray-50: oklch(98.5% 0 0);
@@ -46,7 +64,7 @@
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   /* v1 referenced --font-heading without defining it, so headings fell back to Inter. */
   --font-heading: var(--font-sans);
-  --text-sm: 0.8125rem;
+  --text-sm: 0.875rem;
 
   /* Shadows are black in both themes; the hairline is --surface-ring (lighter in dark mode). */
   --shadow-surface:
@@ -58,7 +76,7 @@
      no `ring` or border beside these. */
   --shadow-popover:
     0 0 0 1px color-mix(in oklab, var(--color-gray-950) 8%, transparent),
-    0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1), inset 0 1px 0 var(--depth-rim);
+    0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
   --shadow-dialog:
     0 0 0 1px color-mix(in oklab, var(--color-gray-950) 8%, transparent),
     0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1),
@@ -89,8 +107,50 @@
     skeleton-in 200ms ease-out 150ms backwards, skeleton-pulse 2s ease-in-out 350ms infinite;
   /* LoadingState: the same hidden 150 ms, then a fade in (a spinner shown for a few ms flashes). */
   --animate-appear: skeleton-in 200ms ease-out 150ms backwards;
+  /* A page an agent just added to a collection: it fades in on the tint of the agent's pen. */
+  --animate-row-in: row-in 1.4s var(--ease-out-strong) backwards;
+  /* Charts drawing in (collections' chart views): bars grow from their base, a line draws
+     itself (`pathLength="1"`), areas and rings fade in. */
+  --animate-chart-grow: chart-grow 700ms var(--ease-out-strong) backwards;
+  --animate-chart-rise: chart-rise 700ms var(--ease-out-strong) backwards;
+  --animate-chart-draw: chart-draw 1.1s var(--ease-out-strong) backwards;
+  --animate-chart-fade: skeleton-in 600ms ease-out backwards;
   /* Quick start, long settle: dialogs and other pop-ins. */
   --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@keyframes chart-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes chart-rise {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes chart-draw {
+  from {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes row-in {
+  0% {
+    opacity: 0;
+    background-color: color-mix(in srgb, var(--color-green-500) 22%, transparent);
+  }
+  25% {
+    opacity: 1;
+    background-color: color-mix(in srgb, var(--color-green-500) 22%, transparent);
+  }
 }
 
 @keyframes float-up-down {
@@ -150,6 +210,17 @@
     *,
     ::before,
     ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+
+  :root[data-reduce-motion] {
+    &,
+    & *,
+    & ::before,
+    & ::after {
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;

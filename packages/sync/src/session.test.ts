@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import { createFakeCore } from "../test/fake-core.ts";
+import { isApiError } from "./http.ts";
+import type { ApiError } from "./http.ts";
 import {
   acceptProviderReturn,
   beginProviderSignIn,
@@ -99,6 +101,31 @@ describe("session", () => {
     });
     await session.signIn({ email: "ada@x.dev", password: "password1234" });
     expect(session.state.get().status).toBe("signed-in");
+  });
+
+  test("once expired, authenticated requests fail at once without reaching the server", async () => {
+    const core = createFakeCore();
+    const session = createSession({
+      baseUrl: "http://core.test",
+      secrets: memorySecrets(),
+      fetch: core.fetch,
+    });
+    await session.signIn({ email: "ada@x.dev", password: "password1234" });
+    core.sessions.clear();
+    await session.workspaces().catch(() => {});
+    expect(session.state.get().status).toBe("expired");
+
+    core.requests.length = 0;
+    const refused = await session.api.get("/v1/workspaces/w1/publications").catch((e) => e);
+    expect(isApiError(refused) && refused.kind === "auth" && refused.status === 401).toBe(true);
+    expect((refused as ApiError).code).toBe("unauthenticated");
+    await session.api.post("/v1/workspaces/w1/activity/query", {}).catch(() => {});
+    await session.api.get("/v1/collab/token").catch(() => {});
+    expect(core.requests).toEqual([]);
+    // Signing in is not an authenticated request, and lifts it.
+    await session.signIn({ email: "ada@x.dev", password: "password1234" });
+    expect(await session.workspaces()).toEqual([]);
+    expect(core.requests.map((r) => r.path)).toContain("/v1/workspaces");
   });
 
   test("restore keeps a stored session offline and expires it when the server refuses it", async () => {

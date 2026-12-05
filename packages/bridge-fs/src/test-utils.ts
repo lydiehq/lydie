@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { openVault } from "./vault.ts";
@@ -66,7 +66,7 @@ export function snapshot(root: string, options: { lydie?: boolean } = {}): Recor
   const walk = (dir: string) => {
     for (const d of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, d.name);
-      const rel = relative(root, path);
+      const rel = relative(root, path).split(sep).join("/");
       if (!options.lydie && (rel === ".lydie" || rel.startsWith(".lydie/"))) continue;
       if (d.isDirectory()) walk(path);
       else if (d.isFile()) out[rel] = readFileSync(path, "utf8");
@@ -81,7 +81,7 @@ export function hashes(root: string): Record<string, string> {
   const walk = (dir: string) => {
     for (const d of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, d.name);
-      const rel = relative(root, path);
+      const rel = relative(root, path).split(sep).join("/");
       if (rel === ".lydie" || rel.startsWith(".lydie/")) continue;
       if (d.isDirectory()) walk(path);
       else if (d.isFile()) out[rel] = createHash("sha256").update(readFileSync(path)).digest("hex");

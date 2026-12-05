@@ -6,7 +6,14 @@ import { useSyncExternalStore } from "react";
 import { useHostInternal, useSelector } from "./context.ts";
 import { windowOf } from "./LayoutView.tsx";
 import { panelToggleRoom } from "./PanelToggle.tsx";
-import { dragStyle, noDragStyle, useTitleBarInset } from "./title-bar.ts";
+import {
+  dragStyle,
+  noDragStyle,
+  TOP_ROW_HEIGHT,
+  topRowPad,
+  useTitleBarInset,
+  windowCorner,
+} from "./title-bar.ts";
 
 // The right panel: one plugin panel at a time, chosen by a small tab strip. Panels get the
 // focused tab, so they can follow the active document.
@@ -41,13 +48,21 @@ export function RightPanel() {
       {/* Panel tabs on the window background, in line with the tab bars; the panel in a card.
           The panel's toggle sits over the row's end. */}
       <div
-        className="flex h-10 shrink-0 items-center"
-        style={{ paddingRight: panelToggleRoom(inset), ...(inset.custom ? dragStyle : {}) }}
+        className="flex shrink-0 items-center"
+        style={{
+          height: TOP_ROW_HEIGHT + topRowPad(inset),
+          paddingTop: topRowPad(inset),
+          paddingRight: panelToggleRoom(inset),
+          ...(inset.custom ? dragStyle : {}),
+        }}
       >
         <div
           role="tablist"
           aria-label="Panels"
-          className="flex min-w-0 gap-0.5"
+          // Scrolls rather than run under the toggle and the window buttons, which leave a
+          // narrow panel little room on Windows and Linux. As tall as the row, with room either
+          // side, so focus rings are not clipped.
+          className="-mx-1 flex min-w-0 items-center gap-0.5 self-stretch overflow-x-auto px-1 [scrollbar-width:none]"
           style={noDragStyle}
         >
           {/* Plain buttons with the shared look: react-aria's Button does not take role="tab". */}
@@ -70,6 +85,7 @@ export function RightPanel() {
         role="tabpanel"
         aria-label={current?.title}
         className="surface-depth min-h-0 grow overflow-y-auto rounded-[10px] bg-surface"
+        style={{ borderBottomRightRadius: windowCorner }}
       >
         {current && (
           <ContributionBoundary pluginId={current.pluginId} label="Panel" resetKey={current.id}>

@@ -67,7 +67,7 @@ function answer(id: string): unknown {
 }
 
 function show(mode: "local" | "synced" = "local") {
-  const info = { mode, workspaceId: WS, workspaceName: "Test", persistent: true };
+  const info = { mode, workspaceId: WS, persistent: true };
   const backend = {
     info,
     execute: async (id: string, input: unknown) => {

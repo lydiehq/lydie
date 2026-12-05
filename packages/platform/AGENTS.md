@@ -54,7 +54,12 @@ optional peer dependency, used only by the `./react` entry.
 `Platform` with the same path rules, error codes and batched watcher as the desktop shell. Its
 `test` member drives it from a test: `external.write/delete` (simulates another program),
 `flush()`, `dialogAnswers`, `menuAction(id)`, `deepLink(url)`, `setWindowState`, `setUpdateState`,
-and records of `openedExternal`, `openedWindows`, `applicationMenu`, `clipboard`, `secrets`.
+and records of `openedExternal`, `openedWindows`, `applicationMenu`, `clipboard`, `secrets`,
+`updaterCalls`.
+
+`UpdateState`'s "available" carries `releaseUrl` (the release's page, or null) and `installable`
+(false for a build that cannot install in place, such as an unsigned macOS build: it does not
+download, and the UI links to the release instead).
 
 ## Implementing a shell
 
@@ -63,6 +68,10 @@ and records of `openedExternal`, `openedWindows`, `applicationMenu`, `clipboard`
 - `WorkspaceFiles` must reject paths that escape the folder, including through symlinks, and must
   report its own writes through `watch` (consumers dedupe by content).
 - `services` is a request/response + subscription transport. The host validates every input.
+- `TitleBar.style`: `native` (the system's frame; the app draws no title bar), `hidden-inset`
+  (macOS: traffic lights over the top left, `insetLeft`) or `overlay` (Windows and Linux: the
+  system's buttons over the top right, `insetRight`). With either drawn style the shell reports
+  `customTitleBar: true`; insets are 0 in full screen.
 
 ## Tests
 
@@ -88,6 +97,11 @@ test renders to a string.
 - `Platform.screenCapture?: ScreenCapture | null` (privacy mode, LYD-382): `state()` →
   `{ blocked, supported }` and `setBlocked(blocked)`, which applies to every window of the app and to
   new ones. `supported` is false on Linux. The browser has none.
+
+- `Platform.keepRunning?: KeepRunning | null` (desktop on Windows and Linux, LYD-495): `state()` →
+  `{ enabled, trayCertain }` and `setEnabled(enabled)`, false when no tray icon can be made. The app
+  then stays in the system tray when its last window closes. `trayCertain` is false on Linux. null on
+  macOS; the browser has none. `createTestPlatform` has it when `capabilities.os` is either system.
 
 - `Platform.net?: Net | null` (desktop): `getText(url)` → `NetResponse { status, contentType, text,
   url }`, an https GET made by the shell, outside the page's CORS rules (feeds such as Letterboxd's

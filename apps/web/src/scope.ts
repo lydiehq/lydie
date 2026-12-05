@@ -2,14 +2,16 @@ import { belowBase, parseAppUrl } from "@lydie/app/url";
 import { isUuid } from "@lydie/contract";
 import type { WorkspaceScope } from "@lydie/plugin-api/hosted";
 
+import { opensLastWorkspace } from "./routes.ts";
+
 export const LOCAL: WorkspaceScope = { kind: "local", workspaceId: null };
 
 // The workspace a URL names: a hosted one under `w/<slug or id>/` (its `workspaceId` is what the
-// URL says, to be resolved), this browser's own for any other page. Null at the app's base, which
-// opens the workspace opened last.
+// URL says, to be resolved), this browser's own for any other page. Null at the app's base and
+// for a page any workspace shows (`opensLastWorkspace`), which open the workspace opened last.
 export function linkedScope(base: string, pathname: string): WorkspaceScope | null {
   const below = belowBase(base, pathname);
-  if (!below) return null;
+  if (!below || opensLastWorkspace(below)) return null;
   const { workspace } = parseAppUrl(below);
   return workspace ? { kind: "hosted", workspaceId: workspace } : LOCAL;
 }

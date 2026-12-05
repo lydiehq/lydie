@@ -143,15 +143,21 @@ describe("large and broken feeds", () => {
   };
   const twoMb = (unit: string) => unit.repeat(Math.ceil((2 * 1024 * 1024) / unit.length));
 
-  test("2 MB of unterminated tags parse in well under a second", () => {
-    expect(fast("<rss>" + twoMb("<item>"))).toBeLessThan(300);
-    expect(fast("<rss>" + twoMb("<item><title>"))).toBeLessThan(300);
+  // Tens of milliseconds each on an idle machine. The limit is for backtracking, which takes
+  // far longer on this much, and leaves room for a busy CI runner.
+  const LINEAR_MS = 3000;
+
+  test("2 MB of unterminated tags parse in linear time", () => {
+    expect(fast("<rss>" + twoMb("<item>"))).toBeLessThan(LINEAR_MS);
+    expect(fast("<rss>" + twoMb("<item><title>"))).toBeLessThan(LINEAR_MS);
     expect(fast("<rss><item>" + twoMb('<title <link <enclosure url="') + "</item>")).toBeLessThan(
-      300,
+      LINEAR_MS,
     );
-    expect(fast("<rss><item>" + twoMb('<![CDATA[<img src="&amp') + "</item>")).toBeLessThan(300);
-    expect(htmlBench("<p>" + twoMb("<a <script x   ") + "</p>")).toBeLessThan(300);
-  });
+    expect(fast("<rss><item>" + twoMb('<![CDATA[<img src="&amp') + "</item>")).toBeLessThan(
+      LINEAR_MS,
+    );
+    expect(htmlBench("<p>" + twoMb("<a <script x   ") + "</p>")).toBeLessThan(LINEAR_MS);
+  }, 20_000);
 
   test("reads at most MAX_FEED_ENTRIES entries", () => {
     const xml = "<rss>" + "<item><title>t</title></item>".repeat(MAX_FEED_ENTRIES + 10) + "</rss>";

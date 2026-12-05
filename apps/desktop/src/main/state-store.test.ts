@@ -74,3 +74,13 @@ describe("privacy mode", () => {
     expect(new StateStore(join(dir, "state.json")).blockScreenCapture()).toBe(true);
   });
 });
+
+describe("staying in the tray", () => {
+  it("is off by default, and is kept", async () => {
+    const store = storeWith({ recentFolders: [], windowBounds: {}, keepRunning: "yes" });
+    expect(store.keepRunning()).toBe(false);
+    store.setKeepRunning(true);
+    await store.flush();
+    expect(new StateStore(join(dirs.at(-1)!, "state.json")).keepRunning()).toBe(true);
+  });
+});

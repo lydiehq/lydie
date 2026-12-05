@@ -1257,7 +1257,7 @@
       ],
       "operation": "thread.list",
       "summary": "List a document's threads",
-      "description": "The notes and comments left beside a document, oldest first, each with its replies. Open threads only unless `state` says otherwise.",
+      "description": "The notes and comments left beside a document, oldest first, each with its replies. Open threads only unless `state` says otherwise. Edits (no longer created) are listed only with `kind: edit`.",
       "readOnly": true,
       "destructive": false,
       "args": [
@@ -1285,7 +1285,7 @@
           "type": "string",
           "required": false,
           "nullable": false,
-          "description": "note: context for the next reader, kept quietly beside the text. comment: expects an answer."
+          "description": "note: context for the next reader, kept quietly beside the text. comment: expects an answer. edit: no longer created; earlier versions marked passages an agent wrote with it."
         }
       ]
     },
@@ -1456,7 +1456,7 @@
       ],
       "operation": "database.create",
       "summary": "Create a database",
-      "description": "Creates a database: a document whose children are its rows. With documentId, turns an existing document into a database (its children become rows). Starts with a title property and one view.",
+      "description": "Creates a database: a document whose children are its rows. With documentId, turns an existing document into a database (its children become rows). Starts with a title property and one view. With rows \"records\" it is a sheet: its rows have a title and values but no body and no sub-pages.",
       "readOnly": false,
       "destructive": false,
       "args": [
@@ -1543,6 +1543,15 @@
           "default": "table"
         },
         {
+          "key": "rows",
+          "name": "rows",
+          "type": "string",
+          "required": false,
+          "nullable": false,
+          "description": "What a row is: \"pages\" (each row is a page) or \"records\" (a sheet: rows without a body). Not with documentId.",
+          "default": "pages"
+        },
+        {
           "key": "titlePropertyId",
           "name": "title-property-id",
           "type": "string",
@@ -1567,7 +1576,7 @@
       ],
       "operation": "database.update",
       "summary": "Update database settings",
-      "description": "Sets the filter applied to every view, the row templates and the connector rows are synced from (source; null disconnects, the rows stay).",
+      "description": "Sets the filter applied to every view, the row templates and the default one (used by the app's New; null clears it; it must be one of the templates, and leaving it out of templateIds clears it), the connector rows are synced from (source; null disconnects, the rows stay) and the page layouts (which properties a page pins, shows and hides, picked by a select or status value; null: every property shown) and the automations (when a page is added or a value changes, set values or add a page; run inside the operation that set them off, by whoever made it).",
       "readOnly": false,
       "destructive": false,
       "args": [
@@ -1596,11 +1605,33 @@
           "nullable": false
         },
         {
+          "key": "defaultTemplateId",
+          "name": "default-template-id",
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        {
           "key": "source",
           "name": "source",
           "type": "json",
           "required": false,
           "nullable": true
+        },
+        {
+          "key": "pageLayouts",
+          "name": "page-layouts",
+          "type": "json",
+          "required": false,
+          "nullable": true
+        },
+        {
+          "key": "automations",
+          "name": "automations",
+          "type": "json",
+          "required": false,
+          "nullable": true,
+          "description": "The collection's automations, all of them (null: none)."
         }
       ]
     },
@@ -2722,6 +2753,37 @@
       "command": [
         "db",
         "row",
+        "press"
+      ],
+      "operation": "database.pressButton",
+      "summary": "Press a button",
+      "description": "Runs a button property's actions on one row, in one step: values set on the row or the rows it links to, rows added in a database. Automations those changes set off run too.",
+      "readOnly": false,
+      "destructive": false,
+      "args": [
+        {
+          "key": "rowId",
+          "name": "rowId",
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "description": "The row it is pressed on."
+        },
+        {
+          "key": "propertyId",
+          "name": "propertyId",
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "description": "The button property."
+        }
+      ],
+      "flags": []
+    },
+    {
+      "command": [
+        "db",
+        "row",
         "mv"
       ],
       "operation": "database.moveRow",
@@ -2903,7 +2965,7 @@
       ],
       "operation": "database.writeRows",
       "summary": "Write database rows",
-      "description": "Creates, updates and deletes rows in one step. A row without id is created; with id it is updated (title renames it); delete: true moves it to the trash. values are keyed by property id, frontmatter key or name; relation values are row ids; select values are option names (new names become options); uniqueId values are numbers (pass 12 or \"LYD-12\"; new rows get the next number). unset clears properties. markdown sets the row's page content.",
+      "description": "Creates, updates and deletes rows in one step. A row without id is created; with id it is updated (title renames it); delete: true moves it to the trash. values are keyed by property id, frontmatter key or name; relation values are row ids; select values are option names (new names become options); uniqueId values are numbers (pass 12 or \"LYD-12\"; new rows get the next number). unset clears properties. markdown sets the row's page content (not in a sheet, whose rows have none).",
       "readOnly": false,
       "destructive": true,
       "args": [
@@ -2933,7 +2995,7 @@
       ],
       "operation": "database.changeSchema",
       "summary": "Change a database's properties",
-      "description": "Adds, changes and removes properties in one step. update can rename (name), change the type (values are converted), the frontmatter key or the config (options, relation, number format, formula expression). Removed properties keep their values in the rows.",
+      "description": "Adds, changes and removes properties in one step. update can rename (name), change the type (values are converted), the frontmatter key or the config (options, relation, number format, formula expression; a button's actions are set in the app). Removed properties keep their values in the rows.",
       "readOnly": false,
       "destructive": true,
       "args": [
@@ -3023,6 +3085,43 @@
     {
       "command": [
         "workspace",
+        "rename"
+      ],
+      "operation": "workspace.rename",
+      "summary": "Rename a workspace",
+      "description": "Changes the name, the slug (the workspace's name in web app URLs, /w/<slug>), or both. The slug stays as it is unless one is given, so links keep working through a rename. Only a cloud workspace has a slug, and a folder's workspace is named after its folder.",
+      "readOnly": false,
+      "destructive": false,
+      "args": [
+        {
+          "key": "workspaceId",
+          "name": "workspaceId",
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "description": "Workspace id."
+        },
+        {
+          "key": "name",
+          "name": "name",
+          "type": "string",
+          "required": false,
+          "nullable": false
+        }
+      ],
+      "flags": [
+        {
+          "key": "slug",
+          "name": "slug",
+          "type": "string",
+          "required": false,
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "command": [
+        "workspace",
         "export"
       ],
       "operation": "workspace.export",
@@ -3041,6 +3140,53 @@
         }
       ],
       "flags": []
+    },
+    {
+      "command": [
+        "template",
+        "install"
+      ],
+      "operation": "template.install",
+      "summary": "Install a template",
+      "description": "Adds a template's pages under parentId (null: the top level) in one step, with new ids; links and relations between them point at the copies. Returns the top page.",
+      "readOnly": false,
+      "destructive": false,
+      "args": [
+        {
+          "key": "template",
+          "name": "template",
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "description": "Which template: reading-list (reading list), recipes (recipe book)."
+        }
+      ],
+      "flags": [
+        {
+          "key": "workspaceId",
+          "name": "workspace-id",
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "description": "Workspace id."
+        },
+        {
+          "key": "parentId",
+          "name": "parent-id",
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "default": null
+        },
+        {
+          "key": "teamspaceId",
+          "name": "teamspace-id",
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "description": "Hosted, top level only: the teamspace (null: private; absent: the default one)."
+        }
+      ]
     },
     {
       "command": [

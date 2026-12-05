@@ -3,6 +3,7 @@ import type { AppApi, ImporterDef } from "@lydie/plugin-api";
 import { useHostedQuery } from "@lydie/plugin-api/hosted";
 import {
   Button,
+  FileImportRegular,
   Select,
   SelectItem,
   SettingsCard,
@@ -12,7 +13,7 @@ import {
   SettingsSection,
   SettingsSections,
 } from "@lydie/plugin-api/ui";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { exportWorkspace, saveLink } from "../export.ts";
 import type { SaveProgress } from "../export.ts";
@@ -168,11 +169,22 @@ function HostedBackups({ app }: { app: AppApi }) {
   );
 }
 
-function Importers() {
+// The open importer is the page's path (`/settings/import-export/notion`), so another feature (the
+// home page's "Bring your notes in") can open one directly.
+function Importers({ path, navigate }: SettingsPageProps) {
   const importers = [...useContributions("importer")].sort(
     (a, b) => (a.order ?? 100) - (b.order ?? 100),
   );
-  const [importing, setImporting] = useState<ImporterDef | null>(null);
+  // Settings opened straight onto an importer: the dialog waits a frame, so it mounts after the
+  // settings dialog has taken focus and takes it from there (mounted together, focus stayed on the
+  // page behind, and Escape closed the settings too).
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setMounted(true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  const importing = path && mounted ? (importers.find((i) => i.id === path) ?? null) : null;
+  const setImporting = (importer: ImporterDef | null) => navigate(importer?.id ?? null);
   return (
     <SettingsSection title="Import" description="Bring pages in from another app.">
       <SettingsCard data-testid="importers">
@@ -182,7 +194,11 @@ function Importers() {
         {importers.map((importer) => (
           <SettingsListItem
             key={`${importer.pluginId}:${importer.id}`}
-            icon={importer.icon}
+            icon={
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-paper text-lg text-gray-900 shadow-surface">
+                {importer.icon ?? <FileImportRegular />}
+              </span>
+            }
             title={importer.name}
             meta={importer.description}
             trailing={
@@ -203,13 +219,15 @@ function Importers() {
   );
 }
 
-export function ImportExportPage() {
+type SettingsPageProps = { path: string | null; navigate: (path: string | null) => void };
+
+export function ImportExportPage({ path, navigate }: SettingsPageProps) {
   const app = useApp();
   const hosted = app.backend.info.mode === "synced" && Boolean(app.services?.account);
   const folder = Boolean(app.services?.vault);
   return (
     <SettingsSections>
-      <Importers />
+      <Importers path={path} navigate={navigate} />
       <SettingsSection title="Export">
         <SettingsCard>
           <ExportRow />

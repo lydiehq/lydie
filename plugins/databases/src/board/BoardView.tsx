@@ -18,6 +18,7 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent } from "react";
 
+import { useAgentRows } from "../AgentRun.tsx";
 import { Card } from "../Card.tsx";
 import { useViewContext } from "../context.tsx";
 import { OBJECT_COVER_HEIGHT } from "../CoverObject.tsx";
@@ -248,6 +249,7 @@ function BoardColumn({
       ...(subKey !== undefined ? { subGroup: subKey } : {}),
     },
   });
+  useAgentRows(win.rows);
   // Moved cards paint in their new column before the write lands.
   const rows = useMemo(() => {
     const out = win.rows.filter((r) => {

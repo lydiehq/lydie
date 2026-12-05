@@ -23,6 +23,16 @@ authoritative and runs in CI.
 - Every mutation declares `undo`: `"inverse"` (its handler records the operations that undo it) or
   `{ none: "reason" }` (then it must be `destructive`). The parity test fails otherwise, and a runtime
   test fails if an `"inverse"` operation has no undo/redo round-trip scenario.
+- An operation whose input holds a secret (a token, a password, credentials) declares the keys:
+  `secrets: ["credentials"]` (top-level input keys; `defineOperation` checks they exist). Every
+  copy of an input that is kept or sent on (an operation log, the history journal) goes through
+  `redactInput(op, input)`, which replaces their values with `REDACTED` (`"[redacted]"`; absent,
+  undefined and null values stay, so the log still says what changed). Never redact the input an
+  operation runs with, or an upload queue the server replays. Its inverse steps must not carry
+  the secret either (or it is `undo: { none }`). `secrets.test.ts` (and the core's registry test)
+  fails on a mutation input key named like a secret (`SECRET_KEY`: credentials, password, token,
+  secret, apiKey, also as a suffix) that is neither declared nor allow-listed with a reason.
+  Also exported: `inputKeys(schema)`, `undeclaredSecrets(op)`.
 - Generated outputs in `generated/` are committed; regenerate, do not hand-edit:
   `bun --filter=@lydie/contract run generate` (`generate:check` fails on drift). Output is formatted
   with `bun fmt`.
@@ -35,7 +45,8 @@ authoritative and runs in CI.
 defineOperation({ id, summary, description?, input, output, scopes, destructive, idempotent,
   undo?: "inverse" | { none: string },   // required for registry operations (parity test)
   composite?: boolean,                     // runs other ops via ctx.exec; only those are logged
-  emits?, rest?, mcp?, cli?, ui?, internal? }): OperationDef<Id, I, O, "mutation">
+  emits?, rest?, mcp?, cli?, ui?, internal?,
+  secrets?: string[] }): OperationDef<Id, I, O, "mutation">   // top-level input keys; see Rules
 defineQuery({ id, summary, description?, input, output, scopes, rest?, mcp?, cli?, ui?, internal? })
   : OperationDef<Id, I, O, "query">       // readOnly, idempotent, undo null, never logged
 mcp: { name, title, outputSchema?, destructive?, openWorld? } | { none: reason }   // McpToolSpec | McpNone
@@ -61,6 +72,8 @@ Operations (mutations marked M; `undo` none marked ✗):
 | attachment | create M, delete M (to trash), restore M, purge M✗, get, list                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | history    | listSessions, listBySession, undoSession M (composite)                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | activity   | list                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| workspace  | rename M, export                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| template   | install M (composite)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | database   | create M, update M, delete M, restore M, setDefinition M, get, list, query; addProperty M, renameProperty M, updateProperty M, changePropertyType M, moveProperty M, deleteProperty M, restoreProperty M; addOption M, updateOption M, moveOption M, deleteOption M; createView M, renameView M, duplicateView M, moveView M, updateView M, deleteView M, restoreView M; createRow M (composite), setValues M, moveRow M (composite), duplicateRows M (composite), deleteRows M (composite), restoreRows M (composite) |
 
 ```ts
@@ -84,15 +97,21 @@ InverseStep { op, input }, HistoryEntry, HistorySession, Warning, BodyEdit
 // DatabaseView, ViewType, ViewConfig, ViewLayout, ViewColumn, Sort, GroupBy, GroupKey, DateBucket,
 // FilterNode (condition | expression | group and/or/not, 3 levels), FilterOp, FilterValue, RelativeDate,
 // MeValue, DatabaseDefinition, DefinitionInput, PropertyInput, ViewInput, ViewWindow, ViewResult,
-// ViewRow, ViewGroup, RelatedRow, STORED_TYPES, LIST_TYPES, isStoredType
+// ViewRow, ViewGroup, RelatedRow, STORED_TYPES, LIST_TYPES, isStoredType, DatabaseRows, isSheet
 // .base files: toBaseObject, fromBaseObject, effectiveColumns, BASE_FORMAT_VERSION; the text
 //   (toBase / fromBase) is in `@lydie/contract/files`, below
 // Bases expressions: parseExpression, tryParseExpression, printExpression, refOf, refsIn, refExpr,
-//   refString, parseRefString, quote, ExpressionError, type Expr (+ node types), PropertyRef
+//   refString, parseRefString, quote, ExpressionError, type Expr (+ node types), PropertyRef.
+//   map/filter/reduce take their expression as an unevaluated argument (`value`, `index`,
+//   `acc` are locals there, not properties; reduce's start value is outside them)
+// FORMULA_FUNCTIONS (FormulaFunction { name, group, kind: function | method | field, signature,
+//   description, example, result, lydie? }), FORMULA_GROUPS: the functions formulas can use, as
+//   data. The formula editor lists them; @lydie/runtime's formula-functions.test.ts evaluates
+//   every example, so add a function here and in the evaluator together (LYD-500)
 // Filters ⇄ Bases statements: toBaseFilter(Root), fromBaseFilter, conditionExpr, exprCondition,
 //   propertyRef, propertyRefString, ME_TOKEN ("@me"), rollupFormula
 // Values: checkValue, convertValue (type changes), toFileValue / fromFileValue (ids ⇄ links),
-//   operatorsFor(type), groupable(type), sortable(type)
+//   operatorsFor(type), groupable(type), sortable(type), formatsNumbers(type)
 // Team rows synced from the core (empty locally): WorkspaceMemberRow, TeamspaceRow, TeamspaceMemberRow,
 //   DocumentGrantRow, DocumentAccess, AccessLevelValue, ACCESS_LEVELS
 
@@ -167,7 +186,17 @@ plus `syntax` (`wikilink`/`markdown`). `@lydie/store` reads old rows correctly.
 
 A database is a document; its live children are the rows; every row is an ordinary document whose
 `properties` hold its values. Schema and views are three tables (`databases` id = document id,
-`database_properties`, `database_views`), all soft-deleted. Property values by type:
+`database_properties`, `database_views`), all soft-deleted.
+
+A **sheet** is a database with `config.rows: "records"` (`isSheet(config)`; absent means
+`"pages"`, so older configs read as they were): its rows have a title and values but no body and
+no sub-pages. A record is still a document under the database, so membership, queries and views
+are the same. `database.create({ rows: "records" })` makes one (not with `documentId`);
+`database.writeRows` refuses `markdown` there and `database.createRow` leaves a template's body
+out. Nothing else in the runtime stops a body being written to a record (the file bridge still
+reads rows from Markdown files), and a `.base` file carries it as `lydie.rows: records`.
+
+Property values by type:
 
 | type                                                  | stored in `properties[key]`                                                     | frontmatter                 |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------- | --------------------------- |
@@ -194,6 +223,30 @@ contract only stores it: what a connector does is client code, and settings are 
 name (`displayName` in the .base file). Rows store option _names_ (readable files); renaming an option
 rewrites the rows that use it in one undoable step. Deleting a property keeps the values in the rows.
 
+### Automations and buttons (LYD-501)
+
+- `DatabaseConfig.automations?: Automation[]` (at most `MAX_AUTOMATIONS`, 50; absent = none):
+  `{ id, name, enabled (default true), trigger, actions (1..10) }`. `AutomationTrigger`:
+  `{ type: "pageAdded" }` | `{ type: "valueChanged", propertyId, to?: { op, value? } }` (`to`: only
+  when the new value matches, as a filter condition). `AutomationAction`: `setValues { on?: "page" |
+  { relationPropertyId }, values }` | `addPage { databaseId, title? ("{Property}" fills in a value),
+  values?, linkBack? (a relation of the new page's collection) }`. `AutomationValue`: a
+  `PropertyValue`, `{ now }`, `{ today, amount?, unit? }`, `{ me }`, `{ copy: ref }` (a value of the
+  page that set it off), `{ add: n }`. Strict, flat schemas (no recursion, no defaults but `enabled`).
+- Set with `database.update({ automations })` (all of them; null clears), not an MCP tool. Inputs name
+  properties by id, key or name; stored configs hold ids.
+- `button` property type: no value (not stored, never sorted, grouped or filtered: `operatorsFor` is
+  empty), `config.button = ButtonConfig { label?, actions }`. `database.pressButton { propertyId,
+  rowId }` → `{ changed, created }` (composite; REST `POST /database-rows/{rowId}/press`, CLI
+  `db row press`). Not an MCP tool: the tool list is at its budget and agents can set the same values
+  with `write_database_rows`. For the same reason `change_database_schema` takes
+  `PropertyConfigAgentInput` (no `button`); a config without it keeps the button's actions.
+- `.base`: `lydie.automations` (one that does not parse is skipped with a warning); a button is a
+  `formulas` entry of `null` (an empty column in Obsidian) plus its config in `lydie.properties`.
+- Activity: `ActivityData.automation?: AutomationRef { kind: automation | button, id, name }` on
+  changes an automation or a button made.
+- What runs them, and how a replay of the log treats them: @lydie/runtime's AGENTS.md, "Automations".
+
 ### Databases on disk (for the file bridge)
 
 - A database is a folder of rows plus `<Folder>/<Folder>.base` (inside the folder, so moving the
@@ -209,7 +262,7 @@ rewrites the rows that use it in one undoable step. Deleting a property keeps th
   (unresolved links stay as written). Write row values on `doc.propertiesChanged`.
 - `toBase`/`fromBase`/`frontmatterBlock`/`planFolder` come from `@lydie/contract/files`.
 - Native Bases keys hold what Obsidian understands; Lydie-only settings live under `lydie:` (top level:
-  `version`, `id`, `templates`, `filter`, `source`, `properties` with ids, types, options, relations, rollups,
+  `version`, `id`, `templates`, `defaultTemplate`, `filter`, `source`, `properties` with ids, types, options, relations, rollups,
   number formats; per view: `id`, `type: calendar`, `filter`, `columns` (hidden/all), `groupBy` extras,
   `subGroupBy`, `layout` extras, `cover`). Unknown keys are kept. Native keys win when they disagree.
 - Inline databases: an embed `![[Tasks.base]]` (first view) or `![[Tasks.base#View name]]`; the
@@ -261,7 +314,11 @@ rewrites the rows that use it in one undoable step. Deleting a property keeps th
   `{ oldStr, newStr }` edits are replacements, as before.
 - `database.writeRows` takes `markdown` per row and returns `rows: WrittenRow[]` (id, title,
   uniqueId, action). `ViewResult.hasMore` is set by `database.query`.
-- The tool list drops `annotations.title` (the tool has `title`) and the ±2^53 integer bounds.
+- Tools carry `title` both at the top and as `annotations.title` (Claude's directory portal reads
+  the latter). The tool list drops the ±2^53 integer bounds.
+- Every top-level parameter states its type: a parameter that is only a `$ref` (Uuid, SortKey, an
+  enum) is inlined (`typedParameters`), because Claude's directory portal flags parameters without
+  a `type` and does not follow refs. Nested schemas keep `$defs` (some are recursive).
 
 ## The folder format (`src/folder/`, plan "export guarantee")
 
@@ -315,6 +372,9 @@ each link as written, with `target` (the live document it resolves to, with its 
   adds `url` to every object in a result with a UUID `id` and a string `title` (`withDocUrls`;
   never inside a document's `properties`), in the object's own `workspaceId`, else the call's.
   Output schemas declare `url` on the same objects. Hosted passes it; locally there is no link.
+- `attachment-types.ts`: which files can be attachments. `ATTACHMENT_CONTENT_TYPES` is the hosted
+  core's allowlist (the core imports it), `contentTypeOfFile` types a file by its name when the
+  browser does not, and `attachmentRefusal`/`describeSkippedFiles` say what an import skips and how.
 - `webDocUrl(webUrl, workspace, { id, title })` (`src/web-url.ts`): a hosted document's link,
   `<webUrl>/w/<slug or id>/d/<title>-<id as 32 hex digits>`; `docUrlSegment(id, title)` is the
   `d/…` part, which @lydie/app's `appUrl` uses too. Build document links with these, never by hand.
@@ -332,7 +392,28 @@ each link as written, with `target` (the live document it resolves to, with its 
   `starterId(workspaceId, key)` derive its ids (so it is created once and can be found);
   `GETTING_STARTED_TITLE`. It lives here because the client, the desktop main process and the core
   all create it (with `createGettingStarted` in @lydie/runtime). Tone: short, plain, no "!".
+  It leads with "Bring your notes in" (not in "try") and "Connect an AI assistant", then the
+  basics. `gettingStartedInCloud(markdown, mcpUrl?)`: a browser workspace's page as it should
+  read once moved to Lydie Cloud (the hand-off applies it): the "in this browser" note and the
+  browser's assistant section give way to the hosted ones, wherever they are, if unedited.
+- Workspace templates (LYD-502, `src/templates.ts`): a few pages, usually with a collection, added
+  to a workspace in one step. Not a collection's row templates (below). The source of each is a
+  folder in the folder format, `client/templates/<slug>/content/` (one top page, everything under
+  it) plus `template.json` (`{ description }`); `client/scripts/templates.ts` reads it through the
+  file bridge into `generated/templates.ts` (`TemplateBundle`: `TemplateSummary` + `rootId`,
+  `pages` parents first, `databases` with `DefinitionInput`s) and `generated/template-catalog.ts`.
+  Never hand-edit those: run `bun client/scripts/templates.ts` (`client/scripts/templates.test.ts`
+  fails on drift). Main entry: `TEMPLATES` (summaries: slug, title, description, icon,
+  pageCount), `TemplateSlug` (an enum of the slugs), `templateSummary(slug)`. The pages are only in
+  `@lydie/contract/templates` (`templateBundle(slug)`, `TEMPLATE_BUNDLES`), so the main entry does
+  not load them (`files.test.ts`). `template.install` (`install_template`, `POST
+  /workspaces/{workspaceId}/templates/{template}/install`, `lydie template install`; composite,
+  undoable): `{ workspaceId, template, parentId (null: top level), teamspaceId? }` →
+  `{ document (the top page), documents }`. It takes a slug, never content or a URL, so the core
+  fetches nothing a caller names.
 - `database.listTemplates` (not an MCP tool): a database's row templates, which views leave out.
+  `config.defaultTemplateId` (one of them, set by `database.update`) is what the app's New starts from;
+  `createRow` and the MCP tools do not apply it.
   `ChildEntry`/`TreeEntry` have optional `teamspaceId`/`privateOwnerId` (hosted space).
 
 ## Activity (LYD-304)
@@ -376,9 +457,13 @@ each link as written, with `target` (the live document it resolves to, with its 
 
 Notes and comments beside a document, never in its body and never published.
 
-- Entities (`src/thread.ts`): `Thread` (`kind`: note | comment, `anchor`: `ThreadAnchor` or null for
-  the page, `body`, `replies: ThreadReply[]`, `resolvedAt`/`resolvedBy`, `sessionId`), `ThreadKind`,
-  `ThreadBody`, and `sameAuthor(a, b)` (an agent and the person it acts for are one author).
+- Entities (`src/thread.ts`): `Thread` (`kind`: note | comment | edit, `anchor`: `ThreadAnchor` or
+  null for the page, `body`, `replies: ThreadReply[]`, `resolvedAt`/`resolvedBy`, `sessionId`),
+  `ThreadKind`, `NewThreadKind` (note | comment: what `thread.create` takes), `ThreadBody`, and
+  `sameAuthor(a, b)` (an agent and the person it acts for are one author).
+- `edit`: left over from earlier versions, which marked each passage an agent wrote. Nothing creates
+  one any more. `thread.list` returns them only with `kind: "edit"`, and `doc.get`'s `threads` never
+  has them.
 - Operations (`src/operations/thread.ts`): `thread.create` M, `reply` M, `edit` M, `setAnchor` M,
   `resolve` M, `delete` M, `restore` M, `list`. MCP tools: `create_thread`, `reply_to_thread`,
   `resolve_thread` (fetch_doc returns open threads); the rest are not tools. `id` in `edit`, `delete` and

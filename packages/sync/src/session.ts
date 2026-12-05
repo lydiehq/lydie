@@ -11,6 +11,8 @@ export type SessionUser = {
   // Two-step verification: a password sign-in also asks for a code. Absent in sessions stored
   // before it existed (read as off until the server is next asked).
   twoFactorEnabled?: boolean;
+  // A Lydie admin (the core's `users.admin`): sees features that are not out yet.
+  admin?: boolean;
 };
 
 // What finishes a sign-in that asked for a second factor: a code from the authenticator app, or
@@ -188,7 +190,9 @@ export type SessionOptions = {
 export type Session = {
   readonly state: Observable<SessionState>;
   readonly baseUrl: string;
-  // Authenticated client for the core's API (`/v1/...`). A 401 marks the session expired.
+  // Authenticated client for the core's API (`/v1/...`). A 401 marks the session expired, and
+  // while it is expired authenticated requests fail at once (an "auth" ApiError) without the
+  // network, so pollers in an open window stop reaching the server until the next sign-in.
   readonly api: ApiClient;
   token(): string | null;
   user(): SessionUser | null;
@@ -266,6 +270,8 @@ export function createSession(options: SessionOptions): Session {
     ...(options.fetch ? { fetch: options.fetch } : {}),
     ...(options.version ? { version: options.version } : {}),
     onUnauthorized: () => markExpired(),
+    // Refused once: nothing more goes to the server with it until the next sign-in.
+    ended: () => state.get().status === "expired",
   });
 
   function markExpired() {
@@ -515,6 +521,7 @@ function toUser(raw: Record<string, unknown>): SessionUser {
     name: text(raw.name) || text(raw.email),
     image: typeof raw.image === "string" ? raw.image : null,
     twoFactorEnabled: raw.twoFactorEnabled === true,
+    admin: raw.admin === true,
   };
 }
 

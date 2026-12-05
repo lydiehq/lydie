@@ -36,10 +36,13 @@ async function requireThread(tx: DbRead, id: string): Promise<ThreadRow> {
   return row;
 }
 
-// A document's open threads, for `doc.get`. Empty on a backend without threads.
+// A document's open notes and comments, for `doc.get`. Empty on a backend without threads. Edit
+// threads (left over from earlier versions) are left out: they are not something to read.
 export async function openThreads(tx: DbRead, documentId: string): Promise<Thread[]> {
   if (!tx.threads) return [];
-  return assembleThreads(await tx.threads.list(documentId)).filter((t) => t.resolvedAt === null);
+  return assembleThreads(await tx.threads.list(documentId)).filter(
+    (t) => t.resolvedAt === null && t.kind !== "edit",
+  );
 }
 
 async function threadOf(tx: DbRead, root: ThreadRow): Promise<Thread> {
@@ -241,7 +244,8 @@ export const threadHandlers: Handlers<Operations> = {
       threads: all.filter(
         (t) =>
           (input.state === "all" || (t.resolvedAt === null) === (input.state === "open")) &&
-          (!input.kind || t.kind === input.kind),
+          // Edits (left over from earlier versions) only when asked for by kind.
+          (input.kind ? t.kind === input.kind : t.kind !== "edit"),
       ),
     };
   },

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { gettingStartedId, isUuid, operations } from "@lydie/contract";
+import { gettingStarted, gettingStartedId, isUuid, operations } from "@lydie/contract";
 import * as Y from "yjs";
 
 import { startTestCollabServer } from "../test/collab-server.ts";
@@ -91,6 +91,7 @@ describe("hand-off", () => {
       attachments: 1,
       operations: 5,
       existingInTarget: [],
+      targetDocuments: 0,
       conflicts: [],
       missingBytes: [],
     });
@@ -138,11 +139,72 @@ describe("hand-off", () => {
     expect(core.applied).toHaveLength(5);
   });
 
+  test("copies pages and files another workspace already has under new ids, children included", async () => {
+    const { store, blob, top, child } = await source();
+    const fileId = "0192b5a5-3234-7574-0000-000000000000";
+    const core = createFakeCore();
+    // An earlier move put this workspace's top page and its file in "earlier-ws".
+    const fetch: typeof core.fetch = async (input, init) => {
+      const path = new URL(input).pathname;
+      if (path === "/v1/workspaces") {
+        return Response.json({ workspaces: [{ id: "earlier-ws" }, { id: "hosted-ws" }] });
+      }
+      if (path === "/v1/workspaces/earlier-ws/tree") {
+        return Response.json({ entries: [{ id: top.id, title: "Top" }] });
+      }
+      if (path === "/v1/workspaces/earlier-ws/attachments") {
+        return Response.json({ attachments: [{ id: fileId }] });
+      }
+      if (path === "/v1/workspaces/hosted-ws/tree") return Response.json({ entries: [] });
+      return core.fetch(input, init);
+    };
+    const api = createApiClient({ baseUrl: "http://core.test", token: () => "token-1", fetch });
+    const target = {
+      api,
+      userId: "user-1",
+      workspaceId: "hosted-ws",
+      teamspaceId: "ts-1",
+      version: "2026-11-12",
+    };
+    const plan = await planHandoff({ store, workspaceId: "local-ws", blob }, target, {
+      bodies: false,
+    });
+    expect(plan.summary.conflicts).toEqual([
+      { id: top.id, title: "Top", workspaceId: "earlier-ws" },
+    ]);
+    const topCopy = plan.copies[top.id]!;
+    const fileCopy = plan.copies[fileId]!;
+    expect(isUuid(topCopy)).toBe(true);
+    expect(isUuid(fileCopy)).toBe(true);
+    expect(topCopy).not.toBe(top.id);
+    expect(Object.keys(plan.copies)).toHaveLength(2);
+
+    const result = await runHandoff(plan);
+    expect(result).toMatchObject({ ok: true, applied: 5, rejected: [] });
+    expect(result.renamed).toEqual({ [top.id]: topCopy });
+    const created = (id: string) =>
+      core.applied.find(
+        (e) => e.operation === "doc.create" && (e.input as { id: string }).id === id,
+      )?.input as Record<string, unknown> | undefined;
+    expect(created(top.id)).toBeUndefined();
+    expect(created(topCopy)).toMatchObject({ title: "Top", parentId: null });
+    // The child keeps its id, under the copy.
+    expect(created(child.id)).toMatchObject({ parentId: topCopy });
+    const attached = core.applied.find((e) => e.operation === "attachment.create")!;
+    expect(attached.input).toMatchObject({ id: fileCopy, documentId: child.id });
+
+    // A second plan of the same move decides the same ids, so a resumed run creates nothing twice.
+    const again = await runHandoff(
+      await planHandoff({ store, workspaceId: "local-ws", blob }, target, { bodies: false }),
+    );
+    expect(again).toMatchObject({ ok: true, applied: 0, duplicates: 5 });
+  });
+
   describe("the Getting started page", () => {
     const from = gettingStartedId("local-ws");
     const to = gettingStartedId("hosted-ws");
 
-    async function withGettingStarted() {
+    async function withGettingStarted(markdown = "See [[Links and backlinks]]") {
       const { store } = await openTestStore("local");
       const blob: BlobPort = {
         put: async () => {},
@@ -158,15 +220,7 @@ describe("hand-off", () => {
       });
       const now = new Date().toISOString();
       await store.ports.db.write(async (tx) => {
-        await tx.bodies.put(
-          from,
-          "local-ws",
-          {
-            markdown: "See [[Links and backlinks]]",
-            version: "1",
-          },
-          now,
-        );
+        await tx.bodies.put(from, "local-ws", { markdown, version: "1" }, now);
         await tx.attachments!.insert({
           id: "0192b5a5-3234-7574-0000-000000000001",
           workspaceId: "local-ws",
@@ -229,6 +283,16 @@ describe("hand-off", () => {
       expect(again).toMatchObject({ ok: true, applied: 0, duplicates: 4 });
       expect(again.renamed).toEqual({ [from]: to });
       expect(core.applied).toHaveLength(4);
+    });
+
+    test("says how to connect an assistant to the cloud instead of how to get there", async () => {
+      const browser = gettingStarted({ mode: "browser", today: "2026-11-15" }).markdown;
+      const { core, plan } = await withGettingStarted(browser);
+      await runHandoff(plan);
+      expect(inputOf(core, "doc.create", to)?.markdown).toBe(
+        gettingStarted({ mode: "hosted", mcpUrl: "http://core.test/mcp", today: "2026-11-15" })
+          .markdown,
+      );
     });
 
     test("keeps its id when the target has a Getting started page of its own", async () => {

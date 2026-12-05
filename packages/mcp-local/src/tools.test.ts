@@ -154,6 +154,7 @@ test("every listed tool runs with a minimal valid input and returns a well-forme
     change_database_schema: () => ({ databaseId: db.database.id }),
     change_database_views: () => ({ databaseId: db.database.id }),
     add_to_inbox: () => ({ markdown: "Captured." }),
+    install_template: () => ({ template: "reading-list" }),
     // Last: it reverts everything this session did.
     undo_session: () => ({}),
   };

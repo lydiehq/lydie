@@ -97,10 +97,20 @@ export type CollabOptions = {
   // a page created offline, or a moment ago, is never refused and none of its edits are dropped.
   // Without it documents connect at once.
   gate?: (docId: string, signal: AbortSignal) => Promise<void>;
+  // Whether the session that tokens come from is signed in. With it, a refused token stops the
+  // retries until it is true again (signed in again), and then every document reconnects. Without
+  // it, a document keeps retrying with backoff.
+  signedIn?: Observable<boolean>;
 };
 
 export type Collab = {
   open(docId: string): CollabDocument;
+  // Fetches a document ahead of its being opened and keeps it open for `holdMs` (default 10 s), so
+  // an `open` within that time finds it loaded. Returns nothing when its body is already here
+  // (stored on this device, or synced), else a promise for when it is (or will not come: the
+  // document is unavailable or was let go). A document the server does not have yet never
+  // resolves it before then: callers bound the wait.
+  warm(docId: string, holdMs?: number): void | Promise<void>;
   readonly status: Observable<CollabPoolStatus>;
   setUser(user: CollabUser): void;
   // Connects every document with unacknowledged local edits (from earlier sessions too) until the
@@ -122,6 +132,12 @@ type Entry = {
   provider: HocuspocusProvider | null;
   refs: number;
   loaded: Promise<void>;
+  // The body is here: this device had a copy, or the server's has arrived. `gotBody` says so;
+  // `stopWaiting` resolves `body` without it (the entry is going away).
+  hasBody: boolean;
+  body: Promise<void>;
+  gotBody: () => void;
+  stopWaiting: () => void;
   writes: Promise<void>;
   appended: number;
   // Updates not written yet, and the timer that writes them.
@@ -131,6 +147,9 @@ type Entry = {
   closing: boolean;
   tokenRetries: number;
   retryTimer: ReturnType<typeof setTimeout> | null;
+  // Past its gate, but the socket could not be had because the session had ended: attached when
+  // the session is back.
+  waitingForSession: boolean;
   offUpdate: () => void;
   // Aborted when the entry is disposed (stops waiting for the gate).
   abort: AbortController;
@@ -140,6 +159,8 @@ export function createCollab(options: CollabOptions): Collab {
   const compactEvery = options.compactEvery ?? 200;
   const flushMs = options.flushMs ?? 500;
   const entries = new Map<string, Entry>();
+  // Documents `warm` holds open, each until its timer lets it go.
+  const warmed = new Map<string, { doc: CollabDocument; timer: ReturnType<typeof setTimeout> }>();
   let user = options.user ?? null;
   let socket: HocuspocusProviderWebsocket | null = null;
   let socketUrl = options.url ?? null;
@@ -327,6 +348,7 @@ export function createCollab(options: CollabOptions): Collab {
     persist(entry, () => options.persistence.clear(entry.id));
     entry.dirty = false;
     refresh(entry, { status: "unavailable", reason, readOnly: true });
+    entry.gotBody();
   }
 
   function attach(entry: Entry, ws: HocuspocusProviderWebsocket) {
@@ -360,8 +382,11 @@ export function createCollab(options: CollabOptions): Collab {
         getToken().then(
           () => void entry.provider?.sendToken(),
           (error: unknown) => {
-            if (isApiError(error) && error.kind === "auth") setConnection("auth-expired");
-            else refresh(entry, { reason: messageOf(error) });
+            if (isApiError(error) && error.kind === "auth") {
+              setConnection("auth-expired");
+              // The session ended: wait for the next sign-in (`resume`) instead of asking again.
+              if (options.signedIn) return;
+            } else refresh(entry, { reason: messageOf(error) });
             // Try again on the next failure callback.
             if (entry.provider && !entry.closing) {
               entry.provider.permissionDeniedHandler(messageOf(error));
@@ -370,7 +395,10 @@ export function createCollab(options: CollabOptions): Collab {
         );
       }, delay);
     });
-    provider.on("synced", () => refresh(entry));
+    provider.on("synced", () => {
+      refresh(entry);
+      entry.gotBody();
+    });
     provider.on("unsyncedChanges", ({ number }: { number: number }) => {
       if (number === 0 && provider.isSynced) {
         if (entry.dirty) {
@@ -419,6 +447,7 @@ export function createCollab(options: CollabOptions): Collab {
       },
       jsonEqual,
     );
+    let resolveBody = () => {};
     const entry: Entry = {
       id: docId,
       ydoc,
@@ -427,6 +456,13 @@ export function createCollab(options: CollabOptions): Collab {
       provider: null,
       refs: 0,
       loaded: Promise.resolve(),
+      hasBody: false,
+      body: new Promise<void>((resolve) => (resolveBody = resolve)),
+      gotBody: () => {
+        entry.hasBody = true;
+        resolveBody();
+      },
+      stopWaiting: () => resolveBody(),
       writes: Promise.resolve(),
       appended: 0,
       unwritten: [],
@@ -435,6 +471,7 @@ export function createCollab(options: CollabOptions): Collab {
       closing: false,
       tokenRetries: 0,
       retryTimer: null,
+      waitingForSession: false,
       offUpdate: () => {},
       abort: new AbortController(),
     };
@@ -466,6 +503,7 @@ export function createCollab(options: CollabOptions): Collab {
           },
           FROM_DISK,
         );
+        entry.gotBody();
       }
       refresh(entry, { status: "offline" });
       const gate = options.gate?.(docId, entry.abort.signal) ?? Promise.resolve();
@@ -473,7 +511,10 @@ export function createCollab(options: CollabOptions): Collab {
         () =>
           ensureSocket().then(
             (ws) => attach(entry, ws),
-            () => refresh(entry),
+            () => {
+              if (connection === "auth-expired") entry.waitingForSession = true;
+              refresh(entry);
+            },
           ),
         // Aborted (released before the server had it): stays local; pushed when next opened.
         () => {},
@@ -532,6 +573,7 @@ export function createCollab(options: CollabOptions): Collab {
 
   async function dispose(entry: Entry) {
     entry.closing = true;
+    entry.stopWaiting();
     entry.abort.abort();
     if (entry.retryTimer) clearTimeout(entry.retryTimer);
     await entry.loaded.catch(() => {});
@@ -552,6 +594,37 @@ export function createCollab(options: CollabOptions): Collab {
     }
   }
 
+  // Signed in again after the session ended: fresh tokens, and every document that was refused
+  // (or never got its socket) connects again.
+  function resume() {
+    if (closed || connection !== "auth-expired") return;
+    token = null;
+    connection = socket ? (socket.status === "connected" ? "connected" : "connecting") : "idle";
+    for (const entry of entries.values()) {
+      if (entry.closing || entry.state.get().status === "unavailable") continue;
+      entry.tokenRetries = 0;
+      if (entry.retryTimer) clearTimeout(entry.retryTimer);
+      entry.retryTimer = null;
+      if (entry.provider) {
+        void entry.provider.sendToken();
+      } else if (entry.waitingForSession) {
+        entry.waitingForSession = false;
+        ensureSocket().then(
+          (ws) => attach(entry, ws),
+          () => {
+            if (connection === "auth-expired") entry.waitingForSession = true;
+            refresh(entry);
+          },
+        );
+      }
+      refresh(entry, {}, false);
+    }
+    publish();
+  }
+  const offSignedIn = options.signedIn?.subscribe((signedIn) => {
+    if (signedIn) resume();
+  });
+
   return {
     status,
     open(docId) {
@@ -563,6 +636,22 @@ export function createCollab(options: CollabOptions): Collab {
         publish();
       }
       return handle(entry);
+    },
+    warm(docId, holdMs = 10_000) {
+      if (closed) return;
+      const letGo = () => {
+        const held = warmed.get(docId);
+        if (!held) return;
+        warmed.delete(docId);
+        held.doc.release();
+      };
+      const held = warmed.get(docId);
+      if (held) clearTimeout(held.timer);
+      const doc = held?.doc ?? this.open(docId);
+      warmed.set(docId, { doc, timer: setTimeout(letGo, holdMs) });
+      const entry = entries.get(docId);
+      if (!entry || entry.hasBody) return;
+      return entry.body;
     },
     setUser(next) {
       user = next;
@@ -590,10 +679,13 @@ export function createCollab(options: CollabOptions): Collab {
     },
     async close() {
       closed = true;
+      offSignedIn?.();
       globalThis.removeEventListener?.("pagehide", flushAll);
       globalThis.document?.removeEventListener("visibilitychange", onVisibility);
       if (idleTimer) clearTimeout(idleTimer);
       if (socketTimer) clearTimeout(socketTimer);
+      for (const held of warmed.values()) clearTimeout(held.timer);
+      warmed.clear();
       await Promise.all([...entries.values()].map((entry) => dispose(entry)));
       socket?.destroy();
       socket = null;

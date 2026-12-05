@@ -5,6 +5,7 @@ import {
   PAGE_FULL_WIDTH_KEY,
   useApp,
   useContributions,
+  useIsDatabase,
   useOps,
 } from "@lydie/plugin-api";
 import type { DocumentMenuItemDef, DocumentRef } from "@lydie/plugin-api";
@@ -23,8 +24,12 @@ import { Fragment } from "react";
 const FULL_WIDTH = "full-width";
 
 // Off removes the key rather than writing `false`, so the frontmatter stays as it was.
-export function fullWidthInput(id: string, on: boolean) {
-  return on ? { id, set: { [PAGE_FULL_WIDTH_KEY]: true } } : { id, unset: [PAGE_FULL_WIDTH_KEY] };
+// The width a page has by itself is not written (a page: normal; a collection: full), so only
+// the other one is in its properties.
+export function fullWidthInput(id: string, on: boolean, collection = false) {
+  return on === collection
+    ? { id, unset: [PAGE_FULL_WIDTH_KEY] }
+    : { id, set: { [PAGE_FULL_WIDTH_KEY]: on } };
 }
 
 // Whether each page on screen is full width, as its view last drew it: the palette's title for
@@ -47,6 +52,7 @@ export function menuGroups(items: readonly Item[]): Item[][] {
 export function PageMenu({ doc, fullWidth }: { doc: DocumentRef; fullWidth: boolean }) {
   const app = useApp();
   const ops = useOps();
+  const collection = useIsDatabase(doc.id);
   const groups = menuGroups(
     useContributions("documentMenu")
       .filter((m) => !m.when || m.when(doc))
@@ -69,7 +75,7 @@ export function PageMenu({ doc, fullWidth }: { doc: DocumentRef; fullWidth: bool
           selectedKeys={fullWidth ? [FULL_WIDTH] : []}
           onSelectionChange={(keys) => {
             const on = keys === "all" || keys.has(FULL_WIDTH);
-            void ops.doc.setProperties(fullWidthInput(doc.id, on), {
+            void ops.doc.setProperties(fullWidthInput(doc.id, on, collection), {
               label: on ? "Full width" : "Default width",
             });
           }}

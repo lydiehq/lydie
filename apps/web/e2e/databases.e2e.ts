@@ -1,8 +1,9 @@
 // Collections (databases in the code) in a real browser: create one, add properties and pages,
 // edit cells from the keyboard, filter (chips) / sort / group, personal view changes and "Save for
 // everyone", switch views, drag on the board, move on the calendar, inline embeds and "View of a
-// collection…", turning a page into a collection and back, the properties panel, undo/redo across
-// all of it, and reload. Elements are found by role, label or test id. Run:
+// collection…", templates and starters, a page an agent turns into a collection, the properties
+// panel, sheets, automations and buttons, undo/redo across all of it, and reload. Elements are found
+// by role, label or test id. Run:
 // `bun run test:e2e:databases` (builds `.e2e/databases` first).
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -74,7 +75,7 @@ async function newPage(title: string) {
     .getByRole("button", { name: /^New document/ })
     .first()
     .click();
-  const field = focused().getByLabel("Title");
+  const field = focused().getByLabel("Title", { exact: true });
   await field.waitFor();
   await until(
     async () => await field.evaluate((el) => el === document.activeElement),
@@ -105,6 +106,41 @@ async function addProperty(name: string, type: string) {
   // Picking a type adds the property (`type` may carry its glyph: "# Number").
   await dialog.getByRole("button", { name: type.replace(/^\S+ /, ""), exact: true }).click();
   await grid().getByRole("columnheader").filter({ hasText: name }).waitFor();
+}
+
+// "New collection" and the slash item "Collection" ask what to start from.
+async function pickStarter(name: string) {
+  const dialog = page.getByRole("dialog", { name: "New collection" });
+  await dialog.getByRole("button", { name: new RegExp(`^${name}`) }).click();
+  await dialog.waitFor({ state: "detached" });
+}
+
+// A new collection opens with its title selected, so typing names it.
+async function titleSelected(title: string) {
+  const field = focused().getByLabel("Title", { exact: true });
+  await until(
+    async () =>
+      (await field.count()) === 1 &&
+      (await field.evaluate(
+        (el: HTMLTextAreaElement, title) =>
+          el === document.activeElement &&
+          el.value === title &&
+          el.selectionEnd - el.selectionStart === title.length,
+        title,
+      )),
+    10_000,
+    `"${title}" selected`,
+  );
+}
+
+// The palette's "New collection", blank, once it is open and done taking the focus (the page before
+// it may show a collection of its own: Getting started does).
+async function newCollection(): Promise<string> {
+  await api(`(host) => host.app.runCommand("databases.new")`);
+  await pickStarter("Blank");
+  await titleSelected("Untitled collection");
+  await database().waitFor();
+  return (await database().getAttribute("data-database-id"))!;
 }
 
 // Escape closes the topmost popover (focus may have left it when its content changed).
@@ -146,9 +182,10 @@ async function addRow(title: string) {
 async function createDatabase(): Promise<string> {
   await newPage("Project home");
   await slash(/^Collection/);
+  await pickStarter("Blank");
   const inline = focused().getByTestId("inline-database");
   await inline.getByTestId("database").waitFor();
-  await inline.getByRole("button", { name: /^Open as page/ }).click();
+  await inline.getByRole("link", { name: /^Open as page/ }).click();
   await until(
     async () => (await focused().getByTestId("inline-database").count()) === 0,
     3000,
@@ -539,12 +576,116 @@ describe("personal view changes", () => {
   });
 });
 
+async function pasteText(text: string) {
+  await grid().evaluate((el, text) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", text);
+    el.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  }, text);
+}
+
+async function pageCount(databaseId: string) {
+  return api<number>(
+    `async (host, databaseId) => (await host.backend.query("database.view", {
+      databaseId,
+      view: { config: { filter: null, groupBy: null } },
+      window: { limit: 1000 },
+    })).filter((i) => i.kind === "row").length`,
+    databaseId,
+  );
+}
+
+describe("spreadsheet in and out", () => {
+  test("a table pasted into a new collection builds it; a longer paste adds pages; one step each", async () => {
+    const id = await newCollection();
+    // A paste before the first result is in has no cell to go to.
+    await grid().and(page.locator("[aria-busy=false]")).waitFor();
+    await grid().focus();
+    await pasteText(
+      "Name\tPoints\tStatus\tDue\n" +
+        "Ada\t3\tTodo\t2026-11-13\n" +
+        "Grace\t5\tDone\t2026-11-14\n" +
+        "Linus\t2\tTodo\t2026-11-15\n" +
+        "Ken\t1\tDone\t2026-11-16",
+    );
+    await rowNamed("Ken").waitFor();
+    const headers = (await texts(grid().getByRole("columnheader"))).join("|");
+    for (const name of ["Name", "Points", "Status", "Due"]) expect(headers).toContain(name);
+    expect(await value(id, "Ada", "Points")).toBe(3);
+    expect(await value(id, "Grace", "Status")).toBe("Done");
+    expect(await value(id, "Linus", "Due")).toBe("2026-11-15");
+    const types = await api<string[]>(
+      `async (host, id) => (await host.backend.query("database.get", { id }))[0].properties.map((p) => p.type)`,
+      id,
+    );
+    expect(types).toEqual(["title", "number", "select", "date"]);
+    await undo();
+    await until(async () => (await pageCount(id)) === 0, 3000, "undo build");
+    await redo();
+    await until(async () => (await pageCount(id)) === 4, 3000, "redo build");
+
+    // From Ken's title down: Ken stays, two new pages with typed values.
+    await rowNamed("Ken").waitFor();
+    await cell("Ken", 0).click({ modifiers: ["ControlOrMeta"] });
+    await pasteText("Ken\t1\nMaya\t8\tTodo\nOla\t$4\tNew");
+    await rowNamed("Ola").waitFor();
+    expect(await value(id, "Maya", "Points")).toBe(8);
+    expect(await value(id, "Ola", "Points")).toBe(4);
+    expect(await value(id, "Ola", "Status")).toBe("New");
+    expect(await pageCount(id)).toBe(6);
+    await undo();
+    await until(async () => (await pageCount(id)) === 4, 3000, "undo paste");
+    await redo();
+    await until(async () => (await pageCount(id)) === 6, 3000, "redo paste");
+
+    // The view's menu: Export as CSV downloads every page of the view.
+    await database().getByRole("tab", { selected: true }).click();
+    const downloading = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Export as CSV" }).click();
+    const download = await downloading;
+    expect(download.suggestedFilename()).toMatch(/^Untitled collection - .+\.csv$/);
+    const bytes = await Bun.file((await download.path())!).bytes();
+    // A BOM first, so Excel reads it as UTF-8 (`text()` would drop it).
+    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    const csv = new TextDecoder().decode(bytes);
+    expect(csv.startsWith("Name,Points,Status,Due\r\n")).toBe(true);
+    expect(csv).toContain("Ola,4,New,\r\n");
+    expect(csv.trim().split("\r\n")).toHaveLength(7);
+  });
+
+  test("Import CSV as collection… makes a collection from a file and opens it", async () => {
+    await blur();
+    await page.keyboard.press(`${MOD}+k`);
+    const box = page.getByRole("combobox", { name: "Command palette" });
+    await box.fill("import csv");
+    await page.getByRole("option", { name: /Import CSV as collection/ }).waitFor();
+    const choosing = page.waitForEvent("filechooser");
+    await box.press("Enter");
+    const chooser = await choosing;
+    await chooser.setFiles({
+      name: "Book log.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(
+        '﻿Title;Pages;Read;Link\r\n"Dune; the novel";412;yes;https://example.com/dune\r\n' +
+          "Emma;474;no;https://example.com/emma\r\n",
+      ),
+    });
+    await database().waitFor();
+    await rowNamed("Dune; the novel").waitFor();
+    const id = (await database().getAttribute("data-database-id"))!;
+    expect(await focused().getByRole("textbox", { name: "Title" }).inputValue()).toBe("Book log");
+    expect(await value(id, "Emma", "Pages")).toBe(474);
+    expect(await value(id, "Dune; the novel", "Read")).toBe(true);
+    expect(await value(id, "Emma", "Link")).toBe("https://example.com/emma");
+  });
+});
+
 describe("one way in", () => {
   test("New collection, View of a collection… and Collection; open as page", async () => {
     // The palette's "New collection": a top-level collection, opened.
-    await api(`(host) => host.app.runCommand("databases.new")`);
-    await database().waitFor();
-    const first = (await database().getAttribute("data-database-id"))!;
+    const first = await newCollection();
 
     // "View of a collection…" shows an existing one here, picked by name.
     await newPage("Hub");
@@ -559,6 +700,7 @@ describe("one way in", () => {
     // "Collection" makes a new one under this page and shows it here.
     await newPage("Notes");
     await slash(/^Collection/);
+    await pickStarter("Blank");
     const inline = focused().getByTestId("inline-database");
     await inline.getByTestId("database").waitFor();
     const second = await inline.getByTestId("database").getAttribute("data-database-id");
@@ -569,17 +711,27 @@ describe("one way in", () => {
     );
     expect(parentId).toBe(await api<string>(`(host) => host.app.activeTab().path.slice(3)`));
 
-    // Open as page: the collection's own page, with room for a description.
-    await inline.getByRole("button", { name: /^Open as page/ }).click();
+    // Open as page: the collection's own page, full width, with a description from its menu.
+    await inline.getByRole("link", { name: /^Open as page/ }).click();
     await until(
       async () => (await database().getAttribute("data-database-id")) === second,
       3000,
       "opened as a page",
     );
-    await focused().getByRole("button", { name: "Add a description…" }).waitFor();
+    await focused().locator("[data-testid=doc-view][data-collection][data-full-width]").waitFor();
+    expect(await focused().getByTestId("collection-description").isVisible()).toBe(false);
+    await focused().getByRole("button", { name: "Page options" }).click();
+    await page.getByRole("menuitem", { name: "Edit description" }).click();
+    await until(
+      () => focused().getByTestId("collection-description").isVisible(),
+      3000,
+      "description opened",
+    );
   });
 
-  test("turn a page with sub-pages into a collection and back; its text stays", async () => {
+  // Collections are made as collections: the UI never turns a page into one or back. Agents and the
+  // API still can (`database.create { documentId }`, `database.delete`), and the open page follows.
+  test("a page an agent turns into a collection and back keeps its text", async () => {
     await newPage("Reading list");
     await page.keyboard.type("Books to read this year", { delay: 5 });
     const docId = await api<string>(`(host) => host.app.activeTab().path.slice(3)`);
@@ -588,21 +740,314 @@ describe("one way in", () => {
       docId,
     );
     await page.waitForTimeout(600);
-    // The command other plugins run with the document id.
-    await api(`(host, id) => host.app.runCommand("databases.fromPage", id)`, docId);
+    // Nothing in the page's menu turns it into a collection.
+    await focused().getByRole("button", { name: "Page options" }).click();
+    await page.getByRole("menu").waitFor();
+    expect(await page.getByRole("menuitem", { name: /collection/i }).count()).toBe(0);
+    await page.keyboard.press("Escape");
+
+    await api(
+      `(host, documentId) => host.backend.ops.database.create({ workspaceId: host.backend.info.workspaceId, documentId }, { scope: host.app.historyScope() })`,
+      docId,
+    );
     await database().waitFor();
     await rowNamed("Dune").waitFor();
     await focused()
       .getByTestId("collection-description")
       .getByText("Books to read this year")
       .waitFor();
+    // Nor back into a page.
+    await focused().getByRole("button", { name: "Page options" }).click();
+    await page.getByRole("menu").waitFor();
+    expect(await page.getByRole("menuitem", { name: /into page/i }).count()).toBe(0);
+    await page.keyboard.press("Escape");
 
-    await api(`(host) => host.app.runCommand("databases.toPage")`);
+    await api(
+      `(host, id) => host.backend.ops.database.delete({ id }, { scope: host.app.historyScope() })`,
+      docId,
+    );
     await until(async () => (await database().count()) === 0, 3000, "a page again");
     await focused().locator("[data-doc-content]").getByText("Books to read this year").waitFor();
-    // Undo turns it into a collection again.
+  });
+});
+
+describe("the collection page's head", () => {
+  // LYD-489: the page fills the tab; scrolling a view folds the title, decor and description
+  // away, and the collection's name in the bar of views (or a pull past the top) unfolds them.
+  test("folds as a view scrolls, unfolds from its name or a pull past the top", async () => {
+    const id = await api<string>(
+      `async (host) => {
+        const ops = host.backend.ops;
+        const workspaceId = host.app.workspace.workspaceId;
+        const d = await ops.database.create({ workspaceId, parentId: null, title: "Long list" });
+        const databaseId = d.database.id;
+        const rows = Array.from({ length: 150 }, (_, i) => ({ title: "Item " + String(i + 1).padStart(3, "0") }));
+        await ops.database.writeRows({ databaseId, rows });
+        await ops.doc.updateBody({ id: databaseId, markdown: "What the list is for." });
+        host.app.openDoc(databaseId);
+        return databaseId;
+      }`,
+    );
+    await rowNamed("Item 001").waitFor();
+    const view = focused().locator(`[data-testid=doc-view][data-doc-id="${id}"]`);
+    const folded = focused().locator("[data-testid=doc-view][data-head-collapsed]");
+    const name = focused().getByTestId("folded-title").getByRole("button");
+    await focused()
+      .getByTestId("collection-description")
+      .getByText("What the list is for.")
+      .waitFor();
+    // The page itself does not scroll: the views fill it and scroll inside.
+    const before = (await grid().boundingBox())!;
+    const tab = (await view.boundingBox())!;
+    expect(Math.abs(before.y + before.height - (tab.y + tab.height))).toBeLessThan(48);
+    expect(await folded.count()).toBe(0);
+
+    // A wheel down in the table folds the head; the table grows into the room.
+    await page.mouse.move(before.x + 200, before.y + 200);
+    await page.mouse.wheel(0, 300);
+    await folded.waitFor();
+    const head = focused().locator("[data-doc-head]");
+    await until(async () => (await head.boundingBox())!.height < 1, 3000, "title folded");
+    await name.filter({ hasText: "Long list" }).waitFor();
+    await page.waitForTimeout(400);
+    const after = (await grid().boundingBox())!;
+    expect(after.y).toBeLessThan(before.y - 40);
+    await page.screenshot({ path: "/tmp/lydie-databases-e2e-head-folded.png" });
+
+    // The very last page can be scrolled to.
+    for (let i = 0; i < 30; i++) await page.mouse.wheel(0, 3000);
+    await rowNamed("Item 150").waitFor();
+    const last = (await rowNamed("Item 150").boundingBox())!;
+    expect(last.y + last.height).toBeLessThanOrEqual(after.y + after.height + 1);
+
+    // The name in the bar unfolds it, and the place in the table stays.
+    await name.click();
+    await until(async () => (await folded.count()) === 0, 3000, "unfolded by the name");
+    await until(async () => (await head.boundingBox())!.height > 30, 3000, "title back");
+    await rowNamed("Item 150").waitFor();
+
+    // Scrolling down folds it again; back at the top it stays folded, a pull past it unfolds.
+    await page.mouse.move(before.x + 200, before.y + 200);
+    await page.mouse.wheel(0, -100000);
+    await page.waitForTimeout(400);
+    await page.mouse.wheel(0, 200);
+    await folded.waitFor();
+    await page.mouse.wheel(0, -100000);
+    await page.waitForTimeout(500);
+    expect(await folded.count()).toBe(1);
+    await page.mouse.wheel(0, -60);
+    await until(async () => (await folded.count()) === 0, 3000, "unfolded by a pull");
+    await page.screenshot({ path: "/tmp/lydie-databases-e2e-head-unfolded.png" });
+  });
+});
+
+describe("templates and starters", () => {
+  const shots = process.env.LYDIE_E2E_SHOTS;
+  const shot = async (name: string) => {
+    if (!shots) return;
+    // The panel's slide and the popovers' entrance.
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: join(shots, `templates-${name}.png`) });
+  };
+  const config = (id: string) =>
+    api<{ templateIds: string[]; defaultTemplateId?: string }>(
+      `async (host, id) => (await host.backend.query("database.get", { id }))[0].database.config`,
+      id,
+    );
+  const newMenu = async () => {
+    await database().getByRole("button", { name: "Templates", exact: true }).click();
+    return page.getByRole("menu");
+  };
+  const sheet = () => page.getByTestId("page-sheet");
+  const closeSheet = async () => {
+    await sheet().getByRole("button", { name: "Close page" }).click();
+    await sheet().waitFor({ state: "detached" });
+  };
+
+  test("a template is made, used, made the default, and left out of the views", async () => {
+    const id = await createDatabase();
+    const banner = () => sheet().getByTestId("template-banner");
+
+    // Without templates the menu only makes one; it opens with its title ready to name.
+    await (await newMenu()).getByRole("menuitem", { name: "New template" }).click();
+    await banner().getByText("Template for Untitled collection").waitFor();
+    const title = sheet().getByLabel("Title", { exact: true });
+    await until(
+      () => title.evaluate((el) => el === document.activeElement),
+      3000,
+      "template title focus",
+    );
+    await title.pressSequentially("Bug report", { delay: 5 });
+    await page.keyboard.press("Enter");
+    await until(
+      () =>
+        sheet()
+          .locator("[data-doc-content]")
+          .evaluate((el) => el.contains(document.activeElement)),
+      3000,
+      "template body focus",
+    );
+    await page.keyboard.type("Steps to reproduce", { delay: 5 });
+    await page.waitForTimeout(600);
+    await shot("banner");
+    await banner().getByRole("button", { name: "Done" }).click();
+    await sheet().waitFor({ state: "detached" });
+    expect((await config(id)).templateIds).toHaveLength(1);
+    expect(await grid().locator("[role=row][data-row-id]").count()).toBe(0);
+
+    // A page from it has its text, not its banner.
+    const menu = await newMenu();
+    await menu.getByRole("menuitem", { name: "Bug report" }).waitFor();
+    await shot("new-menu");
+    await menu.getByRole("menuitem", { name: "Bug report" }).click();
+    await sheet().getByText("Steps to reproduce").waitFor();
+    expect(await banner().count()).toBe(0);
+    await closeSheet();
+    expect(await grid().locator("[role=row][data-row-id]").count()).toBe(1);
+
+    // The default, from "Edit templates…": "New" uses it, "Empty page" does not.
+    await (await newMenu()).getByRole("menuitem", { name: "Edit templates…" }).click();
+    const list = page.getByTestId("edit-templates");
+    await list.getByRole("button", { name: "Options for Bug report" }).click();
+    await page.getByRole("menuitem", { name: "Set as default" }).click();
+    await list.getByText("Default", { exact: true }).waitFor();
+    await shot("edit");
+    await list.getByRole("button", { name: "Options for Bug report" }).click();
+    await page.getByRole("menuitem", { name: "Duplicate" }).click();
+    await list.getByRole("button", { name: "Options for Bug report copy" }).click();
+    await page.getByRole("menuitem", { name: "Rename" }).click();
+    await list.getByLabel("Template name").fill("Crash");
+    await page.keyboard.press("Enter");
+    await list.getByRole("button", { name: "Options for Crash" }).waitFor();
+    await closePopover();
+    await database().getByRole("button", { name: "New", exact: true }).first().click();
+    await sheet().getByText("Steps to reproduce").waitFor();
+    await closeSheet();
+    await (await newMenu()).getByRole("menuitem", { name: "Empty page" }).click();
+    await sheet().waitFor();
+    await page.waitForTimeout(300);
+    expect(await sheet().getByText("Steps to reproduce").count()).toBe(0);
+    await closeSheet();
+
+    // Deleting the default clears it; one undo brings back both.
+    const before = await config(id);
+    await (await newMenu()).getByRole("menuitem", { name: "Edit templates…" }).click();
+    await list.getByRole("button", { name: "Options for Bug report" }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await until(
+      async () =>
+        (await list.getByRole("button", { name: "Options for Bug report" }).count()) === 0,
+      3000,
+      "template deleted",
+    );
+    expect((await config(id)).defaultTemplateId).toBeUndefined();
+    await closePopover();
     await undo();
+    await until(
+      async () => (await config(id)).defaultTemplateId === before.defaultTemplateId,
+      3000,
+      "default back",
+    );
+  });
+
+  test("a template open as a full page goes back to its collection", async () => {
+    const id = await createDatabase();
+    await (await newMenu()).getByRole("menuitem", { name: "New template" }).click();
+    await sheet().getByRole("button", { name: "Open as full page" }).click();
+    await sheet().waitFor({ state: "detached" });
+    const banner = focused().getByTestId("template-banner");
+    await banner.getByRole("button", { name: "Set as default" }).click();
+    await banner.getByRole("button", { name: "Default", exact: true }).waitFor();
+    // Clear of the page's bar with a cover too.
+    await api(
+      `(host) => host.backend.ops.doc.setProperties({ id: host.app.activeTab().path.slice(3), set: { cover: "blue" } })`,
+    );
+    await focused().getByTestId("page-cover").waitFor();
+    await shot("banner-cover");
+    await banner.getByRole("button", { name: "Done" }).click();
     await database().waitFor();
+    expect(await database().getAttribute("data-database-id")).toBe(id);
+  });
+
+  test("every starter makes its collections, in one undo step", async () => {
+    const collections = () =>
+      api<string[]>(
+        `async (host) => (await host.backend.query("database.list", { workspaceId: host.backend.info.workspaceId })).map((d) => d.title)`,
+      );
+    const cases: [string, string, string[], string[]][] = [
+      ["Tasks", "Tasks", ["Tasks"], ["Board", "All tasks", "Calendar"]],
+      ["Projects & tasks", "Projects", ["Project tasks", "Projects"], ["All projects", "Board"]],
+      ["CRM", "Deals", ["Companies", "Deals"], ["Pipeline", "All deals"]],
+      // Getting started has a "Reading list" already.
+      ["Reading list", "Reading list 2", ["Reading list 2"], ["Shelf", "All books", "By status"]],
+      [
+        "Content calendar",
+        "Content calendar",
+        ["Content calendar"],
+        ["Calendar", "Board", "All content"],
+      ],
+    ];
+    const before = await collections();
+    for (const [starter, opened, made, views] of cases) {
+      await api(`(host) => host.app.runCommand("databases.new")`);
+      if (starter === "Tasks") {
+        await page.getByRole("dialog", { name: "New collection" }).waitFor();
+        await shot("starters");
+      }
+      await pickStarter(starter);
+      await titleSelected(opened);
+      const tabs = database().getByRole("tab");
+      await tabs.first().waitFor();
+      expect(await texts(tabs)).toEqual(views);
+      expect((await collections()).filter((t) => !before.includes(t)).sort()).toEqual(made);
+      await shot(`starter-${starter.toLowerCase().replace(/\W+/g, "-")}`);
+      if (starter === "Projects & tasks") {
+        // The rollup over the tasks: one of two is done.
+        const id = (await database().getAttribute("data-database-id"))!;
+        const open = await api<unknown>(
+          `async (host, databaseId) => {
+            const [def] = await host.backend.query("database.get", { id: databaseId });
+            const items = await host.backend.query("database.view", { databaseId });
+            const row = items.find((i) => i.kind === "row").row;
+            return row.computed[def.properties.find((p) => p.name === "Open tasks").id];
+          }`,
+          id,
+        );
+        expect(open).toBe(1);
+      }
+      await undo();
+      await until(
+        async () => (await collections()).length === before.length,
+        3000,
+        `${starter} undone`,
+      );
+    }
+  });
+
+  test("a rollup shows its numbers in the format its menu sets", async () => {
+    await api(`(host) => host.app.runCommand("databases.new")`);
+    await pickStarter("Projects & tasks");
+    await titleSelected("Projects");
+    const id = (await database().getAttribute("data-database-id"))!;
+    await api(
+      `async (host, databaseId) => {
+        const [def] = await host.backend.query("database.get", { id: databaseId });
+        const p = def.properties.find((p) => p.name === "Open tasks");
+        const rollup = { ...p.config.rollup, function: "percentChecked" };
+        await host.backend.ops.database.updateProperty({ id: p.id, config: { ...p.config, rollup } });
+      }`,
+      id,
+    );
+    // One of the two tasks is done. A share is a percentage until another format is picked.
+    const row = rowNamed("Example project");
+    await row.getByText("50%", { exact: true }).waitFor();
+    await grid().getByRole("button", { name: "Open tasks property" }).click();
+    const format = page.getByRole("button", { name: /Number format/ });
+    expect(await format.textContent()).toContain("Percent");
+    await shot("rollup-format");
+    await format.click();
+    await page.getByRole("option", { name: "Currency", exact: true }).click();
+    await row.getByText("$0.50", { exact: true }).waitFor();
   });
 });
 
@@ -610,6 +1055,7 @@ describe("inline collections and properties", () => {
   test("an inline collection lives in the page; undo inside it", async () => {
     await newPage("Notes with a table");
     await slash(/^Collection/);
+    await pickStarter("Blank");
     const inline = focused().getByTestId("inline-database");
     await inline.waitFor();
     await inline.getByRole("grid", { name: "Table" }).waitFor();
@@ -659,43 +1105,40 @@ describe("inline collections and properties", () => {
     await page.getByRole("dialog", { name: "Edit Points" }).getByRole("textbox").fill("4");
     await page.keyboard.press("Enter");
     await panel.getByText("4", { exact: true }).waitFor();
-    // No free add: "Add property" explains collections and offers to make the parent one.
+    // "Add property" adds a key to this page alone; Trips stays a page.
     await panel.getByRole("button", { name: "Add property" }).click();
-    const prompt = page.getByRole("dialog", { name: "Add property" });
-    await prompt.getByText("Properties are shared by the pages of a collection.").waitFor();
-    await prompt
-      .getByText("Trips will show its 2 sub-pages as a collection. Its text stays.")
-      .waitFor();
-    await prompt.getByLabel("Property name").fill("Due");
-    await prompt.getByRole("button", { name: "Date", exact: true }).click();
-    await prompt.getByRole("button", { name: "Make Trips a collection" }).click();
-    // The page's keys became the collection's (same keys: Porto's value shows as it was).
+    const form = page.getByRole("dialog", { name: "Add property" });
+    await form.getByText("Adds a property to this page only.").waitFor();
+    await form.getByRole("button", { name: "Move to a collection…" }).waitFor();
+    await form.getByLabel("Property name").fill("Due");
+    await form.getByRole("button", { name: "Date", exact: true }).click();
+    await form.getByRole("button", { name: "Add property" }).click();
     await panel.getByRole("button", { name: "Due settings" }).waitFor();
-    await panel.getByRole("button", { name: "Mood settings" }).waitFor();
-    expect(await panel.getByRole("region", { name: /^Not in / }).count()).toBe(0);
-    expect(await value(ids.trips, "Porto", "Points")).toBe(5);
+    expect(
+      await api(
+        `async (host, id) => (await host.backend.query("database.get", { id })).length`,
+        ids.trips,
+      ),
+    ).toBe(0);
     await page.screenshot({ path: "/tmp/lydie-databases-e2e-properties.png" });
-    // One undo step.
-    await undo();
-    await until(
-      async () => (await panel.getByRole("button", { name: "Due settings" }).count()) === 0,
-      3000,
-      "collection undone",
-    );
-    await panel.getByRole("button", { name: "Mood settings" }).waitFor();
-    await redo();
-    await panel.getByRole("button", { name: "Due settings" }).waitFor();
 
-    // A key the collection does not list shows under "Not in Trips", one click from joining it.
+    // Made a collection by an agent (the API): a key the collection does not list shows under
+    // "Not in Trips", one click from joining it (same key: Porto's value shows as it was).
     await api(
-      `async (host, id) => { await host.backend.ops.doc.setProperties({ id, set: { Rating: 4 } }); }`,
-      ids.lisbon,
+      `(host, documentId) => host.backend.ops.database.create({ workspaceId: host.backend.info.workspaceId, documentId })`,
+      ids.trips,
     );
     const stray = panel.getByRole("region", { name: "Not in Trips" });
-    await stray.getByRole("button", { name: "Rating settings" }).waitFor();
-    await stray.getByRole("button", { name: "Add Rating to collection" }).click();
-    await until(async () => (await stray.count()) === 0, 3000, "key added to the collection");
-    await panel.getByRole("button", { name: "Rating settings" }).waitFor();
+    await stray.getByRole("button", { name: "Points settings" }).waitFor();
+    await stray.getByRole("button", { name: "Add Points to collection" }).click();
+    await stray.getByRole("button", { name: "Mood settings" }).waitFor();
+    await until(
+      async () => (await stray.getByRole("button", { name: "Points settings" }).count()) === 0,
+      3000,
+      "key added to the collection",
+    );
+    await panel.getByRole("button", { name: "Points settings" }).waitFor();
+    expect(await value(ids.trips, "Porto", "Points")).toBe(5);
 
     // A row made in the table shows its collection's properties.
     await createDatabase();
@@ -708,5 +1151,198 @@ describe("inline collections and properties", () => {
     await page.getByRole("dialog", { name: "Edit Points" }).getByRole("textbox").fill("42");
     await page.keyboard.press("Enter");
     await rowPanel.getByText("42").waitFor();
+  });
+});
+
+describe("sheets", () => {
+  test("New sheet: named in its bar, no page head, rows open without a body", async () => {
+    await api(`(host) => host.app.runCommand("databases.newSheet")`);
+    // Its own page, not the collection embedded in the one open before it (Getting started).
+    let id = "";
+    await until(
+      async () => {
+        id = (await api<string>(`(host) => host.app.activeTab()?.path ?? ""`)).slice(3);
+        return (await focused().locator(`[data-database-id="${id}"]`).count()) === 1;
+      },
+      10_000,
+      "the new sheet opened",
+    );
+
+    // The sheet's name is in the bar of views, selected, so typing names it.
+    const name = focused().getByLabel("Sheet name");
+    await until(
+      async () => await name.evaluate((el) => el === document.activeElement),
+      3000,
+      "name focus",
+    );
+    await page.keyboard.type("Budget", { delay: 5 });
+    await page.keyboard.press("Enter");
+    await until(
+      async () =>
+        (await api<string>(
+          `async (host, id) => (await host.backend.query("doc.get", { id }))[0].document.title`,
+          id,
+        )) === "Budget",
+      3000,
+      "renamed",
+    );
+
+    // No page head and no description: the bar is the first thing under the page's bar.
+    await focused().locator("[data-testid=doc-view] [data-sheet]").waitFor();
+    expect(await focused().getByLabel("Title", { exact: true }).count()).toBe(0);
+    expect(await focused().getByTestId("collection-description").count()).toBe(0);
+    expect(await focused().locator("[data-doc-content]").count()).toBe(0);
+    const bar = await name.boundingBox();
+    const pageBar = await focused().getByTestId("page-bar").boundingBox();
+    expect(bar!.y - (pageBar!.y + pageBar!.height)).toBeLessThan(16);
+
+    // No collection is turned into a page from the UI, and a sheet has no description to edit.
+    await focused().getByRole("button", { name: "Page options" }).click();
+    await page.getByRole("menu").waitFor();
+    expect(await page.getByRole("menuitem", { name: "Turn back into page" }).count()).toBe(0);
+    expect(await page.getByRole("menuitem", { name: "Edit description" }).count()).toBe(0);
+    await page.keyboard.press("Escape");
+
+    await addProperty("Amount", "# Number");
+    await addRow("Flights");
+    await addRow("Hotel");
+    const config = await api<{ rows?: string }>(
+      `async (host, id) => (await host.backend.ops.database.get({ id })).database.config`,
+      id,
+    );
+    expect(config.rows).toBe("records");
+
+    // A row opened as a page: its name and its values, and no editor.
+    await cell("Flights", 0).click({ modifiers: ["ControlOrMeta"] });
+    await page.keyboard.press(`${MOD}+Enter`);
+    await focused().locator("[data-record]").waitFor();
+    const values = focused().getByTestId("properties");
+    await values.getByRole("button", { name: "Edit Amount" }).click();
+    await page.getByRole("dialog", { name: "Edit Amount" }).getByRole("textbox").fill("420");
+    await page.keyboard.press("Enter");
+    await values.getByText("420").waitFor();
+    expect(await focused().locator("[data-doc-content]").count()).toBe(0);
+  });
+});
+
+describe("automations and buttons", () => {
+  // Pictures of the panel, the editor and a button in the table (LYD-501).
+  const shots = process.env.LYDIE_E2E_SHOTS ?? tmpdir();
+  const localToday = () =>
+    page.evaluate(() => {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    });
+
+  async function setStatus(title: string, status: string) {
+    await cell(title, 1).click();
+    await page.getByRole("combobox", { name: "Status" }).fill(status);
+    await page.keyboard.press("Enter");
+    await editorClosed();
+  }
+
+  async function pick(select: Locator, option: string) {
+    await select.click();
+    await page.getByRole("option", { name: option, exact: true }).click();
+    await until(async () => (await page.getByRole("listbox").count()) === 0, 3000, "list closed");
+  }
+
+  test("an automation sets a date when Status becomes Done, undone with it", async () => {
+    const id = await createDatabase();
+    await addProperty("Status", "◐ Status");
+    await addProperty("Completed", "▦ Date");
+    for (const title of ["Alpha", "Beta"]) await addRow(title);
+    const today = await localToday();
+
+    // From the Status column: "Add automation when this changes" starts one on Status → Done.
+    await grid().getByRole("button", { name: "Status property" }).click();
+    await page.getByRole("button", { name: "Add automation when this changes" }).click();
+    const dialog = page.getByRole("dialog", { name: "Automations" });
+    await dialog.getByText("New automation").waitFor();
+    const line = dialog.getByTestId("action-value").first();
+    await pick(line.getByRole("button", { name: /Property to set/ }), "Completed");
+    await pick(line.getByRole("button", { name: /How Completed is set/ }), "Relative to today");
+    await dialog.getByLabel("Name").fill("Close when done");
+    await expect(dialog.getByTestId("automation-preview").textContent()).resolves.toBe(
+      "When Status changes to Done, set Completed to today.",
+    );
+    await page.screenshot({ path: join(shots, "automations-editor.png") });
+    await dialog.getByRole("button", { name: "Create automation" }).click();
+    await dialog.getByTestId("automation").waitFor();
+    expect(await texts(dialog.getByTestId("automation-summary"))).toEqual([
+      "When Status changes to Done, set Completed to today",
+    ]);
+    await page.screenshot({ path: join(shots, "automations-panel.png") });
+    await dialog.getByRole("button", { name: "Done", exact: true }).click();
+    await until(async () => (await dialog.count()) === 0, 3000, "dialog closed");
+
+    // The page's own menu reaches the same list.
+    await focused().getByRole("button", { name: "Page options" }).first().click();
+    await page.getByRole("menuitem", { name: "Automations…" }).click();
+    await dialog.getByTestId("automation").waitFor();
+    await dialog.getByRole("button", { name: "Done", exact: true }).click();
+    await until(async () => (await dialog.count()) === 0, 3000, "dialog closed");
+
+    await setStatus("Alpha", "In progress");
+    expect(await value(id, "Alpha", "Completed")).toBeNull();
+    await setStatus("Alpha", "Done");
+    await until(async () => (await value(id, "Alpha", "Completed")) === today, 3000, "date set");
+    await cell("Alpha", 2).getByText(/\d{4}/).waitFor();
+    // One undo step takes back the change and what the automation did.
+    await undo();
+    await until(
+      async () => (await value(id, "Alpha", "Status")) === "In progress",
+      3000,
+      "undo status",
+    );
+    expect(await value(id, "Alpha", "Completed")).toBeNull();
+    await redo();
+    await until(async () => (await value(id, "Alpha", "Completed")) === today, 3000, "redo");
+  });
+
+  test("a button marks a page done; pressing it does not start editing", async () => {
+    const id = await createDatabase();
+    await addProperty("Status", "◐ Status");
+    await addProperty("Completed", "▦ Date");
+    for (const title of ["Alpha", "Beta"]) await addRow(title);
+    const today = await localToday();
+    await api(
+      `async (host, id) => {
+        const props = (await host.backend.query("database.get", { id }))[0].properties;
+        const p = (name) => props.find((x) => x.name === name).id;
+        await host.backend.ops.database.update({
+          id,
+          automations: [{
+            id: host.backend.newId(),
+            name: "Close when done",
+            trigger: { type: "valueChanged", propertyId: p("Status"), to: { op: "eq", value: "Done" } },
+            actions: [{ type: "setValues", values: { [p("Completed")]: { today: true } } }],
+          }],
+        });
+      }`,
+      id,
+    );
+
+    // A new button opens its settings: one action, Status set to Done (its first suggestion).
+    await addProperty("Finish", "⚡ Button");
+    const dialog = page.getByRole("dialog", { name: "Button" });
+    await dialog.getByRole("button", { name: "Add action" }).click();
+    await dialog.getByLabel("Label").fill("Mark done");
+    await dialog.getByText("Set Status to Done.").waitFor();
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await until(async () => (await dialog.count()) === 0, 3000, "dialog closed");
+
+    const button = cell("Beta", 3).getByTestId("button-value");
+    await until(async () => (await button.textContent())?.trim() === "Mark done", 3000, "label");
+    await page.screenshot({ path: join(shots, "automations-button.png") });
+    await button.click();
+    await until(async () => (await value(id, "Beta", "Status")) === "Done", 3000, "pressed");
+    // The button's change set off the automation, in the same step.
+    await until(async () => (await value(id, "Beta", "Completed")) === today, 3000, "automation");
+    expect(await page.getByRole("dialog", { name: /^Edit / }).count()).toBe(0);
+    expect(await value(id, "Alpha", "Status")).toBeNull();
+    await undo();
+    await until(async () => (await value(id, "Beta", "Status")) === null, 3000, "undo press");
+    expect(await value(id, "Beta", "Completed")).toBeNull();
   });
 });

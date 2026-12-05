@@ -2,7 +2,6 @@
 // shared by every window on that folder and closed when the last one closes. The database lives in
 // `userData/workspaces/`, so nothing is written into the folder except `.lydie/`.
 // Electron-free so it is unit-tested directly.
-import { basename } from "node:path";
 
 import { backendService, createLocalBackend, serveBackend } from "@lydie/app/backend";
 import type { BackendContract, LocalBackend } from "@lydie/app/backend";
@@ -45,6 +44,9 @@ export type VaultManagerOptions = {
   // Where workspace.export saves a folder's zip.
   exports?: (folder: string) => Exports;
   onError?: (error: unknown) => void;
+  // A folder's vault is about to close (its last window went away, or the app quits): whatever
+  // else works on it stops first (agents).
+  onClose?: (folder: string) => Promise<void> | void;
   // A thread for extracting Markdown while a folder is indexed: the bundle's build of
   // `@lydie/bridge-fs/extract-worker` (`?modulePath` in index.ts). Without it, extraction runs in
   // the main process.
@@ -158,7 +160,6 @@ export class VaultManager {
         blob: vault.blob,
         info: {
           workspaceId: vault.workspaceId,
-          workspaceName: basename(folder),
           persistent: true,
           welcomeDocId: vault.gettingStartedId ?? null,
         },
@@ -185,6 +186,7 @@ export class VaultManager {
       close: async () => {
         try {
           const host = await ready;
+          await this.options.onClose?.(folder);
           host.vaultHandlers.close();
           await host.mcp?.close();
           await host.backend.close();

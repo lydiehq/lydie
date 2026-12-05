@@ -1,6 +1,13 @@
 // Derived view state: columns in order, the table's flattened items (group headers, rows, "new"
 // rows), group labels and column summaries. Pure functions.
-import { isEmptyValue, parseDateValue, rowValue, valueText } from "@lydie/plugin-api/databases";
+import {
+  formatNumber,
+  isEmptyValue,
+  numberConfig,
+  parseDateValue,
+  rowValue,
+  valueText,
+} from "@lydie/plugin-api/databases";
 import type {
   DatabaseDefinition,
   DatabaseProperty,
@@ -188,8 +195,13 @@ export function summariesFor(property: DatabaseProperty): SummaryName[] {
   }
 }
 
-function round(n: number) {
-  return Math.round(n * 100) / 100;
+// A summary's number in the column's format. Whole numbers still average to a fraction.
+function summaryNumber(n: number, property: DatabaseProperty, between = false): string {
+  const config = numberConfig(property);
+  const { numberFormat = "number", decimals } = config;
+  const plain = numberFormat === "number" && decimals === undefined;
+  if (plain || (between && numberFormat === "integer")) return String(Math.round(n * 100) / 100);
+  return formatNumber(n, config);
 }
 
 // One column's summary over all rows of the view.
@@ -212,24 +224,29 @@ export function summarize(
     case "Unique":
       return String(new Set(filled.map((v) => JSON.stringify(v))).size);
     case "Sum":
-      return String(round(numbers.reduce((a, b) => a + b, 0)));
+      return summaryNumber(
+        numbers.reduce((a, b) => a + b, 0),
+        property,
+      );
     case "Average":
       return numbers.length
-        ? String(round(numbers.reduce((a, b) => a + b, 0) / numbers.length))
+        ? summaryNumber(numbers.reduce((a, b) => a + b, 0) / numbers.length, property, true)
         : "–";
     case "Median": {
       if (!sorted.length) return "–";
       const mid = Math.floor(sorted.length / 2);
-      return String(
-        round(sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2),
+      return summaryNumber(
+        sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2,
+        property,
+        true,
       );
     }
     case "Min":
-      return sorted.length ? String(sorted[0]) : "–";
+      return sorted.length ? summaryNumber(sorted[0]!, property) : "–";
     case "Max":
-      return sorted.length ? String(sorted.at(-1)) : "–";
+      return sorted.length ? summaryNumber(sorted.at(-1)!, property) : "–";
     case "Range":
-      return sorted.length ? String(round(sorted.at(-1)! - sorted[0]!)) : "–";
+      return sorted.length ? summaryNumber(sorted.at(-1)! - sorted[0]!, property) : "–";
     case "Checked":
       return String(values.filter((v) => v === true).length);
     case "Unchecked":

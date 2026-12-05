@@ -22,6 +22,7 @@ import { openNodeStore } from "@lydie/store/node";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useEffect } from "react";
 
+import { removeTempDatabases, tempDatabase } from "../../test/temp.ts";
 import { createEventHub, createLocalBackend } from "../backend/local.ts";
 import { handledOperations } from "../backend/registry.ts";
 import { createMemoryStorage } from "../host/stores.ts";
@@ -34,6 +35,7 @@ const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
   cleanup();
   for (const fn of closers.splice(0).reverse()) await fn();
+  await removeTempDatabases();
 });
 
 const counts = {
@@ -89,8 +91,7 @@ async function setup(
     holdMs?: number;
   } = {},
 ) {
-  const tmp = (process.env.TMPDIR ?? "/tmp").replace(/\/$/, "");
-  const path = options.path ?? `${tmp}/lydie-shell-${crypto.randomUUID()}.sqlite`;
+  const path = options.path ?? tempDatabase();
   const store = await openNodeStore({ path });
   const hub = createEventHub();
   const runtime = createRuntime({
@@ -103,7 +104,7 @@ async function setup(
     store,
     runtime,
     events: hub,
-    info: { workspaceId: WS, workspaceName: "Test", persistent: true },
+    info: { workspaceId: WS, persistent: true },
   });
   const platform = createTestPlatform(options.platform);
   const host = await startApp({
@@ -625,6 +626,36 @@ describe("shell", () => {
     expect(host.app.activeTab()).not.toBeNull();
   });
 
+  test("a page opened beside without focus leaves the first pane focused; a tab can be sent elsewhere", async () => {
+    const { host, backend } = await setup();
+    const [a, b, c] = await Promise.all(
+      ["A", "B", "C"].map((title) => backend.ops.doc.create({ workspaceId: WS, title })),
+    );
+    render(<LydieApp host={host} />);
+    await act(async () => host.app.openDoc(a!.id));
+    await act(async () => host.app.openDoc(b!.id, { mode: "split", focus: false }));
+    await settle();
+    const groups = () => [...groupsOf(host.layout.getState().windows[0]!.root)];
+    expect(groups().map((g) => g.tabs.map((t) => t.path))).toEqual([
+      [docPath(a!.id)],
+      [docPath(b!.id)],
+    ]);
+    // The pane it was opened from is still the one commands and the keyboard act on.
+    expect(host.app.activeTab()?.path).toBe(docPath(a!.id));
+
+    // The tab beside shows another page, without becoming the focused one.
+    const beside = groups()[1]!.tabs[0]!;
+    await act(async () => host.app.navigateTab(beside.id, docPath(c!.id)));
+    expect(groups()[1]!.tabs.map((t) => t.path)).toEqual([docPath(c!.id)]);
+    expect(host.app.activeTab()?.path).toBe(docPath(a!.id));
+
+    // A second page opened beside joins that pane as a tab, focus still unmoved.
+    await act(async () => host.app.openDoc(b!.id, { mode: "split", focus: false }));
+    await settle();
+    expect(groups()[1]!.tabs.map((t) => t.path)).toEqual([docPath(c!.id), docPath(b!.id)]);
+    expect(host.app.activeTab()?.path).toBe(docPath(a!.id));
+  });
+
   test("close all tabs: every pane's unpinned tabs go, and reopen one at a time", async () => {
     const { host, backend } = await setup();
     const [a, b, c] = await Promise.all(
@@ -826,6 +857,46 @@ describe("shell", () => {
     expect(hint()).toBe(false);
   });
 
+  test("on a phone the sidebar starts closed and opens over the page until a page opens", async () => {
+    const real = window.matchMedia;
+    // A 390 px touch screen.
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("max-width: 767px") || query.includes("hover: none"),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      const { host, backend } = await setup();
+      const doc = await backend.ops.doc.create({ workspaceId: WS, title: "Phone page" });
+      expect(host.shell.get().sidebarOpen).toBe(true);
+      render(<LydieApp host={host} />);
+      await settle();
+      expect(host.shell.get().sidebarOpen).toBe(false);
+      expect(screen.queryByTestId("sidebar-drawer")).toBeNull();
+      // No edge to hover on a touch screen.
+      expect(document.querySelector("div[data-sidebar-peek-trigger]")).toBeNull();
+
+      await act(async () => host.shell.set((s) => ({ ...s, sidebarOpen: true })));
+      await settle();
+      expect(screen.getByTestId("sidebar-drawer")).toBeTruthy();
+      // A column of its own would squeeze the page.
+      expect(host.shell.get().sidebarOpen).toBe(true);
+      await act(async () => host.app.openDoc(doc.id));
+      await settle();
+      expect(host.shell.get().sidebarOpen).toBe(false);
+      expect(screen.queryByTestId("sidebar-drawer")).toBeNull();
+
+      await act(async () => host.shell.set((s) => ({ ...s, sidebarOpen: true })));
+      await settle();
+      fireEvent.pointerDown(screen.getByTestId("sidebar-drawer-backdrop"));
+      await settle();
+      expect(host.shell.get().sidebarOpen).toBe(false);
+    } finally {
+      window.matchMedia = real;
+    }
+  });
+
   test("a browser tab has no back and forward buttons", async () => {
     const { host } = await setup({ platform: { capabilities: { browserTab: true } } });
     render(<LydieApp host={host} />);
@@ -1023,6 +1094,24 @@ describe("shell", () => {
     );
     // All of it is here: nothing to wait for.
     expect(prefetchDoc(backend, child.id)).toBeUndefined();
+  });
+
+  test("prefetchDoc starts the collaborative body, and does not wait for one the server lacks", async () => {
+    const { backend } = await setup();
+    const doc = await backend.ops.doc.create({ workspaceId: WS, title: "New here" });
+    const asked: string[] = [];
+    // No access row has synced down for this page (it was made here): its body never "arrives".
+    const collab = {
+      open: () => {
+        throw new Error("not opened");
+      },
+      prefetch: (id: string) => {
+        asked.push(id);
+        return new Promise<void>(() => {});
+      },
+    };
+    await prefetchDoc(backend, doc.id, collab);
+    expect(asked).toEqual([doc.id]);
   });
 
   test("prefetchDoc holds a collection page's row view: relation titles paint with the page", async () => {

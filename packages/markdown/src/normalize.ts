@@ -53,6 +53,12 @@ function importNode(json: JsonNode): Node {
 
 const EDITOR_FOLDS: Record<string, string> = { open: "+", closed: "-" };
 
+// The editor's images are blocks, Markdown's inline (LYD-156). An inline node among blocks is
+// written as a paragraph of its own, which is what `![](src)` on its own line reads back as.
+export function asParagraph(node: Node): Node {
+  return schema.nodes.paragraph.create(null, node);
+}
+
 // ---------------------------------------------------------------------------------------------
 
 const WS_MARKS = new Set(["bold", "italic", "strike", "highlight"]);
@@ -72,6 +78,7 @@ function normalizeNode(node: Node, parent: Node | null): Node {
     node.forEach((child, _, i) => {
       if (i > 0 && inline.length) inline.push(schema.text(" "));
       if (child.isTextblock) child.forEach((c) => inline.push(c));
+      else if (child.isInline) inline.push(child);
       else inline.push(schema.text(child.textContent || " "));
     });
     const p = normalizeTextblock(
@@ -81,7 +88,11 @@ function normalizeNode(node: Node, parent: Node | null): Node {
     return node.type.create(node.attrs, p, node.marks);
   }
   const children: Node[] = [];
-  node.forEach((child) => children.push(normalizeNode(child, node)));
+  node.forEach((child) =>
+    children.push(
+      child.isInline ? normalizeTextblock(asParagraph(child), node) : normalizeNode(child, node),
+    ),
+  );
   const isItem = node.type === schema.nodes.listItem || node.type === schema.nodes.taskItem;
   let kept = children.filter(
     (c, i) => !(c.type === schema.nodes.paragraph && c.childCount === 0) || (isItem && i === 0),

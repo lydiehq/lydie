@@ -108,18 +108,12 @@ async function openSignIn(page: Page) {
   await palette.press("Enter");
 }
 
-// Local notes → sign up → "Move to cloud" → the window reopens on the hosted copy.
+// Local notes → sign up: they move to a new cloud workspace by themselves (no steps to tap
+// through) and the window reopens on it.
 async function signUpAndHandOff(page: Page, email: string) {
   await resetLimits();
   await openSignIn(page);
   await signInDialog(page, email, "sign-up");
-  const handoff = page.getByRole("dialog", { name: "Move to cloud" });
-  await handoff.waitFor({ timeout: 15_000 });
-  await handoff.getByRole("button", { name: "Continue" }).click();
-  await page.getByTestId("handoff-summary").waitFor({ timeout: 20_000 });
-  await handoff.getByRole("button", { name: /^Move \d+ page/ }).click();
-  await page.getByTestId("handoff-done").waitFor({ timeout: 60_000 });
-  await handoff.getByRole("button", { name: /^Open/ }).click();
   await waitForHosted(page);
 }
 
@@ -214,6 +208,41 @@ describe.skipIf(!up)("hosted mode", () => {
     await activeEditor(a)
       .getByText("Written offline.", { exact: false })
       .waitFor({ timeout: 45_000 });
+  });
+
+  // A sign-up whose move stopped after making the cloud workspace (the page was closed): on the
+  // next start, signed in, the notes go into that empty workspace instead of a second one.
+  test("an interrupted first move finishes on the next start, into the empty workspace", async () => {
+    const email = uniqueEmail("pedro");
+    await resetLimits();
+    const signUp = await fetch(`${CORE_URL}/dev/users`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email, password: PASSWORD }),
+    });
+    expect(signUp.ok).toBe(true);
+    const { token } = (await signUp.json()) as { token: string };
+    const made = await fetch(`${CORE_URL}/v1/workspaces`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify({ name: "My notes" }),
+    });
+    expect(made.ok).toBe(true);
+    const { id: emptyId } = (await made.json()) as { id: string };
+
+    const a = await newPage();
+    await createPage(a, "Packing list", "Passport, charger.");
+    await a.waitForTimeout(600);
+    await resetLimits();
+    await openSignIn(a);
+    await signInDialog(a, email, "sign-in");
+    await waitForHosted(a);
+    await item(a, "Packing list").waitFor({ timeout: 30_000 });
+    await item(a, "Getting started").waitFor({ timeout: 30_000 });
+    const list = (await (
+      await fetch(`${CORE_URL}/v1/workspaces`, { headers: { authorization: `Bearer ${token}` } })
+    ).json()) as { workspaces: Array<{ id: string }> };
+    expect(list.workspaces.map((w) => w.id)).toEqual([emptyId]);
   });
 
   test("a page's URL names its workspace: it survives a reload and opens for someone signed out", async () => {
@@ -653,7 +682,7 @@ describe.skipIf(!up)("hosted states", () => {
     const fresh = await a
       .locator("[data-testid=tab-view][data-focused] [data-testid=doc-view]")
       .getAttribute("data-doc-id");
-    const banner = a.getByRole("status").filter({ hasText: "Your session ended" });
+    const banner = a.getByRole("status").filter({ hasText: "You are signed out" });
     await banner.waitFor({ timeout: 30_000 });
     const onServer = async () =>
       (
@@ -968,16 +997,7 @@ describe.skipIf(!up)("publishing", () => {
     destinations.push({ stop: () => void github.stop(true) });
     const a = await newPage();
     await resetLimits();
-    await openSignIn(a);
-    await signInDialog(a, uniqueEmail("gh"), "sign-up");
-    const handoff = a.getByRole("dialog", { name: "Move to cloud" });
-    await handoff.waitFor({ timeout: 15_000 });
-    await handoff.getByRole("button", { name: "Continue" }).click();
-    await a.getByTestId("handoff-summary").waitFor({ timeout: 20_000 });
-    await handoff.getByRole("button", { name: /^Move \d+ page/ }).click();
-    await a.getByTestId("handoff-done").waitFor({ timeout: 60_000 });
-    await handoff.getByRole("button", { name: /^Open/ }).click();
-    await waitForHosted(a);
+    await signUpAndHandOff(a, uniqueEmail("gh"));
 
     const settings = await openSettingsPage(a, "Publishing");
     await settings.getByRole("button", { name: "Connect GitHub" }).click();
@@ -1113,7 +1133,7 @@ describe.skipIf(!up)("account security", () => {
     await until(async () => (await devices.count()) === 1, 10_000, "one device");
     await b.reload();
     await b
-      .getByText("Your session ended. Changes are kept on this device until you sign in again.")
+      .getByText("You are signed out. Changes are kept on this device until you sign in.")
       .waitFor({ timeout: 30_000 });
 
     // Turning it off: a sign-in needs only the password again.
@@ -1301,5 +1321,62 @@ describe.skipIf(!up)("hosted MCP over OAuth", () => {
       10_000,
       "the token stops working",
     );
+  });
+
+  // Someone who signed up to connect an app (from Claude's or ChatGPT's directory) has no
+  // workspace: approving makes one, and the app gets it.
+  test("an account with no workspace gets one by approving", async () => {
+    const email = uniqueEmail("newcomer");
+    const newcomer = await apiUser(email);
+    const redirectUri = "http://127.0.0.1:43998/callback";
+    const { client_id } = (await (
+      await fetch(`${CORE_URL}/oauth/register`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ client_name: "First agent", redirect_uris: [redirectUri] }),
+      })
+    ).json()) as { client_id: string };
+    const challenge = base64url(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode("v".repeat(43))),
+    );
+    const authorize = new URL(`${CORE_URL}/oauth/authorize`);
+    for (const [k, v] of Object.entries({
+      response_type: "code",
+      client_id,
+      redirect_uri: redirectUri,
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      scope: "docs:read docs:write",
+      resource: `${CORE_URL}/mcp`,
+    })) {
+      authorize.searchParams.set(k, v);
+    }
+    const redirect = await fetch(authorize, { redirect: "manual" });
+    const requestId = new URL(redirect.headers.get("location")!).searchParams.get("request")!;
+
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    contexts.push(context);
+    let callback: URL | null = null;
+    await context.route(`${redirectUri}**`, async (route) => {
+      callback = new URL(route.request().url());
+      await route.fulfill({ status: 200, contentType: "text/html", body: "<p>Back</p>" });
+    });
+    const c = await context.newPage();
+    await c.goto(new URL(`/oauth/consent?request=${requestId}`, server.url).toString());
+    const card = c.getByTestId("oauth-consent");
+    await card.getByRole("heading", { name: "Sign in to Lydie" }).waitFor({ timeout: 30_000 });
+    await resetLimits();
+    await card.getByLabel("Email").fill(email);
+    await card.getByLabel("Password").fill(PASSWORD);
+    await card.getByRole("button", { name: "Sign in", exact: true }).click();
+    await card.getByText(/Approving creates one called “My notes”/).waitFor({ timeout: 15_000 });
+    await card.getByRole("button", { name: "Approve" }).click();
+    await until(async () => callback !== null, 15_000, "the redirect back to the app");
+    expect((callback as unknown as URL).searchParams.get("code")).toBeTruthy();
+    const { workspaces } = await newcomer.call<{ workspaces: Array<{ name: string }> }>(
+      "GET",
+      "/v1/workspaces",
+    );
+    expect(workspaces.map((w) => w.name)).toEqual(["My notes"]);
   });
 });

@@ -1,4 +1,4 @@
-import { useApp, useObservable } from "@lydie/plugin-api";
+import { useApp, useObservable, useWorkspaceName } from "@lydie/plugin-api";
 import { useAccount } from "@lydie/plugin-api/hosted";
 import {
   Avatar,
@@ -21,8 +21,10 @@ export function AccountPage() {
   const app = useApp();
   const { api, state } = useAccount();
   const details = useObservable(api?.sync?.details);
+  const workspaceName = useWorkspaceName();
   if (!api) return <EmptyState title="Accounts are not available in this window" />;
-  if (state.status === "signed-out") {
+  // An expired session shows as signed out.
+  if (state.status !== "signed-in") {
     return (
       <EmptyState
         title="Not signed in"
@@ -61,19 +63,7 @@ export function AccountPage() {
               {state.user.email}
             </span>
           </SettingsRow>
-          <SettingsRow
-            label={state.status === "expired" ? "Session expired" : "Signed in"}
-            description={
-              state.status === "expired"
-                ? "Changes are kept on this device until you sign in again."
-                : undefined
-            }
-          >
-            {state.status === "expired" && (
-              <Button size="sm" onPress={() => app.overlays.open("account.signIn")}>
-                Sign in again
-              </Button>
-            )}
+          <SettingsRow label="Signed in">
             <Button size="sm" variant="secondary" onPress={() => void api.signOut()}>
               Sign out
             </Button>
@@ -106,7 +96,7 @@ export function AccountPage() {
           description="It lives on this device only. Put it in Lydie Cloud to reach it from other devices and share it."
         >
           <SettingsCard>
-            <SettingsRow label={app.workspace.workspaceName}>
+            <SettingsRow label={workspaceName}>
               <Button size="sm" onPress={() => app.overlays.open("account.handoff")}>
                 {toCloud(api)}…
               </Button>

@@ -3,11 +3,13 @@
 import { createRemoteBackend, createVaultDocuments } from "@lydie/app/backend";
 import type { Platform, ServiceChannel } from "@lydie/platform";
 
+import { createAgentsApi } from "./agents.ts";
 import { ABOUT } from "./compose.ts";
 import type { Composition } from "./compose.ts";
 import { accountClient, desktopAccount, desktopCollab, NoWorkspaceError } from "./desktop.ts";
 import { collabApi } from "./hosted.ts";
 import { createVaultApi } from "./vault.ts";
+import { warmBodies } from "./warm-bodies.ts";
 import { takeWelcome } from "./welcome.ts";
 
 export async function composeDesktop(
@@ -28,7 +30,10 @@ export async function composeDesktop(
     const collab = user
       ? await desktopCollab(client, backend, { id: user.id, name: user.name || user.email })
       : null;
-    if (collab) void collab.pushPending().catch(() => {});
+    if (collab) {
+      void collab.pushPending().catch(() => {});
+      warmBodies(backend, collab);
+    }
     return {
       platform: injected,
       backend,
@@ -52,8 +57,9 @@ export async function composeDesktop(
     if (info) throw new NoWorkspaceError(injected, client, info);
     throw new Error("This window has no folder");
   }
-  const [vault, backend, account] = await Promise.all([
+  const [vault, agents, backend, account] = await Promise.all([
     createVaultApi(services),
+    createAgentsApi(services),
     createRemoteBackend(services, { documents: createVaultDocuments(services) }),
     info ? desktopAccount(client, info, injected) : null,
   ]);
@@ -66,6 +72,7 @@ export async function composeDesktop(
     services: {
       about,
       ...(vault ? { vault } : {}),
+      ...(agents ? { agents } : {}),
       ...(account ? { account } : {}),
     },
   };

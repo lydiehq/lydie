@@ -1,4 +1,4 @@
-import { definePlugin, useApp, useObservable } from "@lydie/plugin-api";
+import { definePlugin, useApp, useObservable, useWorkspaceName } from "@lydie/plugin-api";
 import { useAccount } from "@lydie/plugin-api/hosted";
 import type { HostedWorkspaceSummary } from "@lydie/plugin-api/hosted";
 import {
@@ -146,6 +146,7 @@ export function HostedBanner() {
   const { api } = useAccount();
   const details = useObservable(api?.sync?.details);
   const lost = useLostAccess();
+  const workspaceName = useWorkspaceName();
   if (!details) return null;
   if (lost && api) {
     const next = lost[0];
@@ -168,8 +169,8 @@ export function HostedBanner() {
           </Button>
         }
       >
-        You no longer have access to {app.workspace.workspaceName}. Changes made here are not saved
-        to it. Pick another workspace from the workspace menu.
+        You no longer have access to {workspaceName}. Changes made here are not saved to it. Pick
+        another workspace from the workspace menu.
       </StatusBanner>
     );
   }
@@ -183,7 +184,26 @@ export function HostedBanner() {
           </Button>
         }
       >
-        Your session ended. Changes are kept on this device until you sign in again.
+        You are signed out. Changes are kept on this device until you sign in.
+      </StatusBanner>
+    );
+  }
+  // Nothing arrives from other devices until it is freed, so it needs the person.
+  if (details.stuck) {
+    const reloadTabs = api?.sync?.reloadTabs;
+    return (
+      <StatusBanner
+        kind="warning"
+        action={
+          reloadTabs ? (
+            <Button size="xs" variant="secondary" onPress={() => reloadTabs()}>
+              Reload Lydie tabs
+            </Button>
+          ) : undefined
+        }
+      >
+        Sync is not starting, so changes from other devices are not arriving. Another Lydie tab in
+        this browser has probably stopped responding.
       </StatusBanner>
     );
   }
@@ -233,25 +253,29 @@ export const accountPlugin = definePlugin({
       replacesSyncIndicator: api.scope.kind === "hosted",
       component: AccountStatusItem,
     });
+    const signedIn = () => api.state.get().status === "signed-in";
     ctx.settings.register({
       id: "account",
       group: "Account",
       title: "Account",
       order: 10,
       description: "Your account, sync and this device.",
-      keywords: [
-        "sign in",
-        "sign out",
-        "sync",
-        "email",
-        "password",
-        "cloud",
-        "two-step verification",
-        "2fa",
-        "authenticator",
-        "devices",
-        "sessions",
-        "security",
+      keywords: ["sign in", "sign out", "email", "password", "cloud"],
+      // Signed out, the page only offers to sign in.
+      sections: [
+        { title: "Plan", keywords: ["lydie cloud", "free", "billing"], when: signedIn },
+        {
+          title: "Security",
+          keywords: ["two-step verification", "2fa", "authenticator", "password"],
+          when: signedIn,
+        },
+        { title: "Signed-in devices", keywords: ["sessions", "sign out"], when: signedIn },
+        { title: "Sync", keywords: ["offline"], when: () => signedIn() && Boolean(api.sync) },
+        {
+          title: "This workspace",
+          keywords: ["cloud", "move", "copy"],
+          when: () => signedIn() && api.scope.kind === "local" && Boolean(api.handoff),
+        },
       ],
       component: AccountPage,
     });
@@ -270,7 +294,7 @@ export const accountPlugin = definePlugin({
       icon: <ExitRegular />,
       group: "Account",
       bindable: false,
-      when: () => api.state.get().status !== "signed-out",
+      when: () => api.state.get().status === "signed-in",
       run: () => api.signOut(),
     });
     ctx.commands.register({
@@ -304,6 +328,20 @@ export const accountPlugin = definePlugin({
           } satisfies SignInProps);
         } else void continueAfterSignIn(app, api, { then: returned.then, how: "sign-in" });
       });
+    }
+    // Signed in on a device that never got to a cloud workspace: a sign-up whose move to the cloud
+    // was interrupted, or whose page closed before it ran. It finishes now, without asking.
+    const local = api.localWorkspaces().find((w) => w.current);
+    if (
+      !returned &&
+      !api.wanted &&
+      api.scope.kind === "local" &&
+      local?.kind === "browser" &&
+      api.state.get().status === "signed-in" &&
+      !readCloud(app) &&
+      !readCopied(app, local.id)
+    ) {
+      queueMicrotask(() => void continueAfterSignIn(app, api, { then: null, how: "start" }));
     }
     // The window was meant to open a hosted workspace: ask for the sign-in it needs.
     if (api.wanted && !returned) {

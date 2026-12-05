@@ -3,6 +3,7 @@
 // when grouped. A row's title is a link to its page.
 import { docPath, PageLink } from "@lydie/plugin-api";
 import {
+  ButtonValue,
   isEmptyValue,
   PropertyValueView,
   relatedRows,
@@ -13,10 +14,12 @@ import type { ViewLayout, ViewRow } from "@lydie/plugin-api/databases";
 import { AddRegular, Button, EmptyState, Skeleton } from "@lydie/plugin-api/ui";
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { FRESH_ROW, useAgentRows, useFreshRow, useFreshStyle } from "./AgentRun.tsx";
 import { ObjectCover } from "./Card.tsx";
 import { useViewContext } from "./context.tsx";
 import { ROW_OBJECT } from "./CoverObject.tsx";
 import type { CoverStyle } from "./CoverObject.tsx";
+import { scrollParent, shownOf } from "./flow-scroll.ts";
 import { barWidth, PLACEHOLDERS } from "./skeleton.tsx";
 import { groupLabel, placeholderItems, tableItems, visibleColumns } from "./view-model.ts";
 import type { Column } from "./view-model.ts";
@@ -26,26 +29,48 @@ const BASE_ROW = 36;
 // Rows with a book or a cassette at the start (`layout.cover` + `layout.coverStyle`).
 const OBJECT_ROW = 84;
 
-export function useVirtualScroll() {
+// `flow`: the element is as tall as its content and scrolls with the page around it; `top` and
+// `height` are then what that page shows of it.
+export function useVirtualScroll(flow = false) {
   const ref = useRef<HTMLDivElement>(null);
   const [state, setState] = useState({ top: 0, height: 600, width: 800 });
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const measure = () =>
+    const outer = flow ? scrollParent(el) : null;
+    const measure = () => {
+      const shown = flow ? shownOf(el, outer) : { top: el.scrollTop, height: el.clientHeight };
+      const width = el.clientWidth;
       setState((s) =>
-        s.height === el.clientHeight && s.width === el.clientWidth
+        s.top === shown.top && s.height === shown.height && s.width === width
           ? s
-          : { ...s, height: el.clientHeight, width: el.clientWidth },
+          : { top: shown.top, height: shown.height, width },
       );
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+    if (!outer) return () => observer.disconnect();
+    observer.observe(outer);
+    // The page's scrolling: at most one update per frame.
+    let pending = 0;
+    const scrolled = () => {
+      if (pending) return;
+      pending = requestAnimationFrame(() => {
+        pending = 0;
+        measure();
+      });
+    };
+    outer.addEventListener("scroll", scrolled, { passive: true });
+    return () => {
+      observer.disconnect();
+      outer.removeEventListener("scroll", scrolled);
+      cancelAnimationFrame(pending);
+    };
+  }, [flow]);
   const frame = useRef<number | null>(null);
   const onScroll = () => {
-    if (frame.current !== null) return;
+    if (flow || frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = null;
       const el = ref.current;
@@ -55,11 +80,12 @@ export function useVirtualScroll() {
   return { ref, ...state, onScroll };
 }
 
-export function ListView({ maxHeight }: { maxHeight?: number | undefined }) {
+// `flow`: embedded in a page, as tall as its pages and scrolling with that page.
+export function ListView({ flow = false }: { flow?: boolean }) {
   const ctx = useViewContext();
   const { definition, view, params } = ctx;
   // Destructured: the React Compiler takes a read from an object holding a ref for a ref read.
-  const { ref: scrollRef, top: scrollTop, height, onScroll } = useVirtualScroll();
+  const { ref: scrollRef, top: scrollTop, height, onScroll } = useVirtualScroll(flow);
   // Until the first result (`pending`) the list draws placeholder lines.
   const [shape, setShape] = useState<{
     total: number;
@@ -113,6 +139,7 @@ export function ListView({ maxHeight }: { maxHeight?: number | undefined }) {
     ...params,
     window: windowFor(first, last, shape.total || undefined),
   });
+  useAgentRows(result.rows);
   useLayoutEffect(() => {
     if (result.isLoading) return;
     setShape((s) =>
@@ -129,8 +156,11 @@ export function ListView({ maxHeight }: { maxHeight?: number | undefined }) {
       role="list"
       aria-label="Pages"
       aria-busy={shape.pending}
-      className="relative min-h-0 grow overflow-auto"
-      style={maxHeight ? { maxHeight } : undefined}
+      className={
+        flow
+          ? `relative ${!shape.pending && shape.total === 0 && !grouped ? "min-h-40" : ""}`
+          : "relative min-h-0 grow overflow-auto"
+      }
       data-testid="list-view"
     >
       <div className="relative" style={{ height: tops ? tops.at(-1)! : items.length * rowHeight }}>
@@ -213,11 +243,14 @@ const ListRow = memo(function ListRow({
   height: number;
   object: { cover: NonNullable<ViewLayout["cover"]>; style: CoverStyle } | null;
 }) {
+  const fresh = useFreshRow(row);
+  const arrival = useFreshStyle(fresh);
   return (
     <div
       role="listitem"
-      className="group/object absolute inset-x-0 flex items-center gap-3 border-b border-gray-100 px-3 hover:bg-gray-50"
-      style={{ top, height }}
+      data-fresh={fresh || undefined}
+      className={`group/object absolute inset-x-0 flex items-center gap-3 border-b border-gray-100 px-3 hover:bg-gray-50 ${fresh ? FRESH_ROW : ""}`}
+      style={{ top, height, ...arrival }}
     >
       {marker !== "none" && (
         <span className="w-6 text-right text-xs text-gray-400">
@@ -242,6 +275,13 @@ const ListRow = memo(function ListRow({
           <span className="ml-auto flex min-w-0 items-center gap-3 overflow-hidden">
             {columns.slice(1).map((c) => {
               const value = rowValue(c.property, row);
+              if (c.property.type === "button") {
+                return (
+                  <span key={c.property.id} className="flex max-w-48 min-w-0 shrink-0">
+                    <ButtonValue property={c.property} rowId={row.id} />
+                  </span>
+                );
+              }
               if (isEmptyValue(value)) return null;
               return (
                 <span

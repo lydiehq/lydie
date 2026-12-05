@@ -52,23 +52,44 @@ const NO_OPTION = "__none";
 
 export function FilterBuilder() {
   const { definition, view, updateView } = useViewContext();
+  return (
+    <FilterEditor
+      properties={definition.properties}
+      filter={view.config.filter}
+      onChange={(filter, coalesce) =>
+        updateView({ filter }, { label: "Change filter", ...(coalesce ? { coalesce } : {}) })
+      }
+    />
+  );
+}
+
+// The and/or editor over any database's properties: a view's filter, or the filter limiting a
+// relation's choices (`PropertyMenu.tsx`).
+export function FilterEditor({
+  properties,
+  filter: saved,
+  onChange,
+  className = "w-[640px] max-w-[90vw] p-3",
+  empty = "No filters yet.",
+}: {
+  properties: readonly DatabaseProperty[];
+  filter: FilterNode | null;
+  onChange: (filter: FilterNode | null, coalesce?: string) => void;
+  className?: string;
+  empty?: string;
+}) {
   // Edits build on the last edit, not on the filter shown: the next change can come before the
-  // view re-renders (choose an operator, then type a value).
-  const saved = view.config.filter;
+  // filter comes back (choose an operator, then type a value).
   const [draft, setDraft] = useState<{ base: typeof saved; root: FilterGroup } | null>(null);
   const root = draft && draft.base === saved ? draft.root : toRoot(saved);
-  const properties = definition.properties;
   const save = (next: FilterGroup, coalesce?: string) => {
     setDraft({ base: saved, root: next });
-    updateView(
-      { filter: fromRoot(next) },
-      { label: "Change filter", ...(coalesce ? { coalesce } : {}) },
-    );
+    onChange(fromRoot(next), coalesce);
   };
   const first = properties[0];
   return (
-    <div className="flex w-[640px] max-w-[90vw] flex-col gap-2 p-3" data-testid="filter-builder">
-      {root.children.length === 0 && <p className="text-xs text-gray-500">No filters yet.</p>}
+    <div className={`flex flex-col gap-2 ${className}`} data-testid="filter-builder">
+      {root.children.length === 0 && <p className="text-xs text-gray-500">{empty}</p>}
       <GroupEditor
         group={root}
         path={[]}

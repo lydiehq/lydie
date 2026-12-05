@@ -98,3 +98,46 @@ export function CalendarViewIllustration(props: IllustrationProps) {
     </Drawing>
   );
 }
+
+// Each bar's height, left to right.
+const CHART_BARS = [12, 22, 16, 30];
+
+/** Chart: four bars of different heights standing on a slab, the tallest one marked. */
+export function ChartViewIllustration(props: IllustrationProps) {
+  const line = useLine();
+  const bars = CHART_BARS.map((height, index) => ({
+    at: [3 + index * 10, 9, 2 + height] as P3,
+    height,
+  }));
+  return (
+    <Drawing
+      {...props}
+      top={[
+        ...reach("floor", [0, 0, 2], 42, 12, 2),
+        ...bars.flatMap(({ at, height }) => reach("y", at, 6, height, 5)),
+      ]}
+    >
+      <Enter delay={0}>
+        <Solid plane="floor" at={[0, 0, 2]} depth={2} shape={rect(42, 12, 3)} />
+      </Enter>
+      {bars.map(({ at, height }, index) => (
+        <Enter key={index} delay={0.06 + index * 0.07} drop={12}>
+          <Solid plane="y" at={at} depth={5} shape={rect(6, height, 1.5)}>
+            {index === CHART_BARS.length - 1 && (
+              <rect
+                x={0}
+                y={0}
+                width={6}
+                height={height}
+                rx={1.5}
+                fill={tone(3)}
+                strokeWidth={line(1)}
+                {...ink}
+              />
+            )}
+          </Solid>
+        </Enter>
+      ))}
+    </Drawing>
+  );
+}

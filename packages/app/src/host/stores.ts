@@ -26,6 +26,26 @@ export function createStore<T>(initial: T): Store<T> {
 
 // Per-device list of plugin ids turned off in Settings → Plugins (read by `startApp`).
 export const DISABLED_PLUGINS_KEY = "plugins.disabled";
+// The same for `optIn` plugins, which are off until turned on: the ids turned on.
+export const ENABLED_PLUGINS_KEY = "plugins.enabled";
+
+type Toggled = { id: string; essential?: boolean; optIn?: boolean };
+
+// Whether a plugin runs on this device.
+export function pluginEnabled(storage: DeviceStorage, plugin: Toggled): boolean {
+  if (plugin.essential) return true;
+  if (plugin.optIn) return (storage.get<string[]>(ENABLED_PLUGINS_KEY) ?? []).includes(plugin.id);
+  return !(storage.get<string[]>(DISABLED_PLUGINS_KEY) ?? []).includes(plugin.id);
+}
+
+export function setPluginEnabled(storage: DeviceStorage, plugin: Toggled, enabled: boolean): void {
+  const key = plugin.optIn ? ENABLED_PLUGINS_KEY : DISABLED_PLUGINS_KEY;
+  const ids = new Set(storage.get<string[]>(key) ?? []);
+  // One list holds what is on, the other what is off.
+  if (enabled === Boolean(plugin.optIn)) ids.add(plugin.id);
+  else ids.delete(plugin.id);
+  storage.set(key, [...ids]);
+}
 
 // Where `app.storage` keeps plugins' keys.
 export const PLUGIN_STORAGE_PREFIX = "plugin:";
@@ -36,6 +56,8 @@ export type DeviceStorage = {
   set(key: string, value: unknown): void;
   // Every key that has a value.
   keys?(): string[];
+  // Keys another window of this device changed (another tab, another desktop window).
+  subscribe?(listener: (key: string) => void): () => void;
 };
 
 export function createDeviceStorage(prefix = "lydie:"): DeviceStorage {
@@ -72,6 +94,20 @@ export function createDeviceStorage(prefix = "lydie:"): DeviceStorage {
         if (key?.startsWith(prefix)) keys.push(key.slice(prefix.length));
       }
       return keys;
+    },
+    subscribe(listener) {
+      const target = globalThis as Partial<
+        Pick<Window, "addEventListener" | "removeEventListener">
+      >;
+      if (!backing || !target.addEventListener || !target.removeEventListener) return () => {};
+      // Fired in every other window of the origin, never in the one that wrote.
+      const onStorage = (event: StorageEvent) => {
+        if (event.storageArea === backing && event.key?.startsWith(prefix)) {
+          listener(event.key.slice(prefix.length));
+        }
+      };
+      target.addEventListener("storage", onStorage);
+      return () => target.removeEventListener!("storage", onStorage);
     },
   };
 }

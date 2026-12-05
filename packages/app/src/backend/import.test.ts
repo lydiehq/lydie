@@ -15,6 +15,7 @@ import { createRuntime } from "@lydie/runtime";
 import { createMemoryPorts } from "@lydie/runtime/memory";
 import { openNodeStore } from "@lydie/store/node";
 
+import { removeTempDatabases, tempDatabase } from "../../test/temp.ts";
 import { createEventHub, createLocalBackend } from "./local.ts";
 import { handledOperations } from "./registry.ts";
 
@@ -23,12 +24,11 @@ const cleanup: (() => Promise<void>)[] = [];
 
 afterEach(async () => {
   for (const fn of cleanup.splice(0).reverse()) await fn();
+  await removeTempDatabases();
 });
 
 async function open(): Promise<Backend> {
-  const tmp = process.env.TMPDIR ?? "/tmp";
-  const path = `${tmp.replace(/\/$/, "")}/lydie-import-${crypto.randomUUID()}.sqlite`;
-  const store = await openNodeStore({ path });
+  const store = await openNodeStore({ path: tempDatabase() });
   const hub = createEventHub();
   const { blob } = createMemoryPorts();
   const runtime = createRuntime({
@@ -43,16 +43,12 @@ async function open(): Promise<Backend> {
     runtime,
     blob,
     events: hub,
-    info: { workspaceId: WS, workspaceName: "Test", persistent: true },
+    info: { workspaceId: WS, persistent: true },
     lingerMs: 0,
   });
   cleanup.push(async () => {
     await backend.close();
     await store.close();
-    for (const suffix of ["", "-wal", "-shm"])
-      await Bun.file(path + suffix)
-        .delete()
-        .catch(() => {});
   });
   return backend;
 }
@@ -250,6 +246,49 @@ test("writes pages, links, collections, values and files", async () => {
   expect(ship?.document.properties).toEqual({ Status: "Blocked", Estimate: 3 });
 });
 
+test("embeds collections a title cannot name by id, and sets a collection's templates", async () => {
+  const backend = await open();
+  const [page, tasksA, tasksB, odd, weekly] = Array.from({ length: 5 }, newImportId) as [
+    string,
+    string,
+    string,
+    string,
+    string,
+  ];
+  const collection = (id: string, title: string, templates?: string[]) => ({
+    id,
+    parentId: page,
+    title,
+    markdown: "",
+    database: { properties: [], ...(templates ? { templates } : {}) },
+  });
+  const embeds = [tasksA, tasksB, odd].map((id) => `![[${importDatabaseEmbed(id)}]]`);
+  await runImport(
+    { backend, workspace: backend.info },
+    {
+      rootTitle: "Notion",
+      pages: [
+        { id: page, parentId: null, title: "Home", markdown: `${embeds.join("\n\n")}\n` },
+        collection(tasksA, "Tasks", [weekly]),
+        collection(tasksB, "Tasks"),
+        collection(odd, "To do / doing"),
+        { id: weekly, parentId: tasksA, title: "Weekly", markdown: "Every week:\n" },
+      ],
+      files: [],
+      warnings: [],
+    },
+  );
+  const [home] = await backend.query("doc.get", { id: page, includeBody: true });
+  expect(home?.body?.markdown).toBe(
+    `![[${tasksA}.base]]\n\n![[${tasksB}.base]]\n\n![[${odd}.base]]\n`,
+  );
+  // What an embed shows is what its link resolved to.
+  const links = await backend.query("doc.links", { id: page });
+  expect(links.map((l) => l.target?.id)).toEqual([tasksA, tasksB, odd]);
+  const [tasks] = await backend.query("database.get", { id: tasksA });
+  expect(tasks?.database.config.templateIds).toEqual([weekly]);
+});
+
 test("stops between steps, keeping what was written", async () => {
   const backend = await open();
   const controller = new AbortController();
@@ -263,4 +302,85 @@ test("stops between steps, keeping what was written", async () => {
   expect(result.files).toBe(0);
   const top = await backend.query("doc.children", { workspaceId: WS, parentId: result.rootId });
   expect(top.map((d) => d.title)).toEqual(["Notes", "Projects"]);
+});
+
+test("connects the two sides of a relation, which keep their order and then follow each other", async () => {
+  const backend = await open();
+  const [tasks, projects, write, ship, site, app, project, back, blocking, blockedBy] = Array.from(
+    { length: 10 },
+    newImportId,
+  ) as [string, string, string, string, string, string, string, string, string, string];
+  const side = (id: string, name: string, databaseId: string, reversePropertyId: string) => ({
+    id,
+    name,
+    type: "relation" as const,
+    config: { relation: { databaseId, twoWay: true, reversePropertyId } },
+  });
+  const page = (id: string, parentId: string | null, title: string) => ({
+    id,
+    parentId,
+    title,
+    markdown: "",
+  });
+  const result = await runImport(
+    { backend, workspace: backend.info },
+    {
+      rootTitle: "Notion",
+      pages: [
+        {
+          ...page(tasks, null, "Tasks"),
+          database: {
+            properties: [
+              side(project, "Project", projects, back),
+              side(blocking, "Blocking", tasks, blockedBy),
+              side(blockedBy, "Blocked by", tasks, blocking),
+            ],
+          },
+        },
+        {
+          ...page(write, tasks, "Write"),
+          values: { [project]: [site], [blocking]: [ship] },
+        },
+        { ...page(ship, tasks, "Ship"), values: { [project]: [site], [blockedBy]: [write] } },
+        {
+          ...page(projects, null, "Projects"),
+          database: {
+            properties: [
+              side(back, "Tasks", tasks, project),
+              { id: newImportId(), name: "Notes", type: "text" },
+            ],
+          },
+        },
+        { ...page(site, projects, "Site"), values: { [back]: [ship, write] } },
+        page(app, projects, "App"),
+      ],
+      files: [],
+      warnings: [],
+    },
+  );
+  expect(result.warnings).toEqual([]);
+
+  // No third property, and each where the import has it.
+  const names = async (id: string) =>
+    (await backend.query("database.get", { id }))[0]!.properties.map((p) => p.name);
+  expect(await names(tasks)).toEqual(["Name", "Project", "Blocking", "Blocked by"]);
+  expect(await names(projects)).toEqual(["Name", "Tasks", "Notes"]);
+
+  const valuesOf = async (id: string) =>
+    (await backend.query("doc.get", { id }))[0]!.document.properties;
+  expect(await valuesOf(site)).toEqual({ Tasks: [ship, write] });
+
+  await backend.ops.database.setValues({
+    databaseId: tasks,
+    updates: [{ rowId: write, set: { [project]: [app], [blocking]: [] } }],
+  });
+  expect(await valuesOf(site)).toEqual({ Tasks: [ship] });
+  expect(await valuesOf(app)).toEqual({ Tasks: [write] });
+  expect(await valuesOf(ship)).toEqual({ Project: [site] });
+
+  await backend.ops.database.setValues({
+    databaseId: projects,
+    updates: [{ rowId: site, set: { [back]: [] } }],
+  });
+  expect(await valuesOf(ship)).toEqual({});
 });

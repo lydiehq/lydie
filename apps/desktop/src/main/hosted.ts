@@ -179,6 +179,8 @@ export class HostedManager {
   private readonly windowScopes = new Map<string, WindowScopeInfo>();
   private readonly slots = new Map<string, Slot>();
   private readonly holderWorkspace = new Map<string, string>();
+  // Workspaces being closed (the last window went away); quitting waits for them.
+  private readonly closing = new Set<Promise<void>>();
   private readonly plans = new Map<
     string,
     {
@@ -357,11 +359,13 @@ export class HostedManager {
           ...(this.options.packaged ? { workerUrl: unpackedAsar } : {}),
         });
       },
-      createRuntime: ({ store, actor }) =>
+      createRuntime: ({ store, actor, versions }) =>
         createRuntime<Operations>({
           ...store.ports,
           registry: handledOperations(),
           blob,
+          // Version history is the server's.
+          versions,
           events: hub.port,
           extract: markdownExtract,
           actor,
@@ -369,18 +373,12 @@ export class HostedManager {
       blob,
       // no `yjs`: collab runs in the renderer, with tokens from `collabToken`.
     });
-    const workspaces = await this.session.workspaces().catch(() => []);
     const backend = createLocalBackend({
       store: parts.store,
       runtime: parts.runtime,
       blob,
       events: hub,
-      info: {
-        mode: "synced",
-        workspaceId: scope.workspaceId,
-        workspaceName: workspaces.find((w) => w.id === scope.workspaceId)?.name ?? "Workspace",
-        persistent: true,
-      },
+      info: { mode: "synced", workspaceId: scope.workspaceId, persistent: true },
       status: {
         get: () => parts.backendStatus.get(),
         subscribe: (listener) => parts.backendStatus.subscribe(listener),
@@ -416,7 +414,13 @@ export class HostedManager {
     slot.holders.delete(holder);
     if (slot.holders.size > 0) return;
     this.slots.delete(workspaceId);
-    await (await slot.ready.catch(() => null))?.close();
+    await this.close(slot);
+  }
+
+  private close(slot: Slot): Promise<void> {
+    const done = (async () => (await slot.ready.catch(() => null))?.close())();
+    this.closing.add(done);
+    return done.finally(() => this.closing.delete(done));
   }
 
   forget(windowId: string) {
@@ -424,15 +428,16 @@ export class HostedManager {
     return this.release(windowId);
   }
 
+  // Whether workspaces are open or still closing.
   busy(): boolean {
-    return this.slots.size > 0;
+    return this.slots.size > 0 || this.closing.size > 0;
   }
 
   async closeAll(): Promise<void> {
     const slots = [...this.slots.values()];
     this.slots.clear();
     this.holderWorkspace.clear();
-    await Promise.all(slots.map(async (s) => (await s.ready.catch(() => null))?.close()));
+    await Promise.all([...slots.map((s) => this.close(s)), ...this.closing]);
   }
 
   private syncOf(windowId: string): SyncWire | null {

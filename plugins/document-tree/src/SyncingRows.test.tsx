@@ -43,7 +43,7 @@ async function renderTree(
   let data = top;
   const levels = new Set<() => void>();
   const backend = {
-    info: { mode: "synced", workspaceId: "ws", workspaceName: "Team", persistent: true },
+    info: { mode: "synced", workspaceId: "ws", persistent: true },
     status: {
       get: () => current,
       subscribe: (listener: () => void) => {

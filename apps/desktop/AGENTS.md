@@ -8,7 +8,7 @@ Stack: Electron 45, electron-vite 6, electron-builder 26, electron-updater 6, @p
 ## May depend on
 
 `@lydie/app`, `@lydie/platform`, `@lydie/store`, `@lydie/bridge-fs`, `@lydie/mcp-local` (the embedded
-MCP server). `client/scripts/check-boundaries.ts` is authoritative and runs in CI.
+MCP server), `@lydie/agents` (chats with agents). `client/scripts/check-boundaries.ts` is authoritative and runs in CI.
 
 ## Layout
 
@@ -17,16 +17,22 @@ src/shared/ipc-contract.ts    THE contract: every invoke channel (zod input + ou
 src/shared/bootstrap.ts       per-window bootstrap passed to the preload via additionalArguments; scheme names
 src/shared/diagnostics-service.ts  contract of the stand-in "diagnostics" service
 src/main/index.ts             entry: single-instance lock, CLI args, protocol, security, windows, deep links
+src/main/launch-args.ts       Electron-free: what a command line asks to open (links, folders, switches)
+src/main/keep-running.ts      Electron-free: staying in the tray without windows, and the tray menu
+src/main/tray.ts              the tray icon (Windows and Linux)
+src/main/spellcheck.ts        Electron-free: the spellchecker's languages on Windows and Linux
 src/main/handlers.ts          one ipcMain.handle per contract channel (sender + zod checks in `handle`)
 src/main/ipc-validation.ts    Electron-free: parseInput, checkSender, origin policy, external URL check
 src/main/workspace-fs.ts      Electron-free: file operations confined to the window's folder
 src/main/watcher.ts           @parcel/watcher subscription per window, batched to IPC
 src/main/services.ts          ServiceRegistry for main-process services (zod-validated)
 src/main/vaults.ts            VaultManager (one vault per folder) + backend/vault services routed by window
+src/main/agents.ts            Electron-free: the agents service over the window's vault (chats with agents)
 src/main/windows.ts           WindowManager: one window per scope, bounds, title bar, state events
 src/main/downloads.ts         Electron-free: which `will-download` items are the windows' own `downloads:save`
 src/main/{security,protocol,asset-path,menus,secrets,state-store,measure}.ts
 src/main/updater.ts           electron-updater behind the platform Updater; background checks, install on quit
+                              (unsigned macOS builds and .debs only check: `updateMethod`)
 src/main/update-feed.ts       Electron-free: which release a build updates from (channel, GitHub Atom feed)
 src/main/trackpad.ts          loads the trackpad addon; converts its scroll events for the page
 native/trackpad.mm            the trackpad addon (Objective-C++, Node-API): scroll phases for swipes
@@ -44,6 +50,11 @@ e2e/                          Playwright-on-Electron tests against the built app
 - The preload imports the contract with `import type` only (zod stays out of the sandboxed bundle).
 - File access goes through `WorkspaceFs` of the calling window. A window can only reach its own
   folder, and only folders the user granted (picker, recent list, command line) can be opened.
+  Workspace paths use forward slashes on every OS (`workspacePathOf` turns watcher paths into
+  them). On Windows, `isInside` ignores case and refuses other drives and shares, a path with a
+  name Windows would read as another file (`:`, `CON`/`nul.md`, a trailing dot or space) is
+  `invalid-path`, and writes, renames and deletes are retried for about a second while another
+  program holds the file. The Windows rules are unit-tested on any OS (`path.win32`, `platform`).
 - Keep `contextIsolation`, `sandbox`, `nodeIntegration: false`, the CSP, the navigation/window.open
   lock and the deny-by-default permission handlers. Allow a permission only with a reason.
 - Pages cannot download (`will-download` is cancelled). The one way in is `downloads:save`
@@ -95,6 +106,40 @@ e2e/                          Playwright-on-Electron tests against the built app
   `windows.state()` and `updater.state()` keep their identity: contextBridge clones every return
   value, which made `useSyncExternalStore` loop (React #185).
 
+## Chats with agents (src/main/agents.ts)
+
+- The agents service ("lydie-agents", `@lydie/agents/service`) in folder windows: the chats
+  (`chats`, `create`, `rename`, `remove`, `messages`), a turn (`send`, `cancel`, `permit`),
+  `agents`, `setKey`, and the `chats`, `chat` and `messages` streams, routed to the calling
+  window's vault (`chatHost`). The manager (`@lydie/agents`) is made with the first request, so
+  nothing of it is evaluated at start. A window on a cloud workspace has no chats yet.
+- A chat is not a page. A folder's chats are JSON files in `userData/chats/<hash of the folder's
+  canonical path>/` (`chatsDirectory`, mode 0600): on this device, not in the folder (`.lydie/` is meant to
+  be synced), its database or its sync.
+- Each chat's agent is a child process, started in `userData/agents/<chat id>/` (empty: the agent
+  reaches the notes through MCP, not as files) with the login shell's PATH (macOS and Linux;
+  Windows uses the app's own environment, which has the user's PATH). Agents stop when their
+  vault closes (`VaultManager`'s `onClose`), which the quit path waits for, and after 15 minutes
+  with nothing to do; stopping one stops everything it started.
+- Windows: npm-installed agents (`npx`, `claude`, `codex`) are `.cmd` shims. `@lydie/agents`
+  finds the command with PATH and PATHEXT and runs a shim through `cmd.exe` with escaped
+  arguments, without a console window; nothing found is "not installed"
+  (`packages/agents/AGENTS.md`, "Starting an agent's process").
+- Each chat gets an MCP server of its own on 127.0.0.1 (`startHttpMcp`, a free port) with a token
+  made for it and kept in memory, closed with the agent. The folder's MCP toggle and its token file
+  are not touched. The server's sessions are the chat's history sessions.
+- `chatHost.changes` passes on the vault's events that carry a session (`workspaceChange`):
+  pages created, edited and moved to the trash by an agent, which a chat keeps when the session
+  is one of its own. A created page whose parent is a collection carries `rowOf` (looked up with
+  `database.get`), so a chat counts it on the collection.
+- What agents last said they offer (their models) is `userData/agents/options.json`
+  (`optionsCache`), so a model can be picked before an agent has started.
+- API keys: `secrets.json` under `agent-key:<agent id>` (the OS keychain encrypts it), read when an
+  agent starts and put in that process's environment (`ANTHROPIC_API_KEY`, …). `setKey` and the
+  agent list never return a key.
+- `LYDIE_AGENTS` (unpackaged only): a JSON list of agents instead of the built-in ones; the tests
+  use a scripted agent.
+
 ## Hosted windows (src/main/hosted.ts)
 
 - Windows open from the stored session (`session.load()`): the token and user read from the
@@ -144,6 +189,14 @@ bun run test:e2e          # trackpad addon + electron-vite build, then bun test 
                           # optimistic.e2e.ts: input → next paint for rename/move/cell edit in the
                           #   real window, quick-capture rebinding (LYDIE_WEB_URL)
                           # swipe.e2e.ts: two-finger swipes through the trackpad addon (macOS)
+                          # second-instance.e2e.ts: Lydie started again opens a folder path,
+                          #   a new window (--new-window), or nothing
+                          # keep-running.e2e.ts: staying in the tray (Windows and Linux)
+                          # chat.e2e.ts: the home page's box, a message to a scripted agent (LYDIE_AGENTS),
+                          #   the chat in the sidebar and not among the notes, a page the agent
+                          #   writes opening beside the chat (through the chat's MCP server), a
+                          #   permission answered, the model picked, the chat docked in the corner,
+                          #   still there after a restart, saved as a page, deleted
 bun run dist:mac          # unsigned (ad-hoc) arm64 Lydie.app in dist/mac-arm64/, no dmg/zip
 bun scripts/check-release.ts [--arch arm64,x64] [--signed]   # checks dist/ after packaging and
                           # copies the release files to dist/release/ (used by the release workflow)
@@ -154,16 +207,52 @@ bun run typecheck
 ```
 
 Dev ports: web 3000, diagnostic page 5184. Command-line switches: `--open-folder=<path>`,
-`--diagnostics` (unpackaged only), `lydie://…` deep links (`lydie://auth/callback` is the return
+`--diagnostics` (unpackaged only), `--new-window` (the Windows jump list's task), a plain folder
+path or `file://` URI (what Explorer's "Open with" and Linux file managers pass; only existing
+directories), `lydie://…` deep links (`lydie://auth/callback` is the return
 of a Google sign-in in the system browser, taken by `HostedManager.takeSignInLink`, never routed to
-a window; packaged builds only, where the scheme is registered). Environment: `LYDIE_BACKGROUND` (unpackaged only: no Dock icon,
+a window; packaged builds only, where the scheme is registered). macOS delivers links and folders
+in `open-url`/`open-file`; Windows and Linux put them on the command line, at launch and in the
+`second-instance` event's argv (with its working directory), both parsed by `main/launch-args.ts`
+(Electron-free: Chromium's switches are skipped wherever they are, `--` ends them, an unpackaged
+run's first argument is the app path). On Windows the scheme is registered as `Lydie.exe -- "%1"`,
+so a link can never pass a Chromium switch. A second start with nothing to open brings the last
+window forward. Windows' AppUserModelID is `co.lydie.app` (electron-builder's appId;
+`co.lydie.app.dev` unpackaged), Linux's desktop file name `lydie.desktop`. Environment: `LYDIE_BACKGROUND` (unpackaged only: no Dock icon,
 windows shown inactive and never focused, no background throttling; the e2e launches set it through
 `e2e/env.ts`, `LYDIE_E2E_FOREGROUND=1` turns it off to watch a run), `LYDIE_USER_DATA` (profile
-directory; dev uses "Lydie Dev"), `LYDIE_WEB_URL` (dev UI URL, unpackaged only), `LYDIE_WEB_DIST` (another web build served over
+directory; dev uses "Lydie Dev"), `LYDIE_AGENTS` (unpackaged only: the agents chats offer, as JSON), `LYDIE_WEB_URL` (dev UI URL, unpackaged only), `LYDIE_WEB_DIST` (another web build served over
 the app scheme, unpackaged only; e2e), `LYDIE_MEASURE*`,
-`LYDIE_DISABLE_UPDATER`; at package time `LYDIE_UPDATE_REPO` (owner/repo of the GitHub
+`LYDIE_DISABLE_UPDATER`, `LYDIE_MEASURE_UPDATE`; at package time `LYDIE_UPDATE_REPO` (owner/repo of the GitHub
 releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no feed),
 `LYDIE_UPDATE_URL` (a generic feed instead), and the signing variables in `electron-builder.config.ts`.
+
+## Title bar
+
+- macOS: `titleBarStyle: "hiddenInset"`, the traffic lights over the top left (`TitleBar` style
+  `hidden-inset`, 44 px, `insetLeft` 80, 0 in full screen).
+- Windows and Linux: `titleBarStyle: "hidden"` with `titleBarOverlay` (Window Controls Overlay):
+  the tab row is the title bar and the system draws minimise, maximise and close over its right
+  end (style `overlay`, 40 px, as tall as the tab row). Main sends a fixed `insetRight` (138 px,
+  Windows' three buttons); the preload replaces it with the width measured from
+  `navigator.windowControlsOverlay` (and its `geometrychange`), so scale, zoom and Linux's own
+  buttons are right. 0 in full screen.
+- The overlay's colours are the canvas behind the tab row and a symbol colour per theme
+  (`overlayStyle` in `windows.ts`, mirroring `--color-canvas`). They follow `nativeTheme`, which
+  the app's theme sets over `app:set-color-scheme`; `nativeTheme`'s `updated` restyles every
+  window, so a theme change (or the system's, with "System") needs no channel of its own.
+- The bootstrap's `customTitleBar` is decided per window here, not in `index.ts`.
+- Drag regions are the app's (`dragStyle`/`noDragStyle` in `@lydie/app`'s `title-bar.ts`; the
+  start screen has a strip of its own). Double-clicking empty title bar maximises (Windows, and
+  Linux window managers that honour it).
+- `LYDIE_NATIVE_TITLE_BAR=1` keeps the system's frame on Windows and Linux, for desktops where the
+  overlay does not work (some Wayland compositors) or for people who prefer it.
+- Wayland (most Linux desktops): a hidden window may never paint, depending on the graphics driver,
+  and then `ready-to-show` never comes (electron/electron#48859), so on Linux a window also shows
+  once its page has loaded. An app cannot raise its own window either: `bringToFront` (index.ts)
+  hides and shows it again, which GNOME does put in front.
+- Scrollbars: the desktop sets `data-os` on `<html>` (`apps/web/public/theme.js`), and
+  `apps/web/src/index.css` makes them thin and theme-coloured on Windows and Linux only.
 
 ## Global shortcuts, menu actions and routes
 
@@ -171,10 +260,28 @@ releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no fe
   window (released when its page reloads or closes) or quick capture. The quick-capture accelerator
   is stored in `state.json` (`quickCapture`, null = off) and registered at startup. Pressing it
   focuses the last focused app window, or reopens the last workspace (below), then sends
-  "quick-capture.open".
+  "quick-capture.open". macOS keeps running with no window open, so quick capture works then too;
+  Windows and Linux quit when the last window closes (`window-all-closed`) unless the app stays in
+  the tray (below), so there it works while a window or the tray icon is there.
 - The default menu (`defaultMenu` in `main/menus.ts`) leaves Mod+key combinations to the page
   where the app uses them as Notion does: its View menu has zoom and full screen but no Reload
   (Mod+R fills right in a database table); Reload is in the Developer menu on Mod+Shift+R.
+  The same menu on every system: macOS's is the application menu; on Windows and Linux each
+  window has it (`applyMenu`, `win.setMenu`) for its accelerators, with the menu bar hidden and
+  not brought back by Alt (`hideMenuBar`; the page draws its own title bar). Electron's default
+  menu (Reload on Ctrl+R) is never used: `Menu.setApplicationMenu` runs before the first window.
+  Off macOS the View menu also has a hidden Ctrl+= for zoom in.
+  Its Help menu sends the feedback plugin's commands (`feedback.bug`, `feedback.idea`,
+  `feedback.email`) as menu actions to the last focused app window, reopening the last workspace
+  when there is none, as quick capture does.
+- "New Window" is on the Dock icon's menu (macOS) and in the taskbar's jump list (Windows,
+  `app.setUserTasks`), which starts Lydie again with `--new-window`.
+- Editable fields get a context menu (`attachEditContextMenu`) with spelling suggestions, "Add
+  to Dictionary" and the edit roles, on every system. Spellchecking is macOS's own there; on
+  Windows and Linux it is Hunspell, set at start to the system's preferred languages that have a
+  dictionary (`main/spellcheck.ts`, at most three). Chromium downloads each dictionary from
+  Google's CDN the first time a language is used (a network call; no text is sent);
+  `session.setSpellCheckerDictionaryDownloadURL` would change where from.
 - Swipes: Chromium drops scroll phases before the page sees a wheel event, so two-finger swipes
   come from the trackpad addon (`native/trackpad.mm`, loaded by `main/trackpad.ts`, as Linear's
   desktop app does). An AppKit local monitor per app window reports every scroll that has a phase,
@@ -188,6 +295,24 @@ releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no fe
   posts trackpad-like events into AppKit for `e2e/swipe.e2e.ts`. Three-finger swipes arrive as
   the window's `swipe` event and are delivered as the menu actions `core.back` ("left") /
   `core.forward` ("right").
+
+## Staying in the tray (Windows and Linux, LYD-495)
+
+`state.json`'s `keepRunning` (Settings → General → Desktop app, `platform.keepRunning`, off by
+default) over `app:keep-running` / `app:set-keep-running`. `main/keep-running.ts` (Electron-free)
+decides: the tray icon shows while it is on, and only while the icon exists does the app outlive
+its last window, so there is never a process without a sign of it. An icon that cannot be made
+counts as off, and turning it off with no window open quits. `main/tray.ts` makes the icon and its
+menu (Open Lydie, New window, Quick capture, Quit Lydie) from the functions the menus, the shortcut
+and `second-instance` use. With no window, a second launch or a deep link reopens the last workspace.
+
+- Linux: Electron reports no failure where nothing shows tray icons (GNOME without an extension).
+  Looking for a StatusNotifierWatcher would not settle it: Electron falls back to X11's tray, and
+  registers again when a watcher appears. So the setting's description says it (`trayCertain`).
+- The icons are `build/tray/`, imported with `?asset`, which copies them into `out/main/chunks` and
+  so into the package. They are `build/icon.png` without its margin (`sips -c 832 832`, then
+  `sips -z <n> <n>`): `tray.png` 24 px and `tray-large.png` 48 px for Linux, and `tray.ico` with
+  16, 20, 24, 32, 40 and 48 px for Windows, which picks one by the display's scale.
 
 ## App lock (LYD-383)
 
@@ -247,13 +372,26 @@ allows https for its own fetches.
 ## Packaging notes
 
 - Bundle id `co.lydie.app`, icon `build/icon.icns` (generated with `build/icon.png`; unpackaged runs
-  set the same Dock icon from `build/icon.png`), `lydie://` registered, folders open
+  set a blue Dock icon, `build/icon-dev.png`, to tell them from the installed app), `lydie://` registered, folders open
   with "Open With" (CFBundleDocumentTypes `public.folder`, handled by `open-file`).
+- Windows: NSIS, one installer per arch (`buildUniversalInstaller: false`), per user, icon made
+  from `build/icon.png`; `build/installer.nsh` adds "Open in Lydie" (`--open-folder="%V"`) to
+  folders and folder backgrounds in Explorer, removed on uninstall.
+- Linux: AppImage and .deb. The binary is `lydie` (`executableName`) and the desktop entry
+  `lydie.desktop` (`extraMetadata.desktopName` + `syncDesktopName`): Electron takes the app id
+  (Wayland app_id, X11 WM_CLASS) from desktopName, so `StartupWMClass=lydie` matches the
+  windows. Category Office, `x-scheme-handler/lydie` from `protocols`, hicolor icons from
+  `build/icons/` (sizes of `build/icon.png`, see the config), and a "New Window" action
+  (`--new-window`). The AppImage uses electron-builder's static runtime (`toolsets.appimage`):
+  it needs no libfuse2, and its `AppRun` adds `--no-sandbox` only where Chromium's sandbox cannot
+  work (an AppImage cannot carry the setuid helper). The .deb installs to
+  `/opt/Lydie` with electron-builder's AppArmor profile (Ubuntu 24.04 restricts the user
+  namespaces Chromium's sandbox needs).
 - asar is on. `@powersync/**`, `comlink`, `better-sqlite3`, `@parcel/watcher*` and `*.node` are in
   `asarUnpack`; PowerSync's worker and extension paths come from its module URL, so `VaultManager`
   opens stores with `store: { workerUrl: unpackedAsar }` (`@lydie/store/node`), which maps
-  `/app.asar/` to `/app.asar.unpacked/`. Fuses `onlyLoadAppFromAsar` and
-  `enableEmbeddedAsarIntegrityValidation` are on. better-sqlite3 (N-API prebuild) and @parcel/watcher
+  `app.asar` to `app.asar.unpacked` (in file URLs, and in paths with either separator). Fuses
+  `onlyLoadAppFromAsar` and `enableEmbeddedAsarIntegrityValidation` are on. better-sqlite3 (N-API prebuild) and @parcel/watcher
   load in Electron 45 without a rebuild (`npmRebuild: false`).
 - Only native code stays a package in node_modules (`scripts/runtime-dependencies.ts`:
   `@parcel/watcher`, `@powersync/node`, `better-sqlite3`). Every other dependency
@@ -264,34 +402,71 @@ allows https for its own fetches.
 - The web build is copied without what only the browser loads: the wa-sqlite builds and OPFS file
   systems (the desktop's databases are in main), `sw.js` and KaTeX's woff/ttf fallbacks.
 - Size: `scripts/after-pack.ts` removes other platforms' and arches' binaries from
-  `app.asar.unpacked`. Mac arm64 (Nov 2026): 283 MB `.app`, `app.asar` 3.6 MB (was 5.1),
+  `app.asar.unpacked` (better-sqlite3 prebuilds, PowerSync's `.dylib`/`.so`/`.dll`, the
+  `@parcel/watcher-<os>-<arch>` packages; Linux keeps glibc and musl builds); `check-release.ts`
+  checks what is left. Mac arm64 (Nov 2026): 283 MB `.app`, `app.asar` 3.6 MB (was 5.1),
   `app.asar.unpacked` 3.9 MB (4.4), `Resources/web` 6.2 MB (14.7).
-- The fuses block Playwright on the packaged app. Smoke-test it by running
-  `Lydie.app/Contents/MacOS/Lydie --open-folder=<tmp>` with `LYDIE_USER_DATA=<tmp>`, then SIGTERM, and
-  look for "[lydie] databases closed".
+- The fuses block Playwright on the packaged app. `bun scripts/smoke.ts <executable>` smoke-tests
+  it on any OS (Linux: under `xvfb-run`): it opens a folder with `--open-folder` and a fresh
+  `LYDIE_USER_DATA`, waits for the notes in the folder's database (better-sqlite3, PowerSync)
+  and for one note written once while they are still being indexed (@parcel/watcher, listening
+  before the index), reads `LYDIE_MEASURE` (workspace ready, a sidebar
+  row), and expects the app to quit by itself (`LYDIE_MEASURE_QUIT`, so no signal is needed on
+  Windows) with "[lydie] databases closed" and exit code 0. The release workflow runs it on every
+  build.
 - SIGTERM/SIGINT quit like Cmd+Q: `will-quit` waits for every vault (including ones whose last
   window just closed) and logs "[lydie] databases closed".
 
 ## Releases and updates
 
 How to cut a release, the signing secrets and the channels are in `client/RELEASING.md`
-(workflow: `.github/workflows/release.yml`, macOS only).
+(workflow: `.github/workflows/release.yml`: macOS, Windows and Linux, each on its own runner,
+then one draft release).
 
 - Version: `package.json` here, the same as `apps/web`. Its first prerelease identifier is the
   update channel (`2.0.0-alpha.1` → `alpha`), set explicitly on the publish config:
   electron-builder only derives it for generic feeds, and a github feed got `latest-mac.yml`.
+- Channel files differ by OS (`channelFileName` in `update-feed.ts`, tested against
+  electron-updater's own naming): `alpha-mac.yml` (both Mac zips), `alpha.yml` (Windows, both
+  installers; the updater takes the one whose name has its arch), `alpha-linux.yml` (x64) and
+  `alpha-linux-arm64.yml`. `generateUpdatesFilesForAllChannels: false` keeps each version to its
+  own channel's files.
 - `app-update.yml` names a GitHub repository. `update-feed.ts` resolves one release per check (an
-  alpha build takes the highest alpha in `/releases.atom`; a stable build reads
+  alpha build takes the highest newer alpha in `/releases.atom` whose release has its channel file,
+  since the feed lists tags without a published release too; a stable build reads
   `/releases/latest`) and reads it as a generic feed with single-range requests (GitHub's asset
   storage answers multi-range requests with 501). electron-updater's GitHub provider is not
-  used: it would move an alpha build to whatever release is newest, stable included.
-- Signing: with `CSC_LINK` the build uses the hardened runtime, `build/entitlements.mac.plist` and
-  notarises (APPLE_API_* required); without it, ad-hoc and every artifact name ends in `-unsigned`.
+  used: it would move an alpha build to whatever release is newest, stable included. The
+  resolved release is the same on every OS; electron-updater adds the OS part to the channel.
+- Signing: with `CSC_LINK` the Mac build uses the hardened runtime, `build/entitlements.mac.plist`
+  and notarises (APPLE_API_* required); without it, ad-hoc and every Mac artifact name ends in
+  `-unsigned`. Windows is unsigned (`-unsigned`) until `WIN_SIGNED=true` (RELEASING.md, "Signing
+  on Windows"). Linux packages are not signed.
+- Which builds install updates: `extraMetadata` writes `lydie: { signed }` into the packaged
+  package.json, and `updateMethod` (update-feed.ts) reads it on macOS only. Windows builds and the
+  AppImage install whether signed or not; a .deb (`resources/package-type`) only offers the
+  release page, since installing needs root; any other Linux copy does not check. An unsigned macOS build cannot install an update
+  (Squirrel.Mac wants the running app's signature), so it never downloads one: its "available"
+  state has `installable: false` and the release page (`releaseUrl`), and `download()` rejects.
+  `check()` does nothing once an update is downloaded (checking again would report it as
+  "available", and `restart` installs only from "downloaded"). `check-release.ts` verifies the
+  mark in each Mac app.
+- Restarting into an update (Windows, AppImage): `restart` quits first and installs from the
+  `quit` event. `quitAndInstall` on its own starts the installer while vaults are still closing,
+  and the Windows installer kills a Lydie that is still running after about a second.
+- `scripts/update-test.ts` (with `update-server.ts`; workflow `update-test.yml`) updates an installed
+  app for real on Windows and Linux: RELEASING.md, "Update tests". `LYDIE_MEASURE_UPDATE=quit|restart`
+  ends the app once its background check is done. `scripts/packaged-app.ts` is what it shares with
+  the smoke test.
+- The UI: the changelog plugin's sidebar footer pill ("Restart to update", or "Update available"
+  linking to the release) and Settings → About's Updates row, both over `app.updater`.
 - Cross-arch packaging: Bun installs only the host's `@parcel/watcher-<os>-<arch>`, so packaging
-  x64 on arm64 needs `bun install --os=darwin --cpu='*'`; `after-pack.ts` keeps each app's own.
+  the other arch needs `bun install --os=<darwin|win32|linux> --cpu='*'`; `after-pack.ts` keeps
+  each app's own. Every native module is a prebuild, so each OS packages both arches on one
+  runner; the arm64 builds are smoke-tested on arm64 runners.
 
 ## Not done yet
 
-There is no update UI ("restart to update"), Windows and Linux
-releases, IME/spellcheck checks on Windows and Linux. Tracked in the Lydie issues (LYD-68 and
-follow-ups).
+No IME/spellcheck checks on Windows and Linux. No signed macOS release yet (needed for updates to
+install in place on macOS). Windows builds are not code signed. Linux has no "Open with" for folders from the file manager.
+Tracked in the Lydie issues (LYD-68 and follow-ups).

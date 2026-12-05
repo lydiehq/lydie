@@ -1,6 +1,7 @@
 # Releasing
 
-The desktop app (macOS for now) is released from a tag by `.github/workflows/release.yml`. The web
+The desktop app (macOS, Windows and Linux) is released from a tag by
+`.github/workflows/release.yml`. The web
 app and the desktop app share one version (`apps/web/package.json`, `apps/desktop/package.json`).
 The npm libraries have their own versions, managed with Changesets (`.changeset/README.md`); they
 are not published yet.
@@ -11,17 +12,74 @@ are not published yet.
    `2.0.0-alpha.2`, and commit.
 2. Tag the commit and push the tag: `git tag v2.0.0-alpha.2 && git push origin v2.0.0-alpha.2`.
    The tag must be `v` + the version, or the workflow stops.
-3. The workflow builds arm64 and x64, checks the files (`apps/desktop/scripts/check-release.ts`)
-   and creates a **draft** release with the dmgs, zips, blockmaps and the channel file
-   (`alpha-mac.yml`). A version with a prerelease part (`-alpha.2`) becomes a GitHub prerelease.
+3. The workflow builds arm64 and x64 for each OS on its own runner, checks the files
+   (`apps/desktop/scripts/check-release.ts`), smoke-tests them, tests an update in place (both
+   below) and creates a **draft** release with every platform's files. A version with a prerelease part (`-alpha.2`) becomes a
+   GitHub prerelease.
 4. Review the draft (notes, files) and publish it. Users see nothing until then: drafts are not in
    the update feed.
 
 A dry run: run the workflow by hand ("Run workflow" on the Actions tab, or
-`gh workflow run release.yml --ref <branch>`). It builds and checks everything and attaches the
-files to the run as an artifact, without creating a release.
+`gh workflow run release.yml --ref <branch>`). It builds, checks and smoke-tests everything and
+attaches the files to the run as artifacts (one per OS), without creating a release.
 
-## Signing and notarisation
+### What a release contains
+
+| OS      | Files (per arch)                                                     | Channel file (alpha)                             |
+| ------- | -------------------------------------------------------------------- | ------------------------------------------------ |
+| macOS   | `Lydie-<v>-<arch>.dmg`, `Lydie-<v>-<arch>-mac.zip`, their blockmaps  | `alpha-mac.yml`: both zips                       |
+| Windows | `Lydie-Setup-<v>-<arch>.exe` (NSIS) and its blockmap                 | `alpha.yml`: both installers                     |
+| Linux   | `Lydie-<v>-<x86_64\|arm64>.AppImage`, `Lydie-<v>-<amd64\|arm64>.deb` | `alpha-linux.yml` (x64), `alpha-linux-arm64.yml` |
+
+Unsigned Mac and Windows files end in `-unsigned`. Each OS is built by its own job (macOS on
+`macos-15`, Windows on `windows-2025`, Linux on `ubuntu-24.04`; the other arch is packaged on the
+same runner from prebuilt native modules), and the release job puts the files side by side; the
+channel file names differ by OS, so none overwrites another.
+
+- Windows: one installer per arch (not one installer carrying both, which would double the
+  download). `alpha.yml` lists both and electron-updater takes the one whose name contains its
+  arch. The installer is per user (`%LOCALAPPDATA%\Programs\Lydie`, no admin prompt) and adds
+  "Open in Lydie" to folders in Explorer (`apps/desktop/build/installer.nsh`).
+- Linux: the AppImage updates itself. The `.deb` installs to `/opt/Lydie`, with
+  `lydie.desktop` (the `lydie://` handler) and an AppArmor profile for Ubuntu 24.04. It does not
+  update itself: the app says there is a new version and links to the release, and the person
+  installs the new `.deb`. (Installing needs root. electron-updater would do it when the app
+  quits, with a password prompt for `/bin/bash` after the windows have closed, or nothing at all
+  where no polkit agent runs.) The AppImage needs `chmod +x`; it carries its own FUSE.
+
+### Smoke tests
+
+Every build is opened before it is released (`apps/desktop/scripts/smoke.ts`): the app starts
+with `--open-folder=<a folder of notes>` and a fresh `LYDIE_USER_DATA`, the notes must reach the
+folder's database (better-sqlite3 and PowerSync's extension load), one note written
+once while the rest is still being indexed must reach it too (the file watcher listens from the
+start), the window must show the workspace and a note in the
+sidebar, and the app must then quit by itself, close its databases and exit with 0. It runs on
+the Mac app (arm64), the unpacked Windows app, the installed Windows app on x64 and arm64
+runners (the installer run silently with `/S`, then uninstalled), and the installed `.deb` and
+the AppImage on x64 and arm64 Linux runners (under `xvfb-run`; the `.deb` also on Wayland, with
+weston's headless compositor, where a window that only appears on X11 would be missed).
+
+### Update tests
+
+`.github/workflows/update-test.yml` proves that an installed app updates itself, on Windows (x64 and
+arm64) and Linux (x64). It runs in every release (the draft waits for it), on pull requests that
+change the updater or the packaging, and by hand. Each job packages this commit twice, as its own
+version and as the next one, with `LYDIE_UPDATE_URL` set to a server on the runner, installs the
+old one and runs `apps/desktop/scripts/update-test.ts`:
+
+- NSIS and AppImage: a damaged update is refused (sha512); an update is downloaded as a difference
+  (range requests) and installed on quit; without ranges it is downloaded in full, and "Restart to
+  update" leaves the new version running (not on Windows arm64, whose runner installs slowly). Afterwards the installed app says which version it is
+  and opens the folder the old one had open.
+- `.deb`: the app offers the new version and downloads nothing; the new `.deb` installed by hand
+  keeps everything.
+
+`LYDIE_MEASURE_UPDATE=quit` (or `restart`) makes the app quit (or restart into the update) when its
+background check is done. It cannot change where updates come from: that is fixed when the app is
+packaged.
+
+## Signing and notarisation (macOS)
 
 Without secrets the app is ad-hoc signed, every file ends in `-unsigned` and the release's notes
 tell people how to open it. macOS quarantines such a download (Privacy & Security → "Open
@@ -50,28 +108,67 @@ ship a signed app that is not notarised. Signed builds use the hardened runtime 
 native module is signed with the same certificate). The check step verifies the Developer ID
 signature, the hardened runtime, Gatekeeper (`spctl`) and the stapled ticket.
 
+## Signing on Windows
+
+Windows builds are not signed yet: there is no certificate. Microsoft Defender SmartScreen warns
+about the installer ("Windows protected your PC": **More info** → **Run anyway**), and the release
+notes say so. Signing needs one of:
+
+- **Azure Trusted Signing** (Microsoft's signing service; the usual choice now, and the one
+  SmartScreen trusts soonest): an Azure subscription, a Trusted Signing account with an identity
+  validation for the publisher and a certificate profile, and an app registration whose secret
+  the workflow uses (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`).
+  electron-builder signs with it through `win.azureSignOptions` (endpoint, account and profile
+  names).
+- **A code signing certificate** from a certificate authority (OV or EV). Since 2023 their keys
+  live on hardware tokens or in a cloud HSM, so in CI this means the vendor's cloud signing
+  service, hooked in with `win.signtoolOptions` or a custom `sign` script; a plain `.pfx` in
+  `WIN_CSC_LINK` / `WIN_CSC_KEY_PASSWORD` works only where the vendor still issues one.
+
+Then set `WIN_SIGNED: "true"` in the workflow's Windows job, which drops `-unsigned` from the
+names, and set the publisher name so the updater checks that an update is signed by the same
+publisher. It is written into each app's `app-update.yml`, and the installed app reads its own:
+
+- An unsigned build has none, so it checks only the sha512 in the channel file. Installed unsigned
+  copies therefore update to the first signed release as to any other (in full, because the file
+  name changes), and check signatures from then on.
+- A signed build refuses an unsigned update, so after the first signed release every later one on
+  that channel must be signed by the same publisher.
+
+Until the certificate has built up reputation, SmartScreen may still warn.
+
+Linux packages are not signed.
+
 ## Update channels
 
 The channel is the version's first prerelease identifier: `2.0.0-alpha.1` is on `alpha`, `2.0.0`
 on `latest`.
 
-- A build writes only its own channel file (`alpha-mac.yml` or `latest-mac.yml`).
+- A build writes only its own channel's files: `alpha-mac.yml`, `alpha.yml` (Windows),
+  `alpha-linux.yml` and `alpha-linux-arm64.yml` for an alpha; `latest-mac.yml`, `latest.yml`, …
+  for a release (`channelFileName` in `apps/desktop/src/main/update-feed.ts`).
 - The packaged app's `app-update.yml` names the GitHub repository the release was built in. On each
   check the app picks the release (`apps/desktop/src/main/update-feed.ts`):
-  - on a prerelease channel, the highest version on the same channel in the repository's
-    releases feed (`/releases.atom`, the newest 10 published releases, prereleases included);
+  - on a prerelease channel, the highest newer version on the same channel in the repository's
+    releases feed (`/releases.atom`, the newest 10 entries, prereleases included) that has the
+    platform's channel file. The feed lists tags without a published release too, and those are
+    skipped. Builds up to 2.0.0-alpha.5 do not skip them: their update check fails with a 404 from
+    the moment a tag is pushed until its release is published;
   - on `latest`, GitHub's latest release (`/releases/latest`, never a prerelease).
 
   So alpha users stay on alpha: a stable or beta release never reaches them, and stable users
   never get an alpha. Moving a user between channels means installing that build by hand.
 
+- One release serves every OS: each reads its own channel file from the release it resolved, so a
+  release must carry all of them (the workflow fails without them).
 - Draft releases are invisible to the updater; deleting a published release takes it out again.
 - If more than 10 releases of other channels follow the last alpha, alpha users see no update.
 
 ## Testing an update locally
 
 `LYDIE_UPDATE_URL` replaces the GitHub feed with a generic one (a folder with the channel file and
-the zips).
+the zips). The same works on Windows (`--win nsis --x64`, the installer instead of the zip) and
+Linux (`--linux AppImage --x64`), where "Update tests" above does it on every change.
 
 ```bash
 cd apps/desktop
@@ -88,10 +185,15 @@ LYDIE_USER_DATA=/tmp/lydie-profile /tmp/lydie-old/Lydie.app/Contents/MacOS/Lydie
 ```
 
 A packaged app checks 30 seconds after launch and every 4 hours, downloads an update in the
-background and installs it when it quits (`src/main/updater.ts`); there is no update UI yet.
-electron-updater logs to stdout, so start the app from a terminal to follow it.
+background and installs it when it quits (`src/main/updater.ts`). Once it is downloaded, the
+sidebar footer shows "Restart to update" (the changelog plugin), and Settings → About has the
+update state, "Check for updates" and the same restart. electron-updater logs to stdout, so start
+the app from a terminal to follow it.
 
-Expect an ad-hoc signed app to find and download the update but fail to install it: Squirrel.Mac
-installs only an update whose signature satisfies the running app's designated requirement, and
-an ad-hoc signature's requirement is its exact code hash. This has not been observed yet; only
-Developer ID builds are expected to update in place.
+An unsigned macOS build cannot update in place: Squirrel.Mac installs only an update whose
+signature satisfies the running app's designated requirement, and an ad-hoc signature's
+requirement is its exact code hash. So such a build only checks. electron-builder writes
+`lydie.signed` into the packaged `package.json` (`check-release.ts` verifies it), and without it
+the updater neither downloads nor installs: the footer says "Update available" and links to the
+release page, to install it by hand. To try the restart flow locally, the build has to be signed
+with a Developer ID.

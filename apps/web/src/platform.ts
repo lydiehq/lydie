@@ -1,6 +1,7 @@
 import { PlatformError } from "@lydie/platform";
 import type { OperatingSystem, Platform, UpdateState, WindowState } from "@lydie/platform";
 
+import { version } from "../package.json";
 import { createWebDownloads } from "./downloads.ts";
 
 // The browser's Platform: no folder access yet (OPFS-only "private local workspace"), one window,
@@ -18,6 +19,7 @@ const WINDOW_STATE: WindowState = {
   maximized: false,
   fullscreen: false,
   titleBar: { style: "native", height: 0, insetLeft: 0, insetRight: 0 },
+  cornerRadius: 0,
 };
 
 const UPDATER: UpdateState = { status: "disabled", reason: "The web app updates on reload." };
@@ -43,7 +45,8 @@ export function createWebPlatform(): Platform {
     },
     app: {
       name: "Lydie",
-      version: "0.0.0",
+      // The same as the desktop app's (Settings → About, bug reports).
+      version,
       os,
       arch: "web",
       locale: navigator.language,

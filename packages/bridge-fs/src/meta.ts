@@ -7,14 +7,10 @@
 //                     the default name order ("" is the top level)
 //   trash.json        { "<id>": TrashRecord } documents Lydie moved to `.trash/`
 //   attachments.json  { "<id>": AttachmentRecord } attachments added through Lydie
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-
 import { uuidsForUlids } from "@lydie/contract";
 
-import { atomicWrite, isMissing, isPlainRelativePath } from "./fs.ts";
-import type { WriteHooks } from "./fs.ts";
-import { isTrashKey, META_DIR, TRASH_DIR } from "./paths.ts";
+import type { VaultFiles } from "./files.ts";
+import { isPlainRelativePath, isTrashKey, joinKey, META_DIR, TRASH_DIR } from "./paths.ts";
 
 // The folder settings (see settings.ts) are optional keys here; unset ones use their defaults.
 export type WorkspaceConfig = {
@@ -70,12 +66,13 @@ const FILES: Record<MetaName, string> = {
   attachments: "attachments.json",
 };
 
-async function readJson<T>(path: string): Promise<T | null> {
+async function readJson<T>(files: VaultFiles, path: string): Promise<T | null> {
   try {
+    const text = await files.readText(path);
+    if (text === null) return null;
     // Files written before ids were UUIDs name them as ULIDs: read as the same ids.
-    return JSON.parse(uuidsForUlids(await readFile(path, "utf8"))) as T;
+    return JSON.parse(uuidsForUlids(text)) as T;
   } catch (error) {
-    if (isMissing(error)) return null;
     // A broken file (a sync conflict, a bad hand edit) is treated as absent rather than fatal; it
     // is only overwritten when Lydie next needs to change it.
     console.warn(`[bridge-fs] ignoring unreadable ${path}:`, (error as Error).message);
@@ -122,9 +119,8 @@ export class VaultMeta {
   private written: Record<MetaName, string>;
 
   private constructor(
-    private readonly dir: string,
+    private readonly vault: VaultFiles,
     readonly files: MetaFiles,
-    private readonly hooks: WriteHooks | undefined,
   ) {
     this.written = {
       ids: serialize(sorted(files.ids)),
@@ -134,28 +130,25 @@ export class VaultMeta {
     };
   }
 
-  static async load(root: string, hooks?: WriteHooks): Promise<VaultMeta> {
-    const dir = join(root, META_DIR);
+  static async load(vault: VaultFiles): Promise<VaultMeta> {
+    const path = (name: MetaName) => joinKey(META_DIR, FILES[name]);
     const files: MetaFiles = {
-      ids: (await readJson(join(dir, FILES.ids))) ?? {},
-      order: (await readJson(join(dir, FILES.order))) ?? {},
-      trash: keepRecords<TrashRecord>(FILES.trash, await readJson(join(dir, FILES.trash)), (r) =>
+      ids: (await readJson(vault, path("ids"))) ?? {},
+      order: (await readJson(vault, path("order"))) ?? {},
+      trash: keepRecords<TrashRecord>(FILES.trash, await readJson(vault, path("trash")), (r) =>
         validTrashKey(r.key),
       ),
       attachments: keepRecords<AttachmentRecord>(
         FILES.attachments,
-        await readJson(join(dir, FILES.attachments)),
+        await readJson(vault, path("attachments")),
         (r) => validAttachmentPath(r.path) && /^[0-9a-f]{64}$/.test(String(r.sha256)),
       ),
     };
-    const meta = new VaultMeta(dir, files, hooks);
+    const meta = new VaultMeta(vault, files);
     // Remember what is on disk byte for byte (absent files serialize as "{}").
     for (const name of Object.keys(FILES) as MetaName[]) {
-      try {
-        meta.written[name] = await readFile(join(dir, FILES[name]), "utf8");
-      } catch {
-        meta.written[name] = serialize({});
-      }
+      const text = await vault.readText(path(name)).catch(() => null);
+      meta.written[name] = text ?? serialize({});
     }
     return meta;
   }
@@ -165,27 +158,28 @@ export class VaultMeta {
     for (const name of Object.keys(FILES) as MetaName[]) {
       const text = serialize(sorted(this.files[name] as Record<string, unknown>));
       if (text === this.written[name]) continue;
-      await atomicWrite(join(this.dir, FILES[name]), text, this.hooks);
+      await this.vault.write(joinKey(META_DIR, FILES[name]), text);
       this.written[name] = text;
     }
   }
 }
 
-export async function loadWorkspaceConfig(root: string): Promise<WorkspaceConfig | null> {
-  const config = await readJson<WorkspaceConfig>(join(root, META_DIR, "workspace.json"));
+export async function loadWorkspaceConfig(files: VaultFiles): Promise<WorkspaceConfig | null> {
+  const config = await readJson<WorkspaceConfig>(files, joinKey(META_DIR, "workspace.json"));
   return config && typeof config.workspaceId === "string" ? config : null;
 }
 
-export async function saveWorkspaceConfig(root: string, config: WorkspaceConfig): Promise<void> {
-  await atomicWrite(join(root, META_DIR, "workspace.json"), serialize(config));
+export async function saveWorkspaceConfig(
+  files: VaultFiles,
+  config: WorkspaceConfig,
+): Promise<void> {
+  await files.write(joinKey(META_DIR, "workspace.json"), serialize(config));
 }
 
 // Obsidian's attachment folder (`.obsidian/app.json` `attachmentFolderPath`), if it is a plain
 // vault folder. Read-only: Lydie never writes `.obsidian/`.
-export async function obsidianAttachmentFolder(root: string): Promise<string | null> {
-  const app = await readJson<{ attachmentFolderPath?: unknown }>(
-    join(root, ".obsidian", "app.json"),
-  );
+export async function obsidianAttachmentFolder(files: VaultFiles): Promise<string | null> {
+  const app = await readJson<{ attachmentFolderPath?: unknown }>(files, ".obsidian/app.json");
   const path = app?.attachmentFolderPath;
   if (typeof path !== "string") return null;
   const clean = path.replace(/^\/+|\/+$/g, "");

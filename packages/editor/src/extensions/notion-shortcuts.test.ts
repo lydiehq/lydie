@@ -112,12 +112,12 @@ describe("block type shortcuts", () => {
     expect(types(target)[0]).toBe("orderedList");
   });
 
-  it("Mod-Alt-7 wraps the block in a foldable callout and unwraps it again", () => {
+  it("Mod-Alt-7 turns the block into a toggle and back", () => {
     const target = createEditor(doc(p("toggle me")));
     press(target, "Mod-Alt-7");
     expect(blocks(target)[0]).toMatchObject({
       type: "callout",
-      attrs: { kind: "note", fold: "open" },
+      attrs: { kind: "toggle", fold: "closed" },
       content: [p("toggle me")],
     });
     press(target, "Mod-Alt-7");

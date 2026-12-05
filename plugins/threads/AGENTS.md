@@ -61,6 +61,7 @@ and people always create `comment`.
   threads, and a menu: "Comment on this page", "Show comments" (device setting `shown`:
   highlights and margin) and "Show resolved (n)" (per tab, `store.ts`).
 - Commands: "Add a comment" (Mod+Alt+M), "Show or hide comments".
+- Edit threads (`kind: "edit"`, left over from earlier versions) are never shown (`commentsOf`).
 
 ## Not yet
 

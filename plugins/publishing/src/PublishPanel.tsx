@@ -15,7 +15,7 @@ import {
 import { useEffect, useState } from "react";
 
 import { AdminsOnly, errorText } from "./ConnectionsPage.tsx";
-import { divergenceView } from "./divergence.ts";
+import { deletionKept, divergenceView, type Resolution } from "./divergence.ts";
 import { refreshFolderMarks } from "./folder-marks.ts";
 import { fieldsOf, initialValues, toValue, validate } from "./schema-form.ts";
 import type { FormValues, JsonSchema } from "./schema-form.ts";
@@ -351,10 +351,15 @@ function PublicationCard({
           {textOf((item.lastError as { message?: unknown }).message ?? item.lastError)}
         </p>
       )}
+      {item && deletionKept(item.state, item.divergence) && (
+        <p className="text-xs text-gray-500" data-testid="publication-deleted-there">
+          Deleted there and left deleted. Publish to create it again.
+        </p>
+      )}
       {item?.state === "diverged" && (
         <Diverged
           divergence={item.divergence}
-          resolutions={canPull ? ["overwrite", "keepRemote", "pull"] : ["overwrite", "keepRemote"]}
+          canPull={canPull}
           resolve={(resolution) =>
             void act("resolve it", () =>
               api.call("publication.resolve", { id: publication.id, documentId, resolution }),
@@ -443,30 +448,24 @@ function PublicationCard({
   );
 }
 
-type Resolution = "overwrite" | "keepRemote" | "pull";
-
-const RESOLUTIONS: Record<Resolution, string> = {
-  overwrite: "Overwrite with this",
-  keepRemote: "Keep theirs",
-  pull: "Pull theirs in here",
-};
-
 function Diverged({
   divergence,
-  resolutions,
+  canPull,
   resolve,
 }: {
   divergence: Record<string, unknown> | null;
-  resolutions: Resolution[];
+  canPull: boolean;
   resolve: (resolution: Resolution) => void;
 }) {
-  const view = divergenceView(divergence);
+  const view = divergenceView(divergence, canPull);
   return (
     <div
       className="flex flex-col gap-1.5 rounded-md bg-amber-50 p-2 text-xs text-amber-900"
       data-testid="publication-diverged"
     >
-      <p>{view.reason} Which version should win?</p>
+      <p>
+        {view.reason} {view.question}
+      </p>
       {view.marked ? (
         <pre className="max-h-40 overflow-auto rounded bg-surface p-1 text-[11px] whitespace-pre-wrap">
           {view.marked}
@@ -487,14 +486,14 @@ function Diverged({
         </a>
       )}
       <div className="flex flex-wrap gap-1">
-        {resolutions.map((resolution) => (
+        {view.resolutions.map(({ resolution, label }) => (
           <Button
             key={resolution}
             size="xs"
             variant="secondary"
             onPress={() => resolve(resolution)}
           >
-            {RESOLUTIONS[resolution]}
+            {label}
           </Button>
         ))}
       </div>

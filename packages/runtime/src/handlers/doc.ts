@@ -1,11 +1,18 @@
 import { isUuid, LydieError } from "@lydie/contract";
-import type { Attachment, Document, Operations, Properties, Warning } from "@lydie/contract";
+import type {
+  Attachment,
+  Document,
+  DocumentVersion,
+  Operations,
+  Properties,
+  Warning,
+} from "@lydie/contract";
 
 import { isRelativeLink, resolveLinks, targetKey } from "../links.ts";
-import type { DbRead, DbTx, DocPatch, LinkRow } from "../ports.ts";
+import type { DbRead, DbTx, DocPatch, LinkRow, RestoredVersion } from "../ports.ts";
 import { placeKey } from "../position.ts";
 import { bodyLinkRows, cachedRelationKeys, propertyLinks } from "../property-links.ts";
-import type { Handlers, MutationContext } from "../runtime.ts";
+import type { Handlers, MutationContext, Prepares } from "../runtime.ts";
 import { applyEdits, bodyVersion, linkKey } from "../text.ts";
 import type { Extracted, ExtractedLink } from "../text.ts";
 import { openThreads } from "./thread.ts";
@@ -374,6 +381,16 @@ export const docHandlers: Handlers<Operations> = {
     };
     await ctx.tx.docs.insert(doc);
     ctx.pin({ id, sortKey });
+    // A page added to a collection (its values are not changes: see database/automations.ts).
+    if (doc.parentId) {
+      ctx.rowChanged?.({
+        databaseId: doc.parentId,
+        rowId: id,
+        added: true,
+        before: doc.properties,
+        after: doc.properties,
+      });
+    }
     ctx.inverse("doc.delete", { id });
     ctx.emit("doc.created", doc.workspaceId, { document: doc });
     await ctx.tx.links.resolveDangling(doc.workspaceId, linkKey(doc.title), doc.id);
@@ -425,6 +442,15 @@ export const docHandlers: Handlers<Operations> = {
     await ctx.tx.docs.update(doc.id, patch);
     ctx.pin({ sortKey });
     ctx.inverse("doc.move", { id: doc.id, parentId: doc.parentId, sortKey: doc.sortKey });
+    if (input.parentId && input.parentId !== doc.parentId) {
+      ctx.rowChanged?.({
+        databaseId: input.parentId,
+        rowId: doc.id,
+        added: true,
+        before: doc.properties,
+        after: doc.properties,
+      });
+    }
     ctx.emit("doc.moved", doc.workspaceId, {
       id: doc.id,
       parentId: input.parentId,
@@ -575,35 +601,45 @@ export const docHandlers: Handlers<Operations> = {
     })) as { document: Document; version: string; warnings: Warning[] };
   },
 
-  async "doc.listVersions"(ctx, input) {
-    const versions = ctx.versions ?? unsupported("Version history");
-    await requireDoc(ctx.tx, input.id);
-    return { versions: await versions.list(input.id, input.limit) };
+  // The version operations read the `Versions` port in their prepare step (`docPrepares`),
+  // outside the transaction; the handlers use what it found.
+  async "doc.listVersions"(ctx) {
+    return { versions: ctx.prepared as DocumentVersion[] };
   },
 
-  async "doc.getVersion"(ctx, input) {
-    const versions = ctx.versions ?? unsupported("Version history");
-    await requireDoc(ctx.tx, input.id);
-    const found = await versions.get(input.id, input.versionId);
-    if (!found) throw new LydieError("not_found", `Version ${input.versionId} not found`);
-    return found;
+  async "doc.getVersion"(ctx) {
+    return ctx.prepared as { version: DocumentVersion; markdown: string };
   },
 
   // A restore is a body write like any other (same index, event and inverse), so undo puts the
-  // previous body back exactly. Version ids belong to the backend that keeps them: this handler is
-  // for backends whose versions are local (the hosted core has its own).
+  // previous body back exactly. Version ids belong to the backend that keeps them: a provider
+  // with `restore` (a hosted workspace's server) restores there, and this records the step.
   async "doc.restoreVersion"(ctx, input) {
-    const versions = ctx.versions ?? unsupported("Version history");
+    const prepared = ctx.prepared as PreparedRestore;
     const doc = await requireLive(ctx.tx, input.id);
-    const found = await versions.get(doc.id, input.versionId);
-    if (!found) throw new LydieError("not_found", `Version ${input.versionId} not found`);
+    if ("restored" in prepared) {
+      const { restored } = prepared;
+      ctx.ranRemotely?.();
+      ctx.emit(
+        "doc.bodyUpdated",
+        doc.workspaceId,
+        { id: doc.id, version: restored.version },
+        { title: doc.title },
+      );
+      if (restored.previousVersionId) {
+        ctx.inverse("doc.restoreVersion", { id: doc.id, versionId: restored.previousVersionId });
+      }
+      return restored;
+    }
+    const { found } = prepared;
     const stored = await ctx.tx.bodies.get(doc.id);
     const current = stored ?? { markdown: "", version: bodyVersion("") };
     if (found.markdown === current.markdown) {
       return { versionId: found.version.id, previousVersionId: null, version: current.version };
     }
+    // Changed since the prepare step kept it: `record` keeps the body replaced as before_write.
     const previousVersionId =
-      (await versions.checkpoint?.(doc.id, current.markdown, ctx.now)) ?? null;
+      current.markdown === prepared.checkpointed ? prepared.previousVersionId : null;
     const version = await writeBody(ctx, doc, found.markdown, stored?.markdown ?? null, {
       restoredFrom: input.versionId,
     });
@@ -727,6 +763,55 @@ export const docHandlers: Handlers<Operations> = {
   async "doc.unresolvedLinks"(ctx, input) {
     if (!ctx.tx.links.unresolved) unsupported("Listing unresolved links");
     return { links: await ctx.tx.links.unresolved(input.workspaceId) };
+  },
+};
+
+type PreparedRestore =
+  | { restored: RestoredVersion }
+  | {
+      found: { version: DocumentVersion; markdown: string };
+      // The body as the prepare step read it, and the version keeping it (null: none needed).
+      checkpointed: string;
+      previousVersionId: string | null;
+    };
+
+const versionNotFound = (versionId: string) =>
+  new LydieError("not_found", `Version ${versionId} not found`);
+
+// The version operations' calls to the `Versions` port, made before their transaction: snapshots
+// kept in the same database (a browser workspace) cannot be read while the runtime holds it, and
+// a hosted workspace's versions are on the server.
+export const docPrepares: Prepares<Operations> = {
+  async "doc.listVersions"(ctx, input) {
+    const versions = ctx.versions ?? unsupported("Version history");
+    await ctx.read((tx) => requireDoc(tx, input.id));
+    return versions.list(input.id, input.limit);
+  },
+
+  async "doc.getVersion"(ctx, input) {
+    const versions = ctx.versions ?? unsupported("Version history");
+    await ctx.read((tx) => requireDoc(tx, input.id));
+    const found = await versions.get(input.id, input.versionId);
+    if (!found) throw versionNotFound(input.versionId);
+    return found;
+  },
+
+  async "doc.restoreVersion"(ctx, input): Promise<PreparedRestore> {
+    const versions = ctx.versions ?? unsupported("Version history");
+    await ctx.read((tx) => requireLive(tx, input.id));
+    if (versions.restore) {
+      const restored = await versions.restore(input.id, input.versionId);
+      if (!restored) throw versionNotFound(input.versionId);
+      return { restored };
+    }
+    const found = await versions.get(input.id, input.versionId);
+    if (!found) throw versionNotFound(input.versionId);
+    const current = (await ctx.read((tx) => tx.bodies.get(input.id)))?.markdown ?? "";
+    const previousVersionId =
+      found.markdown === current
+        ? null
+        : ((await versions.checkpoint?.(input.id, current, ctx.now)) ?? null);
+    return { found, checkpointed: current, previousVersionId };
   },
 };
 

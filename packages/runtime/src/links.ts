@@ -8,8 +8,9 @@ import type { ExtractedLink } from "./text.ts";
 // Link resolution, following Obsidian (help.obsidian.md/links): a target is a title or a path of
 // titles ("Folder/Note"), matched case-insensitively, `.md` optional. When several documents
 // match, prefer one in the source's own folder, then the shortest path, then tree order. Markdown
-// links starting with ./ or ../ are relative to the source. An id resolves by id (in the older ULID spelling too). Folders are
-// parent documents, so a document's path is its ancestors' titles.
+// links starting with ./ or ../ are relative to the source. An id resolves by id (in the older ULID spelling too),
+// with `.base` after it too. Folders are parent documents, so a document's path is its ancestors'
+// titles.
 
 async function ancestorsOf(tx: DbRead, doc: Document): Promise<Document[]> {
   if (tx.docs.ancestors) return tx.docs.ancestors(doc.id);
@@ -28,10 +29,12 @@ async function folderKeys(tx: DbRead, doc: Document): Promise<string[]> {
   return (await ancestorsOf(tx, doc)).map((d) => linkKey(d.title)).reverse();
 }
 
+const BASE = /\.base$/i;
+
 // The title key a link target points at. `X.base` (an embedded database, as in Obsidian's
 // `![[Tasks.base#View]]`) points at the database document titled X.
 export function targetKey(target: string): string {
-  return linkKey(target.replace(/\.base$/i, ""));
+  return linkKey(target.replace(BASE, ""));
 }
 
 function segments(target: string): string[] {
@@ -63,7 +66,7 @@ export async function resolveLinks(
   links: readonly Pick<ExtractedLink, "target" | "syntax">[],
 ): Promise<(string | null)[]> {
   if (links.length === 0) return [];
-  const ids = links.map((l) => normalizeId(l.target));
+  const ids = links.map((l) => normalizeId(l.target.replace(BASE, "")));
   const byId = await getDocs(
     tx,
     ids.filter((id) => id !== null),

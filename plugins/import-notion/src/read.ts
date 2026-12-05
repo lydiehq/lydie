@@ -1,8 +1,6 @@
-// Notion's HTML export as an import plan. Pages are folders and files named "<title> <id>": a
-// page's sub-pages are in the folder of the same name next to it, a database's rows in its folder
-// (an inline database has a folder but no page of its own). Two passes over the pages: the first
-// reads titles, properties and tables (to know every page, database and file), the second
-// converts the bodies, whose links need all of that.
+// Notion's HTML export as an import plan. Two passes over the pages: the first (tree.ts) reads titles,
+// properties and tables, to know every page, database and file; the second converts the bodies,
+// whose links need all of that.
 
 import type { PropertyValue } from "@lydie/plugin-api/databases";
 import { importEntries, importFileRef, newImportId } from "@lydie/plugin-api/import";
@@ -17,10 +15,12 @@ import type {
 
 import { prepareBody } from "./body.ts";
 import { inferDayFirst } from "./dates.ts";
-import { basename, contentTypeOf, dirname, extensionOf, notionIdOf, titleOfName } from "./names.ts";
-import { parsePage, readPage } from "./page.ts";
-import type { CollectionTable, PageInfo } from "./page.ts";
+import { basename, contentTypeOf, csvNameOf, dirname, extensionOf, notionIdOf } from "./names.ts";
+import { ownTable, parsePage } from "./page.ts";
+import { pairRelations } from "./relations.ts";
 import { buildDatabase } from "./schema.ts";
+import { isPage, readTree, stop } from "./tree.ts";
+import type { Node } from "./tree.ts";
 
 // Each part of Notion's export starts with this folder.
 const EXPORT_ROOT = /^Export-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\//i;
@@ -29,25 +29,13 @@ export const MARKDOWN_EXPORT =
   "This is a Markdown & CSV export. Export again from Notion with the format set to HTML: it " +
   "keeps the types and colours of database properties and the links between databases.";
 
+export const WITHOUT_SUBPAGES =
+  "This export was made without subpages. Collections have all their rows, but what is written " +
+  "inside each row, and other sub-pages, are missing. To bring them too, export again with " +
+  "“Include subpages” turned on in Notion.";
+
 const NOT_NOTION =
   "No Notion pages were found. Pick the .zip file Notion sent you, exported as HTML.";
-
-type Node = {
-  key: string;
-  id: string;
-  title: string;
-  parent: Node | null;
-  info: PageInfo | null;
-  children: Node[];
-  database: boolean;
-};
-
-function stop(signal: AbortSignal) {
-  if (signal.aborted) throw new DOMException("The import was stopped", "AbortError");
-}
-
-const byTitle = (a: Node, b: Node) =>
-  a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: "base" });
 
 export async function readNotionExport(
   files: readonly File[],
@@ -62,10 +50,6 @@ export async function planFromEntries(
   context: ImportReadContext,
 ): Promise<ImportPlan> {
   const { signal } = context;
-  const isPage = (e: ImportEntry) =>
-    extensionOf(e.path) === "html" && notionIdOf(basename(e.path)) !== null;
-  const isTable = (e: ImportEntry) =>
-    ["md", "csv"].includes(extensionOf(e.path)) && notionIdOf(basename(e.path)) !== null;
   const pageEntries = entries.filter(isPage);
   if (pageEntries.length === 0) {
     throw new Error(
@@ -82,128 +66,17 @@ export async function planFromEntries(
     warnings.push(source ? { message, source } : { message });
   };
 
-  // ---- First pass: every page's title, properties and tables.
-  const nodes = new Map<string, Node>();
-  const nodeOfPath = new Map<string, Node>();
-  const folderNode = (dir: string): Node | null => {
-    if (!dir) return null;
-    const segment = basename(dir);
-    const notionId = notionIdOf(segment);
-    const key = notionId ?? `folder:${dir}`;
-    let node = nodes.get(key);
-    if (!node) {
-      node = {
-        key,
-        id: newImportId(),
-        title: titleOfName(segment) || "Untitled",
-        parent: folderNode(dirname(dir)),
-        info: null,
-        children: [],
-        database: false,
-      };
-      nodes.set(key, node);
-    }
-    return node;
-  };
-
-  for (const [index, entry] of pageEntries.entries()) {
-    stop(signal);
-    context.onProgress({ done: index, total: pageEntries.length, label: "Reading pages" });
-    const key = notionIdOf(basename(entry.path))!;
-    const existing = nodes.get(key);
-    if (existing?.info) continue;
-    let info: PageInfo;
-    try {
-      info = readPage(entry.path, await entry.text());
-    } catch (error) {
-      warn(
-        `Could not be read: ${error instanceof Error ? error.message : String(error)}`,
-        entry.path,
-      );
-      continue;
-    }
-    let parent = folderNode(dirname(entry.path));
-    // A page kept inside its own folder.
-    if (parent?.key === key) parent = parent.parent;
-    const node = existing ?? {
-      key,
-      id: newImportId(),
-      title: "",
-      parent,
-      info: null,
-      children: [],
-      database: false,
-    };
-    node.info = info;
-    node.title = info.title || titleOfName(basename(entry.path)) || "Untitled";
-    if (!existing) nodes.set(key, node);
-    nodeOfPath.set(entry.path, node);
-  }
-
-  for (const node of nodes.values()) node.parent?.children.push(node);
-  for (const node of nodes.values()) {
-    node.database = Boolean(node.info?.collection) || node.children.some((c) => c.info?.properties);
-  }
-
-  // A workspace export of one teamspace (or "Private & Shared") alone: its pages go at the top.
-  let roots = [...nodes.values()].filter((n) => !n.parent);
-  if (roots.length === 1 && !roots[0]!.info && !roots[0]!.database) {
-    const only = roots[0]!;
-    for (const child of only.children) child.parent = null;
-    roots = only.children;
-    nodes.delete(only.key);
-  }
-
-  // The tables of inline databases, from the pages that show them.
-  const inlineTable = new Map<Node, CollectionTable>();
-  for (const node of nodes.values()) {
-    for (const table of node.info?.inline ?? []) {
-      const row = table.rows.map((p) => nodeOfPath.get(p)).find(Boolean);
-      if (row?.parent?.database && !row.parent.info) inlineTable.set(row.parent, table);
-    }
-  }
-
-  // Siblings in the order their parent shows them (its links to sub-pages, a database's table),
-  // then by title.
-  const childOf = (parent: Node, path: string): Node | null => {
-    for (let n = nodeOfPath.get(path) ?? null; n; n = n.parent) if (n.parent === parent) return n;
-    return null;
-  };
-  const sortChildren = (parent: Node | null, list: Node[]) => {
-    const order = parent?.info?.order ?? (parent ? (inlineTable.get(parent)?.rows ?? []) : []);
-    const position = new Map<Node, number>();
-    if (parent) {
-      for (const path of order) {
-        const child = childOf(parent, path);
-        if (child && !position.has(child)) position.set(child, position.size);
-      }
-    }
-    return list.sort((a, b) => {
-      const pa = position.get(a);
-      const pb = position.get(b);
-      if (pa !== undefined && pb !== undefined) return pa - pb;
-      if (pa !== undefined) return -1;
-      if (pb !== undefined) return 1;
-      return byTitle(a, b);
-    });
-  };
-  const ordered: Node[] = [];
-  const visit = (list: Node[], parent: Node | null) => {
-    for (const node of sortChildren(parent, list)) {
-      ordered.push(node);
-      visit(node.children, node);
-    }
-  };
-  visit(roots, null);
-
-  const byId = new Map(ordered.map((n) => [n.id, n]));
-
-  // ---- Files: the export's other files, uploaded with the page that shows them.
+  // The export's other files, uploaded with the page that shows them.
   const fileEntries = new Map(
     entries
-      .filter((e) => !isPage(e) && !isTable(e) && basename(e.path) !== "index.html")
+      .filter((e) => {
+        const name = basename(e.path);
+        const page = isPage(e) || (extensionOf(name) === "md" && notionIdOf(name) !== null);
+        return !page && !csvNameOf(name) && name !== "index.html";
+      })
       .map((e) => [e.path, e]),
   );
+  const isFile = (path: string) => fileEntries.has(path);
   const files = new Map<string, ImportFile>();
   const fileOf = (path: string, pageId: string | null): string | null => {
     const known = files.get(path);
@@ -228,38 +101,51 @@ export async function planFromEntries(
     return file.id;
   };
 
-  const pageOf = (path: string) => nodeOfPath.get(path)?.id ?? null;
-  const pageOfNotionId = (id: string) => (id ? (nodes.get(id)?.id ?? null) : null);
+  // ---- First pass: the tree.
+  const tree = await readTree(entries, isFile, { signal, warn, onProgress: context.onProgress });
+  const { ordered } = tree;
+  if (tree.withoutSubpages) warnings.unshift({ message: WITHOUT_SUBPAGES });
+  const byId = new Map(ordered.map((n) => [n.id, n]));
+  const pageOf = (path: string) => tree.nodeOfPath.get(path)?.id ?? null;
+  const pageOfNotionId = (id: string) => tree.nodeOfNotionId(id)?.id ?? null;
   const databaseOf = (pageId: string) => {
     const parent = byId.get(pageId)?.parent;
     return parent?.database ? parent.id : null;
   };
+  const databaseNamed = (title: string) => {
+    const name = title.trim().toLowerCase();
+    const named = ordered.filter((n) => n.database && n.title.trim().toLowerCase() === name);
+    return named.length === 1 ? named[0]!.id : null;
+  };
 
   // ---- Databases
   const dayFirst = inferDayFirst(
-    ordered.flatMap((n) => n.info?.properties?.flatMap((c) => c.times.map((t) => t.text)) ?? []),
+    ordered.flatMap((n) => n.cells.flatMap((c) => c.times.map((t) => t.text))),
   );
   const database = new Map<Node, ReturnType<typeof buildDatabase>>();
   for (const node of ordered) {
     if (!node.database) continue;
+    const csv = tree.csvOf(node);
     database.set(
       node,
       buildDatabase(
         {
           id: node.id,
           title: node.title,
-          table: node.info?.collection ?? inlineTable.get(node) ?? null,
-          rows: node.children.map((row) => ({
-            id: row.id,
-            title: row.title,
-            dir: row.info ? dirname(row.info.path) : "",
-            cells: row.info?.properties ?? [],
-          })),
+          titleName: csv?.titleName || null,
+          tables: tree.tablesOf(node),
+          names: csv?.columns ?? [],
+          rows: node.children,
         },
-        { pageOf, pageOfNotionId, databaseOf, fileOf, dayFirst, warn },
+        { pageOf, pageOfNotionId, databaseOf, databaseNamed, fileOf, isFile, dayFirst, warn },
       ),
     );
   }
+
+  pairRelations(
+    [...database].map(([node, built]) => ({ id: node.id, title: node.title, ...built })),
+    warn,
+  );
 
   // ---- Second pass: bodies.
   const pages: ImportPage[] = [];
@@ -283,6 +169,12 @@ export async function planFromEntries(
         const entry = entryOfPath.get(info.path)!;
         const doc = parsePage(await entry.text());
         const body = doc.querySelector(".page-body");
+        // A database's own page: its table is the collection.
+        const own = ownTable(doc.querySelector("article") ?? doc.body);
+        if (own) {
+          (own.closest(".collection-content-wrapper") ?? own).remove();
+          for (const br of body?.querySelectorAll(":scope > br") ?? []) br.remove();
+        }
         const description = doc.querySelector(".page-description");
         const html =
           (description?.textContent?.trim() ? `<p>${description.innerHTML}</p>` : "") +
@@ -291,12 +183,8 @@ export async function planFromEntries(
                 dir: dirname(info.path),
                 pageOf,
                 pageOfNotionId,
-                databaseOfRow: (path) => {
-                  const row = nodeOfPath.get(path);
-                  return row?.parent?.database ? row.parent.id : null;
-                },
+                databaseAt: (index) => tree.tableNode(info.path, index)?.id ?? null,
                 fileOf: (path) => fileOf(path, node.id),
-                warn: (message) => warn(message, node.title),
               })
             : "");
         markdown = html.trim() ? context.app.editor.fromHtml(html) : "";
@@ -308,6 +196,7 @@ export async function planFromEntries(
       }
     }
     const built = database.get(node);
+    const templates = tree.templatesOf(node).map((n) => n.id);
     const values = node.parent ? database.get(node.parent)?.values.get(node.id) : undefined;
     pages.push({
       id: node.id,
@@ -315,7 +204,9 @@ export async function planFromEntries(
       title: node.title,
       markdown,
       ...(Object.keys(properties).length ? { properties } : {}),
-      ...(built ? { database: built.database } : {}),
+      ...(built
+        ? { database: { ...built.database, ...(templates.length ? { templates } : {}) } }
+        : {}),
       ...(values && Object.keys(values).length ? { values } : {}),
     });
   }
@@ -325,8 +216,7 @@ export async function planFromEntries(
     if (files.has(path)) continue;
     let owner: Node | null = null;
     for (let dir = dirname(path); dir && !owner; dir = dirname(dir)) {
-      const id = notionIdOf(basename(dir));
-      owner = (id && nodes.get(id)) || null;
+      owner = tree.nodeOfFolder(dir);
     }
     fileOf(path, owner?.id ?? null);
   }

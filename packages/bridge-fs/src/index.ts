@@ -22,7 +22,18 @@ export { extractBody, prefixLength, readContent } from "./content.ts";
 export { deriveId } from "./ids.ts";
 export type { ExtractWorker } from "./extract-pool.ts";
 export { exportsTo } from "./exports.ts";
-export type { WriteHooks } from "./fs.ts";
+export { canonicalFolder, nodeVaultFiles } from "./node-files.ts";
+export type { NodeVaultFilesOptions, WriteHooks } from "./node-files.ts";
+export type {
+  FileRead,
+  VaultChange,
+  VaultDirEntry,
+  VaultEntryKind,
+  VaultFileData,
+  VaultFiles,
+  VaultPath,
+  VaultStat,
+} from "./files.ts";
 export type { WatchOptions } from "./watch.ts";
 export { serveVault } from "./serve.ts";
 export { checkPatch, DEFAULT_SETTINGS, SETTING_KEYS, SettingsError } from "./settings.ts";

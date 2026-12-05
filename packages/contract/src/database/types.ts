@@ -56,14 +56,22 @@ export function operatorsFor(type: PropertyType): readonly FilterOp[] {
     case "formula":
     case "rollup":
       return [...new Set([...ORDERED, ...TEXT])];
+    // A button has no value.
+    case "button":
+      return [];
   }
 }
 
 // Types a view can group by (board columns, table groups).
 export function groupable(type: PropertyType): boolean {
-  return type !== "files" && type !== "rollup" && type !== "uniqueId";
+  return type !== "files" && type !== "rollup" && type !== "uniqueId" && type !== "button";
+}
+
+// Types whose numbers show in a number format (config.numberFormat, decimals, currency).
+export function formatsNumbers(type: PropertyType): boolean {
+  return type === "number" || type === "rollup" || type === "formula";
 }
 
 export function sortable(type: PropertyType): boolean {
-  return type !== "files";
+  return type !== "files" && type !== "button";
 }

@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { Worker } from "node:worker_threads";
 
@@ -7,9 +8,10 @@ import extractWorkerPath from "@lydie/bridge-fs/extract-worker?modulePath";
 import { createMcpControl } from "@lydie/mcp-local";
 import { DEFAULT_QUICK_CAPTURE, QUICK_CAPTURE_ACTION } from "@lydie/platform";
 import type { AppInfo, Capabilities, OperatingSystem, WorkspaceScope } from "@lydie/platform";
-import { app, BrowserWindow, dialog, globalShortcut, Menu, shell } from "electron";
+import { app, BrowserWindow, dialog, globalShortcut, Menu, session, shell } from "electron";
 
 import { APP_SCHEME, DEEP_LINK_SCHEME, DIAGNOSTICS_HOST, WEB_HOST } from "../shared/bootstrap.ts";
+import { agentsFromEnv, chatHost, createAgents, registerAgentsService } from "./agents.ts";
 import { createAppLock } from "./app-lock-system.ts";
 import { registerDiagnosticsService } from "./diagnostics-service.ts";
 import { DownloadTracker } from "./downloads.ts";
@@ -17,15 +19,26 @@ import { saveExportDialog } from "./export-dialog.ts";
 import { registerHandlers } from "./handlers.ts";
 import { HostedManager } from "./hosted.ts";
 import { checkDownloadUrl, createOriginPolicy } from "./ipc-validation.ts";
+import { KeepRunning } from "./keep-running.ts";
+import { parseLaunchArgs } from "./launch-args.ts";
+import type { LaunchArgs } from "./launch-args.ts";
 import { reportMeasurements } from "./measure.ts";
-import { applyMenu, attachEditContextMenu, defaultMenu, setDockMenu } from "./menus.ts";
+import {
+  applyMenu,
+  attachEditContextMenu,
+  defaultMenu,
+  hideMenuBar,
+  setDockMenu,
+} from "./menus.ts";
 import { handleAppScheme, registerAppScheme } from "./protocol.ts";
 import { SecretStore, secureStorageExpected } from "./secrets.ts";
 import { hardenSessions } from "./security.ts";
 import { ServiceRegistry } from "./services.ts";
 import { ShortcutRegistry } from "./shortcuts.ts";
+import { spellCheckerLanguages } from "./spellcheck.ts";
 import { StateStore } from "./state-store.ts";
 import { loadTrackpad } from "./trackpad.ts";
+import { createTray } from "./tray.ts";
 import { createUpdater } from "./updater.ts";
 import { noFolder, registerVaultServices, VaultManager } from "./vaults.ts";
 import { preloadPath, WindowManager } from "./windows.ts";
@@ -47,26 +60,57 @@ if (background && process.platform === "darwin") app.setActivationPolicy("access
 if (process.env.LYDIE_USER_DATA) app.setPath("userData", resolve(process.env.LYDIE_USER_DATA));
 else if (!app.isPackaged) app.setPath("userData", join(app.getPath("appData"), "Lydie Dev"));
 
+// Windows: taskbar grouping, the jump list and notifications go by this id, which must be
+// electron-builder's appId (the installer's shortcut carries it). Development runs get their own.
+if (process.platform === "win32") {
+  app.setAppUserModelId(app.isPackaged ? "co.lydie.app" : "co.lydie.app.dev");
+}
+// Linux: the desktop file (electron-builder's `executableName` "lydie"), which the taskbar's icon
+// and `setAsDefaultProtocolClient` (xdg-settings) use.
+if (process.platform === "linux") app.setDesktopName("lydie.desktop");
+
 registerAppScheme();
 
 // `restoring`: the folder is the last workspace, not one the user asked for; if it cannot be opened,
 // the start screen shows instead of an error.
-type LaunchRequest = {
-  folder?: string;
-  deepLink?: string;
-  diagnostics: boolean;
-  restoring?: boolean;
+type LaunchRequest = LaunchArgs & { restoring?: boolean };
+
+const isDirectory = (path: string) => {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
 };
 
-function parseArgs(argv: readonly string[]): LaunchRequest {
-  const request: LaunchRequest = { diagnostics: !!process.env.LYDIE_DIAGNOSTICS };
-  for (const arg of argv) {
-    if (arg.startsWith("--open-folder=")) request.folder = arg.slice("--open-folder=".length);
-    else if (arg === "--diagnostics") request.diagnostics = true;
-    else if (arg.startsWith(`${DEEP_LINK_SCHEME}://`)) request.deepLink = arg;
-  }
-  request.diagnostics &&= diagnosticsAllowed;
+// The first launch's `process.argv`, or a second instance's argv and working directory (Windows
+// and Linux deliver deep links and folders this way; macOS uses `open-url`/`open-file`).
+function parseArgs(argv: readonly string[], cwd = process.cwd()): LaunchRequest {
+  const request: LaunchRequest = parseLaunchArgs(argv, {
+    scheme: DEEP_LINK_SCHEME,
+    defaultApp: !!process.defaultApp,
+    cwd,
+    isDirectory,
+  });
+  request.diagnostics =
+    (request.diagnostics || !!process.env.LYDIE_DIAGNOSTICS) && diagnosticsAllowed;
   return request;
+}
+
+// Shows a window in front, also when it was minimized.
+function bringToFront(win: BrowserWindow) {
+  if (win.isMinimized()) win.restore();
+  // Wayland lets no app raise its own window: GNOME only says that "Lydie is ready". A window that is
+  // shown anew does come to the front.
+  if (process.platform === "linux" && onWayland() && win.isVisible() && !win.isFocused())
+    win.hide();
+  win.show();
+  win.focus();
+}
+
+function onWayland(): boolean {
+  if (app.commandLine.getSwitchValue("ozone-platform") === "x11") return false;
+  return process.env.XDG_SESSION_TYPE === "wayland" || !!process.env.WAYLAND_DISPLAY;
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -86,7 +130,7 @@ async function start() {
     const target = windows?.focused() ?? windows?.all()[0];
     if (target) {
       windows?.send(target, "deep-links:open", url);
-      target.win.focus();
+      if (!background) bringToFront(target.win);
     } else {
       pendingLinks.push(url);
     }
@@ -103,11 +147,31 @@ async function start() {
     if (openFolder) openFolder(path);
     else pendingFolders.push(path);
   });
-  if (app.isPackaged) app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
+  if (app.isPackaged) {
+    // Windows starts `Lydie.exe -- "<link>"`: after `--` Chromium reads no switches, so a link
+    // can never pass one.
+    if (process.platform === "win32") {
+      app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME, process.execPath, ["--"]);
+    } else {
+      app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
+    }
+  }
 
   await app.whenReady();
-  // Unpackaged runs are Electron.app, whose Dock icon is Electron's: show Lydie's instead.
-  if (!app.isPackaged && !background) app.dock?.setIcon(join(mainDir, "../../build/icon.png"));
+  // Windows and Linux check spelling with Hunspell, in the OS locale's language only by default:
+  // use every preferred system language that has a dictionary. Chromium downloads each one from
+  // its CDN the first time (no text is sent). macOS uses the system's spellchecker.
+  if (process.platform !== "darwin") {
+    const ses = session.defaultSession;
+    const languages = spellCheckerLanguages(
+      app.getPreferredSystemLanguages(),
+      ses.availableSpellCheckerLanguages,
+    );
+    if (languages.length) ses.setSpellCheckerLanguages(languages);
+  }
+  // Unpackaged runs are Electron.app, whose Dock icon is Electron's: show Lydie's instead, in
+  // blue to tell it from the installed app.
+  if (!app.isPackaged && !background) app.dock?.setIcon(join(mainDir, "../../build/icon-dev.png"));
 
   const os: OperatingSystem =
     process.platform === "darwin"
@@ -176,10 +240,20 @@ async function start() {
   });
   takeSignInLink = (url) => hosted.takeSignInLink(url);
   registerDiagnosticsService(services);
+  // Chats with agents (folder windows): each agent is a process of its own, stopped with its vault.
+  const agents = createAgents({
+    dataDir: app.getPath("userData"),
+    version: app.getVersion(),
+    secrets,
+    ...(!app.isPackaged && process.env.LYDIE_AGENTS
+      ? { agents: agentsFromEnv(process.env.LYDIE_AGENTS) }
+      : {}),
+  });
   // Local-folder windows share one vault per folder; its database lives in userData.
   // The local MCP server of a vault is off until the user turns it on (vault service mcpSetEnabled).
   const vaults = new VaultManager({
     dataDir: app.getPath("userData"),
+    onClose: (folder) => agents.closeWorkspace(folder),
     mcp: (vault) => createMcpControl(vault, { dataDir: app.getPath("userData") }),
     exports: (folder) => saveExportDialog(basename(folder)),
     extractWorker: () => new Worker(extractWorkerPath),
@@ -248,10 +322,16 @@ async function start() {
   };
   // A launch or Dock click without a folder reopens the last workspace.
   const withRestore = async (request: LaunchRequest): Promise<LaunchRequest> => {
-    if (request.folder || request.diagnostics) return request;
+    if (request.folder || request.diagnostics || request.newWindow) return request;
     const folder = store.folderToRestore(await hosted.prefersSynced().catch(() => false));
     return folder ? { ...request, folder, restoring: true } : request;
   };
+  // With no window open. One at a time: a double click on the tray icon is two clicks.
+  let reopening: Promise<WindowContext | null> | null = null;
+  const reopenLast = () =>
+    (reopening ??= withRestore({ diagnostics: false })
+      .then(openLaunchRequest)
+      .finally(() => (reopening = null)));
   const rememberWorkspace = (context: WindowContext) => {
     if (context.kind !== "app") return;
     if (context.scope.kind === "local") {
@@ -275,11 +355,17 @@ async function start() {
     openDiagnostics: diagnosticsAllowed
       ? () => void openWindow({ kind: "none" }, "diagnostics")
       : undefined,
+    runCommand: (id: string) => {
+      void lastAppWindow().then((target) => {
+        if (target) windows?.deliverAction(target, id);
+      });
+    },
   };
   const fallbackMenu = defaultMenu(menuActions);
   const onMenuAction = (context: WindowContext, id: string) => windows?.deliverAction(context, id);
   Menu.setApplicationMenu(Menu.buildFromTemplate(fallbackMenu));
-  setDockMenu(menuActions.newWindow);
+  // An unpackaged run is `electron <app path>`: the jump list starts it the same way.
+  setDockMenu(menuActions.newWindow, process.defaultApp ? [app.getAppPath()] : []);
 
   windows = new WindowManager({
     store,
@@ -318,6 +404,19 @@ async function start() {
     },
     (caller) => hosted.backendFor(caller.windowId),
   );
+  registerAgentsService(
+    services,
+    agents,
+    async (caller) => {
+      const context = windows?.all().find((c) => c.id === caller.windowId);
+      if (!context || context.scope.kind !== "local") noFolder();
+      return chatHost(
+        await vaults.acquireServing(context.scope.folder.id, context.id),
+        app.getPath("userData"),
+      );
+    },
+    secrets,
+  );
   hosted.register(services, {
     platformScopeOf: (windowId) => windows?.all().find((c) => c.id === windowId)?.scope ?? null,
     // "Copy to cloud" from a folder window copies the folder's workspace (read only).
@@ -341,29 +440,49 @@ async function start() {
     },
   });
 
-  // Quick capture from anywhere: bring up the last window (or reopen the last workspace) and send
-  // it the action; a window still loading gets it once it listens.
-  const quickCaptureWindow = async () => {
-    const existing = windows?.lastFocused("app");
-    if (existing) return existing;
-    return openLaunchRequest(await withRestore({ diagnostics: false }));
-  };
-  const shortcuts = new ShortcutRegistry(globalShortcut, () => {
-    void quickCaptureWindow().then((target) => {
+  // Quick capture from anywhere, and the Help menu: the last window (or the last workspace,
+  // reopened) gets the action; a window still loading gets it once it listens.
+  const lastAppWindow = async () => windows?.lastFocused("app") ?? reopenLast();
+  const quickCapture = () => {
+    void lastAppWindow().then((target) => {
       if (!target) return;
-      if (target.win.isMinimized()) target.win.restore();
-      target.win.show();
       if (process.platform === "darwin") app.focus({ steal: true });
-      target.win.focus();
+      bringToFront(target.win);
       windows?.deliverAction(target, QUICK_CAPTURE_ACTION);
     });
-  });
-  const quickCapture = store.quickCaptureShortcut();
-  if (quickCapture !== null && !shortcuts.setQuickCapture(quickCapture ?? DEFAULT_QUICK_CAPTURE)) {
+  };
+  const shortcuts = new ShortcutRegistry(globalShortcut, quickCapture);
+  const savedShortcut = store.quickCaptureShortcut();
+  if (
+    savedShortcut !== null &&
+    !shortcuts.setQuickCapture(savedShortcut ?? DEFAULT_QUICK_CAPTURE)
+  ) {
     console.warn(
-      `[lydie] quick-capture shortcut ${quickCapture ?? DEFAULT_QUICK_CAPTURE} is taken`,
+      `[lydie] quick-capture shortcut ${savedShortcut ?? DEFAULT_QUICK_CAPTURE} is taken`,
     );
   }
+
+  // Lydie started again with nothing to open, and the tray icon.
+  const openLydie = () => {
+    const target = windows?.focused() ?? windows?.lastFocused("app") ?? windows?.all()[0];
+    if (target) bringToFront(target.win);
+    else void reopenLast();
+  };
+  const keepRunning = new KeepRunning({
+    platform: process.platform,
+    enabled: store.keepRunning(),
+    save: (enabled) => store.setKeepRunning(enabled),
+    createTray: () =>
+      createTray({
+        open: openLydie,
+        newWindow: menuActions.newWindow,
+        quickCapture,
+        quit: () => app.quit(),
+      }),
+    quickCapture: () => shortcuts.quickCapture(),
+    hasWindows: () => BrowserWindow.getAllWindows().length > 0,
+    quit: () => app.quit(),
+  });
 
   registerHandlers({
     policy,
@@ -375,6 +494,7 @@ async function start() {
     grantedFolders,
     takeDeepLinks: () => pendingLinks.splice(0),
     shortcuts,
+    keepRunning,
     defaultMenu: fallbackMenu,
     apiUrl,
     downloads,
@@ -382,21 +502,30 @@ async function start() {
   });
   updater.startAutomaticChecks();
 
-  app.on("browser-window-created", (_event, win) => attachEditContextMenu(win));
+  app.on("browser-window-created", (_event, win) => {
+    attachEditContextMenu(win);
+    hideMenuBar(win);
+  });
 
-  app.on("second-instance", (_event, argv) => {
-    const request = parseArgs(argv);
-    if (request.folder) void openLaunchRequest(request);
-    else if (request.deepLink) deliverLink(request.deepLink);
-    else (windows?.focused() ?? windows?.all()[0])?.win.focus();
+  // Lydie started again: on Windows and Linux that is how a deep link, a folder from the file
+  // manager or the jump list's New Window arrives; on any system, a plain start brings it forward.
+  app.on("second-instance", (_event, argv, workingDirectory) => {
+    const request = parseArgs(argv, workingDirectory);
+    if (request.folder || request.newWindow) void openLaunchRequest(request);
+    else if (request.deepLink) {
+      deliverLink(request.deepLink);
+      // Only the tray icon was left: the window that opens takes the link.
+      if (windows?.all().length === 0) void reopenLast();
+    } else openLydie();
   });
   app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      void withRestore({ diagnostics: false }).then(openLaunchRequest);
-    }
+    if (BrowserWindow.getAllWindows().length === 0) void reopenLast();
   });
+  // macOS keeps running without windows (the Dock icon reopens one, and quick capture still
+  // works). Windows and Linux quit, unless the tray icon shows that Lydie is running
+  // (keep-running.ts): without it there would be no way to see that or to quit.
   app.on("window-all-closed", () => {
-    if (process.platform !== "darwin") app.quit();
+    if (keepRunning.quitsWithLastWindow()) app.quit();
   });
   app.on("before-quit", () => void store.flush());
   // Close databases and watchers before exit; queued file writes finish first.
@@ -406,6 +535,7 @@ async function start() {
   for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => app.quit());
   app.on("will-quit", (event) => {
     shortcuts.dispose();
+    keepRunning.dispose();
     if (quitting || (!vaults.busy() && !hosted.busy())) return;
     event.preventDefault();
     quitting = Promise.all([vaults.closeAll(), hosted.closeAll()])

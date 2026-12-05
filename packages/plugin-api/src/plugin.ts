@@ -8,7 +8,14 @@
 // run in the page itself.
 import type { ChildEntry, OperationId, TabPath, TabState } from "@lydie/contract";
 import type { AnyExtension, Editor, JSONContent, SlashCommandItem } from "@lydie/editor";
-import type { AppLock, DownloadOptions, DownloadResult } from "@lydie/platform";
+import type {
+  AppLock,
+  DownloadOptions,
+  DownloadResult,
+  FileFilter,
+  KeepRunning,
+  Updater,
+} from "@lydie/platform";
 import type { ConfirmOptions } from "@lydie/ui";
 import type { ComponentType, ReactNode } from "react";
 
@@ -18,10 +25,13 @@ import type { ImporterDef } from "./import/plan.ts";
 
 export type {
   AppLock,
+  KeepRunning,
   AppLockState,
   DownloadOptions,
   DownloadProgress,
   DownloadResult,
+  UpdateState,
+  Updater,
 } from "@lydie/platform";
 
 export type Disposable = () => void;
@@ -45,6 +55,9 @@ export type OpenOptions = {
   // A page being created: the open waits for it (then for the page's data, as always) and is
   // dropped if it fails. Meanwhile `TabInfo.opening` already names the page (`createAndOpen`).
   after?: Promise<unknown>;
+  // "split" only. False: the pane the page was opened from stays the focused one (a page shown
+  // beside what the person is doing, not instead of it).
+  focus?: boolean;
 };
 
 // How a pointer or keyboard gesture opens a link: Cmd/Ctrl-click or middle-click → new tab.
@@ -211,6 +224,15 @@ export type StatusItemDef = {
   component: ComponentType;
 };
 
+// A section of a settings page, for the settings' search: `title` is its `SettingsSection`'s.
+export type SettingsSectionDef = {
+  title: string;
+  // What the section holds, e.g. its rows' labels.
+  keywords?: readonly string[];
+  // Left out of the search when false (the page does not show it here).
+  when?: (app: AppApi) => boolean;
+};
+
 export type SettingsPageDef = {
   id: string;
   title: string;
@@ -220,6 +242,8 @@ export type SettingsPageDef = {
   // Under the page title, and searched with `keywords`.
   description?: string;
   keywords?: readonly string[];
+  // Found by the search on their own and scrolled to. Not for a section named like its page.
+  sections?: readonly SettingsSectionDef[];
   icon?: ReactNode;
   // Hidden from the navigation when false (deep links still open it).
   when?: (app: AppApi) => boolean;
@@ -436,6 +460,10 @@ export type AppApi = {
   // Merges into a tab's state bag (`null` deletes a key); no-op for a closed tab. Views usually
   // use `useTabState` instead.
   setTabState(tabId: string, state: Record<string, unknown>): void;
+  // Every tab of this window, pane by pane (`isActive`: the one its pane shows).
+  tabs(): TabInfo[];
+  // Shows another page in that tab, wherever the tab is (the page it showed goes to its history).
+  navigateTab(tabId: string, path: TabPath): void;
   // The undo scope for operations taken now (the active tab's).
   historyScope(): string;
   runCommand(id: string, args?: unknown): Promise<void>;
@@ -467,8 +495,16 @@ export type AppApi = {
   // Saves the file behind a hosted export or backup link where the person picks, streamed to
   // disk: a save dialog on the desktop; in a browser its own download (LYD-380).
   download(options: DownloadOptions): Promise<DownloadResult>;
+  // Saves a file the window made itself (an export as CSV) where the person picks: a save dialog
+  // on the desktop, the browser's download elsewhere. Resolves false when they cancelled.
+  saveFile(options: {
+    defaultName: string;
+    content: string | Uint8Array;
+    filters?: FileFilter[];
+  }): Promise<boolean>;
   editor: EditorFacilities;
-  // The next three need the "device" permission; without it they are absent.
+  // `shortcuts`, `appLock`, `updater`, `screenCapture` and `keepRunning` need the "device"
+  // permission; without it they are absent.
   // System-wide shortcuts the shell owns (desktop only; absent elsewhere). The quick-capture
   // accelerator uses Electron's syntax ("CommandOrControl+Shift+Space"), null when off.
   shortcuts?: {
@@ -487,12 +523,19 @@ export type AppApi = {
       url: string,
     ): Promise<{ status: number; contentType: string | null; text: string; url: string }>;
   };
+  // The app's updater ("device"; absent where the shell has none: the browser, development
+  // builds). @lydie/platform's: a state with `onStateChange`, `check`, `download` and
+  // `restartToUpdate`.
+  updater?: Updater;
   // Privacy mode (desktop only; absent elsewhere): keeps the app's windows out of screenshots,
   // screen recordings, screen sharing and window previews. `supported` is false on Linux.
   screenCapture?: {
     state(): Promise<{ blocked: boolean; supported: boolean }>;
     setBlocked(blocked: boolean): Promise<void>;
   };
+  // Staying in the system tray when the last window closes (the desktop app on Windows and Linux;
+  // absent elsewhere). `trayCertain` is false on Linux, where some desktops show no tray icons.
+  keepRunning?: KeepRunning;
   // Per-device key/value storage for plugin preferences and usage stats (JSON values), the
   // plugin's own: its keys cannot meet another plugin's (stored as `plugin:<plugin id>:<key>`).
   storage: PluginStorage & {
@@ -514,6 +557,25 @@ export type PluginStorage = {
   set(key: string, value: unknown): void;
   // Called after `set` changes `key` in this window.
   subscribe?: (key: string, listener: () => void) => () => void;
+};
+
+// What the home page (the new-tab page) leads with, in place of its box to find or create a
+// page: the first one whose `when` allows it, by `order`. The rest of the page (where the person
+// was) stays under it.
+export type HomeLeadDef = {
+  id: string;
+  order?: number;
+  // Not offered when false (a lead that needs something this window lacks).
+  when?: (app: AppApi) => boolean;
+  component: ComponentType<{ tab: TabInfo }>;
+};
+
+// Something over the whole window that is always there, whatever the tabs show (small chats
+// docked in a corner). It places itself (`fixed`); it should take no room while it has nothing
+// to show.
+export type LayerDef = {
+  id: string;
+  component: ComponentType;
 };
 
 // ---- Plugins
@@ -540,17 +602,19 @@ export type PluginContext = {
   documentTree: { register(def: DocumentTreeDef): Disposable };
   // Sources Settings → Import and export can import from.
   importers: { register(def: ImporterDef): Disposable };
+  home: { register(def: HomeLeadDef): Disposable };
+  layers: { register(def: LayerDef): Disposable };
 };
 
 // What a plugin's app may reach beyond documents, views and its own storage. A plugin's app lacks
 // what it does not declare (Settings → Plugins lists what each declares).
-// "account": the hosted account (`services.account`: sign-in, workspaces, hosted operations) and
-//   renaming the workspace (`services.renameWorkspace`).
+// "account": the hosted account (`services.account`: sign-in, workspaces, hosted operations).
 // "vault": the open folder (`services.vault`: its settings, the local MCP server).
-// "device": the app lock, privacy mode and system-wide shortcuts (`appLock`, `screenCapture`,
-//   `shortcuts`).
+// "device": the app lock, privacy mode, staying in the tray, system-wide shortcuts and app updates
+//   (`appLock`, `screenCapture`, `keepRunning`, `shortcuts`, `updater`).
 // "plugins": turning plugins on and off (`plugins.setEnabled`).
-export type PluginPermission = "account" | "vault" | "device" | "plugins";
+// "agents": starting coding agents on this device and talking to them (`services.agents`).
+export type PluginPermission = "account" | "vault" | "device" | "plugins" | "agents";
 
 export type PluginDef = {
   // Lower-case kebab-case, unique ("core" and "shared" are taken).
@@ -559,6 +623,9 @@ export type PluginDef = {
   description?: string;
   // Cannot be turned off in Settings → Plugins.
   essential?: boolean;
+  // Off until turned on in Settings → Plugins (Vim keys): for what changes how the app behaves
+  // for everyone who did not ask for it.
+  optIn?: boolean;
   permissions?: readonly PluginPermission[];
   // Registers contributions. Everything registered through `ctx` is removed on deactivation, and
   // when `activate` throws; return a function to clean up anything else.
@@ -588,6 +655,8 @@ export type Contributions = {
   workspaceMenu: WorkspaceMenuItemDef;
   documentTree: DocumentTreeDef;
   importer: ImporterDef;
+  home: HomeLeadDef;
+  layer: LayerDef;
 };
 
 export type ContributionKind = keyof Contributions;

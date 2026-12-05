@@ -1,0 +1,964 @@
+// Vim's modes and commands for one editor. Keys come in through `key`; what they do is
+// transactions on the editor. Nothing here touches the DOM: what needs layout (moving by screen
+// lines, scrolling) is asked of `host.layout`, and tests run without one.
+import { NodeSelection, PluginKey, startUndoStep, TextSelection } from "@lydie/plugin-api/editor";
+import type { EditorState, ProseMirrorNode, Slice, Transaction } from "@lydie/plugin-api/editor";
+
+import {
+  adjacentLine,
+  cellEnd,
+  cellIndex,
+  cellPos,
+  cursorIndex,
+  firstNonBlank,
+  isChar,
+  isSpace,
+  lineAt,
+  lineText,
+  OBJECT,
+  snap,
+} from "./lines.ts";
+import type { Line } from "./lines.ts";
+import { findChar, lineSteps, motion, textObject } from "./motions.ts";
+import type { CharFind, Target } from "./motions.ts";
+import {
+  cellBefore,
+  clearLines,
+  deleteLines,
+  endOfCell,
+  lineRange,
+  putChars,
+  putLines,
+  yankChars,
+  yankLines,
+} from "./ranges.ts";
+import type { Register } from "./ranges.ts";
+
+export type Mode = "normal" | "insert" | "visual" | "visual-line";
+
+export type VimState = {
+  mode: Mode;
+  // Visual line mode: the cells its two ends are on (the selection itself covers whole lines).
+  lines: { anchor: number; head: number } | null;
+  // Where typing started in insert mode, to know what was typed when it ends.
+  insertStart: number | null;
+  // The keys of a command not finished yet ("2d"), for the mode indicator.
+  pending: string;
+};
+
+export const vimKey = new PluginKey<VimState>("vim");
+
+export const INITIAL: VimState = { mode: "normal", lines: null, insertStart: null, pending: "" };
+
+export function applyVim(tr: Transaction, value: VimState, next: EditorState): VimState {
+  let state = value;
+  if (tr.docChanged && (state.lines || state.insertStart !== null)) {
+    state = {
+      ...state,
+      lines: state.lines && {
+        anchor: tr.mapping.map(state.lines.anchor),
+        head: tr.mapping.map(state.lines.head),
+      },
+      insertStart: state.insertStart === null ? null : tr.mapping.map(state.insertStart, -1),
+    };
+  }
+  const patch = tr.getMeta(vimKey) as Partial<VimState> | undefined;
+  if (patch) return { ...state, ...patch };
+  // The selection changed some other way (a click, Shift+Arrow): a visual mode follows it.
+  const visual = state.mode === "visual" || state.mode === "visual-line";
+  if (visual && tr.selectionSet && !tr.docChanged) {
+    if (next.selection.empty) return { ...state, mode: "normal", lines: null };
+    if (state.mode === "visual-line") return { ...state, mode: "visual", lines: null };
+  }
+  return state;
+}
+
+const selectsText = (state: EditorState) => {
+  const { selection } = state;
+  return (
+    selection instanceof TextSelection ||
+    (selection instanceof NodeSelection && selection.node.isInline)
+  );
+};
+
+// The mode keys are read in: text selected with the mouse in normal mode is a visual selection.
+export function modeOf(state: EditorState): Mode {
+  const value = vimKey.getState(state);
+  if (!value) return "insert";
+  if (value.mode === "normal" && !state.selection.empty && selectsText(state)) return "visual";
+  return value.mode;
+}
+
+// Where the block cursor is drawn in normal mode: the cell under it, or an empty line's start.
+export function cursorCell(state: EditorState): { from: number; to: number } | null {
+  if (modeOf(state) !== "normal" || !(state.selection instanceof TextSelection)) return null;
+  const line = lineAt(state.doc, state.selection.head);
+  if (!line) return null;
+  const i = cursorIndex(line, state.selection.head);
+  return { from: cellPos(line, i), to: cellEnd(line, i) };
+}
+
+export type KeyPress = { key: string; ctrl?: boolean };
+
+// What needs the page laid out.
+export type Layout = {
+  // One screen line up or down, keeping to the column `x` (the cursor's own when null).
+  vertical(pos: number, dir: 1 | -1, x: number | null): { pos: number; x: number } | null;
+  // Half a screen up or down: scrolls, and returns where the cursor lands.
+  page(pos: number, dir: 1 | -1, x: number | null): number | null;
+  // Scrolls the cursor's line to the middle, top or bottom of the screen.
+  reveal(pos: number, where: "center" | "top" | "bottom"): void;
+};
+
+export type VimHost = {
+  state(): EditorState;
+  dispatch(tr: Transaction): void;
+  undo(): void;
+  redo(): void;
+  // Nests or lifts the list items in the selection.
+  indent(dir: 1 | -1): void;
+  run(command: "find" | "find-next" | "find-previous"): void;
+  layout: Layout | null;
+  mac: boolean;
+};
+
+// What every editor shares, as in Vim: yank in one page, put in another.
+export type Shared = {
+  register: Register | null;
+  lastFind: CharFind | null;
+  lastChange: { keys: KeyPress[]; insert: Slice | null } | null;
+};
+
+export const createShared = (): Shared => ({ register: null, lastFind: null, lastChange: null });
+
+type Operator = "d" | "c" | "y" | ">" | "<";
+
+type Range = { from: number; to: number; linewise: boolean };
+
+const MOTIONS = new Set(["Backspace", "Enter", "gg"].concat("hl 0^$wWbBeE%jk+-G{}".split("")));
+const OPERATORS = "dcy<>";
+
+export class Vim {
+  private count = "";
+  private op: { key: Operator; count: number | null } | null = null;
+  // A key that waits for another: g, z, f/F/t/T and r (a character), i/a (a text object).
+  private prefix = "";
+  private keys: KeyPress[] = [];
+  // The column vertical moves keep to: a screen x with layout, a cell index without.
+  private goal: number | null = null;
+  private keepGoal = false;
+  private replaying = false;
+  private awaitInsert = false;
+  // Commands on a visual selection are not what `.` repeats.
+  private inVisual = false;
+
+  constructor(
+    private host: VimHost,
+    private shared: Shared,
+  ) {}
+
+  mode(): Mode {
+    return modeOf(this.host.state());
+  }
+
+  // True when the key was Vim's: the editor must not act on it as well.
+  key(press: KeyPress): boolean {
+    const mode = this.mode();
+    const escape =
+      press.key === "Escape" ||
+      (press.ctrl === true && (press.key === "[" || (this.host.mac && press.key === "c")));
+    if (mode === "insert") return escape && press.key !== "Escape" ? this.escape() : false;
+    if (escape) return this.escape();
+    if (press.ctrl && !(press.key === "r" || (this.host.mac && "du".includes(press.key)))) {
+      return false;
+    }
+    if (press.key === "Tab") return !this.tabIsEditors();
+    this.keys.push(press);
+    this.inVisual = mode !== "normal";
+    const key = press.ctrl ? `<C-${press.key}>` : press.key;
+    if (mode === "normal") this.normal(key);
+    else this.visual(key, mode);
+    this.showPending();
+    return true;
+  }
+
+  // Escape. Insert mode ends; a half-typed command or a selection is dropped. False when there
+  // was nothing to leave.
+  escape(): boolean {
+    const mode = this.mode();
+    if (mode === "insert") return this.leaveInsert();
+    const pending = this.count !== "" || this.op !== null || this.prefix !== "";
+    this.reset();
+    if (mode === "normal") {
+      this.showPending();
+      return pending;
+    }
+    const state = this.host.state();
+    const { head } = this.visualEnds(state, mode);
+    this.host.dispatch(this.normalAt(state.tr, head));
+    return true;
+  }
+
+  // ---- State
+
+  private reset() {
+    this.count = "";
+    this.op = null;
+    this.prefix = "";
+    this.keys = [];
+    if (!this.keepGoal) this.goal = null;
+    this.keepGoal = false;
+  }
+
+  // A command ended. `change`: it is what `.` repeats.
+  private done(change = false) {
+    if (change && !this.replaying && !this.inVisual) {
+      this.shared.lastChange = { keys: this.keys, insert: null };
+      this.awaitInsert = vimKey.getState(this.host.state())?.mode === "insert";
+    }
+    this.reset();
+  }
+
+  private showPending() {
+    const state = this.host.state();
+    const pending = `${this.op ? `${this.op.count ?? ""}${this.op.key}` : ""}${this.count}${this.prefix}`;
+    if (vimKey.getState(state)?.pending === pending) return;
+    this.host.dispatch(state.tr.setMeta(vimKey, { pending }));
+  }
+
+  private takeCount(): number | null {
+    const own = this.count === "" ? null : Number(this.count);
+    const ops = this.op?.count ?? null;
+    this.count = "";
+    if (own === null && ops === null) return null;
+    return Math.min((own ?? 1) * (ops ?? 1), 9999);
+  }
+
+  private cursor(state: EditorState): number | null {
+    if (!selectsText(state)) return null;
+    return lineAt(state.doc, state.selection.head) ? snap(state.doc, state.selection.head) : null;
+  }
+
+  private tabIsEditors(): boolean {
+    const { $from } = this.host.state().selection;
+    for (let depth = $from.depth; depth > 0; depth--) {
+      if (/Item$|^table/.test($from.node(depth).type.name)) return true;
+    }
+    return false;
+  }
+
+  // ---- Transactions
+
+  private normalAt(tr: Transaction, pos: number): Transaction {
+    const at = Math.max(0, Math.min(pos, tr.doc.content.size));
+    const $at = tr.doc.resolve(at);
+    const selection = $at.parent.inlineContent
+      ? TextSelection.create(tr.doc, snap(tr.doc, at))
+      : TextSelection.near($at, 1);
+    return tr
+      .setSelection(selection)
+      .setMeta(vimKey, { mode: "normal", lines: null, insertStart: null })
+      .scrollIntoView();
+  }
+
+  private insertAt(tr: Transaction, pos: number): Transaction {
+    return tr
+      .setSelection(TextSelection.create(tr.doc, pos))
+      .setMeta(vimKey, { mode: "insert", lines: null, insertStart: pos })
+      .scrollIntoView();
+  }
+
+  // A change to the document: its own undo step.
+  private change(tr: Transaction) {
+    this.host.dispatch(startUndoStep(this.host.state(), tr));
+  }
+
+  private move(pos: number) {
+    const state = this.host.state();
+    this.host.dispatch(this.normalAt(state.tr, pos));
+  }
+
+  private leaveInsert(): boolean {
+    const state = this.host.state();
+    const { head } = state.selection;
+    if (this.awaitInsert && this.shared.lastChange && !this.replaying) {
+      const start = vimKey.getState(state)?.insertStart ?? null;
+      this.shared.lastChange.insert =
+        start !== null && head > start ? state.doc.slice(start, head) : null;
+    }
+    this.awaitInsert = false;
+    const line = lineAt(state.doc, head);
+    const pos = line ? cellPos(line, Math.max(0, cellIndex(line, head) - 1)) : head;
+    this.host.dispatch(this.normalAt(state.tr, pos));
+    return true;
+  }
+
+  // ---- Motions
+
+  // A motion's target, null when it cannot move, undefined when the key is no motion.
+  private target(key: string, pos: number, op: boolean): Target | null | undefined {
+    const state = this.host.state();
+    if (key !== ";" && key !== "," && !MOTIONS.has(key)) return undefined;
+    const count = this.takeCount();
+    if (key === ";" || key === ",") {
+      const last = this.shared.lastFind;
+      if (!last) return null;
+      const flip = { f: "F", F: "f", t: "T", T: "t" } as const;
+      const find = key === ";" ? last : { ...last, kind: flip[last.kind] };
+      return findChar({ doc: state.doc, pos, count, op }, find, true);
+    }
+    if (!op && (key === "j" || key === "k")) return this.vertical(key === "j" ? 1 : -1, count, pos);
+    return motion(key, { doc: state.doc, pos, count, op });
+  }
+
+  // `j` and `k` on their own go by screen lines, as `gj` and `gk` do: paragraphs wrap.
+  private vertical(dir: 1 | -1, count: number | null, from: number): Target | null {
+    const { doc } = this.host.state();
+    const layout = this.host.layout;
+    this.keepGoal = true;
+    if (layout) {
+      let pos = from;
+      let x = this.goal;
+      for (let n = 0; n < (count ?? 1); n++) {
+        const next = layout.vertical(pos, dir, x);
+        if (!next) break;
+        pos = next.pos;
+        x = next.x;
+      }
+      this.goal = x;
+      return pos === from ? null : { pos, linewise: true };
+    }
+    const line = lineAt(doc, from);
+    if (!line) return null;
+    const column = this.goal ?? cursorIndex(line, from);
+    this.goal = column;
+    const to = lineSteps(doc, line, dir, count ?? 1);
+    return to && { pos: cellPos(to, Math.min(column, Math.max(0, to.cells.length - 1))) };
+  }
+
+  private rangeTo(doc: ProseMirrorNode, from: number, target: Target): Range {
+    if (target.linewise) return { from, to: target.pos, linewise: true };
+    const start = Math.min(from, target.pos);
+    const end = Math.max(from, target.pos);
+    return { from: start, to: target.inclusive ? endOfCell(doc, end) : end, linewise: false };
+  }
+
+  // ---- Normal mode
+
+  private normal(key: string) {
+    const state = this.host.state();
+    const { doc } = state;
+    const cursor = this.cursor(state);
+    if (cursor === null) return this.onObject(key);
+    const line = lineAt(doc, cursor)!;
+    const i = cursorIndex(line, cursor);
+
+    if ("fFtT".includes(this.prefix) && this.prefix) {
+      const find = { kind: this.prefix as CharFind["kind"], ch: key };
+      this.prefix = "";
+      if (!isChar(key)) return this.done();
+      this.shared.lastFind = find;
+      const op = this.op !== null;
+      return this.go(findChar({ doc, pos: cursor, count: this.takeCount(), op }, find), cursor);
+    }
+    if (this.prefix === "r") {
+      const count = this.takeCount() ?? 1;
+      const cells = line.cells.slice(i, i + count);
+      const fits = isChar(key) && cells.length === count;
+      if (!fits || cells.some((cell) => cell.ch === OBJECT)) return this.done();
+      const tr = state.tr;
+      for (const cell of cells.toReversed()) tr.insertText(key, cell.pos, cell.pos + cell.size);
+      this.change(this.normalAt(tr, tr.mapping.map(cells[cells.length - 1]!.pos, -1)));
+      return this.done(true);
+    }
+    if (this.prefix === "i" || this.prefix === "a") {
+      const span = textObject(doc, cursor, this.prefix === "a", key);
+      const op = this.op;
+      if (!span || !op) return this.done();
+      return this.operate(op.key, { ...span, linewise: false }, cursor);
+    }
+    if (this.prefix === "g") {
+      this.prefix = "";
+      if (key === "g") return this.go(this.target("gg", cursor, this.op !== null) ?? null, cursor);
+      if (key === "j" || key === "k")
+        return this.go(this.target(key, cursor, false) ?? null, cursor);
+      return this.done();
+    }
+    if (this.prefix === "z") {
+      const where = ({ z: "center", t: "top", b: "bottom" } as const)[key];
+      if (where) this.host.layout?.reveal(cursor, where);
+      return this.done();
+    }
+
+    if (/^[1-9]$/.test(key) || (key === "0" && this.count !== "")) {
+      this.count += key;
+      return;
+    }
+    if (key === "g" || key === "z" || "fFtT".includes(key)) {
+      this.prefix = key;
+      return;
+    }
+    if (OPERATORS.includes(key)) {
+      if (!this.op) {
+        this.op = { key: key as Operator, count: this.takeCount() };
+        return;
+      }
+      if (this.op.key !== key) return this.done();
+      // `dd`, `3yy`: this line and the ones after it.
+      const last = lineSteps(doc, line, 1, (this.takeCount() ?? 1) - 1) ?? line;
+      return this.operate(this.op.key, { from: cursor, to: last.from, linewise: true }, cursor);
+    }
+    if (this.op && (key === "i" || key === "a")) {
+      this.prefix = key;
+      return;
+    }
+
+    if (this.op?.key === "c" && (key === "w" || key === "W") && this.count === "") {
+      // `cw` on a word changes to its end, not up to the next word.
+      const cell = line.cells[i];
+      if (cell && !isSpace(cell.ch) && this.op.count === null) {
+        const span = textObject(doc, cursor, false, key);
+        if (span) return this.operate("c", { from: cursor, to: span.to, linewise: false }, cursor);
+      }
+    }
+    const target = this.target(key, cursor, this.op !== null);
+    if (target !== undefined) return this.go(target, cursor);
+    if (this.op) return this.done();
+
+    const count = this.takeCount();
+    switch (key) {
+      case "i":
+        this.host.dispatch(this.insertAt(state.tr, cursor));
+        return this.done(true);
+      case "a":
+        this.host.dispatch(this.insertAt(state.tr, cellEnd(line, i)));
+        return this.done(true);
+      case "I":
+        this.host.dispatch(this.insertAt(state.tr, firstNonBlank(line)));
+        return this.done(true);
+      case "A":
+        this.host.dispatch(this.insertAt(state.tr, line.to));
+        return this.done(true);
+      case "o":
+      case "O":
+        this.openLine(line, key === "o");
+        return this.done(true);
+      case "x":
+      case "Delete":
+      case "s": {
+        const to = cellEnd(line, Math.min(i + (count ?? 1), line.cells.length) - 1);
+        if (to <= cursor && key !== "s") return this.done();
+        const range = { from: cursor, to: Math.max(to, cursor), linewise: false };
+        return this.operate(key === "s" ? "c" : "d", range, cursor);
+      }
+      case "X": {
+        const from = cellPos(line, Math.max(0, i - (count ?? 1)));
+        if (from >= cursor) return this.done();
+        return this.operate("d", { from, to: cursor, linewise: false }, cursor);
+      }
+      case "D":
+      case "C":
+        return this.operate(
+          key === "D" ? "d" : "c",
+          { from: cursor, to: line.to, linewise: false },
+          cursor,
+        );
+      case "S":
+        return this.operate("c", { from: cursor, to: cursor, linewise: true }, cursor);
+      case "Y": {
+        const last = lineSteps(doc, line, 1, (count ?? 1) - 1) ?? line;
+        return this.operate("y", { from: cursor, to: last.from, linewise: true }, cursor);
+      }
+      case "p":
+      case "P": {
+        const register = this.shared.register;
+        if (!register) return this.done();
+        const tr = state.tr;
+        if (register.linewise) {
+          const at = putLines(tr, register, cursor, key === "P");
+          if (at === null) return this.done();
+          this.change(this.normalAt(tr, this.lineStart(tr.doc, at)));
+        } else {
+          const at = putChars(tr, register, key === "P" ? cursor : cellEnd(line, i));
+          this.change(this.normalAt(tr, at));
+        }
+        return this.done(true);
+      }
+      case "J":
+        return this.join(line, cursor);
+      case "r":
+        this.prefix = "r";
+        this.count = count === null ? "" : String(count);
+        return;
+      case "~": {
+        const cells = line.cells.slice(i, i + (count ?? 1));
+        if (cells.length === 0) return this.done();
+        const tr = state.tr;
+        this.swapCase(tr, cells[0]!.pos, cellEnd(line, i + cells.length - 1), "~");
+        this.change(this.normalAt(tr, cellPos(lineAt(tr.doc, cursor)!, i + cells.length)));
+        return this.done(true);
+      }
+      case "u":
+        for (let n = 0; n < (count ?? 1); n++) this.host.undo();
+        return this.done();
+      case "<C-r>":
+        for (let n = 0; n < (count ?? 1); n++) this.host.redo();
+        return this.done();
+      case ".":
+        return this.repeat();
+      case "v":
+        this.select(state.tr, cursor, cursor, false);
+        return this.done();
+      case "V":
+        this.select(state.tr, cursor, cursor, true);
+        return this.done();
+      case "/":
+        this.host.run("find");
+        return this.done();
+      case "n":
+      case "N":
+        this.host.run(key === "n" ? "find-next" : "find-previous");
+        return this.done();
+      case "<C-d>":
+      case "<C-u>":
+        return this.page(key === "<C-d>" ? 1 : -1, cursor);
+      default:
+        return this.done();
+    }
+  }
+
+  // Moves to a motion's target, or hands it to the waiting operator.
+  private go(target: Target | null, cursor: number) {
+    const op = this.op;
+    if (!target) return this.done();
+    if (!op) {
+      this.move(target.pos);
+      return this.done();
+    }
+    return this.operate(op.key, this.rangeTo(this.host.state().doc, cursor, target), cursor);
+  }
+
+  private page(dir: 1 | -1, cursor: number) {
+    const { doc } = this.host.state();
+    this.keepGoal = true;
+    const layout = this.host.layout;
+    const pos = layout
+      ? layout.page(cursor, dir, this.goal)
+      : (lineSteps(doc, lineAt(doc, cursor)!, dir, 10)?.from ?? null);
+    if (pos !== null) this.move(pos);
+    return this.done();
+  }
+
+  private lineStart(doc: ProseMirrorNode, pos: number): number {
+    const line = lineAt(doc, pos);
+    return line ? firstNonBlank(line) : pos;
+  }
+
+  private operate(op: Operator, range: Range, cursor: number) {
+    const state = this.host.state();
+    const { doc } = state;
+    if (op === ">" || op === "<") {
+      const first = lineAt(doc, Math.min(range.from, range.to));
+      const last = lineAt(doc, Math.max(range.from, range.to));
+      if (!first || !last) return this.done();
+      this.host.dispatch(state.tr.setSelection(TextSelection.create(doc, first.from, last.to)));
+      this.host.indent(op === ">" ? 1 : -1);
+      const after = this.host.state();
+      this.host.dispatch(this.normalAt(after.tr, this.lineStart(after.doc, after.selection.from)));
+      return this.done(true);
+    }
+    const tr = state.tr;
+    if (range.linewise) {
+      const lines = lineRange(doc, range.from, range.to);
+      if (!lines) return this.done();
+      this.shared.register = yankLines(doc, lines);
+      if (op === "y") {
+        // The cursor stays, or goes up to the first line taken.
+        const top = Math.min(range.from, range.to);
+        if (top < cursor) this.move(this.lineStart(doc, top));
+        return this.done();
+      }
+      if (op === "d")
+        this.change(this.normalAt(tr, this.lineStart(tr.doc, deleteLines(tr, lines))));
+      else this.change(this.insertAt(tr, clearLines(tr, lines)));
+      return this.done(true);
+    }
+    const from = Math.min(range.from, range.to);
+    const to = Math.max(range.from, range.to);
+    if (from === to && op !== "c") return this.done();
+    if (from < to) this.shared.register = yankChars(doc, from, to);
+    if (op === "y") {
+      this.move(from);
+      return this.done();
+    }
+    if (from < to) tr.delete(from, to);
+    if (op === "d") this.change(this.normalAt(tr, from));
+    else this.change(this.insertAt(tr, from));
+    return this.done(true);
+  }
+
+  // `o` and `O`: a new line under or over this one, and insert mode on it.
+  private openLine(line: Line, below: boolean) {
+    const state = this.host.state();
+    const { block } = line;
+    const tr = state.tr;
+    if (block.node.type.spec.code) {
+      // Stays in the code block, at this line's indentation.
+      const indent = /^[ \t]*/.exec(lineText(line))![0];
+      if (below) tr.insertText(`\n${indent}`, line.to);
+      else tr.insertText(`${indent}\n`, line.from);
+      const at = below ? line.to + 1 + indent.length : line.from + indent.length;
+      return this.change(this.insertAt(tr, at));
+    }
+    const at = below ? block.end : block.start;
+    const $at = state.doc.resolve(at);
+    const parent = $at.node(-1);
+    const fallback = parent.contentMatchAt($at.indexAfter(-1)).defaultType;
+    const plain = fallback?.isTextblock && !fallback.spec.code ? fallback : block.node.type;
+    // In a list, the new line is a new item.
+    const item = /Item$/.test(parent.type.name) && parent.firstChild === block.node;
+    const inner = below ? { type: plain } : { type: block.node.type, attrs: block.node.attrs };
+    try {
+      if (item) tr.split(at, 2, [{ type: parent.type }, inner]);
+      else tr.split(at, 1, [inner]);
+    } catch {
+      return;
+    }
+    // Over a heading, the new line is plain text; the heading stays what it is.
+    if (!below && !item && plain !== block.node.type) tr.setNodeMarkup(block.pos, plain);
+    this.change(this.insertAt(tr, below ? at + (item ? 4 : 2) : at));
+  }
+
+  // `J`: the next line comes up onto this one, a space between them.
+  private join(line: Line, cursor: number) {
+    const state = this.host.state();
+    const { doc } = state;
+    const tr = state.tr;
+    const next = line.block.lines[line.index + 1];
+    if (next) {
+      const start = firstNonBlank(next);
+      const gap = next.cells.length === 0 || line.cells.length === 0 ? "" : " ";
+      tr.insertText(gap, line.to, next.cells.length === 0 ? next.from : start);
+      this.change(this.normalAt(tr, line.to));
+      return this.done(true);
+    }
+    const other = adjacentLine(doc, line, 1);
+    if (!other) return this.done();
+    const lines = lineRange(doc, other.from, other.from);
+    if (!lines || lines.kind !== "blocks" || !lines.removable) return this.done();
+    const code = Boolean(line.block.node.type.spec.code);
+    const content = other.block.node.content;
+    const gap = content.size === 0 || line.block.node.content.size === 0 ? "" : " ";
+    try {
+      tr.delete(lines.from, lines.to);
+      if (code) tr.insertText(gap + other.block.node.textContent, line.block.end);
+      else {
+        tr.insert(line.block.end, content);
+        if (gap) tr.insertText(gap, line.block.end);
+      }
+    } catch {
+      return this.done();
+    }
+    this.change(this.normalAt(tr, gap ? line.block.end : cursor));
+    return this.done(true);
+  }
+
+  private swapCase(tr: Transaction, from: number, to: number, how: "~" | "u" | "U") {
+    const pieces: { from: number; to: number; text: string }[] = [];
+    tr.doc.nodesBetween(from, to, (node, pos) => {
+      if (!node.isText) return true;
+      const start = Math.max(from, pos);
+      const end = Math.min(to, pos + node.nodeSize);
+      const text = node.text!.slice(start - pos, end - pos);
+      const swapped =
+        how === "u"
+          ? text.toLowerCase()
+          : how === "U"
+            ? text.toUpperCase()
+            : Array.from(text, (ch) =>
+                ch === ch.toLowerCase() ? ch.toUpperCase() : ch.toLowerCase(),
+              ).join("");
+      if (swapped !== text) pieces.push({ from: start, to: end, text: swapped });
+      return false;
+    });
+    for (const piece of pieces.toReversed()) tr.insertText(piece.text, piece.from, piece.to);
+  }
+
+  // `.`: the last change again, with what was typed in it.
+  private repeat() {
+    const last = this.shared.lastChange;
+    if (!last || this.replaying) return this.done();
+    this.replaying = true;
+    try {
+      this.reset();
+      for (const press of last.keys) this.key(press);
+      const state = this.host.state();
+      if (vimKey.getState(state)?.mode === "insert") {
+        if (last.insert) this.host.dispatch(state.tr.replaceSelection(last.insert));
+        this.leaveInsert();
+      }
+    } finally {
+      this.replaying = false;
+    }
+    return this.done();
+  }
+
+  // Normal mode with no text cursor: an image, an embed or a table's cells are selected.
+  private onObject(key: string) {
+    const state = this.host.state();
+    const { selection, doc } = state;
+    const near = (dir: 1 | -1) =>
+      TextSelection.findFrom(doc.resolve(dir > 0 ? selection.to : selection.from), dir, true);
+    const paragraph = doc.type.schema.nodes.paragraph;
+    switch (key) {
+      case "j":
+      case "l":
+      case "w":
+      case "}":
+      case "Enter": {
+        const found = near(1);
+        if (found) this.move(found.head);
+        break;
+      }
+      case "k":
+      case "h":
+      case "b":
+      case "{": {
+        const found = near(-1);
+        if (found) this.move(found.head);
+        break;
+      }
+      case "y":
+      case "d":
+      case "x":
+        if (selection.empty) break;
+        this.shared.register = {
+          text: doc.textBetween(selection.from, selection.to, "\n"),
+          slice: selection.content(),
+          linewise: selection instanceof NodeSelection && selection.node.isBlock,
+        };
+        if (key !== "y") this.change(state.tr.deleteSelection().scrollIntoView());
+        break;
+      case "o":
+      case "O": {
+        // A line to type on beside it: the way out of an embed at the document's end.
+        const at = key === "o" ? selection.to : selection.from;
+        const $at = doc.resolve(at);
+        if (!paragraph || !$at.parent.canReplaceWith($at.index(), $at.index(), paragraph)) break;
+        this.change(this.insertAt(state.tr.insert(at, paragraph.create()), at + 1));
+        break;
+      }
+      case "u":
+        this.host.undo();
+        break;
+      case "<C-r>":
+        this.host.redo();
+        break;
+    }
+    return this.done();
+  }
+
+  // ---- Visual modes
+
+  // The cells the selection's two ends are on.
+  private visualEnds(state: EditorState, mode: Mode): { anchor: number; head: number } {
+    const lines = vimKey.getState(state)?.lines;
+    if (mode === "visual-line" && lines) return lines;
+    const { anchor, head, empty } = state.selection;
+    if (empty) return { anchor: snap(state.doc, head), head: snap(state.doc, head) };
+    return head > anchor
+      ? { anchor, head: cellBefore(state.doc, head) }
+      : { anchor: cellBefore(state.doc, anchor), head };
+  }
+
+  private select(tr: Transaction, anchor: number, head: number, linewise: boolean) {
+    const { doc } = tr;
+    const forward = head >= anchor;
+    let from = Math.min(anchor, head);
+    let to = endOfCell(doc, Math.max(anchor, head));
+    if (linewise) {
+      from = lineAt(doc, from)?.from ?? from;
+      to = lineAt(doc, to)?.to ?? to;
+    }
+    this.host.dispatch(
+      tr
+        .setSelection(TextSelection.create(doc, forward ? from : to, forward ? to : from))
+        .setMeta(vimKey, {
+          mode: linewise ? "visual-line" : "visual",
+          lines: linewise ? { anchor, head } : null,
+        })
+        .scrollIntoView(),
+    );
+  }
+
+  private visual(key: string, mode: Mode) {
+    const state = this.host.state();
+    const { doc } = state;
+    const linewise = mode === "visual-line";
+    const { anchor, head } = this.visualEnds(state, mode);
+    const extend = (target: Target | null) => {
+      if (target) this.select(this.host.state().tr, anchor, target.pos, linewise);
+      return this.done();
+    };
+
+    if ("fFtT".includes(this.prefix) && this.prefix) {
+      const find = { kind: this.prefix as CharFind["kind"], ch: key };
+      this.prefix = "";
+      if (!isChar(key)) return this.done();
+      this.shared.lastFind = find;
+      return extend(findChar({ doc, pos: head, count: this.takeCount(), op: false }, find));
+    }
+    if (this.prefix === "i" || this.prefix === "a") {
+      const span = textObject(doc, head, this.prefix === "a", key);
+      if (span && span.to > span.from) {
+        this.select(state.tr, span.from, cellBefore(doc, span.to), false);
+      }
+      return this.done();
+    }
+    if (this.prefix === "g") {
+      this.prefix = "";
+      if (key === "g") return extend(this.target("gg", head, false) ?? null);
+      if (key === "j" || key === "k") return extend(this.target(key, head, false) ?? null);
+      return this.done();
+    }
+    if (this.prefix === "z") {
+      const where = ({ z: "center", t: "top", b: "bottom" } as const)[key];
+      if (where) this.host.layout?.reveal(head, where);
+      return this.done();
+    }
+    if (/^[1-9]$/.test(key) || (key === "0" && this.count !== "")) {
+      this.count += key;
+      return;
+    }
+    if ("gzfFtTia".includes(key)) {
+      this.prefix = key;
+      return;
+    }
+    // Whole lines are picked a line at a time, not a screen line at a time.
+    const target =
+      linewise && (key === "j" || key === "k")
+        ? motion(key, { doc, pos: head, count: this.takeCount(), op: true })
+        : this.target(key, head, false);
+    if (target !== undefined) return extend(target);
+
+    const from = Math.min(anchor, head);
+    const range: Range = linewise
+      ? { from, to: Math.max(anchor, head), linewise: true }
+      : { from: state.selection.from, to: state.selection.to, linewise: false };
+    switch (key) {
+      case "v":
+      case "V": {
+        const same = (key === "V") === linewise;
+        if (same) this.host.dispatch(this.normalAt(state.tr, head));
+        else this.select(state.tr, anchor, head, key === "V");
+        return this.done();
+      }
+      case "o":
+        this.select(state.tr, head, anchor, linewise);
+        return this.done();
+      case "d":
+      case "x":
+      case "Delete":
+      case "Backspace":
+        return this.visualOperate("d", range);
+      case "X":
+      case "D":
+        return this.visualOperate("d", { ...range, linewise: true });
+      case "c":
+      case "s":
+        return this.visualOperate("c", range);
+      case "S":
+      case "C":
+        return this.visualOperate("c", { ...range, linewise: true });
+      case "y":
+        return this.visualOperate("y", range);
+      case "Y":
+        return this.visualOperate("y", { ...range, linewise: true });
+      case ">":
+      case "<":
+        return this.visualOperate(key, range);
+      case "~":
+      case "u":
+      case "U": {
+        const tr = state.tr;
+        this.swapCase(tr, state.selection.from, state.selection.to, key);
+        this.change(this.normalAt(tr, from));
+        return this.done();
+      }
+      case "J": {
+        this.host.dispatch(this.normalAt(state.tr, from));
+        const first = lineAt(doc, from);
+        const last = lineAt(doc, Math.max(anchor, head));
+        let joins = 0;
+        for (let line = first; line && last && line.from < last.from; joins++) {
+          line = lineSteps(doc, line, 1, 1);
+        }
+        for (let n = 0; n < Math.max(1, joins); n++) {
+          const now = this.host.state();
+          const cursor = this.cursor(now);
+          const line = cursor === null ? null : lineAt(now.doc, cursor);
+          if (!line || cursor === null) break;
+          this.join(line, cursor);
+        }
+        return this.done();
+      }
+      case "p":
+      case "P": {
+        const register = this.shared.register;
+        if (!register) return this.done();
+        const tr = state.tr;
+        let at: number | null;
+        // What is replaced goes to the register, as in Vim.
+        if (range.linewise) {
+          const lines = lineRange(doc, range.from, range.to);
+          if (!lines) return this.done();
+          this.shared.register = yankLines(doc, lines);
+          if (register.linewise) {
+            // Put under the selection first: what is over it keeps its positions.
+            at = putLines(tr, register, range.to, false);
+            const steps = tr.steps.length;
+            deleteLines(tr, lines);
+            if (at !== null) at = this.lineStart(tr.doc, tr.mapping.slice(steps).map(at));
+          } else {
+            at = putChars(tr, register, clearLines(tr, lines));
+          }
+        } else {
+          if (range.to > range.from) {
+            this.shared.register = yankChars(doc, range.from, range.to);
+            tr.delete(range.from, range.to);
+          }
+          at = register.linewise
+            ? putLines(tr, register, range.from, false)
+            : putChars(tr, register, range.from);
+          if (register.linewise && at !== null) at = this.lineStart(tr.doc, at);
+        }
+        if (at !== null) this.change(this.normalAt(tr, at));
+        return this.done();
+      }
+      case "/":
+        this.host.run("find");
+        return this.done();
+      case "n":
+      case "N":
+        this.host.run(key === "n" ? "find-next" : "find-previous");
+        return this.done();
+      case "<C-d>":
+      case "<C-u>": {
+        const layout = this.host.layout;
+        this.keepGoal = true;
+        const pos = layout?.page(head, key === "<C-d>" ? 1 : -1, this.goal) ?? null;
+        return extend(pos === null || !lineAt(doc, pos) ? null : { pos: snap(doc, pos) });
+      }
+      default:
+        return this.done();
+    }
+  }
+
+  private visualOperate(op: Operator, range: Range) {
+    const cursor = Math.min(range.from, range.to);
+    // The operator works from normal mode, on the range the selection covered.
+    this.host.dispatch(this.normalAt(this.host.state().tr, cursor));
+    if (!range.linewise && range.from === range.to && op !== "c") return this.done();
+    this.operate(op, range, cursor);
+  }
+}

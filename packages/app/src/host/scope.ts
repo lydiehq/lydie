@@ -9,6 +9,7 @@ import type {
   Contributions,
   DocumentMenuItemDef,
   EditorContributions,
+  HomeLeadDef,
   HostServices,
   ImporterDef,
   PluginPermission,
@@ -22,13 +23,14 @@ export const ALL_PERMISSIONS: readonly PluginPermission[] = [
   "vault",
   "device",
   "plugins",
+  "agents",
 ];
 
 // Which permission reaches each service; null: every plugin. A new service has to be placed here.
 export const SERVICE_PERMISSIONS: Record<keyof HostServices, PluginPermission | null> = {
   account: "account",
-  renameWorkspace: "account",
   vault: "vault",
+  agents: "agents",
   // A document's collaborative body: every plugin reads and writes documents through the backend.
   collab: null,
   about: null,
@@ -120,6 +122,12 @@ function scoped(kind: ContributionKind, def: unknown, app: AppApi): unknown {
         ...item,
         run: (doc) => reported(app, documentMenuLabel(item, doc), () => item.run(doc, app)),
       } satisfies DocumentMenuItemDef;
+    }
+    case "home": {
+      const lead = def as HomeLeadDef;
+      const { when } = lead;
+      if (!when) return def;
+      return { ...lead, when: () => when(app) } satisfies HomeLeadDef;
     }
     case "importer": {
       const importer = def as ImporterDef;

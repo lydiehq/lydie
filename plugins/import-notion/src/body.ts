@@ -5,18 +5,18 @@
 // undone on the way (one list per item, stray line breaks, wrappers).
 import { importDatabaseEmbed, importFileRef, importLink } from "@lydie/plugin-api/import";
 
-import { notionIdOf, resolveHref } from "./names.ts";
+import { notionPageOfUrl, resolveHref } from "./names.ts";
+import { inlineTables } from "./page.ts";
 
 export type BodyContext = {
   // The page's folder in the export; links are relative to it.
   dir: string;
   pageOf(path: string): string | null;
   pageOfNotionId(id: string): string | null;
-  // The database whose rows include the page at `path`, for an inline database's table.
-  databaseOfRow(path: string): string | null;
+  // The database the body's `index`th table (page.ts, `inlineTables`) shows.
+  databaseAt(index: number): string | null;
   // The plan file for an export path; null when it is not in the export.
   fileOf(path: string): string | null;
-  warn(message: string): void;
 };
 
 const BLOCK = new Set([
@@ -91,17 +91,10 @@ function captionAfter(figure: Element, block: Element) {
 
 function inlineDatabases(body: Element, ctx: BodyContext) {
   const doc = body.ownerDocument;
-  for (const table of body.querySelectorAll("table.collection-content")) {
+  for (const [index, table] of inlineTables(body).entries()) {
     const wrapper = table.closest("div.collection-content") ?? table;
-    const href = table.querySelector("td.cell-title a[href], tbody a[href]")?.getAttribute("href");
-    const path = href ? resolveHref(href, ctx.dir) : null;
-    const database = path ? ctx.databaseOfRow(path) : null;
+    const database = ctx.databaseAt(index);
     if (database) wrapper.replaceWith(embedOf(doc, importDatabaseEmbed(database)));
-    else {
-      // A linked view of a database elsewhere, or an empty one: its table as it was.
-      wrapper.querySelector(".collection-title")?.remove();
-      ctx.warn("A database view whose database is not in the export was imported as a table.");
-    }
   }
 }
 
@@ -121,7 +114,12 @@ const CALLOUT_ICONS: [RegExp, string][] = [
 
 function calloutKind(icon: Element | null): string {
   if (!icon) return "note";
-  const label = `${icon.textContent ?? ""} ${icon.querySelector("img")?.getAttribute("src") ?? ""}`;
+  const label = [
+    icon.textContent,
+    // An emoji is drawn from an attribute since 2025, a Notion icon from its file.
+    icon.querySelector("[data-emoji]")?.getAttribute("data-emoji"),
+    icon.querySelector("img")?.getAttribute("src")?.split("/").pop(),
+  ].join(" ");
   return CALLOUT_ICONS.find(([pattern]) => pattern.test(label.toLowerCase()))?.[1] ?? "note";
 }
 
@@ -135,7 +133,9 @@ function callout(doc: Document, kind: string, children: Iterable<Node>, extra = 
 
 function callouts(body: Element) {
   const doc = body.ownerDocument;
-  for (const figure of body.querySelectorAll("figure.callout")) {
+  // Inner ones first, so an outer one takes them along converted.
+  const boxes = [...body.querySelectorAll("figure.callout, aside.callout")].reverse();
+  for (const figure of boxes) {
     const parts = [...figure.children];
     const content = parts.length > 1 ? parts.at(-1)! : (parts[0] ?? figure);
     const icon = parts.length > 1 ? parts[0]! : null;
@@ -149,32 +149,21 @@ const HEADING_SIZES: [string, string][] = [
   ["1.25em", "H3"],
 ];
 
-// Toggles fold: a foldable callout titled with the toggle's line. A toggle heading becomes the
-// heading, with what it folded under it.
+// Toggles are toggles (a callout of kind "toggle" whose first block is the line, closed as Notion
+// shows them); a toggle heading's line is the heading. The line keeps its formatting and links.
 function toggles(body: Element) {
   const doc = body.ownerDocument;
   for (const details of [...body.querySelectorAll("details")].reverse()) {
     const summary = details.querySelector(":scope > summary");
-    const rest = [...details.childNodes].filter((n) => n !== summary);
+    const rest = [...details.childNodes].filter(
+      (n) => n !== summary && !(n.nodeType === 3 && !(n.textContent ?? "").trim()),
+    );
     const style = summary?.getAttribute("style") ?? "";
-    const level =
-      summary?.querySelector("h1, h2, h3")?.tagName ??
-      HEADING_SIZES.find(([size]) => style.includes(size))?.[1];
-    const replacement: Node[] = [];
-    if (level) {
-      const heading = el(doc, level.toLowerCase());
-      heading.textContent = plain(summary);
-      replacement.push(heading, ...rest);
-    } else {
-      const title = plain(summary);
-      replacement.push(
-        callout(doc, "note", rest.length ? rest : [el(doc, "p")], {
-          "data-fold": "-",
-          ...(title ? { "data-title": title } : {}),
-        }),
-      );
-    }
-    details.replaceWith(...replacement);
+    const inner = summary?.querySelector(":scope > :is(h1, h2, h3)") ?? null;
+    const level = inner?.tagName ?? HEADING_SIZES.find(([size]) => style.includes(size))?.[1];
+    const line = el(doc, level ? level.toLowerCase() : "p");
+    line.append(...((inner ?? summary)?.childNodes ?? []));
+    details.replaceWith(callout(doc, "toggle", [line, ...rest], { "data-fold": "-" }));
   }
   // `ul.toggle > li` only wrapped the toggle.
   for (const list of body.querySelectorAll("ul.toggle")) {
@@ -300,17 +289,10 @@ function links(body: Element, ctx: BodyContext) {
       else hoist(a);
       continue;
     }
-    // Links to pages by their notion.so address (mentions, pages linked from outside a subtree).
-    if (/^https?:\/\/(?:www\.)?notion\.(?:so|site)\//i.test(href)) {
-      const id = notionIdOf(
-        href
-          .replace(/[?#].*$/, "")
-          .split("/")
-          .pop() ?? "",
-      );
-      const page = id ? ctx.pageOfNotionId(id) : null;
-      if (page) a.replaceWith(wikiLink(doc, importLink(page), label));
-    }
+    // Links to pages by their address (mentions, pages linked from outside a subtree).
+    const id = notionPageOfUrl(href);
+    const page = id ? ctx.pageOfNotionId(id) : null;
+    if (page) a.replaceWith(wikiLink(doc, importLink(page), label));
   }
 }
 

@@ -1,6 +1,7 @@
 import type { z } from "zod";
 
 import type { EventType } from "./events.ts";
+import { inputKeys } from "./secrets.ts";
 
 // inbox:write only adds to the inbox (inbox.capture): what a web clipper or an automation needs,
 // without reading or changing anything else. docs:write covers it.
@@ -74,6 +75,10 @@ type CommonFields<Id extends string, I extends z.ZodType, O extends z.ZodType> =
   mcp?: McpProjection;
   cli?: CliProjection;
   ui?: UiProjection;
+  // Top-level input keys that hold a secret (a token, a password, credentials). Every copy of the
+  // input that is kept or sent on (the operation log, the history journal) has them replaced by
+  // `redactInput`. Required for keys named like one (SECRET_KEY), unless allow-listed in a test.
+  secrets?: readonly string[];
   // Opt-out of the REST/MCP/CLI parity rule. The reason is shown in the parity test output.
   internal?: { reason: string };
 };
@@ -142,6 +147,13 @@ function check<Id extends string>(def: CommonFields<Id, z.ZodType, z.ZodType>): 
   }
   if (def.mcp && !tool && !(def.mcp as McpNone).none.trim()) {
     throw new Error(`${def.id}: mcp { none } needs a reason`);
+  }
+  if (def.secrets?.length) {
+    const keys = inputKeys(def.input);
+    const unknown = def.secrets.filter((key) => !keys.includes(key));
+    if (unknown.length > 0) {
+      throw new Error(`${def.id}: secrets ${unknown.join(", ")} are not input keys`);
+    }
   }
   if (def.internal && !def.internal.reason.trim()) {
     throw new Error(`${def.id}: internal operations need a reason`);

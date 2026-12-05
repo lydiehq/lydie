@@ -7,8 +7,10 @@ import { getInjectedPlatform } from "@lydie/platform";
 import type { WebStore } from "@lydie/store/web";
 import { parseScope, readProviderReturn } from "@lydie/sync";
 
+import { listenForReloadAll } from "./reload-tabs.ts";
 import { urlNamesHosted } from "./routes.ts";
 import { holdSingleTabLock, multiTabSupported } from "./single-tab.ts";
+import { databaseWorkerUrl, watchWorkerBuild } from "./worker-build.ts";
 
 // `db`: the OPFS database it is in. Absent on the first one a browser made ("lydie-local.db").
 export type WorkspaceRecord = { id: string; name: string; db?: string };
@@ -87,7 +89,17 @@ export function expectedLocalDatabase(options: { benchmark: boolean }): string |
 export function startEarly(options: { benchmark: boolean }): void {
   if (early || getInjectedPlatform()?.services) return;
   preloadDatabaseFiles();
-  const steal = sessionStorage.getItem(STEAL_KEY) === "1";
+  // Before the database opens, which another tab may be blocking: "Reload Lydie tabs" reaches
+  // this one too.
+  listenForReloadAll();
+  // Before the database opens: a tab on an older build steps aside for this one.
+  if (multiTabSupported()) watchWorkerBuild({ worker: databaseWorkerUrl() });
+  // A tab coming back from a provider sign-in takes the database too: the person is looking at it,
+  // and the token it brings lasts minutes. The tab that left for the provider may still hold the
+  // lock (a phone's back-forward cache, or the return opened in a new tab).
+  const steal =
+    sessionStorage.getItem(STEAL_KEY) === "1" ||
+    readProviderReturn(new URL(window.location.href)) !== null;
   sessionStorage.removeItem(STEAL_KEY);
   const lock = multiTabSupported()
     ? Promise.resolve()

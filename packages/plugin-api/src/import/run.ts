@@ -3,14 +3,15 @@
 //
 // Order: every page (no body yet, so links made by the bodies resolve to pages that exist), the
 // databases and their properties, the bodies, the files, then the row values (files values need
-// the attachments' ids). Each step is a few small transactions rather than one long one, so the
-// window stays responsive, and none of it is on an undo stack: the import sits under one page,
-// which can be moved to the trash.
-import type { PropertyValue } from "@lydie/contract";
+// the attachments' ids), and last the two-way relations. Each step is a few small transactions
+// rather than one long one, so the window stays responsive, and none of it is on an undo stack: the
+// import sits under one page, which can be moved to the trash.
+import type { PropertyConfigInput, PropertyValue } from "@lydie/contract";
 
 import type { AppApi } from "../plugin.ts";
 import { IMPORT_FILE_PREFIX, IMPORT_LINK_PREFIX, newImportId } from "./plan.ts";
 import type { ImportPage, ImportPlan, ImportProperty, ImportWarning } from "./plan.ts";
+import { skipUnattachable } from "./skip.ts";
 
 export type ImportPhase = "pages" | "databases" | "bodies" | "files" | "values";
 
@@ -125,8 +126,7 @@ export function resolvePlaceholders(
     .replace(LINK_PATTERN, (match, id: string, base: string | undefined) => {
       const target = targets.get(id);
       if (!target) return match;
-      // An id cannot carry `.base`; the database's page is embedded by id instead.
-      return `[[${target}${base && target !== id ? ".base" : ""}`;
+      return `[[${target}${base ?? ""}`;
     })
     .replace(FILE_PATTERN, (match, id: string) => {
       const name = fileNames.get(id);
@@ -140,15 +140,24 @@ function chunks<T>(items: readonly T[], size: number): T[][] {
   return out;
 }
 
+// Adding a two-way relation makes its other side, which an import has as a property of its own.
+function oneWay(config: PropertyConfigInput): PropertyConfigInput {
+  if (!config.relation?.twoWay) return config;
+  return { ...config, relation: { ...config.relation, twoWay: false, reversePropertyId: null } };
+}
+
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
 export async function runImport(
   app: Pick<AppApi, "backend" | "workspace">,
-  plan: ImportPlan,
+  input: ImportPlan,
   options: RunImportOptions = {},
 ): Promise<ImportResult> {
+  // Usually done when the plan was reviewed; again here for callers that did not, since a cloud
+  // workspace takes the files locally and only its core refuses them, later, one by one.
+  const plan = skipUnattachable(input, { hosted: app.workspace.mode === "synced" });
   const { backend } = app;
   const workspaceId = app.workspace.workspaceId;
   const signal = options.signal;
@@ -262,7 +271,7 @@ export async function runImport(
             name: property.name,
             type: property.type,
             ...(property.key ? { key: property.key } : {}),
-            config: property.config ?? {},
+            config: oneWay(property.config ?? {}),
           },
           write,
         );
@@ -271,6 +280,19 @@ export async function runImport(
         warnings.push({
           source: page.title,
           message: `The property “${property.name}” could not be added: ${message(error)}`,
+        });
+      }
+    }
+    if (page.database!.templates?.length) {
+      try {
+        await backend.ops.database.update(
+          { id: page.id, templateIds: page.database!.templates },
+          write,
+        );
+      } catch (error) {
+        warnings.push({
+          source: page.title,
+          message: `Its templates came in as pages: ${message(error)}`,
         });
       }
     }
@@ -390,6 +412,39 @@ export async function runImport(
         }
       }
       report("values", (valuesDone += chunk.length));
+    }
+  }
+
+  // ---- Two-way relations: connected once both sides have their values, which keeps the order of
+  // each and writes every row once.
+  if (stopped()) return result;
+  const sides = new Map<string, { page: ImportPage; property: ImportProperty }>();
+  for (const page of databases) {
+    for (const property of added.get(page.id)?.values() ?? []) {
+      if (property.config?.relation?.twoWay) sides.set(property.id, { page, property });
+    }
+  }
+  for (const [id, { page, property }] of sides) {
+    const otherId = property.config!.relation!.reversePropertyId;
+    const other = otherId ? sides.get(otherId) : undefined;
+    if (!other || other.property.config!.relation!.reversePropertyId !== id) continue;
+    sides.delete(id);
+    sides.delete(other.property.id);
+    try {
+      await backend.transaction(
+        LABEL,
+        async (ops) => {
+          for (const side of [property, other.property]) {
+            await ops.database.updateProperty({ id: side.id, config: side.config! });
+          }
+        },
+        write,
+      );
+    } catch (error) {
+      warnings.push({
+        source: page.title,
+        message: `“${property.name}” and “${other.property.name}” in “${other.page.title}” came in as separate relations: ${message(error)}`,
+      });
     }
   }
   return result;

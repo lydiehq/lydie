@@ -174,6 +174,7 @@ const storeQueries: StoreBacked = {
   "thread.list": (p) => queries.threads(p.documentId),
   "database.list": (p) => queries.databases(p.workspaceId),
   "database.properties": (p) => queries.databaseProperties(p.databaseId),
+  "database.templates": (p) => queries.databaseTemplates(p.databaseId),
   "workspace.get": (p) => queries.workspace(p.workspaceId),
   "workspace.members": (p) => queries.workspaceMembers(p.workspaceId),
   "workspace.teamspaces": (p) => queries.teamspaces(p.workspaceId),
@@ -483,6 +484,9 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
         const found = await backend.readAttachment(id);
         if (!found) return backend.remoteAttachmentUrl(id);
         return URL.createObjectURL(new Blob([found.data as BlobPart], { type: found.contentType }));
+      },
+      async read(id) {
+        return (await backend.readAttachment(id))?.data ?? null;
       },
     },
     remoteAttachmentUrl: async (id) =>

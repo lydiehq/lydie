@@ -1,6 +1,12 @@
 // Reading, formatting and parsing property values for display and editing. Pure functions shared
 // by the properties panel and the database views.
-import { convertValue, formatUniqueId, isStoredType, parseUniqueId } from "@lydie/contract";
+import {
+  convertValue,
+  formatsNumbers,
+  formatUniqueId,
+  isStoredType,
+  parseUniqueId,
+} from "@lydie/contract";
 import type {
   Color,
   PropertyConfig,
@@ -44,6 +50,7 @@ export const TYPE_LABELS: Record<PropertyType, string> = {
   updatedTime: "Updated",
   createdBy: "Created by",
   updatedBy: "Updated by",
+  button: "Button",
 };
 
 // Plain-text glyphs, for places that cannot draw an icon. The UI uses TYPE_ICONS / TypeIcon.
@@ -69,6 +76,7 @@ export const TYPE_GLYPHS: Record<PropertyType, string> = {
   updatedTime: "◷",
   createdBy: "👤",
   updatedBy: "👤",
+  button: "⚡",
 };
 
 // Types a user can pick when adding a property (title is fixed; computed people/time types too).
@@ -93,6 +101,7 @@ export const ADDABLE_TYPES: readonly PropertyType[] = [
   "updatedTime",
   "createdBy",
   "updatedBy",
+  "button",
 ];
 
 // Types a page outside a database can hold (stored, no schema).
@@ -152,6 +161,8 @@ export function rowValue(property: PropertyLike, row: ViewRow): unknown {
     case "rollup":
     case "formula":
       return row.computed[property.id] ?? null;
+    case "button":
+      return null;
     default:
       return row.properties[property.key] ?? null;
   }
@@ -221,6 +232,14 @@ export function formatNumber(value: number, config: PropertyConfig): string {
   }
 }
 
+// How a property's numbers show. A rollup that gives a share of the linked pages (0 to 1) is a
+// percentage unless another format is set.
+export function numberConfig({ type, config }: PropertyLike): PropertyConfig {
+  if (type === "rollup" && !config.numberFormat && config.rollup?.function.startsWith("percent"))
+    return { ...config, numberFormat: "percent" };
+  return config;
+}
+
 // Text for a value: what a cell copies, what search and summaries read.
 export function valueText(
   property: PropertyLike,
@@ -229,8 +248,6 @@ export function valueText(
 ): string {
   if (isEmptyValue(value)) return "";
   switch (property.type) {
-    case "number":
-      return typeof value === "number" ? formatNumber(value, property.config) : String(value);
     case "checkbox":
       return value === true ? "Yes" : "No";
     case "uniqueId":
@@ -250,17 +267,22 @@ export function valueText(
     case "relation":
       if (related) return related.map((r) => r.title || "Untitled").join(", ");
       return Array.isArray(value) ? value.join(", ") : String(value);
-    default:
+    default: {
+      const number = formatsNumbers(property.type) ? numberConfig(property) : null;
+      if (number && typeof value === "number") return formatNumber(value, number);
       if (Array.isArray(value)) {
         return value
           .map((v) =>
             typeof v === "object" && v !== null && "title" in v
               ? String((v as RelatedRow).title)
-              : String(v),
+              : number && typeof v === "number"
+                ? formatNumber(v, number)
+                : String(v),
           )
           .join(", ");
       }
       return typeof value === "object" ? JSON.stringify(value) : String(value);
+    }
   }
 }
 
