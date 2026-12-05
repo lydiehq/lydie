@@ -77,6 +77,64 @@ const PAGES: Record<string, string> = {
     <article><h1>Strict</h1><p>${words}</p><p><a href="#top">Top</a></p></article></body></html>`,
 };
 
+// A Lydie core's OAuth endpoints, enough for "Connect to Lydie": the consent "page" approves at
+// once, so the browser's sign-in window opens and closes by itself.
+const oauthLog: string[] = [];
+const codes = new Map<string, string>();
+async function fakeLydie(req: Request): Promise<Response | null> {
+  const url = new URL(req.url);
+  const origin = url.origin;
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+  if (req.method === "OPTIONS") return new Response(null, { headers: cors });
+  const json = (body: unknown, status = 200) => Response.json(body, { status, headers: cors });
+  switch (url.pathname) {
+    case "/.well-known/oauth-authorization-server":
+      return json({
+        issuer: origin,
+        authorization_endpoint: `${origin}/oauth/authorize`,
+        token_endpoint: `${origin}/oauth/token`,
+        registration_endpoint: `${origin}/oauth/register`,
+        revocation_endpoint: `${origin}/oauth/revoke`,
+      });
+    case "/oauth/register": {
+      const body = (await req.json()) as { redirect_uris: string[]; client_name: string };
+      oauthLog.push(`register ${body.client_name} ${body.redirect_uris.join(" ")}`);
+      return json({ client_id: "lyd_client_e2e" }, 201);
+    }
+    case "/oauth/authorize": {
+      const q = url.searchParams;
+      oauthLog.push(`authorize ${q.get("scope")}`);
+      codes.set("code1", q.get("code_challenge")!);
+      const back = new URL(q.get("redirect_uri")!);
+      back.searchParams.set("code", "code1");
+      back.searchParams.set("state", q.get("state")!);
+      back.searchParams.set("iss", origin);
+      return Response.redirect(back.toString(), 302);
+    }
+    case "/oauth/token": {
+      const p = new URLSearchParams(await req.text());
+      const digest = new Bun.CryptoHasher("sha256")
+        .update(p.get("code_verifier") ?? "")
+        .digest("base64url");
+      if (codes.get(p.get("code") ?? "") !== digest) return json({ error: "invalid_grant" }, 400);
+      oauthLog.push("token");
+      return json({
+        access_token: "at1",
+        refresh_token: "rt1",
+        token_type: "Bearer",
+        expires_in: 3600,
+        scope: "inbox:write",
+        workspace: { id: "ws1", name: "Studio", url: "http://localhost/w/studio" },
+      });
+    }
+    case "/oauth/revoke":
+      oauthLog.push("revoke");
+      return new Response(null, { status: 200, headers: cors });
+    default:
+      return null;
+  }
+}
+
 let server: ReturnType<typeof Bun.serve>;
 let context: BrowserContext;
 let profile: string;
@@ -85,8 +143,10 @@ let extensionId: string;
 beforeAll(async () => {
   server = Bun.serve({
     port: 0,
-    fetch(req) {
+    async fetch(req) {
       const path = new URL(req.url).pathname;
+      const oauth = await fakeLydie(req);
+      if (oauth) return oauth;
       const html = PAGES[path];
       const headers: Record<string, string> = { "content-type": "text/html" };
       if (path === "/trusted-types") {
@@ -238,7 +298,7 @@ describe("the extension", () => {
     const page = await context.newPage();
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(`chrome-extension://${extensionId}/popup.html`);
-    await page.getByText("Connect the clipper to Lydie").waitFor();
+    await page.getByRole("button", { name: "Connect to Lydie" }).waitFor();
     expect(errors).toEqual([]);
     await page.close();
   });
@@ -246,8 +306,9 @@ describe("the extension", () => {
   test("the settings page refuses what is not a clipper key", async () => {
     const page = await context.newPage();
     await page.goto(`chrome-extension://${extensionId}/options.html`);
+    await page.getByRole("button", { name: "Other ways to connect" }).click();
     await page.getByLabel("Clipper key").fill("lyd_not_a_key");
-    await page.getByRole("button", { name: "Connect" }).first().click();
+    await page.getByRole("button", { name: "Connect with the key" }).click();
     await page.getByRole("alert").filter({ hasText: "not a clipper key" }).waitFor();
     await page.close();
   });
@@ -263,7 +324,31 @@ describe("the extension", () => {
     await page.goto(`chrome-extension://${extensionId}/popup.html`);
     await page.getByText("This page can’t be clipped").waitFor();
     await page.goto(`chrome-extension://${extensionId}/options.html`);
-    await page.getByText("Connected to api.lydie.co").waitFor();
+    // The first version's key, kept as a connection.
+    await page.getByText("Lydie Cloud · clipper key").waitFor();
+    await page.getByRole("button", { name: "Disconnect" }).click();
+    await page.getByRole("button", { name: "Connect to Lydie" }).waitFor();
+    await page.close();
+  });
+
+  test("Connect to Lydie: the browser's sign-in window, then the workspace it names", async () => {
+    const page = await context.newPage();
+    await page.goto(`chrome-extension://${extensionId}/options.html`);
+    const reply = await page.evaluate(
+      (apiUrl) => chrome.runtime.sendMessage({ type: "lydie-clipper/connect", apiUrl }),
+      server.url.origin,
+    );
+    expect(reply).toEqual({ ok: true, workspace: "Studio" });
+    expect(oauthLog).toEqual([
+      `register Lydie Clipper https://${extensionId}.chromiumapp.org/`,
+      "authorize inbox:write",
+      "token",
+    ]);
+    await page.getByText("Studio").waitFor();
+    await page.getByRole("button", { name: "Connect another workspace" }).waitFor();
+    await page.getByRole("button", { name: "Disconnect" }).click();
+    await page.getByRole("button", { name: "Connect to Lydie" }).waitFor();
+    expect(oauthLog.at(-1)).toBe("revoke");
     await page.close();
   });
 });
