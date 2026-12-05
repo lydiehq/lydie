@@ -68,10 +68,9 @@ bun e2e/dashboards-shots.ts        # in apps/web, with `bun run dev` running: se
 `.github/workflows/ci.yml` runs on pushes to `main` and on pull requests, with Bun pinned to the
 version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
 
-- `checks`: `bun install --frozen-lockfile`, then lint, format:check, typecheck, test,
-  check:boundaries and check:generated (`generate --check` in `@lydie/contract` and `@lydie/sdk`).
-- `bun-lint-canary`: `bun lint --type-aware` on Bun canary, for comparison with oxlint. Advisory: it
-  never fails the workflow. It replaces oxlint in `lint` once a Bun release ships `bun lint`.
+- `checks`: `bun install --frozen-lockfile`, then format:check, typecheck, test,
+  check:boundaries and check:generated (`generate --check` in `@lydie/contract` and `@lydie/sdk`),
+  then lint and the lint rule tests on Bun canary (see "Lint").
 - `web-e2e`: `apps/web` `test:e2e`, `test:e2e:links` and `test:e2e:try` in Chromium. The databases suites (performance
   budgets) and `test:e2e:settings` (needs a hosted core) are not run.
 - `windows-tests`: `bun run test` on Windows (`.gitattributes` gives every checkout
@@ -111,7 +110,14 @@ components. Zod 4. Colours: light-mode Tailwind classes with `bg-surface`/`bg-el
 and `lydie/person-avatar` (an `Avatar` gets an `image`; draw a person by user id with `PersonAvatar` from
 `@lydie/plugin-api`, which finds their picture; off in the web app's playground).
 Shared rules are in `oxlint-base.json`, which other configs extend; keep `jsPlugins` in `.oxlintrc.json`,
-because oxlint fails when two configs in one run load the same plugin.
+because the linter fails when two configs in one run load the same plugin.
+
+### Lint
+
+`bun run lint` is Bun's own linter (`bun lint --type-aware`, through `scripts/lint.ts`), reading the
+oxlint config files. It is only in Bun's canary builds until a release ships it, so lint needs
+`bun upgrade --canary`; everything else runs on the pinned release too. `bun run lint <paths>` lints
+some files, `bun run lint --changed` the ones that differ from `main`.
 
 ## Contributing
 
