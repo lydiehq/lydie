@@ -19,6 +19,7 @@ import { capture } from "../connection.ts";
 import { loadConnection } from "../storage.ts";
 import { settledClipText } from "./copy-action.ts";
 import { CopyAsMarkdown } from "./CopyButton.tsx";
+import { ConnectNote, CopyForm } from "./CopyForm.tsx";
 import { useSettledPage } from "./settled-page.ts";
 import { readActiveTab } from "./tab.ts";
 import type { TabRead } from "./tab.ts";
@@ -42,6 +43,8 @@ export function Popup() {
   }, []);
 
   if (connection === undefined || read === null) return <LoadingState label="Reading the page" />;
+  if (connection === null && read.kind === "page")
+    return <CopyForm read={read} note={<ConnectNote />} />;
   if (connection === null) {
     return (
       <EmptyState
