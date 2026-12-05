@@ -31,6 +31,17 @@ describe("share page HTML", () => {
     );
   });
 
+  test("colours text and highlights as the editor does, inline styles only on request", () => {
+    const markdown =
+      '==x== ==🔴a== <mark style="background-color: pink">b</mark> <span style="color: blue">**c**</span>\n';
+    expect(renderMarkdown(markdown)).toBe(
+      '<p><mark>x</mark> <mark data-color="red">a</mark> <mark data-color="pink">b</mark> <strong><span data-text-color="blue">c</span></strong></p>',
+    );
+    expect(renderMarkdown(markdown, { inlineColors: true })).toBe(
+      '<p><mark>x</mark> <mark data-color="red" style="background-color: #ffcccc">a</mark> <mark data-color="pink" style="background-color: #fecde8">b</mark> <strong><span data-text-color="blue" style="color: #155dfc">c</span></strong></p>',
+    );
+  });
+
   test("wraps a table as the editor does", () => {
     expect(renderMarkdown("| A |\n| --- |\n| 1 |\n")).toBe(
       '<div class="tableWrapper"><table><tr><th>A</th></tr><tr><td>1</td></tr></table></div>',
