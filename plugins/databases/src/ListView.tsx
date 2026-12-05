@@ -20,6 +20,7 @@ import { useViewContext } from "./context.tsx";
 import { ROW_OBJECT } from "./CoverObject.tsx";
 import type { CoverStyle } from "./CoverObject.tsx";
 import { scrollParent, shownOf } from "./flow-scroll.ts";
+import { rowMenuHandlers, useRowMenu } from "./row-menu.tsx";
 import { barWidth, PLACEHOLDERS } from "./skeleton.tsx";
 import { groupLabel, placeholderItems, tableItems, visibleColumns } from "./view-model.ts";
 import type { Column } from "./view-model.ts";
@@ -84,6 +85,7 @@ export function useVirtualScroll(flow = false) {
 export function ListView({ flow = false }: { flow?: boolean }) {
   const ctx = useViewContext();
   const { definition, view, params } = ctx;
+  const rowMenu = useRowMenu();
   // Destructured: the React Compiler takes a read from an object holding a ref for a ref read.
   const { ref: scrollRef, top: scrollTop, height, onScroll } = useVirtualScroll(flow);
   // Until the first result (`pending`) the list draws placeholder lines.
@@ -162,6 +164,7 @@ export function ListView({ flow = false }: { flow?: boolean }) {
           : "relative min-h-0 grow overflow-auto"
       }
       data-testid="list-view"
+      {...rowMenuHandlers(rowMenu.open)}
     >
       <div className="relative" style={{ height: tops ? tops.at(-1)! : items.length * rowHeight }}>
         {items.slice(range.start, range.end).map((item, i) => {
@@ -213,6 +216,7 @@ export function ListView({ flow = false }: { flow?: boolean }) {
               top={top}
               height={rowHeight}
               object={object}
+              menuOpen={row !== undefined && rowMenu.openId === row.id}
             />
           );
         })}
@@ -222,6 +226,7 @@ export function ListView({ flow = false }: { flow?: boolean }) {
           <EmptyState title="No pages" />
         </div>
       )}
+      {rowMenu.element}
     </div>
   );
 }
@@ -234,6 +239,7 @@ const ListRow = memo(function ListRow({
   top,
   height,
   object,
+  menuOpen,
 }: {
   row: ViewRow | undefined;
   index: number;
@@ -242,6 +248,7 @@ const ListRow = memo(function ListRow({
   top: number;
   height: number;
   object: { cover: NonNullable<ViewLayout["cover"]>; style: CoverStyle } | null;
+  menuOpen: boolean;
 }) {
   const fresh = useFreshRow(row);
   const arrival = useFreshStyle(fresh);
@@ -249,7 +256,9 @@ const ListRow = memo(function ListRow({
     <div
       role="listitem"
       data-fresh={fresh || undefined}
-      className={`group/object absolute inset-x-0 flex items-center gap-3 border-b border-gray-100 px-3 hover:bg-gray-50 ${fresh ? FRESH_ROW : ""}`}
+      data-menu-row={row?.id}
+      data-menu-title={row?.title}
+      className={`group/object absolute inset-x-0 flex items-center gap-3 border-b border-gray-100 px-3 ${menuOpen ? "bg-gray-50" : "hover:bg-gray-50"} ${fresh ? FRESH_ROW : ""}`}
       style={{ top, height, ...arrival }}
     >
       {marker !== "none" && (

@@ -6,7 +6,10 @@ import {
   isSheet,
   isStoredType,
   LydieError,
+  optionIndex,
   parseExpression,
+  renameOptionInFilter,
+  renameOptionInView,
   ViewConfig,
 } from "@lydie/contract";
 import type {
@@ -791,7 +794,9 @@ async function setValues(
 
   for (const [propertyId, added] of newOptions) {
     const p = properties.get(propertyId)!;
-    const config = { ...p.config, options: [...(p.config.options ?? []), ...added] };
+    const options = [...(p.config.options ?? [])];
+    for (const option of added) options.splice(optionIndex(p.type, options, option), 0, option);
+    const config = { ...p.config, options };
     await dbs(ctx.tx).updateProperty(p.id, { config, ...stamp(ctx) });
     ctx.inverse("database.updateProperty", { id: p.id, config: p.config });
     changed(ctx, dbDoc.workspaceId, database.id, "options");
@@ -1499,7 +1504,7 @@ export const databaseHandlers: Handlers<Operations> = {
       ...(p.type === "status" ? { group: input.option.group ?? "todo" } : {}),
     };
     const next = [...options];
-    next.splice(Math.min(input.index ?? next.length, next.length), 0, option);
+    next.splice(input.index ?? optionIndex(p.type, next, option), 0, option);
     await setOptions(ctx, p, next);
     ctx.pin({ option });
     return { ...p, config: { ...p.config, options: next } };
@@ -1519,6 +1524,8 @@ export const databaseHandlers: Handlers<Operations> = {
       color: input.color ?? option.color,
       ...(p.type === "status" && input.group ? { group: input.group } : {}),
     };
+    // Nothing to do, and nothing to undo.
+    if (JSON.stringify(updated) === JSON.stringify(option)) return { property: p, rewritten: 0 };
     let rewritten = 0;
     if (name !== option.name) {
       rewritten = await rewriteRows(ctx, p, "option", (value) => {
@@ -1530,6 +1537,7 @@ export const databaseHandlers: Handlers<Operations> = {
       });
       await renameLayoutMatch(ctx, p, option.name, name);
       await renameAutomationValues(ctx, p, option.name, name);
+      await renameFilterValues(ctx, p, option.name, name);
     }
     await setOptions(
       ctx,
@@ -2163,6 +2171,34 @@ async function renameAutomationValues(
   });
   ctx.inverse("database.update", { id: database.id, automations });
   changed(ctx, database.workspaceId, database.id, "database");
+}
+
+// Filters and groups name options as well: the collection's filter and its views keep showing the
+// same pages. Filters of relations in other collections are left alone: changing those needs edit
+// access there, which whoever renames an option here may not have.
+async function renameFilterValues(
+  ctx: MutationContext,
+  p: DatabaseProperty,
+  from: string,
+  to: string,
+) {
+  const store = dbs(ctx.tx);
+  const database = await store.get(p.databaseId);
+  const filter = renameOptionInFilter(database?.config.filter ?? null, p.id, from, to);
+  if (database && filter !== (database.config.filter ?? null)) {
+    await store.update(database.id, { config: { ...database.config, filter }, ...stamp(ctx) });
+    ctx.inverse("database.update", { id: database.id, filter: database.config.filter });
+    changed(ctx, database.workspaceId, database.id, "database");
+  }
+  let views = false;
+  for (const v of await store.views(p.databaseId)) {
+    const config = renameOptionInView(v.config, p.id, from, to);
+    if (config === v.config) continue;
+    await store.updateView(v.id, { config, ...stamp(ctx) });
+    ctx.inverse("database.updateView", { id: v.id, config: v.config });
+    views = true;
+  }
+  if (views) changed(ctx, p.workspaceId, p.databaseId, "views");
 }
 
 async function setOptions(ctx: MutationContext, p: DatabaseProperty, options: SelectOption[]) {

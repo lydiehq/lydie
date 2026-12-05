@@ -2,13 +2,26 @@
 // another tree through `onForeignDrop`, drops within the tree as `doc.move`.
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
-import { BackendProvider, gettingStartedId, HostProvider } from "@lydie/plugin-api";
-import type { Backend, ChildEntry, HostBridge, LiveState, ToastOptions } from "@lydie/plugin-api";
+import {
+  BackendProvider,
+  gettingStartedId,
+  HostProvider,
+  selectionActions,
+} from "@lydie/plugin-api";
+import type {
+  AppApi,
+  Backend,
+  ChildEntry,
+  Contributed,
+  DocumentSelection,
+  HostBridge,
+  LiveState,
+  ToastOptions,
+} from "@lydie/plugin-api";
 import type { ConfirmOptions } from "@lydie/plugin-api/ui";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import { DocumentTree } from "./DocumentTree.tsx";
-import { currentSelection } from "./tree-selection.ts";
 
 afterEach(cleanup);
 
@@ -39,10 +52,12 @@ function setup(
   {
     activeDocId,
     collections = {},
+    documentMenu = NONE,
     expanded = null,
     linkClicks = "app",
   }: {
     activeDocId?: string;
+    documentMenu?: readonly Contributed<"documentMenu">[];
     // Who handles modified clicks on links: the desktop app's way by default.
     linkClicks?: "app" | "browser";
     collections?: Record<string, { id: string; name: string; type: "table" | "board" }[]>;
@@ -107,6 +122,27 @@ function setup(
       return handle;
     },
   } as unknown as Backend;
+  const published: DocumentSelection[] = [];
+  const selectionListeners = new Set<() => void>();
+  const selectionChanged = () => {
+    for (const listener of [...selectionListeners]) listener();
+  };
+  const documentSelection: AppApi["documentSelection"] = {
+    get: () => published.at(-1) ?? null,
+    subscribe(listener) {
+      selectionListeners.add(listener);
+      return () => selectionListeners.delete(listener);
+    },
+    publish(selection) {
+      published.push(selection);
+      selectionChanged();
+      return () => {
+        const index = published.indexOf(selection);
+        if (index !== -1) published.splice(index, 1);
+        selectionChanged();
+      };
+    },
+  };
   const host = {
     app: {
       backend,
@@ -127,8 +163,12 @@ function setup(
       activeTab: () => activeTab,
       runCommand: async (id: string, args: unknown) => void commands.push({ id, args }),
       subscribeActiveTab: () => () => {},
+      documentSelection,
     },
-    contributions: { list: () => NONE, subscribe: () => () => {} },
+    contributions: {
+      list: (kind: string) => (kind === "documentMenu" ? documentMenu : NONE),
+      subscribe: () => () => {},
+    },
     tabs: { get: () => null, subscribe: () => () => {}, setState() {} },
   } as unknown as HostBridge;
   const setAnswer = (next: boolean) => void (answer = next);
@@ -328,15 +368,21 @@ describe("multiple selection", () => {
     await act(async () => {});
     const tree = screen.getByRole("tree", { name: "Docs" });
 
+    const current = () => host.app.documentSelection.get();
+    const ids = () => current()?.docs.map((d) => d.id);
+
     // One selected row is not a selection the palette acts on.
     fireEvent.click(link("Docs", "Roadmap"));
     fireEvent.click(link("Docs", "Roadmap"), { shiftKey: true });
-    expect(currentSelection(host.app)).toBeNull();
+    expect(current()).toBeNull();
     fireEvent.click(link("Docs", "Diary"), { shiftKey: true });
-    expect(currentSelection(host.app)?.count).toBe(3);
+    expect(ids()).toEqual(["A1", "A2", "B1"]);
+    expect(current()?.top.map((d) => d.id)).toEqual(["A1", "A2", "B1"]);
 
+    const selection = current()!;
+    const trash = selectionActions(selection, [], host.app).find((a) => a.id === "delete");
     await act(async () => {
-      await currentSelection(host.app)?.trash();
+      await trash?.run();
     });
     expect(transactions.at(-1)).toEqual({
       label: "Move 3 documents to trash",
@@ -346,13 +392,80 @@ describe("multiple selection", () => {
         { id: "doc.delete", input: { id: "B1" } },
       ],
     });
-    // Trashed, the selection is gone, and so is the palette's command.
-    expect(currentSelection(host.app)).toBeNull();
+    expect(current()).toBeNull();
 
     fireEvent.keyDown(tree, { key: "a", metaKey: true });
-    expect(currentSelection(host.app)?.count).toBe(3);
+    expect(ids()).toEqual(["A1", "A2", "B1"]);
     fireEvent.keyDown(tree, { key: "Escape" });
-    expect(currentSelection(host.app)).toBeNull();
+    expect(current()).toBeNull();
+  });
+
+  test("the menu on a row of a selection is the selection's; on another row, that row's", async () => {
+    const ran: string[][] = [];
+    const documentMenu = [
+      {
+        pluginId: "p",
+        id: "star",
+        label: "Star",
+        order: 5,
+        run() {},
+        many: {
+          label: (docs) => `Star ${docs.length} documents`,
+          run: (docs) => void ran.push(docs.map((d) => d.id)),
+        },
+      },
+      { pluginId: "p", id: "copy", label: "Copy link", run() {} },
+    ] satisfies Contributed<"documentMenu">[];
+    const { backend, host, opened } = setup(pages, { documentMenu });
+    render(
+      <BackendProvider backend={backend}>
+        <HostProvider host={host}>
+          <DocumentTree label="Docs" scroll="parent" />
+        </HostProvider>
+      </BackendProvider>,
+    );
+    await act(async () => {});
+    const items = () => screen.getAllByRole("menuitem").map((i) => i.textContent);
+
+    fireEvent.click(link("Docs", "Roadmap"));
+    fireEvent.click(link("Docs", "Notes"), { shiftKey: true });
+    opened.length = 0;
+
+    fireEvent.contextMenu(row("Docs", "Notes"));
+    await waitFor(() =>
+      expect(items()).toEqual([
+        "Open 2 in new tabs",
+        "Star 2 documents",
+        "Move 2 documents to trash",
+      ]),
+    );
+    await act(async () =>
+      fireEvent.click(screen.getByRole("menuitem", { name: "Star 2 documents" })),
+    );
+    expect(ran).toEqual([["A1", "A2"]]);
+
+    fireEvent.contextMenu(row("Docs", "Roadmap"));
+    await act(async () =>
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Open 2 in new tabs" })),
+    );
+    expect(opened).toEqual([
+      { id: "A1", mode: "tab" },
+      { id: "A2", mode: "background" },
+    ]);
+
+    fireEvent.contextMenu(row("Docs", "Diary"));
+    await waitFor(() =>
+      expect(items()).toEqual([
+        "Open in new tab",
+        "Open to the right",
+        "New document inside",
+        "Rename",
+        "Copy link",
+        "Star",
+        "Move to trash",
+      ]),
+    );
+    expect(host.app.documentSelection.get()).toBeNull();
   });
 });
 

@@ -41,6 +41,13 @@ export {
   toBaseFilterRoot,
 } from "./filters.ts";
 export type { BaseFilter, FilterMapping, RefProperty } from "./filters.ts";
+export {
+  optionIndex,
+  renameOptionInFilter,
+  renameOptionInView,
+  STATUS_GROUPS,
+  statusGroupOf,
+} from "./options.ts";
 export { rollupFormula } from "./rollup-formula.ts";
 export { operatorsFor, groupable, sortable, formatsNumbers } from "./types.ts";
 export {

@@ -284,6 +284,73 @@ describe("a plugin's own app", () => {
     });
   });
 
+  test("the document selection is one for the window: the latest published is current", async () => {
+    const { host } = await setup([capturing("a").plugin, capturing("b").plugin]);
+    const appA = host.bridge.appFor!("a");
+    const appB = host.bridge.appFor!("b");
+    const selection = (title: string) => {
+      const docs = [{ id: title, title, parentId: null }];
+      return { docs, top: docs, clear() {} };
+    };
+    let heard = 0;
+    const off = host.app.documentSelection.subscribe(() => heard++);
+    const first = selection("first");
+    const second = selection("second");
+    const withdrawFirst = appA.documentSelection.publish(first);
+    expect(host.app.documentSelection.get()).toBe(first);
+    const withdrawSecond = appB.documentSelection.publish(second);
+    expect(appA.documentSelection.get()).toBe(second);
+    withdrawFirst();
+    expect(host.app.documentSelection.get()).toBe(second);
+    withdrawSecond();
+    expect(host.app.documentSelection.get()).toBeNull();
+    expect(heard).toBe(4);
+    off();
+  });
+
+  test("a document menu item's many gets its plugin's app; a throw is a toast", async () => {
+    const got: { app?: AppApi; ids?: string[] } = {};
+    const owner = capturing("owner", {
+      activate(ctx) {
+        ctx.documentMenu.register({
+          id: "stamp",
+          label: "Stamp",
+          run() {},
+          many: {
+            label: (docs) => `Stamp ${docs.length}`,
+            run: (docs, app) => void ((got.app = app), (got.ids = docs.map((d) => d.id))),
+          },
+        });
+        ctx.documentMenu.register({
+          id: "boom",
+          label: "Explode",
+          run() {},
+          many: {
+            label: (docs) => `Explode ${docs.length}`,
+            run: async () => {
+              throw new Error("No luck");
+            },
+          },
+        });
+      },
+    });
+    const { host } = await setup([owner.plugin]);
+    const docs = [
+      { id: "x", title: "X", parentId: null },
+      { id: "y", title: "Y", parentId: null },
+    ];
+    const [stamp, boom] = host.contributions.list("documentMenu");
+    await stamp!.many!.run(docs, host.app);
+    expect(got.app).toBe(owner.seen.ctx!.app);
+    expect(got.ids).toEqual(["x", "y"]);
+    await boom!.many!.run(docs, host.app);
+    expect(host.toasts.get().at(-1)).toMatchObject({
+      title: "Explode 2 failed",
+      description: "No luck",
+      kind: "error",
+    });
+  });
+
   test("useApp() in a contribution is its plugin's app; in the shell, the shell's", async () => {
     const seen: { section?: AppApi; slot?: AppApi } = {};
     function Section() {

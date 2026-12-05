@@ -6,6 +6,7 @@ export type { ViewWindowState } from "./hooks.ts";
 export { ButtonValue, buttonLabel } from "./ButtonValue.tsx";
 export { EditorPopover } from "./EditorPopover.tsx";
 export { useMembers } from "./members.ts";
+export { OptionList } from "./OptionList.tsx";
 export { convertPageValue, PropertyEditor } from "./PropertyEditor.tsx";
 export type { EditorCloseReason, PropertyEditorProps } from "./PropertyEditor.tsx";
 export { fileLabel, OptionPill, PropertyValueView, RelationChips } from "./PropertyValueView.tsx";
@@ -34,6 +35,7 @@ export {
   MAX_AUTOMATION_ACTIONS,
   MAX_AUTOMATIONS,
   operatorsFor,
+  renameOptionInView,
   pageLayoutOf,
   PROPERTY_TYPES,
   ROLLUP_FUNCTIONS,

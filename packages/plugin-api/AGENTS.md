@@ -129,8 +129,12 @@ SidebarSectionDef { id, order?, title?, fill?, replaces?, actions? [{ label, ico
 StatusItemDef, SettingsPageDef, OverlayDef { id, component({ close, props }), url?: { path(props), parse(path) } /* its place in
 the web app's address bar, below the base: opening adds a history entry, Back closes it */ },
 DocumentMenuItemDef { id, label /* or (doc) => label, read when a menu opens: documentMenuLabel(def, doc) */,
-  run(doc, app), icon?, group?, order?, when?, danger? }
+  run(doc, app), icon?, group?, order?, when?, danger?,
+  many?: { label(docs), run(docs, app) } /* the same for a selection of several, offered when `when` holds for each; without it the
+  item is for one document only */ }
 //   (the page's ••• menu shows the icon and puts each group between separators),
+DocumentSelection { docs /* in the list's order */, top /* not inside another selected one */,
+  scope? /* the list's tab's undo scope */, clear() }   // two or more documents selected in a list
 LinkRendererDef { id, kind: "link" | "embed" | "preview", match(target), component({ target, sourceId? }) },
 EditorContributions { extensions?, slashItems? (array or getter), overlay?({ editor, docId, tabId }) }
 DocumentSlotDef { id, slot: "actions" | "top" | "header" | "body", order?, component({ docId, tab, fallback }) }
@@ -162,6 +166,9 @@ AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, si
   historyScope(), runCommand(id), commands(), formatKeybinding(binding), keymap: { set, subscribe },
   keyCaps(binding) → [["⌘", "K"]] | [["G"], ["H"]], keybindings(commandId) /* the ones that work here */,
   overlays: { open, close }, panels: { toggle, show },
+  documentSelection: { get, subscribe, publish(selection) → withdraw }   // one per window: a
+  //   list publishes while two or more are selected; with several published, the latest is current.
+  //   The command palette offers its `selectionActions` before the open document's
   download({ url, filename, onProgress? }) → DownloadResult   // a hosted export or backup link
   //   saved where the person picks (`platform.downloads`), else the browser's download ("started")
   saveFile({ defaultName, content, filters? }) → Promise<boolean>   // a file the window made (a CSV
@@ -274,6 +281,13 @@ documentMenuItems(doc, contributions) → ContextMenuItem[], runDocumentMenuActi
 //   (the sidebar tree, Home): open in a new tab / to the right, new document inside, rename, the
 //   `documentMenu` contributions (by `order`), move to trash, each with its icon. The list carries out the built-in
 //   actions (rename is inline); a contribution runs and the call returns null
+selectionActions(selection, contributions, app) → DocumentSelectionAction[] { id, label,
+  paletteTitle?, icon?, danger?, run() }, selectionMenuItems(actions) → ContextMenuItem[]
+//   (src/document-menu.ts) what can be done to a DocumentSelection, the same in a list's context
+//   menu and the command palette: open them in new tabs (the first in front), the `documentMenu`
+//   contributions with `many` (by `order`), move them to the trash (moveToTrash with `top`, the
+//   total, `scope` or the active tab's; clears the selection when they went). The menu puts the
+//   danger ones last under a separator
 findByPath(app, "Meta/Templates") → id | null; resolvePath(app, path) → { id, missing };
 //   createMissing(ops, workspaceId, match) in a transaction   // documents by title path
 atTop(backend, workspaceId, parentId) → { beforeId? }   // spread into doc.create: new pages made
@@ -371,7 +385,12 @@ pageRowViewParams(definition, { title }) → DatabaseViewParams | null   // the 
 useMembers() → Map<userId, WorkspaceMemberRow>
 PropertyEditor({ property: PropertyLike, value, related?, initialText?, rowId?, onChange(value),
   onClose("commit" | "cancel" | "tab" | "shiftTab") })   // per-type editors, shared by every plugin
-  // (the relation picker offers only the pages `relation.filter` matches, with "Show all")
+  // (the relation picker offers only the pages `relation.filter` matches, with "Show all"; the
+  // option picker's ••• edits one option: its name, colour, deletion). Needs the host above it
+OptionList({ property })   // a select, multi-select or status property's options in their order,
+  // which sorting and grouping follow: drag (or the up and down buttons), rename, recolour, add,
+  // delete; a status by group, moved between groups too. Each change is an operation. In the
+  // column's menu and the properties panel's
 EditorPopover({ anchor, label, cover /* anchor height */, onClose, fill?, strong?, nonModal? })
   // the popover an editor opens in, over the value (it pops out of its cell or row, as in Notion);
   // fill: as wide as the anchor (text fields), else the editor's own width (pickers). The table
@@ -381,7 +400,7 @@ ButtonValue({ property, rowId, isDisabled? }), buttonLabel(property)   // a butt
   // scope, an error toast on failure); it keeps pointer and key events from the cell, card or row
   // around it, so the table does not start editing. PropertyValueView knows no row, so the table,
   // cards, the list and the properties panel render this for `button` properties instead
-PropertyValueView({ property, value, related?, wrap?, maxRelated? }), OptionPill, RelationChips
+PropertyValueView({ property, value, related?, wrap?, maxRelated? }), OptionPill({ name, color?, onRemove? /* an X in the pill */ }), RelationChips
   ({ rows, wrap?, max? }: pills; with `max`, one line of as many as fit (at most `max`) and the
   rest as "+N" on that line; hover preview via `links` "preview"
   contributions, click opens), fileLabel

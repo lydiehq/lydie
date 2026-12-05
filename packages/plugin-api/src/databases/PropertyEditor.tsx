@@ -4,10 +4,11 @@
 // editing ended so a grid can move on (Enter, Tab) or stay (Escape).
 import {
   attachmentRefusal,
-  COLORS,
   contentTypeOfFile,
   convertValue,
   describeSkippedFiles,
+  STATUS_GROUPS,
+  statusGroupOf,
 } from "@lydie/contract";
 import type { Color, FilterNode, PropertyValue, RelatedRow, SelectOption } from "@lydie/contract";
 import {
@@ -26,19 +27,20 @@ import {
   RangeCalendar,
   Switch,
   TextArea,
+  useAutosize,
 } from "@lydie/ui";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent, ReactNode } from "react";
+import type { KeyboardEvent, ReactNode, RefObject } from "react";
 
 import { useBackend, useOps, useWorkspace } from "../react.tsx";
 import { useDatabase, useDatabaseView } from "./hooks.ts";
 import { useMembers } from "./members.ts";
+import { OptionSettings } from "./OptionList.tsx";
 import { fileLabel, OptionPill, RelationChips } from "./PropertyValueView.tsx";
 import type { PropertyLike } from "./values.ts";
 import {
   isUrlLike,
   joinDate,
-  OPTION_COLORS,
   optionsOf,
   parseDateValue,
   parseValueText,
@@ -152,17 +154,7 @@ function TextEditor({ property, value, initialText, onChange, onClose }: Propert
     const end = el.value.length;
     el.setSelectionRange(end, end);
   }, []);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "0px";
-    // The field is border-box and `scrollHeight` leaves out its borders: without them the box is
-    // 2px short of its text and shows a scrollbar. It scrolls only once it reaches the cap.
-    const borders = el.offsetHeight - el.clientHeight;
-    const height = el.scrollHeight + borders;
-    el.style.height = `${Math.min(height, 240)}px`;
-    el.style.overflowY = height > 240 ? "auto" : "hidden";
-  }, [text]);
+  useAutosize(ref, text, 240);
   const commit = () => {
     if (done.current) return;
     const next = property.type === "title" ? text.replace(/\s+/g, " ").trim() : text;
@@ -292,6 +284,7 @@ type ListItem = {
 };
 
 function PickList({
+  rootRef,
   label,
   query,
   setQuery,
@@ -304,6 +297,7 @@ function PickList({
   placeholder,
   emptyLabel = "No results",
 }: {
+  rootRef?: RefObject<HTMLDivElement | null>;
   label: string;
   query: string;
   setQuery: (q: string) => void;
@@ -322,7 +316,7 @@ function PickList({
   const index = Math.min(active, Math.max(0, items.length - 1));
   useEffect(() => setActive(0), [query]);
   return (
-    <div className={panel}>
+    <div ref={rootRef} className={panel}>
       {header}
       {/* Not the shared ComboBox: focus stays in this input, which drives the list below through
           aria-activedescendant, and Enter on no match creates (see the file's first line). */}
@@ -395,14 +389,7 @@ function PickList({
 
 // ---- Select, status, multi-select
 
-const STATUS_GROUPS = [
-  ["todo", "To-do"],
-  ["inProgress", "In progress"],
-  ["complete", "Complete"],
-] as const;
-
 function OptionsEditor({ property, value, initialText, onChange, onClose }: PropertyEditorProps) {
-  const ops = useOps();
   const multi = property.type === "multiSelect";
   const selected = useMemo(
     () =>
@@ -418,13 +405,19 @@ function OptionsEditor({ property, value, initialText, onChange, onClose }: Prop
     return [...known, ...extra];
   }, [property, selected]);
   const [query, setQuery] = useState(initialText ?? "");
-  const [recolouring, setRecolouring] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const root = useRef<HTMLDivElement>(null);
   const q = query.trim().toLowerCase();
   const matching = options.filter((o) => o.name.toLowerCase().includes(q));
   const ordered =
     property.type === "status"
-      ? STATUS_GROUPS.flatMap(([g]) => matching.filter((o) => (o.group ?? "todo") === g))
+      ? STATUS_GROUPS.flatMap((g) => matching.filter((o) => statusGroupOf(o) === g))
       : matching;
+  // Back to the combobox, before the field with focus goes: focus leaving would close the popover.
+  const closeSettings = () => {
+    root.current?.querySelector<HTMLElement>("[role=combobox]")?.focus();
+    setEditingId(null);
+  };
   const exact = options.some((o) => o.name.toLowerCase() === q);
   const items: ListItem[] = ordered.map((o) => ({
     id: o.id,
@@ -433,13 +426,14 @@ function OptionsEditor({ property, value, initialText, onChange, onClose }: Prop
     label: <OptionPill name={o.name} color={o.color} />,
     trailing:
       property.databaseId && !o.id.startsWith("value:") ? (
-        // Keeps focus in the combobox; a press does not reach the option (react-aria stops it).
+        // A press does not reach the option (react-aria stops it).
         <Button
           variant="ghost"
           size="icon-xs"
-          aria-label={`Colour of ${o.name}`}
+          aria-label={`Edit ${o.name}`}
+          aria-expanded={editingId === o.id}
           preventFocusOnPress
-          onPress={() => setRecolouring(recolouring === o.id ? null : o.id)}
+          onPress={() => (editingId === o.id ? closeSettings() : setEditingId(o.id))}
           className="text-gray-500"
         >
           <More1Regular aria-hidden />
@@ -470,9 +464,10 @@ function OptionsEditor({ property, value, initialText, onChange, onClose }: Prop
       onClose("commit");
     }
   };
-  const recolour = options.find((o) => o.id === recolouring);
+  const editing = options.find((o) => o.id === editingId);
   return (
     <PickList
+      rootRef={root}
       label={property.name}
       query={query}
       setQuery={setQuery}
@@ -488,58 +483,23 @@ function OptionsEditor({ property, value, initialText, onChange, onClose }: Prop
       header={
         <>
           {selected.length > 0 && (
-            <div className="flex flex-wrap gap-1 px-1 pt-1" aria-label="Selected">
+            // The pills start where the search text and the list's checks do.
+            <div className="flex flex-wrap gap-1 px-2 pt-1.5 pb-0.5" aria-label="Selected">
               {selected.map((name) => (
-                <span key={name} className="inline-flex items-center gap-0.5">
-                  <OptionPill name={name} color={options.find((o) => o.name === name)?.color} />
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label={`Remove ${name}`}
-                    preventFocusOnPress
-                    onPress={() => {
-                      const next = selected.filter((n) => n !== name);
-                      onChange(multi && next.length > 0 ? next : null);
-                    }}
-                    className="text-gray-500"
-                  >
-                    <CloseRegular aria-hidden />
-                  </Button>
-                </span>
+                <OptionPill
+                  key={name}
+                  name={name}
+                  color={options.find((o) => o.name === name)?.color}
+                  onRemove={() => {
+                    const next = selected.filter((n) => n !== name);
+                    onChange(multi && next.length > 0 ? next : null);
+                  }}
+                />
               ))}
             </div>
           )}
-          {recolour && property.databaseId && (
-            <div
-              role="group"
-              aria-label={`Colours for ${recolour.name}`}
-              className="flex flex-wrap gap-1 p-1"
-            >
-              {COLORS.map((color) => (
-                <Button
-                  key={color}
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={color}
-                  aria-pressed={recolour.color === color}
-                  data-current={recolour.color === color || undefined}
-                  preventFocusOnPress
-                  onPress={() => {
-                    void ops.database.updateOption({
-                      propertyId: property.id,
-                      optionId: recolour.id,
-                      color,
-                    });
-                    setRecolouring(null);
-                  }}
-                >
-                  <span
-                    aria-hidden
-                    className={`size-4 rounded border border-gray-950/10 ${OPTION_COLORS[color]}`}
-                  />
-                </Button>
-              ))}
-            </div>
+          {editing && property.databaseId && (
+            <OptionSettings property={property} option={editing} onDone={closeSettings} />
           )}
         </>
       }

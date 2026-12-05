@@ -294,6 +294,9 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   JavaScript (`element.animate`, `requestAnimationFrame`, `motion`) asks `prefersReducedMotion()` or
   `useReducedMotion()`, and a gliding scroll takes `behavior: smoothScroll()`; never the media query
   alone or `motion/react`'s hook, which miss the setting.
+- **Autosize** (`src/autosize.ts`): `useAutosize(ref, value, max?)` grows a one-row textarea to its
+  text, and again when its width changes (a panel resized or sized after it mounts), so a
+  textarea that grows never measures its own height by hand.
 - **CSS**: `@lydie/ui/styles.css` (theme tokens: neutral oklch grays, `surface` and `elevated`,
   Inter Variable, 14 px `--text-sm`, shadows surface/container/popover/document-icon/depth, colour `paper`; checkbox
   animation; `icon-muted` utility; `surface-depth` utility (a hairline `--depth-border`,

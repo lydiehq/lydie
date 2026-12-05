@@ -71,6 +71,8 @@ import { useViewContext } from "../context.tsx";
 import type { CreateRowOp } from "../context.tsx";
 import { useFilterUi } from "../filter-ui.tsx";
 import { scrollParent, shownOf } from "../flow-scroll.ts";
+import { inTextField, isMenuKey, pointBelow, useRowMenu } from "../row-menu.tsx";
+import type { MenuRow } from "../row-menu.tsx";
 import { PLACEHOLDERS } from "../skeleton.tsx";
 import { tableFromRows } from "../table-import.ts";
 import { writeTable } from "../table-write.ts";
@@ -764,6 +766,40 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   const pickAll = async (all: boolean) =>
     store.dispatch({ type: "setRows", ids: new Set(all ? await allRowIds() : []), anchor: null });
 
+  // ---- Row menu
+
+  const rowMenu = useRowMenu({
+    onDone: () => store.dispatch({ type: "setRows", ids: new Set(), anchor: null }),
+  });
+
+  // A picked row's menu is about every picked row; any other row's about that row alone, so the
+  // picks go.
+  const menuRows = (index: number): MenuRow[] => {
+    const row = rowAt(index);
+    if (!row) return [];
+    const picked = store.getState().rows.ids;
+    if (picked.has(row.id) && picked.size > 1)
+      return [...picked].map((id) => ({ id, title: id === row.id ? row.title : "" }));
+    if (picked.size > 0 && !picked.has(row.id))
+      store.dispatch({ type: "setRows", ids: new Set(), anchor: null });
+    return [{ id: row.id, title: row.title }];
+  };
+
+  const onContextMenu = (event: MouseEvent<HTMLDivElement>) => {
+    const el = event.target as HTMLElement;
+    if (inTextField(el) || el.closest("[role=columnheader]")) return;
+    const rowEl = el.closest<HTMLElement>("[data-r]");
+    if (!rowEl) return;
+    const index = Number(rowEl.dataset.r);
+    const rows = menuRows(index);
+    if (rows.length === 0) return;
+    event.preventDefault();
+    const cell = el.closest<HTMLElement>("[data-cell]");
+    if (rows.length === 1 && store.getState().mode.kind !== "editing")
+      select(single({ row: index, col: cell ? Number(cell.dataset.c) : 0 }));
+    rowMenu.open(rows, { x: event.clientX, y: event.clientY });
+  };
+
   // ---- Editor
 
   const closeEditor = (reason: EditorCloseReason) => {
@@ -792,6 +828,15 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   ) => {
     const state = store.getState();
     if (state.mode.kind === "editing" || (!rescued && event.target !== scroller.current)) return;
+    if (isMenuKey(event)) {
+      const focus = state.selection?.focus;
+      const rows = focus ? menuRows(focus.row) : [];
+      if (!focus || rows.length === 0) return;
+      event.preventDefault();
+      const cell = document.getElementById(cellId(gridId, focus.row, focus.col));
+      rowMenu.open(rows, pointBelow(cell ?? scroller.current!));
+      return;
+    }
     const command = keyCommand(event, state, {
       page: Math.max(1, Math.floor((readScroll().height - HEADER - FOOTER) / rowHeight) - 1),
       editable: (col) => {
@@ -1069,6 +1114,8 @@ export function TableView({ flow = false }: { flow?: boolean }) {
 
   const onHeaderPointerDown = (col: number, event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || (event.target as HTMLElement).closest("[data-resize-handle]")) return;
+    // Presses in the property's menu come here too (React events follow the tree, not the DOM).
+    if (!event.currentTarget.contains(event.target as Node)) return;
     const state = store.getState();
     if (event.shiftKey || event.metaKey || event.ctrlKey) {
       // Whole columns; the property menu stays closed.
@@ -1243,6 +1290,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
         onPaste={onPaste}
         onPointerDown={onPointerDown}
         onClick={onClick}
+        onContextMenu={onContextMenu}
         className={`relative outline-none ${flow ? "overflow-x-auto overflow-y-hidden" : "min-h-0 grow overflow-auto"}`}
       >
         <div
@@ -1312,6 +1360,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
         onChange={writeValue}
         onClose={closeEditor}
       />
+      {rowMenu.element}
     </div>
   );
 }

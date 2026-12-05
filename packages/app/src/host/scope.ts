@@ -118,9 +118,18 @@ function scoped(kind: ContributionKind, def: unknown, app: AppApi): unknown {
     }
     case "documentMenu": {
       const item = def as DocumentMenuItemDef;
+      const { many } = item;
       return {
         ...item,
         run: (doc) => reported(app, documentMenuLabel(item, doc), () => item.run(doc, app)),
+        ...(many
+          ? {
+              many: {
+                ...many,
+                run: (docs) => reported(app, many.label(docs), () => many.run(docs, app)),
+              },
+            }
+          : {}),
       } satisfies DocumentMenuItemDef;
     }
     case "home": {

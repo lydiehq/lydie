@@ -19,6 +19,7 @@ import type { DragEvent } from "react";
 
 import { useAgentRows } from "../AgentRun.tsx";
 import { useViewContext } from "../context.tsx";
+import { rowMenuHandlers, useRowMenu } from "../row-menu.tsx";
 import { addDays, gridDays, monthLabel, moveDate, shiftAnchor, span } from "./calendar-model.ts";
 import type { CalendarMode } from "./calendar-model.ts";
 
@@ -61,6 +62,7 @@ export function CalendarView(_props: { maxHeight?: number | undefined }) {
       : null,
   );
   useAgentRows(result.rows);
+  const rowMenu = useRowMenu();
 
   if (!property) {
     return (
@@ -199,6 +201,7 @@ export function CalendarView(_props: { maxHeight?: number | undefined }) {
         aria-label="Calendar"
         className="grid min-h-0 grow overflow-auto border-t border-l border-gray-100"
         style={{ gridTemplateColumns: `repeat(${perWeek}, minmax(0, 1fr))` }}
+        {...rowMenuHandlers(rowMenu.open)}
       >
         {WEEKDAYS.slice(0, perWeek).map((d) => (
           <div
@@ -275,9 +278,11 @@ export function CalendarView(_props: { maxHeight?: number | undefined }) {
                   <div
                     key={row.id}
                     data-event={row.id}
+                    data-menu-row={row.id}
+                    data-menu-title={row.title}
                     draggable
                     onDragStart={(event) => startDrag(event, row, "move", day)}
-                    className={`group/event relative flex items-center rounded bg-blue-100 px-1 text-xs text-blue-950 ${start !== end ? (day === start ? "rounded-r-none" : day === end ? "rounded-l-none" : "rounded-none") : ""}`}
+                    className={`group/event relative flex items-center rounded px-1 ${rowMenu.openId === row.id ? "bg-blue-200" : "bg-blue-100"} text-xs text-blue-950 ${start !== end ? (day === start ? "rounded-r-none" : day === end ? "rounded-l-none" : "rounded-none") : ""}`}
                   >
                     {day === start && start !== end && (
                       <span
@@ -317,6 +322,7 @@ export function CalendarView(_props: { maxHeight?: number | undefined }) {
           );
         })}
       </div>
+      {rowMenu.element}
     </div>
   );
 }

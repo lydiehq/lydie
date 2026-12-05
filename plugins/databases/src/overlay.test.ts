@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import type { ViewConfig } from "@lydie/plugin-api/databases";
+import type { DatabaseProperty, ViewConfig } from "@lydie/plugin-api/databases";
 
 import {
   changesRows,
@@ -9,6 +9,7 @@ import {
   overlayStorageKey,
   patchOverlay,
   pruneOverlay,
+  renamedOptions,
   sameJson,
 } from "./overlay.ts";
 
@@ -87,6 +88,23 @@ describe("view overlays", () => {
     expect(changesRows({ sorts: sortByPoints })).toBe(false);
     expect(changesRows({ filter: null })).toBe(true);
     expect(changesRows({ groupBy: null })).toBe(true);
+  });
+
+  test("finds the options renamed between two versions of the properties", () => {
+    const version = (...names: string[]) =>
+      [
+        { id: "P0", config: {} },
+        {
+          id: "P1",
+          config: { options: names.map((name, i) => ({ id: `o${i}`, name, color: "gray" })) },
+        },
+      ] as unknown as DatabaseProperty[];
+    const before = version("High", "Low");
+    expect(renamedOptions(before, before)).toEqual([]);
+    expect(renamedOptions(before, version("High", "Low", "New"))).toEqual([]);
+    expect(renamedOptions(before, version("Urgent", "Low"))).toEqual([
+      { propertyId: "P1", from: "High", to: "Urgent" },
+    ]);
   });
 
   test("sameJson ignores key order and treats missing as undefined", () => {

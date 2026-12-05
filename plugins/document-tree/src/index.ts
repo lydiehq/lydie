@@ -1,12 +1,16 @@
 import { definePlugin, docIdOf } from "@lydie/plugin-api";
-import { AddRegular, Delete2Regular, ListCollapseRegular, StarRegular } from "@lydie/plugin-api/ui";
+import type { AppApi, DocumentRef } from "@lydie/plugin-api";
+import { AddRegular, ListCollapseRegular, StarRegular } from "@lydie/plugin-api/ui";
 import { createElement } from "react";
 
 import { DocumentTree, SidebarDocumentTree } from "./DocumentTree.tsx";
 import { favoritesOf } from "./favorites.ts";
 import { FavoritesSection } from "./Favorites.tsx";
 import { collapseAllTrees } from "./tree-model.ts";
-import { currentSelection } from "./tree-selection.ts";
+
+const idOf = (doc: DocumentRef) => doc.id;
+const allFavorites = (app: AppApi, docs: readonly DocumentRef[]) =>
+  docs.every((doc) => favoritesOf(app).has(doc.id));
 
 export const documentTreePlugin = definePlugin({
   id: "document-tree",
@@ -63,18 +67,20 @@ export const documentTreePlugin = definePlugin({
       group: "favorite",
       order: 5,
       run: (doc) => void favoritesOf(app).toggle(doc.id),
-    });
-    // While several rows are selected in a tree. Named "Delete" so it is found as the single
-    // document's "Delete document" is.
-    ctx.commands.register({
-      id: "document-tree.trashSelection",
-      title: "Delete selected documents",
-      paletteTitle: (app) => `Move ${currentSelection(app)?.count ?? 0} documents to trash`,
-      group: "Document",
-      bindable: false,
-      icon: createElement(Delete2Regular),
-      when: (app) => currentSelection(app) !== null,
-      run: ({ app }) => currentSelection(app)?.trash(),
+      // Adds them all unless every one is a favorite already.
+      many: {
+        label: (docs) =>
+          allFavorites(app, docs)
+            ? `Remove ${docs.length} documents from favorites`
+            : `Add ${docs.length} documents to favorites`,
+        run(docs) {
+          const on = !allFavorites(app, docs);
+          favoritesOf(app).setAll(docs.map(idOf), on);
+          app.notify({
+            title: `${docs.length} documents ${on ? "added to" : "removed from"} favorites`,
+          });
+        },
+      },
     });
     ctx.commands.register({
       id: "document-tree.collapseAll",

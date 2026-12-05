@@ -11,18 +11,18 @@ const LABELS: Record<Mode, string> = {
   "visual-line": "V-LINE",
 };
 
-// The mode, and the keys of a command not finished yet, at the bottom of the page.
+// The mode, with the keys of a command not finished yet or what a `:` command said.
 export function Indicator({ editor }: { editor: Editor }) {
   const shown = useEditorState({
     editor,
     selector: ({ editor }) => {
-      const { state } = editor;
-      if (!editor.isEditable || !vimKey.getState(state)) return null;
-      return `${modeOf(state)} ${vimKey.getState(state)?.pending ?? ""}`;
+      const value = vimKey.getState(editor.state);
+      if (!editor.isEditable || !value) return null;
+      return { mode: modeOf(editor.state), pending: value.pending, message: value.message };
     },
   });
   if (!shown) return null;
-  const [mode, pending] = shown.split(" ") as [Mode, string];
+  const { mode, pending, message } = shown;
   return (
     // Sticks to the bottom of the scroll container without taking room in it.
     <div className="pointer-events-none sticky bottom-0 z-20 h-0 shrink-0">
@@ -31,7 +31,7 @@ export function Indicator({ editor }: { editor: Editor }) {
         data-testid="vim-mode"
         className="absolute right-3 bottom-3 flex items-center gap-2 rounded-md bg-elevated px-2 py-1 font-mono text-[11px] leading-none text-gray-600 shadow-popover"
       >
-        {pending && <span className="text-gray-900">{pending}</span>}
+        {(pending || message) && <span className="text-gray-900">{pending || message}</span>}
         <span className={mode === "normal" ? "" : "text-blue-700"}>{LABELS[mode]}</span>
       </output>
     </div>
