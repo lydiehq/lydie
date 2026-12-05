@@ -1,0 +1,39 @@
+{
+  "name": "@lydie/clipper",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "bun scripts/build.ts --watch",
+    "build": "bun scripts/build.ts",
+    "test": "bun test",
+    "typecheck": "bun check",
+    "test:e2e": "bun run build && LYDIE_E2E=1 bun test --timeout 60000 ./e2e/*.e2e.ts"
+  },
+  "dependencies": {
+    "@lydie/contract": "workspace:*",
+    "@lydie/editor": "workspace:*",
+    "@lydie/markdown": "workspace:*",
+    "@lydie/ui": "workspace:*",
+    "defuddle": "0.19.13",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@babel/core": "catalog:",
+    "@happy-dom/global-registrator": "^21.0.4",
+    "@rolldown/plugin-babel": "catalog:",
+    "@tailwindcss/vite": "catalog:",
+    "@types/bun": "catalog:",
+    "@types/chrome": "^0.3.9",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "babel-plugin-react-compiler": "catalog:",
+    "playwright": "^1.65.1",
+    "tailwindcss": "catalog:",
+    "vite": "catalog:"
+  }
+}

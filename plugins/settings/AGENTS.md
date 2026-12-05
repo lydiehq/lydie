@@ -50,7 +50,8 @@ per device via `app.plugins`, applied on reload), Agents & API (local MCP server
 workspaces, hosted MCP URL with copyable client configs (`mcp-snippets.ts`: API token or OAuth),
 connected OAuth apps with Disconnect, hosted API URL, personal API tokens of the hosted workspace:
 create with access (read and write, read only, or add to the inbox only: `inbox:write`) and
-expiry, secret shown once and filled into the configs, revoke), Import and export
+expiry, secret shown once and filled into the configs, with a clipper key (`encodeClipperKey`) for
+an inbox-only token, revoke), Import and export
 (`pages/ImportExport.tsx`, `/settings/import-export`; Import: the `importer` contributions by
 `order`, each with Import, which opens `ImportDialog.tsx` in the page (not an overlay; the open
 importer is the page's path, `/settings/import-export/notion`, so Home can open one directly): the

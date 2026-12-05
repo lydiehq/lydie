@@ -1,5 +1,5 @@
-import { parseHtml } from "@lydie/editor";
-import { assignBlockId, extract, parse, save, serialize } from "@lydie/markdown";
+import { htmlToMarkdown } from "@lydie/editor";
+import { assignBlockId, extract, parse, save } from "@lydie/markdown";
 import type { ParseResult } from "@lydie/markdown";
 import type {
   AnyExtension,
@@ -10,18 +10,6 @@ import type {
 } from "@lydie/plugin-api";
 
 import type { ContributionRegistry } from "./contributions.ts";
-
-// The editor's images are blocks; Markdown's are inline (LYD-156). An image among blocks goes in a
-// paragraph of its own, which is what `![](src)` on its own line reads back as.
-function inlineImages(node: JSONContent): JSONContent {
-  if (!node.content) return node;
-  const content = node.content.map((child) =>
-    child.type === "image" && node.type !== "paragraph"
-      ? { type: "paragraph", content: [child] }
-      : inlineImages(child),
-  );
-  return { ...node, content };
-}
 
 // Markdown folds a callout with "+"/"-", the editor with "open"/"closed" (LYD-156; the hosted
 // codec maps them the same way). @lydie/markdown's importDoc maps them back on save.
@@ -61,10 +49,7 @@ export function createEditorFacilities(contributions: ContributionRegistry): Edi
           : ((original as ParsedDocument).source as ParseResult);
       return save({ original: base, doc: content as { type: string } }).source;
     },
-    fromHtml(html) {
-      const dom = new DOMParser().parseFromString(html, "text/html");
-      return serialize(inlineImages(parseHtml(dom.body)) as { type: string });
-    },
+    fromHtml: htmlToMarkdown,
     splitFrontmatter(markdown) {
       const result = parse(markdown);
       const start = result.frontmatter?.to ?? 0;
