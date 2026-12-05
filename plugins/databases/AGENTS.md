@@ -306,6 +306,14 @@ Obsidian and read by the file bridge) set nothing off.
 - An embed that names a chart view (`![[Books.base#Pages per month]]`) is a dashboard card
   (`data-embed-card`, `DatabaseScreen`'s `card` header: the view's name, the collection as a link,
   "Open ↗" on hover) with no tabs, toolbar or chips, so cards sit side by side in columns.
+- `row-menu.tsx`: the right-click menu on a page in the table, board, list and calendar (also
+  the menu key / Shift+F10 on a focused row, card or item): "Open" (`peekRow`), "Open as full
+  page", "Open in new tab", "Duplicate", what other plugins add to a document's menu
+  (`documentMenu`), "Move to trash" (`database.duplicateRows` / `deleteRows`, one undo step each).
+  On a row picked with others in the table it acts on every picked row (new tabs, duplicate,
+  trash); on any other row the picks go. Board, list and calendar mark their items with
+  `data-menu-row` / `data-menu-title` and put `rowMenuHandlers` on the container; inside a text
+  field the browser's own menu stays.
 - `ViewTabs.tsx` (add/rename/duplicate/export as CSV/change type/delete/drag to reorder; a view's menu has no
   button, so nothing appears on the open tab: it opens on right-click, a click on the open tab, or
   Shift+F10 / the menu key, and starts with the view's name as a field, saved as the menu closes; "New view" lists the
@@ -411,7 +419,7 @@ chip, invisible hit areas) and takes the shared recipes (`buttonStyles`, `Checkb
 
 ## Tests
 
-`bun test` (DOM preload from `@lydie/ui`'s `test/setup.ts`, see `bunfig.toml`): automation
+`bun test` (DOM preload from `@lydie/ui`'s `test/setup.ts`, see `bunfig.toml`): the row menu, automation
 sentences and editor model, the head's fold (`collapse-model`), filter model, chips model, overlays, implied values, slash items, starters, templates and the "New" menu, cell values (paste parsing, fill), calendar arithmetic,
 columns/items/summaries/windowing, CSV import/export (`table-import`, `table-export`, `table-plan`). End to end:
 `apps/web/e2e/databases.e2e.ts` and `databases-perf.e2e.ts` (`bun run test:e2e:databases` in
