@@ -408,6 +408,57 @@ describe("navigation", () => {
   });
 });
 
+describe("block handle", () => {
+  async function handleBox() {
+    const handle = page.getByRole("button", { name: "Block options" });
+    await handle.waitFor();
+    return (await handle.boundingBox())!;
+  }
+
+  // Comes in from the window's left edge along the row, as a pointer crossing the margin does,
+  // then goes on to the handle, which has to stay where it was, and deletes its block from the
+  // handle's menu.
+  async function deleteFrom(x: number, y: number) {
+    await page.mouse.move(5, y);
+    await page.mouse.move(x, y, { steps: 8 });
+    const at = await handleBox();
+    const end = { x: at.x + at.width / 2, y: at.y + at.height / 2 };
+    for (let i = 1; i <= 8; i++) {
+      await page.mouse.move(x + ((end.x - x) * i) / 8, y + ((end.y - y) * i) / 8);
+      expect(await handleBox()).toEqual(at);
+    }
+    await page.mouse.click(end.x, end.y);
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+  }
+
+  test("is on the list item on the pointer's row, from the margin and for a nested item", async () => {
+    await createDoc(page, "Lists", "- Fruit");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("Apple", { delay: 10 });
+    await page.keyboard.press("Enter");
+    // An empty item's Enter takes it out a level.
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Bread", { delay: 10 });
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Butter", { delay: 10 });
+    const editor = activeEditor(page);
+    const line = async (text: string) =>
+      (await editor.getByText(text, { exact: true }).boundingBox())!;
+
+    // Left of the list, in the page margin.
+    const list = (await editor.getByRole("list").first().boundingBox())!;
+    const bread = await line("Bread");
+    await deleteFrom(list.x - 10, bread.y + bread.height / 2);
+    await editor.getByText("Bread", { exact: true }).waitFor({ state: "detached" });
+
+    const apple = await line("Apple");
+    await deleteFrom(apple.x + 10, apple.y + apple.height / 2);
+    await editor.getByText("Apple", { exact: true }).waitFor({ state: "detached" });
+    for (const text of ["Fruit", "Butter"]) await editor.getByText(text, { exact: true }).waitFor();
+  });
+});
+
 describe("settings", () => {
   test("reduce motion stops animations and transitions, also after a reload", async () => {
     // Elements on the page whose transition or animation takes time.
