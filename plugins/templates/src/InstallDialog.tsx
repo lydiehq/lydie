@@ -1,5 +1,5 @@
 // "Open in Lydie" for a template (`/template/<slug>`): what it adds, where, and Add.
-import { templateSummary, useApp } from "@lydie/plugin-api";
+import { templateSummary, useApp, useWorkspaceName } from "@lydie/plugin-api";
 import type { TemplateSummary } from "@lydie/plugin-api";
 import { useAccount } from "@lydie/plugin-api/hosted";
 import type { HostedWorkspaceSummary, LocalWorkspaceSummary } from "@lydie/plugin-api/hosted";
@@ -44,6 +44,7 @@ export function contentsOf(bundle: TemplateBundle): string[] {
 
 export function InstallDialog({ close, props }: { close: () => void; props: unknown }) {
   const app = useApp();
+  const workspaceName = useWorkspaceName();
   const { api, state } = useAccount();
   const { slug } = (props ?? {}) as Partial<InstallProps>;
   const summary: TemplateSummary | null = slug ? templateSummary(slug) : null;
@@ -107,7 +108,7 @@ export function InstallDialog({ close, props }: { close: () => void; props: unkn
     );
   }
 
-  const choices: Choice[] = [{ key: "here", name: app.workspace.workspaceName }, ...others];
+  const choices: Choice[] = [{ key: "here", name: workspaceName }, ...others];
   const choice = choices.find((c) => c.key === picked) ?? choices[0]!;
 
   const cancel = () => {

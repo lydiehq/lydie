@@ -192,8 +192,10 @@ LayerDef { id, component }   // over the whole window, always there (docked chat
 DRAG_TYPES { doc, tab }    // drag-and-drop MIME types shared with the host
 
 // React (src/react.tsx)
-useBackend, useApp, useWorkspace, useWorkspaceImage() (the synced workspace's picture, live; null:
-the generated one), useQuery(name, params | null), useQuerySelect(name, params, select),
+useBackend, useApp, useWorkspace, useWorkspaceName() (the workspace's name, live for a synced one;
+`info.workspaceName` is the name the window opened with: show this one), useWorkspaceImage() (the
+synced workspace's picture, live; null: the generated one), useQuery(name, params | null),
+useQuerySelect(name, params, select),
 useOps() (records on the tab's / active tab's undo scope), useHistory(scope?), useStatus(),
 <Portal container> (render into another element; plugins do not import react-dom),
 useTab(), useActiveTab(), useTabState(key, initial) (the tab's persisted state bag),

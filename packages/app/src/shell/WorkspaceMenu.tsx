@@ -1,4 +1,9 @@
-import { ContributionBoundary, useContributions, useWorkspaceImage } from "@lydie/plugin-api";
+import {
+  ContributionBoundary,
+  useContributions,
+  useWorkspaceImage,
+  useWorkspaceName,
+} from "@lydie/plugin-api";
 import { Button, Dialog, Popover, SpaceIcon } from "@lydie/ui";
 import { useRef, useState } from "react";
 import type { CSSProperties } from "react";
@@ -14,7 +19,7 @@ export function WorkspaceMenu({ style }: { style?: CSSProperties }) {
   );
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const name = host.backend.info.workspaceName;
+  const name = useWorkspaceName();
   const image = useWorkspaceImage();
   return (
     <>
