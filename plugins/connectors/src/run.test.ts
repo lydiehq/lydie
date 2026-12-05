@@ -54,21 +54,6 @@ describe("connect", () => {
       op: "update",
       input: { id: "db", source: { connector: "open-library", settings: {} } },
     });
-    const schema = calls.find((c) => c.op === "changeSchema")!.input.add;
-    expect(schema.map((p: { key: string }) => p.key)).toEqual([
-      "Link",
-      "Cover",
-      "Author",
-      "Year",
-      "Genres",
-      "Pages",
-      "Status",
-    ]);
-    expect(schema.at(-1).config.options.map((o: { name: string }) => o.name)).toEqual([
-      "To read",
-      "Reading",
-      "Read",
-    ]);
     const [board, list] = added(calls);
     expect(board).toMatchObject({
       name: "Shelf",

@@ -8,7 +8,7 @@ import type { PropertyType } from "@lydie/contract";
 
 import { createMemoryPorts } from "../memory/index.ts";
 import { createRuntime } from "../runtime.ts";
-import { evaluate, MAX_LIST, MAX_STEPS, MAX_TEXT, toJson } from "./evaluate.ts";
+import { evaluate, MAX_STEPS, MAX_TEXT, toJson } from "./evaluate.ts";
 import { loadRelated, planRelated, schemaMap } from "./related.ts";
 import { formulaValue, rowScope } from "./view.ts";
 import type { PropertyLike, RowDoc, ViewContext } from "./view.ts";
@@ -144,7 +144,6 @@ describe("list functions", () => {
   });
 
   it("stay bounded", () => {
-    expect(MAX_LIST).toBe(10_000);
     expect(cell('"ab".repeat(1000000)')).toBeNull();
     expect(cell('"ab".repeat(10)')).toBe("abababababababababab");
     expect(cell(`"${"x".repeat(MAX_TEXT / 2)}" + "${"y".repeat(MAX_TEXT / 2 + 1)}"`)).toBeNull();

@@ -169,6 +169,34 @@ export async function createDoc(page: Page, title: string, body?: string) {
   await treeItem(page, title).first().waitFor();
 }
 
+// The stored Markdown of the documents titled `title` (the e2e build exposes the host).
+async function savedMarkdown(page: Page, title: string): Promise<string[]> {
+  return await page.evaluate(async (title) => {
+    const { host } = (window as any).__lydie;
+    const entries: { id: string; title: string }[] = await host.backend.query("doc.tree", {
+      workspaceId: host.app.workspace.workspaceId,
+    });
+    const docs = await Promise.all(
+      entries
+        .filter((entry) => entry.title === title)
+        .map((entry) => host.backend.query("doc.get", { id: entry.id, includeBody: true })),
+    );
+    return docs.map(([doc]) => doc?.body?.markdown ?? "");
+  }, title);
+}
+
+// Waits until the editor's debounced save has stored `text` in the document titled `title`.
+// Letters and digits only, so Markdown escaping and syntax do not matter.
+export async function untilSaved(page: Page, title: string, text: string, timeoutMs = 5000) {
+  const plain = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, "");
+  const wanted = plain(text);
+  await until(
+    async () => (await savedMarkdown(page, title)).some((md) => plain(md).includes(wanted)),
+    timeoutMs,
+    `"${text}" saved in ${title}`,
+  );
+}
+
 export async function screenshot(page: Page, name: string) {
   await page.screenshot({ path: `/tmp/lydie-web-${name}.png` });
 }

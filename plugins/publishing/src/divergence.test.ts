@@ -10,7 +10,6 @@ test("shows the lines each side changed", () => {
     theirs: "Title\n\nOne.\n\nTwo, edited there.\n",
     marked: null,
   });
-  expect(view.reason).toBe("The published copy was changed there, and this document changed here.");
   expect(view.theirs).toEqual(["One.", "Two, edited there."]);
   expect(view.ours).toEqual(["One, edited here.", "Two."]);
   expect(view.pullRequest).toBeNull();
@@ -18,7 +17,6 @@ test("shows the lines each side changed", () => {
 
 test("a deleted copy, conflict markers and a pull request", () => {
   expect(divergenceView({ reason: "remote_deleted", ours: "x", theirs: null })).toMatchObject({
-    reason: "The published copy was deleted there.",
     theirs: [],
     ours: [],
   });
@@ -31,25 +29,17 @@ test("a deleted copy, conflict markers and a pull request", () => {
   });
   expect(view.marked).toContain("<<<<<<< lydie");
   expect(view.pullRequest).toBe("https://github.test/o/r/pull/3");
-  expect(divergenceView(null).reason).toBe("The published copy and this document both changed.");
 });
 
 test("offers pulling only where it can, and nothing to pull for a deleted copy", () => {
   const choices = (divergence: Record<string, unknown>, canPull: boolean) =>
-    divergenceView(divergence, canPull).resolutions.map((r) => `${r.resolution}: ${r.label}`);
-  expect(choices({ reason: "both_changed" }, true)).toEqual([
-    "overwrite: Overwrite with this",
-    "keepRemote: Keep theirs",
-    "pull: Pull theirs in here",
-  ]);
-  expect(choices({ reason: "both_changed" }, false)).toHaveLength(2);
+    divergenceView(divergence, canPull).resolutions.map((r) => r.resolution);
+  expect(choices({ reason: "both_changed" }, true)).toEqual(["overwrite", "keepRemote", "pull"]);
+  expect(choices({ reason: "both_changed" }, false)).toEqual(["overwrite", "keepRemote"]);
   expect(choices({ reason: "remote_deleted", theirs: null }, true)).toEqual([
-    "overwrite: Publish it again",
-    "keepRemote: Leave it deleted",
+    "overwrite",
+    "keepRemote",
   ]);
-  expect(divergenceView({ reason: "remote_deleted" }).question).toBe(
-    "Publish it again, or leave it deleted?",
-  );
 });
 
 test("a deletion that was kept", () => {

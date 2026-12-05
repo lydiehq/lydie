@@ -36,7 +36,8 @@ describe("diff", () => {
     b.splice(10000, 1, "changed");
     const t0 = performance.now();
     expect(diff(a, b)).toEqual([{ aStart: 10000, aEnd: 10001, bStart: 10000, bEnd: 10001 }]);
-    expect(performance.now() - t0).toBeLessThan(200);
+    // Loose on purpose: only quadratic behaviour (seconds here) should fail, not a slow runner.
+    expect(performance.now() - t0).toBeLessThan(2000);
   });
 });
 

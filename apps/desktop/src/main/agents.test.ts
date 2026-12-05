@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import type { WorkspaceChange } from "@lydie/agents";
 import { agentsService } from "@lydie/agents/service";
 import type { ChatMessage, ChatState, ChatSummary } from "@lydie/agents/service";
 
@@ -26,6 +27,7 @@ import {
   registerAgentsService,
 } from "./agents.ts";
 import { ServiceRegistry } from "./services.ts";
+import { until } from "./test-wait.ts";
 import { VaultManager } from "./vaults.ts";
 
 const FAKE = join(import.meta.dir, "../../../../packages/agents/test/fake-agent.ts");
@@ -184,7 +186,7 @@ test("a chat's MCP server answers its own token only, and reports the session", 
 
 test("a chat hears of the pages an agent session changes, not of the person's own", async () => {
   const { host, dataDir } = await setup();
-  const seen: unknown[] = [];
+  const seen: WorkspaceChange[] = [];
   const off = (await chatHost(host, dataDir)).changes((change) => void seen.push(change));
   const { workspaceId } = host.vault;
   await host.backend.execute("doc.create", { workspaceId, title: "Mine" });
@@ -202,9 +204,11 @@ test("a chat hears of the pages an agent session changes, not of the person's ow
     parentId: collection.database.id,
     title: "Dune",
   });
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  const heard = (docId: string, change: string) =>
+    seen.some((c) => c.docId === docId && c.change === change);
+  await until(() => heard(made.id, "trashed") && heard(row.id, "created"));
   off();
-  expect(seen.filter((c) => (c as { docId: string }).docId === made.id)).toEqual([
+  expect(seen.filter((c) => c.docId === made.id)).toEqual([
     { sessionId: "s1", docId: made.id, change: "created", rowOf: null },
     { sessionId: "s1", docId: made.id, change: "edited", rowOf: null },
     { sessionId: "s1", docId: made.id, change: "trashed", rowOf: null },

@@ -1,48 +1,54 @@
-import { expect, it } from "bun:test";
+import { afterEach, expect, it } from "bun:test";
 
+import type { Store } from "@lydie/store";
+import { openNodeStore } from "@lydie/store/node";
+
+import { removeTempDatabases, tempDatabase } from "../../test/temp.ts";
 import { MARKDOWN_EXTRACT_VERSION, reextractIfStale } from "./extract.ts";
 
-function fakes(stored: string | null) {
-  const meta = new Map<string, string>();
-  if (stored !== null) meta.set("extract_version", stored);
+const stores: Store[] = [];
+
+afterEach(async () => {
+  for (const store of stores.splice(0)) await store.close();
+  await removeTempDatabases();
+});
+
+async function setup(stored: string | null) {
+  const store = await openNodeStore({ path: tempDatabase() });
+  stores.push(store);
+  if (stored !== null) await store.meta.set("extract_version", stored);
   const runs: string[] = [];
-  const store = {
-    meta: {
-      get: async (key: string) => meta.get(key) ?? null,
-      set: async (key: string, value: string) => void meta.set(key, value),
-    },
-  };
   const runtime = {
     reindexBodies: async (workspaceId: string) => {
       runs.push(workspaceId);
       return { documents: 0 };
     },
   };
-  return { store, runtime, runs, meta };
+  return { store, runtime, runs };
 }
 
 it("re-extracts a database indexed by another version, then records this one", async () => {
-  const { store, runtime, runs, meta } = fakes("0");
+  const { store, runtime, runs } = await setup("0");
   expect(await reextractIfStale(store, runtime, "ws")).toBe(true);
   expect(runs).toEqual(["ws"]);
-  expect(meta.get("extract_version")).toBe(MARKDOWN_EXTRACT_VERSION);
+  expect(await store.meta.get("extract_version")).toBe(MARKDOWN_EXTRACT_VERSION);
   expect(await reextractIfStale(store, runtime, "ws")).toBe(false);
   expect(runs).toEqual(["ws"]);
 });
 
 it("re-extracts a database from before versions were recorded", async () => {
-  const { store, runtime, runs } = fakes(null);
+  const { store, runtime, runs } = await setup(null);
   expect(await reextractIfStale(store, runtime, "ws")).toBe(true);
   expect(runs).toEqual(["ws"]);
 });
 
 it("keeps the old version when re-extracting fails, so the next open tries again", async () => {
-  const { store, meta } = fakes("0");
+  const { store } = await setup("0");
   const failing = {
     reindexBodies: async () => {
       throw new Error("locked");
     },
   };
   await expect(reextractIfStale(store, failing, "ws")).rejects.toThrow("locked");
-  expect(meta.get("extract_version")).toBe("0");
+  expect(await store.meta.get("extract_version")).toBe("0");
 });

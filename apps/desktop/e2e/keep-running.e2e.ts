@@ -37,9 +37,13 @@ let child: ChildProcess;
 let output = "";
 let exited: Promise<number | null>;
 
-async function launch(args: string[] = []): Promise<Page> {
+async function launch(args: string[] = [], launchEnv = env): Promise<Page> {
   output = "";
-  app = await electron.launch({ executablePath: electronBinary, args: [mainScript, ...args], env });
+  app = await electron.launch({
+    executablePath: electronBinary,
+    args: [mainScript, ...args],
+    env: launchEnv,
+  });
   child = app.process();
   child.stdout?.on("data", (chunk) => (output += String(chunk)));
   child.stderr?.on("data", (chunk) => (output += String(chunk)));
@@ -54,12 +58,13 @@ const windowCount = () =>
 
 // As the window's close button does.
 async function closeLastWindow() {
-  expect(await windowCount()).toBe(1);
+  expect(await poll(windowCount, (count) => count === 1)).toBe(1);
   await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.close());
 }
 
 async function staysWithoutWindows() {
-  expect(await poll(windowCount, (count) => count === 0)).toBe(0);
+  expect(await poll(windowCount, (count) => count === 0, 15_000)).toBe(0);
+  // Proves the app does not exit, so there is no outcome to wait for.
   await sleep(1000);
   expect(child.exitCode).toBeNull();
 }
@@ -85,6 +90,18 @@ const pressTrayItem = (label: string) =>
 // The exit code of an app that quits by itself, or "running".
 const exitCode = () => Promise.race([exited, sleep(20_000).then(() => "running" as const)]);
 
+// A crash shows only as an exit code (on Windows the low byte of an NTSTATUS), so say what the
+// app printed before it.
+// `closedDatabases`: false when the vault closed with its window, long before the quit.
+async function quitsCleanly({ closedDatabases = true } = {}) {
+  const code = await exitCode();
+  if (code !== 0) {
+    console.error(`[e2e] the app ended with ${code} (signal ${child.signalCode}):\n${output}`);
+  }
+  expect(code).toBe(0);
+  if (closedDatabases) expect(output).toContain("[lydie] databases closed");
+}
+
 describe.skipIf(process.platform === "darwin" || !existsSync(join(webDist, "index.html")))(
   "staying in the tray",
   () => {
@@ -104,8 +121,7 @@ describe.skipIf(process.platform === "darwin" || !existsSync(join(webDist, "inde
     it("is off by default: closing the last window quits", async () => {
       await launch([`--open-folder=${folder}`]);
       await closeLastWindow();
-      expect(await exitCode()).toBe(0);
-      expect(output).toContain("[lydie] databases closed");
+      await quitsCleanly();
     });
 
     it("turned on in Settings, the tray icon has the menu", async () => {
@@ -184,18 +200,28 @@ describe.skipIf(process.platform === "darwin" || !existsSync(join(webDist, "inde
 
     it("Quit Lydie closes the databases and ends the app", async () => {
       await pressTrayItem("Quit Lydie");
-      expect(await exitCode()).toBe(0);
-      expect(output).toContain("[lydie] databases closed");
+      await quitsCleanly();
     });
 
     it("is remembered, quits with no window open, and turning it off applies at once", async () => {
-      await launch();
+      // A profile of its own where it was turned on before, so this does not build on the tests
+      // above.
+      const own = join(base, "remembered");
+      const ownFolder = join(own, "vault");
+      await mkdir(ownFolder, { recursive: true });
+      await writeFile(join(ownFolder, "Note.md"), "Hello.\n");
+      await mkdir(join(own, "user-data"));
+      await writeFile(join(own, "user-data", "state.json"), JSON.stringify({ keepRunning: true }));
+      const ownEnv = { ...env, LYDIE_USER_DATA: join(own, "user-data") };
+      const args = [`--open-folder=${ownFolder}`];
+
+      await launch(args, ownEnv);
       await closeLastWindow();
       await staysWithoutWindows();
       await app!.evaluate(({ app }) => app.quit()).catch(() => {});
-      expect(await exitCode()).toBe(0);
+      await quitsCleanly({ closedDatabases: false });
 
-      const page = await launch();
+      const page = await launch(args, ownEnv);
       const states = await page.evaluate(async () => {
         const control = (window as unknown as { lydiePlatform: Platform }).lydiePlatform
           .keepRunning!;
@@ -205,8 +231,7 @@ describe.skipIf(process.platform === "darwin" || !existsSync(join(webDist, "inde
       });
       expect(states).toEqual([true, false]);
       await closeLastWindow();
-      expect(await exitCode()).toBe(0);
-      expect(output).toContain("[lydie] databases closed");
+      await quitsCleanly();
     });
   },
 );

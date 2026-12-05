@@ -390,6 +390,11 @@ hosted core (which runs these handlers).
 - Renaming an option (`database.updateOption`) renames it in the collection's automations too
   (`renameAutomationValues`: triggers on that property, values its page actions set), in the same
   undo step. Buttons and actions on other collections' pages keep the old name (follow-up).
+- It renames it in the collection's filter and in its views' filters and groups as well
+  (`renameFilterValues`). Expressions, and filters of relations in other collections
+  (`relation.filter`; editing those needs access there), keep the old name.
+- A status option joins the end of its group (`optionIndex` in the contract: To-do for a value that
+  was not an option), so sorting follows the order the groups are shown in.
 - `database.pressButton` (composite) runs the button's actions with `ctx.runActions`, labelled
   `kind: "button"`.
 - Views: a button has no value (`cellValue` null); a view that sorts, filters or groups by one runs

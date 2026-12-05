@@ -1,6 +1,7 @@
 // What a closed vault still holds. On Windows a file or folder with an open handle cannot be
 // deleted or moved, so `close()` must have let go of everything when it resolves: the database, the
-// watcher, version history, git. Elsewhere this passes whatever is open.
+// watcher, version history, git. Elsewhere an open file can be deleted, so the tests prove nothing
+// there and run on Windows only.
 import { afterEach, expect, test } from "bun:test";
 import { readdirSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -12,6 +13,8 @@ import type { OpenVaultOptions, Vault } from "./vault.ts";
 process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 
 afterEach(cleanup);
+
+const onWindows = test.skipIf(process.platform !== "win32");
 
 // Deletes `root` at once, without retries. Returns what could not be deleted, and why.
 function held(root: string): string[] {
@@ -63,7 +66,7 @@ async function heldAfter(
 }
 
 // What the tests below look for can be seen: without it they would pass whatever `close()` does.
-test.skipIf(process.platform !== "win32")("an open vault holds its database", async () => {
+onWindows("an open vault holds its database", async () => {
   const dataDir = tempDir("lydie-db-");
   const vault = await openTestVault(fixtureVault({ "A.md": "a\n" }), {
     databasePath: join(dataDir, "workspace.sqlite"),
@@ -72,15 +75,15 @@ test.skipIf(process.platform !== "win32")("an open vault holds its database", as
   await vault.close();
 });
 
-test("the database and snapshots are free once the vault is closed", async () => {
+onWindows("the database and snapshots are free once the vault is closed", async () => {
   expect(await heldAfter({}, work)).toEqual([]);
 });
 
-test("a vault closed right after opening holds nothing", async () => {
+onWindows("a vault closed right after opening holds nothing", async () => {
   expect(await heldAfter({ watch: true, indexInBackground: true }, async () => {})).toEqual([]);
 });
 
-test("a watched folder is free once the vault is closed", async () => {
+onWindows("a watched folder is free once the vault is closed", async () => {
   const use = async (vault: Vault, folder: string) => {
     await work(vault);
     writeFileSync(join(folder, "Outside.md"), "by another program\n");
@@ -88,10 +91,13 @@ test("a watched folder is free once the vault is closed", async () => {
   expect(await heldAfter({ watch: true }, use)).toEqual([]);
 });
 
-test.skipIf(!(await gitAvailable()))("git has finished once the vault is closed", async () => {
-  const use = async (vault: Vault) => {
-    await vault.setSettings({ versionHistory: "git" });
-    await work(vault);
-  };
-  expect(await heldAfter({ watch: true }, use)).toEqual([]);
-});
+test.skipIf(process.platform !== "win32" || !(await gitAvailable()))(
+  "git has finished once the vault is closed",
+  async () => {
+    const use = async (vault: Vault) => {
+      await vault.setSettings({ versionHistory: "git" });
+      await work(vault);
+    };
+    expect(await heldAfter({ watch: true }, use)).toEqual([]);
+  },
+);

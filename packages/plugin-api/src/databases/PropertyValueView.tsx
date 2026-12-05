@@ -2,7 +2,7 @@
 // per visible cell.
 import { docPath } from "@lydie/contract";
 import type { RelatedRow } from "@lydie/contract";
-import { Avatar, CheckboxMark, FileFilled, focusRingClass } from "@lydie/ui";
+import { Avatar, Button, CheckboxMark, CloseRegular, FileFilled, focusRingClass } from "@lydie/ui";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 
@@ -21,14 +21,43 @@ import {
   valueText,
 } from "./values.ts";
 
-export function OptionPill({ name, color }: { name: string; color?: string | undefined }) {
+export function OptionPill({
+  name,
+  color,
+  onRemove,
+}: {
+  name: string;
+  color?: string | undefined;
+  // An X inside the pill, in its colour (a picker's selected options).
+  onRemove?: () => void;
+}) {
   const tone = OPTION_COLORS[(color ?? "default") as keyof typeof OPTION_COLORS];
+  if (!onRemove) {
+    return (
+      <span
+        data-option={name}
+        className={`inline-flex max-w-full shrink-0 items-center truncate rounded px-1.5 text-xs leading-5 ${tone}`}
+      >
+        {name}
+      </span>
+    );
+  }
   return (
     <span
       data-option={name}
-      className={`inline-flex max-w-full shrink-0 items-center truncate rounded px-1.5 text-xs leading-5 ${tone}`}
+      className={`inline-flex max-w-full items-center gap-0.5 rounded pr-0.5 pl-1.5 text-xs leading-5 ${tone}`}
     >
-      {name}
+      <span className="truncate">{name}</span>
+      <Button
+        variant="ghost"
+        size="icon-2xs"
+        aria-label={`Remove ${name}`}
+        preventFocusOnPress
+        onPress={onRemove}
+        className="size-4 shrink-0 text-current opacity-60 hover:bg-gray-950/10 hover:text-current hover:opacity-100"
+      >
+        <CloseRegular aria-hidden className="size-3" />
+      </Button>
     </span>
   );
 }

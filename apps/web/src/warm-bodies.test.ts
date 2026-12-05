@@ -33,7 +33,15 @@ function fakeBackend(status: Partial<BackendStatus>) {
   };
 }
 
-const settle = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms));
+const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function until(done: () => boolean) {
+  const deadline = Date.now() + 3000;
+  while (!done()) {
+    if (Date.now() > deadline) throw new Error("timed out");
+    await settle(5);
+  }
+}
 
 test("waits for the first sync, then fetches the top level and recent pages one at a time", async () => {
   const fake = fakeBackend({ sync: "connecting", awaitingFirstSync: true });
@@ -48,15 +56,16 @@ test("waits for the first sync, then fetches the top level and recent pages one 
     },
   };
   warmBodies(fake.backend, collab);
-  await settle();
+  // Proves nothing is asked before the first sync; nothing to wait for.
+  await settle(20);
   expect(fake.asked).toEqual([]);
 
   fake.set({ sync: "synced", awaitingFirstSync: false });
   expect(fake.listeners.size).toBe(0);
-  await settle();
+  await until(() => warmed.length > 0);
   expect(warmed).toEqual(["a"]);
   release.shift()!();
-  await settle();
+  await until(() => warmed.length === 3);
   // Each page once, in order; the one already here does not hold up the next.
   expect(warmed).toEqual(["a", "b", "c"]);
 });
@@ -64,16 +73,19 @@ test("waits for the first sync, then fetches the top level and recent pages one 
 test("a page that does not arrive is given up on, and stopping ends the run", async () => {
   const fake = fakeBackend({ sync: "synced" });
   const warmed: string[] = [];
+  let stop = () => {};
   const collab = {
     warm(id: string) {
       warmed.push(id);
+      // Stopped while "b" is pending, so the run cannot have moved past it yet.
+      if (id === "b") stop();
       return new Promise<void>(() => {});
     },
   };
-  const stop = warmBodies(fake.backend, collab, { waitMs: 30 });
-  await settle(50);
+  stop = warmBodies(fake.backend, collab, { waitMs: 30 });
+  await until(() => warmed.length === 2);
   expect(warmed).toEqual(["a", "b"]);
-  stop();
+  // Longer than waitMs: proves "c" is never started.
   await settle(60);
   expect(warmed).toEqual(["a", "b"]);
 });

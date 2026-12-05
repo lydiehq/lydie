@@ -27,14 +27,16 @@ export function titleProperty(definition: DatabaseDefinition): DatabaseProperty 
   return definition.properties.find((p) => p.type === "title") ?? null;
 }
 
-// Every property in the view's order (title first), with visibility and width.
+// Every property in the view's order (title first), with visibility and width. A property the
+// view does not list is shown, except on a calendar, whose items stay a title until asked for more.
 export function allColumns(definition: DatabaseDefinition, view: DatabaseView): Column[] {
   const byId = new Map(definition.properties.map((p) => [p.id, p]));
   const listed = view.config.columns.filter((c) => byId.has(c.propertyId));
   const seen = new Set(listed.map((c) => c.propertyId));
+  const unlisted = view.type !== "calendar";
   const rest: ViewColumn[] = definition.properties
     .filter((p) => !seen.has(p.id))
-    .map((p) => ({ propertyId: p.id, visible: true }));
+    .map((p) => ({ propertyId: p.id, visible: unlisted }));
   const columns = [...listed, ...rest].map((c) => {
     const property = byId.get(c.propertyId)!;
     return {
@@ -50,6 +52,21 @@ export function allColumns(definition: DatabaseDefinition, view: DatabaseView): 
 
 export function visibleColumns(definition: DatabaseDefinition, view: DatabaseView): Column[] {
   return allColumns(definition, view).filter((c) => c.visible);
+}
+
+// What a calendar item shows under its title: not the date that places it, and no buttons, which
+// do not fit a day's cell.
+export function calendarColumns(
+  definition: DatabaseDefinition,
+  view: DatabaseView,
+  datePropertyId: string,
+): Column[] {
+  return visibleColumns(definition, view).filter(
+    (c) =>
+      c.property.type !== "title" &&
+      c.property.type !== "button" &&
+      c.property.id !== datePropertyId,
+  );
 }
 
 // The `columns` config after a change to one column (keeps every column listed so order sticks).

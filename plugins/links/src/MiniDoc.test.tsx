@@ -1,15 +1,24 @@
 import { describe, expect, test } from "bun:test";
 
-import type { ReactElement } from "react";
+import { isValidElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { MiniDoc } from "./MiniDoc.tsx";
 
-type Element = ReactElement<{ children?: unknown; style?: { flexGrow?: number } }>;
+type Props = { children?: ReactNode; style?: { flexGrow?: number } };
 
 const paragraph = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
 
+function flexGrows(node: ReactNode): number[] {
+  if (Array.isArray(node)) return node.flatMap(flexGrows);
+  if (!isValidElement(node)) return [];
+  const { props } = node as ReactElement<Props>;
+  const own = props.style?.flexGrow;
+  return [...(own === undefined ? [] : [own]), ...flexGrows(props.children)];
+}
+
 describe("MiniDoc", () => {
-  test("draws a column row with the editor's markup and widths", () => {
+  test("a column without a width takes the rest of the row", () => {
     const doc = MiniDoc({
       nodes: [
         {
@@ -20,15 +29,7 @@ describe("MiniDoc", () => {
           ],
         },
       ],
-    }) as Element;
-    const [blocks] = doc.props.children as [Element[]];
-    const row = blocks[0]!;
-    expect(row.props).toMatchObject({ "data-type": "column-list" });
-    const columns = row.props.children as Element[];
-    expect(columns.map((column) => column.props)).toMatchObject([
-      { "data-type": "column", style: { flexGrow: 40 } },
-      { "data-type": "column", style: { flexGrow: 60 } },
-    ]);
-    expect((columns[1]!.props.children as Element[])[0]!.type).toBe("p");
+    });
+    expect(flexGrows(doc)).toEqual([40, 60]);
   });
 });

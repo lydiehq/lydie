@@ -116,6 +116,7 @@ describe.each(implementations)("%s files", (_name, make) => {
     await watcher.close();
     seen.length = 0;
     await files.write("After.md", "x");
+    // Proves nothing is reported, so a short wait is all there is to do.
     await new Promise((r) => setTimeout(r, 100));
     expect(seen.filter((c) => c.type !== "rescan" && c.path === "After.md")).toEqual([]);
   });

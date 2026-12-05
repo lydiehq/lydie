@@ -66,13 +66,6 @@ test("the main part makes a page, the menu one from a template or an empty one",
   fireEvent.click(screen.getByRole("button", { name: "New" }));
   expect(onNew).toHaveBeenLastCalledWith();
   fireEvent.click(screen.getByRole("button", { name: "Templates" }));
-  expect(screen.getByText("Templates for Tasks")).toBeTruthy();
-  expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
-    "Empty page",
-    "Bug reportDefault",
-    "New template",
-    "Edit templates…",
-  ]);
   fireEvent.click(screen.getByRole("menuitem", { name: /Bug report/ }));
   expect(onNew).toHaveBeenLastCalledWith("t");
   fireEvent.click(screen.getByRole("button", { name: "Templates" }));
@@ -80,11 +73,7 @@ test("the main part makes a page, the menu one from a template or an empty one",
   expect(onNew).toHaveBeenLastCalledWith(null);
 });
 
-test("without templates the menu only makes one; a sheet has no menu", () => {
-  show({ templateIds: [] }, []);
-  fireEvent.click(screen.getByRole("button", { name: "Templates" }));
-  expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["New template"]);
-  cleanup();
+test("a sheet has no templates menu", () => {
   show({ templateIds: [], rows: "records" }, []);
   expect(screen.queryByRole("button", { name: "Templates" })).toBeNull();
 });

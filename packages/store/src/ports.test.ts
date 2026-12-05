@@ -115,8 +115,11 @@ test("the activity log's batch methods match latest, insert and update", async (
 });
 
 test("trash.list counts what went with each root and stops at the limit", async () => {
-  const { runtime } = await openTestStore();
-  const ops = runtime.ops;
+  const { store } = await openTestStore();
+  // Each delete a minute after the last, so the trash's order is theirs.
+  let minute = 0;
+  const clock = { now: () => new Date(Date.UTC(2026, 10, 13, 9, minute++)) };
+  const ops = createRuntime({ ...store.ports, actor: { type: "user", id: "u1" }, clock }).ops;
   const ids: string[] = [];
   for (let i = 0; i < 4; i++) {
     const root = await ops.doc.create({ workspaceId: "ws", title: `Root ${i}` });
@@ -129,11 +132,7 @@ test("trash.list counts what went with each root and stops at the limit", async 
   // Deleted on its own first: its own root in the trash, not counted with its parent's.
   const early = await ops.doc.create({ workspaceId: "ws", title: "Early", parentId: ids[3]! });
   await ops.doc.delete({ id: early.id });
-  await new Promise((r) => setTimeout(r, 2));
-  for (const id of ids) {
-    await ops.doc.delete({ id });
-    await new Promise((r) => setTimeout(r, 2));
-  }
+  for (const id of ids) await ops.doc.delete({ id });
   const all = await ops.trash.list({ workspaceId: "ws" });
   expect(all.items.map((i) => [i.title, i.descendantCount])).toEqual([
     ["Root 3", 4],

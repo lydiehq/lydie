@@ -56,7 +56,13 @@ function deferred() {
   return { promise, resolve };
 }
 
-const tick = () => new Promise((r) => setTimeout(r, 0));
+async function until(done: () => boolean) {
+  const deadline = Date.now() + 2000;
+  while (!done()) {
+    if (Date.now() > deadline) throw new Error("timed out");
+    await new Promise((r) => setTimeout(r, 1));
+  }
+}
 
 test("an attachment URL that arrives after the cancel is revoked, not shown", async () => {
   const revoke = spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
@@ -70,7 +76,8 @@ test("an attachment URL that arrives after the cancel is revoked, not shown", as
     );
     cancel();
     d.resolve("blob:late");
-    await tick();
+    // loadAttachmentUrl subscribed to this promise first, so its handler has run by now.
+    await d.promise;
     expect(shown).toEqual([]);
     expect(revoke).toHaveBeenCalledWith("blob:late");
   } finally {
@@ -87,18 +94,19 @@ test("an attachment URL is shown, then revoked on cancel; other URLs are left al
       "a",
       (url) => shown.push(url),
     );
-    await tick();
+    await until(() => shown.length === 1);
     expect(shown).toEqual(["blob:a"]);
     expect(revoke).not.toHaveBeenCalled();
     cancel();
     expect(revoke).toHaveBeenCalledWith("blob:a");
     revoke.mockClear();
+    const shownFile: (string | null)[] = [];
     const cancelFile = loadAttachmentUrl(
       async () => "file:///x.png",
       "b",
-      () => {},
+      (url) => shownFile.push(url),
     );
-    await tick();
+    await until(() => shownFile.length === 1);
     cancelFile();
     expect(revoke).not.toHaveBeenCalled();
   } finally {

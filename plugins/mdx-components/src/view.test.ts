@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { getLydieSchema } from "@lydie/plugin-api/editor";
 import type { ProseMirrorNode } from "@lydie/plugin-api/editor";
 
-import { sourceOf, startsLikeMdx } from "./view.ts";
+import { startsLikeMdx } from "./view.ts";
 
 test("a block starts like MDX when its whole source would, read from its start only", () => {
   const schema = getLydieSchema();
@@ -12,24 +12,21 @@ test("a block starts like MDX when its whole source would, read from its start o
   const br = () => schema.nodes.hardBreak!.create();
   const paragraph = (...content: ProseMirrorNode[]) =>
     schema.nodes.paragraph!.create(null, content);
-  const blocks = [
-    paragraph(text("import Chart, { Tabs }")),
-    paragraph(text("  "), text("exp"), text("ort const a = 1")),
-    paragraph(br(), text("import a")),
-    paragraph(raw('<Card\n  title="x"\n/>')),
-    paragraph(text("<card>")),
-    paragraph(text("Important")),
-    paragraph(text("      "), text("      "), text("<Tip>")),
-    paragraph(text("export")),
-    paragraph(text("plain text")),
-    schema.nodes.rawBlock!.create({ source: "<Note>" }),
-    schema.nodes.heading!.create({ level: 1 }, text("<Heading")),
-    schema.nodes.horizontalRule!.create(),
+  const blocks: [ProseMirrorNode, boolean][] = [
+    [paragraph(text("import Chart, { Tabs }")), true],
+    [paragraph(text("  "), text("exp"), text("ort const a = 1")), true],
+    [paragraph(br(), text("import a")), true],
+    [paragraph(raw('<Card\n  title="x"\n/>')), true],
+    [paragraph(text("<card>")), false],
+    [paragraph(text("Important")), false],
+    [paragraph(text("      "), text("      "), text("<Tip>")), true],
+    [paragraph(text("export")), false],
+    [paragraph(text("plain text")), false],
+    [schema.nodes.rawBlock!.create({ source: "<Note>" }), true],
+    [schema.nodes.heading!.create({ level: 1 }, text("<Heading")), false],
+    [schema.nodes.horizontalRule!.create(), false],
   ];
-  for (const block of blocks) {
-    const whole =
-      block.type.name === "rawBlock" ||
-      (block.type.name === "paragraph" && /^\s*(import\s|export\s|<[A-Z])/.test(sourceOf(block)));
-    expect([block.toString(), startsLikeMdx(block)]).toEqual([block.toString(), whole]);
+  for (const [block, mdx] of blocks) {
+    expect([block.toString(), startsLikeMdx(block)]).toEqual([block.toString(), mdx]);
   }
 });

@@ -289,6 +289,63 @@ describe("options and types", () => {
     ).toEqual(["drafting", "review"]);
   });
 
+  it("a renamed option keeps the filters and groups naming it, undone with the rename", async () => {
+    const f = await fixture();
+    const is = (value: string | string[], op: "eq" | "in" = "eq") =>
+      ({ type: "condition", propertyId: f.status.id, op, value }) as const;
+    const other = { type: "condition", propertyId: f.owner.id, op: "eq", value: "Done" } as const;
+    const view = (await f.ops.database.get({ id: f.db })).views[0]!;
+    await f.ops.database.update({ id: f.db, filter: is(["Done", "In progress"], "in") });
+    await f.ops.database.updateView({
+      id: view.id,
+      config: {
+        filter: { type: "group", combinator: "or", children: [is("Done"), other] },
+        groupBy: { propertyId: f.status.id, direction: "asc", collapsed: ["Done", null] },
+      },
+    });
+    const before = await f.ops.database.get({ id: f.db });
+    const done = before.properties
+      .find((p) => p.id === f.status.id)!
+      .config.options!.find((o) => o.name === "Done")!;
+    await f.ops.database.updateOption({
+      propertyId: f.status.id,
+      optionId: done.id,
+      name: "Shipped",
+    });
+    const after = await f.ops.database.get({ id: f.db });
+    expect(after.database.config.filter).toEqual(is(["Shipped", "In progress"], "in"));
+    const config = after.views.find((v) => v.id === view.id)!.config;
+    expect(config.filter).toEqual({
+      type: "group",
+      combinator: "or",
+      children: [is("Shipped"), other],
+    });
+    expect(config.groupBy?.collapsed).toEqual(["Shipped", null]);
+    await f.runtime.history.undo();
+    const undone = await f.ops.database.get({ id: f.db });
+    expect(undone.database.config).toEqual(before.database.config);
+    expect(undone.views.map((v) => v.config)).toEqual(before.views.map((v) => v.config));
+  });
+
+  it("a new status option joins the end of its group, so sorting follows the groups", async () => {
+    const f = await fixture();
+    const names = async () =>
+      (await f.ops.database.get({ id: f.db })).properties
+        .find((p) => p.id === f.status.id)!
+        .config.options!.map((o) => o.name);
+    await f.ops.database.setValues({
+      databaseId: f.db,
+      rowIds: [f.rows[0]!.id],
+      set: { [f.status.id]: "Blocked" },
+    });
+    expect(await names()).toEqual(["Not started", "Blocked", "In progress", "Done"]);
+    await f.ops.database.addOption({
+      propertyId: f.status.id,
+      option: { name: "In review", color: "purple", group: "inProgress" },
+    });
+    expect(await names()).toEqual(["Not started", "Blocked", "In progress", "In review", "Done"]);
+  });
+
   it("checks values against the type", async () => {
     const f = await fixture();
     const error = await f.ops.database

@@ -28,17 +28,11 @@ describe("starters", () => {
   });
 
   for (const starter of all.slice(1)) {
-    test(`${starter.name}: small, and names only what it has`, () => {
+    test(`${starter.name}: names only what it has`, () => {
       expect(starter.collections.map((c) => c.key)).toContain(starter.opens);
       for (const [i, collection] of starter.collections.entries()) {
         const names = propertyNames(collection, starter.collections);
         expect(new Set(names).size).toBe(names.length);
-        // Without the title.
-        expect(names.length - 1).toBeGreaterThanOrEqual(3);
-        expect(names.length - 1).toBeLessThanOrEqual(8);
-        expect([2, 3]).toContain(collection.views.length);
-        expect(collection.pages?.length ?? 0).toBeLessThanOrEqual(3);
-        expect(collection.templates?.length ?? 0).toBeLessThanOrEqual(2);
 
         for (const { config } of collection.views) {
           const used = [

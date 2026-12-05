@@ -4,13 +4,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createFileKv, HostedManager, nodeFetch } from "./hosted.ts";
+import { until } from "./test-wait.ts";
 
 const dirs: string[] = [];
+const kvs: ReturnType<typeof createFileKv>[] = [];
 afterEach(async () => {
-  // Let preference writes finish before removing their folder.
-  await Bun.sleep(20);
+  for (const kv of kvs.splice(0)) await kv.flush();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
+
+function fileKv(file: string) {
+  const kv = createFileKv(file);
+  kvs.push(kv);
+  return kv;
+}
 
 function memorySecrets(initial: Record<string, string> = {}) {
   const values = new Map(Object.entries(initial));
@@ -32,7 +39,7 @@ async function manager(options: {
 }) {
   const dir = mkdtempSync(join(tmpdir(), "lydie-hosted-"));
   dirs.push(dir);
-  const kv = createFileKv(join(dir, "account.json"));
+  const kv = fileKv(join(dir, "account.json"));
   if (options.preferred) await kv.set("lydie.scope", options.preferred);
   const secrets = memorySecrets(
     options.signedIn ? { [`lydie.session:${API}`]: JSON.stringify({ token: "t", user }) } : {},
@@ -85,8 +92,7 @@ describe("desktop window scopes", () => {
     expect(m.session.state.get().status).toBe("signed-in");
     // The server's answer arrives later and moves the session on.
     core.answer(Response.json({ message: "no" }, { status: 401 }));
-    await Bun.sleep(10);
-    expect(m.session.state.get().status).toBe("expired");
+    await until(() => m.session.state.get().status === "expired");
   });
 
   test("a folder window does not wait for the session at all", async () => {
@@ -164,7 +170,7 @@ describe("sign in with Google from the desktop app", () => {
       dataDir: dir,
       apiUrl: API,
       secrets: memorySecrets(),
-      kv: createFileKv(join(dir, "account.json")),
+      kv: fileKv(join(dir, "account.json")),
       // The core: exchanges the one-time token for a session.
       fetch: async (url, init) =>
         url.endsWith("/auth/one-time-token/verify") &&
@@ -183,7 +189,7 @@ describe("sign in with Google from the desktop app", () => {
     const opened: string[] = [];
     const m = googleManager(opened);
     const done = m.signInWith("google");
-    await Bun.sleep(0);
+    await until(() => opened.length > 0);
     expect(opened).toEqual([
       `${API}/v1/auth/social/google?return_to=${encodeURIComponent(RETURN)}`,
     ]);
@@ -195,7 +201,9 @@ describe("sign in with Google from the desktop app", () => {
   });
 
   test("an error, a cancel or a newer attempt ends the wait with its code", async () => {
-    const m = googleManager([]);
+    const opened: string[] = [];
+    const m = googleManager(opened);
+    const browserOpened = (count: number) => until(() => opened.length === count);
     const codeOf = (promise: Promise<unknown>) =>
       promise.then(
         () => "resolved",
@@ -203,17 +211,17 @@ describe("sign in with Google from the desktop app", () => {
       );
 
     const denied = codeOf(m.signInWith("google"));
-    await Bun.sleep(0);
+    await browserOpened(1);
     m.takeSignInLink(`${RETURN}?login_error=access_denied`);
     expect(await denied).toBe("access_denied");
 
     const cancelled = codeOf(m.signInWith("google"));
-    await Bun.sleep(0);
+    await browserOpened(2);
     m.cancelSignInWith();
     expect(await cancelled).toBe("cancelled");
 
     const first = codeOf(m.signInWith("google"));
-    await Bun.sleep(0);
+    await browserOpened(3);
     const second = m.signInWith("google");
     expect(await first).toBe("superseded");
     m.cancelSignInWith();

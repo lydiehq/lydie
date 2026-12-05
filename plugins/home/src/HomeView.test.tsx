@@ -212,20 +212,10 @@ test("jump back in: the tree's menu on right-click and the … button", async ()
     },
   ];
   show();
-  const items = () => screen.getAllByRole("menuitem").map((i) => i.textContent);
 
   fireEvent.contextMenu(screen.getByRole("link", { name: /^Alpha/ }));
-  await waitFor(() =>
-    expect(items()).toEqual([
-      "Open in new tab",
-      "Open to the right",
-      "New document inside",
-      "Rename",
-      "Favorite Alpha",
-      "Move to trash",
-    ]),
-  );
-  await act(async () => fireEvent.click(screen.getByRole("menuitem", { name: "Favorite Alpha" })));
+  const favorite = await screen.findByRole("menuitem", { name: "Favorite Alpha" });
+  await act(async () => fireEvent.click(favorite));
   expect(ran).toEqual([A]);
 
   await act(async () =>

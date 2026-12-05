@@ -1154,6 +1154,177 @@ describe("inline collections and properties", () => {
   });
 });
 
+describe("options of a select", () => {
+  const shots = process.env.LYDIE_E2E_SHOTS ?? tmpdir();
+  const titles = async () =>
+    (await texts(grid().locator("[role=row][data-row-id] [data-cell][data-c='0']"))).map((t) =>
+      t.replace(/[^A-Za-z]/g, ""),
+    );
+  const order = async (id: string, name: string) =>
+    api<string[]>(
+      `async (host, { id, name }) => (await host.backend.query("database.get", { id }))[0]
+        .properties.find((p) => p.name === name).config.options.map((o) => o.name)`,
+      { id, name },
+    );
+  const inOrder = (id: string, name: string, names: string[]) =>
+    until(async () => (await order(id, name)).join() === names.join(), 3000, names.join(" > "));
+
+  test("put in order by hand, renamed (with the filter naming it), deleted; sorting follows", async () => {
+    const id = await createDatabase();
+    await addProperty("Priority", "◉ Select");
+    for (const [title, option] of [
+      ["Alpha", "High"],
+      ["Beta", "Low"],
+      ["Gamma", "Medium"],
+    ] as const) {
+      await addRow(title);
+      await cell(title, 1).click();
+      await page.getByRole("combobox", { name: "Priority" }).fill(option);
+      await page.keyboard.press("Enter");
+      await editorClosed();
+    }
+    const menu = page.getByTestId("property-menu");
+    const open = async (name = "Priority") => {
+      await grid()
+        .getByRole("button", { name: `${name} property` })
+        .click();
+      await menu.waitFor();
+    };
+    await open();
+    await menu.getByRole("button", { name: /Sort ascending/ }).click();
+    await until(async () => (await titles()).join() === "Alpha,Beta,Gamma", 3000, "as made");
+
+    // Medium dragged above Low: High > Medium > Low, and the rows follow at once.
+    await open();
+    const row = (name: string) =>
+      menu
+        .getByRole("listitem")
+        .filter({ has: page.getByLabel(`Name of ${name}`, { exact: true }) });
+    await row("Medium")
+      .getByTestId("option-handle")
+      .dragTo(row("Low"), { targetPosition: { x: 60, y: 4 } });
+    await inOrder(id, "Priority", ["High", "Medium", "Low"]);
+    await until(async () => (await titles()).join() === "Alpha,Gamma,Beta", 3000, "sorted");
+    await page.screenshot({ path: join(shots, "options-list.png") });
+
+    // From the keyboard: the button keeps focus, so it can be pressed again.
+    await row("Low").getByRole("textbox").focus();
+    await menu.getByRole("button", { name: "Move Low up" }).focus();
+    await page.keyboard.press("Enter");
+    await inOrder(id, "Priority", ["High", "Low", "Medium"]);
+    await until(
+      async () =>
+        (await menu
+          .getByRole("listitem")
+          .nth(1)
+          .locator("button:focus")
+          .getAttribute("aria-label", { timeout: 1000 })) === "Move Low up",
+      3000,
+      "Low moved with its button",
+    );
+    await page.keyboard.press("Enter");
+    await inOrder(id, "Priority", ["Low", "High", "Medium"]);
+    await closePopover();
+    await undo();
+    await undo();
+    await inOrder(id, "Priority", ["High", "Medium", "Low"]);
+
+    // A personal filter on High, then High becomes Urgent, saved by clicking away.
+    await database().getByRole("button", { name: "Filter", exact: true }).click();
+    await page
+      .getByTestId("filter-menu")
+      .getByRole("button", { name: /Priority/ })
+      .click();
+    await page.getByTestId("filter-value").getByText("High", { exact: true }).click();
+    await closePopover();
+    await until(async () => (await titles()).join() === "Alpha", 3000, "filtered");
+    await open();
+    await menu.getByLabel("Name of High").fill("Urgent");
+    await page.mouse.click(1200, 800);
+    await until(async () => (await value(id, "Alpha", "Priority")) === "Urgent", 3000, "renamed");
+    await until(async () => (await menu.count()) === 0, 3000, "menu closed");
+    await cell("Alpha", 1).getByText("Urgent").waitFor();
+    expect(await titles()).toEqual(["Alpha"]);
+    await database().getByTestId("filter-chip").getByText("Urgent").waitFor();
+
+    // The property's own name is saved the same way.
+    await open();
+    await menu.getByLabel("Property name").fill("Importance");
+    await page.mouse.click(1200, 800);
+    await grid().getByRole("button", { name: "Importance property" }).waitFor();
+
+    // In the value picker: rename and delete, with the cell still being edited.
+    await cell("Alpha", 1).click();
+    const editor = page.getByRole("dialog", { name: /^Edit / });
+    await editor.getByRole("button", { name: "Edit Urgent" }).click();
+    await page.screenshot({ path: join(shots, "options-picker-edit.png") });
+    await editor.getByLabel("Name of Urgent").fill("Now");
+    await page.keyboard.press("Enter");
+    await editor.getByRole("button", { name: "Remove Now" }).waitFor();
+    await editor.getByRole("button", { name: "Edit Low" }).click();
+    await editor.getByRole("button", { name: "Delete Low" }).click();
+    await inOrder(id, "Importance", ["Now", "Medium"]);
+    expect(await value(id, "Beta", "Priority")).toBeNull();
+    await page.keyboard.press("Escape");
+    await editorClosed();
+    await undo();
+    await until(async () => (await value(id, "Beta", "Priority")) === "Low", 3000, "undone");
+  });
+
+  test("a status keeps its groups, and moves between them; the pills' X is inside them", async () => {
+    const id = await createDatabase();
+    await addProperty("Status", "◐ Status");
+    await addProperty("Tags", "☰ Multi-select");
+    await addRow("Alpha");
+    await grid().getByRole("button", { name: "Status property" }).click();
+    const menu = page.getByTestId("property-menu");
+    await menu.getByLabel("Add to In progress").fill("In review");
+    await page.keyboard.press("Enter");
+    await inOrder(id, "Status", ["Not started", "In progress", "In review", "Done"]);
+    const started = menu.getByRole("list", { name: "In progress" });
+    await menu
+      .getByRole("list", { name: "To-do" })
+      .getByTestId("option-handle")
+      .dragTo(started.getByRole("listitem").last(), { targetPosition: { x: 60, y: 24 } });
+    await inOrder(id, "Status", ["In progress", "In review", "Not started", "Done"]);
+    await started.getByLabel("Name of Not started").waitFor();
+    await page.screenshot({ path: join(shots, "options-status.png") });
+    await closePopover();
+    await undo();
+    await inOrder(id, "Status", ["Not started", "In progress", "In review", "Done"]);
+
+    await cell("Alpha", 2).click();
+    for (const tag of ["Medium", "High", "Urgent"]) {
+      await page.getByRole("combobox", { name: "Tags" }).fill(tag);
+      await page.keyboard.press("Enter");
+      await page.getByRole("button", { name: `Remove ${tag}` }).waitFor();
+    }
+    await page.screenshot({ path: join(shots, "options-pills.png") });
+    await page.evaluate(() => document.documentElement.classList.add("dark"));
+    await page.screenshot({ path: join(shots, "options-pills-dark.png") });
+    await page.evaluate(() => document.documentElement.classList.remove("dark"));
+    await page.getByRole("button", { name: "Remove High" }).click();
+    await until(
+      async () => String(await value(id, "Alpha", "Tags")) === "Medium,Urgent",
+      3000,
+      "removed",
+    );
+    await page.keyboard.press("Escape");
+    await editorClosed();
+
+    // The same list from the page's own properties.
+    await cell("Alpha", 0).click({ modifiers: ["ControlOrMeta"] });
+    await page.keyboard.press(`${MOD}+Enter`);
+    const panel = focused().getByTestId("properties");
+    await panel.getByRole("button", { name: "Tags settings" }).click();
+    const tags = page.getByTestId("option-list");
+    await tags.getByLabel("Name of Urgent").fill("Now");
+    await page.keyboard.press("Enter");
+    await panel.getByText("Now", { exact: true }).waitFor();
+    await page.screenshot({ path: join(shots, "options-page.png") });
+  });
+});
+
 describe("sheets", () => {
   test("New sheet: named in its bar, no page head, rows open without a body", async () => {
     await api(`(host) => host.app.runCommand("databases.newSheet")`);

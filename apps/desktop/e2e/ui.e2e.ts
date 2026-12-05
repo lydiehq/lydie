@@ -1,7 +1,7 @@
 // The real UI in the desktop app on a folder: typing in a note changes only that block of the
 // file. Loads apps/web/.e2e/desktop over the app scheme (LYDIE_WEB_DIST); the desktop `test:e2e`
 // script builds it first, so this never runs against a stale apps/web/dist.
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -11,6 +11,7 @@ import { join, resolve } from "node:path";
 import { _electron as electron } from "playwright-core";
 import type { ElectronApplication, Page } from "playwright-core";
 
+import { closeDialogs } from "./dialogs.ts";
 import { launchEnv } from "./env.ts";
 import { poll } from "./poll.ts";
 
@@ -56,6 +57,11 @@ describe.skipIf(!existsSync(webBuild))("desktop UI on a folder", () => {
   afterAll(async () => {
     await app?.close();
     await rm(base, { recursive: true, force: true });
+  });
+
+  // The tests share one window: a dialog a failed test left open would block every later one.
+  afterEach(async () => {
+    await closeDialogs(page, "ui");
   });
 
   it("settings stay clear of the window buttons, and Mod+K searches them", async () => {

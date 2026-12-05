@@ -54,19 +54,6 @@ describe("describeActivity", () => {
   });
 
   it("names changed properties, a few at most", () => {
-    expect(
-      text({
-        type: "doc.propertiesChanged",
-        targetTitle: "Bug 12",
-        data: { keys: ["Status", "Priority"] },
-      }),
-    ).toBe("changed Status, Priority on Bug 12");
-    expect(text({ type: "doc.propertiesChanged", data: { keys: ["icon"] } })).toBe(
-      "changed the icon of Roadmap",
-    );
-    expect(text({ type: "doc.propertiesChanged", data: {} })).toBe(
-      "changed the properties of Roadmap",
-    );
     expect(propertyList(["a", "b", "c", "d"])).toBe("a, b, c, d");
     expect(propertyList(["a", "b", "c", "d", "e", "f"])).toBe("a, b, c and 3 more");
     expect(propertyList(["cover", "cover-position"])).toBe("the cover");

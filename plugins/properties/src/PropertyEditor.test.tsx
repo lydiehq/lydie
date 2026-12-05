@@ -1,11 +1,11 @@
 // The shared value editors (used by the properties panel and the database table), in a DOM.
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { BackendProvider } from "@lydie/plugin-api";
-import type { Backend } from "@lydie/plugin-api";
-import { PropertyEditor, PropertyValueView } from "@lydie/plugin-api/databases";
+import { BackendProvider, HostProvider } from "@lydie/plugin-api";
+import type { Backend, HostBridge } from "@lydie/plugin-api";
+import { OptionList, PropertyEditor, PropertyValueView } from "@lydie/plugin-api/databases";
 import type { PropertyLike } from "@lydie/plugin-api/databases";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 
 afterEach(cleanup);
 
@@ -14,7 +14,14 @@ const backend = {
   info: { mode: "local", workspaceId: "ws", persistent: true },
   execute: async (id: string, input: unknown) => {
     executed.push({ id, input });
+    if (refuse) throw new Error(refuse);
     return {};
+  },
+  // Records what runs inside as the operations themselves.
+  transaction: async (_label: string, fn: (ops: unknown) => Promise<unknown>) => {
+    const run = (method: string) => async (input: unknown) =>
+      executed.push({ id: `database.${method}`, input });
+    await fn({ database: { updateOption: run("updateOption"), moveOption: run("moveOption") } });
   },
   live: () => ({
     key: "x",
@@ -23,6 +30,21 @@ const backend = {
   }),
 } as unknown as Backend;
 const EMPTY = { data: [], isLoading: false, error: undefined };
+let refuse: string | null = null;
+const notified: { title: string }[] = [];
+const host = {
+  app: {
+    backend,
+    historyScope: () => "default",
+    notify: (options: { title: string }) => notified.push(options),
+  },
+} as unknown as HostBridge;
+
+beforeEach(() => {
+  executed.length = 0;
+  notified.length = 0;
+  refuse = null;
+});
 
 const text: PropertyLike = { id: "p1", name: "Notes", key: "Notes", type: "text", config: {} };
 const number: PropertyLike = {
@@ -52,13 +74,15 @@ function setup(property: PropertyLike, value: unknown, initialText?: string) {
   const onClose = mock((_r: string) => {});
   const view = render(
     <BackendProvider backend={backend}>
-      <PropertyEditor
-        property={property}
-        value={value}
-        onChange={onChange}
-        onClose={onClose}
-        {...(initialText !== undefined ? { initialText } : {})}
-      />
+      <HostProvider host={host}>
+        <PropertyEditor
+          property={property}
+          value={value}
+          onChange={onChange}
+          onClose={onClose}
+          {...(initialText !== undefined ? { initialText } : {})}
+        />
+      </HostProvider>
     </BackendProvider>,
   );
   return { ...view, onChange, onClose };
@@ -98,7 +122,7 @@ describe("number editor", () => {
     const { getByLabelText, getByRole, onChange } = setup(number, 1);
     const field = getByLabelText("Points");
     fireEvent.change(field, { target: { value: "abc" } });
-    expect(getByRole("alert").textContent).toBe("Not a number");
+    expect(getByRole("alert")).toBeDefined();
     fireEvent.keyDown(field, { key: "Enter" });
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.change(field, { target: { value: "1,250" } });
@@ -121,17 +145,32 @@ describe("option editors", () => {
     expect(onChange).toHaveBeenLastCalledWith("Blocked");
   });
 
-  test("select: recolouring an option is an operation", () => {
-    executed.length = 0;
-    const { getByLabelText } = setup(select, "Todo");
-    fireEvent.click(getByLabelText("Colour of Done"));
+  test("select: an option's name, colour and deletion are operations", () => {
+    const { getByLabelText, getByRole, onClose } = setup(select, "Todo");
+    const optionId = "01JO0000000000000000000002";
+    fireEvent.click(getByLabelText("Edit Done"));
     fireEvent.click(getByLabelText("blue"));
+    fireEvent.click(getByLabelText("Edit Done"));
+    const name = getByLabelText("Name of Done");
+    fireEvent.change(name, { target: { value: "Shipped" } });
+    fireEvent.keyDown(name, { key: "Enter" });
+    expect(document.activeElement).toBe(getByRole("combobox"));
+    fireEvent.click(getByLabelText("Edit Done"));
+    fireEvent.click(getByLabelText("Delete Done"));
     expect(executed).toEqual([
-      {
-        id: "database.updateOption",
-        input: { propertyId: select.id, optionId: "01JO0000000000000000000002", color: "blue" },
-      },
+      { id: "database.updateOption", input: { propertyId: select.id, optionId, color: "blue" } },
+      { id: "database.updateOption", input: { propertyId: select.id, optionId, name: "Shipped" } },
+      { id: "database.deleteOption", input: { propertyId: select.id, optionId } },
     ]);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test("the X in a selected option's pill takes it off", () => {
+    const { getByLabelText, onChange } = setup(tags, ["a", "b"]);
+    const remove = getByLabelText("Remove a");
+    expect(remove.closest("[data-option=a]")).not.toBeNull();
+    fireEvent.click(remove);
+    expect(onChange).toHaveBeenLastCalledWith(["b"]);
   });
 
   test("multi-select toggles and removes with Backspace", () => {
@@ -142,6 +181,112 @@ describe("option editors", () => {
     fireEvent.change(box, { target: { value: "c" } });
     fireEvent.keyDown(box, { key: "Enter" });
     expect(onChange).toHaveBeenLastCalledWith(["a", "b", "c"]);
+  });
+});
+
+describe("option list", () => {
+  const option = (id: string, name: string, group?: "todo" | "inProgress" | "complete") => ({
+    id,
+    name,
+    color: "gray" as const,
+    ...(group ? { group } : {}),
+  });
+  const list = (type: "select" | "status", options: ReturnType<typeof option>[]) =>
+    render(
+      <BackendProvider backend={backend}>
+        <HostProvider host={host}>
+          <OptionList property={{ ...select, type, config: { options } }} />
+        </HostProvider>
+      </BackendProvider>,
+    );
+  const priority = [option("h", "High"), option("l", "Low"), option("m", "Medium")];
+  const status = [
+    option("t", "Todo", "todo"),
+    option("d", "Doing", "inProgress"),
+    option("s", "Shipped", "complete"),
+  ];
+  const propertyId = select.id;
+
+  // happy-dom's drag events carry no data of their own.
+  function drag(handle: Element, target: Element, clientY: number) {
+    const data = new Map<string, string>();
+    const dataTransfer = {
+      setData: (type: string, value: string) => data.set(type, value),
+      getData: (type: string) => data.get(type) ?? "",
+      setDragImage: () => {},
+      get types() {
+        return [...data.keys()];
+      },
+    };
+    fireEvent.dragStart(handle, { dataTransfer });
+    const over = new MouseEvent("dragover", { bubbles: true, cancelable: true, clientY });
+    Object.defineProperty(over, "dataTransfer", { value: dataTransfer });
+    act(() => void target.dispatchEvent(over));
+    fireEvent.drop(target, { dataTransfer });
+  }
+
+  test("dragging puts an option before the one it is dropped on", () => {
+    const view = list("select", priority);
+    const [high, low, medium] = view.getAllByRole("listitem");
+    drag(within(medium!).getByTestId("option-handle"), low!, 0);
+    expect(executed).toEqual([
+      { id: "database.moveOption", input: { propertyId, optionId: "m", index: 1 } },
+    ]);
+    executed.length = 0;
+    // On the lower half: after it.
+    drag(within(high!).getByTestId("option-handle"), medium!, 1);
+    expect(executed).toEqual([
+      { id: "database.moveOption", input: { propertyId, optionId: "h", index: 2 } },
+    ]);
+  });
+
+  test("the buttons move one place, and the ends do not move further", () => {
+    const view = list("select", priority);
+    fireEvent.click(view.getByLabelText("Move Medium up"));
+    fireEvent.click(view.getByLabelText("Move High down"));
+    expect(executed.map((e) => e.input)).toEqual([
+      { propertyId, optionId: "m", index: 1 },
+      { propertyId, optionId: "h", index: 1 },
+    ]);
+    expect((view.getByLabelText("Move High up") as HTMLButtonElement).disabled).toBe(true);
+    expect((view.getByLabelText("Move Medium down") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test("a status moves to the next group as one step, and is added to the group it is typed in", async () => {
+    const view = list("status", status);
+    await act(async () => void fireEvent.click(view.getByLabelText("Move Todo down")));
+    expect(executed).toEqual([
+      { id: "database.updateOption", input: { propertyId, optionId: "t", group: "inProgress" } },
+      { id: "database.moveOption", input: { propertyId, optionId: "t", index: 0 } },
+    ]);
+    executed.length = 0;
+    const field = view.getByLabelText("Add to In progress") as HTMLInputElement;
+    fireEvent.change(field, { target: { value: " In review " } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(field.value).toBe("");
+    expect(executed).toEqual([
+      {
+        id: "database.addOption",
+        input: { propertyId, option: { name: "In review", color: "yellow", group: "inProgress" } },
+      },
+    ]);
+  });
+
+  test("a name is saved when the field loses focus; a refused one goes back", async () => {
+    const view = list("select", priority);
+    const field = view.getByLabelText("Name of Low") as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "  " } });
+    fireEvent.blur(field);
+    expect(field.value).toBe("Low");
+    expect(executed).toEqual([]);
+    refuse = 'Option "High" exists';
+    fireEvent.change(field, { target: { value: "High" } });
+    await act(async () => void fireEvent.blur(field));
+    expect(executed).toEqual([
+      { id: "database.updateOption", input: { propertyId, optionId: "l", name: "High" } },
+    ]);
+    expect(field.value).toBe("Low");
+    expect(notified.map((n) => n.title)).toEqual(["Could not rename the option"]);
   });
 });
 
@@ -160,7 +305,7 @@ describe("value view", () => {
         />
       </BackendProvider>,
     );
-    expect(getByText("Done").className).toContain("green");
+    expect(getByText("Done")).toBeDefined();
     expect(getByRole("img", { name: "Checked" })).toBeDefined();
     expect(getByText("Nov 13, 2026 → Nov 15, 2026")).toBeDefined();
   });

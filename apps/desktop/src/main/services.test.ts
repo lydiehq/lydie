@@ -4,6 +4,7 @@ import { toPlatformError } from "@lydie/platform";
 
 import { registerDiagnosticsService } from "./diagnostics-service.ts";
 import { ServiceRegistry } from "./services.ts";
+import { until } from "./test-wait.ts";
 
 const caller = { windowId: "w1" };
 
@@ -53,11 +54,11 @@ describe("ServiceRegistry", () => {
       (e) => events.push((e as { n: number }).n),
       caller,
     );
-    await new Promise((resolve) => setTimeout(resolve, 55));
+    await until(() => events.length > 1);
     off();
     const count = events.length;
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(count).toBeGreaterThan(1);
+    // Several intervals: proves no tick arrives after unsubscribing.
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(events.length).toBe(count);
     expect(
       await code(() =>

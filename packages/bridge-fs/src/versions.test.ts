@@ -3,7 +3,6 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 
 import type { Actor } from "@lydie/contract";
 
@@ -16,6 +15,7 @@ import {
   hashes,
   openTestVault,
   tempDir,
+  waitFor,
   writeFixture,
 } from "./test-utils.ts";
 import type { Vault } from "./vault.ts";
@@ -324,8 +324,14 @@ describe.skipIf(!hasGit)("git", () => {
       actor: "local",
       at: new Date().toISOString(),
     });
-    await sleep(400);
-    expect(git(folder, "log", "--format=%s")).toBe("Update A.md");
+    const log = () => {
+      try {
+        return git(folder, "log", "--format=%s");
+      } catch {
+        return "(no commits)";
+      }
+    };
+    expect(await waitFor(log, (s) => s === "Update A.md")).toBe("Update A.md");
 
     writeFileSync(join(folder, ".git", "MERGE_HEAD"), `${git(folder, "rev-parse", "HEAD")}\n`);
     writeFileSync(join(folder, "A.md"), "two\n");

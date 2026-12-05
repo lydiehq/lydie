@@ -4,7 +4,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 
 import { queries } from "./queries.ts";
 import type { Store } from "./store.ts";
-import { closeTestStores, nextLive, openTestStore } from "./test-utils.ts";
+import { closeTestStores, nextLive, openTestStore, waitFor } from "./test-utils.ts";
 
 afterEach(closeTestStores);
 
@@ -38,7 +38,7 @@ function track(store: Store) {
       ran.length = 0;
       guardReads = 0;
     },
-    // The next guard read, plus time for any re-run it causes to start.
+    // The next guard read, plus time for a re-run it causes to start: proves the others do not.
     async settled() {
       await new Promise<void>((resolve) => {
         const done = () => {
@@ -80,6 +80,10 @@ test("a body save re-runs only the live queries of the documents it changed", as
   // The first guarded change after a full run runs each query once more (no mark yet).
   await runtime.ops.doc.updateBody({ id: other.id, markdown: "b" });
   await reads.settled();
+  await waitFor(
+    () => reads.ran,
+    (ran) => open.every((q) => ran.includes(q.sql)),
+  );
   reads.reset();
 
   await runtime.ops.doc.updateBody({ id: other.id, markdown: "c" });
@@ -90,9 +94,17 @@ test("a body save re-runs only the live queries of the documents it changed", as
   // A rename changes `documents`: only the tree, whose top level shows it, runs again.
   await runtime.ops.doc.rename({ id: other.id, title: "Other 2" });
   await reads.settled();
+  await waitFor(
+    () => reads.ran,
+    (ran) => ran.includes(open[3]!.sql),
+  );
   reads.reset();
   await runtime.ops.doc.rename({ id: other.id, title: "Other 3" });
   await reads.settled();
+  await waitFor(
+    () => reads.ran,
+    (ran) => ran.includes(open[3]!.sql),
+  );
   expect(reads.guardReads).toBe(1);
   expect(reads.ran.filter((sql) => open.some((q) => q.sql === sql))).toEqual([open[3]!.sql]);
 

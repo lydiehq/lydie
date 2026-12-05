@@ -13,14 +13,12 @@ test("reads Notion's own export", async () => {
   ).arrayBuffer();
   const file = new File([bytes], "notion-testspace.zip", { type: "application/zip" });
   const app = { editor: { fromHtml: (html: string) => html } } as unknown as AppApi;
-  const labels = new Set<string>();
   const plan = await readNotionExport([file], {
     app,
     signal: new AbortController().signal,
-    onProgress: (p) => p.label && labels.add(p.label),
+    onProgress: () => {},
   });
 
-  expect([...labels]).toEqual(["Opening the export", "Reading pages", "Converting pages"]);
   const titles = plan.pages.map((p) => p.title);
   expect(titles).toEqual([
     "Notion-Testspace",

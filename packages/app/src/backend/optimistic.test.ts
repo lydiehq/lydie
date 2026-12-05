@@ -39,6 +39,19 @@ describe("optimistic doc.children", () => {
   });
 });
 
+describe("optimistic database.get", () => {
+  test("a moved option is in its place before the operation commits", () => {
+    const option = (id: string) => ({ id, name: id, color: "gray" });
+    const options = ["a", "b", "c"].map(option);
+    const patch = patcherFor("database.get", { id: "db" }, none)!;
+    const rows = [{ database: {}, properties: [{ id: "p", config: { options } }], views: [] }];
+    const move = (propertyId: string) => ({ propertyId, optionId: "c", index: 0 });
+    const [moved] = patch(rows, "database.moveOption", move("p")) as typeof rows;
+    expect(moved!.properties[0]!.config.options.map((o) => o.id)).toEqual(["c", "a", "b"]);
+    expect(patch(rows, "database.moveOption", move("other"))).toBeNull();
+  });
+});
+
 describe("overlays in a batching registry", () => {
   test("a patch notifies at once; the source's own emissions wait for the batch (LYD-319)", () => {
     type Row = { id: string; title: string };

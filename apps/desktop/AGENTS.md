@@ -228,7 +228,9 @@ run's first argument is the app path). On Windows the scheme is registered as `L
 so a link can never pass a Chromium switch. A second start with nothing to open brings the last
 window forward. Windows' AppUserModelID is `co.lydie.app` (electron-builder's appId;
 `co.lydie.app.dev` unpackaged), Linux's desktop file name `lydie.desktop`. Environment: `LYDIE_BACKGROUND` (unpackaged only: no Dock icon,
-windows shown inactive and never focused, no background throttling; the e2e launches set it through
+windows shown inactive and never focused, no background throttling, and Chromium's
+`disable-backgrounding-occluded-windows` and `disable-renderer-backgrounding`, without which a
+covered window gets no frames and closing dialogs never finish; the e2e launches set it through
 `e2e/env.ts`, `LYDIE_E2E_FOREGROUND=1` turns it off to watch a run), `LYDIE_USER_DATA` (profile
 directory; dev uses "Lydie Dev"), `LYDIE_AGENTS` (unpackaged only: the agents chats offer, as JSON), `LYDIE_WEB_URL` (dev UI URL, unpackaged only), `LYDIE_WEB_DIST` (another web build served over
 the app scheme, unpackaged only; e2e), `LYDIE_MEASURE*`,
@@ -474,7 +476,8 @@ allows https for its own fetches.
   Windows) with "[lydie] databases closed" and exit code 0. The release workflow runs it on every
   build.
 - SIGTERM/SIGINT quit like Cmd+Q: `will-quit` waits for every vault (including ones whose last
-  window just closed) and logs "[lydie] databases closed".
+  window just closed, or still opening) and for `state.json`'s write, and logs "[lydie] databases
+  closed".
 
 ## Releases and updates
 

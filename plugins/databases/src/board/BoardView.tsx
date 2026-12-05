@@ -22,6 +22,7 @@ import { useAgentRows } from "../AgentRun.tsx";
 import { Card } from "../Card.tsx";
 import { useViewContext } from "../context.tsx";
 import { OBJECT_COVER_HEIGHT } from "../CoverObject.tsx";
+import { rowMenuHandlers, useRowMenu } from "../row-menu.tsx";
 import {
   BOARD_CARD,
   BOARD_COLUMN,
@@ -79,6 +80,7 @@ type Pending = { row: ViewRow; key: GroupKey; sub: GroupKey; beforeId: string | 
 
 export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
   const { definition, view, params, updateView } = useViewContext();
+  const rowMenu = useRowMenu();
   const groupBy = view.config.groupBy;
   const shape = useDatabaseView(groupBy ? { ...params, window: { offset: 0, limit: 0 } } : null);
   const [pending, setPending] = useState<ReadonlyMap<string, Pending>>(new Map());
@@ -142,6 +144,7 @@ export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
       className={`min-h-0 grow overflow-auto ${BOARD_SCROLL}`}
       style={maxHeight ? { maxHeight } : undefined}
       data-testid="board-view"
+      {...rowMenuHandlers(rowMenu.open)}
     >
       {lanes.map((sub) => (
         <section
@@ -171,6 +174,7 @@ export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
                   property={groupProperty}
                   columns={columns}
                   pending={pending}
+                  menuOpenId={rowMenu.openId}
                   onMoved={(rowId, p) =>
                     setPending((m) => {
                       const next = new Map(m);
@@ -185,6 +189,7 @@ export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
           </div>
         </section>
       ))}
+      {rowMenu.element}
     </div>
   );
 }
@@ -196,6 +201,7 @@ function BoardColumn({
   property,
   columns,
   pending,
+  menuOpenId,
   onMoved,
 }: {
   groupKey: GroupKey;
@@ -204,6 +210,7 @@ function BoardColumn({
   property: DatabaseProperty;
   columns: ReturnType<typeof visibleColumns>;
   pending: ReadonlyMap<string, Pending>;
+  menuOpenId: string | null;
   onMoved: (rowId: string, pending: Pending | null) => void;
 }) {
   const ctx = useViewContext();
@@ -410,6 +417,7 @@ function BoardColumn({
       </div>
       <div
         ref={list}
+        data-testid="column-cards"
         className={`${BOARD_LIST} relative max-h-[70vh] overflow-y-auto`}
         onScroll={(event) => {
           const el = event.currentTarget;
@@ -428,9 +436,12 @@ function BoardColumn({
         {rows.slice(start, end).map((row, j) => (
           // Reaches 4px past the card, for the drop line.
           <div key={row.id} className="relative -m-1 p-1">
-            {dropAt === start + j && <div className={`${line} top-0`} />}
+            {dropAt === start + j && <div data-drop-line className={`${line} top-0`} />}
             <div
               data-card={row.id}
+              data-menu-row={row.id}
+              data-menu-title={row.title}
+              data-menu-open={menuOpenId === row.id || undefined}
               data-dragging={dragging === row.id || undefined}
               draggable
               onDragStart={(event) => {
@@ -449,7 +460,7 @@ function BoardColumn({
                 setDragging(row.id);
               }}
               onDragEnd={() => setDragging(null)}
-              className={`group/card relative cursor-pointer ${BOARD_CARD} outline-solid outline-0 outline-offset-2 outline-blue-600 transition-[box-shadow,opacity] duration-150 hover:shadow-sm hover:ring-gray-950/[0.12] has-[:focus-visible]:outline-2 data-dragging:opacity-40`}
+              className={`group/card relative cursor-pointer ${BOARD_CARD} outline-solid outline-0 outline-offset-2 outline-blue-600 transition-[box-shadow,opacity] duration-150 hover:shadow-sm hover:ring-gray-950/[0.12] has-[:focus-visible]:outline-2 data-menu-open:shadow-sm data-menu-open:ring-gray-950/[0.12] data-dragging:opacity-40`}
             >
               {/* Covers the card under its relation chips and grip, which are positioned and
                   later, so they stay above it. */}
@@ -474,12 +485,12 @@ function BoardColumn({
               </span>
             </div>
             {dropAt === rows.length && start + j === rows.length - 1 && (
-              <div className={`${line} bottom-0`} />
+              <div data-drop-line className={`${line} bottom-0`} />
             )}
           </div>
         ))}
         {room.after > 0 && <div aria-hidden className="shrink-0" style={{ height: room.after }} />}
-        {dropAt !== null && rows.length === 0 && <div className={`${line} top-0`} />}
+        {dropAt !== null && rows.length === 0 && <div data-drop-line className={`${line} top-0`} />}
         {win.isLoading &&
           rows.length === 0 &&
           Array.from({ length: Math.min(count, 3) }, (_, i) => (

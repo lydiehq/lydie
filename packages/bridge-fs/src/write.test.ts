@@ -1,6 +1,6 @@
 // Every operation's effect on the folder.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { addAttachment, collectBlobs } from "@lydie/runtime";
@@ -96,13 +96,16 @@ describe("body and properties", () => {
 
   test("an unchanged body is not written", async () => {
     const folder = fixtureVault({ "Note.md": "Same\n" });
-    const vault = await openTestVault(folder);
+    const writes: string[] = [];
+    const vault = await openTestVault(folder, {
+      hooks: { beforeRename: (_temp, target) => void writes.push(target) },
+    });
     const id = await idOf(vault, "Note");
-    const before = statSync(join(folder, "Note.md")).mtimeMs;
-    await new Promise((r) => setTimeout(r, 20));
     await vault.runtime.ops.doc.updateBody({ id, markdown: "Same\n" });
     await vault.runtime.ops.doc.setProperties({ id, set: {} });
-    expect(statSync(join(folder, "Note.md")).mtimeMs).toBe(before);
+    await vault.bridge.idle();
+    expect(writes.filter((p) => p.endsWith("Note.md"))).toEqual([]);
+    expect(read(folder, "Note.md")).toBe("Same\n");
   });
 
   test("setProperties rewrites only the changed keys", async () => {
