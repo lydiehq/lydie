@@ -1,7 +1,7 @@
 import { Button, CheckRegular, Copy2Regular } from "@lydie/ui";
 
 import type { CopyStatus } from "./copy-action.ts";
-import { COPY_HOTKEYS, useCopyAction } from "./copy-action.ts";
+import { COPY_HOTKEYS } from "./copy-action.ts";
 
 type Props = {
   status: CopyStatus;
@@ -38,16 +38,4 @@ export function CopyButton({ status, onPress, variant = "ghost" }: Props) {
       <output className="sr-only">{copied ? "Copied as Markdown" : ""}</output>
     </>
   );
-}
-
-// The button with its own copy action, for a form whose main action is something else.
-export function CopyAsMarkdown({
-  text,
-  onError,
-}: {
-  text: () => Promise<string>;
-  onError?: (message: string | null) => void;
-}) {
-  const { status, copy } = useCopyAction(text, onError);
-  return <CopyButton status={status} onPress={copy} />;
 }

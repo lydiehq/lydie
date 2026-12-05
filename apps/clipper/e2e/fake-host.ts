@@ -52,6 +52,7 @@ function answer(message: {
         folder:
           message.folderId === "f2" ? { id: "f2", name: "Work" } : { id: "f1", name: "Notes" },
       });
+    case "upload":
     case "show":
       return reply({});
     default:

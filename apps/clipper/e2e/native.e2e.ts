@@ -25,8 +25,17 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 import type { BrowserContext, Page } from "playwright";
 
+import type { PageData } from "../src/page/extract.ts";
+
 const dist = join(import.meta.dir, "..", "dist");
 const HOST = "co.lydie.clipper";
+
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const words = Array.from({ length: 200 }, (_, i) => `word${i}`).join(" ");
+const ARTICLE = `<!doctype html><html><head><title>Greenhouse | Example</title></head><body>
+  <article><h1>Greenhouse</h1><p>${words}</p>
+  <img src="/fern.png" alt="A fern" width="800" height="600"><p>${words}</p></article></body></html>`;
+let server: ReturnType<typeof Bun.serve>;
 
 let base: string;
 let context: BrowserContext;
@@ -54,6 +63,15 @@ const setMode = (app: "running" | "stopped") =>
   writeFileSync(join(hostDir, "mode.json"), JSON.stringify({ app }));
 
 beforeAll(async () => {
+  server = Bun.serve({
+    port: 0,
+    fetch: (request) =>
+      new URL(request.url).pathname === "/fern.png"
+        ? new Response(PNG, {
+            headers: { "content-type": "image/png", "access-control-allow-origin": "*" },
+          })
+        : new Response(ARTICLE, { headers: { "content-type": "text/html" } }),
+  });
   base = mkdtempSync(join(tmpdir(), "lydie-clipper-native-"));
   const extension = join(base, "extension");
   cpSync(dist, extension, { recursive: true });
@@ -97,6 +115,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await context?.close();
+  server?.stop(true);
   rmSync(base, { recursive: true, force: true });
 });
 
@@ -153,7 +172,7 @@ describe("folders through Lydie", () => {
     // The browser started the host for this extension.
     expect(messages()[0]).toEqual({ args: [`chrome-extension://${extensionId}/`] });
 
-    await page.getByRole("button", { name: "Show in Lydie" }).click();
+    await page.getByRole("button", { name: "Open in Lydie" }).click();
     for (let i = 0; i < 50 && !messages().some((m) => m.type === "show"); i++) await Bun.sleep(50);
     expect(messages().find((m) => m.type === "show")).toMatchObject({ folderId: "f2" });
   });
@@ -184,5 +203,47 @@ describe("folders through Lydie", () => {
     await page.getByText("Saved to Inbox in Notes").waitFor();
     const types = messages().flatMap((m) => (typeof m.type === "string" ? [m.type] : []));
     expect(types.slice(types.indexOf("launch"))).toEqual(["launch", "hello", "capture"]);
+  });
+
+  test("a clip's images are stored in the folder, and the page names them", async () => {
+    const reader = await context.newPage();
+    await reader.goto(`${server.url.origin}/article`);
+    await reader.addScriptTag({ content: readFileSync(join(dist, "page.js"), "utf8") });
+    const data = await reader.evaluate(() =>
+      (globalThis as unknown as { __lydieClip: () => PageData }).__lydieClip(),
+    );
+    await reader.close();
+
+    const page = await context.newPage();
+    await page.addInitScript(
+      ([data, url]) => {
+        chrome.tabs.query = (async () => [{ id: 1, url, title: "Greenhouse" }]) as never;
+        chrome.scripting.executeScript = (async (injection: { files?: string[] }) =>
+          injection.files ? [] : [{ result: data }]) as never;
+      },
+      [data, `${server.url.origin}/article`] as const,
+    );
+    await page.goto(`chrome-extension://${extensionId}/popup.html`);
+    await page.getByRole("button", { name: "Save to inbox" }).click();
+    await page.getByText("Saved to Inbox in Notes").waitFor();
+
+    const sha256 = createHash("sha256").update(PNG).digest("hex");
+    expect(messages().filter((m) => m.type === "upload")).toEqual([
+      {
+        id: expect.any(Number),
+        type: "upload",
+        folderId: "f1",
+        contentType: "image/png",
+        sha256,
+        base64: PNG.toString("base64"),
+      },
+    ]);
+    const capture = messages().find((m) => m.type === "capture") as {
+      capture: { markdown: string; attachments: unknown[] };
+    };
+    expect(capture.capture.markdown).toContain("![[fern.png]]");
+    expect(capture.capture.attachments).toEqual([
+      { filename: "fern.png", contentType: "image/png", size: PNG.length, sha256 },
+    ]);
   });
 });

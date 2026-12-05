@@ -83,7 +83,8 @@ describe("copy as Markdown, not connected", () => {
   test("the popup reads the page and copies it, with properties, as Markdown", async () => {
     const page = await popupOn(await readArticle());
     await page.getByRole("heading", { name: "Copy this page" }).waitFor();
-    await page.getByText("Connect to Lydie").waitFor();
+    await page.getByRole("button", { name: "Sign in to Lydie" }).waitFor();
+    await page.getByRole("button", { name: "Use with the Lydie app" }).waitFor();
     await page.getByLabel("Title").fill("Rust: the good parts, edited");
     await page.getByRole("button", { name: "Copy as Markdown" }).click();
     await page.getByRole("button", { name: "Copied" }).waitFor();

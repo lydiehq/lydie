@@ -299,13 +299,14 @@ describe("the extension", () => {
     expect(await watching()).toBe(true);
   });
 
-  test("loads, and the popup asks to be connected", async () => {
+  test("loads, and the popup offers both ways to save", async () => {
     expect(extensionId).toMatch(/^[a-p]{32}$/);
     const errors: string[] = [];
     const page = await context.newPage();
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(`chrome-extension://${extensionId}/popup.html`);
-    await page.getByRole("button", { name: "Connect to Lydie" }).waitFor();
+    await page.getByRole("button", { name: "Sign in to Lydie" }).waitFor();
+    await page.getByRole("button", { name: "Use with the Lydie app" }).waitFor();
     expect(errors).toEqual([]);
     await page.close();
   });

@@ -46,7 +46,8 @@ export const defaultDeps = (): Deps => ({
 });
 
 const CONNECTIONS = "connections";
-const LAST = "lastConnection";
+// Where the popup saved last: a connection's id, or a folder's (`destinations.ts`).
+const LAST = "lastDestination";
 const CLIENTS = "clients";
 const SERVER = "server";
 // The first version's single connection (a clipper key).
@@ -116,6 +117,11 @@ export async function preferredConnection(
 ): Promise<Connection | null> {
   const last = (await store.get(LAST)) as string | undefined;
   return list.find((c) => c.id === last) ?? list[0] ?? null;
+}
+
+export async function lastDestination(store: Store = chromeStore): Promise<string | null> {
+  const last = await store.get(LAST);
+  return typeof last === "string" ? last : null;
 }
 
 export async function rememberLast(id: string, store: Store = chromeStore): Promise<void> {

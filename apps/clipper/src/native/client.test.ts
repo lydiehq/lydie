@@ -4,7 +4,8 @@ import { RELAY_LAUNCH } from "@lydie/contract";
 import type { FolderDestination } from "@lydie/contract";
 
 import type { Clip } from "../clip/build.ts";
-import { nativeCapture, NativeClient } from "./client.ts";
+import { UploadsRefused } from "../images.ts";
+import { folderImageStore, nativeCapture, NativeClient } from "./client.ts";
 import type { NativePort } from "./client.ts";
 
 const NOTES: FolderDestination = { id: "f1", name: "Notes", path: "~/Notes", open: true };
@@ -17,6 +18,8 @@ type Mode = {
   locked?: boolean;
   // Answers nothing at all.
   silent?: boolean;
+  // An app from before `upload`.
+  noUpload?: boolean;
 };
 
 // The relay and the app as the extension sees them through its port.
@@ -24,6 +27,7 @@ function fakeHost(mode: Mode) {
   let app = mode.app;
   const sent: unknown[] = [];
   const captured: unknown[] = [];
+  const uploaded: unknown[] = [];
   let connects = 0;
   let lastError: string | undefined;
   const connect = (): NativePort => {
@@ -86,6 +90,9 @@ function fakeHost(mode: Mode) {
               folder: { id: "f1", name: "Notes" },
             });
           }
+        } else if (request.type === "upload" && !mode.noUpload) {
+          uploaded.push(request);
+          reply({});
         } else {
           emit({ id: request.id, ok: false, error: { code: "unsupported", message: "?" } });
         }
@@ -101,7 +108,7 @@ function fakeHost(mode: Mode) {
     hasPermission: async () => true,
     timeouts: { status: 50, start: 200, capture: 200, request: 100 },
   });
-  return { client, sent, captured, connects: () => connects };
+  return { client, sent, captured, uploaded, connects: () => connects };
 }
 
 const CAPTURE = { title: "A read", markdown: "Body", url: "https://example.com/" };
@@ -201,6 +208,38 @@ describe("saving", () => {
     client.close();
     expect((await client.status()).kind).toBe("ready");
     expect(connects()).toBe(2);
+  });
+});
+
+describe("a clip's images", () => {
+  const image = {
+    bytes: new Uint8Array([0xff, 0xd8, 0xff, 1]),
+    contentType: "image/jpeg",
+    size: 4,
+    sha256: "a".repeat(64),
+  };
+  const signal = new AbortController().signal;
+
+  test("go to the folder in base64, one message each", async () => {
+    const { client, uploaded } = fakeHost({ app: "running" });
+    expect(await folderImageStore("f1", client)(image, signal)).toBe(true);
+    expect(uploaded).toEqual([
+      {
+        id: expect.any(Number),
+        type: "upload",
+        folderId: "f1",
+        contentType: "image/jpeg",
+        sha256: "a".repeat(64),
+        base64: "/9j/AQ==",
+      },
+    ]);
+  });
+
+  test("an app without uploads keeps them all linked", async () => {
+    const { client } = fakeHost({ app: "running", noUpload: true });
+    await expect(folderImageStore("f1", client)(image, signal)).rejects.toBeInstanceOf(
+      UploadsRefused,
+    );
   });
 });
 

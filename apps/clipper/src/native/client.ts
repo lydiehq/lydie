@@ -2,7 +2,8 @@
 // (native messaging host `co.lydie.clipper`) when we connect, and the relay passes messages to the
 // running app (protocol: `@lydie/contract`'s clipper-native.ts). When Lydie is not running, the
 // relay says so with the folders it listed last, and starts it in the background when a clip is
-// saved to one. Nothing here reads notes: the app can only list folders and add to an inbox.
+// saved to one. Nothing here reads notes: the app can only list folders, store a clip's images and
+// add to an inbox.
 import {
   CLIPPER_NATIVE_HOST,
   CLIPPER_NATIVE_MIN_PROTOCOL,
@@ -22,6 +23,8 @@ import type {
 } from "@lydie/contract";
 
 import type { Clip } from "../clip/build.ts";
+import { UploadsRefused } from "../images.ts";
+import type { ImageStore } from "../images.ts";
 
 export type { FolderDestination, NativeCaptured };
 
@@ -150,6 +153,29 @@ export class NativeClient {
   async capture(folderId: string, capture: NativeCapture): Promise<NativeCaptured> {
     await this.running();
     return this.request({ type: "capture", folderId, capture }, this.timeouts.capture);
+  }
+
+  // Starts Lydie in the background when it is not running, and waits until it answers.
+  ready(): Promise<void> {
+    return this.running();
+  }
+
+  // Stores a file's bytes in the folder, for a capture's `attachments` to name.
+  async upload(
+    folderId: string,
+    file: { contentType: string; sha256: string; bytes: Uint8Array },
+  ): Promise<void> {
+    await this.running();
+    await this.request(
+      {
+        type: "upload",
+        folderId,
+        contentType: file.contentType,
+        sha256: file.sha256,
+        base64: toBase64(file.bytes),
+      },
+      this.timeouts.request,
+    );
   }
 
   // Brings the folder's window forward in Lydie, opening it.
@@ -345,6 +371,33 @@ export function nativeCapture(clip: Clip): NativeCapture {
     url: clip.url,
     type: clip.type,
     ...(Object.keys(clip.properties).length ? { properties: clip.properties } : {}),
+    ...(clip.attachments?.length ? { attachments: clip.attachments } : {}),
+  };
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let text = "";
+  // In slices: spreading a whole image into fromCharCode overflows the stack.
+  for (let at = 0; at < bytes.length; at += 0x8000) {
+    text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  }
+  return btoa(text);
+}
+
+// A folder's store for `copyImagesTo`. An app that doesn't know `upload` keeps every image linked.
+export function folderImageStore(
+  folderId: string,
+  client: NativeClient = nativeClient(),
+): ImageStore {
+  return async ({ bytes, contentType, sha256 }, signal) => {
+    signal.throwIfAborted();
+    try {
+      await client.upload(folderId, { contentType, sha256, bytes });
+      return true;
+    } catch (error) {
+      if (error instanceof NativeError && error.code === "unsupported") throw new UploadsRefused();
+      return false;
+    }
   };
 }
 
@@ -366,5 +419,3 @@ export function nativeClient(): NativeClient {
 }
 
 export const nativeStatus = () => nativeClient().status();
-export const saveToFolder = (folderId: string, clip: Clip) =>
-  nativeClient().capture(folderId, nativeCapture(clip));
