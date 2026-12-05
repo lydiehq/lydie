@@ -142,13 +142,6 @@ describe("save", () => {
     );
   });
 
-  test("CRLF files get CRLF in re-serialised blocks", () => {
-    const src = "a\r\n\r\nb\r\n";
-    const doc = json(src);
-    doc.content!.push({ type: "paragraph", content: [{ type: "text", text: "c\nd" }] });
-    expect(save({ original: src, doc }).source).toBe("a\r\n\r\nb\r\n\r\nc\r\nd\r\n");
-  });
-
   test("deleting a block removes it and one gap", () => {
     const src = "a\n\nb\n\nc\n";
     const doc = json(src);

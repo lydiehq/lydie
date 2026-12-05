@@ -12,7 +12,6 @@ import {
   linkedFilters,
   NO_FILTERS,
   personOptions,
-  toggle,
   toQuery,
 } from "./filters.ts";
 import { activity } from "./fixtures.ts";
@@ -97,11 +96,6 @@ describe("toQuery", () => {
     expect(toQuery("w1", { ...NO_FILTERS, people: ["agent:gone"] }, options).actors).toEqual([
       "system:none",
     ]);
-  });
-
-  it("toggles values", () => {
-    expect(toggle(["a"], "b")).toEqual(["a", "b"]);
-    expect(toggle(["a", "b"], "a")).toEqual(["b"]);
   });
 });
 

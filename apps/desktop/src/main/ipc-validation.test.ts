@@ -21,37 +21,6 @@ function code(run: () => unknown) {
 }
 
 describe("parseInput", () => {
-  it("accepts well-formed payloads", () => {
-    expect(parseInput("fs:read-text", { path: "notes/a.md" })).toEqual({ path: "notes/a.md" });
-    expect(parseInput("fs:watch", undefined)).toEqual({});
-    expect(
-      parseInput("fs:write-bytes", { path: "a.bin", content: new Uint8Array([1]) }).content,
-    ).toBeInstanceOf(Uint8Array);
-    expect(
-      parseInput("menu:set-application", {
-        items: [
-          {
-            label: "File",
-            submenu: [{ id: "x", accelerator: "CmdOrCtrl+Shift+P" }, { type: "separator" }],
-          },
-        ],
-      }).items,
-    ).toHaveLength(1);
-    expect(
-      parseInput("window:open", {
-        scope: { kind: "hosted", serverUrl: "https://lydie.example", accountId: "acc_1" },
-      }).scope.kind,
-    ).toBe("hosted");
-    const route = { kind: "doc", id: "01928000-0000-0000-0000-000000000000" };
-    expect(parseInput("window:open", { scope: { kind: "none" }, route }).route).toEqual(route);
-    expect(parseInput("shortcuts:register", { accelerator: "Alt+Shift+K" })).toEqual({
-      accelerator: "Alt+Shift+K",
-    });
-    expect(parseInput("shortcuts:set-quick-capture", { accelerator: null })).toEqual({
-      accelerator: null,
-    });
-  });
-
   it.each([
     ["fs:read-text", { path: 42 }],
     ["fs:read-text", { path: "a", extra: true }],

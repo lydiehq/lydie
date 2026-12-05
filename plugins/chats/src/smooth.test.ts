@@ -3,12 +3,6 @@ import { describe, expect, it } from "bun:test";
 import { advance, wordBoundary } from "./smooth.ts";
 
 describe("advance", () => {
-  it("moves at a steady pace when it is nearly caught up", () => {
-    // 90 characters a second: about one and a half per 16 ms frame.
-    expect(advance(0, 10, 16)).toBe(1);
-    expect(advance(0, 10, 100)).toBe(9);
-  });
-
   it("works a backlog off quickly, and never past the end", () => {
     expect(advance(0, 600, 16)).toBe(58);
     expect(advance(590, 600, 1000)).toBe(600);

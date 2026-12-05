@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { context, fixture, json } from "./fixtures/index.ts";
-import { openLibrary, openLibraryItems } from "./open-library.ts";
+import { genresOf, openLibrary, openLibraryItems } from "./open-library.ts";
 
 type Answer = { docs: Parameters<typeof openLibraryItems>[0] };
 const SEARCH = await fixture("open-library-search.json");
@@ -76,6 +76,12 @@ describe("openLibraryItems edge cases", () => {
     const [neg] = openLibraryItems([{ key: "/works/OL1W", title: "A", cover_i: -1 }]);
     expect(neg!.values.Cover).toBeNull();
   });
+
+  test("genres leave out shelf tags such as nyt:, and a subject repeated in another case", () => {
+    expect(
+      genresOf(["Fiction, general", "nyt:x=1", "Fantasy", "fantasy", "Large type books", "Horror"]),
+    ).toEqual(["Fantasy", "Horror"]);
+  });
 });
 
 describe("openLibrary.search", () => {
@@ -87,6 +93,9 @@ describe("openLibrary.search", () => {
     expect(url.searchParams.get("q")).toBe("the hobbit");
     expect(url.searchParams.get("limit")).toBe("10");
     expect(url.searchParams.get("fields")).toContain("cover_i");
+    // A blank query asks nothing.
+    expect(await openLibrary.search!("  ", {}, ctx)).toEqual([]);
+    expect(asked).toHaveLength(1);
   });
 
   test("an answer with no docs, or null docs, finds nothing", async () => {

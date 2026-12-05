@@ -414,30 +414,25 @@ describe("schema rewrites and setup (LYD-410)", () => {
     }
   }
 
-  it("records an option rename as one row about the database, through undo and redo", async () => {
+  type Tasks = Awaited<ReturnType<typeof tasksWithRows>>;
+  it.each<[string, (s: Tasks) => Promise<unknown>]>([
+    [
+      "an option rename",
+      (s) =>
+        s.ops.database.updateOption({ propertyId: s.status.id, optionId: s.open.id, name: "Todo" }),
+    ],
+    [
+      "an option delete",
+      (s) => s.ops.database.deleteOption({ propertyId: s.status.id, optionId: s.open.id }),
+    ],
+    ["a key change", (s) => s.ops.database.updateProperty({ id: s.points.id, key: "estimate" })],
+    [
+      "a type change",
+      (s) => s.ops.database.changePropertyType({ id: s.points.id, type: "text", convert: true }),
+    ],
+  ])("records %s as one row about the database, through undo and redo", async (_, change) => {
     const s = await tasksWithRows(5);
-    await roundTrip(s, () =>
-      s.ops.database.updateOption({ propertyId: s.status.id, optionId: s.open.id, name: "Todo" }),
-    );
-  });
-
-  it("records an option delete as one row about the database", async () => {
-    const s = await tasksWithRows(5);
-    await roundTrip(s, () =>
-      s.ops.database.deleteOption({ propertyId: s.status.id, optionId: s.open.id }),
-    );
-  });
-
-  it("records a key change as one row about the database", async () => {
-    const s = await tasksWithRows(5);
-    await roundTrip(s, () => s.ops.database.updateProperty({ id: s.points.id, key: "estimate" }));
-  });
-
-  it("records a type change as one row about the database", async () => {
-    const s = await tasksWithRows(5);
-    await roundTrip(s, () =>
-      s.ops.database.changePropertyType({ id: s.points.id, type: "text", convert: true }),
-    );
+    await roundTrip(s, () => change(s));
   });
 
   it("leaves out the previous row of a limit-one relation reassign", async () => {

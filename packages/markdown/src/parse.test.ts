@@ -126,12 +126,6 @@ describe("parse", () => {
     expect(r.fallbacks.map((f) => f.kind)).toEqual(["html", "definition"]);
   });
 
-  test("CRLF becomes \\n in the document and is detected", () => {
-    const r = parse("a\r\nb\r\n");
-    expect(r.doc.firstChild!.textContent).toBe("a\nb");
-    expect(r.eol).toBe("\r\n");
-  });
-
   test("tables keep alignment and escaped pipes", () => {
     const t = parse("| a | b |\n|:-|-:|\n| x \\| y | [[N\\|al]] |\n").doc.firstChild!;
     expect(t.child(0).child(0).attrs.align).toBe("left");

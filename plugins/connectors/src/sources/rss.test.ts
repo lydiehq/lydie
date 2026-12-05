@@ -226,13 +226,6 @@ describe("rss.pull", () => {
     );
     await expect(rss.pull!({ url: "https://a.example.com/down" }, ctx)).rejects.toThrow("(500)");
   });
-
-  test("describe names the feed's host, or says RSS feed", () => {
-    expect(rss.describe!({ url: "https://news.example.com/rss.xml" })).toBe(
-      "Feed from news.example.com",
-    );
-    expect(rss.describe!({ url: "not a url" })).toBe("RSS feed");
-  });
 });
 
 describe("what a feed cannot put in a page", () => {

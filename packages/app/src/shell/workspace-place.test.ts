@@ -13,24 +13,18 @@ function platform(os: "macos" | "windows", folder: boolean) {
   } as unknown as Pick<Platform, "capabilities" | "files">;
 }
 
-test("a cloud workspace is in Lydie Cloud, whatever the device", () => {
-  expect(workspacePlace({ mode: "synced", persistent: true }, platform("macos", false))).toBe(
-    "Lydie Cloud",
-  );
-});
-
-test("a folder is on this Mac or this computer", () => {
-  expect(workspacePlace(local, platform("macos", true))).toBe("On this Mac");
-  expect(workspacePlace(local, platform("windows", true))).toBe("On this computer");
-});
-
-test("a local workspace without a folder is in this browser", () => {
-  expect(workspacePlace(local, platform("macos", false))).toBe("In this browser");
-});
-
-test("a window that keeps nothing has no place", () => {
-  expect(workspacePlace({ mode: "local", persistent: false }, platform("macos", false))).toBeNull();
-  expect(
-    workspacePlace({ mode: "local", persistent: true, ephemeral: true }, platform("macos", false)),
-  ).toBeNull();
+test("where a workspace is kept, and none for a window that keeps nothing", () => {
+  const cases: [
+    Parameters<typeof workspacePlace>[0],
+    ReturnType<typeof platform>,
+    string | null,
+  ][] = [
+    [{ mode: "synced", persistent: true }, platform("macos", false), "Lydie Cloud"],
+    [local, platform("macos", true), "On this Mac"],
+    [local, platform("windows", true), "On this computer"],
+    [local, platform("macos", false), "In this browser"],
+    [{ mode: "local", persistent: false }, platform("macos", false), null],
+    [{ mode: "local", persistent: true, ephemeral: true }, platform("macos", false), null],
+  ];
+  for (const [info, on, place] of cases) expect(workspacePlace(info, on)).toBe(place);
 });

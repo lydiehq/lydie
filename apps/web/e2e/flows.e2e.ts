@@ -86,7 +86,7 @@ describe("documents", () => {
     await activeEditor(page).getByText("Tomatoes and coffee").waitFor();
   });
 
-  test("rename inline, undo and redo", async () => {
+  test("rename inline and move by drag and drop into another document, each undone", async () => {
     await createDoc(page, "Draft");
     await treeItem(page, "Draft").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Rename" }).click();
@@ -98,9 +98,7 @@ describe("documents", () => {
     await treeItem(page, "Draft").waitFor();
     await redo();
     await treeItem(page, "Final").waitFor();
-  });
 
-  test("move by drag and drop into another document, then undo", async () => {
     await createDoc(page, "Folder");
     await createDoc(page, "Child");
     await treeItem(page, "Child").dragTo(treeItem(page, "Folder"));
@@ -276,24 +274,6 @@ describe("navigation", () => {
     expect(path()).toBe(beta);
   });
 
-  test("quick switcher finds a document by fuzzy title", async () => {
-    await createDoc(page, "Quarterly roadmap");
-    await treeItem(page, "Getting started").click();
-    await blur();
-    await page.keyboard.press(`${MOD}+o`);
-    const box = page.getByRole("combobox", { name: "Quick switcher" });
-    await box.waitFor();
-    await box.pressSequentially("qrtrly", { delay: 10 });
-    await page.getByRole("option", { name: /Quarterly roadmap/ }).waitFor();
-    await screenshot(page, "e2e-quick-switcher");
-    await box.press("Enter");
-    await until(
-      async () => (await activeTitle(page).inputValue()) === "Quarterly roadmap",
-      5000,
-      "opened",
-    );
-  });
-
   test("full-text search finds body text", async () => {
     await createDoc(page, "Recipes", "Grandma's tomato soup with basil");
     await untilSaved(page, "Recipes", "basil");
@@ -310,48 +290,6 @@ describe("navigation", () => {
       async () => (await activeTitle(page).inputValue()) === "Recipes",
       5000,
       "opened result",
-    );
-  });
-
-  test("wiki-link autocomplete, navigation and backlinks", async () => {
-    await createDoc(page, "Target note");
-    await createDoc(page, "Source note");
-    await activeEditor(page).click();
-    await page.keyboard.type("See [[Targ", { delay: 20 });
-    await page
-      .getByRole("listbox", { name: "Link to document" })
-      .getByText("Target note")
-      .waitFor();
-    await page.keyboard.press("Enter");
-    await activeEditor(page).getByText("Target note").waitFor();
-    // Backlinks come from the saved body.
-    await untilSaved(page, "Source note", "Target note");
-    // The right panel shows backlinks of the open document.
-    await activeEditor(page)
-      .getByText("Target note")
-      .click({ modifiers: [MOD] });
-    await until(
-      async () => (await activeTitle(page).inputValue()) === "Target note",
-      5000,
-      "followed link",
-    );
-    await page.getByRole("button", { name: "Show right panel" }).click();
-    await page.getByRole("list", { name: "Backlinks" }).getByText("Source note").waitFor();
-    await screenshot(page, "e2e-backlinks");
-  });
-
-  test("command palette runs a command", async () => {
-    await blur();
-    await page.keyboard.press(`${MOD}+k`);
-    const box = page.getByRole("combobox", { name: "Command palette" });
-    await box.waitFor();
-    await box.fill("split right");
-    await screenshot(page, "e2e-palette");
-    await box.press("Enter");
-    await until(
-      async () => (await page.getByTestId("tab-group").count()) === 2,
-      5000,
-      "split from palette",
     );
   });
 

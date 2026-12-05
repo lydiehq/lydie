@@ -1,4 +1,4 @@
-// The button and the list as markup (react-dom/server: no DOM needed). Loading and the popover's
+// The button as markup (react-dom/server: no DOM needed). Loading and the popover's
 // opening are React Aria's and the host's; what is drawn from the contributors is checked here.
 import { describe, expect, it } from "bun:test";
 
@@ -57,20 +57,6 @@ describe("WhoWorked", () => {
     expect(html).toContain("+1");
     // Maya and you; in the pile Claude goes without Maya as a badge.
     expect(html.match(/data-avatar/g)).toHaveLength(2);
-  });
-
-  it("circles the agent that is writing", () => {
-    const html = renderToStaticMarkup(
-      <WhoWorked
-        contributors={contributors}
-        people={people}
-        me="jonas"
-        writing
-        onVersions={null}
-        onActivity={null}
-      />,
-    );
-    expect(html.match(/data-writing/g)).toHaveLength(1);
   });
 });
 

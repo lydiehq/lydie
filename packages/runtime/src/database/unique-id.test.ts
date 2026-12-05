@@ -2,7 +2,6 @@
 // changePropertyType; explicit values; filters, sorts and search.
 import { describe, expect, it } from "bun:test";
 
-import { LydieError } from "@lydie/contract";
 import type { FilterNode, PropertyValue } from "@lydie/contract";
 
 import { createMemoryPorts } from "../memory/index.ts";
@@ -165,12 +164,12 @@ describe("uniqueId", () => {
     expect((await f.ops.doc.get({ id: row.id, includeBody: false })).document.properties.ID).toBe(
       5,
     );
-    for (const bad of ["ABC-5", 0, 1.5, "five"]) {
-      const error = await f.ops.database
-        .setValues({ databaseId: f.db, rowIds: [row.id], set: { [id.id]: bad } })
-        .catch((e: unknown) => e);
-      expect(error).toBeInstanceOf(LydieError);
-    }
+    await expect(
+      f.ops.database.setValues({ databaseId: f.db, rowIds: [row.id], set: { [id.id]: "ABC-5" } }),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+    expect((await f.ops.doc.get({ id: row.id, includeBody: false })).document.properties.ID).toBe(
+      5,
+    );
     const written = await f.ops.database.writeRows({
       databaseId: f.db,
       rows: [{ title: "Imported", values: { ID: "LYD-42" } }, { title: "Fresh" }],

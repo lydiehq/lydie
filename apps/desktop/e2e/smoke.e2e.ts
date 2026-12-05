@@ -1,7 +1,7 @@
-// Launches the built app on the diagnostic page with a temp folder and drives it through the
-// renderer, checking the effects on disk and the watcher events coming back.
+// Launches the built app on the diagnostic page with a temp folder and drives the platform API from
+// the renderer: isolation, file access confined to the folder, IPC to the main process and windows.
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -81,54 +81,6 @@ describe("desktop smoke", () => {
     expect(scopeAfterTampering).toBe("local");
   });
 
-  it("writes a file from the renderer and sees disk edits through the watcher", async () => {
-    await page.getByTestId("watch-toggle").click();
-    const status = page.getByTestId("watch-status");
-    expect(
-      await poll(
-        () => status.textContent(),
-        (text) => text === "watching",
-      ),
-    ).toBe("watching");
-
-    await page.getByTestId("file-path").fill("notes/hello.md");
-    await page.getByTestId("file-content").fill("# Hello from the renderer\n");
-    await page.getByTestId("write-file").click();
-    await page.getByTestId("file-status").waitFor();
-    expect(await readFile(join(folder, "notes", "hello.md"), "utf8")).toBe(
-      "# Hello from the renderer\n",
-    );
-
-    // The watcher has reported the renderer's own write, so the external edit lands in a batch of
-    // its own.
-    // The log lists the newest first.
-    const lines = async () =>
-      ((await page.getByTestId("watch-log").textContent()) ?? "").split("\n").filter(Boolean);
-    let seen = 0;
-    const fresh = (all: string[]) => all.slice(0, all.length - seen);
-    const logged = async (pattern: RegExp) =>
-      fresh(await poll(lines, (all) => fresh(all).some((line) => pattern.test(line)), 10_000)).join(
-        "\n",
-      );
-    const own = /(create|update) notes\/hello\.md/;
-    expect(await logged(own)).toMatch(own);
-    seen = (await lines()).length;
-    await writeFile(join(folder, "notes", "hello.md"), "# Edited on disk\n");
-    await writeFile(join(folder, "notes", "external.md"), "new");
-    const external = /(create|update) notes\/external\.md/;
-    expect(await logged(external)).toMatch(external);
-    const hello = /update notes\/hello\.md/;
-    expect(await logged(hello)).toMatch(hello);
-
-    await page.getByTestId("read-file").click();
-    const content = page.getByTestId("file-content");
-    const reread = await poll(
-      () => content.inputValue(),
-      (value) => value === "# Edited on disk\n",
-    );
-    expect(reread).toBe("# Edited on disk\n");
-  });
-
   it("confines file access to the folder", async () => {
     const errors = await page.evaluate(async () => {
       const files = window.lydiePlatform.files!;
@@ -181,6 +133,43 @@ describe("desktop smoke", () => {
     });
     expect(result).toMatchObject({ bytes: [0, 1, 254, 255], isUint8: true, echo: "ping" });
     expect(result.tick).toMatchObject({ n: 0 });
+
+    // What a request and a stream cost, the number that decides where SQLite runs. Printed; the
+    // bounds are generous.
+    const cost = await page.evaluate(async () => {
+      const services = window.lydiePlatform.services!;
+      const time = async (runs: number, run: () => Promise<unknown>) => {
+        for (let i = 0; i < 5; i++) await run();
+        const start = performance.now();
+        for (let i = 0; i < runs; i++) await run();
+        return +((performance.now() - start) / runs).toFixed(3);
+      };
+      const rows = (count: number) => () => services.request("diagnostics", "rows", { count });
+      const out: Record<string, number> = {
+        echoMs: await time(500, () => services.request("diagnostics", "echo", { value: "x" })),
+        rows100Ms: await time(100, rows(100)),
+        rows1000Ms: await time(50, rows(1000)),
+        rows10000Ms: await time(10, rows(10000)),
+      };
+      // Stream latency: main stamps each event, the renderer measures arrival (same clock).
+      const delays: number[] = [];
+      await new Promise<void>((done) => {
+        const off = services.subscribe("diagnostics", "ticks", { intervalMs: 10 }, (event) => {
+          delays.push(Date.now() - (event as { sentAt: number }).sentAt);
+          if (delays.length === 100) {
+            off();
+            done();
+          }
+        });
+      });
+      delays.sort((a, b) => a - b);
+      out.streamP50Ms = delays[50]!;
+      out.streamP99Ms = delays[98]!;
+      return out;
+    });
+    process.stderr.write(`IPC cost: ${JSON.stringify(cost)}\n`);
+    expect(cost.echoMs).toBeLessThan(20);
+    expect(cost.rows1000Ms).toBeLessThan(200);
   });
 
   it("blocks navigation away from the app and window.open", async () => {

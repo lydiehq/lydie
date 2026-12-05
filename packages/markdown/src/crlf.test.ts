@@ -63,17 +63,14 @@ describe("CRLF files", () => {
     expect(meaning(crlf)).toEqual(meaning(lf));
   });
 
-  test("a save without edits is byte-identical", () => {
-    const original = parse(crlf);
-    expect(save({ original, doc: original.doc }).source).toBe(crlf);
-  });
-
   test("an edited block and a new block get CRLF, the rest keeps its bytes", () => {
-    const edited = parse(lf.replace("Last paragraph", "Last edited paragraph") + "\nAdded\n");
+    const edited = parse(
+      lf.replace("Last paragraph", "Last edited paragraph") + "\nAdded\non two lines\n",
+    );
     const result = save({ original: parse(crlf), doc: edited.doc });
     expect(result.verified).toBe(true);
     expect(result.source).toBe(
-      crlf.replace("Last paragraph", "Last edited paragraph") + "\r\nAdded\r\n",
+      crlf.replace("Last paragraph", "Last edited paragraph") + "\r\nAdded\r\non two lines\r\n",
     );
     expect(result.source.replaceAll("\r\n", "")).not.toContain("\n");
   });

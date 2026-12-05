@@ -83,15 +83,7 @@ describe("channelFileName", () => {
     ["linux", "arm64", "alpha-linux-arm64.yml"],
   ];
 
-  test("one file per platform, and per arch on Linux", () => {
-    for (const [platform, arch, file] of cases) {
-      expect(channelFileName("alpha", platform, arch)).toBe(file);
-    }
-    expect(channelFileName("latest", "linux", "x64")).toBe("latest-linux.yml");
-    expect(() => channelFileName("alpha", "freebsd", "x64")).toThrow();
-  });
-
-  test("matches the file electron-updater reads", async () => {
+  test("one file per platform and per arch on Linux, the one electron-updater reads", async () => {
     // The provider electron-updater's GenericProvider extends; it adds the platform to the channel.
     const { Provider } = (await import("electron-updater/out/providers/Provider.js")).default;
     class Probe extends Provider<never> {
@@ -113,12 +105,15 @@ describe("channelFileName", () => {
       for (const [platform, arch, file] of cases) {
         // electron-updater reads the Linux arch from process.arch unless this is set.
         process.env.TEST_UPDATER_ARCH = arch;
+        expect(channelFileName("alpha", platform, arch)).toBe(file);
         expect(new Probe(platform).file("alpha")).toBe(file);
       }
     } finally {
       if (saved === undefined) delete process.env.TEST_UPDATER_ARCH;
       else process.env.TEST_UPDATER_ARCH = saved;
     }
+    expect(channelFileName("latest", "linux", "x64")).toBe("latest-linux.yml");
+    expect(() => channelFileName("alpha", "freebsd", "x64")).toThrow();
   });
 });
 

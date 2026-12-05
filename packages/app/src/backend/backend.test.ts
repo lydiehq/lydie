@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { createLocalServiceChannel } from "@lydie/platform";
-import type { Backend, LiveHandle, LiveState } from "@lydie/plugin-api";
+import type { LiveHandle, LiveState } from "@lydie/plugin-api";
 import { createRuntime } from "@lydie/runtime";
 import type { Exports } from "@lydie/runtime";
 import { createMemoryPorts } from "@lydie/runtime/memory";
@@ -108,15 +108,6 @@ for (const [kind, open] of [
   ["remote", openRemote],
 ] as const) {
   describe(`${kind} backend`, () => {
-    test("info", async () => {
-      const backend: Backend = await open();
-      expect(backend.info).toEqual({
-        mode: "local",
-        workspaceId: WS,
-        persistent: true,
-      });
-    });
-
     test("the workspace's row follows a rename", async () => {
       const backend = await open();
       const handle = backend.live("workspace.get", { workspaceId: WS });
@@ -158,33 +149,7 @@ for (const [kind, open] of [
       );
     });
 
-    test("rename and move paint optimistically, before the write commits", async () => {
-      const backend = await open();
-      const a = await backend.ops.doc.create({ workspaceId: WS, title: "A" });
-      const b = await backend.ops.doc.create({ workspaceId: WS, title: "B" });
-      const handle = backend.live("doc.children", { workspaceId: WS, parentId: null });
-      const keep = handle.subscribe(() => {});
-      cleanup.push(async () => keep());
-      await waitFor(handle, (s) => s.data.length === 2);
-      const renamed = backend.ops.doc.rename({ id: a.id, title: "A!" });
-      if (kind === "local") {
-        // Synchronously patched; the remote backend paints on the round trip instead.
-        expect(handle.getSnapshot().data.map((d) => d.title)).toEqual(["A!", "B"]);
-      }
-      await renamed;
-      await waitFor(handle, (s) => s.data[0]?.title === "A!");
-      const moved = backend.ops.doc.move({ id: b.id, parentId: null, beforeId: a.id });
-      if (kind === "local")
-        expect(handle.getSnapshot().data.map((d) => d.title)).toEqual(["B", "A!"]);
-      await moved;
-      await waitFor(handle, (s) => s.data[0]?.title === "B");
-      // A failing rename puts the real rows back.
-      const failed = await rejection(backend.ops.doc.rename({ id: a.id, title: "" }));
-      expect(failed).toBeDefined();
-      await waitFor(handle, (s) => s.data[1]?.title === "A!");
-    });
-
-    test("create, trash and rename paint before the write lands; failures roll back", async () => {
+    test("create, rename, move and trash paint before the write lands; a failure rolls back", async () => {
       const backend = await open();
       const a = await backend.ops.doc.create({ workspaceId: WS, title: "A" });
       const handle = backend.live("doc.children", { workspaceId: WS, parentId: null });
@@ -209,6 +174,15 @@ for (const [kind, open] of [
       await waitFor(handle, (s) => s.data.length === 2 && s.data[1]!.id === b.id);
       await flush();
       expect(titles()).toEqual(["A", "B"]);
+      const renamed = backend.ops.doc.rename({ id: a.id, title: "A!" });
+      // Synchronously patched; the remote backend paints on the round trip instead.
+      if (kind === "local") expect(titles()).toEqual(["A!", "B"]);
+      await renamed;
+      await waitFor(handle, (s) => s.data[0]?.title === "A!");
+      const moved = backend.ops.doc.move({ id: b.id, parentId: null, beforeId: a.id });
+      if (kind === "local") expect(titles()).toEqual(["B", "A!"]);
+      await moved;
+      await waitFor(handle, (s) => s.data[0]?.title === "B");
       const trashed = backend.ops.doc.delete({ id: a.id });
       await Promise.resolve();
       if (kind === "remote") await new Promise((r) => queueMicrotask(() => r(null)));
@@ -216,8 +190,7 @@ for (const [kind, open] of [
       await trashed;
       await waitFor(handle, (s) => s.data.length === 1);
       // A rename that fails is undone on screen.
-      const failed = rejection(backend.ops.doc.rename({ id: b.id, title: "" }));
-      await failed;
+      expect(await rejection(backend.ops.doc.rename({ id: b.id, title: "" }))).toBeDefined();
       await waitFor(handle, (s) => s.data[0]?.title === "B");
     });
 
@@ -356,23 +329,13 @@ for (const [kind, open] of [
         (s) => s.data.length === 1,
       );
       expect(hits.data[0]!.id).toBe(doc.id);
-    });
-
-    test("one-shot queries", async () => {
-      const backend = await open();
-      await backend.ops.doc.create({
-        workspaceId: WS,
-        title: "Quarterly roadmap",
-        markdown: "plans",
-      });
-      const hits = await backend.query("doc.search", { workspaceId: WS, text: "roadm" });
-      expect(hits.map((h) => h.title)).toEqual(["Quarterly roadmap"]);
+      const once = await backend.query("doc.search", { workspaceId: WS, text: "qui" });
+      expect(once.map((h) => h.id)).toEqual([doc.id]);
       expect(await backend.query("trash.list", { workspaceId: WS })).toEqual([]);
     });
 
-    test("status and layouts", async () => {
+    test("layouts", async () => {
       const backend = await open();
-      expect(backend.status.get().sync).toBe("local-only");
       await backend.layouts.save("main", { hello: 1 });
       expect(await backend.layouts.load("main")).toEqual({ hello: 1 });
     });

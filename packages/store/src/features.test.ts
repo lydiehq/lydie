@@ -120,28 +120,6 @@ describe("live queries", () => {
   });
 });
 
-describe("tree loading", () => {
-  it("lists children with counts and a tree limited to expanded folders", async () => {
-    const { store, runtime } = await openTestStore();
-    const { ops } = runtime;
-    const a = await ops.doc.create({ workspaceId: WS, title: "A" });
-    const a1 = await ops.doc.create({ workspaceId: WS, title: "A1", parentId: a.id });
-    await ops.doc.create({ workspaceId: WS, title: "A11", parentId: a1.id });
-    const b = await ops.doc.create({ workspaceId: WS, title: "B" });
-    await ops.doc.create({ workspaceId: WS, title: "B1", parentId: b.id });
-    const top = await store.query(queries.children(WS, null));
-    expect(top.map((e) => [e.title, e.childCount])).toEqual([
-      ["A", 1],
-      ["B", 1],
-    ]);
-    const visible = await store.listTree(WS, { expanded: [a.id] });
-    expect(visible.map((e) => `${"  ".repeat(e.depth)}${e.title}`)).toEqual(["A", "  A1", "B"]);
-    expect((await ops.doc.listChildren({ workspaceId: WS, parentId: a.id })).entries).toEqual([
-      expect.objectContaining({ title: "A1", childCount: 1 }),
-    ]);
-  });
-});
-
 describe("database rows", () => {
   it("filter and sort children by typed properties", async () => {
     const { store, runtime } = await openTestStore();

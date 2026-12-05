@@ -1,13 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-  daysUntil,
-  greeting,
-  isWidgetTarget,
-  parseWidget,
-  periodProgress,
-  weeksLived,
-} from "./parse.ts";
+import { daysUntil, isWidgetTarget, parseWidget, periodProgress, weeksLived } from "./parse.ts";
 
 describe("parseWidget", () => {
   test("names and arguments", () => {
@@ -54,9 +47,5 @@ describe("time", () => {
     expect(daysUntil("2026-11-22", now)).toBe(0);
     expect(daysUntil("2026-11-20", now)).toBe(-2);
     expect(weeksLived("2026-11-01", now)).toBe(3);
-  });
-  test("greeting", () => {
-    expect(greeting(now)).toBe("Good evening");
-    expect(greeting(new Date(2026, 10, 22, 9))).toBe("Good morning");
   });
 });

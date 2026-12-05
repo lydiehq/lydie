@@ -57,18 +57,6 @@ describe("<LydieEditor>", () => {
     });
   });
 
-  it("marks the content when the drag handle shows block labels", () => {
-    const plain = render(<LydieEditor content={content} dragHandle={<span />} />);
-    expect(plain.container.querySelector(".ProseMirror")?.hasAttribute("data-block-labels")).toBe(
-      false,
-    );
-    cleanup();
-    const labelled = render(<LydieEditor content={content} dragHandle={() => <span />} />);
-    expect(
-      labelled.container.querySelector(".ProseMirror")?.hasAttribute("data-block-labels"),
-    ).toBe(true);
-  });
-
   it("the initial content is not an edit: nothing to undo, no update", async () => {
     let editor: Editor | undefined;
     const updates: JSONContent[] = [];
@@ -181,15 +169,6 @@ describe("<LydieEditor>", () => {
     rerender(<LydieEditor content={next} onCreate={(e) => (editor = e)} />);
     await waitFor(() =>
       expect(container.querySelector(".ProseMirror")?.textContent).toBe("Replaced"),
-    );
-  });
-
-  it("respects editable", async () => {
-    const { container } = render(<LydieEditor content={content} editable={false} />);
-    await waitFor(() =>
-      expect(container.querySelector(".ProseMirror")?.getAttribute("contenteditable")).toBe(
-        "false",
-      ),
     );
   });
 

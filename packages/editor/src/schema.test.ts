@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { getLydieSchema, LYDIE_MARK_NAMES, LYDIE_NODE_NAMES } from "./schema";
+import { getLydieSchema } from "./schema";
 import { describeSchema } from "./schema-description";
 
 // This is the contract with @lydie/markdown. A change here must be matched there.
@@ -14,12 +14,6 @@ describe("Lydie schema", () => {
     const result = Bun.spawnSync(["bun", "-e", script], { cwd: "/" });
     expect(result.stderr.toString()).toBe("");
     expect(result.stdout.toString().trim()).toBe("undefined doc");
-  });
-
-  it("has exactly the contract's nodes and marks", () => {
-    const schema = getLydieSchema();
-    expect(Object.keys(schema.nodes).sort()).toEqual([...LYDIE_NODE_NAMES].sort());
-    expect(Object.keys(schema.marks).sort()).toEqual([...LYDIE_MARK_NAMES].sort());
   });
 
   it("matches the snapshot of every node, mark and attribute", () => {

@@ -1,11 +1,15 @@
 // The shared value editors (used by the properties panel and the database table), in a DOM.
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { BackendProvider, HostProvider } from "@lydie/plugin-api";
-import type { Backend, HostBridge } from "@lydie/plugin-api";
-import { OptionList, PropertyEditor, PropertyValueView } from "@lydie/plugin-api/databases";
-import type { PropertyLike } from "@lydie/plugin-api/databases";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+
+import type { Backend } from "../backend.ts";
+import { BackendProvider, HostProvider } from "../react.tsx";
+import type { HostBridge } from "../react.tsx";
+import { OptionList } from "./OptionList.tsx";
+import { PropertyEditor } from "./PropertyEditor.tsx";
+import { PropertyValueView } from "./PropertyValueView.tsx";
+import type { PropertyLike } from "./values.ts";
 
 afterEach(cleanup);
 

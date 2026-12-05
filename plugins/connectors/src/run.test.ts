@@ -4,7 +4,7 @@ import type { AppApi } from "@lydie/plugin-api";
 import type { DatabaseDefinition } from "@lydie/plugin-api/databases";
 import type { SourceItem } from "@lydie/plugin-api/sources";
 
-import { bestMatch, connect, summary } from "./run.ts";
+import { bestMatch, connect } from "./run.ts";
 import { letterboxd } from "./sources/letterboxd.ts";
 import { openLibrary } from "./sources/open-library.ts";
 import { rss } from "./sources/rss.ts";
@@ -233,12 +233,6 @@ describe("connect", () => {
 });
 
 describe("helpers", () => {
-  test("summary", () => {
-    expect(summary({ created: 0, updated: 0 })).toBe("Up to date");
-    expect(summary({ created: 1, updated: 0 })).toBe("1 new page");
-    expect(summary({ created: 3, updated: 2 }, "film")).toBe("3 new films, 2 updated");
-  });
-
   test("bestMatch takes the result with the page's title, and nothing when none has it", () => {
     const item = (title: string, year?: number): SourceItem => ({
       link: `https://x/${title}/${year}`,

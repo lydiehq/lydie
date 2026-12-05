@@ -429,7 +429,8 @@ PropertyLike { id, name, type, key, config, databaseId? }; rowValue(property, ro
 
 ## Tests
 
-`bun test` (DOM preload in `test/setup.ts`). The Backend contract is tested in `@lydie/app`
+`bun test` (DOM preload: `@lydie/ui`'s `test/setup.ts`, see `bunfig.toml`). The shared property
+editors: `src/databases/PropertyEditor.test.tsx`. The Backend contract is tested in `@lydie/app`
 (`src/backend/backend.test.ts`, run against the local and the remote implementation).
 
 ## Hosted (`@lydie/plugin-api/hosted`, `src/hosted-entry.ts`)

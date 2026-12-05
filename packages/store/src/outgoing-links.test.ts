@@ -1,4 +1,5 @@
-// `outgoingLinks` (LYD-252): the links of one document as written, each with its live target.
+// `outgoingLinks` (LYD-252): the links of one document as written, each with its live target and
+// its page icon.
 import { afterEach, expect, test } from "bun:test";
 
 import { queries } from "./queries.ts";
@@ -10,7 +11,11 @@ const WS = "ws";
 
 test("resolves each link to its live target, live", async () => {
   const { runtime, store } = await openTestStore();
-  const target = await runtime.ops.doc.create({ workspaceId: WS, title: "Target" });
+  const target = await runtime.ops.doc.create({
+    workspaceId: WS,
+    title: "Target",
+    properties: { icon: "🌱" },
+  });
   const other = await runtime.ops.doc.create({ workspaceId: WS, title: "Other" });
   const source = await runtime.ops.doc.create({
     workspaceId: WS,
@@ -25,13 +30,14 @@ test("resolves each link to its live target, live", async () => {
       l.targetBlockId,
       l.sourceProperty,
       l.target?.title ?? null,
+      l.target?.icon,
     ]);
 
   expect(shape(await store.outgoingLinks(source.id))).toEqual([
-    ["Target", "Intro", null, null, "Target"],
-    ["Target", null, "b1", null, "Target"],
-    ["Missing", null, null, null, null],
-    ["Other", null, null, "related", "Other"],
+    ["Target", "Intro", null, null, "Target", "🌱"],
+    ["Target", null, "b1", null, "Target", "🌱"],
+    ["Missing", null, null, null, null, undefined],
+    ["Other", null, null, "related", "Other", null],
   ]);
   // The operation returns the same.
   const op = await runtime.ops.doc.outgoingLinks({ id: source.id });

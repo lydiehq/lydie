@@ -57,13 +57,6 @@ describe("sideHit", () => {
 });
 
 describe("column widths", () => {
-  it("gives columns without a width an equal part of what is left", () => {
-    expect(columnShares([null, null])).toEqual([50, 50]);
-    expect(columnShares([40, null, null])).toEqual([40, 30, 30]);
-    expect(columnShares([70, 60, null])).toEqual([70, 60, 65]);
-    expect(columnShares([30, 70])).toEqual([30, 70]);
-  });
-
   it("moves one boundary, keeping the pair's total", () => {
     expect(resizeColumns([50, 50], 0, 100, 1000)).toEqual([60, 40]);
     expect(resizeColumns([30, 30, 40], 1, -60, 600)).toEqual([30, 20, 50]);

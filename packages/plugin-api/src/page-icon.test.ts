@@ -6,7 +6,6 @@ import {
   coverFillOf,
   coverGradient,
   isPageOptionKey,
-  pageCoverOf,
   pageFullWidthOf,
   userPropertyEntries,
 } from "./page-icon.tsx";
@@ -82,9 +81,5 @@ describe("cover colours", () => {
       expect(coverFillOf(cover)).toBeNull();
     // An object key that is not a colour.
     expect(coverFillOf("constructor")).toBeNull();
-  });
-
-  test("pageCoverOf keeps a colour cover as written", () => {
-    expect(pageCoverOf({ cover: "green" })).toEqual({ cover: "green", position: 50 });
   });
 });

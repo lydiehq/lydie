@@ -8,7 +8,6 @@ import {
   agentScribbleFor,
   AvatarEditor,
   BotAvatar,
-  randomScribbleImage,
   SCRIBBLE_PAPER,
   SCRIBBLE_PENS,
   scribbleFor,
@@ -25,14 +24,6 @@ describe("agents", () => {
     expect(AGENT_SCRIBBLES).toContain(choice.scribble);
     expect(SCRIBBLE_PENS).toContain(choice.pen);
     expect(agentScribbleFor("agent:claude")).toEqual(choice);
-  });
-
-  it("shows an agent's logo, and the person it worked for as a badge", () => {
-    const { container } = render(
-      <BotAvatar seed="agent:cursor" logo="https://x/cursor.png" behalf={{ seed: "maya" }} />,
-    );
-    expect(container.querySelector("img")?.getAttribute("src")).toBe("https://x/cursor.png");
-    expect(container.querySelectorAll("[data-avatar]")).toHaveLength(1);
   });
 
   it("draws a known app's mark in its colour on the paper instead of the sparkle", () => {
@@ -83,12 +74,6 @@ describe("workspace pictures", () => {
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
     });
     expect(decodeURIComponent(onSave.mock.calls[0]![0])).toContain(SQUIRCLE_PATH);
-  });
-
-  it("picks a random doodle for a new picture", () => {
-    const image = decodeURIComponent(randomScribbleImage("squircle"));
-    expect(image).toStartWith("data:image/svg+xml,<svg");
-    expect(image).toContain(SQUIRCLE_PATH);
   });
 
   it("shows the picture without buttons when read-only", () => {

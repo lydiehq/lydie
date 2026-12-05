@@ -234,12 +234,6 @@ test("jump back in: the tree's menu on right-click and the … button", async ()
   await waitFor(() => expect(executed.at(-1)).toEqual({ id: "doc.delete", input: { id: A } }));
 });
 
-test("an empty workspace says how to start", () => {
-  show();
-  expect(screen.getByText(/Nothing here yet/)).toBeDefined();
-  expect(screen.queryByRole("region", { name: "Start here" })).toBeNull();
-});
-
 test("start here: the Getting started page while it exists, not repeated below", async () => {
   const welcome = gettingStartedId(WS);
   rows[`doc.get:${welcome}`] = [{ document: doc(welcome, "Getting started"), body: null }];

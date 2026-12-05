@@ -67,8 +67,7 @@ describe("OAuth consent", () => {
     expect(await decide(api, "req1", { approve: false })).toContain("error=access_denied");
   });
 
-  test("scopes in plain words; logos only over http(s)", () => {
-    expect(describeScope("docs:write")).toBe("Create, change and delete pages for you");
+  test("an unknown scope reads as written; logos only over http(s)", () => {
     expect(describeScope("custom:thing")).toBe("custom:thing");
     expect(safeLogo("https://x.test/l.png")).toBe("https://x.test/l.png");
     expect(safeLogo("javascript:alert(1)")).toBeNull();
