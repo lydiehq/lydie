@@ -215,6 +215,21 @@ export type Session = {
   signInWithToken(token: string): Promise<SessionUser>;
   // Revokes the session on the server when reachable and forgets the token either way.
   signOut(): Promise<void>;
+  // Asks the server to email a reset link. Answers the same whether or not the address has an
+  // account, so it says nothing about which addresses do.
+  requestPasswordReset(email: string): Promise<void>;
+  // Sets a new password with the token from the emailed link. Every session of the account ends
+  // and this does not sign in. A missing, used or expired token rejects with an ApiError coded
+  // INVALID_TOKEN.
+  resetPassword(input: { token: string; newPassword: string }): Promise<void>;
+  // Changes the signed-in account's password. A wrong current password rejects with an ApiError
+  // coded INVALID_PASSWORD. signOutOthers ends every other session; the server then replaces this
+  // one too, and the new token is taken over here.
+  changePassword(input: {
+    currentPassword: string;
+    newPassword: string;
+    signOutOthers?: boolean;
+  }): Promise<SessionUser>;
   // Called when any request with this session's token gets a 401.
   markExpired(): void;
   // Two-step verification of the signed-in account. Turning it on or off replaces the session on
@@ -446,6 +461,32 @@ export function createSession(options: SessionOptions): Session {
       }
       await persist(null);
       state.set({ status: "signed-out" });
+    },
+
+    async requestPasswordReset(email) {
+      await api.send("POST", "/auth/request-password-reset", { auth: false, body: { email } });
+    },
+
+    async resetPassword(input) {
+      await api.send("POST", "/auth/reset-password", {
+        auth: false,
+        body: { token: input.token, newPassword: input.newPassword },
+      });
+    },
+
+    async changePassword(input) {
+      const current = state.get();
+      if (current.status !== "signed-in") throw new ApiError("auth", "Not signed in", 401);
+      const { response, data } = await api.send("POST", "/auth/change-password", {
+        body: {
+          currentPassword: input.currentPassword,
+          newPassword: input.newPassword,
+          revokeOtherSessions: input.signOutOthers === true,
+        },
+      });
+      if (!input.signOutOthers) return current.user;
+      const issued = (data as { token?: string | null } | null)?.token;
+      return takeOver(response, issued ?? current.token);
     },
 
     async setImage(image) {
