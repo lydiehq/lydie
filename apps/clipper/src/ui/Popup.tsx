@@ -2,7 +2,15 @@
 // body), and one button that adds it to the inbox.
 import type { CaptureType } from "@lydie/contract";
 import { htmlToMarkdown } from "@lydie/editor/html";
-import { Button, EmptyState, LoadingState, Select, SelectItem, TextField } from "@lydie/ui";
+import {
+  Button,
+  EmptyState,
+  InformationRegular,
+  LoadingState,
+  Select,
+  SelectItem,
+  TextField,
+} from "@lydie/ui";
 import { useEffect, useState } from "react";
 
 import { buildClip, TYPE_LABELS, typesFor } from "../clip/build.ts";
@@ -52,9 +60,6 @@ export function Popup() {
       />
     );
   }
-  if (read.kind === "error") {
-    return <EmptyState title="The page could not be read" description={read.message} />;
-  }
   return <ClipForm connection={connection} read={read} />;
 }
 
@@ -73,6 +78,11 @@ function ClipForm({
   const clip = buildClip(read.page, type, htmlToMarkdown);
   const shownTitle = title ?? clip.title;
   const entries = Object.entries(clip.properties);
+  const notice = read.unread
+    ? "The page couldn’t be read, so it’s saved as a link."
+    : clip.partial
+      ? "Only part of this article is on the page. Sign in to the site to save all of it."
+      : null;
 
   const submit = () => {
     if (save.kind === "saving" || save.kind === "saved") return;
@@ -141,6 +151,12 @@ function ClipForm({
             </div>
           ))}
         </dl>
+      )}
+      {notice && (
+        <p className="flex items-start gap-1.5 text-xs text-gray-600">
+          <InformationRegular className="mt-px size-3.5 shrink-0 text-gray-500" />
+          {notice}
+        </p>
       )}
       <section
         aria-label="Preview"

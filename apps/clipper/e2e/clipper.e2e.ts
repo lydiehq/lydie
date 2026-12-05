@@ -37,6 +37,44 @@ const PAGES: Record<string, string> = {
         },
       ],
     })}</script></head><body><article><p>My grandmother… ${words}</p></article></body></html>`,
+  "/components": `<!doctype html><html><head><title>Docs</title></head><body><main><article>
+    <h1>Array map</h1><p>${words}</p><h2>Syntax</h2>
+    <code-example class="brush: js"></code-example>
+    <titled-note><span slot="title">Note</span><p>Slotted body text.</p></titled-note>
+    </article></main><script>
+    customElements.define("code-example", class extends HTMLElement {
+      connectedCallback() {
+        this.attachShadow({ mode: "open" }).innerHTML =
+          '<div class="example-header"><span>js</span><button>Copy</button></div>' +
+          '<pre class="brush: js notranslate"><code>map(callbackFn)\\nmap(callbackFn, thisArg)</code></pre>';
+      }
+    });
+    customElements.define("titled-note", class extends HTMLElement {
+      connectedCallback() {
+        this.attachShadow({ mode: "open" }).innerHTML =
+          '<section><h3><slot name="title"></slot></h3><slot></slot></section>';
+      }
+    });
+    </script></body></html>`,
+  "/media": `<!doctype html><html><head><title>Photos</title></head><body><article>
+    <h1>Photos</h1><p>${words}</p>
+    <p><img src="/thumb-250.jpg" srcset="/thumb-500.jpg 2x" width="250" alt="Thumb"></p>
+    <picture><source srcset="/p-800.webp 800w, /p-1600.webp 1600w, /p-3200.webp 3200w" type="image/webp">
+      <img src="/p-400.jpg" alt="Picture"></picture>
+    <p><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-src="/photo.jpg?utm_source=feed" alt="Lazy"></p>
+    <div class="highlight highlight-source-shell"><pre><span>npm</span> install defuddle</pre></div>
+    <pre><code class="hljs language-python">print("hi")</code></pre>
+    </article></body></html>`,
+  "/teaser": `<!doctype html><html><head><title>A scoop</title>
+    <script type="application/ld+json">${JSON.stringify({
+      "@type": "NewsArticle",
+      headline: "A scoop",
+      isAccessibleForFree: false,
+      hasPart: { "@type": "WebPageElement", isAccessibleForFree: false, cssSelector: ".paid" },
+    })}</script></head><body><article><h1>A scoop</h1><p>${words}</p>
+    <div class="paid"></div><p>Subscribe to continue reading.</p></article></body></html>`,
+  "/trusted-types": `<!doctype html><html><head><title>Strict</title></head><body>
+    <article><h1>Strict</h1><p>${words}</p><p><a href="#top">Top</a></p></article></body></html>`,
 };
 
 let server: ReturnType<typeof Bun.serve>;
@@ -48,10 +86,13 @@ beforeAll(async () => {
   server = Bun.serve({
     port: 0,
     fetch(req) {
-      const html = PAGES[new URL(req.url).pathname];
-      return html
-        ? new Response(html, { headers: { "content-type": "text/html" } })
-        : new Response("", { status: 404 });
+      const path = new URL(req.url).pathname;
+      const html = PAGES[path];
+      const headers: Record<string, string> = { "content-type": "text/html" };
+      if (path === "/trusted-types") {
+        headers["content-security-policy"] = "require-trusted-types-for 'script'";
+      }
+      return html ? new Response(html, { headers }) : new Response("", { status: 404 });
     },
   });
   profile = mkdtempSync(join(tmpdir(), "lydie-clipper-"));
@@ -79,16 +120,19 @@ afterAll(async () => {
   rmSync(profile, { recursive: true, force: true });
 });
 
-async function read(path: string, select?: string): Promise<PageData> {
+async function read(path: string, select?: string, tag = "p"): Promise<PageData> {
   const page = await context.newPage();
   await page.goto(`${server.url.origin}${path}`);
   if (select) {
-    await page.evaluate((text) => {
-      const p = [...document.querySelectorAll("p")].find((el) => el.textContent?.includes(text));
-      const range = document.createRange();
-      range.selectNodeContents(p!);
-      getSelection()!.addRange(range);
-    }, select);
+    await page.evaluate(
+      ([text, tag]) => {
+        const el = [...document.querySelectorAll(tag!)].find((e) => e.textContent?.includes(text!));
+        const range = document.createRange();
+        range.selectNodeContents(el!);
+        getSelection()!.addRange(range);
+      },
+      [select, tag],
+    );
   }
   await page.addScriptTag({ content: pageScript });
   const before = await page.evaluate(() => document.documentElement.outerHTML);
@@ -118,6 +162,66 @@ describe("the page reader", () => {
     const data = await read("/article", "Read");
     expect(data.selectionHtml).toContain("Read");
     expect(data.selectionHtml).not.toContain("word1 ");
+  });
+
+  test("a selection inside a code block stays code", async () => {
+    const data = await read("/media", "install", "pre");
+    expect(data.selectionHtml).toBe(
+      '<pre><code class="language-shell">npm install defuddle</code></pre>',
+    );
+  });
+
+  test("web components: open shadow roots are read, slots filled", async () => {
+    const data = await read("/components");
+    expect(data.contentHtml).toContain("map(callbackFn)\nmap(callbackFn, thisArg)");
+    expect(data.contentHtml).toContain('class="language-js"');
+    expect(data.contentHtml).toContain("Slotted body text.");
+    expect(data.contentHtml).not.toContain("Copy");
+  });
+
+  test("images: the best of srcset and <picture>, lazy sources, no tracking", async () => {
+    const data = await read("/media");
+    const origin = server.url.origin;
+    expect(data.contentHtml).toContain(`src="${origin}/thumb-500.jpg"`);
+    expect(data.contentHtml).toContain(`src="${origin}/p-1600.webp"`);
+    expect(data.contentHtml).toContain(`src="${origin}/photo.jpg"`);
+    expect(data.contentHtml).not.toContain("data:image");
+    expect(data.contentHtml).not.toContain("srcset");
+  });
+
+  test("code blocks keep their language", async () => {
+    const data = await read("/media");
+    expect(data.contentHtml).toContain(
+      '<code data-lang="shell" class="language-shell">npm install defuddle</code>',
+    );
+    expect(data.contentHtml).toContain('class="language-python"');
+  });
+
+  test("a teaser is flagged as only part of the article", async () => {
+    const teaser = await read("/teaser");
+    expect(teaser.partial).toBe(true);
+    expect(teaser.contentHtml).toContain("word299");
+    expect(teaser.contentHtml).not.toContain("continue reading");
+    expect((await read("/article")).partial).toBe(false);
+  });
+
+  test("a page that enforces Trusted Types is still read", async () => {
+    const page = await context.newPage();
+    await page.goto(`${server.url.origin}/trusted-types`);
+    const enforced = await page.evaluate(() => {
+      try {
+        document.createElement("div").innerHTML = "<b>x</b>";
+        return false;
+      } catch {
+        return true;
+      }
+    });
+    expect(enforced).toBe(true);
+    // In the page's own world, where its Trusted Types policy applies (the extension's is exempt).
+    const data = (await page.evaluate(`${pageScript}; globalThis.__lydieClip()`)) as PageData;
+    await page.close();
+    expect(data.title).toBe("Strict");
+    expect(data.contentHtml).toContain("word299");
   });
 
   test("a recipe's JSON-LD, out of its @graph", async () => {
