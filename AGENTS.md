@@ -107,7 +107,9 @@ components. Zod 4. Colours: light-mode Tailwind classes with `bg-surface`/`bg-el
 `gray-950/N` overlays instead of white/black; dark mode follows from the theme (see
 `packages/ui/AGENTS.md`, "Colours and dark mode"). No uppercase text anywhere in the UI (no `uppercase` class, no all-caps labels): section titles are sentence case, `text-xs font-medium`. Components `PascalCase.tsx`, other files `kebab-case.ts`. oxlint lints;
 `bun fmt` decides formatting and import order. Our own lint rules are in `scripts/oxlint-plugin.ts`:
-`lydie/icon-button-tooltip` (a button that shows only an icon needs a tooltip; see `packages/ui/AGENTS.md`).
+`lydie/icon-button-tooltip` (a button that shows only an icon needs a tooltip; see `packages/ui/AGENTS.md`)
+and `lydie/person-avatar` (an `Avatar` gets an `image`; draw a person by user id with `PersonAvatar` from
+`@lydie/plugin-api`, which finds their picture; off in the web app's playground).
 Shared rules are in `oxlint-base.json`, which other configs extend; keep `jsPlugins` in `.oxlintrc.json`,
 because oxlint fails when two configs in one run load the same plugin.
 

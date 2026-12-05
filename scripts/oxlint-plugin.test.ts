@@ -14,7 +14,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 let counter = 0;
 
 // Lints one JSX snippet with the real config and returns how often the rule fired.
-async function violations(jsx: string) {
+async function violations(jsx: string, rule = "icon-button-tooltip") {
   const file = join(dir, `case-${counter++}.tsx`);
   writeFileSync(file, `export const element = (\n${jsx}\n);\n`);
   const proc = Bun.spawn(
@@ -24,7 +24,7 @@ async function violations(jsx: string) {
   const out = await new Response(proc.stdout).text();
   await proc.exited;
   const { diagnostics } = JSON.parse(out) as { diagnostics: { code: string }[] };
-  return diagnostics.filter((d) => d.code === "lydie(icon-button-tooltip)").length;
+  return diagnostics.filter((d) => d.code === `lydie(${rule})`).length;
 }
 
 describe("lydie/icon-button-tooltip", () => {
@@ -60,5 +60,22 @@ describe("lydie/icon-button-tooltip", () => {
       `<LinkButton href="/x" size="icon-sm" aria-label="Home"><HomeRegular /></LinkButton>`,
     ];
     for (const jsx of bad) expect([jsx, await violations(jsx)]).toEqual([jsx, 1]);
+  });
+});
+
+describe("lydie/person-avatar", () => {
+  it("accepts avatars that can show a picture", async () => {
+    const ok = [
+      `<Avatar seed={id} image={user.image} />`,
+      `<Avatar seed={id} image={null} size={20} />`,
+      `<Avatar {...props} />`,
+      `<PersonAvatar userId={id} size={20} />`,
+    ];
+    for (const jsx of ok) expect([jsx, await violations(jsx, "person-avatar")]).toEqual([jsx, 0]);
+  });
+
+  it("flags avatars drawn without one", async () => {
+    const jsx = `<Avatar seed={id} size={20} />`;
+    expect(await violations(jsx, "person-avatar")).toBe(1);
   });
 });
