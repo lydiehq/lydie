@@ -154,7 +154,7 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
     await page.screenshot({ path: join(tmpdir(), "lydie-desktop-chat-followed.png") });
   });
 
-  it("asks before the agent acts, and passes the answer on", async () => {
+  it("passes the person's answer and the model they picked on to the agent", async () => {
     const view = page.locator("[data-testid=tab-view][data-focused]");
     const message = view.getByRole("textbox", { name: "Message" });
     await message.fill("ask me first");
@@ -163,14 +163,11 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
     await asks.getByText("Create a page").waitFor({ timeout: 10_000 });
     await asks.getByRole("button", { name: "Allow" }).click();
     await view.getByText("answer:yes").waitFor({ timeout: 10_000 });
-  });
 
-  it("runs on the model picked, which the agent offers once it has started", async () => {
-    const view = page.locator("[data-testid=tab-view][data-focused]");
+    // The models are the ones the agent offers once it has started.
     const model = view.getByRole("button", { name: /Model/ });
     await model.click();
     await page.getByRole("option", { name: "Smart" }).click();
-    const message = view.getByRole("textbox", { name: "Message" });
     await message.fill("model?");
     await message.press("Enter");
     await view.getByText("model:smart").waitFor({ timeout: 10_000 });

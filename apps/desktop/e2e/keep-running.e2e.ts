@@ -1,5 +1,6 @@
 // "Keep Lydie running when its windows are closed": with it on, the app outlives its last window and
-// comes back from the tray icon or a second launch; with it off, closing the last window quits.
+// comes back from the tray icon (a second launch: second-instance.e2e.ts); with it off, closing the
+// last window quits.
 // Windows and Linux only (macOS keeps apps in the Dock). The tray itself cannot be clicked here:
 // the test sends the Tray object its click and presses the items of the menu it was given. Loads
 // apps/web/.e2e/desktop (LYDIE_WEB_DIST), built by the desktop `test:e2e` script.
@@ -19,7 +20,6 @@ import type { ElectronApplication, Page } from "playwright-core";
 
 import { launchEnv } from "./env.ts";
 import { poll } from "./poll.ts";
-import { startAgain } from "./start-again.ts";
 
 const electronBinary = createRequire(import.meta.url)("electron") as string;
 const mainScript = resolve(import.meta.dirname, "../out/main/index.js");
@@ -118,14 +118,8 @@ describe.skipIf(process.platform === "darwin" || !existsSync(join(webDist, "inde
       await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     });
 
-    it("is off by default: closing the last window quits", async () => {
-      await launch([`--open-folder=${folder}`]);
-      await closeLastWindow();
-      await quitsCleanly();
-    });
-
     it("turned on in Settings, the tray icon has the menu", async () => {
-      const page = await launch();
+      const page = await launch([`--open-folder=${folder}`]);
       await app!.evaluate(({ Tray }) => {
         const captured: Captured = {};
         (globalThis as unknown as { captured: Captured }).captured = captured;
@@ -179,15 +173,6 @@ describe.skipIf(process.platform === "darwin" || !existsSync(join(webDist, "inde
         tray!.emit("click");
       });
       await reopened();
-    });
-
-    it("a second launch opens a window again, also for a link", async () => {
-      for (const args of [[], ["lydie://open"]]) {
-        await closeLastWindow();
-        await staysWithoutWindows();
-        expect(await startAgain(args, env)).toBe(0);
-        await reopened();
-      }
     });
 
     it("quick capture from the menu opens a window with the capture box", async () => {

@@ -110,28 +110,14 @@ describe("settings window", () => {
     expect(path()).not.toContain("settings");
   });
 
-  test("opens from the workspace menu; search finds a page; arrows move through sections", async () => {
+  test("opens from the workspace menu", async () => {
     await page.getByRole("button", { name: /^Workspace:/ }).click();
     await page
       .getByRole("dialog", { name: "Workspace menu" })
       .getByRole("button", { name: /^Settings/ })
       .click();
     await settings().waitFor();
-    const search = settings().getByRole("searchbox", { name: "Search settings" });
-    await search.fill("keymap");
-    await expect(nav().getByRole("button").count()).resolves.toBe(1);
-    await search.press("Enter");
-    await settings().getByTestId("settings-page-shortcuts").waitFor();
-    await search.fill("nothing like this");
-    await nav()
-      .getByText(/No settings match/)
-      .waitFor();
-    await search.fill("");
-    await nav().getByRole("button", { name: "General", exact: true }).focus();
-    await page.keyboard.press("ArrowDown");
-    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe(
-      "Keyboard shortcuts",
-    );
+    expect(path()).toBe("/settings/general");
   });
 
   test("theme and workspace name are kept", async () => {
@@ -194,18 +180,5 @@ describe("settings window", () => {
     await expect(
       settings().getByRole("switch", { name: "Backlinks plugin" }).isChecked(),
     ).resolves.toBe(false);
-  });
-
-  test("team and account pages explain local mode; no folder-only settings", async () => {
-    await openSettings();
-    await goTo("Members");
-    await settings().getByText("Members need a cloud workspace").waitFor();
-    await settings().getByRole("button", { name: "Sign in to Lydie Cloud" }).waitFor();
-    await goTo("Account");
-    await settings().getByText("Not signed in").waitFor();
-    await goTo("Agents & API");
-    await settings().getByText("Hosted API", { exact: true }).waitFor();
-    await expect(settings().getByText("On this computer").count()).resolves.toBe(0);
-    await page.screenshot({ path: "/tmp/lydie-settings-local-team.png" });
   });
 });

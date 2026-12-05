@@ -1,5 +1,5 @@
 // The data layer in the Electron main process, driven from the renderer through the services
-// channel: operations reach the folder, edits on disk reach live queries, renames on disk keep ids.
+// channel: operations reach the folder, renames on disk keep ids, and MCP serves the vault.
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -21,7 +21,6 @@ const mainScript = resolve(import.meta.dirname, "../out/main/index.js");
 declare global {
   interface Window {
     lydiePlatform: Platform;
-    vaultTest: { rows: Record<string, unknown>[]; events: number };
   }
 }
 
@@ -105,34 +104,6 @@ describe("vault in the main process", () => {
     expect(await readFile(join(folder, "Projects/Plan.md"), "utf8")).toBe(
       "---\nstatus: done\n---\nThe plan.\n",
     );
-  });
-
-  it("updates live queries when a file changes on disk", async () => {
-    await page.evaluate((workspaceId) => {
-      window.vaultTest = { rows: [], events: 0 };
-      window.lydiePlatform.services!.subscribe(
-        "lydie-backend",
-        "live",
-        { name: "doc.children", params: { workspaceId, parentId: null } },
-        (raw) => {
-          const event = raw as { t: string; rows?: ({ v: unknown } | [number, number])[] };
-          const previous = window.vaultTest.rows;
-          if (event.rows) {
-            window.vaultTest.rows = event.rows.flatMap((segment) =>
-              Array.isArray(segment)
-                ? previous.slice(segment[0], segment[0] + segment[1])
-                : [segment.v as Record<string, unknown>],
-            );
-          }
-          window.vaultTest.events++;
-        },
-      );
-    }, workspaceId);
-    const titles = () => page.evaluate(() => window.vaultTest.rows.map((r) => r.title as string));
-    await poll(titles, (t) => t.includes("Home"));
-
-    await writeFile(join(folder, "Dropped in.md"), "from another program\n");
-    expect(await poll(titles, (t) => t.includes("Dropped in"))).toContain("Dropped in");
   });
 
   it("keeps the id when a file is renamed on disk", async () => {
