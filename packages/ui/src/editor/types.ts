@@ -16,3 +16,13 @@ export type EditorToolbarAction = {
 export type EditorToolbarItem = EditorToolbarAction | "separator";
 
 export type BlockTypeOption = { id: string; label: string };
+
+// A colour in the colour menu: a text colour or a highlight ("background"), named as the document
+// colour tokens are (`--doc-text-red`, `--doc-highlight-red`); `color: null` is the default.
+export type ColorMenuOption = {
+  id: string;
+  kind: "text" | "background";
+  color: string | null;
+  label: string;
+  isActive?: boolean;
+};

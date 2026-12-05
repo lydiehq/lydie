@@ -12,6 +12,8 @@ type Props = {
   blockTypes?: BlockTypeOption[];
   activeBlockType?: string;
   onBlockTypeChange?: (id: string) => void;
+  // After the formatting buttons, e.g. the colour menu.
+  colorMenu?: ReactNode;
   // Replaces the buttons, e.g. with an inline link field.
   children?: ReactNode;
   className?: string;
@@ -23,6 +25,7 @@ export function EditorBubbleToolbar({
   blockTypes,
   activeBlockType,
   onBlockTypeChange,
+  colorMenu,
   children,
   className,
 }: Props) {
@@ -66,6 +69,7 @@ export function EditorBubbleToolbar({
               </Button>
             ),
           )}
+          {colorMenu}
         </>
       )}
     </div>

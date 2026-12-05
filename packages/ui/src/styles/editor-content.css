@@ -1,4 +1,33 @@
 /*
+ * Document colours: Notion's nine for text and for highlights, named as in @lydie/markdown's
+ * colors.ts. Text is at least 4.5:1 on the page in both themes; dark values are in dark.css.
+ * Declared on `.dark` too, so a dark island resolves them against its own palette.
+ */
+@layer base {
+  :root,
+  .dark {
+    --doc-text-gray: var(--color-gray-500);
+    --doc-text-brown: oklch(52% 0.07 45);
+    --doc-text-orange: var(--color-orange-700);
+    --doc-text-yellow: var(--color-yellow-700);
+    --doc-text-green: var(--color-green-700);
+    --doc-text-blue: var(--color-blue-600);
+    --doc-text-purple: var(--color-purple-600);
+    --doc-text-pink: var(--color-pink-700);
+    --doc-text-red: var(--color-red-600);
+    --doc-highlight-gray: color-mix(in oklab, var(--color-gray-300) 55%, transparent);
+    --doc-highlight-brown: color-mix(in oklab, oklch(82% 0.05 55) 55%, transparent);
+    --doc-highlight-orange: color-mix(in oklab, var(--color-orange-300) 55%, transparent);
+    --doc-highlight-yellow: color-mix(in oklab, var(--color-yellow-300) 55%, transparent);
+    --doc-highlight-green: color-mix(in oklab, var(--color-green-300) 55%, transparent);
+    --doc-highlight-blue: color-mix(in oklab, var(--color-blue-300) 55%, transparent);
+    --doc-highlight-purple: color-mix(in oklab, var(--color-purple-300) 55%, transparent);
+    --doc-highlight-pink: color-mix(in oklab, var(--color-pink-300) 55%, transparent);
+    --doc-highlight-red: color-mix(in oklab, var(--color-red-300) 55%, transparent);
+  }
+}
+
+/*
  * Document typography, after Linear's: body text close to the headings' contrast, markers as
  * strong as the text, inline code in a bordered chip. Links are Notion's: the text's own colour
  * over a thin grey underline.
@@ -856,10 +885,70 @@ active. */
   --editor-content-box-border: color-mix(in oklab, var(--color-gray-950) 8%, transparent);
 
   mark {
-    background-color: color-mix(in oklab, var(--color-yellow-300) 55%, transparent);
+    background-color: var(--doc-highlight-yellow);
     color: inherit;
     border-radius: 2px;
     padding-inline: 0.1em;
+  }
+
+  /* Colours (@lydie/editor's highlight and textColor marks; the tokens are at the top). */
+  mark[data-color="gray"] {
+    background-color: var(--doc-highlight-gray);
+  }
+  mark[data-color="brown"] {
+    background-color: var(--doc-highlight-brown);
+  }
+  mark[data-color="orange"] {
+    background-color: var(--doc-highlight-orange);
+  }
+  mark[data-color="yellow"] {
+    background-color: var(--doc-highlight-yellow);
+  }
+  mark[data-color="green"] {
+    background-color: var(--doc-highlight-green);
+  }
+  mark[data-color="blue"] {
+    background-color: var(--doc-highlight-blue);
+  }
+  mark[data-color="purple"] {
+    background-color: var(--doc-highlight-purple);
+  }
+  mark[data-color="pink"] {
+    background-color: var(--doc-highlight-pink);
+  }
+  mark[data-color="red"] {
+    background-color: var(--doc-highlight-red);
+  }
+  [data-text-color="gray"] {
+    color: var(--doc-text-gray);
+  }
+  [data-text-color="brown"] {
+    color: var(--doc-text-brown);
+  }
+  [data-text-color="orange"] {
+    color: var(--doc-text-orange);
+  }
+  [data-text-color="yellow"] {
+    color: var(--doc-text-yellow);
+  }
+  [data-text-color="green"] {
+    color: var(--doc-text-green);
+  }
+  [data-text-color="blue"] {
+    color: var(--doc-text-blue);
+  }
+  [data-text-color="purple"] {
+    color: var(--doc-text-purple);
+  }
+  [data-text-color="pink"] {
+    color: var(--doc-text-pink);
+  }
+  [data-text-color="red"] {
+    color: var(--doc-text-red);
+  }
+  /* Bold, links and code inside coloured text take its colour. */
+  [data-text-color] :is(strong, a, code) {
+    color: inherit;
   }
 
   /* Syntax colours for lowlight tokens (v1 shipped lowlight but no theme). */

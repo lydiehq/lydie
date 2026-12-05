@@ -267,7 +267,10 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   action (muted after the actor), timestamp (ISO; at the right in `timeFormat` "relative" | "time"
   | "date", the full date in a tooltip), details?, now? }; `formatTimelineTime`,
   `formatTimelineDate`. The settings plugin's Activity page uses it.
-- **Editor chrome** (`src/editor`, props only): EditorBubbleToolbar (v1's dark selection bar),
+- **Editor chrome** (`src/editor`, props only): EditorBubbleToolbar (v1's dark selection bar;
+  `colorMenu` goes after its buttons), ColorMenu (Notion's "A": a Menu of "Last used", "Text
+  colour" and "Background colour" sections of `ColorMenuOption`s, each a swatch drawn with the
+  document colour tokens, the active ones checked; `onSelect(option)`),
   EditorToolbar (light top bar), BlockTypeSelect, LinkField, CommandList (the `/` and `[[` menus),
   CodeLanguagePicker, DragHandleGrip (`label` shows e.g. "H2" in place of the grip until the
   handle is hovered), TableHandleMenu (the grip pill on a table's row or column and its Menu,
@@ -304,7 +307,10 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   that scrolls fades an edge only while there is more that way (default depth min(8%, 24px), set in `index.css`), `scroll-fade-b` the bottom only
   (menus and dropdowns, whose section titles stick to the top), `scroll-fade-<n>` the depth; it is
   a mask, so backgrounds, borders and shadows go on a wrapper (the sidebar trees and favorites,
-  the settings navigation, the palette, menus, view tabs); `editor-content.css`, the document typography (after Linear's: body text
+  the settings navigation, the palette, menus, view tabs); `editor-content.css`, the document
+  colour tokens (`--doc-text-<name>` and `--doc-highlight-<name>` for Notion's nine colours, text
+  at least 4.5:1 on the page in both themes, dark values in `dark.css`; `mark[data-color]` and
+  `[data-text-color]` use them) and the document typography (after Linear's: body text
   in gray-900 (gray-950, the headings' white, in dark mode), in a column 720px wide less its padding, semibold headings and bold, markers as strong as the text and inside the text column,
   links as Notion's: the text's colour (a web link's a step lighter, a page link's in medium weight) over a thin grey underline, except inside embeds, inline code as a bordered chip; proportional
   figures, since Inter's tabular ones widen hyphens and commas), including v2 node types, tables (a rounded card: `separate` borders, hairline rules, tinted header row, the
