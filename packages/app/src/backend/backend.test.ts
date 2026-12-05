@@ -192,6 +192,7 @@ for (const [kind, open] of [
       cleanup.push(async () => keep());
       await waitFor(handle, (s) => s.data.length === 1);
       // Shown before the operation settles (remote: after the frame-batched notification).
+      // A short wait that proves no duplicate row shows up afterwards.
       const flush = () => new Promise((r) => setTimeout(r, 0));
       let landed = false;
       const created = backend.ops.doc
@@ -237,6 +238,7 @@ for (const [kind, open] of [
       expect(backend.history.state("l")).toBe(backend.history.state("l"));
       await renaming;
       await waitUntil(() => backend.history.state("l").undoLabel === "Rename it");
+      // Proves no older label arrives late; nothing to wait for.
       await new Promise((r) => setTimeout(r, 20));
       // Never the older step once the change was shown.
       expect(labels.slice(labels.indexOf("Rename it"))).not.toContain(null);
@@ -295,6 +297,7 @@ for (const [kind, open] of [
       await waitUntil(() => !backend.history.canUndo("s"));
       await backend.ops.doc.restore({ id: doc.id }, { history: false });
       await backend.ops.doc.updateBody({ id: doc.id, markdown: "hi" }, { history: false });
+      // Proves no undo step is recorded late; nothing to wait for.
       await new Promise((r) => setTimeout(r, 20));
       expect(backend.history.canUndo("s")).toBe(false);
     });

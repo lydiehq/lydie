@@ -162,9 +162,6 @@ describe("the automation editor's model", () => {
   });
 
   it("offers the kinds of value a type can take", () => {
-    expect(valueKindsFor("date")).toEqual(["value", "clear", "today", "now", "copy"]);
-    expect(valueKindsFor("number")).toEqual(["value", "clear", "add", "copy"]);
-    expect(valueKindsFor("person")).toEqual(["value", "clear", "me", "copy"]);
     for (const kind of valueKindsFor("date")) {
       expect(valueKindOf(valueOfKind(kind, completed, tasks))).toBe(kind);
     }

@@ -285,14 +285,14 @@ describe("resolveGithubFeed", () => {
       if (url.endsWith(".atom")) return atom("v2.0.0-alpha.3");
       throw new Error("HTTP 503");
     };
-    expect(resolveGithubFeed(config, "2.0.0-alpha.1", mac, fetchText)).rejects.toThrow("503");
-    expect(resolveGithubFeed(config, "2.0.0-alpha.1", mac, async () => null)).rejects.toThrow(
+    await expect(resolveGithubFeed(config, "2.0.0-alpha.1", mac, fetchText)).rejects.toThrow("503");
+    await expect(resolveGithubFeed(config, "2.0.0-alpha.1", mac, async () => null)).rejects.toThrow(
       "404",
     );
   });
 
   test("needs a repository", async () => {
-    expect(
+    await expect(
       resolveGithubFeed({ provider: "github" }, "2.0.0-alpha.1", mac, async () => atom()),
     ).rejects.toThrow("no GitHub repository");
   });

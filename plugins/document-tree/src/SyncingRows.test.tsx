@@ -1,5 +1,5 @@
 // A hosted window's first sync: an empty tree shows the syncing rows, not "Seems empty here.".
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 
 import { BackendProvider, HostProvider } from "@lydie/plugin-api";
 import type { Backend, BackendStatus, ChildEntry, HostBridge, LiveState } from "@lydie/plugin-api";
@@ -117,12 +117,19 @@ describe("first sync", () => {
 
   test("after the first sync an empty workspace is empty", async () => {
     const tree = await renderTree({ awaitingFirstSync: true });
-    await tree.synced([]);
-    // A moment longer, for the tree's query to catch up with the sync.
-    expect(syncing()).not.toBeNull();
-    await act(() => new Promise((r) => setTimeout(r, 600)));
-    expect(syncing()).toBeNull();
-    expect(screen.getByText("Seems empty here.")).toBeDefined();
+    jest.useFakeTimers();
+    try {
+      await tree.synced([]);
+      // A moment longer, for the tree's query to catch up with the sync.
+      expect(syncing()).not.toBeNull();
+      await act(async () => {
+        jest.advanceTimersByTime(500);
+      });
+      expect(syncing()).toBeNull();
+      expect(screen.getByText("Seems empty here.")).toBeDefined();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("also in place of another plugin's empty state", async () => {

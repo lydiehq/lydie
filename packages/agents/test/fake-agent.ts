@@ -1,5 +1,7 @@
 // An ACP agent for the tests: answers on stdin/stdout as a real one does, and what it does with a
 // message depends on the message's first word.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 type Message = { id?: number; method?: string; params?: Record<string, unknown>; result?: unknown };
@@ -10,6 +12,14 @@ const update = (update: object) =>
   send({ method: "session/update", params: { sessionId: "s1", update } });
 const say = (text: string) =>
   update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+
+// Between a tool call's first input and its action. With FAKE_HOLD_DIR set, a test that must see
+// that moment holds the agent there until it writes a file named after the step.
+async function pause(step: string, ms: number) {
+  const dir = process.env.FAKE_HOLD_DIR;
+  if (!dir) return await new Promise((resolve) => setTimeout(resolve, ms));
+  while (!existsSync(join(dir, step))) await new Promise((resolve) => setTimeout(resolve, 20));
+}
 
 // The MCP server the client gave this session.
 let mcp: { url: string; token: string } | null = null;
@@ -107,7 +117,7 @@ async function prompt(id: number, params: Record<string, unknown>) {
       rawInput: {},
     });
     update({ sessionUpdate: "tool_call_update", ...call, rawInput: { title } });
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await pause("write", 600);
     update({ sessionUpdate: "tool_call_update", ...call, rawInput: { title, markdown } });
     await callTool("create_doc", { title, markdown }).catch(() => {});
     update({ sessionUpdate: "tool_call_update", ...call, status: "completed" });
@@ -130,7 +140,7 @@ async function prompt(id: number, params: Record<string, unknown>) {
       rawInput: {},
     });
     update({ sessionUpdate: "tool_call_update", ...call, rawInput: { id } });
-    await new Promise((resolve) => setTimeout(resolve, 900));
+    await pause("rewrite", 900);
     update({ sessionUpdate: "tool_call_update", ...call, rawInput: { id, edits } });
     await callTool("update_doc", { id, edits }).catch(() => {});
     update({ sessionUpdate: "tool_call_update", ...call, status: "completed" });

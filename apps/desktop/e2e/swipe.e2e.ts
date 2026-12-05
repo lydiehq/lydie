@@ -108,6 +108,7 @@ describe.skipIf(process.platform !== "darwin" || !existsSync(addon))("two-finger
       })),
       ended,
     ]);
+    // Proves nothing navigates, so there is no outcome to wait for.
     await page.waitForTimeout(300);
     expect(await activeTab()).toBe("Beta");
   });

@@ -16,6 +16,7 @@ import {
   tabs,
   treeItem,
   until,
+  untilSaved,
   watchErrors,
 } from "./helpers.ts";
 import type { Server } from "./helpers.ts";
@@ -79,8 +80,8 @@ async function note(title: string, ...lines: string[]) {
     await page.keyboard.type(line, { delay: 3 });
   }
   await treeItem(page, title).first().waitFor();
-  // Let the debounced save land, so links are indexed.
-  await page.waitForTimeout(700);
+  // Links are indexed from the saved body.
+  if (lines.length > 0) await untilSaved(page, title, lines.at(-1)!);
 }
 
 function link(name: string | RegExp) {
@@ -110,6 +111,7 @@ async function paneCount() {
 
 describe("link preview and menu", () => {
   test("hovering a link previews the note or its heading section; clicking shows the menu", async () => {
+    await page.clock.install();
     await note(
       "Target",
       "Intro line.",
@@ -147,8 +149,9 @@ describe("link preview and menu", () => {
     await until(async () => (await menu().count()) === 0, 2000, "leaving closes the menu");
     await page.keyboard.type(" more");
     await activeEditor(page).getByText("See Target and Target > Part two here more").waitFor();
-    // Shift+Home from a selected link keeps it in the selection.
-    await page.waitForTimeout(600);
+    // Shift+Home from a selected link keeps it in the selection. Past ProseMirror's 500 ms
+    // double-click window first (see the editing test).
+    await page.clock.fastForward(600);
     await link("Target > Part two").click();
     await page.keyboard.press("Shift+Home");
     expect(await page.evaluate(() => String(window.getSelection()))).toBe(
@@ -177,7 +180,7 @@ describe("link preview and menu", () => {
     await page.locator("[data-testid=tab-view][data-active]").first().click();
     await tabs(page).filter({ hasText: "Beta" }).first().click();
     await link("Alpha").click({ modifiers: [MOD, "Alt"] });
-    await page.waitForTimeout(300);
+    await until(async () => (await focusedTitle()) === "Alpha", 3000, "opened beside");
     expect(await paneCount()).toBe(2);
     await shot("split");
   });
@@ -256,6 +259,7 @@ describe("link preview and menu", () => {
   });
 
   test("edit a link's target with heading autocomplete, copy and unlink", async () => {
+    await page.clock.install();
     await note("Omega", "## First", "a", "## Second", "b");
     await note("Psi", "go [[Omega]] end");
     await link("Omega").click();
@@ -267,10 +271,11 @@ describe("link preview and menu", () => {
     await link("Omega > Second").waitFor();
     await shot("edited");
 
-    // ProseMirror takes clicks on one spot within 500 ms for a double or triple click (a word or
-    // the paragraph), even with clicks on the card between them; a person is never that quick.
+    // ProseMirror takes clicks on one spot within 500 ms (by Date.now) for a double or triple
+    // click (a word or the paragraph), even with clicks on the card between them; a person is
+    // never that quick, so move the page's clock past it.
     const clickAgain = async (locator: ReturnType<typeof link>) => {
-      await page.waitForTimeout(600);
+      await page.clock.fastForward(600);
       await locator.click();
     };
     await clickAgain(link("Omega > Second"));
@@ -543,12 +548,20 @@ describe("link preview and menu", () => {
     // Narrower than the page column, so the viewer itself changes width and redraws.
     const widthBefore = await box.evaluate((b) => b.clientWidth);
     await page.setViewportSize({ width: 640, height: 800 });
+    // The pages laid out at the new width (the viewer's width less its padding), then two frames
+    // for React's effects of that render, which is where a jump back to page 4 would happen.
     await until(
-      async () => (await box.evaluate((b) => b.clientWidth)) < widthBefore,
+      () =>
+        box.evaluate((b, before) => {
+          const first = b.querySelector<HTMLElement>("[data-testid=pdf-page]")!;
+          return b.clientWidth < before && first.offsetWidth === b.clientWidth - 24;
+        }, widthBefore),
       3000,
-      "viewer narrower",
+      "pages at the narrower width",
     );
-    await page.waitForTimeout(500);
+    await page.evaluate(
+      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))),
+    );
     expect(await box.evaluate((b) => b.scrollTop)).toBe(0);
   });
 
@@ -840,6 +853,19 @@ describe("page covers", () => {
     await note("Hover", "Text");
     const title = (await activeTitle(page).boundingBox())!;
     const row = (await button("Add icon").boundingBox())!;
+    const barAfterFrame = () =>
+      button("Add icon").evaluate(
+        (el) =>
+          new Promise<{ opacity: number; transitions: number }>((resolve) =>
+            requestAnimationFrame(() => {
+              const bar = el.parentElement!;
+              resolve({
+                opacity: Number(getComputedStyle(bar).opacity),
+                transitions: bar.getAnimations().length,
+              });
+            }),
+          ),
+      );
     // Up from the title's far end, which is not under the buttons, and beside the column.
     for (const x of [title.x + 20, title.x + title.width - 20, title.x - 60]) {
       await page.mouse.move(title.x + 20, title.y + title.height + 250);
@@ -848,9 +874,9 @@ describe("page covers", () => {
       await until(async () => (await opacity("Add icon")) === 1, 2000, "shown over the title");
       for (let y = title.y - 1; y >= row.y; y -= 4) {
         await page.mouse.move(x, y);
-        // Longer than they wait before hiding.
-        await page.waitForTimeout(350);
-        expect(await opacity("Add icon")).toBe(1);
+        // Hiding is a delayed CSS transition, which shows in getAnimations() as soon as it is
+        // scheduled: none after the move's frame means the buttons are not on their way out.
+        expect(await barAfterFrame()).toEqual({ opacity: 1, transitions: 0 });
         expect((await button("Add icon").boundingBox())!.y).toBe(row.y);
       }
     }
@@ -1141,9 +1167,25 @@ describe("pasting and dropping files", () => {
     // The caret at the end of "first" (typing left it at the end of "second").
     await page.keyboard.press("ArrowUp");
     await page.keyboard.press("End");
+    // The paste reads ProseMirror's selection, which takes the browser's caret move only on the
+    // next selectionchange: wait for the editor state, not the DOM.
+    await until(
+      () =>
+        page.evaluate((selector) => {
+          const { $from, empty } = (document.querySelector(selector) as any).editor.state.selection;
+          return empty && $from.parent.textContent === "first" && $from.parentOffset === 5;
+        }, focusedEditor),
+      3000,
+      "caret at the end of first",
+    );
     await transfer("paste", focusedEditor, [{ name: "image.png", type: "image/png", base64: PNG }]);
+    await until(
+      async () =>
+        JSON.stringify(await blocks()) === JSON.stringify(["first", "embed:image.png", "second"]),
+      5000,
+      "image between first and second",
+    );
     await activeEditor(page).locator("img[alt='image.png']").waitFor();
-    expect(await blocks()).toEqual(["first", "embed:image.png", "second"]);
     expect(await attachmentNames()).toEqual(["image.png"]);
   });
 

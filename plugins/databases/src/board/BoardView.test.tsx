@@ -143,7 +143,7 @@ test("a long column renders the cards near its viewport, and more as it scrolls"
   window.innerHeight = 600;
   setup();
   await act(async () => {});
-  const list = document.querySelector<HTMLElement>("[data-card]")!.parentElement!.parentElement!;
+  const list = screen.getByTestId("column-cards");
   // Load the whole column: it grows by pages as it scrolls to its end.
   for (let i = 0; i < 25; i++) {
     Object.defineProperty(list, "scrollHeight", { configurable: true, value: 0 });
@@ -178,10 +178,12 @@ test("a long column renders the cards near its viewport, and more as it scrolls"
       list.dispatchEvent(event);
     });
   const lineBefore = (id: string) =>
-    document.querySelector(`[data-card="${id}"]`)!.previousElementSibling?.className ?? "";
+    document
+      .querySelector(`[data-card="${id}"]`)!
+      .previousElementSibling?.hasAttribute("data-drop-line") ?? false;
   await dragTo(7800 + 37);
-  expect(lineBefore("r101")).toContain("bg-blue-500");
+  expect(lineBefore("r101")).toBe(true);
   await dragTo(7800 + 35);
-  expect(lineBefore("r100")).toContain("bg-blue-500");
-  expect(lineBefore("r101")).not.toContain("bg-blue-500");
+  expect(lineBefore("r100")).toBe(true);
+  expect(lineBefore("r101")).toBe(false);
 });

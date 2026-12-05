@@ -88,7 +88,7 @@ class SignInWithError extends Error {
 }
 
 // Plain JSON key/value file (the scope preference).
-export function createFileKv(file: string): KeyValueStorage {
+export function createFileKv(file: string): KeyValueStorage & { flush(): Promise<void> } {
   let values: Record<string, string> = {};
   try {
     // A preference saved before ids were UUIDs names the workspace as a ULID: the same id.
@@ -117,6 +117,14 @@ export function createFileKv(file: string): KeyValueStorage {
     async delete(key) {
       delete values[key];
       await persist();
+    },
+    // Resolves once no write is pending, including ones queued while waiting.
+    async flush() {
+      let last: Promise<void>;
+      do {
+        last = writing;
+        await last;
+      } while (last !== writing);
     },
   };
 }

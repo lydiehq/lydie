@@ -51,7 +51,15 @@ export type FileVersionStoreOptions = {
   // How long saves of one document after a write are collected before the next. Default 30 s.
   delayMs?: number;
   onError?: (error: unknown) => void;
+  // Starts the delay; returns what cancels it. Tests pass one they fire themselves.
+  startTimer?: (run: () => void, ms: number) => () => void;
 };
+
+function startTimer(run: () => void, ms: number): () => void {
+  const timer = setTimeout(run, ms);
+  (timer as { unref?: () => void }).unref?.();
+  return () => clearTimeout(timer);
+}
 
 // What a document's files are to become: its list, and texts not written yet (by version id).
 type Unwritten = { records: readonly VersionRecord[]; contents: Map<string, string> };
@@ -62,13 +70,14 @@ export function createFileVersionStore(
 ): FileVersionStore {
   const delayMs = options.delayMs ?? 30_000;
   const onError = options.onError ?? ((error: unknown) => console.error("[versions]", error));
+  const start = options.startTimer ?? startTimer;
   // The lists of documents read or written this session; the files are only ours.
   const cache = new Map<string, VersionRecord[]>();
   // Ids of each document's version texts on disk, as its last written list names them.
   const onDisk = new Map<string, Set<string>>();
   const unwritten = new Map<string, Unwritten>();
   // Documents written in the last `delayMs`: their next write waits for the timer.
-  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  const timers = new Map<string, () => void>();
   // One write at a time per document.
   const writes = new Map<string, Promise<void>>();
 
@@ -128,15 +137,14 @@ export function createFileVersionStore(
   }
 
   function schedule(documentId: string): void {
-    const timer = setTimeout(() => {
+    const cancel = start(() => {
       timers.delete(documentId);
       if (!unwritten.has(documentId)) return;
       // Still being edited: the saves to come wait for the next round too.
       schedule(documentId);
       write(documentId).catch(onError);
     }, delayMs);
-    (timer as { unref?: () => void }).unref?.();
-    timers.set(documentId, timer);
+    timers.set(documentId, cancel);
   }
 
   return {
@@ -157,7 +165,7 @@ export function createFileVersionStore(
       await load(documentId);
       const folder = join(dir, safe(documentId));
       if (records.length === 0) {
-        clearTimeout(timers.get(documentId));
+        timers.get(documentId)?.();
         timers.delete(documentId);
         unwritten.delete(documentId);
         await serial(documentId, async () => {
@@ -185,7 +193,7 @@ export function createFileVersionStore(
     },
 
     async flush() {
-      for (const timer of timers.values()) clearTimeout(timer);
+      for (const cancel of timers.values()) cancel();
       timers.clear();
       await Promise.all([...unwritten.keys()].map((id) => write(id)));
       await Promise.all([...writes.values()]);

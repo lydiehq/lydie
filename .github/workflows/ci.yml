@@ -26,6 +26,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          # The merge commit and its base, for the tests a pull request can reach.
+          fetch-depth: 2
+
+      # CI runners are thrown away, so fsync() protects nothing; without it SQLite and the file
+      # bridge write several times faster.
+      - name: Skip fsync
+        run: |
+          sudo apt-get install -y --no-install-recommends eatmydata > /dev/null 2>&1 ||
+            { sudo apt-get update -q && sudo apt-get install -y --no-install-recommends eatmydata; }
+          echo "LD_PRELOAD=$(dpkg -L libeatmydata1 | grep -m1 'libeatmydata.so$')" >> "$GITHUB_ENV"
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -47,9 +57,10 @@ jobs:
       - name: Type check
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run typecheck
+      # A pull request runs the tests its change can reach; main runs all of them.
       - name: Unit tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: bun run test
+        run: ${{ github.event_name == 'pull_request' && 'bun scripts/test-affected.ts HEAD^1' || 'bun run test' }}
       - name: Package boundaries
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run check:boundaries
@@ -78,6 +89,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          # The merge commit and its base, for the tests a pull request can reach.
+          fetch-depth: 2
+
+      # Real-time scanning reads every file the install and the tests write.
+      - name: Keep Defender out of the workspace
+        shell: pwsh
+        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, "$env:USERPROFILE\.bun"
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -90,7 +108,7 @@ jobs:
           restore-keys: bun-${{ runner.os }}-
 
       - run: bun install --frozen-lockfile
-      - run: bun run test
+      - run: ${{ github.event_name == 'pull_request' && 'bun scripts/test-affected.ts HEAD^1' || 'bun run test' }}
 
   web-e2e:
     name: Web end-to-end (Chromium)
@@ -100,6 +118,14 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      # CI runners are thrown away, so fsync() protects nothing; without it SQLite and the file
+      # bridge write several times faster.
+      - name: Skip fsync
+        run: |
+          sudo apt-get install -y --no-install-recommends eatmydata > /dev/null 2>&1 ||
+            { sudo apt-get update -q && sudo apt-get install -y --no-install-recommends eatmydata; }
+          echo "LD_PRELOAD=$(dpkg -L libeatmydata1 | grep -m1 'libeatmydata.so$')" >> "$GITHUB_ENV"
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -155,20 +181,21 @@ jobs:
     name: Desktop end-to-end (Electron, ${{ matrix.name }})
     strategy:
       fail-fast: false
+      # macOS runners are often not to be had for a while; a pull request waits for one, main does
+      # not, so a merge is not marked failed for want of a runner.
       matrix:
-        include:
-          - os: macos-latest
-            name: macOS
-          - os: ubuntu-latest
-            name: Linux
-          - os: windows-latest
-            name: Windows
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"macos-latest","name":"macOS"},{"os":"ubuntu-latest","name":"Linux"},{"os":"windows-latest","name":"Windows"}]' || '[{"os":"ubuntu-latest","name":"Linux"},{"os":"windows-latest","name":"Windows"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      - name: Keep Defender out of the workspace
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, "$env:USERPROFILE\.bun"
 
       - uses: oven-sh/setup-bun@v2
         with:

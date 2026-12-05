@@ -11,7 +11,7 @@ import { createDirectoryBlob, openNodeStore } from "./node.ts";
 import { queries } from "./queries.ts";
 import { syncStateOf } from "./status.ts";
 import type { StoreStatus } from "./status.ts";
-import { closeTestStores, nextLive, openTestStore } from "./test-utils.ts";
+import { closeTestStores, nextLive, openTestStore, waitFor } from "./test-utils.ts";
 
 const WS = "ws1";
 const dirs: string[] = [];
@@ -34,7 +34,10 @@ describe("status", () => {
       kind: "file",
       details: { path: "A.md" },
     });
-    for (let i = 0; i < 50 && store.status.get().conflicts === 0; i++) await Bun.sleep(5);
+    await waitFor(
+      () => store.status.get().conflicts,
+      (n) => n > 0,
+    );
     expect(store.status.get()).toMatchObject({
       sync: "local-only",
       conflicts: 1,
@@ -60,7 +63,10 @@ describe("status", () => {
       size: 1,
       sha256: "e".repeat(64),
     });
-    for (let i = 0; i < 50 && store.status.get().pendingUploads === 0; i++) await Bun.sleep(5);
+    await waitFor(
+      () => store.status.get().pendingUploads,
+      (n) => n > 0,
+    );
     expect(store.status.get()).toMatchObject({ pendingOperations: 2, pendingUploads: 1 });
     off();
   });
@@ -103,7 +109,10 @@ describe("live queries", () => {
     }
     const broken = store.live({ ...queries.children(WS, null), sql: "SELECT * FROM nope" });
     try {
-      for (let i = 0; i < 50 && !broken.state.error; i++) await Bun.sleep(5);
+      await waitFor(
+        () => broken.state.error,
+        (error) => error !== undefined,
+      );
       expect(broken.state.error).toBeInstanceOf(Error);
     } finally {
       await broken.close();

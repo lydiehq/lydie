@@ -1,14 +1,33 @@
 // Changes made by other programs: create, modify, delete, rename and move, with and without the
 // real watcher.
-import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 
 import { readContent } from "./content.ts";
 import { nodeVaultFiles } from "./node-files.ts";
-import { cleanup, fixtureVault, openTestVault, tempDir, waitFor } from "./test-utils.ts";
+import {
+  cleanup,
+  fixtureVault,
+  openTestVault,
+  tempDir,
+  waitFor,
+  writeFixture,
+} from "./test-utils.ts";
+import { openVault } from "./vault.ts";
 import type { Vault } from "./vault.ts";
 
 afterEach(cleanup);
@@ -381,11 +400,20 @@ describe("a document whose file and database differ in form", () => {
     ],
   ];
 
-  async function setup(): Promise<Setup & { reopen(): Promise<void> }> {
-    const folder = fixtureVault({ "N.md": "---\na: 1\n---\nbody\n", "Other.md": "x\n" });
-    const databasePath = join(tempDir("lydie-db-"), "w.sqlite");
-    const open = () => openTestVault(folder, { databasePath });
-    const vault = await open();
+  // Seeded once and copied per test, folder and database together so the ids carry over.
+  let seed = "";
+  let ids = { tasks: "", after: "", note: "", a: "", bee: "" };
+
+  beforeAll(async () => {
+    seed = realpathSync(mkdtempSync(join(tmpdir(), "lydie-seed-")));
+    const folder = join(seed, "vault");
+    writeFixture(folder, "N.md", "---\na: 1\n---\nbody\n");
+    writeFixture(folder, "Other.md", "x\n");
+    const vault = await openVault({
+      folder,
+      databasePath: join(seed, "db", "w.sqlite"),
+      watch: false,
+    });
     const { ops } = vault.runtime;
     const { database } = await ops.database.create({
       workspaceId: vault.workspaceId,
@@ -405,14 +433,22 @@ describe("a document whose file and database differ in form", () => {
       title: "Bee",
       values: { [note.id]: "n", [after.id]: [a.id] },
     });
+    ids = { tasks: databaseId, after: after.id, note: note.id, a: a.id, bee: bee.id };
+    await vault.close();
+  });
+
+  afterAll(() => rmSync(seed, { recursive: true, force: true }));
+
+  async function setup(): Promise<Setup & { reopen(): Promise<void> }> {
+    const root = tempDir();
+    cpSync(seed, root, { recursive: true, preserveTimestamps: true });
+    const folder = join(root, "vault");
+    const open = () => openTestVault(folder, { databasePath: join(root, "db", "w.sqlite") });
+    const vault = await open();
     const s = {
       folder,
       vault,
-      tasks: databaseId,
-      after: after.id,
-      note: note.id,
-      a: a.id,
-      bee: bee.id,
+      ...ids,
       async sync(...paths: string[]) {
         await s.vault.bridge.rescan(paths);
         await s.vault.bridge.idle();
@@ -438,34 +474,42 @@ describe("a document whose file and database differ in form", () => {
     return s;
   }
 
+  async function editThenDelete(s: Setup, path: string): Promise<void> {
+    const file = join(s.folder, path);
+    const id = s.vault.bridge.idOf(path)!;
+    const others = (await s.vault.store.listTree(s.vault.workspaceId))
+      .map((d) => d.id)
+      .filter((x) => x !== id);
+
+    const edited = `${readFileSync(file, "utf8")}\nadded outside\n`;
+    writeFileSync(file, edited);
+    await s.sync(path);
+    expect(readFileSync(file, "utf8")).toBe(edited);
+    expect((await s.vault.store.getDoc(id))?.body?.markdown).toBe(readContent(edited).body);
+
+    rmSync(file);
+    await s.sync(path);
+    await s.sync("");
+    expect(existsSync(file)).toBe(false);
+    const left = (await s.vault.store.listTree(s.vault.workspaceId)).map((d) => d.id);
+    expect(left.sort()).toEqual(others.sort());
+  }
+
   for (const [name, where, prepare] of CASES) {
     test(`${name}: an outside edit is kept, an outside delete stands`, async () => {
-      for (const reopened of [false, true]) {
-        const s = await setup();
-        await prepare(s);
-        await s.vault.bridge.idle();
-        if (reopened) await s.reopen();
-        const path = where ?? "Tasks/Bee.md";
-        const file = join(s.folder, path);
-        const id = s.vault.bridge.idOf(path)!;
-        const others = (await s.vault.store.listTree(s.vault.workspaceId))
-          .map((d) => d.id)
-          .filter((x) => x !== id);
+      const s = await setup();
+      await prepare(s);
+      await s.vault.bridge.idle();
+      await editThenDelete(s, where ?? "Tasks/Bee.md");
+    });
 
-        const edited = `${readFileSync(file, "utf8")}\nadded outside\n`;
-        writeFileSync(file, edited);
-        await s.sync(path);
-        expect(readFileSync(file, "utf8")).toBe(edited);
-        expect((await s.vault.store.getDoc(id))?.body?.markdown).toBe(readContent(edited).body);
-
-        rmSync(file);
-        await s.sync(path);
-        await s.sync("");
-        expect({ reopened, onDisk: existsSync(file) }).toEqual({ reopened, onDisk: false });
-        const left = (await s.vault.store.listTree(s.vault.workspaceId)).map((d) => d.id);
-        expect(left.sort()).toEqual(others.sort());
-      }
-    }, 30_000);
+    test(`${name}, reopened: an outside edit is kept, an outside delete stands`, async () => {
+      const s = await setup();
+      await prepare(s);
+      await s.vault.bridge.idle();
+      await s.reopen();
+      await editThenDelete(s, where ?? "Tasks/Bee.md");
+    });
   }
 
   test("a folder's note deleted outside leaves the folder, without a body", async () => {
@@ -496,7 +540,10 @@ describe("external changes (watcher)", () => {
     const folder = fixtureVault({ "Edited.md": "before\n", "Gone.md": "going\n" });
     const files = nodeVaultFiles(folder);
     let changed = false;
+    // A sync that failed and a delete the watcher never reported look the same from the tree.
+    const errors: unknown[] = [];
     const vault = await openTestVault(folder, {
+      onError: (error) => void errors.push(error),
       files: {
         ...files,
         // The index listed the folder and has the old text when the others change.
@@ -518,8 +565,13 @@ describe("external changes (watcher)", () => {
       const body = id && (await vault.store.getDoc(id))?.body?.markdown;
       return [...(await titles(vault)), body].join("|");
     };
-    expect(await waitFor(state, (s) => s === "Edited|Late|after\n")).toBe("Edited|Late|after\n");
+    const seen = await waitFor(state, (s) => s === "Edited|Late|after\n");
     await vault.bridge.idle();
+    expect({ errors: errors.map(String), status: vault.status().error ?? null }).toEqual({
+      errors: [],
+      status: null,
+    });
+    expect(seen).toBe("Edited|Late|after\n");
   });
 
   test("picks up creates, edits, renames and deletes from another program", async () => {

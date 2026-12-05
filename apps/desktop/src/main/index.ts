@@ -55,6 +55,12 @@ const diagnosticsAllowed = !app.isPackaged;
 // working on the machine. Playwright drives the pages over CDP, which needs no OS focus.
 const background = !app.isPackaged && !!process.env.LYDIE_BACKGROUND;
 if (background && process.platform === "darwin") app.setActivationPolicy("accessory");
+// A window the system reports as hidden behind others gets no frames, so CSS transitions never
+// finish and React Aria never removes a closing dialog. Playwright's own Chromium sets these too.
+if (background) {
+  app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
+  app.commandLine.appendSwitch("disable-renderer-backgrounding");
+}
 
 // Tests and the dev script point userData elsewhere so they never touch a real profile.
 if (process.env.LYDIE_USER_DATA) app.setPath("userData", resolve(process.env.LYDIE_USER_DATA));
@@ -527,20 +533,25 @@ async function start() {
   app.on("window-all-closed", () => {
     if (keepRunning.quitsWithLastWindow()) app.quit();
   });
-  app.on("before-quit", () => void store.flush());
   // Close databases and watchers before exit; queued file writes finish first.
-  let quitting: Promise<void> | null = null;
+  let quitting: Promise<unknown> | null = null;
   // A terminate signal (logout, `kill`, a process manager) quits the same way as Cmd+Q, so the
   // databases are closed and queued file writes finish.
   for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => app.quit());
   app.on("will-quit", (event) => {
     shortcuts.dispose();
     keepRunning.dispose();
-    if (quitting || (!vaults.busy() && !hosted.busy())) return;
+    if (quitting) return;
     event.preventDefault();
-    quitting = Promise.all([vaults.closeAll(), hosted.closeAll()])
-      .then(() => console.info("[lydie] databases closed"))
-      .finally(() => app.quit());
+    // state.json is written here, after the windows have closed and saved their bounds, and
+    // awaited: exiting in the middle of the write would leave it half written.
+    const databases =
+      vaults.busy() || hosted.busy()
+        ? Promise.all([vaults.closeAll(), hosted.closeAll()]).then(() =>
+            console.info("[lydie] databases closed"),
+          )
+        : null;
+    quitting = Promise.allSettled([store.flush(), databases]).finally(() => app.quit());
   });
 
   const launch = parseArgs(process.argv);

@@ -20,21 +20,22 @@ export function formatTimelineTime(
   iso: string,
   format: TimelineTimeFormat,
   now: Date = new Date(),
+  locale?: Intl.LocalesArgument,
 ): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
   if (format === "time")
-    return new Intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(date);
+    return new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(date);
   if (format === "relative") {
     const seconds = Math.round((date.getTime() - now.getTime()) / 1000);
     if (Math.abs(seconds) < 60) return "Just now";
-    const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+    const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
     const minutes = Math.round(seconds / 60);
     if (Math.abs(minutes) < 60) return rtf.format(minutes, "minute");
     const hours = Math.round(minutes / 60);
     if (Math.abs(hours) < 24) return rtf.format(hours, "hour");
   }
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(locale, {
     day: "numeric",
     month: "short",
     ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),

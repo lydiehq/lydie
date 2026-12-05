@@ -56,6 +56,7 @@ describe("collab provider", () => {
     const a = client(s, "alice", persistence, undefined, () => gated).open("new-doc");
     await a.loaded;
     a.ydoc.getText("body").insert(0, "typed before the server knew");
+    // Proves no socket opens while the gate is shut.
     await new Promise((r) => setTimeout(r, 150));
     expect(status(a)).toBe("offline");
     expect(s.sockets()).toBe(0);
@@ -220,7 +221,7 @@ describe("collab provider", () => {
     await waitFor(() => status(doc) === "unavailable", { what: "unavailable" });
     expect(doc.state.get()).toMatchObject({ reason: "forbidden", readOnly: true });
     await waitFor(() => !persistence.docs.has("doc-5"), { what: "local copy dropped" });
-    // It stays unavailable: no reconnect loop.
+    // It stays unavailable: no reconnect loop (a short wait proves it does not happen).
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(status(doc)).toBe("unavailable");
     let rejected = false;
@@ -277,8 +278,8 @@ describe("collab provider", () => {
     doc.ydoc.getText("body").insert(0, "kept");
     await waitFor(() => status(doc) === "auth-expired", { what: "auth-expired" });
     const asked = calls;
-    // The old loop asked again within a second or two (backoff from 500 ms).
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    // Proves no token is asked for: several retries' worth of the 50-200 ms backoff.
+    await new Promise((resolve) => setTimeout(resolve, 500));
     expect(calls).toBe(asked);
 
     ended = false;

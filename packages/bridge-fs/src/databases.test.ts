@@ -1,14 +1,6 @@
 // Databases on disk: `<Folder>/<Folder>.base` and row frontmatter, both ways.
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-  existsSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { DatabaseDefinition } from "@lydie/contract";
@@ -118,17 +110,21 @@ describe("databases created in Lydie", () => {
 
   test("the .base file is only rewritten when it changes", async () => {
     const folder = fixtureVault({});
-    const vault = await openTestVault(folder);
+    const writes: string[] = [];
+    const vault = await openTestVault(folder, {
+      hooks: { beforeRename: (_temp, target) => void writes.push(target) },
+    });
     const s = await seed(vault);
-    const before = statSync(join(folder, "Tasks/Tasks.base")).mtimeMs;
-    await new Promise((r) => setTimeout(r, 20));
+    await vault.bridge.idle();
+    const seeded = writes.filter((p) => p.endsWith("Tasks.base")).length;
+    expect(seeded).toBeGreaterThan(0);
     await vault.runtime.ops.database.setValues({
       databaseId: s.tasks.database.id,
       rowIds: [s.read.id],
       set: { [s.points.id]: 5 },
     });
     await vault.bridge.rescan([""]);
-    expect(statSync(join(folder, "Tasks/Tasks.base")).mtimeMs).toBe(before);
+    expect(writes.filter((p) => p.endsWith("Tasks.base")).length).toBe(seeded);
     expect(read(folder, "Tasks/Read it.md")).toContain("Points: 5\n");
   });
 
@@ -226,6 +222,7 @@ describe(".base files from disk", () => {
     const vault = await openTestVault(folder);
     const s = await seed(vault);
     const path = join(folder, "Tasks/Tasks.base");
+    const viewIds = (await definitionOf(vault, s.tasks.database.id)).views.map((v) => v.id);
     const yaml = parseYaml(read(folder, "Tasks/Tasks.base")) as { views: { name: string }[] };
     yaml.views[1]!.name = "Kanban";
     writeFileSync(path, stringifyYaml(yaml));
@@ -233,7 +230,7 @@ describe(".base files from disk", () => {
     const def = await definitionOf(vault, s.tasks.database.id);
     expect(def.views.map((v) => v.name)).toEqual([s.tasks.views[0]!.name, "Kanban"]);
     // Ids survive (the lydie block is still there).
-    expect(def.views[1]!.id).toBe((await definitionOf(vault, s.tasks.database.id)).views[1]!.id);
+    expect(def.views.map((v) => v.id)).toEqual(viewIds);
 
     rmSync(path);
     await vault.bridge.rescan(["Tasks/Tasks.base"]);

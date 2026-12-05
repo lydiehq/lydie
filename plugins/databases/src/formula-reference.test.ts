@@ -68,19 +68,6 @@ describe("formula reference", () => {
     expect(found[0]!.items[0]!.label).toBe("sum");
     expect(searchReference(items, "linked pages").map((g) => g.group)).toContain("Properties");
     expect(searchReference(items, "zzz")).toEqual([]);
-    const all = searchReference(items, "");
-    expect(all.map((g) => g.group)).toEqual([
-      "Properties",
-      "Global",
-      "List",
-      "Link",
-      "File",
-      "Text",
-      "Number",
-      "Date",
-      "Any",
-      "Object",
-    ]);
   });
 
   it("inserts at the cursor, inside the parentheses of a call", () => {

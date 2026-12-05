@@ -102,12 +102,14 @@ test("an edit draws what drawing every diagram again would, and the preview wait
     expect(drawn(value.decorations)).toEqual(drawn(build(doc, value.editing, value.drawn)));
   }
 
-  // A diagram being edited keeps its drawing while its code is typed, until a redraw.
-  const [first] = diagramBlocks(doc);
-  if (!first) return;
-  if (!value.editing.has(first.from)) apply(state.tr.setMeta(mermaidKey, { toggle: first.from }));
+  // A diagram being edited keeps its drawing while its code is typed, until a redraw. The walk may
+  // have removed every diagram, so one goes in last, where typing moves no other.
+  apply(state.tr.insert(doc.content.size, code("mermaid", "graph TD\n  P --> Q")));
+  const last = diagramBlocks(doc).at(-1)!;
+  apply(state.tr.setMeta(mermaidKey, { toggle: last.from, show: true }));
+  expect(value.editing.has(last.from)).toBe(true);
   const before = drawn(value.decorations);
-  apply(state.tr.insertText("x", first.to - 1));
+  apply(state.tr.insertText("x", last.to - 1));
   expect(drawn(value.decorations)).toEqual(before);
   apply(state.tr.setMeta(mermaidKey, { redraw: true }));
   expect(drawn(value.decorations)).not.toEqual(before);

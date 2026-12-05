@@ -71,13 +71,19 @@ version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
 - `checks`: `bun install --frozen-lockfile`, then format:check, typecheck, test,
   check:boundaries and check:generated (`generate --check` in `@lydie/contract` and `@lydie/sdk`),
   then lint and the lint rule tests on Bun canary (see "Lint").
+  A pull request runs only the tests its change can reach (`scripts/test-affected.ts`: the
+  packages it touches and everything depending on them; a change outside the packages runs all);
+  `main` runs all of them, so a test the selection missed still fails within a merge.
+- Speed: the Linux jobs turn `fsync()` into a no-op (`eatmydata`; the runner is thrown away), the
+  Windows jobs keep Defender's real-time scanning out of the workspace.
 - `web-e2e`: `apps/web` `test:e2e`, `test:e2e:links` and `test:e2e:try` in Chromium. The databases suites (performance
   budgets) and `test:e2e:settings` (needs a hosted core) are not run.
-- `windows-tests`: `bun run test` on Windows (`.gitattributes` gives every checkout
+- `windows-tests`: the same tests as `checks` on Windows (`.gitattributes` gives every checkout
   LF, whatever `core.autocrlf` says).
 - `desktop-e2e`: `apps/desktop` `test:e2e` against the built Electron app on macOS, Linux (under
   `xvfb-run`, with AppArmor's user-namespace restriction lifted for Chromium's sandbox) and
-  Windows. Suites that cannot run on an OS skip themselves there with `describe.skipIf` and a
+  Windows. macOS runs on pull requests only: GitHub often has no macOS runner for a while, and a
+  push to `main` would be marked failed for want of one. Suites that cannot run on an OS skip themselves there with `describe.skipIf` and a
   comment (`swipe.e2e.ts`: macOS only).
 
 ## Tests
@@ -97,6 +103,56 @@ version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
   - Web (convention, not set up yet): `playwright`'s `chromium.launch()`; the suite starts
     `vite preview` on a free port in `beforeAll` and stops it in `afterAll`. Browsers come from
     `bunx playwright install chromium`.
+
+### When a test earns its place
+
+A test earns its place by catching a realistic bug no other test catches. Name that bug first;
+otherwise extend the nearest test or write none. Test count and coverage are not targets.
+
+- Scratch tests: write whatever helps while you work, then delete it before committing unless it
+  passes the bar above. Scratch means one test per branch of a function you just wrote, expected
+  values read off the implementation, a restated lookup table, "still calls X" after a refactor,
+  or "the schema accepts my input". Covering new code is not a reason to keep a test.
+- Worth testing: what loses or corrupts a person's notes (Markdown round trips, the
+  splice-preserving save, three-way merge, the file bridge and the database agreeing, sync and
+  conflicts, undo), permissions and access, migrations, operations' outcomes, real external formats
+  (a Notion export, a feed, a folder another program changed), and regressions (check the test
+  fails without the fix).
+- Not worth testing: copy, labels, icons, class names, constants, defaults that are no rule,
+  forwarding and getters, what the compiler or Zod already checks, library mechanics (React Aria,
+  ProseMirror, TanStack), and generated files (`check:generated` covers drift).
+- Test a shared rule once, where it lives. A contract rule is tested in `@lydie/contract` or
+  `@lydie/runtime`, not again in every package that calls the operation; integration and
+  end-to-end tests prove wiring, not the case matrix again. A rule every operation follows is one
+  table that walks the registry, so a new operation is covered without a new test.
+- Run at the cheapest level: a pure function by table over a store, a store over a backend, a
+  backend over a browser. An end-to-end test is for a journey that only works with the real app
+  around it; prefer extending one of the existing suites to adding a file.
+- Derive expected values by hand, never from the code under test or the same helper.
+- Assert outcomes (the document, the file on disk, the rows, the error), not private functions or
+  incidental call order. A refusal asserts the specific error and that nothing was written.
+- One behaviour per test. A small table for distinct cases, without branching inside it or rows
+  that hit the same path. Assertions run unconditionally.
+- Mock only what is outside: the network, the clock, the platform. Never mock `@lydie/store` or
+  SQLite: use a real store on a temporary or in-memory database.
+- When deleting coverage, name the test that still covers it, or why the deleted one protected
+  nothing. Do not extend a test that breaks these rules: replace the part you touch.
+
+### Waiting, timing and order
+
+Flaky tests turn `main` red after their PRs went green. CI runners are slower than a laptop,
+Windows most of all.
+
+- Never wait a fixed time for something to happen (`setTimeout(r, 20)`, `Bun.sleep`,
+  `waitForTimeout`): wait for the outcome. In the DOM, `findBy…` or `waitFor` from Testing
+  Library; elsewhere a poll on the condition with a deadline (`waitFor` in
+  `packages/bridge-fs/src/test-utils.ts`, `apps/desktop/e2e/poll.ts`); in Playwright, locators.
+  A sleep is right only to prove that something does not happen, and then it is short and says so.
+- Control time (`setSystemTime`, an injected clock or debounce) rather than outwaiting it.
+- No test depends on another's leftovers or order: fresh folders, databases and ids per test,
+  removed in `afterEach`.
+- A test that failed on CI and passed on a rerun is a bug: fix it or delete it, the same day.
+  Never add `retry`.
 
 ## Code style
 

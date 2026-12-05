@@ -72,6 +72,20 @@ export async function rejection(promise: Promise<unknown>): Promise<unknown> {
   throw new Error("Expected the promise to reject");
 }
 
+// Polls `read` until `accept` holds or the deadline passes, and returns the last value.
+export async function waitFor<T>(
+  read: () => Promise<T> | T,
+  accept: (value: T) => boolean,
+  timeoutMs = 5000,
+): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await read();
+    if (accept(value) || Date.now() > deadline) return value;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
 // Like `nextData`, for `store.live(...)`.
 export function nextLive<T>(
   live: LiveQuery<T>,

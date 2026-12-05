@@ -1,6 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 
 import {
   prefersReducedMotion,
@@ -41,9 +41,6 @@ test("the hook follows the setting while mounted", async () => {
   }
   const { container } = render(<Probe />);
   expect(container.textContent).toBe("full");
-  await act(async () => {
-    root.setAttribute(REDUCE_MOTION_ATTRIBUTE, "");
-    await Bun.sleep(5);
-  });
-  expect(container.textContent).toBe("reduced");
+  act(() => root.setAttribute(REDUCE_MOTION_ATTRIBUTE, ""));
+  await waitFor(() => expect(container.textContent).toBe("reduced"));
 });

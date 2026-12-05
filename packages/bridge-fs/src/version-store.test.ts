@@ -2,11 +2,10 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 
 import type { VersionRecord } from "@lydie/runtime";
 
-import { cleanup, tempDir } from "./test-utils.ts";
+import { cleanup, tempDir, waitFor } from "./test-utils.ts";
 import { createFileVersionStore } from "./version-store.ts";
 
 afterEach(cleanup);
@@ -35,9 +34,14 @@ const listed = (dir: string) =>
 
 test("the first save is written at once, later ones together after the delay", async () => {
   const dir = tempDir();
-  // The delay runs from the first save, before its write: long enough that a slow disk (Windows
-  // CI) never lets it pass before the later saves.
-  const store = createFileVersionStore(dir, { delayMs: 1000 });
+  const timers: { run: () => void; ms: number }[] = [];
+  const store = createFileVersionStore(dir, {
+    delayMs: 1000,
+    startTimer: (run, ms) => {
+      timers.push({ run, ms });
+      return () => {};
+    },
+  });
   await store.save(DOC, [record("v1")], { v1: "one" });
   expect(listed(dir)).toEqual(["v1"]);
   expect(readFileSync(join(dir, DOC, "v1.md"), "utf8")).toBe("one");
@@ -52,8 +56,14 @@ test("the first save is written at once, later ones together after the delay", a
   expect(await store.read(DOC, "v1")).toBe("one, edited");
   expect(await store.read(DOC, "v2")).toBe("two");
 
-  await sleep(1500);
-  expect(listed(dir)).toEqual(["v1", "v2"]);
+  expect(timers.map((t) => t.ms)).toEqual([1000]);
+  timers[0]!.run();
+  expect(
+    await waitFor(
+      () => listed(dir),
+      (ids) => ids.length === 2,
+    ),
+  ).toEqual(["v1", "v2"]);
   expect(readFileSync(join(dir, DOC, "v1.md"), "utf8")).toBe("one, edited");
   expect(readFileSync(join(dir, DOC, "v2.md"), "utf8")).toBe("two");
 });

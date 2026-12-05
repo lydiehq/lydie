@@ -72,9 +72,7 @@ describe("fromHtml", () => {
     const md = editor.fromHtml(
       '<div data-type="column-list"><div data-type="column"><p>Left</p></div><div data-type="column"><p>Right</p></div></div>',
     );
-    expect(md).toContain("Left");
-    expect(md).toContain("Right");
-    expect(md).toContain(":::column");
+    expect(md).toBe("::::columns\n:::column\nLeft\n:::\n\n:::column\nRight\n:::\n::::\n");
   });
 });
 

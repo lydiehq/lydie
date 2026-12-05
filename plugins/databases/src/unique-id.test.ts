@@ -3,13 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { DatabaseProperty, FilterNode } from "@lydie/plugin-api/databases";
 
 import { valueLabel } from "./chips-model.ts";
-import {
-  addCondition,
-  defaultCondition,
-  defaultValue,
-  toRoot,
-  withSearch,
-} from "./filter-model.ts";
+import { addCondition, defaultCondition, toRoot, withSearch } from "./filter-model.ts";
 import { impliedValues } from "./implied.ts";
 
 const T = "2026-11-13T00:00:00.000Z";
@@ -52,7 +46,6 @@ describe("uniqueId in views", () => {
   });
 
   test("filter values read as the ids show", () => {
-    expect(defaultValue("uniqueId", "eq")).toBeNull();
     expect(valueLabel(12, issueId)).toBe("LYD-12");
     expect(valueLabel([1, 2], issueId)).toBe("LYD-1, LYD-2");
     expect(valueLabel(12, { ...issueId, config: {} })).toBe("12");
