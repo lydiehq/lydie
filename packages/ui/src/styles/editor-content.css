@@ -1087,6 +1087,33 @@ active. */
     padding: 0;
   }
 
+  /* A synced block (another page's body edited in place) has no box: its text lines up with the
+     page's, and it draws its own outline while hovered or focused. */
+  [data-type="embed"]:has([data-synced-block]) {
+    display: block;
+    border: 0;
+    border-radius: 0;
+    padding: 2px 0;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  [data-synced-block] {
+    --editor-block-max-width: 100%;
+    --editor-block-padding-x: 0px;
+
+    [data-doc-content] > :first-child {
+      margin-top: 0;
+    }
+  }
+
+  /* The editor's empty last line (it keeps one after a list or heading) shows only while writing. */
+  [data-synced-block]:not(:focus-within)
+    [data-doc-content]
+    > p:last-child:not(:first-child):has(> br.ProseMirror-trailingBreak:only-child) {
+    display: none;
+  }
+
   [data-type="math-inline"] {
     font-family: var(--font-mono);
     font-size: 0.875em;
@@ -1310,6 +1337,12 @@ active. */
   .ProseMirror-selectednode > :is([data-type="embed"], [data-type="raw-block"]) {
     outline: 2px solid color-mix(in oklab, var(--color-blue-500) 50%, transparent);
     outline-offset: 2px;
+  }
+
+  /* A synced block holding the caret is not also drawn as the selected block. */
+  .ProseMirror-selectednode[data-type="embed"]:has([data-synced-block]:focus-within),
+  .ProseMirror-selectednode:has([data-synced-block]:focus-within) > [data-type="embed"] {
+    outline: none;
   }
 
   /* A selected (clicked) page link is tinted as selected text, with no ring. */

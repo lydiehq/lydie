@@ -60,14 +60,17 @@ export function refKey(ref: string): string {
     .toLowerCase();
 }
 
-// The saved link with this target, if any: `{ id }` (resolved, or null when it resolves to nothing).
+// The saved link with this target, if any: `{ id }` (resolved, or null when it resolves to nothing
+// live here), with `elsewhere` the id it resolves to when that page is in the trash or not readable.
 export function savedResolution(
   links: readonly LiveRow<"doc.links">[],
   target: string,
-): { id: string | null } | null {
+): { id: string | null; elsewhere?: string } | null {
   const key = refKey(target);
   const link = links.find((l) => refKey(l.targetRef) === key);
-  return link ? { id: link.target?.id ?? null } : null;
+  if (!link) return null;
+  if (link.target) return { id: link.target.id };
+  return link.targetId ? { id: null, elsewhere: link.targetId } : { id: null };
 }
 
 async function resolveUncached(

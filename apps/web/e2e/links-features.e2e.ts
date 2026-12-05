@@ -579,7 +579,7 @@ describe("link preview and menu", () => {
     // A page whose title looks like a file name is still a page.
     await note("Notes 1.2", "versioned text");
     await note("Versions", "![[Notes 1.2]]");
-    await activeEditor(page).getByTestId("embed").getByText("versioned text").waitFor();
+    await activeEditor(page).getByTestId("synced-block").getByText("versioned text").waitFor();
   });
 });
 
@@ -698,7 +698,7 @@ describe("slash menu", () => {
     await embedBox.fill("Pickab");
     await page.getByRole("option", { name: "Pickable" }).waitFor();
     await embedBox.press("Enter");
-    await activeEditor(page).getByTestId("embed").getByText("picked body").waitFor();
+    await activeEditor(page).getByTestId("synced-block").getByText("picked body").waitFor();
   });
 });
 

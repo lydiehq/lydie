@@ -1,6 +1,6 @@
 # AGENTS.md - @lydie/plugin-links
 
-Built-in plugin: the link popover, link following, unresolved links and embeds.
+Built-in plugin: the link popover, link following, unresolved links, embeds and synced blocks.
 
 Licence: AGPL-3.0-only.
 
@@ -29,9 +29,25 @@ Licence: AGPL-3.0-only.
 - New notes from unresolved links go beside the linking note (where resolution looks first).
 - Folder windows: document suggestions in `LinkEditor` name targets per `linkPath`, and new links
   use `linkFormat` (Markdown: `[text](target.md)`); editing an existing link keeps its syntax.
+- **Synced blocks** (LYD-546, `SyncedBlock.tsx`, `embed-view.ts`, `synced-actions.tsx`): in an editor
+  (`EmbedHost` given), `![[note]]` of a whole page is a synced block: the page's body edited in place
+  (`host.Body`), read-only where the page around it may not be changed, the stored body as a preview
+  while it loads. Hovered or holding the caret it shows an outline and a bar: "Synced block" or
+  "Editing in N other pages" (a menu: the original page, then every page that embeds it, from
+  `doc.backlinks`), "Copy and sync" (puts the embed on the clipboard as HTML and `![[target]]`; pasted,
+  it is the same synced block) and a menu with "Open original" and "Unsync" (the content as ordinary
+  blocks in place of the embed, `host.replaceWith`). `embedView` decides how an embed is drawn: a
+  section (`#heading`, `#^block`) and anything without an editor around it read-only; a page it is
+  drawn inside (A in B in A) never again (`SelfEmbed`); past `MAX_EMBED_DEPTH` (4) read-only; a
+  saved link whose page is in the trash ("Restore") or not readable here ("You do not have access
+  to this content.", nothing about the page) as `Unavailable`. The `/` menu's "Synced block" makes an
+  empty one, the selection toolbar's "Turn into synced block" one from the selected blocks
+  (`@lydie/plugin-api`'s `insertSyncedBlock`, `turnIntoSyncedBlock`, through `doc.createSyncedBlock`).
+  A hosted page whose body is not on this device yet is fetched (`collab.prefetch`) before a
+  read-only embed shows it, instead of "Empty note".
 - Contributions: `links.register({ kind: "embed" })` → `EmbedBlock` (`![[note]]`, `#heading`, `#^block`, images from attachments by file name, other attachments through `FileEmbed`: a PDF in `PdfViewer` (`#page=N` opens at a page), audio and video in the browser's players, anything else a card with name, type, size and Download (`files.ts` decides: a name with an extension is looked up among the files first, a known file extension that no file has shows "File not found" instead of "Create note"); read-only, "Open" button; drawn by `MiniDoc`, which gives column rows the editor's markup and widths), `kind: "preview"` → `ReadPreview` for `useHoverPreview` in lists.
 - `attachmentImages` (editor extension, `image-view.ts`): Markdown images whose src names an attachment by id (`![alt](attachment:<id>)` or an API attachment URL, as agents and hosted bodies write them) are shown through the attachment's URL (`backend.attachments.url`); other srcs as they are.
-- Tests: `image-view.test.ts` (which srcs resolve), `targets.test.ts` (parsing, hrefs, sections); e2e in `apps/web/e2e/links-features.e2e.ts` (including dragging an uploaded image by the picture: it moves, no copy).
+- Tests: `image-view.test.ts` (which srcs resolve), `targets.test.ts` (parsing, hrefs, sections), `embed-view.test.ts` (how an embed is drawn, `savedResolution`); e2e in `apps/web/e2e/links-features.e2e.ts` (including dragging an uploaded image by the picture: it moves, no copy) and `synced-blocks.e2e.ts`.
 
 Opening whole: the hover preview fetches its target's page ahead (`prefetchDoc`), and an image embed
 keeps the height it had last time (in memory) while its attachment URL is made.

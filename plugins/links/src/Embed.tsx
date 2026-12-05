@@ -1,5 +1,6 @@
-// `![[note]]`, `![[note#heading]]`, `![[note#^block]]` (read-only transclusion with an "open"
-// affordance), `![[image.png]]` and `![[spec.pdf]]` (attachments, FileEmbed) inside the editor.
+// `![[note]]` (in an editor, a synced block: the page edited in place), `![[note#heading]]` and
+// `![[note#^block]]` (read-only transclusion with an "open" affordance), `![[image.png]]` and
+// `![[spec.pdf]]` (attachments, FileEmbed) inside the editor.
 import {
   DocIcon,
   docPath,
@@ -7,16 +8,20 @@ import {
   useApp,
   useAttachmentNamed,
   useAttachmentUrl,
+  useOps,
   useQuery,
 } from "@lydie/plugin-api";
-import type { OpenMode } from "@lydie/plugin-api";
+import type { EmbedHost, OpenMode } from "@lydie/plugin-api";
 import { Button, buttonStyles, ExternalLinkRegular } from "@lydie/plugin-api/ui";
+import { useEffect, useState } from "react";
 
+import { embedView } from "./embed-view.ts";
 import { FileEmbed } from "./FileEmbed.tsx";
 import { mayNameFile, surelyFile } from "./files.ts";
 import { useResolved } from "./LinkCard.tsx";
 import { MiniDoc } from "./MiniDoc.tsx";
 import { createNoteFor, follow } from "./open.ts";
+import { SelfEmbed, SyncedBlock } from "./SyncedBlock.tsx";
 import { isExternalHref, isImageTarget, parseWikiTarget, sectionOf } from "./targets.ts";
 
 function useAttachmentNamedUrl(filename: string): { url: string | null; missing: boolean } {
@@ -24,6 +29,9 @@ function useAttachmentNamedUrl(filename: string): { url: string | null; missing:
   const url = useAttachmentUrl(attachment?.id ?? null);
   return { url: attachment ? url : null, missing: !isLoading && !attachment };
 }
+
+// How long a page's body may take to arrive before the embed says it could not load it.
+const FETCH_WAIT_MS = 5000;
 
 // Heights of the images shown so far: an attachment's URL is made asynchronously, and a page
 // opened again keeps the room for it meanwhile.
@@ -58,7 +66,15 @@ function ImageEmbed({ target }: { target: string }) {
   );
 }
 
-export function EmbedBlock({ target, sourceId }: { target: string; sourceId?: string | null }) {
+export function EmbedBlock({
+  target,
+  sourceId,
+  host,
+}: {
+  target: string;
+  sourceId?: string | null;
+  host?: EmbedHost;
+}) {
   const app = useApp();
   const link = parseWikiTarget(target);
   const image = isImageTarget(link.target);
@@ -84,18 +100,21 @@ export function EmbedBlock({ target, sourceId }: { target: string; sourceId?: st
         File not found: {link.target}
       </div>
     );
+  const open = (mode: OpenMode) => void follow(app, link, sourceId ?? null, mode);
+  const view = embedView(resolved, link, host);
+  if (view === "self") return <SelfEmbed />;
+  if (view === "synced" && resolved.state === "found" && host) {
+    return <SyncedBlock id={resolved.id} target={target} host={host} onOpen={open} />;
+  }
   return (
     <div
       data-testid="embed"
       className="my-1 flex flex-col rounded-lg border border-gray-950/8 bg-gray-50/60"
     >
       {resolved.state === "found" ? (
-        <EmbeddedDoc
-          id={resolved.id}
-          heading={link.heading}
-          blockId={link.blockId}
-          onOpen={(mode) => void follow(app, link, sourceId ?? null, mode)}
-        />
+        <EmbeddedDoc id={resolved.id} heading={link.heading} blockId={link.blockId} onOpen={open} />
+      ) : resolved.state === "missing" && resolved.elsewhere ? (
+        <Unavailable id={resolved.elsewhere} />
       ) : resolved.state === "missing" ? (
         <div className="flex items-center gap-2 px-3 py-2 text-sm text-gray-500">
           <span className="grow">“{link.target}” does not exist yet.</span>
@@ -130,7 +149,27 @@ function EmbeddedDoc({
   const app = useApp();
   const { data } = useQuery("doc.get", { id, includeBody: true });
   const entry = data[0];
-  if (!entry) return <div className="h-10" aria-busy="true" />;
+  // Hosted, a page never opened on this device has no body here yet: fetched now, it is kept.
+  const collab = app.services?.collab;
+  const [tried, setTried] = useState<string | null>(null);
+  const fetching =
+    entry !== undefined && entry.body === null && collab?.prefetch !== undefined && tried !== id;
+  useEffect(() => {
+    if (!fetching) return;
+    let live = true;
+    const done = () => {
+      if (live) setTried(id);
+    };
+    // A page the server does not have never resolves the fetch.
+    const timer = setTimeout(done, FETCH_WAIT_MS);
+    void Promise.resolve(collab?.prefetch?.(id)).then(done, done);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [fetching, collab, id]);
+  if (!entry || fetching) return <div className="h-10" aria-busy="true" />;
+  const unloaded = entry.body === null && collab?.prefetch !== undefined;
   const markdown = entry.body?.markdown ?? "";
   const content = app.editor.fromMarkdown(markdown).content;
   const section = sectionOf(content, app.editor.outline(markdown), { heading, blockId });
@@ -158,7 +197,9 @@ function EmbeddedDoc({
           section.nodes.length ? (
             <MiniDoc nodes={section.nodes} limit={40} />
           ) : (
-            <p className="py-1 text-xs text-gray-400">Empty note</p>
+            <p className="py-1 text-xs text-gray-400">
+              {unloaded ? "Could not load this page. Open it to see it." : "Empty note"}
+            </p>
           )
         ) : (
           <p className="py-1 text-xs text-gray-500">
@@ -167,5 +208,29 @@ function EmbeddedDoc({
         )}
       </div>
     </>
+  );
+}
+
+// The embed names a page that is not live here: in the trash (it can be restored), or one this
+// person may not read (nothing about it is shown).
+function Unavailable({ id }: { id: string }) {
+  const ops = useOps();
+  const { data, isLoading } = useQuery("doc.get", { id, includeBody: false });
+  const trashed = data[0]?.document.deletedAt;
+  if (isLoading) return <div className="h-10" aria-busy="true" />;
+  return (
+    <div
+      data-testid="embed-unavailable"
+      className="flex items-center gap-2 px-3 py-2 text-sm text-gray-500"
+    >
+      <span className="grow">
+        {trashed ? "This content is in the trash." : "You do not have access to this content."}
+      </span>
+      {trashed && (
+        <Button size="sm" variant="secondary" onPress={() => void ops.doc.restore({ id })}>
+          Restore
+        </Button>
+      )}
+    </div>
   );
 }

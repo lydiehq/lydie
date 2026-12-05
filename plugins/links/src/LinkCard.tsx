@@ -9,7 +9,11 @@ import type { ReactNode } from "react";
 import { resolveTarget, savedResolution } from "./resolve.ts";
 import { hostOf, sectionOf } from "./targets.ts";
 
-export type Resolved = { state: "loading" } | { state: "found"; id: string } | { state: "missing" };
+// `elsewhere`: the saved link names a page that is not live here (in the trash, or not readable).
+export type Resolved =
+  | { state: "loading" }
+  | { state: "found"; id: string }
+  | { state: "missing"; elsewhere?: string };
 
 // Resolves a wiki target: live from the source's saved links (`doc.links`, so creating or renaming
 // the target updates it), else once through the resolver (a link typed since the last save).
@@ -35,7 +39,12 @@ export function useResolved(target: string | null, sourceId: string | null): Res
       live = false;
     };
   }, [backend, target, sourceId, key, pending]);
-  if (saved) return saved.id ? { state: "found", id: saved.id } : { state: "missing" };
+  if (saved) {
+    if (saved.id) return { state: "found", id: saved.id };
+    return saved.elsewhere
+      ? { state: "missing", elsewhere: saved.elsewhere }
+      : { state: "missing" };
+  }
   return result.key === key ? result.value : { state: "loading" };
 }
 

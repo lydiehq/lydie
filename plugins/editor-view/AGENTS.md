@@ -27,6 +27,17 @@ Loads the body with `useQuery("doc.get", { includeBody })`, converts with `app.e
   update is sent; a `stale` save waits for the pending steps and saves again; after a save that is
   not stale, `saved(seq)` prunes the log, so it holds no more than the edits since.
 - **Plugin hooks**: renders every `editor.register({ overlay })` once per editor (`EditorOverlays`), `![[embeds]]` through the first matching `links.register({ kind: "embed" })` (`EmbedSlot`), `documents` slots "top" (above the title), "header" and "body".
+- **Embedded editors** (synced blocks): `EmbedSlot` hands the embed renderer an `EmbedHost`: the
+  pages whose editors it is inside (`within`, for the cycle guard), `Body` (`EmbeddedBody.tsx`, an
+  editor on another page's whole body), whether the page may be changed and `replaceWith`.
+  `EmbeddedBody` binds the page's collaborative document when hosted (no carets: the page's own
+  editor may share the session's awareness), else saves with `doc.updateBody` (400 ms, like the
+  doc view) and takes outside changes when it has none of its own; never a file session (the file
+  bridge keeps one per document, for the page's own editor). Its wrapper carries the page's
+  `data-doc-id`, so what acts on "the editor's page" (uploads, the `/` menu) acts on that page. It
+  gets the same `/` menu, `[[` menu, selection toolbar, block handle and menu and embeds as the
+  page (`editor-props.tsx`, `useSharedEditorProps`), not the editor overlays (link popovers,
+  comments). The block menu's Turn into offers "Synced block" (`turnIntoSyncedBlock`).
 - **Find in page** (`FindBar.tsx`, `find.ts`): command `editor-view.find` (Mod+F, "Find in page";
   enabled while the active tab is a doc with an editor, so elsewhere the browser's find still
   works) opens a bar at the top right of the scroll container (sticky, zero height), prefilled with

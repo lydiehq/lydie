@@ -352,8 +352,35 @@ export type LinkRendererDef = {
   kind: "link" | "embed" | "preview";
   order?: number;
   match(target: string): boolean;
-  // `sourceId`: the document the link is in, when there is one (relative targets).
-  component: ComponentType<{ target: string; sourceId?: string | null }>;
+  // `sourceId`: the document the link is in, when there is one (relative targets). `host`: what
+  // the editor an embed is drawn in offers it (an embed in an editor only).
+  component: ComponentType<{ target: string; sourceId?: string | null; host?: EmbedHost }>;
+};
+
+export type EmbeddedBodyProps = {
+  docId: string;
+  // Shown while the body loads, and instead of it when it cannot be read here.
+  fallback: ReactNode;
+  // Read-only even where the person may edit the page.
+  readOnly?: boolean;
+  // The editor once it is there (null when it goes), e.g. for its content or to focus it.
+  onEditor?: (editor: Editor | null) => void;
+};
+
+// What an editor offers an embed drawn in it: an editor of its own on another page's whole body
+// (a synced block), and the embed's place in the page.
+export type EmbedHost = {
+  // The pages whose editors this embed is inside, outermost first; the last is the one it is in.
+  // An embed of one of them would draw itself without end.
+  within: readonly string[];
+  // Edits the page's body in place, through the same path as the page's own editor (collaboration
+  // in a hosted workspace, `doc.updateBody` elsewhere).
+  Body: ComponentType<EmbeddedBodyProps>;
+  selected: boolean;
+  // The page the embed is in may be changed here.
+  editable: boolean;
+  // Puts blocks (editor JSON) in place of the embed, as one undoable edit.
+  replaceWith(content: JSONContent[]): void;
 };
 
 // A component mounted once per editor instance, beside it (link popovers, mention menus).

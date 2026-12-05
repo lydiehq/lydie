@@ -139,8 +139,11 @@ export function activeTitle(page: Page) {
   return page.locator("[data-testid=tab-view][data-focused] textarea[aria-label=Title]");
 }
 
+// The page's own editor, not those drawn inside its synced blocks.
 export function activeEditor(page: Page) {
-  return page.locator("[data-testid=tab-view][data-focused] [data-doc-content]");
+  return page.locator(
+    "[data-testid=tab-view][data-focused] [data-doc-content]:not([data-embedded-body] *)",
+  );
 }
 
 // Creates a document from the sidebar's "+" and gives it a title (and optionally a body).
