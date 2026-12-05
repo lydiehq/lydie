@@ -12,7 +12,7 @@ import {
 } from "@lydie/ui";
 import { useEffect, useState } from "react";
 
-import { decide, describeScope, loadRequest, safeLogo } from "./oauth-consent.ts";
+import { decide, describeRedirect, describeScope, loadRequest, safeLogo } from "./oauth-consent.ts";
 import type { ConsentRequest, LoadResult } from "./oauth-consent.ts";
 import { api, AuthForm, session, useSessionState } from "./standalone.tsx";
 
@@ -135,7 +135,7 @@ function Consent({ request: req, email }: { request: ConsentRequest; email: stri
             {req.client.name} wants to use Lydie
           </Heading>
           <p className="text-xs text-gray-500">
-            It will send you back to {req.client.redirectHost}
+            It will send you back to {describeRedirect(req.client.redirectHost)}
             {req.client.uri ? ` · ${req.client.uri}` : ""}
           </p>
         </div>
