@@ -146,6 +146,20 @@ is authoritative.
   saving, it waits for a video's transcript. Mod+Shift+C copies (Mod+C stays the title field's).
   Without a connection the popup still reads the page and shows `CopyForm`, the same preview with
   Copy as Markdown as its action and a note to connect, so it works with no account and no app.
+- **Folders on this computer** (`src/native/`, LYD-538). With the desktop app installed, its
+  folders are places to save too, with no key or pairing: the app registers a native messaging
+  host (`co.lydie.clipper`, its relay) with the browsers, and the popup speaks
+  `@lydie/contract`'s clipper-native.ts protocol over `chrome.runtime.connectNative`
+  (`client.ts`, `NativeClient`: one port per popup, ids, time limits). `nativeMessaging` is an
+  optional permission (no warning at install); the popup asks for it from a click, "Folders on
+  this computer…" in the "Save to" list or a button when there is no cloud connection.
+  `useDestinations` (`destinations.ts`) holds the choice (cloud or a folder, remembered under
+  `native.saveTo` in `chrome.storage.local`) and saves; `SaveTo.tsx` is the picker and its notes.
+  The app lists the folders it has open or opened recently. When Lydie is not running, the relay
+  answers with the folders it listed last, and saving to one asks the relay to start Lydie in the
+  background (never just opening the popup). Locked (app lock), too old or too new: the picker
+  says so. After saving, "Show in Lydie" brings the folder's window forward. Safari has no native
+  messaging: not covered.
 - **UI.** React and `@lydie/ui`. It follows the system's light or dark theme (the `.dark` class on
   `<html>`). The popup shows a type picker, an editable title, the properties and a preview of
   the Markdown, with a one-line note when only part of an article is on the page or the page
@@ -173,12 +187,16 @@ bun run test:e2e   # builds, then the e2e suite in Chromium (Playwright, LYDIE_E
 
 The e2e suite runs the bundled reader on served pages and opens the popup and settings pages as
 extension pages. A toolbar click can't be automated, so the full clip → save flow is covered
-by the unit tests (`connection.test.ts`), not end to end.
+by the unit tests (`connection.test.ts`), not end to end. `native.e2e.ts` saves to folders
+through Chromium's native messaging, against a scripted host (`fake-host.ts`) registered in the
+test profile; it loads a copy of `dist/` whose manifest has a `key` and asks for
+`nativeMessaging` at install (the optional permission's prompt can't be answered there), and
+stubs `chrome.tabs.query`. The relay and the app are tested in `apps/desktop`.
 
 ## Not yet
 
-- Folder workspaces, through the desktop app over native messaging (LYD-543). Browser workspaces are
-  not offered: they're a sandbox (plan).
+- Folders without the desktop app (the web app writing through the File System Access API), and
+  in Safari. Browser workspaces are not offered: they're a sandbox (plan).
 - A client-ID metadata document for the store build, so the consent page can trust the name
   "Lydie Clipper" (dynamic registration lets anyone use it); a manifest `key` to fix the
   development id.

@@ -27,6 +27,7 @@
     "service_worker": "background.js"
   },
   "permissions": ["activeTab", "identity", "offscreen", "scripting", "storage"],
+  "optional_permissions": ["nativeMessaging"],
   "host_permissions": ["https://api.lydie.co/*"],
   "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
   "commands": {

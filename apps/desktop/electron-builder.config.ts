@@ -131,6 +131,13 @@ const config: Configuration = {
         "!assets/KaTeX_*.{ttf,woff}",
       ],
     },
+    // The web clipper's relay (native/clipper-host.c, built by scripts/build-native.ts). The app
+    // copies it to userData/clipper/ and points the browsers there (src/main/clipper-setup.ts).
+    {
+      from: "native/build/clipper-host/${platform}-${arch}",
+      to: "clipper-host",
+      filter: ["lydie-clipper-host", "lydie-clipper-host.exe"],
+    },
   ],
   asar: true,
   // Real files for native code: PowerSync's worker (started from app.asar.unpacked, see

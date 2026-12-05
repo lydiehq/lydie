@@ -5,7 +5,8 @@
 //   alpha.yml; alpha-linux.yml and alpha-linux-arm64.yml), carrying this version and listing each
 //   arch's update file with the right size and sha512; every file a channel file lists is
 //   uploaded; app-update.yml in each packaged app names the feed and the channel; each app keeps
-//   only its own platform's and arch's native binaries (scripts/after-pack.ts);
+//   only its own platform's and arch's native binaries (scripts/after-pack.ts) and has the web
+//   clipper's relay (clipper-host/);
 // - mac: a dmg and a zip per arch with their blockmaps, named "-unsigned" unless --signed;
 //   `lydie.signed` in each app's package.json, which decides whether the updater installs; the code
 //   signature (valid for every build; with --signed also Developer ID, Gatekeeper and a stapled
@@ -301,6 +302,11 @@ for (const arch of arches) {
   if (!resources) continue;
   checkUpdateConfig(arch, resources);
   checkNativeBinaries(arch, resources);
+  const relay = platform === "win" ? "lydie-clipper-host.exe" : "lydie-clipper-host";
+  check(
+    existsSync(join(resources, "clipper-host", relay)),
+    `${arch}: no clipper-host/${relay} (the web clipper's relay, scripts/build-native.ts)`,
+  );
   if (platform === "mac") {
     checkSignedMark(arch, resources);
     checkMacSignature(arch);

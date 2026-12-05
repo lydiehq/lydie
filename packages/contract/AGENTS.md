@@ -65,6 +65,12 @@ CaptureAttachment, MAX_CAPTURE_ATTACHMENTS // inbox.capture's `attachments` (≤
 encodeClipperKey(c), decodeClipperKey(key) → ClipperConnection | null
                                           // "lydie-clip:" + base64url {v:1, apiUrl, workspaceId,
                                           // token}: the web clipper's key (src/clipper-key.ts)
+CLIPPER_NATIVE_HOST, CLIPPER_NATIVE_PROTOCOL, CLIPPER_NATIVE_MIN_PROTOCOL, CLIPPER_EXTENSION_IDS,
+NativeRequest, NativeCapture, FolderDestination, RELAY_LAUNCH, type NativeResponse, RelayState, …
+                                          // the clipper ⇄ desktop app protocol over native
+                                          // messaging (src/clipper-native.ts): hello, destinations,
+                                          // capture (inbox.capture's input without workspaceId),
+                                          // show. A shape change raises CLIPPER_NATIVE_PROTOCOL.
 ```
 
 Operations (mutations marked M; `undo` none marked ✗):
