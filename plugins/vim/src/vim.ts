@@ -10,9 +10,11 @@ import {
   cellIndex,
   cellPos,
   cursorIndex,
+  firstLine,
   firstNonBlank,
   isChar,
   isSpace,
+  lastLine,
   lineAt,
   lineText,
   OBJECT,
@@ -44,11 +46,19 @@ export type VimState = {
   insertStart: number | null;
   // The keys of a command not finished yet ("2d"), for the mode indicator.
   pending: string;
+  // What the last `:` command had to say.
+  message: string;
 };
 
 export const vimKey = new PluginKey<VimState>("vim");
 
-export const INITIAL: VimState = { mode: "normal", lines: null, insertStart: null, pending: "" };
+export const INITIAL: VimState = {
+  mode: "normal",
+  lines: null,
+  insertStart: null,
+  pending: "",
+  message: "",
+};
 
 export function applyVim(tr: Transaction, value: VimState, next: EditorState): VimState {
   let state = value;
@@ -117,10 +127,16 @@ export type VimHost = {
   redo(): void;
   // Nests or lifts the list items in the selection.
   indent(dir: 1 | -1): void;
-  run(command: "find" | "find-next" | "find-previous"): void;
+  run(command: "find" | "find-next" | "find-previous" | "close"): void;
   layout: Layout | null;
   mac: boolean;
+  // Keys that leave insert mode when typed one after the other ("jk"); "" for none.
+  insertEscape(): string;
+  now(): number;
 };
+
+// How long the next key of the insert-mode escape may take, as Vim's 'timeoutlen'.
+const ESCAPE_TIMEOUT = 1000;
 
 // What every editor shares, as in Vim: yank in one page, put in another.
 export type Shared = {
@@ -151,6 +167,12 @@ export class Vim {
   private awaitInsert = false;
   // Commands on a visual selection are not what `.` repeats.
   private inVisual = false;
+  // The `:` line being typed, without the colon.
+  private command = "";
+  private message = "";
+  // How much of the insert-mode escape is typed, and when its last key came.
+  private typed = "";
+  private typedAt = 0;
 
   constructor(
     private host: VimHost,
@@ -167,8 +189,17 @@ export class Vim {
     const escape =
       press.key === "Escape" ||
       (press.ctrl === true && (press.key === "[" || (this.host.mac && press.key === "c")));
-    if (mode === "insert") return escape && press.key !== "Escape" ? this.escape() : false;
+    if (mode === "insert") {
+      if (escape) return press.key === "Escape" ? false : this.escape();
+      return this.insertKey(press);
+    }
+    this.message = "";
     if (escape) return this.escape();
+    if (this.prefix === ":") {
+      this.commandKey(press);
+      this.showPending();
+      return true;
+    }
     if (press.ctrl && !(press.key === "r" || (this.host.mac && "du".includes(press.key)))) {
       return false;
     }
@@ -199,9 +230,65 @@ export class Vim {
     return true;
   }
 
-  // ---- State
+  // Insert mode types its own keys, except the last one of the escape ("jk"): that takes
+  // back what the others typed and leaves.
+  private insertKey(press: KeyPress): boolean {
+    const escape = this.host.insertEscape();
+    const now = this.host.now();
+    const typed = now - this.typedAt <= ESCAPE_TIMEOUT ? this.typed : "";
+    this.typedAt = now;
+    this.typed = "";
+    if (press.ctrl || escape.length < 2) return false;
+    const next = typed + press.key;
+    if (next !== escape) {
+      this.typed = escape.startsWith(next) ? next : escape.startsWith(press.key) ? press.key : "";
+      return false;
+    }
+    const state = this.host.state();
+    const { $head, empty } = state.selection;
+    const offset = $head.parentOffset - typed.length;
+    if (!empty || offset < 0) return false;
+    if ($head.parent.textBetween(offset, $head.parentOffset) !== typed) return false;
+    this.host.dispatch(state.tr.delete($head.pos - typed.length, $head.pos));
+    return this.leaveInsert();
+  }
+
+  private commandKey(press: KeyPress) {
+    if (press.key === "Enter") {
+      const command = this.command.trim();
+      this.done();
+      return this.ex(command);
+    }
+    if (press.key === "Backspace") {
+      if (this.command === "") return this.done();
+      this.command = this.command.slice(0, -1);
+      return;
+    }
+    if (!press.ctrl && isChar(press.key)) this.command += press.key;
+  }
+
+  private ex(command: string) {
+    const { doc } = this.host.state();
+    const name = command.replace(/!$/, "");
+    if (name === "") return;
+    if (/^\d+$/.test(name) || name === "$") {
+      const first = firstLine(doc);
+      const line =
+        name === "$"
+          ? lastLine(doc)
+          : first && (lineSteps(doc, first, 1, Math.min(Number(name), 99999) - 1) ?? first);
+      if (line) this.move(firstNonBlank(line));
+      return;
+    }
+    const writes = /^(w|write|up|update|wa|wall)$/.test(name);
+    const quits = /^(q|quit|clo|close|bd|bdelete)$/.test(name);
+    if (writes) this.message = "Pages save as you type";
+    else if (quits || /^(wq|x|xit)$/.test(name)) this.host.run("close");
+    else if (!/^(noh|nohlsearch)$/.test(name)) this.message = `Not a command: ${command}`;
+  }
 
   private reset() {
+    this.command = "";
     this.count = "";
     this.op = null;
     this.prefix = "";
@@ -221,9 +308,10 @@ export class Vim {
 
   private showPending() {
     const state = this.host.state();
-    const pending = `${this.op ? `${this.op.count ?? ""}${this.op.key}` : ""}${this.count}${this.prefix}`;
-    if (vimKey.getState(state)?.pending === pending) return;
-    this.host.dispatch(state.tr.setMeta(vimKey, { pending }));
+    const pending = `${this.op ? `${this.op.count ?? ""}${this.op.key}` : ""}${this.count}${this.prefix}${this.command}`;
+    const shown = vimKey.getState(state);
+    if (shown?.pending === pending && shown.message === this.message) return;
+    this.host.dispatch(state.tr.setMeta(vimKey, { pending, message: this.message }));
   }
 
   private takeCount(): number | null {
@@ -246,8 +334,6 @@ export class Vim {
     }
     return false;
   }
-
-  // ---- Transactions
 
   private normalAt(tr: Transaction, pos: number): Transaction {
     const at = Math.max(0, Math.min(pos, tr.doc.content.size));
@@ -292,8 +378,6 @@ export class Vim {
     this.host.dispatch(this.normalAt(state.tr, pos));
     return true;
   }
-
-  // ---- Motions
 
   // A motion's target, null when it cannot move, undefined when the key is no motion.
   private target(key: string, pos: number, op: boolean): Target | null | undefined {
@@ -342,8 +426,6 @@ export class Vim {
     const end = Math.max(from, target.pos);
     return { from: start, to: target.inclusive ? endOfCell(doc, end) : end, linewise: false };
   }
-
-  // ---- Normal mode
 
   private normal(key: string) {
     const state = this.host.state();
@@ -394,7 +476,7 @@ export class Vim {
       this.count += key;
       return;
     }
-    if (key === "g" || key === "z" || "fFtT".includes(key)) {
+    if (key === "g" || key === "z" || "fFtT".includes(key) || (key === ":" && !this.op)) {
       this.prefix = key;
       return;
     }
@@ -757,8 +839,6 @@ export class Vim {
     }
     return this.done();
   }
-
-  // ---- Visual modes
 
   // The cells the selection's two ends are on.
   private visualEnds(state: EditorState, mode: Mode): { anchor: number; head: number } {

@@ -50,6 +50,12 @@ normal mode draws a block cursor (a decoration) in place of the caret.
 - Text selected with the mouse or Shift+Arrow is a visual selection; a click ends one. With an
   image, an embed or table cells selected there is no cursor: `j k` leave it, `d y` take it,
   `o O` open a line beside it.
+- `:` takes a command line, shown in the indicator: `:w` (nothing to do, pages save as they are
+  typed, and it says so), `:q`, `:wq` and `:x` close the tab, `:12` and `:$` go to a line, a
+  trailing `!` is ignored. Anything else is "Not a command".
+- Settings → Vim (`Settings.tsx`): keys that leave insert mode when typed one after the other
+  within a second, such as `jk` (`insertEscape` in the plugin's storage, read per key, so no
+  reload). The first keys are typed as usual and taken back when the last one comes.
 - One register and one last change for every page in the window (`createShared`).
 
 Keys (`extension.ts`): the `vim` extension is ahead of every other key handler (priority 1100).
@@ -62,8 +68,8 @@ selects the block and is never reached while this plugin is on).
 ## Not done
 
 Named registers and the system clipboard (`"+y`; Cmd+C and Cmd+V work in every mode), macros,
-marks, `:` commands, block-wise visual mode, `*` and `#`, `ge`, `gu`/`gU`/`g~` as operators,
-counts for `i`/`a`/`o`/`p`/`.`, `ip`/`ap`, custom mappings (`jk` for Escape), and an e2e test.
+marks, `:` commands beyond those above (`:s`, ranges), block-wise visual mode, `*` and `#`, `ge`, `gu`/`gU`/`g~` as operators,
+counts for `i`/`a`/`o`/`p`/`.`, `ip`/`ap`, mappings other than the insert-mode escape, and an e2e test.
 
 ## Tests
 

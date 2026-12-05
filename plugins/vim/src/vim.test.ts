@@ -40,7 +40,12 @@ function show(doc: ProseMirrorNode): string {
   return out.join("|");
 }
 
-function editor(blocks: JSONContent[], shared: Shared = createShared()) {
+function editor(
+  blocks: JSONContent[],
+  shared: Shared = createShared(),
+  options: { insertEscape?: string } = {},
+) {
+  const clock = { now: 0 };
   const plugin = new Plugin({
     key: vimKey,
     state: { init: () => INITIAL, apply: (tr, value, _old, next) => applyVim(tr, value, next) },
@@ -69,6 +74,8 @@ function editor(blocks: JSONContent[], shared: Shared = createShared()) {
       run: (command) => void ran.push(command),
       layout: null,
       mac: true,
+      insertEscape: () => options.insertEscape ?? "",
+      now: () => clock.now,
     },
     shared,
   );
@@ -80,7 +87,14 @@ function editor(blocks: JSONContent[], shared: Shared = createShared()) {
     // "dw", "<Esc>", "<C-r>", "<CR>".
     keys(sequence: string) {
       for (const key of sequence.match(/<[^>]+>|[\s\S]/gu) ?? []) {
-        const name = key === "<Esc>" ? "Escape" : key === "<CR>" ? "Enter" : key;
+        const name =
+          key === "<Esc>"
+            ? "Escape"
+            : key === "<CR>"
+              ? "Enter"
+              : key === "<BS>"
+                ? "Backspace"
+                : key;
         const taken = vim.key(press(name));
         if (name === "Escape" && !taken) vim.escape();
       }
@@ -91,6 +105,15 @@ function editor(blocks: JSONContent[], shared: Shared = createShared()) {
       expect(modeOf(state)).toBe("insert");
       state = state.apply(state.tr.insertText(value));
       return api;
+    },
+    clock,
+    // A key in insert mode: typed, unless Vim takes it.
+    insert(key: string) {
+      if (!vim.key({ key })) state = state.apply(state.tr.insertText(key));
+      return api;
+    },
+    get message() {
+      return vimKey.getState(state)?.message;
     },
     selectNode(pos: number) {
       state = state.apply(state.tr.setSelection(NodeSelection.create(state.doc, pos)));
@@ -407,4 +430,47 @@ test("a selected block is left with j and k, deleted with d, and o opens a line 
   expect(e.selectNode(5).keys("o").type("x").keys("<Esc>").doc).toBe("one|x|two");
   expect(e.state.doc.childCount).toBe(4);
   expect(e.selectNode(5).keys("d").state.doc.childCount).toBe(3);
+});
+
+test("jk leaves insert mode when it is set to, and types as text when it is slow", () => {
+  const e = editor([p("abc")], createShared(), { insertEscape: "jk" });
+  e.keys("A").insert("j").insert("k");
+  expect(e.mode).toBe("normal");
+  expect(e.doc).toBe("abc");
+  e.keys("A").insert("j");
+  e.clock.now += 1500;
+  e.insert("k");
+  expect(e.mode).toBe("insert");
+  expect(e.doc).toBe("abcjk");
+  // Only the pair leaves: "jjk" keeps its first j.
+  e.insert("j").insert("j").insert("k");
+  expect(e.mode).toBe("normal");
+  expect(e.doc).toBe("abcjkj");
+});
+
+test("without the setting, j and k are only letters in insert mode", () => {
+  const e = editor([p("")]);
+  e.keys("i").insert("j").insert("k");
+  expect(e.mode).toBe("insert");
+  expect(e.doc).toBe("jk");
+});
+
+test(": takes a command line: :w changes nothing, :q closes the tab, a number is a line", () => {
+  const e = editor([p("one"), p("two"), p("  three")]);
+  e.keys(":w");
+  expect(vimKey.getState(e.state)?.pending).toBe(":w");
+  expect(e.keys("<CR>").doc).toBe("one|two|  three");
+  expect(e.message).toBe("Pages save as you type");
+  expect(e.rest).toBe("one");
+  expect(e.keys("l").message).toBe("");
+  expect(e.keys(":3<CR>").rest).toBe("three");
+  expect(e.keys(":1<CR>").rest).toBe("one");
+  expect(e.keys(":$<CR>").rest).toBe("three");
+  expect(e.keys(":wq<CR>:q!<CR>:x<CR>").ran).toEqual(["close", "close", "close"]);
+  expect(e.keys(":foo<CR>").message).toBe("Not a command: foo");
+  // Backspace edits the line and, on an empty one, leaves it; so does Escape.
+  expect(vimKey.getState(e.keys(":qx").keys("<BS>").state)?.pending).toBe(":q");
+  expect(vimKey.getState(e.keys("<BS><BS>").state)?.pending).toBe("");
+  expect(vimKey.getState(e.keys(":q<Esc>").state)?.pending).toBe("");
+  expect(e.ran.length).toBe(3);
 });

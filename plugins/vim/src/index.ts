@@ -2,12 +2,14 @@ import { definePlugin } from "@lydie/plugin-api";
 
 import { createVimExtensions } from "./extension.ts";
 import { Indicator } from "./Indicator.tsx";
+import { INSERT_ESCAPE_KEY, VimSettingsPage } from "./Settings.tsx";
 import { createShared } from "./vim.ts";
 
 const COMMANDS = {
   find: "editor-view.find",
   "find-next": "editor-view.find-next",
   "find-previous": "editor-view.find-previous",
+  close: "core.closeTab",
 } as const;
 
 export const vimPlugin = definePlugin({
@@ -22,8 +24,17 @@ export const vimPlugin = definePlugin({
     const extensions = createVimExtensions({
       shared,
       run: (command) => void ctx.app.runCommand(COMMANDS[command]).catch(() => {}),
+      insertEscape: () => ctx.app.storage.get<string>(INSERT_ESCAPE_KEY) ?? "",
     });
-    return ctx.editor.register({ extensions: () => extensions, overlay: Indicator });
+    ctx.editor.register({ extensions: () => extensions, overlay: Indicator });
+    ctx.settings.register({
+      id: "vim",
+      group: "App",
+      title: "Vim",
+      description: "Keys of your own for the Vim plugin.",
+      keywords: ["vim", "jk", "escape", "insert mode", "mapping"],
+      component: VimSettingsPage,
+    });
   },
 });
 

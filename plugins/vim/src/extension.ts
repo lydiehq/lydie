@@ -10,6 +10,7 @@ import type { KeyPress, Layout, Shared, VimHost } from "./vim.ts";
 export type VimOptions = {
   shared: Shared;
   run: VimHost["run"];
+  insertEscape: VimHost["insertEscape"];
 };
 
 const NAMED = new Set(["Escape", "Enter", "Backspace", "Delete", "Tab"]);
@@ -98,6 +99,8 @@ export function createVimExtensions(options: VimOptions): AnyExtension[] {
           return (layout ??= createLayout(editor.view));
         },
         mac: isMac(),
+        insertEscape: options.insertEscape,
+        now: () => Date.now(),
       };
       const vim = new Vim(host, options.shared);
       (this.storage as Storage).vim = vim;
