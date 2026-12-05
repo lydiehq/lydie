@@ -77,11 +77,12 @@ export const PAGE_WIDTH_TRANSITION =
   "motion-safe:[[data-width-transition]_&]:[transition:max-width_300ms_ease-in-out,padding_300ms_ease-in-out]";
 
 // The column a page's title and decorations sit in, lined up with the editor's text
-// (editor-content.css: 720px blocks with 1rem padding; full width: no cap, 5rem padding, or
-// `--page-pad` where an ancestor sets it: a collection's own page keeps less).
+// (editor-content.css: `--page-text-width`, which follows the text size and line width, with 1rem
+// padding; full width: no cap, 5rem padding, or `--page-pad` where an ancestor sets it: a
+// collection's own page keeps less).
 // Both widths are lengths (`max-w-full`, not `none`), so the change between them can animate.
 export function pageColumnClass(fullWidth: boolean): string {
-  return `mx-auto w-full ${fullWidth ? "max-w-full px-[var(--page-pad,5rem)]" : "max-w-[720px] px-4"} ${PAGE_WIDTH_TRANSITION}`;
+  return `mx-auto w-full ${fullWidth ? "max-w-full px-[var(--page-pad,5rem)]" : "max-w-[calc(var(--page-text-width,688px)+2rem)] px-4"} ${PAGE_WIDTH_TRANSITION}`;
 }
 
 export function pageIconOf(properties: Record<string, unknown> | null | undefined): string | null {

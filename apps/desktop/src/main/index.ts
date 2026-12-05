@@ -366,6 +366,10 @@ async function start() {
         if (target) windows?.deliverAction(target, id);
       });
     },
+    runInFocused: (id: string) => {
+      const target = windows?.focused();
+      if (target?.kind === "app") windows?.deliverAction(target, id);
+    },
   };
   const fallbackMenu = defaultMenu(menuActions);
   const onMenuAction = (context: WindowContext, id: string) => windows?.deliverAction(context, id);

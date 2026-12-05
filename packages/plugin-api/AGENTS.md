@@ -352,7 +352,8 @@ pageFullWidthOf(properties, collection = false) → boolean, PAGE_FULL_WIDTH_KEY
   // width" set and unset it). A collection's own page (`collection`) is full width without the
   // key and normal with `full-width: false`.
 pageColumnClass(fullWidth), PAGE_WIDTH_TRANSITION, PAGE_WIDTH_TRANSITION_MS (300)   // the title
-  // column (full width: `--page-pad` of padding, 5rem unless an ancestor sets it); the class glides max-width and padding (ease-in-out) while an ancestor has
+  // column (`--page-text-width` of @lydie/ui's editor-content.css with 1rem of padding, so it
+  // follows the text size and line width; full width: `--page-pad` of padding, 5rem unless an ancestor sets it); the class glides max-width and padding (ease-in-out) while an ancestor has
   // `data-width-transition`, which the doc view sets only while full width toggles
 PAGE_OPTION_KEYS (the four keys above), isPageOptionKey(key), userPropertyEntries(properties)
   → [key, value][]   // page options are frontmatter but not properties: whatever lists a page's

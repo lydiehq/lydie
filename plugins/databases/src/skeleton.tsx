@@ -7,11 +7,11 @@ import { PAGE_WIDTH_TRANSITION, pageColumnClass } from "@lydie/plugin-api";
 import { Skeleton } from "@lydie/plugin-api/ui";
 
 // On its own page a collection's views start at the left edge of the page's text column (the
-// title above it is centred, 720px wide with 1rem padding, as the body; at full width 5rem from
+// title above it is centred, `--page-text-width` wide, as the body's text; at full width 5rem from
 // the edge) and run to the right edge of the window; the bar of views above them keeps to the
 // title's column (`pageColumnClass`). Both glide with the title when full width is toggled.
 function pageInset(fullWidth: boolean): string {
-  return `${fullWidth ? "pr-4 pl-[var(--page-pad,5rem)]" : "pr-4 pl-[max(1rem,calc(50%-344px))]"} ${PAGE_WIDTH_TRANSITION}`;
+  return `${fullWidth ? "pr-4 pl-[var(--page-pad,5rem)]" : "pr-4 pl-[max(1rem,calc(50%-var(--page-text-width,688px)/2))]"} ${PAGE_WIDTH_TRANSITION}`;
 }
 
 // Rows and cards a view draws before it knows how many pages it has.

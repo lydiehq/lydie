@@ -416,13 +416,14 @@ function PageDecor({ docId }: DocumentSlotProps) {
         : "-ml-[7px] translate-y-5";
   return (
     <div className="group/decor relative flex flex-col" data-testid="page-decor">
-      {/* The room between here and the title (the doc view's: 48 px and the title's 8 px margin; a
-          collection's 12 px). Part of what shows the buttons, so there is no gap between them and
-          the title where the pointer loses them. First, so the buttons lie over it. */}
+      {/* The room between here and the title (the doc view's: 48 px and the title's 8 px margin at
+          the default text size, which they follow, as the icon does; a collection's 12 px). Part
+          of what shows the buttons, so there is no gap between them and the title where the
+          pointer loses them. First, so the buttons lie over it. */}
       <div
         aria-hidden
         data-testid="page-decor-reach"
-        className="absolute inset-x-0 top-full h-14 in-data-collection:h-3"
+        className="absolute inset-x-0 top-full h-[calc(var(--doc-rem)*3.5)] in-data-collection:h-3"
       />
       {cover && (
         <Cover
@@ -436,7 +437,7 @@ function PageDecor({ docId }: DocumentSlotProps) {
       )}
       {/* The icon is 16 px above the title (whose own room above is 48 px), with or without a cover. */}
       <div
-        className={`${column} ${icon ? `${collection ? "-mb-3" : "-mb-8"} ${cover ? "" : "pt-10"}` : ""}`}
+        className={`${column} ${icon ? `${collection ? "-mb-3" : "-mb-[calc(var(--doc-rem)*2)]"} ${cover ? "" : "pt-[calc(var(--doc-rem)*2.5)]"}` : ""}`}
       >
         {/* Hidden until the pointer is on the cover, the title (`data-page-title`, the doc view's) or
             anywhere between and beside them, as in Notion, and a moment longer, so a pointer that
@@ -474,17 +475,20 @@ function PageDecor({ docId }: DocumentSlotProps) {
         </div>
         {icon && (
           // On a cover the icon sits across its bottom edge, half on it (the edge through the
-          // middle of its 60 px box).
-          <div ref={iconAnchor} className={`relative w-fit ${cover ? "-mt-[58px]" : ""}`}>
+          // middle of its 60 px box at the default text size).
+          <div
+            ref={iconAnchor}
+            className={`relative w-fit ${cover ? "-mt-[calc(var(--doc-rem)*3.625)]" : ""}`}
+          >
             <WithTooltip label="Change page icon">
               <button
                 type="button"
                 aria-label="Change page icon"
                 data-page-icon={icon}
                 onClick={() => setPicking(!picking)}
-                className="flex size-15 items-center justify-center rounded-lg text-5xl leading-none hover:bg-gray-950/5"
+                className="flex size-[1.25em] items-center justify-center rounded-lg text-[length:calc(var(--doc-rem)*3)] leading-none hover:bg-gray-950/5"
               >
-                <PageIcon icon={icon} size={48} />
+                <PageIcon icon={icon} size={48} className="size-[1em]" />
               </button>
             </WithTooltip>
           </div>

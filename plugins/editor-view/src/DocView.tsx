@@ -932,9 +932,11 @@ function DocEditor({
           }
         >
           <DocumentSlots slot="top" docId={id} />
-          {/* The body's column (editor-content.css: 720px blocks, 1rem padding; full width: 5rem
-              padding), so the text lines up. */}
-          <div className={`${pageColumnClass(fullWidth)} pt-12 in-data-collection:pt-3`}>
+          {/* The body's column (editor-content.css: `--page-text-width`, 1rem padding; full width:
+              5rem padding), so the text lines up. The title follows the text size, as the body. */}
+          <div
+            className={`${pageColumnClass(fullWidth)} pt-[calc(var(--doc-rem)*3)] in-data-collection:pt-3`}
+          >
             <TitleField
               id={id}
               inputRef={titleRef}
@@ -1153,7 +1155,7 @@ function TitleField({
         timer.current = setTimeout(() => flushRef.current(), RENAME_DELAY);
       }}
       onKeyDown={onKeyDown}
-      className="my-2 w-full resize-none overflow-hidden bg-transparent py-2 text-[1.75rem] leading-tight font-medium tracking-[-0.05rem] text-gray-950 outline-none placeholder:text-gray-300 in-data-collection:my-0 in-data-collection:text-[1.375rem] in-data-collection:tracking-[-0.03rem]"
+      className="my-[calc(var(--doc-rem)*0.5)] w-full resize-none overflow-hidden bg-transparent py-[calc(var(--doc-rem)*0.5)] text-[length:calc(var(--doc-rem)*1.75)] leading-tight font-medium tracking-[calc(var(--doc-rem)*-0.05)] text-gray-950 outline-none placeholder:text-gray-300 in-data-collection:my-0 in-data-collection:text-[1.375rem] in-data-collection:tracking-[-0.03rem]"
     />
   );
 }

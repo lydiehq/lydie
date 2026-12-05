@@ -121,7 +121,7 @@ export const codeBlockView: NodeViewRenderer = ({ editor, node: initial, getPos 
   const dom = el("div", "group relative");
   const frame = el(
     "div",
-    "relative flex overflow-x-auto rounded-lg border border-gray-200 bg-gray-50 p-3",
+    "relative flex overflow-x-auto rounded-lg border border-gray-200 bg-gray-50 p-[0.75em]",
   );
   const pre = el("pre", "m-0! grow");
   const code = document.createElement("code");
