@@ -318,6 +318,9 @@ setDocumentMarks(owner, Map<docId, DocumentMark { connector, label }>), useDocum
 setConnectedPages(owner, Map<docId, DocumentMark>), useConnectedPage(id)   // the pages inside a
 //   connected folder (not its root), apart from the icon marks: the properties panel adds keys to
 //   such a page's own frontmatter instead of offering a collection
+PersonAvatar({ userId, image?, size?, className?, style? }), useMemberImage(userId)   // a person
+//   with their picture from the synced member rows (`image` wins when the caller has one); how
+//   plugins draw people, never a bare `Avatar` (lint rule `lydie/person-avatar`)
 DocIcon({ properties, id?, hasChildren?, className? }) (page icon, an emoji, a set's icon or a doodle, else v1's document icons:
   a page with lines, a shorter page with another popping out with `hasChildren`, a small table for a collection with `id`), useIsDatabase(id), useDatabaseIds(), useIsSheet(id), useSheetIds() (`sheets.ts`: databases whose rows are records),
   pageIconOf(properties), PageIcon({ icon, size?, className? }) (draws the icon text: an emoji as

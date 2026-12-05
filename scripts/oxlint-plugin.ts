@@ -1,5 +1,7 @@
 // Lydie's own lint rules, loaded by oxlint as a JS plugin (`jsPlugins` in .oxlintrc.json).
 //
+// lydie/person-avatar: see `personAvatar` below.
+//
 // lydie/icon-button-tooltip: a button that shows only an icon needs a tooltip, or nobody can tell
 // what it does without pressing it.
 //   - `<Button>`: an icon size (`size="icon-sm"`) shows its `aria-label` as the tooltip, so it must
@@ -180,7 +182,30 @@ const iconButtonTooltip = {
   },
 };
 
+// lydie/person-avatar: an `<Avatar>` without `image` always draws the doodle, even for someone
+// with a picture. Pass the picture, or draw the person with `PersonAvatar` (@lydie/plugin-api),
+// which finds it.
+const personAvatar = {
+  meta: {
+    type: "problem",
+    docs: { description: "Avatars of people show their picture." },
+  },
+  create(context: Context) {
+    return {
+      JSXElement(node: Node) {
+        if (elementName(node) !== "Avatar") return;
+        if (attribute(node, "image") || hasSpread(node)) return;
+        context.report({
+          node: node.openingElement ?? node,
+          message:
+            "This avatar never shows the person's picture: use `<PersonAvatar userId>` from @lydie/plugin-api, or pass `image`.",
+        });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "lydie" },
-  rules: { "icon-button-tooltip": iconButtonTooltip },
+  rules: { "icon-button-tooltip": iconButtonTooltip, "person-avatar": personAvatar },
 };
