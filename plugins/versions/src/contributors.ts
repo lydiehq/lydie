@@ -1,5 +1,6 @@
-import { appName } from "@lydie/plugin-api";
+import { appMark, appName } from "@lydie/plugin-api";
 import type { Activity, Actor } from "@lydie/plugin-api";
+import type { AgentMark } from "@lydie/plugin-api/ui";
 
 type ActivityType = Activity["type"];
 
@@ -12,7 +13,13 @@ export const LOCAL_USER_ID = "local";
 // An agent that changed the page this recently is shown as still writing.
 export const WRITING_MS = 2 * 60_000;
 
-export type Person = { name: string | null; email: string | null; image: string | null };
+export type Role = "owner" | "admin" | "member" | "guest";
+export type Person = {
+  name: string | null;
+  email: string | null;
+  image: string | null;
+  role?: Role | null;
+};
 export type People = ReadonlyMap<string, Person>;
 
 export type Contributor = {
@@ -20,6 +27,10 @@ export type Contributor = {
   actor: Actor;
   // What they did, each kind once, in the order of `WORK`.
   types: ActivityType[];
+  // The same by `WORK` line, with when they last did it: "Edited", 5 minutes ago.
+  work: { label: string; lastAt: string }[];
+  // How many agent sessions their changes came from (0 when the rows carry none).
+  sessions: number;
   lastAt: string;
 };
 
@@ -28,27 +39,50 @@ const keyOf = (actor: Actor) =>
     ? `agent:${actor.app.toLowerCase()}:${actor.onBehalfOf}`
     : `${actor.type}:${actor.id}`;
 
+const later = (a: string, b: string) => (a > b ? a : b);
+
 export function contributorsOf(items: readonly Activity[]): Contributor[] {
-  const byKey = new Map<string, { actor: Actor; types: Set<ActivityType>; lastAt: string }>();
+  type Entry = {
+    actor: Actor;
+    types: Map<ActivityType, string>;
+    sessions: Set<string>;
+    lastAt: string;
+  };
+  const byKey = new Map<string, Entry>();
   for (const item of items) {
     const key = keyOf(item.actor);
-    const entry = byKey.get(key);
+    let entry = byKey.get(key);
     if (!entry) {
-      byKey.set(key, { actor: item.actor, types: new Set([item.type]), lastAt: item.lastAt });
-      continue;
+      entry = { actor: item.actor, types: new Map(), sessions: new Set(), lastAt: item.lastAt };
+      byKey.set(key, entry);
     }
-    entry.types.add(item.type);
-    if (item.lastAt > entry.lastAt) entry.lastAt = item.lastAt;
+    const seen = entry.types.get(item.type);
+    entry.types.set(item.type, seen ? later(seen, item.lastAt) : item.lastAt);
+    if (item.sessionId) entry.sessions.add(item.sessionId);
+    entry.lastAt = later(entry.lastAt, item.lastAt);
   }
   return [...byKey]
-    .map(([key, { actor, types, lastAt }]) => ({
+    .map(([key, { actor, types, sessions, lastAt }]) => ({
       key,
       actor,
       types: WORK.flatMap(([kinds]) => kinds.filter((t) => types.has(t))),
+      work: workLines(types, lastAt),
+      sessions: sessions.size,
       lastAt,
     }))
     .sort((a, b) => (a.lastAt < b.lastAt ? 1 : a.lastAt > b.lastAt ? -1 : 0));
 }
+
+function workLines(types: ReadonlyMap<ActivityType, string>, lastAt: string) {
+  const lines = WORK.flatMap(([kinds, label]) => {
+    const times = kinds.flatMap((t) => types.get(t) ?? []);
+    if (times.length === 0) return [];
+    return [{ label: capitalize(label), lastAt: times.reduce(later) }];
+  });
+  return lines.length > 0 ? lines : [{ label: "Changed the page", lastAt }];
+}
+
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 // Worth a button only when someone besides you had a hand in it: an agent, or another person.
 // The system alone (sync, restores) is not.
@@ -92,8 +126,7 @@ const WORK: [ActivityType[], string][] = [
 // "Created the page, edited, commented": what they did, at most three things.
 export function workOf(types: readonly ActivityType[]): string {
   const said = WORK.filter(([kinds]) => kinds.some((t) => types.includes(t))).map(([, s]) => s);
-  const text = said.slice(0, 3).join(", ") || "changed the page";
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  return capitalize(said.slice(0, 3).join(", ") || "changed the page");
 }
 
 export type Who = {
@@ -102,7 +135,12 @@ export type Who = {
   forName: string | null;
   avatar:
     | { kind: "person"; seed: string; image: string | null }
-    | { kind: "agent"; seed: string; behalf: { seed: string; image: string | null } | null }
+    | {
+        kind: "agent";
+        seed: string;
+        mark: AgentMark | null;
+        behalf: { seed: string; image: string | null } | null;
+      }
     | { kind: "lydie" };
 };
 
@@ -129,6 +167,7 @@ export function whoIs(actor: Actor, people: People, me: string | null): Who {
         avatar: {
           kind: "agent",
           seed: `agent:${actor.app.toLowerCase()}`,
+          mark: appMark(actor.app),
           behalf: several
             ? { seed: actor.onBehalfOf, image: people.get(actor.onBehalfOf)?.image ?? null }
             : null,
@@ -140,6 +179,54 @@ export function whoIs(actor: Actor, people: People, me: string | null): Who {
         name: actor.id === "file-bridge" ? "File sync" : "Lydie",
         forName: null,
         avatar: { kind: "lydie" },
+      };
+  }
+}
+
+// What someone is, for the panel's detail: a badge (a person, an app, or Lydie on its own) and a
+// line or two about them.
+export type About = { kind: "Person" | "App" | "Automatic"; lines: string[] };
+
+const ROLES: Record<Role, string> = {
+  owner: "Owner of this workspace",
+  admin: "Admin of this workspace",
+  member: "Member of this workspace",
+  guest: "Guest in this workspace",
+};
+
+export function aboutOf(contributor: Contributor, people: People, me: string | null): About {
+  const { actor } = contributor;
+  switch (actor.type) {
+    case "user": {
+      if (actor.id === LOCAL_USER_ID) return { kind: "Person", lines: ["You, on this computer"] };
+      const person = people.get(actor.id);
+      if (!person) {
+        // An empty map is a list still loading, or a window without one.
+        const gone = people.size > 0 && actor.id !== me;
+        return { kind: "Person", lines: gone ? ["No longer in this workspace"] : [] };
+      }
+      const lines = [person.role ? ROLES[person.role] : null, person.email];
+      return { kind: "Person", lines: lines.filter((l): l is string => !!l) };
+    }
+    case "agent": {
+      const mine = actor.onBehalfOf === me || actor.onBehalfOf === LOCAL_USER_ID;
+      const person = people.get(actor.onBehalfOf);
+      const theirs = person?.name || person?.email || "a former member";
+      const sessions = contributor.sessions > 1 ? ` · ${contributor.sessions} sessions` : "";
+      if (actor.app.toLowerCase() === "api-token") {
+        const line = mine ? "Your personal API token" : `${theirs}'s personal API token`;
+        return { kind: "App", lines: [line + sessions] };
+      }
+      return { kind: "App", lines: [`Works for ${mine ? "you" : theirs}${sessions}`] };
+    }
+    case "system":
+      return {
+        kind: "Automatic",
+        lines: [
+          actor.id === "file-bridge"
+            ? "Changes made to the folder's files outside Lydie"
+            : "Lydie on its own: sync, restores and upkeep",
+        ],
       };
   }
 }

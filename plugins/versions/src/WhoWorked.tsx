@@ -10,15 +10,19 @@ import {
   BotAvatar,
   Button,
   DialogTrigger,
+  focusRingInsetClass,
   formatTimelineTime,
   HistoryAnticlockwiseRegular,
+  LeftRegular,
   LydieAvatar,
   Popover,
+  RightRegular,
 } from "@lydie/plugin-api/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import {
+  aboutOf,
   contributorsOf,
   LOCAL_USER_ID,
   othersWorkedOn,
@@ -27,7 +31,7 @@ import {
   workOf,
   writingUntil,
 } from "./contributors.ts";
-import type { Contributor, People, Who } from "./contributors.ts";
+import type { About, Contributor, People, Who } from "./contributors.ts";
 
 // After an edit, the list is read again once changes pause for this long, not on every save.
 const RELOAD_DELAY_MS = 2000;
@@ -109,7 +113,10 @@ function usePeople(): People {
   return useMemo(
     () =>
       new Map(
-        data.map((m) => [m.userId, { name: m.userName, email: m.userEmail, image: m.userImage }]),
+        data.map((m) => [
+          m.userId,
+          { name: m.userName, email: m.userEmail, image: m.userImage, role: m.role },
+        ]),
       ),
     [data],
   );
@@ -202,7 +209,8 @@ export function WhoWorked({
           {({ close }) => (
             <WhoPanel
               contributors={contributors}
-              who={who}
+              people={people}
+              me={me}
               writing={writing}
               onVersions={after(close, onVersions)}
               onActivity={after(close, onActivity)}
@@ -222,45 +230,93 @@ const after = (close: () => void, action: (() => void) | null) =>
     action();
   });
 
+// The list, or with `initialOpen` (a contributor's key) one of them in detail: what they are
+// and what they did here. A row opens its detail; Back returns to the row.
 export function WhoPanel({
   contributors,
-  who,
+  people,
+  me,
   writing,
   onVersions,
   onActivity,
+  initialOpen = null,
 }: {
   contributors: readonly Contributor[];
-  who: readonly Who[];
+  people: People;
+  me: string | null;
   writing: boolean;
   onVersions: (() => void) | null;
   onActivity: (() => void) | null;
+  initialOpen?: string | null;
 }) {
+  const [open, setOpen] = useState<string | null>(initialOpen);
+  const rows = useRef(new Map<string, HTMLButtonElement>());
+  const back = useRef<string | null>(null);
+  useEffect(() => {
+    if (open !== null || back.current === null) return;
+    rows.current.get(back.current)?.focus();
+    back.current = null;
+  }, [open]);
+
+  const index = open === null ? -1 : contributors.findIndex((c) => c.key === open);
+  const shown = contributors[index];
   return (
     <div className="flex flex-col text-sm" data-testid="who-worked-panel">
-      <h2 className="px-3 pt-3 pb-1 text-xs font-medium text-gray-500">Who worked on this</h2>
-      <ul className="flex max-h-80 flex-col overflow-y-auto px-1.5 pb-1.5">
-        {contributors.map((c, i) => {
-          const w = who[i]!;
-          const now = writing && i === 0;
-          return (
-            <li key={c.key} className="flex items-center gap-2.5 rounded-md px-1.5 py-1.5">
-              <Face who={w} size={28} writing={now} />
-              <div className="flex min-w-0 grow flex-col">
-                <span className="truncate font-medium text-gray-900">
-                  {w.name}
-                  {w.forName && <span className="font-normal text-gray-500"> for {w.forName}</span>}
-                </span>
-                <span className="truncate text-xs text-gray-500">
-                  {now ? "Writing now" : workOf(c.types)}
-                </span>
-              </div>
-              <time dateTime={c.lastAt} className="shrink-0 text-xs text-gray-400">
-                {formatTimelineTime(c.lastAt, "relative")}
-              </time>
-            </li>
-          );
-        })}
-      </ul>
+      {shown ? (
+        <WhoDetail
+          contributor={shown}
+          who={whoIs(shown.actor, people, me)}
+          about={aboutOf(shown, people, me)}
+          writing={writing && index === 0}
+          onBack={() => {
+            back.current = shown.key;
+            setOpen(null);
+          }}
+        />
+      ) : (
+        <>
+          <h2 className="px-3 pt-3 pb-1 text-xs font-medium text-gray-500">Who worked on this</h2>
+          <ul className="flex max-h-80 flex-col overflow-y-auto px-1.5 pb-1.5">
+            {contributors.map((c, i) => {
+              const w = whoIs(c.actor, people, me);
+              const now = writing && i === 0;
+              return (
+                <li key={c.key}>
+                  <button
+                    type="button"
+                    ref={(el) => {
+                      if (el) rows.current.set(c.key, el);
+                      else rows.current.delete(c.key);
+                    }}
+                    onClick={() => setOpen(c.key)}
+                    className={`group flex w-full items-center gap-2.5 rounded-md px-1.5 py-1.5 text-left hover:bg-gray-950/5 ${focusRingInsetClass}`}
+                  >
+                    <Face who={w} size={28} writing={now} />
+                    <span className="flex min-w-0 grow flex-col">
+                      <span className="truncate font-medium text-gray-900">
+                        {w.name}
+                        {w.forName && (
+                          <span className="font-normal text-gray-500"> for {w.forName}</span>
+                        )}
+                      </span>
+                      <span className="truncate text-xs text-gray-500">
+                        {now ? "Writing now" : workOf(c.types)}
+                      </span>
+                    </span>
+                    <time dateTime={c.lastAt} className="shrink-0 text-xs text-gray-400">
+                      {formatTimelineTime(c.lastAt, "relative")}
+                    </time>
+                    <RightRegular
+                      aria-hidden
+                      className="-ml-1 size-3.5 shrink-0 text-gray-400 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+                    />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
       {(onVersions || onActivity) && (
         <div className="flex gap-1 border-t border-gray-950/6 p-1.5">
           {onVersions && (
@@ -276,6 +332,65 @@ export function WhoPanel({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+function WhoDetail({
+  contributor,
+  who,
+  about,
+  writing,
+  onBack,
+}: {
+  contributor: Contributor;
+  who: Who;
+  about: About;
+  writing: boolean;
+  onBack: () => void;
+}) {
+  return (
+    <div data-testid="who-worked-detail">
+      <div className="px-1.5 pt-1.5">
+        <Button variant="ghost" size="xs" className="text-gray-500" onPress={onBack} autoFocus>
+          <LeftRegular data-icon="inline-start" />
+          Who worked on this
+        </Button>
+      </div>
+      <div className="flex items-start gap-3 px-3 pt-2 pb-3">
+        <Face who={who} size={40} writing={writing} />
+        <div className="flex min-w-0 grow flex-col gap-0.5">
+          <span className="flex items-center gap-1.5">
+            <h2 className="truncate font-medium text-gray-900">{who.name}</h2>
+            <span className="shrink-0 rounded-full bg-gray-950/6 px-1.5 py-px text-[11px] font-medium text-gray-600">
+              {about.kind}
+            </span>
+          </span>
+          {about.lines.map((line) => (
+            <span key={line} className="truncate text-xs text-gray-500">
+              {line}
+            </span>
+          ))}
+        </div>
+      </div>
+      <section aria-label="On this page" className="border-t border-gray-950/6 px-3 pt-2.5 pb-2">
+        <h3 className="pb-1 text-xs font-medium text-gray-500">On this page</h3>
+        <ul className="flex flex-col">
+          {writing && (
+            <li className="flex items-center py-1 text-green-700">
+              <span className="grow">Writing now</span>
+            </li>
+          )}
+          {contributor.work.map((w) => (
+            <li key={w.label} className="flex items-center gap-3 py-1">
+              <span className="min-w-0 grow truncate text-gray-900">{w.label}</span>
+              <time dateTime={w.lastAt} className="shrink-0 text-xs text-gray-400">
+                {formatTimelineTime(w.lastAt, "relative")}
+              </time>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   );
 }
@@ -298,7 +413,14 @@ function Face({
   if (avatar.kind === "person")
     face = <Avatar seed={avatar.seed} image={avatar.image} size={size} />;
   else if (avatar.kind === "agent") {
-    face = <BotAvatar seed={avatar.seed} behalf={pile ? null : avatar.behalf} size={size} />;
+    face = (
+      <BotAvatar
+        seed={avatar.seed}
+        mark={avatar.mark}
+        behalf={pile ? null : avatar.behalf}
+        size={size}
+      />
+    );
   } else face = <LydieAvatar size={size} />;
   return (
     <span

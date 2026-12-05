@@ -356,6 +356,7 @@ function ActorIcon({ actor }: { actor: ActorInfo }) {
     return (
       <BotAvatar
         seed={actor.key}
+        mark={actor.mark}
         behalf={actor.behalf && { seed: actor.behalf.userId, image: actor.behalf.image }}
         size={20}
       />
