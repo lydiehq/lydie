@@ -55,6 +55,7 @@ import {
   NotFoundIllustration,
   StatusBanner,
   TableHandleMenu,
+  useAutosize,
 } from "@lydie/plugin-api/ui";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, KeyboardEvent, RefObject } from "react";
@@ -1076,12 +1077,7 @@ function TitleField({
     if (!focused.current) setValue(shown(title));
   }, [title]);
 
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "0px";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [value, ref]);
+  useAutosize(ref, value);
 
   useEffect(() => {
     if (autoFocus) ref.current?.focus();

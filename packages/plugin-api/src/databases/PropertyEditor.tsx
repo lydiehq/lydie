@@ -26,6 +26,7 @@ import {
   RangeCalendar,
   Switch,
   TextArea,
+  useAutosize,
 } from "@lydie/ui";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
@@ -152,17 +153,7 @@ function TextEditor({ property, value, initialText, onChange, onClose }: Propert
     const end = el.value.length;
     el.setSelectionRange(end, end);
   }, []);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "0px";
-    // The field is border-box and `scrollHeight` leaves out its borders: without them the box is
-    // 2px short of its text and shows a scrollbar. It scrolls only once it reaches the cap.
-    const borders = el.offsetHeight - el.clientHeight;
-    const height = el.scrollHeight + borders;
-    el.style.height = `${Math.min(height, 240)}px`;
-    el.style.overflowY = height > 240 ? "auto" : "hidden";
-  }, [text]);
+  useAutosize(ref, text, 240);
   const commit = () => {
     if (done.current) return;
     const next = property.type === "title" ? text.replace(/\s+/g, " ").trim() : text;
