@@ -17,30 +17,18 @@ import {
   DESCRIBING_KEY,
   DESCRIPTION_COLLAPSED_KEY,
 } from "./CollectionPage.tsx";
+import { collectionEmbedTarget } from "./embed-target.ts";
 import { exportOpenView, hasOpenView } from "./export-target.ts";
 import { InlineDatabase, isBaseTarget } from "./InlineDatabase.tsx";
 import { AutomationsOverlay, preloadDatabaseViews } from "./lazy.tsx";
 import { collectionSlashItems } from "./slash.ts";
 import type { Starter } from "./starters.ts";
 import { TemplateBanner } from "./TemplateBanner.tsx";
+import { uniqueTitles } from "./unique-titles.ts";
 import { watchDatabases } from "./watch.ts";
 
-async function uniqueTitles(app: AppApi, bases: readonly string[]): Promise<string[]> {
-  const taken = new Set(
-    (await app.backend.query("database.list", { workspaceId: app.workspace.workspaceId })).map(
-      (d) => d.title.toLowerCase(),
-    ),
-  );
-  return bases.map((base) => {
-    let title = base;
-    for (let i = 2; taken.has(title.toLowerCase()); i++) title = `${base} ${i}`;
-    taken.add(title.toLowerCase());
-    return title;
-  });
-}
-
 async function uniqueTitle(app: AppApi, base: string): Promise<string> {
-  return (await uniqueTitles(app, [base]))[0]!;
+  return (await uniqueTitles(app.backend, [base]))[0]!;
 }
 
 function currentDocId(app: AppApi): string | null {
@@ -60,9 +48,8 @@ async function newCollection(
   ]);
   const onPick = (starter: Starter) => {
     const create = async () => {
-      // Embeds find a collection by title, so a new one gets a title no other collection has.
       const titles = await uniqueTitles(
-        app,
+        app.backend,
         starter.collections.map((c) => c.title),
       );
       onCreated(
@@ -154,11 +141,11 @@ const fail = (app: AppApi, title: string) => (error: unknown) =>
     kind: "error",
   });
 
-const embed = (editor: Editor, title: string) =>
+const embed = (app: AppApi, editor: Editor, collection: { id: string; title: string }) =>
   editor
     .chain()
     .focus()
-    .insertEmbed({ target: `${title}.base` })
+    .insertEmbed({ target: collectionEmbedTarget(app, collection) })
     .run();
 
 // `databases.openView` takes `{ databaseId, viewId, mode? }`.
@@ -175,7 +162,7 @@ function openViewArgs(
 }
 
 function CollectionPicker({ close, props }: { close: () => void; props: unknown }) {
-  const { onPick } = props as { onPick: (title: string) => void };
+  const { onPick } = props as { onPick: (collection: { id: string; title: string }) => void };
   const workspace = useWorkspace();
   const [query, setQuery] = useState("");
   const { data, isLoading } = useQuery("database.list", { workspaceId: workspace.workspaceId });
@@ -195,7 +182,7 @@ function CollectionPicker({ close, props }: { close: () => void; props: unknown 
       onClose={close}
       onSelect={(item) => {
         close();
-        onPick(item.title);
+        onPick(item);
       }}
     />
   );
@@ -218,7 +205,8 @@ export const databasesPlugin = definePlugin({
     "Collections: pages whose sub-pages share properties and views (table, board, list, " +
     "calendar), on their own page or shown inside other pages.",
   // account: a synced window reads an agent's run (to undo it) from the hosted API.
-  permissions: ["account"],
+  // vault: embeds name a collection by title in a folder window (`collectionEmbedTarget`).
+  permissions: ["account", "vault"],
   activate(ctx) {
     ctx.documents.register({ id: "database", slot: "body", component: CollectionBody });
     // Before the cover and the icon (page-decor), whose buttons use the room above the title.
@@ -240,13 +228,13 @@ export const databasesPlugin = definePlugin({
       slashItems: collectionSlashItems({
         // A new collection under this page, shown here; the embed opens it as a page.
         newCollection: (editor) => {
-          void newCollection(app, currentDocId(app), ({ title }) => embed(editor, title)).catch(
-            fail(app, "Could not create the collection"),
-          );
+          void newCollection(app, currentDocId(app), (created) =>
+            embed(app, editor, created),
+          ).catch(fail(app, "Could not create the collection"));
         },
         viewOfCollection: (editor) => {
           app.overlays.open("databases.pick", {
-            onPick: (title: string) => embed(editor, title),
+            onPick: (collection: { id: string; title: string }) => embed(app, editor, collection),
           });
         },
       }),
