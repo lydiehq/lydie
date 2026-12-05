@@ -1,8 +1,15 @@
 // The settings page: the workspaces the clipper saves to, "Connect to Lydie" (OAuth, through the
-// background), and other ways to connect: another server (development, self-hosting) or a
-// clipper key from Settings → Agents & API.
+// background), the desktop app's folders, and other ways to connect: another server (development,
+// self-hosting) or a clipper key from Settings → Agents & API.
 import { decodeClipperKey } from "@lydie/contract";
-import { Button, Disclosure, DisclosureHeader, DisclosurePanel, TextField } from "@lydie/ui";
+import {
+  Button,
+  Disclosure,
+  DisclosureHeader,
+  DisclosurePanel,
+  LinkButton,
+  TextField,
+} from "@lydie/ui";
 import { useEffect, useState } from "react";
 
 import { requestConnect } from "../auth/messages.ts";
@@ -19,6 +26,10 @@ import {
   serverSetting,
   setServerSetting,
 } from "../connections.ts";
+import { cloudDetail, ON_THIS_COMPUTER } from "../destinations.ts";
+import { nativeClient, nativeStatus, requestNativePermission } from "../native/client.ts";
+import type { NativeStatus } from "../native/client.ts";
+import { folderNote } from "./SaveTo.tsx";
 
 type Message = { error: boolean; text: string };
 
@@ -135,9 +146,7 @@ export function Options() {
                 <div className="min-w-0">
                   <p className="truncate text-sm text-gray-900">{connectionLabel(connection)}</p>
                   <p className="truncate text-xs text-gray-500">
-                    {connection.apiUrl === DEFAULT_API
-                      ? "Lydie Cloud"
-                      : new URL(connection.apiUrl).host}
+                    {cloudDetail(connection)}
                     {connection.auth.kind === "key" ? " · clipper key" : ""}
                   </p>
                 </div>
@@ -174,6 +183,8 @@ export function Options() {
           {message.text}
         </p>
       )}
+
+      <Folders />
 
       <Disclosure className="border-none">
         <DisclosureHeader className="-mx-2 text-sm font-medium text-gray-700">
@@ -234,5 +245,94 @@ export function Options() {
         </DisclosurePanel>
       </Disclosure>
     </main>
+  );
+}
+
+// The desktop app's folders: what the popup offers besides cloud workspaces.
+function Folders() {
+  const [status, setStatus] = useState<NativeStatus | null>(null);
+
+  // One question, then the connection is let go: an open port keeps the relay running.
+  const look = () =>
+    void nativeStatus().then((next) => {
+      setStatus(next);
+      nativeClient().close();
+    });
+
+  useEffect(look, []);
+
+  const allow = () =>
+    void requestNativePermission().then((granted) => {
+      if (!granted) return;
+      // Chrome adds the API to open pages once granted; a browser that does not needs a reload.
+      if (!chrome.runtime.connectNative) location.reload();
+      else look();
+    });
+
+  const stop = () =>
+    void chrome.permissions.remove({ permissions: ["nativeMessaging"] }).then(look);
+
+  return (
+    <section aria-labelledby="folders" className="flex flex-col gap-2">
+      <h2 id="folders" className="text-xs font-medium text-gray-500">
+        Folders {ON_THIS_COMPUTER}
+      </h2>
+      {status === null ? (
+        <p className="text-sm text-gray-500">Asking Lydie…</p>
+      ) : status.kind === "no-permission" ? (
+        <>
+          <p className="text-sm text-gray-600">
+            With the Lydie app, the clipper can save to the folders you open in it.
+          </p>
+          <Button size="sm" variant="secondary" className="self-start" onPress={allow}>
+            Use with the Lydie app
+          </Button>
+        </>
+      ) : status.kind === "no-app" ? (
+        <>
+          <p className="text-sm text-gray-600">Lydie isn’t installed {ON_THIS_COMPUTER}.</p>
+          <div className="flex items-center gap-2">
+            <LinkButton
+              size="sm"
+              variant="secondary"
+              href="https://lydie.co/download"
+              target="_blank"
+            >
+              Get the Lydie app
+            </LinkButton>
+            <Button size="sm" variant="ghost" onPress={look}>
+              Check again
+            </Button>
+          </div>
+        </>
+      ) : status.kind === "ready" ? (
+        status.folders.length > 0 ? (
+          <>
+            <ul className="flex flex-col divide-y divide-gray-950/5 rounded-lg bg-gray-950/4">
+              {status.folders.map((folder) => (
+                <li key={folder.id} className="flex min-w-0 flex-col px-3 py-2">
+                  <p className="truncate text-sm text-gray-900">{folder.name}</p>
+                  <p className="truncate text-xs text-gray-500">{folder.path}</p>
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-gray-500">
+              {status.running
+                ? "The folders open in Lydie, and the ones you opened recently."
+                : "Lydie isn’t open. It starts in the background when you save to one of these."}
+            </p>
+          </>
+        ) : (
+          <p className="text-sm text-gray-600">Open a folder in Lydie and it shows here.</p>
+        )
+      ) : (
+        <p className="text-sm text-gray-600">{folderNote(status, null)}</p>
+      )}
+      {status && status.kind !== "no-permission" && status.kind !== "no-app" && (
+        <Button size="sm" variant="ghost" className="-ml-2 self-start" onPress={stop}>
+          Stop using the Lydie app
+        </Button>
+      )}
+    </section>
   );
 }
