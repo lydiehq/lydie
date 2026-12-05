@@ -98,7 +98,7 @@ describe("inbox.capture (LYD-385)", () => {
     ]);
     expect(
       def.properties.find((p) => p.name === "Type")?.config.options?.map((o) => o.name),
-    ).toEqual(["article", "selection", "bookmark", "recipe"]);
+    ).toEqual(["article", "selection", "bookmark", "recipe", "video"]);
     expect(def.views.map((v) => v.type)).toEqual(["list"]);
     const inbox = await runtime.ops.doc.get({ id: note.inboxId });
     expect(inbox.body?.markdown).toBe("- Buy milk\n");
@@ -154,5 +154,48 @@ describe("inbox.capture (LYD-385)", () => {
     expect(await runtime.history.undo()).toBe(true);
     const { entries } = await runtime.ops.doc.listTree({ workspaceId: WS });
     expect(entries).toEqual([]);
+  });
+
+  it("adds a type's option to an inbox made before that type existed", async () => {
+    const { runtime } = setup();
+    const first = await runtime.ops.inbox.capture({ workspaceId: WS, markdown: "x", title: "A" });
+    const typeOf = async () =>
+      (await runtime.ops.database.get({ id: first.inboxId })).properties.find(
+        (p) => p.name === "Type",
+      )!;
+    const type = await typeOf();
+    const video = type.config.options!.find((o) => o.name === "video")!;
+    await runtime.ops.database.deleteOption({ propertyId: type.id, optionId: video.id });
+    expect((await typeOf()).config.options?.map((o) => o.name)).not.toContain("video");
+
+    const capture = { workspaceId: WS, markdown: "x", title: "A video", type: "video" as const };
+    const result = await runtime.ops.inbox.capture(capture);
+    const options = (await typeOf()).config.options!;
+    expect(options.filter((o) => o.name === "video")).toEqual([
+      { id: expect.any(String), name: "video", color: "red" },
+    ]);
+    const page = await runtime.ops.doc.get({ id: result.documentId });
+    expect(page.document.properties.Type).toBe("video");
+
+    await runtime.ops.inbox.capture(capture);
+    expect((await typeOf()).config.options).toEqual(options);
+  });
+
+  it("a capture with a type still saves when the inbox has no Type property", async () => {
+    const { runtime } = setup();
+    const first = await runtime.ops.inbox.capture({ workspaceId: WS, markdown: "x", title: "A" });
+    const def = await runtime.ops.database.get({ id: first.inboxId });
+    await runtime.ops.database.deleteProperty({
+      id: def.properties.find((p) => p.name === "Type")!.id,
+    });
+    const result = await runtime.ops.inbox.capture({
+      workspaceId: WS,
+      markdown: "x",
+      title: "B",
+      type: "video",
+    });
+    expect((await runtime.ops.doc.get({ id: result.documentId })).document.properties.Type).toBe(
+      "video",
+    );
   });
 });

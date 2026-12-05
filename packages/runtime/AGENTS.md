@@ -177,7 +177,8 @@ parseLayout(value): Layout | null
   the inbox into a collection (`database.create` with its id, a list view, then
   `database.changeSchema` adding `INBOX_PROPERTIES`: Link, Type, Site, Captured); an inbox that was a
   collection and was turned back into a page (its database row has `deletedAt`) is left a page.
-  Its steps run without their own scope check (`exec`): the composite's `inbox:write` authorises
+  A capture whose type the existing Type select lacks (an inbox made before that type existed)
+  adds the option first (`database.addOption`, the type's color from `INBOX_PROPERTIES`). Its steps run without their own scope check (`exec`): the composite's `inbox:write` authorises
   them.
 - `doc.update` (composite, LYD-443; MCP `update_doc`): runs `doc.rename`, then the properties
   (`database.writeRows` for a row of a live database, so values are checked and named by id, key

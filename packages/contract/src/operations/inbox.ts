@@ -5,7 +5,7 @@ import { Properties, Uuid, WorkspaceId } from "../entities.ts";
 
 // What a titled capture is: the web clipper's kinds of page. The inbox's Type property offers
 // these options; a capture without a type leaves it empty.
-export const CAPTURE_TYPES = ["article", "selection", "bookmark", "recipe"] as const;
+export const CAPTURE_TYPES = ["article", "selection", "bookmark", "recipe", "video"] as const;
 export const CaptureType = z.enum(CAPTURE_TYPES).meta({ id: "CaptureType" });
 export type CaptureType = z.infer<typeof CaptureType>;
 
