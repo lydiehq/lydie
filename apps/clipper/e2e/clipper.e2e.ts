@@ -65,6 +65,14 @@ const PAGES: Record<string, string> = {
     <div class="highlight highlight-source-shell"><pre><span>npm</span> install defuddle</pre></div>
     <pre><code class="hljs language-python">print("hi")</code></pre>
     </article></body></html>`,
+  "/teaser": `<!doctype html><html><head><title>A scoop</title>
+    <script type="application/ld+json">${JSON.stringify({
+      "@type": "NewsArticle",
+      headline: "A scoop",
+      isAccessibleForFree: false,
+      hasPart: { "@type": "WebPageElement", isAccessibleForFree: false, cssSelector: ".paid" },
+    })}</script></head><body><article><h1>A scoop</h1><p>${words}</p>
+    <div class="paid"></div><p>Subscribe to continue reading.</p></article></body></html>`,
   "/trusted-types": `<!doctype html><html><head><title>Strict</title></head><body>
     <article><h1>Strict</h1><p>${words}</p><p><a href="#top">Top</a></p></article></body></html>`,
 };
@@ -187,6 +195,14 @@ describe("the page reader", () => {
       '<code data-lang="shell" class="language-shell">npm install defuddle</code>',
     );
     expect(data.contentHtml).toContain('class="language-python"');
+  });
+
+  test("a teaser is flagged as only part of the article", async () => {
+    const teaser = await read("/teaser");
+    expect(teaser.partial).toBe(true);
+    expect(teaser.contentHtml).toContain("word299");
+    expect(teaser.contentHtml).not.toContain("continue reading");
+    expect((await read("/article")).partial).toBe(false);
   });
 
   test("a page that enforces Trusted Types is still read", async () => {

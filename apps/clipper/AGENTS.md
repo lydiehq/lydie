@@ -22,10 +22,29 @@ is authoritative.
   "already saved" check, no picking a collection (later, see below).
 - **Reading the page.** The popup injects `dist/page.js` (`src/page/entry.ts`, a classic IIFE
   script) into the active tab (`activeTab` + `scripting`), then calls `__lydieClip()` in the same
-  isolated world. `extractPage` runs Defuddle on a copy of the document (Defuddle strips scripts
-  from what it's given), with `useAsync: false` so nothing is fetched. It returns plain data
-  (`PageData`): metadata, the article's HTML, the selection's HTML and every JSON-LD object.
-  Links and images are made absolute.
+  isolated world (which a page's CSP and Trusted Types don't reach). `extractPage` runs Defuddle,
+  with `useAsync: false` so nothing is fetched, on a prepared copy of the document; the page itself
+  is never changed. It returns plain data (`PageData`): metadata, the article's HTML, whether the
+  article looks cut short, the selection's HTML and every JSON-LD object. One file per step in
+  `src/page/`:
+  - `snapshot.ts`: the copy, with open shadow roots written into it where the browser shows them
+    (slots filled). Web components keep content there (MDN's code examples).
+  - `code.ts`: each code block's language as `data-lang` (GitHub's `highlight-source-js`,
+    `brush: js`, Prism, highlight.js, Shiki, Rouge, Pygments), and CodeMirror editors as code blocks.
+  - `images.ts`: one absolute `src` per image, the widest `srcset` / `<picture>` candidate up to
+    2000px, a lazy-loading attribute over a placeholder.
+  - `urls.ts`: links absolute and without click tracking (`utm_*`, `fbclid`, …). Same-page links
+    stay for Defuddle (footnotes); afterwards, those whose target was left out point at the page.
+  - `partial.ts`: the article is likely a paywall's teaser (JSON-LD `isAccessibleForFree` with the
+    marked part missing, a declared length far above what is there, "to continue reading" at the
+    end, a visible sign-in prompt). The popup then says so, and the prompt is left out of the clip.
+  - `selection.ts`: the selection as blocks: words inside a paragraph become one, inside a code
+    block stay code (with its language), list items and table rows keep their list or table.
+
+  Each step can fail on its own without losing the clip; if Defuddle fails, the page's metadata
+  makes a bookmark, and if the page can't be read at all, the tab's title and address do (the
+  popup says so).
+
 - **Building the clip** (`src/clip/`, pure). `typesFor` orders the types the page offers:
   selection, recipe (schema.org/Recipe JSON-LD), article (120+ words), bookmark. `buildClip` makes
   the title, Markdown and properties for one type. HTML becomes Lydie Markdown through
@@ -39,7 +58,8 @@ is authoritative.
   the views.
 - **UI.** React and `@lydie/ui`. It follows the system's light or dark theme (the `.dark` class on
   `<html>`). The popup shows a type picker, an editable title, the properties and a preview of
-  the Markdown. Mod+Enter saves. The shortcut that opens the popup is Alt+Shift+L
+  the Markdown, with a one-line note when only part of an article is on the page or the page
+  couldn't be read. Mod+Enter saves. The shortcut that opens the popup is Alt+Shift+L
   (`_execute_action`).
 
 ## Commands
@@ -63,6 +83,9 @@ by the unit tests (`connection.test.ts`), not end to end.
 - Images are linked, not copied. Clips should copy them as attachments (link rot), which needs an
   upload a capture-only token is allowed to make.
 - Choosing a collection other than the inbox, and "already saved" (both need a narrow read).
+- Content a page loads only when you scroll to it is not there to read; the clipper never scrolls
+  your page. Defuddle's checks that need layout (tiny images, mobile styles) don't run either,
+  because it reads a copy.
 - More types: AI chat pages, YouTube transcripts, threads, products. Per-type views in the app.
   The cards view with covers.
 - Highlights, a context menu ("Save link", "Save selection"), Firefox and Safari builds, and a

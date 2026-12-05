@@ -6,6 +6,7 @@ import Defuddle from "defuddle";
 
 import { markCodeLanguages } from "./code.ts";
 import { resolveImages } from "./images.ts";
+import { isPartial, removePrompt } from "./partial.ts";
 import { selectionHtml } from "./selection.ts";
 import { snapshotDocument } from "./snapshot.ts";
 import { absoluteUrl, resolveFragmentLinks, resolveLinks, withoutTracking } from "./urls.ts";
@@ -21,6 +22,8 @@ export type PageData = {
   // The article, as HTML with absolute links and image sources.
   contentHtml: string;
   wordCount: number;
+  // The article on the page is likely only its start (a paywall's teaser).
+  partial: boolean;
   // The selected part of the page, as HTML ("" when nothing is selected).
   selectionHtml: string;
   // Every JSON-LD object on the page (arrays and @graph flattened).
@@ -35,7 +38,9 @@ export function extractPage(doc: Document): PageData {
   const fallback = pageMetadata(doc, url, selection, jsonLd);
   const result = attempt(() => new Defuddle(prepare(doc), { url, useAsync: false }).parse(), null);
   if (!result) return fallback;
-  const contentHtml = finish(result.content, base);
+  const { contentHtml, partial } = finish(result.content, base, (html) =>
+    isPartial(doc, jsonLd, html, result.wordCount),
+  );
   return {
     ...fallback,
     title: titleOf(result.title.trim() || fallback.title, result.site.trim() || fallback.site),
@@ -47,6 +52,7 @@ export function extractPage(doc: Document): PageData {
     image: absoluteUrl(result.image, base) || fallback.image,
     contentHtml,
     wordCount: result.wordCount,
+    partial,
   };
 }
 
@@ -63,16 +69,23 @@ function prepare(doc: Document): Document {
   return copy;
 }
 
-// After Defuddle: same-page links whose target was left out point back at the page. Parsing a
-// string is what a page's Trusted Types policy forbids, so this may fail; the HTML then stays as
-// Defuddle gave it.
-function finish(html: string, base: string): string {
-  if (!html) return "";
-  return attempt(() => {
+// After Defuddle: same-page links whose target was left out point back at the page, and a
+// partial article loses the paywall's prompt. Parsing a string is what a page's Trusted Types
+// policy forbids, so that part may fail; the HTML then stays as Defuddle gave it.
+function finish(
+  html: string,
+  base: string,
+  partialAt: (html: string) => boolean,
+): { contentHtml: string; partial: boolean } {
+  const partial = attempt(() => partialAt(html), false);
+  if (!html) return { contentHtml: "", partial };
+  const contentHtml = attempt(() => {
     const body = new DOMParser().parseFromString(html, "text/html").body;
     resolveFragmentLinks(body, base);
+    if (partial) removePrompt(body);
     return body.innerHTML;
   }, html);
+  return { contentHtml, partial };
 }
 
 // "A post | Example" → "A post" when Example is the site; "… (Published 2022)", which the New
@@ -134,6 +147,7 @@ function pageMetadata(doc: Document, url: string, selection: string, jsonLd: unk
     image: absoluteUrl(meta(doc, "og:image", "twitter:image"), doc.baseURI),
     contentHtml: "",
     wordCount: 0,
+    partial: false,
     selectionHtml: selection,
     jsonLd,
   };

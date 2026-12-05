@@ -55,6 +55,7 @@ describe("the page reader", () => {
     expect(page.contentHtml).toContain('src="https://example.com/l.png"');
     expect(page.contentHtml).toContain('href="https://example.com/b?id=2"');
     expect(page.contentHtml).toContain('href="https://example.com/blog/post#intro"');
+    expect(page.partial).toBe(false);
   });
 
   it("leaves the site's name out of the title", () => {

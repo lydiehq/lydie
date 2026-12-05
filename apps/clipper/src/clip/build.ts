@@ -11,6 +11,8 @@ export type Clip = {
   markdown: string;
   url: string;
   properties: Properties;
+  // An article whose page holds only its start (a paywall's teaser): the popup says so.
+  partial?: boolean;
 };
 
 export type ToMarkdown = (html: string) => string;
@@ -76,7 +78,13 @@ function bookmarkMarkdown(page: PageData): string {
 
 export function buildClip(page: PageData, type: CaptureType, toMarkdown: ToMarkdown): Clip {
   const title = page.title || siteOf(page) || page.url;
-  const clip = { type, title, url: page.url, properties: base(page) };
+  const clip = {
+    type,
+    title,
+    url: page.url,
+    properties: base(page),
+    partial: type === "article" && page.partial,
+  };
   switch (type) {
     case "selection":
       return { ...clip, markdown: toMarkdown(page.selectionHtml) || bookmarkMarkdown(page) };

@@ -16,6 +16,7 @@ function page(over: Partial<PageData> = {}): PageData {
     image: "",
     contentHtml: "<h2>Part</h2><p>Some <strong>text</strong>.</p>",
     wordCount: 400,
+    partial: false,
     selectionHtml: "",
     jsonLd: [],
     ...over,
@@ -55,6 +56,7 @@ describe("buildClip", () => {
       url: "https://www.example.com/post",
       markdown: "## Part\n\nSome **text**.\n",
       properties: { Site: "example.com", Author: "Sam", Published: "2026-11-03" },
+      partial: false,
     });
   });
 
