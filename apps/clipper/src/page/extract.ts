@@ -4,6 +4,8 @@
 // (useAsync: false): a clip reads only the page in front of you.
 import Defuddle from "defuddle";
 
+import { readRecipeCard, type RecipeCard } from "./recipe-card.ts";
+
 export type PageData = {
   url: string;
   title: string;
@@ -19,6 +21,8 @@ export type PageData = {
   selectionHtml: string;
   // Every JSON-LD object on the page (arrays and @graph flattened).
   jsonLd: unknown[];
+  // Ingredient groups and notes from a recipe plugin's card, which JSON-LD leaves out.
+  recipeCard?: RecipeCard;
 };
 
 export function extractPage(doc: Document): PageData {
@@ -36,6 +40,7 @@ export function extractPage(doc: Document): PageData {
     wordCount: result.wordCount,
     selectionHtml: absolutise(selectionHtml(doc), doc.baseURI),
     jsonLd: readJsonLd(doc),
+    recipeCard: readRecipeCard(doc, (html) => absolutise(html, doc.baseURI)),
   };
 }
 
