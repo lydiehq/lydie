@@ -66,7 +66,17 @@ export function allowedExtensions(env: Record<string, string | undefined>): Allo
   };
 }
 
+// Never throws: the app starts whatever happens here.
 export async function startClipper(options: ClipperOptions): Promise<Clipper | null> {
+  try {
+    return await start(options);
+  } catch (error) {
+    console.error("[lydie] the web clipper's folders are off:", error);
+    return null;
+  }
+}
+
+async function start(options: ClipperOptions): Promise<Clipper | null> {
   const env = process.env;
   const testHostDirs = app.isPackaged
     ? undefined
