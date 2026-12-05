@@ -1,11 +1,13 @@
 // The toolbar popup: what the page will be saved as (type, title, properties, the start of the
 // body), and one button that adds it to the inbox.
 import type { CaptureType } from "@lydie/contract";
+import { docUrlSegment } from "@lydie/contract";
 import { htmlToMarkdown } from "@lydie/editor/html";
 import {
   Button,
   EmptyState,
   InformationRegular,
+  LinkButton,
   LoadingState,
   Select,
   SelectItem,
@@ -13,10 +15,12 @@ import {
 } from "@lydie/ui";
 import { useEffect, useState } from "react";
 
+import { requestConnect } from "../auth/messages.ts";
+import { ConnectError } from "../auth/oauth.ts";
 import { buildClip, TYPE_LABELS, typesFor } from "../clip/build.ts";
-import type { Connection } from "../connection.ts";
-import { capture } from "../connection.ts";
-import { loadConnection } from "../storage.ts";
+import { CaptureError } from "../connection.ts";
+import type { Connection } from "../connections.ts";
+import { connectionLabel, loadConnections, preferredConnection, saveClip } from "../connections.ts";
 import { useSettledPage } from "./settled-page.ts";
 import { readActiveTab } from "./tab.ts";
 import type { TabRead } from "./tab.ts";
@@ -24,35 +28,32 @@ import type { TabRead } from "./tab.ts";
 type Save =
   | { kind: "idle" }
   | { kind: "saving" }
-  | { kind: "saved" }
-  | { kind: "error"; message: string };
+  | { kind: "saved"; to: Connection; link: string | null }
+  | { kind: "error"; message: string; reconnect: boolean };
 
 // How much of the body the preview shows.
 const PREVIEW_CHARS = 1200;
 
+type Connections = { list: Connection[]; preferred: Connection | null };
+
+async function loadAll(): Promise<Connections> {
+  const list = await loadConnections();
+  return { list, preferred: await preferredConnection(list) };
+}
+
 export function Popup() {
-  const [connection, setConnection] = useState<Connection | null | undefined>(undefined);
+  const [connections, setConnections] = useState<Connections | undefined>(undefined);
   const [read, setRead] = useState<TabRead | null>(null);
 
   useEffect(() => {
-    void loadConnection().then(setConnection);
+    void loadAll().then(setConnections);
     void readActiveTab().then(setRead);
   }, []);
 
-  if (connection === undefined || read === null) return <LoadingState label="Reading the page" />;
-  if (connection === null) {
-    return (
-      <EmptyState
-        title="Connect the clipper to Lydie"
-        description="Paste a clipper key from Settings → Agents & API in Lydie."
-        action={
-          <Button size="sm" onPress={() => void chrome.runtime.openOptionsPage()}>
-            Open settings
-          </Button>
-        }
-      />
-    );
+  if (connections === undefined || read === null) {
+    return <LoadingState label="Reading the page" />;
   }
+  if (!connections.preferred) return <NotConnected />;
   if (read.kind === "unsupported") {
     return (
       <EmptyState
@@ -61,16 +62,68 @@ export function Popup() {
       />
     );
   }
-  return <ClipForm connection={connection} read={read} />;
+  return <ClipForm connections={connections.list} preferred={connections.preferred} read={read} />;
+}
+
+// Sends the person to Lydie's sign-in window. The popup closes when it opens; the background
+// opens the popup again once connected.
+function startConnect(): Promise<string | null> {
+  return requestConnect({ reopenPopup: true }).then(
+    (reply) => (reply.ok || reply.reason === "cancelled" ? null : reply.message),
+    (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  );
+}
+
+function NotConnected() {
+  const [state, setState] = useState<{ waiting: boolean; error: string | null }>({
+    waiting: false,
+    error: null,
+  });
+  return (
+    <EmptyState
+      title="Save pages to Lydie"
+      description={
+        state.error ??
+        "Connect the clipper to your Lydie workspace. It can add to your inbox and nothing else."
+      }
+      action={
+        <div className="flex flex-col items-center gap-2">
+          <Button
+            size="sm"
+            isPending={state.waiting}
+            onPress={() => {
+              setState({ waiting: true, error: null });
+              void startConnect().then((error) => setState({ waiting: false, error }));
+            }}
+          >
+            Connect to Lydie
+          </Button>
+          <Button size="sm" variant="ghost" onPress={() => void chrome.runtime.openOptionsPage()}>
+            Other ways to connect
+          </Button>
+        </div>
+      }
+    />
+  );
+}
+
+// The saved page in the web app, when the connection knows the workspace's address.
+function savedLink(connection: Connection, documentId: string, title: string): string | null {
+  const base = connection.workspace.url;
+  return base ? `${base.replace(/\/$/, "")}/${docUrlSegment(documentId, title)}` : null;
 }
 
 function ClipForm({
-  connection,
+  connections,
+  preferred,
   read,
 }: {
-  connection: Connection;
+  connections: Connection[];
+  preferred: Connection;
   read: Extract<TabRead, { kind: "page" }>;
 }) {
+  const [targetId, setTargetId] = useState(preferred.id);
+  const target = connections.find((c) => c.id === targetId) ?? preferred;
   const { page, pending: reading } = useSettledPage(read.page, read.settled);
   const types = typesFor(page);
   const [type, setType] = useState<CaptureType>(types[0] ?? "bookmark");
@@ -92,22 +145,41 @@ function ClipForm({
     // A video saved while its transcript is on the way waits for it.
     void read.settled
       .then((latest) => buildClip(latest, type, htmlToMarkdown))
-      .then((ready) => capture(connection, { ...ready, title: shownTitle }))
-      .then(() => setSave({ kind: "saved" }))
+      .then((ready) => saveClip(target, { ...ready, title: shownTitle }))
+      .then((saved) =>
+        setSave({
+          kind: "saved",
+          to: target,
+          link: savedLink(target, saved.documentId, shownTitle),
+        }),
+      )
       .catch((error: unknown) =>
-        setSave({ kind: "error", message: error instanceof Error ? error.message : String(error) }),
+        setSave({
+          kind: "error",
+          message: error instanceof Error ? error.message : String(error),
+          reconnect:
+            (error instanceof ConnectError && error.reason === "revoked") ||
+            (error instanceof CaptureError && error.reconnect),
+        }),
       );
   };
 
   if (save.kind === "saved") {
     return (
       <EmptyState
-        title="Saved to your inbox"
+        title={`Saved to ${save.to.workspace.name || "your inbox"}`}
         description={shownTitle}
         action={
-          <Button size="sm" variant="secondary" onPress={() => window.close()}>
-            Done
-          </Button>
+          <div className="flex items-center gap-2">
+            {save.link && (
+              <LinkButton size="sm" variant="secondary" href={save.link} target="_blank">
+                Open in Lydie
+              </LinkButton>
+            )}
+            <Button size="sm" variant="secondary" onPress={() => window.close()}>
+              Done
+            </Button>
+          </div>
         }
       />
     );
@@ -181,11 +253,31 @@ function ClipForm({
           : clip.markdown}
       </section>
       {save.kind === "error" && (
-        <p role="alert" className="text-xs text-red-600">
-          {save.message}
-        </p>
+        <div role="alert" className="flex items-center justify-between gap-2 text-xs text-red-600">
+          <p>{save.message}</p>
+          {save.reconnect && (
+            <Button size="sm" variant="secondary" onPress={() => void startConnect()}>
+              Connect again
+            </Button>
+          )}
+        </div>
       )}
       <div className="flex items-center justify-end gap-2">
+        {connections.length > 1 && (
+          <Select
+            aria-label="Save to"
+            size="sm"
+            className="mr-auto w-40"
+            selectedKey={target.id}
+            onSelectionChange={(key) => setTargetId(String(key))}
+          >
+            {connections.map((c) => (
+              <SelectItem key={c.id} id={c.id}>
+                {connectionLabel(c)}
+              </SelectItem>
+            ))}
+          </Select>
+        )}
         <Button type="submit" size="sm" isPending={save.kind === "saving"}>
           Save to inbox
         </Button>

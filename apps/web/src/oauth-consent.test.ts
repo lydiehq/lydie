@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { decide, describeScope, loadRequest, safeLogo } from "./oauth-consent.ts";
+import { decide, describeRedirect, describeScope, loadRequest, safeLogo } from "./oauth-consent.ts";
 import type { ConsentApi } from "./oauth-consent.ts";
 
 // A fake of the server's consent routes.
@@ -73,5 +73,16 @@ describe("OAuth consent", () => {
     expect(safeLogo("https://x.test/l.png")).toBe("https://x.test/l.png");
     expect(safeLogo("javascript:alert(1)")).toBeNull();
     expect(safeLogo(null)).toBeNull();
+  });
+});
+
+describe("describeRedirect", () => {
+  test("names a browser extension's sign-in window as the browser", () => {
+    expect(describeRedirect("abcdefghijklmnopabcdefghijklmnop.chromiumapp.org")).toBe(
+      "your browser",
+    );
+    expect(describeRedirect("0a1b2c3d.extensions.allizom.org")).toBe("your browser");
+    expect(describeRedirect("claude.ai")).toBe("claude.ai");
+    expect(describeRedirect("chromiumapp.org.evil.test")).toBe("chromiumapp.org.evil.test");
   });
 });

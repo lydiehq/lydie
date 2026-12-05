@@ -45,6 +45,13 @@ export function describeScope(scope: string): string {
   return SCOPES[scope] ?? scope;
 }
 
+// Where approving sends the browser. A browser extension's sign-in window ends at a host made of
+// its id (`<id>.chromiumapp.org`, Firefox's `<id>.extensions.allizom.org`), which means nothing to
+// a person: it goes back to their browser.
+export function describeRedirect(host: string): string {
+  return /\.(chromiumapp\.org|extensions\.allizom\.org)$/i.test(host) ? "your browser" : host;
+}
+
 // Only http(s) logos; anything else is not shown.
 export function safeLogo(uri: string | null | undefined): string | null {
   if (!uri) return null;

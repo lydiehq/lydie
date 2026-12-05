@@ -1,6 +1,7 @@
 // Builds the extension into dist/, ready for "Load unpacked": the popup and settings pages (Vite,
-// React, Tailwind) and page.js, the reader injected into the clipped tab, as one classic script
-// (a script injected from a file cannot be a module). `--watch` rebuilds on change.
+// React, Tailwind), page.js, the reader injected into the clipped tab, as one classic script (a
+// script injected from a file cannot be a module), and background.js, the service worker that
+// connects to Lydie. `--watch` rebuilds on change.
 import { join } from "node:path";
 
 import babel from "@rolldown/plugin-babel";
@@ -31,19 +32,19 @@ await build({
   },
 });
 
-await build({
-  root,
-  configFile: false,
-  publicDir: false,
-  build: {
-    outDir,
-    emptyOutDir: false,
-    lib: {
-      entry: join(root, "src/page/entry.ts"),
-      formats: ["iife"],
-      name: "lydieClipPage",
-      fileName: () => "page.js",
+for (const [entry, file, name] of [
+  ["src/page/entry.ts", "page.js", "lydieClipPage"],
+  ["src/background.ts", "background.js", "lydieClipBackground"],
+] as const) {
+  await build({
+    root,
+    configFile: false,
+    publicDir: false,
+    build: {
+      outDir,
+      emptyOutDir: false,
+      lib: { entry: join(root, entry), formats: ["iife"], name, fileName: () => file },
+      watch,
     },
-    watch,
-  },
-});
+  });
+}

@@ -13,13 +13,31 @@ is authoritative.
 
 ## How it works
 
-- **Connection.** A capture-only token (`inbox:write`), the API's address and the workspace id.
-  Settings → Agents & API shows a clipper key holding all three (`encodeClipperKey`, in
-  `@lydie/contract`) when a token is made with "Add to the inbox only". The options page reads
-  it (or takes the three separately). It is stored in `chrome.storage.local`, never synced, and
-  saving it asks the browser for permission to reach that API's origin
-  (`optional_host_permissions`). The token cannot read anything, so the clipper never does: no
-  "already saved" check, no picking a collection (later, see below).
+- **Connecting** (LYD-542; plan: "Clipper: connecting to Lydie Cloud, folders and the browser"
+  in the Lydie workspace). "Connect to Lydie" signs in with OAuth 2.1 (PKCE, a public client)
+  against the core's authorization server, the one MCP clients use, asking for `inbox:write` only:
+  the clipper can add to one workspace's inbox and read nothing (no "already saved" check, no
+  picking a collection; later, see below).
+  - `auth/oauth.ts`: discovery, dynamic client registration (once per server and redirect URI,
+    remembered), the authorize URL, checking the answer (`state`, `iss`), the token calls. The
+    token response names the workspace (`workspace: { id, name, url }`), which an `inbox:write`
+    token couldn't look up.
+  - `auth/connect.ts` runs it with the browser's sign-in window (`chrome.identity.launchWebAuthFlow`,
+    redirect `https://<extension id>.chromiumapp.org/`). It runs in the service worker
+    (`background.ts`, asked by `auth/messages.ts`), because a popup closes when the sign-in window
+    takes focus; the worker then reopens the popup. Connecting another workspace sends
+    `prompt=consent`, or the server's remembered consent would answer with the first one.
+  - `connections.ts`: the workspaces, in `chrome.storage.local` (never synced: tokens). Access
+    tokens last an hour; the refresh token rotates on every use and the server ends the whole
+    connection when a used one comes back, so `accessToken` refreshes under a Web Lock and reads
+    the stored tokens inside it. `saveClip` refreshes and retries once on a 401. Disconnecting
+    revokes the refresh token (ends the grant).
+  - Lydie Cloud's API is in `host_permissions`, so connecting asks the browser for nothing; another
+    server (the settings' "Other ways to connect": development, self-hosting) asks for its origin
+    (`optional_host_permissions`) on the click.
+  - A clipper key (Settings → Agents & API, `decodeClipperKey` in `@lydie/contract`) still works
+    there, and the first version's stored key becomes a connection.
+  - The popup's "Save to" picker appears with two or more workspaces and remembers the last one.
 - **Reading the page.** The popup injects `dist/page.js` (`src/page/entry.ts`, a classic IIFE
   script) into the active tab (`activeTab` + `scripting`), then calls `__lydieClip()` in the same
   isolated world. `extractPage` runs Defuddle, with `useAsync: false` so nothing is fetched, on a
@@ -102,7 +120,9 @@ is authoritative.
   `<html>`). The popup shows a type picker, an editable title, the properties and a preview of
   the Markdown, with a one-line note when only part of an article is on the page or the page
   couldn't be read. Mod+Enter saves. On YouTube it shows "Reading the transcript…" while the
-  transcript is fetched; saving before then waits for it. The shortcut that opens the popup is Alt+Shift+L
+  transcript is fetched; saving before then waits for it. Once saved it says where ("Saved to
+  Studio") and links to the page in the web app when the workspace's address is known. A refused
+  connection offers "Connect again". The shortcut that opens the popup is Alt+Shift+L
   (`_execute_action`).
 
 ## Commands
@@ -120,9 +140,11 @@ by the unit tests (`connection.test.ts`), not end to end.
 
 ## Not yet
 
-- Local folders. The extension can't write to a folder. It needs the desktop app (native
-  messaging or a local port with a pairing token), or the web app writing through the File System
-  Access API.
+- Folder workspaces, through the desktop app over native messaging (LYD-543), and browser
+  workspaces, through an open Lydie tab (LYD-544).
+- A client-ID metadata document for the store build, so the consent page can trust the name
+  "Lydie Clipper" (dynamic registration lets anyone use it); a manifest `key` to fix the
+  development id.
 - Images are linked, not copied. Clips should copy them as attachments (link rot), which needs an
   upload a capture-only token is allowed to make.
 - Choosing a collection other than the inbox, and "already saved" (both need a narrow read).
