@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
+import { CAPTURE_TYPES } from "@lydie/contract";
+
 import { appendTo, captureLine } from "./handlers/inbox.ts";
 import { createMemoryPorts } from "./memory/index.ts";
 import { createRuntime } from "./runtime.ts";
@@ -98,7 +100,7 @@ describe("inbox.capture (LYD-385)", () => {
     ]);
     expect(
       def.properties.find((p) => p.name === "Type")?.config.options?.map((o) => o.name),
-    ).toEqual(["article", "selection", "bookmark", "recipe", "video"]);
+    ).toEqual(["article", "selection", "bookmark", "recipe", "video", "post"]);
     expect(def.views.map((v) => v.type)).toEqual(["list"]);
     const inbox = await runtime.ops.doc.get({ id: note.inboxId });
     expect(inbox.body?.markdown).toBe("- Buy milk\n");
@@ -129,6 +131,92 @@ describe("inbox.capture (LYD-385)", () => {
     // The narrow scope does not reach anything else.
     const narrow = setup(["inbox:write"]).runtime.ops.doc.create({ workspaceId: WS, title: "x" });
     await expect(narrow).rejects.toThrow("requires docs:write");
+  });
+
+  it("records a titled capture's attachments on its page, with inbox:write alone", async () => {
+    const { runtime, ports } = setup(["inbox:write"]);
+    const files = [
+      { filename: "photo-1.jpg", contentType: "image/jpeg", size: 3, sha256: "a".repeat(64) },
+      { filename: "photo-2.jpg", contentType: "image/jpeg", size: 4, sha256: "b".repeat(64) },
+    ];
+    const result = await runtime.ops.inbox.capture({
+      workspaceId: WS,
+      markdown: "A caption\n\n![[photo-1.jpg]]\n![[photo-2.jpg]]",
+      title: "A post",
+      type: "post",
+      attachments: files,
+    });
+    const reader = createRuntime({ ...ports, actor: { type: "user", id: "u" } });
+    const { attachments } = await reader.ops.attachment.list({
+      workspaceId: WS,
+      documentId: result.documentId,
+    });
+    expect(attachments.map((a) => a.filename).sort()).toEqual(["photo-1.jpg", "photo-2.jpg"]);
+    expect(attachments.every((a) => a.documentId === result.documentId)).toBe(true);
+    // The narrow scope still cannot record a file on its own.
+    const direct = runtime.ops.attachment.create({
+      workspaceId: WS,
+      documentId: null,
+      ...files[0]!,
+    });
+    await expect(direct).rejects.toThrow("requires docs:write");
+  });
+
+  it("refuses attachments without a title, more than 20, or with the same name twice", async () => {
+    const { runtime, ports } = setup();
+    const file = { filename: "a.jpg", contentType: "image/jpeg", size: 1, sha256: "c".repeat(64) };
+    await expect(
+      runtime.ops.inbox.capture({ workspaceId: WS, markdown: "x", attachments: [file] }),
+    ).rejects.toThrow("Attachments need a title");
+    await expect(
+      runtime.ops.inbox.capture({
+        workspaceId: WS,
+        markdown: "x",
+        title: "T",
+        attachments: [file, { ...file, filename: "A.JPG" }],
+      }),
+    ).rejects.toThrow("unique");
+    await expect(
+      runtime.ops.inbox.capture({
+        workspaceId: WS,
+        markdown: "x",
+        title: "T",
+        attachments: Array.from({ length: 21 }, (_, i) => ({ ...file, filename: `${i}.jpg` })),
+      }),
+    ).rejects.toThrow();
+    expect(ports.state.oplog).toEqual([]);
+  });
+
+  it("adds the post option to an inbox made before it existed", async () => {
+    const { runtime } = setup();
+    const first = await runtime.ops.inbox.capture({ workspaceId: WS, markdown: "x", title: "A" });
+    const type = (await runtime.ops.database.get({ id: first.inboxId })).properties.find(
+      (p) => p.key === "Type",
+    )!;
+    const post = type.config.options!.find((o) => o.name === "post")!;
+    // An older inbox: its Type select has no post option.
+    await runtime.ops.database.deleteOption({ propertyId: type.id, optionId: post.id });
+
+    const result = await runtime.ops.inbox.capture({
+      workspaceId: WS,
+      markdown: "y",
+      title: "B",
+      type: "post",
+    });
+    const after = (await runtime.ops.database.get({ id: first.inboxId })).properties.find(
+      (p) => p.key === "Type",
+    )!;
+    expect(after.config.options!.filter((o) => o.name === "post")).toMatchObject([
+      { color: "pink" },
+    ]);
+    const page = await runtime.ops.doc.get({ id: result.documentId });
+    expect(page.document.properties).toMatchObject({ Type: "post" });
+    // The next capture leaves the options alone.
+    await runtime.ops.inbox.capture({ workspaceId: WS, markdown: "z", title: "C", type: "post" });
+    const again = (await runtime.ops.database.get({ id: first.inboxId })).properties.find(
+      (p) => p.key === "Type",
+    )!;
+    expect(again.config.options).toHaveLength(CAPTURE_TYPES.length);
   });
 
   it("logs its steps for replay, with the ids it minted, and undoes as one", async () => {

@@ -3195,7 +3195,7 @@
       ],
       "operation": "inbox.capture",
       "summary": "Add to the inbox",
-      "description": "Adds to the workspace's inbox, a top-level page named Inbox (made when missing). Without a title the text is appended as a list item, after `time` (e.g. 09:41) when given. With a title it becomes a page in the inbox: the text as its body, `url` as its Link, `type` as its Type and `properties` as its other properties; the first one makes the inbox a collection. Needs only inbox:write, so a capture-only token (a web clipper, an automation) can't read or change anything else. Returns ids only.",
+      "description": "Adds to the workspace's inbox, a top-level page named Inbox (made when missing). Without a title the text is appended as a list item, after `time` (e.g. 09:41) when given. With a title it becomes a page in the inbox: the text as its body, `url` as its Link, `type` as its Type, `properties` as its other properties and `attachments` as its files (stored first; hosted: POST /workspaces/{workspaceId}/inbox/uploads); the first one makes the inbox a collection. Needs only inbox:write, so a capture-only token (a web clipper, an automation) can't read or change anything else. Returns ids only.",
       "readOnly": false,
       "destructive": false,
       "args": [
@@ -3245,6 +3245,14 @@
           "required": false,
           "nullable": false,
           "description": "More properties, by frontmatter key (e.g. Site, Author, Published)."
+        },
+        {
+          "key": "attachments",
+          "name": "attachments",
+          "type": "json",
+          "required": false,
+          "nullable": false,
+          "description": "Files whose bytes are stored. The text shows one with `![[<filename>]]`."
         },
         {
           "key": "time",

@@ -57,7 +57,11 @@ type OperationId, Operations, Registry, AnyOperation, InputOf<O>, ParsedInputOf<
 SCOPES, type Scope, hasScope(granted, scope) // "docs:read" | "docs:write" | "inbox:write";
                                           // docs:write covers inbox:write
 CAPTURE_TYPES, CaptureType                // inbox.capture's `type`: article | selection |
-                                          // bookmark | recipe | video (the inbox's Type options)
+                                          // bookmark | recipe | video | post (the inbox's Type options)
+CaptureAttachment, MAX_CAPTURE_ATTACHMENTS // inbox.capture's `attachments` (≤ 20, titled
+                                          // captures only, filenames unique ignoring case):
+                                          // { filename, contentType, size, sha256 }, bytes
+                                          // stored first (hosted: the core's inbox.prepareUpload)
 encodeClipperKey(c), decodeClipperKey(key) → ClipperConnection | null
                                           // "lydie-clip:" + base64url {v:1, apiUrl, workspaceId,
                                           // token}: the web clipper's key (src/clipper-key.ts)

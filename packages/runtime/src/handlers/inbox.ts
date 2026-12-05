@@ -18,13 +18,14 @@ export function appendTo(body: string, line: string): string {
   return `${trimmed}${separator}${line}\n`;
 }
 
-const TYPE_OPTIONS: readonly { name: CaptureType; color: Color }[] = [
-  { name: "article", color: "blue" },
-  { name: "selection", color: "yellow" },
-  { name: "bookmark", color: "gray" },
-  { name: "recipe", color: "orange" },
-  { name: "video", color: "red" },
-];
+const TYPE_COLORS: Record<CaptureType, Color> = {
+  article: "blue",
+  selection: "yellow",
+  bookmark: "gray",
+  recipe: "orange",
+  video: "red",
+  post: "pink",
+};
 
 // The properties a titled capture fills in, made when the inbox becomes a collection. Keys are the
 // frontmatter keys; Link is the key connectors match pages by.
@@ -34,21 +35,25 @@ export const INBOX_PROPERTIES = [
     name: "Type",
     type: "select",
     key: "Type",
-    config: { options: TYPE_OPTIONS },
+    config: {
+      options: Object.entries(TYPE_COLORS).map(([name, color]) => ({ name, color })),
+    },
   },
   { name: "Site", type: "text", key: "Site" },
   { name: "Captured", type: "createdTime" },
 ] as const;
 
-// An inbox made before a type existed lacks its option; a row's value alone would show unstyled.
-async function addTypeOption(ctx: MutationContext, inboxId: string, type: CaptureType) {
-  const database = await ctx.tx.databases?.get(inboxId);
-  if (!database || database.deletedAt) return;
-  const properties = await ctx.tx.databases!.properties(inboxId);
-  const property = properties.find((p) => p.key === "Type" && p.type === "select");
+// An inbox made before a capture type existed lacks its option, and doc.create does not add
+// options (database.setValues would), so the value would show as an uncoloured stray.
+async function ensureTypeOption(ctx: MutationContext, inboxId: string, type: CaptureType) {
+  const property = (await ctx.tx.databases?.properties(inboxId))?.find(
+    (p) => p.key === "Type" && p.type === "select",
+  );
   if (!property || property.config.options?.some((o) => o.name === type)) return;
-  const color = TYPE_OPTIONS.find((o) => o.name === type)?.color ?? "default";
-  await ctx.exec("database.addOption", { propertyId: property.id, option: { name: type, color } });
+  await ctx.exec("database.addOption", {
+    propertyId: property.id,
+    option: { name: type, color: TYPE_COLORS[type] },
+  });
 }
 
 export const inboxHandlers: Handlers<Operations> = {
@@ -69,7 +74,8 @@ export const inboxHandlers: Handlers<Operations> = {
     if (input.title) {
       // The inbox becomes a collection once. One that was a collection and was turned back into a
       // page (a database row with deletedAt) stays a page: that was someone's choice.
-      if (ctx.tx.databases && !(await ctx.tx.databases.get(inbox.id))) {
+      const database = await ctx.tx.databases?.get(inbox.id);
+      if (ctx.tx.databases && !database) {
         await ctx.exec("database.create", {
           workspaceId: input.workspaceId,
           documentId: inbox.id,
@@ -79,8 +85,8 @@ export const inboxHandlers: Handlers<Operations> = {
           databaseId: inbox.id,
           add: INBOX_PROPERTIES.map((p) => ({ ...p })),
         });
-      } else if (input.type) {
-        await addTypeOption(ctx, inbox.id, input.type);
+      } else if (database && !database.deletedAt && input.type) {
+        await ensureTypeOption(ctx, inbox.id, input.type);
       }
       const properties = {
         ...input.properties,
@@ -94,6 +100,13 @@ export const inboxHandlers: Handlers<Operations> = {
         markdown: input.markdown.endsWith("\n") ? input.markdown : `${input.markdown}\n`,
         ...(Object.keys(properties).length ? { properties } : {}),
       })) as Document;
+      for (const file of input.attachments ?? []) {
+        await ctx.exec("attachment.create", {
+          workspaceId: input.workspaceId,
+          documentId: page.id,
+          ...file,
+        });
+      }
       return { inboxId: inbox.id, documentId: page.id, created: true };
     }
 

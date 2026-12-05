@@ -416,6 +416,11 @@ export type HostedOperations = {
     input: { id: Uuid } & { teamspaceId: string | null; sortKey?: SortKey };
     output: Document;
   };
+  // POST /workspaces/{workspaceId}/inbox/uploads: Get an upload URL for a file to capture
+  "inbox.prepareUpload": {
+    input: { workspaceId: WorkspaceId } & { contentType: string; size: number; sha256: string };
+    output: { upload: BlobUpload | null; maxBytes: number };
+  };
   // POST /invitations/accept: Accept an invitation
   "invitation.accept": {
     input: { token: string };
