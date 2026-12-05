@@ -5,7 +5,15 @@ import { inboxCapture } from "@lydie/contract";
 import type { Clip } from "./clip/build.ts";
 import { captureInput } from "./connection.ts";
 import type { CopyOptions, FetchedImage, ImageFetcher } from "./images.ts";
-import { copyImages, MAX_IMAGES, remoteImages, sha256, sniffImageType } from "./images.ts";
+import {
+  copyImages,
+  copyImagesTo,
+  MAX_IMAGES,
+  remoteImages,
+  sha256,
+  sniffImageType,
+  UploadsRefused,
+} from "./images.ts";
 
 const connection = {
   apiUrl: "https://api.example.com",
@@ -274,6 +282,38 @@ describe("copyImages", () => {
       connection,
       original,
       options({ fetchImage: images({}).fetchImage, fetcher: server().fetcher }),
+    );
+    expect(result).toBe(original);
+  });
+});
+
+describe("copyImagesTo", () => {
+  it("stores the bytes wherever the store puts them, and keeps what it can't take linked", async () => {
+    const a = "https://cdn.example.com/a.jpg";
+    const b = "https://cdn.example.com/b.jpg";
+    const stored: string[] = [];
+    const result = await copyImagesTo(
+      async (image) => {
+        if (image.bytes.at(-1) === 2) return false;
+        stored.push(image.sha256);
+        return true;
+      },
+      clip(`![](${a})\n\n![](${b})`),
+      options({ fetchImage: images({ [a]: jpeg(1), [b]: jpeg(2) }).fetchImage }),
+    );
+    expect(result.markdown).toBe(`![[mossandfern-CAR0usel1-1.jpg]]\n\n![](${b})`);
+    expect(result.attachments?.map((x) => x.sha256)).toEqual(stored);
+  });
+
+  it("a store that takes no files leaves the clip as it was", async () => {
+    const a = "https://cdn.example.com/a.jpg";
+    const original = clip(`![](${a})`);
+    const result = await copyImagesTo(
+      async () => {
+        throw new UploadsRefused();
+      },
+      original,
+      options({ fetchImage: images({ [a]: jpeg(1) }).fetchImage }),
     );
     expect(result).toBe(original);
   });
