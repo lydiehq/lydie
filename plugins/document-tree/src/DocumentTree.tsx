@@ -10,6 +10,8 @@ import {
   linkMode,
   moveToTrash,
   runDocumentMenuAction,
+  selectionActions,
+  selectionMenuItems,
   useActiveTab,
   useApp,
   useBackend,
@@ -21,7 +23,6 @@ import {
 } from "@lydie/plugin-api";
 import type {
   ChildEntry,
-  DocumentRef,
   DocumentTreeDropTarget,
   DocumentTreeProps,
   OpenGesture,
@@ -44,11 +45,10 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStor
 import type { DragEvent, KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from "react";
 
 import { DocHoverCard } from "./DocHoverCard.tsx";
-import { placements, rangeIds, topmost, withinAny } from "./selection.ts";
+import { placements, rangeIds, refOf, selectionOf, topmost, withinAny } from "./selection.ts";
 import { SyncingRows, useAwaitingFirstSync } from "./SyncingRows.tsx";
 import { createTreeModel } from "./tree-model.ts";
 import type { DocRow, TreeModel, TreeRow, ViewRow } from "./tree-model.ts";
-import { publishSelection } from "./tree-selection.ts";
 
 // The slot of one row: v1's 30 px row and the 2 px between rows.
 export const ROW_HEIGHT = 32;
@@ -122,12 +122,6 @@ function setDragBadge(transfer: DataTransfer, text: string) {
 const EMPTY: ReadonlySet<string> = new Set();
 
 const isDoc = (row: TreeRow | undefined): row is DocRow => row?.kind === "doc";
-
-const refOf = (doc: ChildEntry): DocumentRef => ({
-  id: doc.id,
-  title: doc.title,
-  parentId: doc.parentId,
-});
 
 const DROP_LINE = "pointer-events-none absolute right-1 h-0.5 rounded-full bg-gray-950/40";
 
@@ -487,18 +481,9 @@ export function DocumentTree(props: DocumentTreeProps) {
     if (await moveToTrash(app, top, { total: all.length, scope: historyScope() })) clearSelection();
   };
 
-  // The palette offers to trash a selection of several (`document-tree.trashSelection`).
   useEffect(() => {
-    const all = rows.filter((r): r is DocRow => isDoc(r) && selected.has(r.id)).map((r) => r.doc);
-    if (all.length < 2) return;
-    const top = topmost(rows, selected);
-    const scope = tabId ?? app.historyScope();
-    return publishSelection(app, {
-      count: all.length,
-      trash: async () => {
-        if (await moveToTrash(app, top, { total: all.length, scope })) setSelected(EMPTY);
-      },
-    });
+    const selection = selectionOf(rows, selected, tabId, () => setSelected(EMPTY));
+    if (selection) return app.documentSelection.publish(selection);
   }, [app, rows, selected, tabId]);
 
   const rename = async (doc: ChildEntry, title: string) => {
@@ -682,28 +667,31 @@ export function DocumentTree(props: DocumentTreeProps) {
     setMenu({ doc, x, y });
   };
 
+  // The menu on a row of a selection of several is the selection's, the same as the palette's.
+  const selectionActionsOf = (doc: ChildEntry) => {
+    const selection = selected.has(doc.id)
+      ? selectionOf(rows, selected, tabId, clearSelection)
+      : null;
+    return selection && selectionActions(selection, menuItems, app);
+  };
+
   const contextItems = (doc: ChildEntry): ContextMenuItem[] => {
-    const { all } = targetsOf(doc);
-    if (all.length > 1) {
-      return [
-        { id: "open-tab", label: `Open ${all.length} in new tabs` },
-        { type: "separator", id: "s2" },
-        { id: "delete", label: `Move ${all.length} documents to trash`, danger: true },
-      ];
-    }
-    return documentMenuItems(refOf(doc), menuItems);
+    const actions = selectionActionsOf(doc);
+    return actions ? selectionMenuItems(actions) : documentMenuItems(refOf(doc), menuItems);
   };
 
   const onMenuAction = (doc: ChildEntry, action: string) => {
-    const targets = targetsOf(doc);
+    const actions = selectionActionsOf(doc);
+    if (actions) {
+      void actions.find((a) => a.id === action)?.run();
+      return;
+    }
     const builtIn = runDocumentMenuAction(action, refOf(doc), menuItems, app);
-    if (builtIn === "open-tab") {
-      // The first comes to the front, the rest open behind it.
-      targets.all.forEach((d, i) => app.openDoc(d.id, { mode: i === 0 ? "tab" : "background" }));
-    } else if (builtIn === "open-split") app.openDoc(doc.id, { mode: "split" });
+    if (builtIn === "open-tab") app.openDoc(doc.id, { mode: "tab" });
+    else if (builtIn === "open-split") app.openDoc(doc.id, { mode: "split" });
     else if (builtIn === "new-child") void createIn(doc.id);
     else if (builtIn === "rename") setRenamingId(doc.id);
-    else if (builtIn === "delete") void remove(targets);
+    else if (builtIn === "delete") void remove(targetsOf(doc));
   };
 
   const endDrop = {

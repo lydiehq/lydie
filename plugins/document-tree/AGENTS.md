@@ -35,9 +35,12 @@ documents inside or a database; empty pages go at once). Delete, "Move to trash"
 documents only: subtrees go along), in one `backend.transaction`, so one undo reverts it. The "moved to trash" toast names the undo
 shortcut and has an Undo button, which restores those documents (`doc.restore`, one transaction)
 instead of popping the undo stack, which may hold newer steps by then. While a tree has two or
-more selected, the palette lists `document-tree.trashSelection` (titled "Delete selected
-documents", shown as "Move N documents to trash"), which does the same: each tree publishes its
-selection to `tree-selection.ts` (per app, the latest wins) and withdraws it when it clears. A multi-drag carries
+more selected rows on screen it publishes them as the app's `documentSelection` (`selectionOf` in
+`selection.ts`: every selected document, the topmost, the tree's tab as undo scope, a `clear`) and
+withdraws it when the selection clears. The context menu on a row of that selection and the
+command palette list the same actions, `selectionActions` from `@lydie/plugin-api`: open them in
+new tabs, the `documentMenu` items with `many`, move them to the trash. A menu on a row outside
+the selection clears it and is that row's own menu. A multi-drag carries
 `application/x-lydie-doc-ids`; `DRAG_TYPES.doc` stays the grabbed row, so a tab group opens that one; keyboard per the ARIA tree pattern with aria-activedescendant (Shift+F10 or the menu key for the context menu). The open document is revealed: its folders open and its row scrolls into view (`model.reveal`, only when it lives in this tree). The marked row is where the tab is going (`TabInfo.opening ?? path`), so a press or a new page is marked at once while the page on screen waits for the next one's data; reveal follows the page on screen. New pages go through `createAndOpen`, so a new top row is the marked one from its first frame, not the page that was open, which just moved down a row (Favorites mark the same way). The focus ring shows only while the tree has keyboard focus. The empty state's button and the "+" beside the "Documents" title (shown on hover, as in v1) run `core.newDocument`, so the "New documents" setting applies. The palette command `document-tree.collapseAll` ("Collapse all documents") closes all folders in every tree on screen (`collapseAllTrees` in `tree-model.ts`); it has no sidebar button.
 
 Collections (LYD-426): a collection stays in the tree where it lives (the tree matches the
@@ -56,7 +59,10 @@ when a page becomes a collection, reveal), `DocumentTree.test.tsx` ("collections
 Favorites (`favorites.ts`, `Favorites.tsx`): "Add to favorites" / "Remove from favorites", a
 `documentMenu` contribution (label by state), so it shows in every document menu (the rows' menu,
 Home's, the page's •••), and the document-scoped command `document-tree.toggleFavorite` (same id,
-so the palette lists it once, titled by state through its `paletteTitle`). They are kept per device and
+so the palette lists it once, titled by state through its `paletteTitle`). For a selection of
+several (its `many`) it is "Add N documents to favorites", or "Remove N documents from favorites"
+when every one is a favorite already; it changes them in one write (`setAll`) and says so in a
+toast. They are kept per device and
 workspace in `app.storage` (key `favorites:<workspaceId>`, in the order added), not
 synced, so there is no operation behind them. The "Favorites" sidebar section (order 9, above the
 documents; its title is the sidebar's) lists the ones that are live documents (a trashed one is left out and returns when

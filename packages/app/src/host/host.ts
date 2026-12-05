@@ -18,6 +18,7 @@ import type {
   CommandInfo,
   ContributionKind,
   Contributions,
+  DocumentSelection,
   HostBridge,
   HostServices,
   OpenOptions,
@@ -205,6 +206,7 @@ export function createHost(options: HostOptions): Host {
   const services = carryOnHandoff(options.services, storage, backend.info.workspaceId);
   const toasts = createStore<readonly Toast[]>([]);
   const confirms = createStore<readonly ConfirmRequest[]>([]);
+  const selections = createStore<readonly DocumentSelection[]>([]);
   const tabTints = createStore<ReadonlyMap<string, TabTint>>(new Map());
   const pluginErrors = createStore<readonly { pluginId: string; error: Error }[]>([]);
   const closed: { path: TabPath; state: TabState; groupId: string }[] = [];
@@ -683,6 +685,14 @@ export function createHost(options: HostOptions): Host {
     overlays: {
       open: (id, props) => overlay.set({ id, props }),
       close: (id) => overlay.set((current) => (current?.id === id ? null : current)),
+    },
+    documentSelection: {
+      get: () => selections.get().at(-1) ?? null,
+      subscribe: selections.subscribe,
+      publish(selection) {
+        selections.set((list) => [...list, selection]);
+        return () => selections.set((list) => list.filter((s) => s !== selection));
+      },
     },
     panels: {
       toggle(side) {

@@ -7,11 +7,13 @@ import { favoritesOf, watchFavoriteDocs } from "./favorites.ts";
 function fakeApp(subscribable: boolean) {
   const values = new Map<string, unknown>();
   const listeners = new Map<string, Set<() => void>>();
+  let writes = 0;
   const app = {
     backend: { info: { workspaceId: "ws" } },
     storage: {
       get: (key: string) => values.get(key) ?? null,
       set(key: string, value: unknown) {
+        writes++;
         values.set(key, value);
         for (const listener of listeners.get(key) ?? []) listener();
       },
@@ -26,7 +28,7 @@ function fakeApp(subscribable: boolean) {
         : {}),
     },
   } as unknown as AppApi;
-  return { app, values };
+  return { app, values, writes: () => writes };
 }
 
 describe("favorites", () => {
@@ -46,6 +48,28 @@ describe("favorites", () => {
       expect(values.get("favorites:ws")).toEqual(["b"]);
       expect(calls).toBe(3);
       expect(favoritesOf(app)).toBe(favorites);
+      off();
+    });
+  }
+
+  for (const subscribable of [true, false]) {
+    test(`setAll adds the missing ones after the others and removes them all, one write each (storage.subscribe: ${subscribable})`, () => {
+      const { app, values, writes } = fakeApp(subscribable);
+      values.set("favorites:ws", ["b", "x"]);
+      const favorites = favoritesOf(app);
+      let calls = 0;
+      const off = favorites.subscribe(() => calls++);
+
+      favorites.setAll(["a", "b", "c"], true);
+      expect(favorites.ids()).toEqual(["b", "x", "a", "c"]);
+      expect(writes()).toBe(1);
+      expect(calls).toBe(1);
+
+      favorites.setAll(["a", "b", "c"], false);
+      expect(favorites.ids()).toEqual(["x"]);
+      expect(values.get("favorites:ws")).toEqual(["x"]);
+      expect(writes()).toBe(2);
+      expect(calls).toBe(2);
       off();
     });
   }

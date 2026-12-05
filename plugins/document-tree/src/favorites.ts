@@ -8,6 +8,8 @@ export type Favorites = {
   has: (id: string) => boolean;
   // Returns whether the document is a favorite afterwards.
   toggle: (id: string) => boolean;
+  // Makes all of them favorites, or none of them, in one write.
+  setAll: (ids: readonly string[], on: boolean) => void;
 };
 
 const stores = new WeakMap<AppApi, Favorites>();
@@ -40,6 +42,11 @@ export function favoritesOf(app: AppApi): Favorites {
       app.storage.set(key, on ? [...ids, id] : ids.filter((other) => other !== id));
       if (!watched) changed();
       return on;
+    },
+    setAll(changing, on) {
+      const kept = ids.filter((id) => !changing.includes(id));
+      app.storage.set(key, on ? [...ids, ...changing.filter((id) => !ids.includes(id))] : kept);
+      if (!watched) changed();
     },
   };
   stores.set(app, favorites);
