@@ -165,7 +165,8 @@ export function descriptionNodes(video: VideoData, chapters: Chapter[]): Node[] 
     }
     // "Listen on Spotify:" with its link on the next line reads as one line.
     const previous = kept.at(-1);
-    if (previous?.endsWith(":") && /^https?:\/\/\S+$/.test(line)) {
+    const bareUrl = (value = "") => /^https?:\/\/\S+$/.test(value);
+    if (previous?.endsWith(":") && bareUrl(line) && !bareUrl(lines[i + 1])) {
       kept[kept.length - 1] = `${previous} ${line}`;
       continue;
     }
