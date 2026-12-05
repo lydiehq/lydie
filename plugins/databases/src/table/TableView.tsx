@@ -1069,6 +1069,8 @@ export function TableView({ flow = false }: { flow?: boolean }) {
 
   const onHeaderPointerDown = (col: number, event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || (event.target as HTMLElement).closest("[data-resize-handle]")) return;
+    // Presses in the property's menu come here too (React events follow the tree, not the DOM).
+    if (!event.currentTarget.contains(event.target as Node)) return;
     const state = store.getState();
     if (event.shiftKey || event.metaKey || event.ctrlKey) {
       // Whole columns; the property menu stays closed.

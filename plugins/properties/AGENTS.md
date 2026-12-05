@@ -35,7 +35,7 @@ A `documents` header slot (`properties`), hidden on collection pages. Four situa
 
 - **A page in a collection** (its parent is a database): the collection's properties in order;
   values through `database.setValues`; "+ Add property" (`database.addProperty`, with the
-  catalogue below), rename, change type, delete from each property's menu. Computed values
+  catalogue below), rename, change type, edit options (the shared `OptionList`), delete from each property's menu. Computed values
   (relation titles, rollups, formulas) come from a view query filtered to the page's title.
   Frontmatter keys the collection does not list (`strayEntries`) show in a quiet group at the
   bottom, "Not in {Collection}", with inferred types, editable, renamable and removable by key

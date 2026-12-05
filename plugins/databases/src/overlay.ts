@@ -3,7 +3,7 @@
 // saves them for everyone. The overlay keeps only the keys that differ from the saved view, so a
 // view saved underneath (by someone else) shows through everywhere the overlay has no opinion.
 // Pure functions; `context.tsx` stores overlays with `app.storage`.
-import type { ViewConfig } from "@lydie/plugin-api/databases";
+import type { DatabaseProperty, ViewConfig } from "@lydie/plugin-api/databases";
 
 export const OVERLAY_KEYS = [
   "filter",
@@ -39,6 +39,24 @@ export function sameJson(a: unknown, b: unknown): boolean {
   const keys = new Set([...Object.keys(ra), ...Object.keys(rb)]);
   for (const key of keys) if (!sameJson(ra[key], rb[key])) return false;
   return true;
+}
+
+// Options whose name changed between two versions of a collection's properties.
+export function renamedOptions(
+  before: readonly DatabaseProperty[],
+  after: readonly DatabaseProperty[],
+): { propertyId: string; from: string; to: string }[] {
+  if (before === after) return [];
+  const old = new Map(before.map((p) => [p.id, p]));
+  return after.flatMap((p) => {
+    const options = old.get(p.id)?.config.options;
+    if (!options || options === p.config.options) return [];
+    const names = new Map(options.map((o) => [o.id, o.name]));
+    return (p.config.options ?? []).flatMap((o) => {
+      const from = names.get(o.id);
+      return from !== undefined && from !== o.name ? [{ propertyId: p.id, from, to: o.name }] : [];
+    });
+  });
 }
 
 // The overlay's keys that still differ from the saved config (stored values are untrusted).

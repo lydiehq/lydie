@@ -224,9 +224,9 @@ test("writes pages, links, collections, values and files", async () => {
   expect([...byName.keys()]).toEqual(["Task", "Status", "Project", "Estimate", "Due", "Files"]);
   expect(byName.get("Status")?.config.options?.map((o) => [o.name, o.color])).toEqual([
     ["Not started", "gray"],
-    ["Done", "green"],
-    // A value that was not an option becomes one, coloured by the collection.
+    // A value that was not an option becomes one, coloured by the collection, last in To-do.
     ["Blocked", expect.any(String)],
+    ["Done", "green"],
   ]);
   expect(byName.get("Project")?.config.relation?.databaseId).toBe(ids.projects);
 

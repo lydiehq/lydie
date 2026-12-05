@@ -3,6 +3,7 @@
 // and the actions that go through operations.
 import { useApp, useBackend, useDeviceSetting, useOps, useQuery, useTab } from "@lydie/plugin-api";
 import type { OpenGesture, TransactionOps } from "@lydie/plugin-api";
+import { renameOptionInView } from "@lydie/plugin-api/databases";
 import type {
   DatabaseDefinition,
   DatabaseView,
@@ -12,7 +13,7 @@ import type {
   ViewConfig,
   ViewRow,
 } from "@lydie/plugin-api/databases";
-import { createContext, use, useEffect, useMemo, useState } from "react";
+import { createContext, use, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { groupedValues, groupMoveValues, impliedValues } from "./implied.ts";
@@ -23,6 +24,7 @@ import {
   overlayStorageKey,
   patchOverlay,
   pruneOverlay,
+  renamedOptions,
 } from "./overlay.ts";
 import type { ViewOverlay } from "./overlay.ts";
 import { usePeek } from "./peek.ts";
@@ -172,6 +174,18 @@ export function ViewProvider({
     templates,
     definition.database.config.defaultTemplateId,
   );
+  // An option renamed while the view is open is renamed in this device's changes too, as the
+  // operation does in the saved view: a personal "Status is Done" keeps its pages.
+  const known = useRef(definition.properties);
+  useEffect(() => {
+    const before = known.current;
+    known.current = definition.properties;
+    const stored = pruneOverlay(savedView.config, app.storage.get(overlayKey));
+    let next = stored;
+    for (const { propertyId, from, to } of renamedOptions(before, definition.properties))
+      next = renameOptionInView(next, propertyId, from, to);
+    if (next !== stored) app.storage.set(overlayKey, next);
+  }, [app, overlayKey, savedView.config, definition.properties]);
   const value = useMemo<ViewContextValue>(() => {
     const fail = (title: string) => (error: unknown) =>
       app.notify({

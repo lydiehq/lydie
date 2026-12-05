@@ -42,6 +42,7 @@ export const OPTIMISTIC_OPS: ReadonlySet<string> = new Set([
   "database.updateView",
   "database.renameView",
   "database.renameProperty",
+  "database.moveOption",
 ]);
 
 type RenameInput = { id: string; title: string };
@@ -256,7 +257,7 @@ export function viewPatcher(
   };
 }
 
-// A database's definition: view settings, view and property renames.
+// A database's definition: view settings, view and property renames, the order of options.
 const definitionPatcher: Patcher<DatabaseDefinition> = (rows, op, raw) => {
   const def = rows[0];
   if (!def) return null;
@@ -280,6 +281,16 @@ const definitionPatcher: Patcher<DatabaseDefinition> = (rows, op, raw) => {
     const properties = [...def.properties];
     properties[index] = { ...properties[index]!, name: input.name };
     return [{ ...def, properties }];
+  }
+  if (op === "database.moveOption") {
+    const move = raw as { propertyId: string; optionId: string; index: number };
+    const property = def.properties.find((p) => p.id === move.propertyId);
+    const option = property?.config.options?.find((o) => o.id === move.optionId);
+    if (!property || !option) return null;
+    const options = property.config.options!.filter((o) => o !== option);
+    options.splice(move.index, 0, option);
+    const moved = { ...property, config: { ...property.config, options } };
+    return [{ ...def, properties: def.properties.map((p) => (p === property ? moved : p)) }];
   }
   return null;
 };
