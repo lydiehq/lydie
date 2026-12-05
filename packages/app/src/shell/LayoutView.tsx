@@ -1284,13 +1284,13 @@ const TabButton = memo(function TabButton({
                 variant: "ghost",
                 size: "icon-2xs",
                 className: clsx(
-                  // 1px down: level with the title's lowercase, not its capitals.
-                  "absolute right-2 translate-y-px text-gray-500 hover:text-gray-800 active:bg-gray-950/8",
+                  "absolute right-2 text-gray-500 hover:text-gray-800 active:bg-gray-950/8",
                   active ? "opacity-100" : "opacity-0 group-hover/tab:opacity-100",
                 ),
               })}
             >
-              <CloseRegular className={clsx("size-3.5", tabRowIconStroke)} />
+              {/* As in Dia: centred on the title's capitals and as tall as them. */}
+              <CloseRegular className={clsx("size-4", tabRowIconStroke)} />
             </button>
           </WithTooltip>
         )}
