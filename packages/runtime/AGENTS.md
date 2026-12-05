@@ -101,14 +101,16 @@ exportWorkspace({ read, blob? }, workspaceId, { attachmentsFolder?, onEntry?, re
   // one body or attachment at a time (each `read` may be its own transaction). The hosted core runs
   // it over its Postgres ports, so it exports exactly what the caller can read. `rewriteLinks`
   // (@lydie/markdown's, passed in: the runtime does not depend on it) turns links to files by id
-  // (`attachment:<id>`, API URLs; the core passes it) into the files' paths in the folder.
+  // (`attachment:<id>`, API URLs; the core passes it) into the files' paths in the folder, and
+  // embeds of databases by id into their names (`planFolder`'s `databaseLink`).
   // `sections` (contract `FolderSections`) puts top-level documents in a folder per section (the
   // core: per teamspace unless there is one shared space, "Private", "Shared with you").
 zipStream(entries) → ReadableStream<Uint8Array>   // fflate, one entry in memory; text deflated
 exportFilename(name, now) → "Notes 2026-11-15.zip"
 // workspace.export (handlers/workspace.ts): zips exportWorkspace over the query's transaction
 // and hands it to the `exports?: Exports` port of createRuntime ({ save({ workspaceId, filename,
-// data }) → { url, expiresAt }, workspaceName? /* when the workspace has no row here */ }): the
+// data }) → { url, expiresAt }, workspaceName? /* when the workspace has no row here */,
+// rewriteLinks? /* passed to exportWorkspace; the browser's port has it */ }): the
 // zip is named after the workspace's row (`workspaces` port). A blob URL in the browser (apps/web), a save
 // dialog on the desktop, the current directory in the CLI. Without the port it fails `internal`.
 // `ExecuteOptions.onProgress({ done, total })` (`ctx.progress` in query handlers) hears how many

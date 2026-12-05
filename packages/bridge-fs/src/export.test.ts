@@ -317,6 +317,32 @@ describe("workspace export", () => {
     ]);
   });
 
+  test("embeds of a collection by id name it, unless another note has its name", async () => {
+    const vault = await openTestVault(fixtureVault({}));
+    const ops = vault.runtime.ops;
+    const { tasks, books } = await seed(vault);
+    const notes = (await vault.store.listTree(vault.workspaceId)).find((d) => d.title === "Notes")!;
+    await ops.doc.create({ workspaceId: vault.workspaceId, parentId: notes.id, title: "tasks" });
+    const home = await ops.doc.create({
+      workspaceId: vault.workspaceId,
+      title: "Home",
+      markdown: `![[${books.database.id}.base#Shelf]]\n\n![[${tasks.database.id}.base]]\n`,
+    });
+    await vault.bridge.idle();
+
+    const files = await collect(vault, { rewriteLinks });
+    // "Tasks" is also a page: the name would find that, so the id stays.
+    expect(files["Home.md"]).toBe(
+      `---\nid: ${home.id}\n---\n![[Books.base#Shelf]]\n\n![[${tasks.database.id}.base]]\n`,
+    );
+
+    const copy = join(tempDir(), "copy");
+    for (const [path, data] of Object.entries(files)) writeFixture(copy, path, data);
+    const reopened = await openTestVault(copy);
+    const { links } = await reopened.runtime.ops.doc.outgoingLinks({ id: home.id });
+    expect(links.map((l) => l.target?.id)).toEqual([books.database.id, tasks.database.id]);
+  });
+
   test("frontmatter is written as @lydie/markdown writes new files", () => {
     const values = [
       { id: "01900000-0000-0000-0000-00000000000a", title: "x" },

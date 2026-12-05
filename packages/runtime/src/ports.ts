@@ -29,6 +29,8 @@ import type {
   ViewWindow,
 } from "@lydie/contract";
 
+import type { RewriteLinks } from "./export.ts";
+
 // Ports are domain-level on purpose: the runtime never sees SQL. `@lydie/store` implements them over
 // SQLite, `./memory` over plain objects, and the core implements them over Postgres.
 //
@@ -528,4 +530,6 @@ export type Exports = {
   }): Promise<{ url: string | null; expiresAt: string | null }>;
   // The workspace's name, for the file name.
   workspaceName?(workspaceId: string): string | null;
+  // @lydie/markdown's `rewriteLinks`, for `ExportOptions.rewriteLinks`.
+  rewriteLinks?: RewriteLinks;
 };

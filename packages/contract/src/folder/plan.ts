@@ -21,6 +21,7 @@ import { toBase } from "../database/base-file.ts";
 import type { DatabaseDefinition, DatabaseProperty } from "../database/entities.ts";
 import { toFileValue } from "../database/values.ts";
 import type { Attachment, Document, Properties } from "../entities.ts";
+import { normalizeId } from "../ids.ts";
 import {
   attachmentIdIn,
   baseDefinitionOf,
@@ -74,6 +75,11 @@ export type FolderPlan = {
   // (`attachmentIdIn`): its vault path in a wikilink or embed, the path relative to the note in a
   // Markdown link or image. undefined for other links and attachments that are not in the folder.
   attachmentLink(documentId: string, link: { kind: string; target: string }): string | undefined;
+  // What an embed of a database by id (`![[<id>.base]]`, as pages outside a folder write them)
+  // names instead: `<Name>.base`, as the bridge and Obsidian write it. undefined for other links,
+  // and when another note has that name (the id still finds the database when Lydie opens the
+  // folder; the name would not).
+  databaseLink(link: { kind: string; target: string }): string | undefined;
   // `.lydie/` files. `written`: the SHA-256s whose bytes made it into the folder; rows whose bytes
   // were missing (an upload that never finished) are left out.
   meta(written?: ReadonlySet<string>): { path: string; text: string }[];
@@ -250,9 +256,24 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
   }
   entries.push(...attachmentEntries);
 
+  const nameOf = (key: string) => key.slice(key.lastIndexOf("/") + 1);
+  const notesNamed = new Map<string, number>();
+  for (const key of keys.values()) {
+    const name = nameOf(key).toLowerCase();
+    notesNamed.set(name, (notesNamed.get(name) ?? 0) + 1);
+  }
+
   return {
     entries,
     keyOf: (id) => keys.get(id) ?? null,
+    databaseLink(link) {
+      if (link.kind !== "wikilink" && link.kind !== "embed") return undefined;
+      const m = /^(.+)\.base$/i.exec(link.target.trim());
+      const id = m ? normalizeId(m[1]!) : null;
+      const key = id && databases.has(id) ? keys.get(id) : undefined;
+      if (key === undefined || notesNamed.get(nameOf(key).toLowerCase()) !== 1) return undefined;
+      return baseFileFor(key);
+    },
     attachmentLink(documentId, link) {
       const id = attachmentIdIn(link.target);
       const path = id ? attachmentPaths.get(id) : undefined;

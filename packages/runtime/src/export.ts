@@ -33,14 +33,15 @@ export type ExportOptions = {
   // Called after each entry, for progress.
   onEntry?: (done: number, total: number) => void;
   // Rewrites links to attachments by id (`attachment:<id>`, API URLs, as hosted bodies may have)
-  // to the files in the export. Without it bodies are written as stored.
+  // to the files in the export, and embeds of databases by id to their names. Without it bodies
+  // are written as stored.
   rewriteLinks?: RewriteLinks;
   // A folder per section for the top-level documents (the core: per teamspace, "Private").
   sections?: FolderSections;
 };
 
-// Cheap test before parsing a body for links to attachments by id.
-const MAY_LINK_ATTACHMENT = /attachment:|\/attachments\//;
+// Cheap test before parsing a body for links to rewrite.
+const MAY_LINK_BY_ID = /attachment:|\/attachments\/|\.base/i;
 
 // The files of a workspace in the folder format: every live document the ports return (on the
 // core: what the caller can read), the databases among them and their attachments.
@@ -85,8 +86,11 @@ export async function* exportWorkspace(
         if (entry.optional && markdown === "") break;
         const modified = updatedAt.get(entry.documentId);
         let text = entry.head + markdown;
-        if (options.rewriteLinks && MAY_LINK_ATTACHMENT.test(markdown)) {
-          text = options.rewriteLinks(text, (link) => plan.attachmentLink(entry.documentId, link));
+        if (options.rewriteLinks && MAY_LINK_BY_ID.test(markdown)) {
+          text = options.rewriteLinks(
+            text,
+            (link) => plan.attachmentLink(entry.documentId, link) ?? plan.databaseLink(link),
+          );
         }
         yield { path: entry.path, data: text, ...(modified ? { modified } : {}) };
         break;
