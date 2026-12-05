@@ -237,6 +237,18 @@ export function useWorkspace() {
   return useBackend().info;
 }
 
+// The workspace's name as it is now. `info.workspaceName` is the name the window opened with; a
+// synced workspace renamed since (here or elsewhere) has the new one in its synced row.
+export function useWorkspaceName(): string {
+  const { mode, workspaceId, workspaceName } = useWorkspace();
+  const live = useQuerySelect(
+    "workspace.get",
+    mode === "synced" ? { workspaceId } : null,
+    (state) => state.data[0]?.name ?? null,
+  );
+  return live || workspaceName;
+}
+
 // The workspace's picture as it is now, for `SpaceIcon`'s `image`: synced workspaces only, null
 // for the generated one.
 export function useWorkspaceImage(): string | null {

@@ -1,4 +1,4 @@
-import { definePlugin, useApp, useObservable } from "@lydie/plugin-api";
+import { definePlugin, useApp, useObservable, useWorkspaceName } from "@lydie/plugin-api";
 import { useAccount } from "@lydie/plugin-api/hosted";
 import type { HostedWorkspaceSummary } from "@lydie/plugin-api/hosted";
 import {
@@ -146,6 +146,7 @@ export function HostedBanner() {
   const { api } = useAccount();
   const details = useObservable(api?.sync?.details);
   const lost = useLostAccess();
+  const workspaceName = useWorkspaceName();
   if (!details) return null;
   if (lost && api) {
     const next = lost[0];
@@ -168,8 +169,8 @@ export function HostedBanner() {
           </Button>
         }
       >
-        You no longer have access to {app.workspace.workspaceName}. Changes made here are not saved
-        to it. Pick another workspace from the workspace menu.
+        You no longer have access to {workspaceName}. Changes made here are not saved to it. Pick
+        another workspace from the workspace menu.
       </StatusBanner>
     );
   }

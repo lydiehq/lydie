@@ -5,6 +5,7 @@ import {
   useStatus,
   useWorkspace,
   useWorkspaceImage,
+  useWorkspaceName,
 } from "@lydie/plugin-api";
 import { useAccount } from "@lydie/plugin-api/hosted";
 import {
@@ -34,6 +35,7 @@ function WorkspacePicture() {
   const app = useApp();
   const workspace = useWorkspace();
   const image = useWorkspaceImage();
+  const name = useWorkspaceName();
   const { api, state } = useAccount();
   const me = state.status === "signed-out" ? null : state.user.id;
   const role = useQuerySelect(
@@ -47,7 +49,7 @@ function WorkspacePicture() {
   return (
     <SettingsCardBlock data-testid="workspace-picture">
       <AvatarEditor
-        seed={workspace.workspaceName}
+        seed={name}
         image={saved && saved.over === image ? saved.image : image}
         shape="squircle"
         title="Picture"
@@ -82,6 +84,7 @@ function WorkspacePicture() {
 export function GeneralPage() {
   const app = useApp();
   const workspace = useWorkspace();
+  const name = useWorkspaceName();
   const status = useStatus();
   const { api } = useAccount();
   const [theme, setTheme] = useDeviceSetting<Theme>(PREFS.theme, DEFAULTS.theme);
@@ -112,14 +115,14 @@ export function GeneralPage() {
             description={
               rename
                 ? hosted
-                  ? "Everyone in the workspace sees it. Applies when the window reopens."
+                  ? "Everyone in the workspace sees it."
                   : "Applies when the window reopens."
                 : "This workspace's name is set by its folder."
             }
           >
             <SettingsTextInput
               id="settings-workspace-name"
-              value={workspace.workspaceName}
+              value={name}
               required
               disabled={!rename}
               onSave={async (name) => {
