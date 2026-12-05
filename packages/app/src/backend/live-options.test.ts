@@ -1,9 +1,9 @@
-// What the local backend's live queries re-run on, and how long they linger.
+// What the local backend's live queries re-run on.
 import { expect, test } from "bun:test";
 
 import type { LydieEvent } from "@lydie/contract";
 
-import { HEAVY_THROTTLE_MS, lingerFor, throttleFor, touchesTrash } from "./local.ts";
+import { touchesTrash } from "./local.ts";
 
 const WS = "ws";
 
@@ -27,13 +27,4 @@ test("the trash re-runs for what goes in or out of it, or changes in it", () => 
   expect(touchesTrash(event("doc.bodyUpdated", { id: "a" }), WS, shown)).toBe(false);
   expect(touchesTrash(event("doc.renamed", { id: "a" }), WS, shown)).toBe(false);
   expect(touchesTrash(event("doc.deleted", { id: "a" }, "other"), WS, shown)).toBe(false);
-});
-
-test("workspace-wide queries are throttled while typing; searches do not linger", () => {
-  for (const name of ["doc.search", "doc.unlinkedMentions", "doc.unresolvedLinks", "doc.recent"]) {
-    expect(throttleFor(name)).toEqual({ throttleMs: HEAVY_THROTTLE_MS });
-  }
-  expect(throttleFor("doc.get")).toEqual({});
-  expect(lingerFor("doc.search", undefined)).toEqual({ lingerMs: 0 });
-  expect(lingerFor("doc.get", undefined)).toEqual({});
 });

@@ -34,7 +34,7 @@ Licence: AGPL-3.0-only.
 
 ## Tests
 
-`bun test`: `pending.test.ts`, `contents.test.ts`.
+`bun test`: `pending.test.ts`.
 
 ## Not yet
 

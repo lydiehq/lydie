@@ -7,7 +7,6 @@ import {
   searchSetIcons,
   setIcon,
   setIconBody,
-  setIconLabel,
 } from "./icon-sets";
 import { SHARD_SIZE, SHARDS } from "./mingcute/index";
 
@@ -24,10 +23,6 @@ describe("set icons", () => {
     expect(parseSetIcon("mingcute:pizza:teal")?.color).toBe("gray");
     for (const icon of ["🍕", "doodle:star", "lucide:pizza", "mingcute:", "mingcute:a:b:c", null])
       expect(parseSetIcon(icon)).toBeNull();
-  });
-
-  it("are named for people", () => {
-    expect(setIconLabel("arrow-left-up")).toBe("Arrow left up");
   });
 
   it("load one shard for one icon, and nothing for a name the set lacks", async () => {

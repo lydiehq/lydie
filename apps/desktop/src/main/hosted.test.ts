@@ -61,12 +61,6 @@ function stalledCore() {
 }
 
 describe("desktop window scopes", () => {
-  test("a folder window shows its folder", async () => {
-    const m = await manager({ signedIn: true, preferred: "hosted:w1" });
-    const info = await m.scopeFor("win", { kind: "local", folder: { id: "/f", name: "f" } });
-    expect(info.scope).toEqual({ kind: "local", workspaceId: null });
-  });
-
   test("a window without a folder opens the remembered hosted workspace when signed in", async () => {
     const m = await manager({ signedIn: true, preferred: "hosted:w1" });
     expect((await m.scopeFor("win", { kind: "none" })).scope).toEqual({

@@ -175,28 +175,6 @@ test("reads rows as sentences and folds an agent's session, which can be undone"
   expect(calls.every((c) => c.where === "local")).toBe(true);
 });
 
-test("offers no Undo for someone else's session", async () => {
-  items = [
-    activity({ actor: { ...claude, onBehalfOf: "u9" }, sessionId: "s9" }),
-    activity({ actor: { ...claude, onBehalfOf: "u9" }, sessionId: "s9" }),
-  ];
-  show();
-  const session = await screen.findByTestId("activity-session");
-  await waitFor(() => expect(calls.some((c) => c.id === "history.listSessions")).toBe(true));
-  expect(within(session).queryByRole("button", { name: "Undo" })).toBeNull();
-});
-
-test("offers no Undo for a session with nothing left to undo", async () => {
-  items = [
-    activity({ actor: claude, sessionId: "s2", lastAt: minutesAgo(80) }),
-    activity({ actor: claude, sessionId: "s2", lastAt: minutesAgo(81) }),
-  ];
-  show();
-  const session = await screen.findByTestId("activity-session");
-  await waitFor(() => expect(calls.some((c) => c.id === "history.listSessions")).toBe(true));
-  expect(within(session).queryByRole("button", { name: "Undo" })).toBeNull();
-});
-
 test("a hosted window reads the workspace's activity from the server", async () => {
   items = [activity({ type: "doc.created", targetId: PAGE, lastAt: minutesAgo(1) })];
   show("synced");

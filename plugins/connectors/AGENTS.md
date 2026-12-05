@@ -48,8 +48,8 @@ Licence: AGPL-3.0-only.
   no commas, digits or parentheses, not shelf words such as "New York Times bestseller").
 - iTunes Search was tried for films and dropped: its film search returns nothing (Nov 2026).
 - `http.ts`: `getText`/`getJson` turn failures into `SourceError` messages for the person.
-- Tests: `sources.test.ts` against recorded answers in `test/` (a made-up Letterboxd feed, Open
-  Library's and Wikipedia/Wikidata's real answers for "dune", trimmed).
+- Tests: one per source (`letterboxd.test.ts`, `rss.test.ts`, …) against recorded answers in
+  `src/sources/fixtures/`.
 
 ## What it adds
 

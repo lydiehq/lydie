@@ -207,6 +207,9 @@ describe("wikipediaFilms.search", () => {
     const items = await wikipediaFilms.search!("alien", {}, ctx);
     expect(items).toHaveLength(8);
     expect(asked).toHaveLength(3);
+    expect(new URL(asked[0]!).searchParams.get("gsrsearch")).toBe(
+      'alien hastemplate:"Infobox film"',
+    );
     expect(new URL(asked[1]!).searchParams.get("ids")!.split("|")).toHaveLength(8);
     // Only the directors and genres the claims name are looked up.
     const ids = new URL(asked[2]!).searchParams.get("ids")!.split("|");
