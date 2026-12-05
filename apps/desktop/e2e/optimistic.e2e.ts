@@ -4,8 +4,8 @@
 // seeded folder (300 notes, a 300-row database), against the web build in apps/web/.e2e/desktop
 // (`bun run build:e2e:desktop` in apps/web), served with `vite preview` and loaded through
 // LYDIE_WEB_URL. Prints the numbers; asserts with a margin. Also, in the same real window:
-// global shortcuts, a window's own and quick capture's in Settings (main's globalShortcut is
-// checked; an OS-level key press cannot be simulated).
+// the global quick-capture shortcut in Settings (main's globalShortcut is checked; an OS-level
+// key press cannot be simulated).
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -69,7 +69,8 @@ async function freePort() {
 // sometimes produce no frame for hundreds of ms while the page's scripts run on, which `paint`
 // would count against the app. No string eval: the renderer's CSP forbids it.
 type Change =
-  { kind: "rename"; id: string; title: string } | { kind: "move"; id: string; beforeId: string };
+  | { kind: "rename"; id: string; title: string }
+  | { kind: "move"; id: string; beforeId: string };
 
 type Timing = { dom: number; paint: number; roundTrip: number };
 
@@ -289,27 +290,8 @@ describe.skipIf(!existsSync(join(webBuild, "index.html")))("desktop optimistic p
     expect(first).toBe(timings.length);
   });
 
-  it("a window's global shortcuts are released on reload; quick capture's rebinds in Settings", async () => {
+  it("the global quick-capture shortcut rebinds, and main registers it", async () => {
     // An OS-level key press cannot be simulated here: this checks Electron's globalShortcut.
-    const held = (accelerator: string) =>
-      app.evaluate(({ globalShortcut }, a) => globalShortcut.isRegistered(a), accelerator);
-    const own = "CommandOrControl+Alt+Shift+F19";
-    expect(
-      await page.evaluate(
-        (a) => (window as any).lydiePlatform.shortcuts.register(a, () => {}) as Promise<boolean>,
-        own,
-      ),
-    ).toBe(true);
-    expect(await held(own)).toBe(true);
-    await page.reload();
-    await page.getByTestId("app-shell").waitFor({ timeout: 60_000 });
-    expect(
-      await poll(
-        () => held(own),
-        (h) => h === false,
-      ),
-    ).toBe(false);
-
     const accelerator = "CommandOrControl+Alt+Shift+F9";
     await page.evaluate(() => (window as any).__lydie.host.app.runCommand("core.openSettings"));
     await page.getByRole("dialog").getByText("Keyboard shortcuts").first().click();

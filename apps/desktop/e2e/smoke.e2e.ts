@@ -11,6 +11,7 @@ import { _electron as electron } from "playwright-core";
 import type { ElectronApplication, Page } from "playwright-core";
 
 import { launchEnv } from "./env.ts";
+import { poll } from "./poll.ts";
 
 // The "electron" package exports the binary path (and downloads the binary on first use).
 const electronBinary = createRequire(import.meta.url)("electron") as string;
@@ -186,6 +187,27 @@ describe("desktop smoke", () => {
     // Proves the page stays, so there is no outcome to wait for.
     await page.waitForTimeout(300);
     expect(page.url()).toBe(before);
+  });
+
+  it("registers global shortcuts for the window and releases them on reload", async () => {
+    const accelerator = "CommandOrControl+Alt+Shift+F19";
+    const held = () =>
+      app.evaluate(({ globalShortcut }, a) => globalShortcut.isRegistered(a), accelerator);
+    const result = await page.evaluate(async (a) => {
+      const shortcuts = window.lydiePlatform.shortcuts!;
+      return {
+        capability: window.lydiePlatform.capabilities.globalShortcuts,
+        first: await shortcuts.register(a, () => {}),
+        again: await shortcuts.register(a, () => {}),
+        bad: await shortcuts.register("Space", () => {}).catch((e: Error) => e.message),
+      };
+    }, accelerator);
+    expect(result).toMatchObject({ capability: true, first: true, again: false });
+    expect(result.bad).toContain("[lydie:invalid-argument]");
+    expect(await held()).toBe(true);
+    await page.reload();
+    await page.getByTestId("files").waitFor();
+    expect(await poll(held, (h) => h === false)).toBe(false);
   });
 
   it("opens a second window on the same folder with a route", async () => {
