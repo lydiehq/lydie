@@ -128,6 +128,10 @@ export function ShareDialog({ close, props }: { close: () => void; props: unknow
   const people = memberRows.data
     .filter((m) => m.workspaceId === workspaceId)
     .map((m) => ({ userId: m.userId, name: m.userName, email: m.userEmail, image: m.userImage }));
+  // share.get carries no pictures: they come from the synced members, and the account for oneself.
+  const imageOf = (id: string) =>
+    people.find((x) => x.userId === id)?.image ??
+    (state.status !== "signed-out" && id === state.user.id ? state.user.image : null);
   const memberName = (id: string) => {
     const m = people.find((x) => x.userId === id);
     const p = info?.people.find((x) => x.userId === id);
@@ -145,7 +149,7 @@ export function ShareDialog({ close, props }: { close: () => void; props: unknow
         : memberName(g.principalId);
   const principalIcon = (g: DocumentGrant) =>
     g.principalType === "user" ? (
-      <Avatar seed={g.principalId} size={20} />
+      <Avatar seed={g.principalId} image={imageOf(g.principalId)} size={20} />
     ) : (
       <SpaceIcon
         seed={g.principalType === "workspace" ? workspaceName : g.principalId}
@@ -384,7 +388,7 @@ export function ShareDialog({ close, props }: { close: () => void; props: unknow
                 <ul className="flex flex-col" data-testid="share-people">
                   {info.people.map((p) => (
                     <li key={p.userId} className="flex items-center gap-2 py-1 text-sm">
-                      <Avatar seed={p.userId} size={20} />
+                      <Avatar seed={p.userId} image={imageOf(p.userId)} size={20} />
                       <span className="min-w-0 grow truncate">
                         {p.name || p.email}
                         {p.userId === meId ? " (you)" : ""}
