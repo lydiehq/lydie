@@ -17,6 +17,7 @@ import { IndentHandler } from "./indent-handler";
 import { KeyboardShortcuts } from "./keyboard-shortcuts";
 import { MathBlock, MathInline } from "./math";
 import { EscapeSelectsBlock, NotionShortcuts } from "./notion-shortcuts";
+import { PasteIntoLine } from "./paste-into-line";
 import { RawBlock, RawInline } from "./raw";
 import { SlashCommands } from "./slash-commands";
 import type { SlashCommandItem, SuggestionRender } from "./slash-commands";
@@ -167,6 +168,7 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
       onOpenWikiLink: options.onOpenWikiLink ?? null,
     }),
     Toggle,
+    PasteIntoLine,
     EscapeSelectsBlock,
     DragFeedback,
     SlashCommands.configure({

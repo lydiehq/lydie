@@ -71,6 +71,18 @@ function turn(content: JSONContent, at: string, type: TurnIntoType) {
   return target;
 }
 
+// Types like a user: each character goes through the input-rule plugin first.
+function type(target: Editor, value: string) {
+  for (const char of value) {
+    const { view } = target;
+    const { from, to } = view.state.selection;
+    const handled = view.someProp("handleTextInput", (f) =>
+      f(view, from, to, char, () => view.state.tr.insertText(char, from, to)),
+    );
+    if (!handled) view.dispatch(view.state.tr.insertText(char, from, to));
+  }
+}
+
 function press(target: Editor, key: string) {
   const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
   const { view } = target;
@@ -229,6 +241,18 @@ describe("toggles", () => {
     // ArrowRight at the end of the line skips the hidden blocks.
     expect(press(target, "ArrowRight")).toBe(true);
     expect(target.state.selection.$from.parent.textContent).toBe("after");
+  });
+
+  it("`# ` at the start of a toggle's line makes a toggle heading, as Notion does", () => {
+    const empty = createEditor(doc(toggle("closed", p())));
+    caretIn(empty, "");
+    type(empty, "# ");
+    expect(blocks(empty)).toEqual([toggle("closed", { type: "heading", attrs: { level: 1 } })]);
+    empty.destroy();
+    const filled = createEditor(doc(toggle("closed", p("line"))));
+    caretIn(filled, "line");
+    type(filled, "# ");
+    expect(blocks(filled)).toEqual([toggle("closed", h(1, "line"))]);
   });
 
   it("Mod-Alt-7 on a toggle's line unwraps it whole", () => {
