@@ -1,4 +1,4 @@
-import { actorRef } from "@lydie/plugin-api";
+import { actorRef, parseActorRef } from "@lydie/plugin-api";
 import type { Activity, Actor } from "@lydie/plugin-api";
 
 type ActivityType = Activity["type"];
@@ -215,15 +215,35 @@ export function toQuery(
 
 // `seen` with the actors of `items` added (the same array when there is nobody new).
 export function addSeen(seen: readonly Actor[], items: readonly Activity[]): readonly Actor[] {
+  return addActors(
+    seen,
+    items.map((i) => i.actor),
+  );
+}
+
+export function addActors(seen: readonly Actor[], actors: readonly Actor[]): readonly Actor[] {
   const refs = new Set(seen.map(actorRef));
   const added: Actor[] = [];
-  for (const item of items) {
-    const ref = actorRef(item.actor);
+  for (const actor of actors) {
+    const ref = actorRef(actor);
     if (refs.has(ref)) continue;
     refs.add(ref);
-    added.push(item.actor);
+    added.push(actor);
   }
   return added.length > 0 ? [...seen, ...added] : seen;
+}
+
+// The filters a link to the page asks for (`activityPathFor`): the people its actors are, with
+// the actors themselves to add to `seen`, so the query is exactly their refs.
+export function linkedFilters(
+  refs: readonly string[],
+  members: ReadonlyMap<string, Person>,
+  local: boolean,
+): { filters: ActivityFilters; actors: Actor[] } | null {
+  if (refs.length === 0) return null;
+  const actors = refs.map(parseActorRef);
+  const people = [...new Set(actors.map((a) => describeActor(a, members, local).key))];
+  return { filters: { ...NO_FILTERS, people }, actors };
 }
 
 export function toggle(values: readonly string[], value: string): string[] {

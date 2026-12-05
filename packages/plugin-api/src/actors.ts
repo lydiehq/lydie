@@ -45,6 +45,26 @@ const APP_MARKS: Record<string, AgentMark> = {
   opencode: "opencode",
 };
 
+// Settings → Activity filtered to these actors (`ActorRef`s): the settings overlay's `path` for
+// its "activity" page, `by/<ref>/<ref>`. The path's parts are split on "/", so a ref keeps none.
+export function activityPathFor(refs: readonly string[]): string {
+  const parts = refs.slice(0, 100).map((ref) => ref.replaceAll("%", "%25").replaceAll("/", "%2F"));
+  return ["by", ...parts].join("/");
+}
+
+export function actorsInActivityPath(path: string | null): string[] {
+  const [head, ...parts] = path?.split("/") ?? [];
+  if (head !== "by") return [];
+  return parts.flatMap((part) => {
+    try {
+      const ref = decodeURIComponent(part);
+      return ref ? [ref] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
 // The brand mark `BotAvatar` draws for an agent's app, when there is one.
 export function appMark(app: string): AgentMark | null {
   return APP_MARKS[app.toLowerCase()] ?? null;

@@ -1,7 +1,7 @@
 // Who worked on this page, at its top right: a few faces (people and agents alike) that open the
 // list of everyone, what they did and when. Agents write through MCP, the API and the CLI as much
 // as people do in the editor, so a page says which did, and for whom.
-import { useApp, useQuery, useQuerySelect, useWorkspace } from "@lydie/plugin-api";
+import { activityPathFor, useApp, useQuery, useQuerySelect, useWorkspace } from "@lydie/plugin-api";
 import type { Activity, AppApi, DocumentSlotProps } from "@lydie/plugin-api";
 import { useAccount } from "@lydie/plugin-api/hosted";
 import {
@@ -156,7 +156,12 @@ export function WhoWorkedButton({ docId }: DocumentSlotProps) {
       me={me}
       writing={writing}
       onVersions={() => app.panels.show("versions")}
-      onActivity={() => app.overlays.open("settings", { page: "activity" })}
+      onActivity={(refs) =>
+        app.overlays.open("settings", {
+          page: "activity",
+          path: refs ? activityPathFor(refs) : null,
+        })
+      }
     />
   );
 }
@@ -168,7 +173,8 @@ type ViewProps = {
   // The newest contributor, an agent, changed the page moments ago.
   writing: boolean;
   onVersions: (() => void) | null;
-  onActivity: (() => void) | null;
+  // Settings → Activity; with `refs`, filtered to them.
+  onActivity: ((refs?: readonly string[]) => void) | null;
 };
 
 export function WhoWorked({
@@ -223,12 +229,15 @@ export function WhoWorked({
 }
 
 // Closes the popover, then does what the button says.
-const after = (close: () => void, action: (() => void) | null) =>
+const after = <A extends unknown[]>(close: () => void, action: ((...args: A) => void) | null) =>
   action &&
-  (() => {
+  ((...args: A) => {
     close();
-    action();
+    action(...args);
   });
+
+const activityOf = (name: string) =>
+  name === "You" ? "All your activity" : `All activity by ${name}`;
 
 // The list, or with `initialOpen` (a contributor's key) one of them in detail: what they are
 // and what they did here. A row opens its detail; Back returns to the row.
@@ -246,7 +255,7 @@ export function WhoPanel({
   me: string | null;
   writing: boolean;
   onVersions: (() => void) | null;
-  onActivity: (() => void) | null;
+  onActivity: ((refs?: readonly string[]) => void) | null;
   initialOpen?: string | null;
 }) {
   const [open, setOpen] = useState<string | null>(initialOpen);
@@ -317,21 +326,40 @@ export function WhoPanel({
           </ul>
         </>
       )}
-      {(onVersions || onActivity) && (
-        <div className="flex gap-1 border-t border-gray-950/6 p-1.5">
-          {onVersions && (
-            <Button variant="ghost" size="sm" onPress={onVersions}>
-              <HistoryAnticlockwiseRegular data-icon="inline-start" />
-              Version history
-            </Button>
+      {shown
+        ? onActivity && (
+            <div className="flex border-t border-gray-950/6 p-1.5">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="min-w-0"
+                onPress={() => onActivity(shown.refs)}
+              >
+                <HistoryAnticlockwiseRegular data-icon="inline-start" />
+                <span className="truncate">{activityOf(whoIs(shown.actor, people, me).name)}</span>
+              </Button>
+            </div>
+          )
+        : (onVersions || onActivity) && (
+            <div className="flex gap-1 border-t border-gray-950/6 p-1.5">
+              {onVersions && (
+                <Button variant="ghost" size="sm" onPress={onVersions}>
+                  <HistoryAnticlockwiseRegular data-icon="inline-start" />
+                  Version history
+                </Button>
+              )}
+              {onActivity && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-gray-500"
+                  onPress={() => onActivity()}
+                >
+                  All activity
+                </Button>
+              )}
+            </div>
           )}
-          {onActivity && (
-            <Button variant="ghost" size="sm" className="text-gray-500" onPress={onActivity}>
-              All activity
-            </Button>
-          )}
-        </div>
-      )}
     </div>
   );
 }

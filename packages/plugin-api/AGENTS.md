@@ -249,6 +249,8 @@ parseActorRef(ref), type DocumentVersion   // the contract's: who an `authors` e
 //   of a body (doc.listVersions / getVersion / restoreVersion through `backend.execute` and `ops`)
 appName("claude-code") → "Claude Code"   // an agent's app as people know it (activity log, comments)
 appMark("claude-code") → "claude" | null   // the AgentMark BotAvatar draws for it (@lydie/ui)
+activityPathFor(refs) → "by/<ref>/…", actorsInActivityPath(path) → refs   // Settings → Activity
+//   filtered to these actors: the settings overlay's `path` for its "activity" page
 actorRef(actor), types Actor, ActorRef, Activity, HistorySession   // the contract's: an actor as
 //   the ref `activity.list`'s `actors` filter takes; an activity row; an agent session
 ACTIVITY_TYPES, isWorkspaceActivityType(type)   // the contract's: every activity row type; the

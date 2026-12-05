@@ -110,8 +110,8 @@ describe("WhoPanel", () => {
         people={people}
         me="jonas"
         writing={false}
-        onVersions={null}
-        onActivity={null}
+        onVersions={() => {}}
+        onActivity={() => {}}
         initialOpen="agent:claude-code:maya"
       />,
     );
@@ -123,6 +123,9 @@ describe("WhoPanel", () => {
     expect(text).toContain("On this page");
     expect(text).toContain("Edited");
     expect(text).not.toContain("Cursor");
+    // The footer is about them: their activity, not the page's versions.
+    expect(text).toContain("All activity by Claude Code");
+    expect(text).not.toContain("Version history");
   });
 });
 

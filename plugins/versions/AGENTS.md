@@ -30,7 +30,9 @@ commented") and when; then "Version history" and "All activity" (Settings → Ac
 is a button that opens its detail in the same popover (`WhoDetail`, Back returns focus to the
 row): what they are as a badge, Person, App or Automatic, with a line or two (`aboutOf`: a
 member's role and email, whom an app works for and in how many sessions, a personal API token,
-file sync), and each kind of work on the page with when they last did it (`Contributor.work`).
+file sync), each kind of work on the page with when they last did it (`Contributor.work`), and
+"All activity by …" (Settings → Activity filtered to the refs their rows carry,
+`Contributor.refs`, through `activityPathFor`) in place of the list's footer.
 In the button's pile agents go
 without the person badge. An agent that changed the page in the last two minutes, while it is the
 newest, has a pen circling its face ("Writing now"). Data: `activity.list` with `targetId`, read

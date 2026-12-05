@@ -9,6 +9,7 @@ import {
   EVENT_GROUPS,
   eventGroups,
   hasFilters,
+  linkedFilters,
   NO_FILTERS,
   personOptions,
   toggle,
@@ -101,6 +102,19 @@ describe("toQuery", () => {
   it("toggles values", () => {
     expect(toggle(["a"], "b")).toEqual(["a", "b"]);
     expect(toggle(["a", "b"], "a")).toEqual(["b"]);
+  });
+});
+
+describe("linkedFilters", () => {
+  it("filters by the people a link's refs are, and keeps the refs to query", () => {
+    const linked = linkedFilters(
+      ["u1", "agent:claude-code:s1:u1", "agent:claude-code:s2:u1"],
+      new Map(),
+      false,
+    );
+    expect(linked?.filters.people).toEqual(["user:u1", "agent:claude-code"]);
+    expect(linked?.actors).toHaveLength(3);
+    expect(linkedFilters([], new Map(), false)).toBeNull();
   });
 });
 

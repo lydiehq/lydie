@@ -1,4 +1,4 @@
-import { appMark, appName } from "@lydie/plugin-api";
+import { actorRef, appMark, appName } from "@lydie/plugin-api";
 import type { Activity, Actor } from "@lydie/plugin-api";
 import type { AgentMark } from "@lydie/plugin-api/ui";
 
@@ -31,6 +31,8 @@ export type Contributor = {
   work: { label: string; lastAt: string }[];
   // How many agent sessions their changes came from (0 when the rows carry none).
   sessions: number;
+  // Every actor ref their rows carry (an agent has one per session): what filters by them.
+  refs: string[];
   lastAt: string;
 };
 
@@ -46,6 +48,7 @@ export function contributorsOf(items: readonly Activity[]): Contributor[] {
     actor: Actor;
     types: Map<ActivityType, string>;
     sessions: Set<string>;
+    refs: Set<string>;
     lastAt: string;
   };
   const byKey = new Map<string, Entry>();
@@ -53,21 +56,29 @@ export function contributorsOf(items: readonly Activity[]): Contributor[] {
     const key = keyOf(item.actor);
     let entry = byKey.get(key);
     if (!entry) {
-      entry = { actor: item.actor, types: new Map(), sessions: new Set(), lastAt: item.lastAt };
+      entry = {
+        actor: item.actor,
+        types: new Map(),
+        sessions: new Set(),
+        refs: new Set(),
+        lastAt: item.lastAt,
+      };
       byKey.set(key, entry);
     }
     const seen = entry.types.get(item.type);
     entry.types.set(item.type, seen ? later(seen, item.lastAt) : item.lastAt);
     if (item.sessionId) entry.sessions.add(item.sessionId);
+    entry.refs.add(actorRef(item.actor));
     entry.lastAt = later(entry.lastAt, item.lastAt);
   }
   return [...byKey]
-    .map(([key, { actor, types, sessions, lastAt }]) => ({
+    .map(([key, { actor, types, sessions, refs, lastAt }]) => ({
       key,
       actor,
       types: WORK.flatMap(([kinds]) => kinds.filter((t) => types.has(t))),
       work: workLines(types, lastAt),
       sessions: sessions.size,
+      refs: [...refs],
       lastAt,
     }))
     .sort((a, b) => (a.lastAt < b.lastAt ? 1 : a.lastAt > b.lastAt ? -1 : 0));

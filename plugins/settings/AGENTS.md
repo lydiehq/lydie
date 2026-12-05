@@ -75,7 +75,10 @@ this device's rows; folder and browser windows run it on the window's runtime. A
 (debounced), an "Add filter" popover of people (members, or "You" locally, plus agents by app
 and the system seen in what was loaded: `activity/filters.ts`, `toQuery`) and event groups
 (hosted windows also get Members, Sharing, Teamspaces, Integrations and tokens, Workspace
-settings: `eventGroups(hosted)`; every type is in exactly one group, threads aside), chips
+settings: `eventGroups(hosted)`; every type is in exactly one group, threads aside; a link
+`/settings/activity/by/<ref>/…` (`activityPathFor`, e.g. from a page's "Who worked on this")
+sets the people filter to exactly those refs (`linkedFilters`), and changing the filters drops
+the path), chips
 to remove them, headings Today / each of the last 7 days / weeks to 60 days / months
 (`activity/groups.ts`), "Load more" on `nextCursor`. Each row is a sentence
 (`activity/describe.ts`, one describer per type; a page that still exists is a link with its
