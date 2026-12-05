@@ -92,7 +92,13 @@ export {
   tableSize,
 } from "./extensions/table-tools";
 export type { TableAlign, TableAxis, TableEdit, TableTarget } from "./extensions/table-tools";
-export { blockTypeActions, getActiveBlockType, markActions, setLinkHref } from "./formatting";
+export {
+  blockTypeActions,
+  getActiveBlockType,
+  getBlockTypeLabel,
+  markActions,
+  setLinkHref,
+} from "./formatting";
 export type { FormattingAction } from "./formatting";
 export { defaultSlashItems } from "./slash-items";
 

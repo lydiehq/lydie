@@ -4,6 +4,7 @@ import { Editor } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 
+import { getActiveBlockType, getBlockTypeLabel } from "../formatting";
 import { blockMenuFor } from "../react/block-menu";
 import { createLydieExtensions } from "./index";
 import { turnIntoTargets, turnIntoTypeOf } from "./turn-into";
@@ -309,4 +310,45 @@ describe("block menu", () => {
       .onAction();
     expect(blocks(target)).toEqual([p("x")]);
   });
+});
+
+describe("block type control", () => {
+  // A text selection from the start of `from`'s block to the end of `to`'s.
+  function select(target: Editor, from: string, to: string) {
+    const starts: Record<string, number> = {};
+    target.state.doc.descendants((node, pos) => {
+      if (node.isTextblock) starts[node.textContent] ??= pos + 1;
+    });
+    const anchor = starts[from]!;
+    const head = starts[to]! + to.length;
+    target.view.dispatch(
+      target.state.tr.setSelection(TextSelection.create(target.state.doc, anchor, head)),
+    );
+  }
+
+  it("names one kind for blocks of one kind", () => {
+    const target = createEditor(doc(toggle("closed", p("a")), toggle("closed", p("b"))));
+    select(target, "a", "b");
+    expect(getActiveBlockType(target).id).toBe("toggle");
+    expect(getBlockTypeLabel(target)).toBe("Toggle list");
+  });
+
+  it.each([
+    [
+      "a toggle list and a toggle heading",
+      doc(toggle("closed", p("a")), toggle("closed", h(1, "b"))),
+      "toggle",
+    ],
+    ["text and a heading", doc(p("a"), h(1, "b")), "paragraph"],
+    ["a heading and text", doc(h(2, "a"), p("b")), "heading2"],
+    ["a list and text", doc(ul(li(p("a"))), p("b")), "bulletList"],
+  ])(
+    "says Multiple types for %s and checks the first block's kind, as Notion",
+    (_name, content, first) => {
+      const target = createEditor(content);
+      select(target, "a", "b");
+      expect(getBlockTypeLabel(target)).toBe("Multiple types");
+      expect(getActiveBlockType(target).id).toBe(first);
+    },
+  );
 });

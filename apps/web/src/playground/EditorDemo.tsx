@@ -2,6 +2,7 @@ import {
   blockTypeActions,
   defaultSlashItems,
   getActiveBlockType,
+  getBlockTypeLabel,
   LydieEditor,
   markActions,
   setLinkHref,
@@ -106,6 +107,7 @@ function useFormattingState(editor: Editor) {
         ? {
             marks: Object.fromEntries(markActions.map((a) => [a.id, a.isActive(current)])),
             blockType: getActiveBlockType(current).id,
+            blockTypeLabel: getBlockTypeLabel(current),
             blockquote: current.isActive("blockquote"),
             bulletList: current.isActive("bulletList"),
             orderedList: current.isActive("orderedList"),
@@ -165,6 +167,7 @@ function BubbleMenuContent({ editor, editingLink, setEditingLink }: BubbleProps)
       items={items}
       blockTypes={blockTypeActions.map(({ id, label }) => ({ id, label }))}
       activeBlockType={state.blockType}
+      blockTypeLabel={state.blockTypeLabel}
       onBlockTypeChange={(id) => blockTypeActions.find((a) => a.id === id)?.run(editor)}
     >
       {editingLink ? (

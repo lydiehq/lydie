@@ -10,11 +10,13 @@ type Props = {
   options: BlockTypeOption[];
   value: string;
   onChange: (id: string) => void;
+  // Shown instead of the active option's label, e.g. "Multiple types".
+  label?: string;
   isDisabled?: boolean;
 };
 
 // v1's BlockTypeDropdown.
-export function BlockTypeSelect({ options, value, onChange, isDisabled }: Props) {
+export function BlockTypeSelect({ options, value, onChange, label, isDisabled }: Props) {
   const active = options.find((option) => option.id === value) ?? options[0];
   return (
     <Select
@@ -24,7 +26,7 @@ export function BlockTypeSelect({ options, value, onChange, isDisabled }: Props)
       isDisabled={isDisabled}
     >
       <Button variant="ghost" size="sm">
-        {active?.label ?? "Paragraph"}
+        {label ?? active?.label ?? "Paragraph"}
         <DownRegular aria-hidden className="ml-2 size-3.5 shrink-0" />
       </Button>
       <Popover className="min-w-(--trigger-width)">

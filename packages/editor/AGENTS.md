@@ -125,7 +125,9 @@ Headless:
   CellSelection), `tableSize`, `columnAlign`.
 - Helpers: `parseWikiLink`, `wikiLinkLabel`, `calloutLabel`, `parseFold`, `directiveLabel`,
   `filterSlashItems`, `suggestionToAttrs`, `blockTypeActions` (the "Turn into" kinds, then H4/H5),
-  `markActions`, `getActiveBlockType`,
+  `markActions`, `getActiveBlockType` (the first selected block's kind, which Notion checks in its
+  menu), `getBlockTypeLabel` ("Multiple types" when the selection covers blocks of different kinds,
+  as Notion's toolbar says, otherwise the active kind's label),
   `setLinkHref` (ported from v1's formatting-actions), `defaultSlashItems`, `blockRangeOf(state)`
   (the blocks a block command acts on), `linkContent(suggestion)` (what a `[[`/`+` pick inserts),
   `pageSuggestionPluginKey`. Types: `CreateSubPage`; `WikiLinkSuggestion.create` marks the `+`

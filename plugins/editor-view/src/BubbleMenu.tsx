@@ -2,6 +2,7 @@ import { useContributions } from "@lydie/plugin-api";
 import {
   blockTypeActions,
   getActiveBlockType,
+  getBlockTypeLabel,
   markActions,
   useEditorState,
 } from "@lydie/plugin-api/editor";
@@ -35,6 +36,7 @@ export function BubbleMenu({ editor, docId, tabId }: Props) {
         ? {
             marks: Object.fromEntries(markActions.map((a) => [a.id, a.isActive(current)])),
             blockType: getActiveBlockType(current).id,
+            blockTypeLabel: getBlockTypeLabel(current),
             // Read here, so the menu follows a change of access.
             editable: current.isEditable,
           }
@@ -70,6 +72,7 @@ export function BubbleMenu({ editor, docId, tabId }: Props) {
       items={items}
       blockTypes={blockTypeActions.map(({ id, label }) => ({ id, label }))}
       activeBlockType={state.blockType}
+      blockTypeLabel={state.blockTypeLabel}
       onBlockTypeChange={(id) => blockTypeActions.find((a) => a.id === id)?.run(editor)}
     />
   );
