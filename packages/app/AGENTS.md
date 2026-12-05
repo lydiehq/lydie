@@ -359,7 +359,9 @@ useTitleBarInset(platform), titleBarInset
   place of the app. Test: `file-drop-guard.test.ts`.
 - **Workspace menu**: the sidebar's workspace button opens a popover of `workspaceMenu`
   contributions (`shell/WorkspaceMenu.tsx`); without any it runs `core.openSettings`, which opens
-  the settings plugin's overlay.
+  the settings plugin's overlay. Under the workspace's name the button says where the notes are
+  kept (`shell/workspace-place.ts`: "Lydie Cloud", "On this Mac" / "On this computer" for a
+  folder, "In this browser"). Nothing is said in a window that keeps nothing (the try-out, no OPFS).
 
 ## Tests
 
