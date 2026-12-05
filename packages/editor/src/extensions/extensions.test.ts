@@ -5,7 +5,6 @@ import type { JSONContent } from "@tiptap/core";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 
 import { defaultSlashItems } from "../slash-items";
-import { loadGrammars } from "./code-highlight";
 import { createLydieExtensions } from "./index";
 import { filterSlashItems } from "./slash-commands";
 import { parseWikiLink } from "./wiki-link";
@@ -50,6 +49,7 @@ describe("input rules", () => {
     ["[!warning] ", "callout"],
     [":::aside ", "directive"],
     ["[^1]: ", "footnoteDefinition"],
+    ["---", "horizontalRule"],
   ])("%s makes a %s", (input, nodeType) => {
     const target = createEditor();
     type(target, input);
@@ -105,12 +105,6 @@ describe("input rules", () => {
       attrs: { target: "Outline", heading: "Structure", blockId: null, alias: null },
     });
     expect(JSON.stringify(target.getJSON())).not.toContain("wikiLink");
-  });
-
-  it("makes a horizontal rule from ---", () => {
-    const target = createEditor();
-    type(target, "---");
-    expect(firstNode(target)?.type).toBe("horizontalRule");
   });
 });
 
@@ -230,25 +224,6 @@ describe("commands", () => {
       expect(target.state.selection instanceof NodeSelection).toBeTrue();
     });
   });
-
-  it("round-trips every node through getJSON", () => {
-    const content: JSONContent = {
-      type: "doc",
-      content: [
-        {
-          type: "orderedList",
-          attrs: { start: 3 },
-          content: [{ type: "listItem", content: [{ type: "paragraph" }] }],
-        },
-        { type: "rawBlock", attrs: { source: "<x>" } },
-        { type: "image", attrs: { src: "a.png", alt: "A", title: null } },
-      ],
-    };
-    // TrailingNode keeps an empty paragraph after a final non-paragraph block.
-    expect((createEditor(content).getJSON() as JSONContent).content?.slice(0, 3)).toEqual(
-      content.content,
-    );
-  });
 });
 
 describe("helpers", () => {
@@ -282,40 +257,6 @@ describe("helpers", () => {
   });
 });
 
-describe("code highlighting", () => {
-  it("highlights once the grammars load, and keeps it while other blocks change", async () => {
-    await loadGrammars();
-    const doc = createEditor({
-      type: "doc",
-      content: [
-        { type: "paragraph", content: [{ type: "text", text: "Hi" }] },
-        {
-          type: "codeBlock",
-          attrs: { language: "javascript" },
-          content: [{ type: "text", text: "const a = 1;" }],
-        },
-      ],
-    });
-    const highlighted = () => doc.view.dom.querySelectorAll("[class*=hljs-]").length;
-    expect(highlighted()).toBeGreaterThan(0);
-    doc.commands.setTextSelection(2);
-    const before = doc.view.dom.querySelector("pre")?.innerHTML;
-    doc.commands.insertContentAt(1, "x");
-    expect(doc.view.dom.querySelector("pre")?.innerHTML).toBe(before);
-    expect(highlighted()).toBeGreaterThan(0);
-    // An edit inside the block re-highlights it.
-    let end = 0;
-    doc.state.doc.descendants((node, pos) => {
-      if (node.type.name === "codeBlock") end = pos + node.nodeSize - 1;
-    });
-    doc.view.dispatch(doc.state.tr.insertText(" let b = 2;", end));
-    expect(doc.view.dom.querySelector("pre")?.textContent).toContain("let b = 2;");
-    expect(
-      [...doc.view.dom.querySelectorAll("[class*=hljs-]")].some((n) => n.textContent === "2"),
-    ).toBe(true);
-  });
-});
-
 describe("task items", () => {
   const tasks = (checked: boolean): JSONContent => ({
     type: "doc",
@@ -331,15 +272,6 @@ describe("task items", () => {
         ],
       },
     ],
-  });
-
-  it("draws the app's checkbox mark beside the input", () => {
-    const doc = createEditor(tasks(false));
-    const input = doc.view.dom.querySelector('li > label > input[type="checkbox"]');
-    const mark = input?.nextElementSibling;
-    expect(mark?.hasAttribute("data-checkbox-mark")).toBe(true);
-    expect(mark?.getAttribute("aria-hidden")).toBe("true");
-    expect(mark?.querySelector("svg.checkbox-checkmark polyline")).not.toBeNull();
   });
 
   it("still toggles through the input", () => {

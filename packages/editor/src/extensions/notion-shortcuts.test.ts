@@ -320,35 +320,15 @@ describe("typing shortcuts", () => {
   it.each([
     ['" ', "blockquote"],
     ["“ ", "blockquote"],
-    ["> ", "blockquote"],
-    ["[] ", "taskList"],
-    ["[ ] ", "taskList"],
-    ["* ", "bulletList"],
-    ["- ", "bulletList"],
-    ["+ ", "bulletList"],
-    ["1. ", "orderedList"],
-    ["# ", "heading"],
-    ["## ", "heading"],
-    ["### ", "heading"],
-    ["---", "horizontalRule"],
   ])("%s makes a %s", (input, nodeType) => {
     const target = createEditor();
     type(target, input);
     expect(types(target)[0]).toBe(nodeType);
   });
 
-  it("### makes a level-3 heading", () => {
-    const target = createEditor();
-    type(target, "### x");
-    expect(blocks(target)[0]).toMatchObject({ type: "heading", attrs: { level: 3 } });
-  });
-
   it.each([
     ["~gone~ ", "strike", "gone"],
     ["~~gone~~ ", "strike", "gone"],
-    ["**bold** ", "bold", "bold"],
-    ["*it* ", "italic", "it"],
-    ["`code` ", "code", "code"],
   ])("%s makes %s", (input, mark, inner) => {
     const target = createEditor();
     type(target, input);

@@ -58,6 +58,14 @@ describe("migrations", () => {
       ["Deleted", 0, true],
     ]);
     expect(tree[1]?.properties).toEqual({ status: "done" });
+    const props = await store.db.getAll<{ title: string; props: string }>(
+      "SELECT title, json(props) AS props FROM doc_props ORDER BY title",
+    );
+    expect(props.map((r) => [r.title, JSON.parse(r.props)])).toEqual([
+      ["Alpha", {}],
+      ["Beta", { status: "done" }],
+      ["Deleted", {}],
+    ]);
     // Ids written as ULIDs are UUIDs now, the same bits: the tree and the links still hold.
     expect(tree.map((e) => e.id)).toEqual(
       [

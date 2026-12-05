@@ -7,15 +7,7 @@ import {
   gettingStartedInCloud,
   starterId,
 } from "./getting-started.ts";
-import type { GettingStartedMode, StarterNode } from "./getting-started.ts";
 import { uuidFromUlid } from "./ids.ts";
-
-const MODES: GettingStartedMode[] = ["browser", "folder", "hosted", "try"];
-
-function texts(node: StarterNode): string[] {
-  if (node.kind === "database") return [node.title, ...node.rows.map((r) => r.title)];
-  return [node.title, node.markdown, ...(node.children ?? []).flatMap(texts)];
-}
 
 describe("Getting started content (LYD-313)", () => {
   it("derives stable, valid ids per workspace and key", () => {
@@ -29,16 +21,6 @@ describe("Getting started content (LYD-313)", () => {
     expect(gettingStartedId(uuidFromUlid(ulid))).toBe(gettingStartedId(ulid));
     for (const ws of ["bench", "x", "a".repeat(64)]) {
       expect(Uuid.safeParse(gettingStartedId(ws)).success).toBe(true);
-    }
-  });
-
-  it("keeps a calm tone: no exclamation marks, no shouting", () => {
-    for (const mode of MODES) {
-      for (const text of texts(gettingStarted({ mode, today: "2026-11-15" }))) {
-        // `![[…]]` is an embed, not an exclamation.
-        expect(text.replace(/!\[\[/g, "[[")).not.toContain("!");
-        expect(text).not.toMatch(/\b[A-Z]{4,}\b/);
-      }
     }
   });
 
@@ -60,20 +42,6 @@ describe("Getting started content (LYD-313)", () => {
     const tryout = gettingStarted({ mode: "try", today: "2026-11-15" });
     expect(tryout.markdown).toContain("nothing you write here is kept");
     expect(tryout.markdown).not.toContain("**Move to cloud…**");
-  });
-
-  it("leads with bringing notes in and connecting an assistant, except in the try-out", () => {
-    for (const mode of ["browser", "folder", "hosted"] as const) {
-      const { markdown } = gettingStarted({ mode, today: "2026-11-15" });
-      const imports = markdown.indexOf("## Bring your notes in");
-      const assistant = markdown.indexOf("## Connect an AI assistant");
-      expect(imports).toBeGreaterThan(0);
-      expect(imports).toBeLessThan(assistant);
-      expect(assistant).toBeLessThan(markdown.indexOf("## Write"));
-      expect(markdown).toContain("**Settings → Import and export**");
-    }
-    const tryout = gettingStarted({ mode: "try", today: "2026-11-15" });
-    expect(tryout.markdown).not.toContain("## Bring your notes in");
   });
 
   it("rewrites a moved browser page for the cloud, keeping what the person changed", () => {

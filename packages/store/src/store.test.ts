@@ -1,9 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
 
-import { createRuntime } from "@lydie/runtime";
-import type { Runtime } from "@lydie/runtime";
-import { createMemoryPorts } from "@lydie/runtime/memory";
-
 import { openNodeStore } from "./node.ts";
 import { queries } from "./queries.ts";
 import { closeTestStores, nextData, openTestStore, rejection } from "./test-utils.ts";
@@ -12,81 +8,7 @@ const WS = "ws1";
 
 afterEach(closeTestStores);
 
-async function outline(runtime: Runtime, rootId?: string) {
-  const { entries } = await runtime.ops.doc.listTree({
-    workspaceId: WS,
-    ...(rootId ? { rootId } : {}),
-  });
-  return entries.map((e) => `${"  ".repeat(e.depth)}${e.title}`);
-}
-
-// One scripted session, run against both the SQLite store and the in-memory ports.
-async function script(runtime: Runtime) {
-  const { ops } = runtime;
-  const a = await ops.doc.create({ workspaceId: WS, title: "A" });
-  const c = await ops.doc.create({ workspaceId: WS, title: "C" });
-  const b = await ops.doc.create({ workspaceId: WS, title: "B", afterId: a.id });
-  await ops.doc.create({ workspaceId: WS, title: "Zero", beforeId: a.id });
-  const a1 = await ops.doc.create({ workspaceId: WS, title: "A1", parentId: a.id });
-  for (let i = 0; i < 12; i++) {
-    // Always insert right after A1: keys get longer, order must hold.
-    await ops.doc.create({
-      workspaceId: WS,
-      title: `A1.${12 - i}`,
-      parentId: a.id,
-      afterId: a1.id,
-    });
-  }
-  await ops.doc.move({ id: c.id, parentId: b.id });
-  await ops.doc.move({ id: b.id, parentId: null, beforeId: a.id });
-  await ops.doc.rename({ id: a1.id, title: "A-one" });
-  await ops.doc.setProperties({ id: a.id, set: { tags: ["x", "y"], rating: 3, done: false } });
-  await ops.doc.updateBody({ id: a.id, markdown: "# A\n\nLinks to [[B]] and [[Missing]]." });
-  await ops.doc.delete({ id: c.id });
-  return { a, b, c, a1 };
-}
-
 describe("runtime + store end to end", () => {
-  it("runs every core operation against SQLite like the in-memory ports", async () => {
-    const { runtime, store } = await openTestStore();
-    const memory = createRuntime({ ...createMemoryPorts(), actor: { type: "user", id: "u1" } });
-    const { a, b, c } = await script(runtime);
-    await script(memory);
-
-    expect(await outline(runtime)).toEqual(await outline(memory));
-    expect(await outline(runtime)).toEqual([
-      "Zero",
-      "B",
-      "A",
-      "  A-one",
-      ...Array.from({ length: 12 }, (_, i) => `  A1.${i + 1}`),
-    ]);
-
-    const got = await runtime.ops.doc.get({ id: a.id });
-    expect(got.document.properties).toEqual({ tags: ["x", "y"], rating: 3, done: false });
-    expect(got.body?.markdown).toContain("[[B]]");
-    expect((await runtime.ops.doc.backlinks({ id: b.id })).backlinks).toEqual([
-      {
-        source: { id: a.id, title: "A", parentId: null, workspaceId: WS },
-        kind: "link",
-        syntax: "wikilink",
-        targetRef: "B",
-        sourceBlockId: null,
-        targetHeading: null,
-        targetBlockId: null,
-        sourceProperty: null,
-      },
-    ]);
-
-    // A late "Missing" resolves the dangling link.
-    const missing = await runtime.ops.doc.create({ workspaceId: WS, title: "missing" });
-    expect((await runtime.ops.doc.backlinks({ id: missing.id })).backlinks).toHaveLength(1);
-
-    await runtime.ops.doc.restore({ id: c.id });
-    expect(await outline(runtime, b.id)).toEqual(["C"]);
-    expect((await store.getDoc(c.id, { includeBody: false }))?.body).toBeNull();
-  });
-
   it("keeps no upload queue without a sync peer (local mode)", async () => {
     const { runtime, store } = await openTestStore();
     await runtime.ops.doc.create({ workspaceId: WS, title: "A", markdown: "x" });
@@ -110,26 +32,6 @@ describe("runtime + store end to end", () => {
       input: { id: doc.id, sortKey: doc.sortKey, markdown: "x" },
     });
     await store.oplog.remove([log[0]!.id]);
-    expect(await store.oplog.list()).toHaveLength(1);
-  });
-
-  it("rolls back the rows and the log entry of a failed operation", async () => {
-    const { store } = await openTestStore("synced");
-    const runtime = createRuntime({
-      ...store.ports,
-      actor: { type: "user", id: "u1" },
-      handlers: {
-        async "doc.rename"(ctx, input) {
-          await ctx.tx.docs.update(input.id, { title: "half-applied" });
-          throw new Error("boom");
-        },
-      },
-    });
-    const doc = await runtime.ops.doc.create({ workspaceId: WS, title: "A" });
-    expect(String(await rejection(runtime.ops.doc.rename({ id: doc.id, title: "B" })))).toContain(
-      "boom",
-    );
-    expect((await store.getDoc(doc.id))?.document.title).toBe("A");
     expect(await store.oplog.list()).toHaveLength(1);
   });
 

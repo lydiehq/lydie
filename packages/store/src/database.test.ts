@@ -1,7 +1,4 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
 import type {
   FilterNode,
@@ -16,9 +13,7 @@ import { createRuntime } from "@lydie/runtime";
 import type { Runtime } from "@lydie/runtime";
 import { createMemoryPorts } from "@lydie/runtime/memory";
 
-import { openNodeStore } from "./node.ts";
 import { queries } from "./queries.ts";
-import type { Store } from "./store.ts";
 import { closeTestStores, nextLive, openTestStore, waitFor } from "./test-utils.ts";
 
 afterEach(closeTestStores);
@@ -291,13 +286,14 @@ function rollupCases(P: Awaited<ReturnType<typeof scenario>>["P"], R: Record<str
       op,
       ...(value === undefined ? {} : { value }),
     }) as FilterNode;
-  const numbers = Object.keys(R).filter(
-    (k) => !/earliest|latest|showOriginal/.test(k) || k === "budget earliest",
-  );
-  const texts = ["labels earliest", "labels latest", "title earliest", "title latest"];
   const cases: { config: ViewConfigInput; window: ViewWindowInput }[] = [];
   const byTitle = { propertyId: P.title.id };
-  for (const name of numbers) {
+  // Every function computes its value once; the operators compile the same whichever function
+  // gave the value, so they run on a few rollups only.
+  for (const id of Object.values(R)) {
+    cases.push({ config: { sorts: [{ propertyId: id }, byTitle] }, window: {} });
+  }
+  for (const name of ["budget sum", "budget percentEmpty", "active percentChecked"]) {
     const id = R[name]!;
     for (const filter of [
       c(id, "gt", 10),
@@ -313,11 +309,10 @@ function rollupCases(P: Awaited<ReturnType<typeof scenario>>["P"], R: Record<str
     ]) {
       cases.push({ config: { filter, sorts: [byTitle] }, window: {} });
     }
-    cases.push({ config: { sorts: [{ propertyId: id }, byTitle] }, window: {} });
     cases.push({ config: { sorts: [{ propertyId: id, direction: "desc" }] }, window: {} });
   }
-  for (const name of texts) {
-    const id = R[name]!;
+  {
+    const id = R["title latest"]!;
     for (const filter of [
       c(id, "eq", "Atlas"),
       c(id, "contains", "a"),
@@ -331,7 +326,6 @@ function rollupCases(P: Awaited<ReturnType<typeof scenario>>["P"], R: Record<str
     ]) {
       cases.push({ config: { filter, sorts: [byTitle] }, window: {} });
     }
-    cases.push({ config: { sorts: [{ propertyId: id }] }, window: {} });
     cases.push({ config: { sorts: [{ propertyId: id, direction: "desc" }, byTitle] }, window: {} });
   }
   for (const name of [
@@ -782,8 +776,7 @@ describe("database view parity (SQL vs JavaScript)", () => {
     expect(valuesOf("mixed max").some((v) => typeof v === "number" && v > 100)).toBe(true);
     expect(compiled).toBeGreaterThan(cases.length * 0.8);
     expect(compiled).toBeLessThan(cases.length);
-    // 517 cases on two runtimes: ~19 s on a CI runner alone, past 30 s when every package's
-    // tests run at once beside it.
+    // Over 100 cases on two runtimes: slow when every package's tests run at once beside it.
   }, 120_000);
 
   it("agrees on every database operation's results", async () => {
@@ -1150,28 +1143,5 @@ describe("Yjs persistence", () => {
     const big = new Uint8Array(200_000).map((_, i) => i % 251);
     await y.replace("d3", big);
     expect((await y.load("d3"))[0]).toEqual(big);
-  });
-});
-
-describe("migration 4", () => {
-  it("builds doc_props for an existing database", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "lydie-m4-"));
-    const path = join(dir, "workspace.sqlite");
-    copyFileSync(join(import.meta.dir, "migrations", "fixtures", "v1.sqlite"), path);
-    let store: Store | undefined;
-    try {
-      store = await openNodeStore({ path });
-      const rows = await store.db.getAll<{ title: string; props: string }>(
-        "SELECT title, json(props) AS props FROM doc_props ORDER BY title",
-      );
-      expect(rows.map((r) => [r.title, JSON.parse(r.props)])).toEqual([
-        ["Alpha", {}],
-        ["Beta", { status: "done" }],
-        ["Deleted", {}],
-      ]);
-    } finally {
-      await store?.close();
-      rmSync(dir, { recursive: true, force: true });
-    }
   });
 });

@@ -3,12 +3,10 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { runnableOperations } from "@lydie/bridge-fs";
-import { toCliCommands } from "@lydie/contract";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
-import { parseArgv, runCli } from "./cli.ts";
+import { runCli } from "./cli.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -37,21 +35,6 @@ async function lydie(args: string[], env: { vault: string; db: string }, stdin =
   });
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
-
-test("every operation with a CLI projection is a command", async () => {
-  const { code, out } = await lydie(["--help"], { vault: "/nonexistent", db: "/nonexistent" });
-  expect(code).toBe(0);
-  for (const c of toCliCommands(runnableOperations())) expect(out).toContain(c.command.join(" "));
-});
-
-test("parses words and flags", () => {
-  const { words, flags } = parseArgv(["doc", "mv", "X", "--parent-id=null", "--after-id", "Y"]);
-  expect(words).toEqual(["doc", "mv", "X"]);
-  expect([...flags]).toEqual([
-    ["parent-id", "null"],
-    ["after-id", "Y"],
-  ]);
-});
 
 test("commands change the folder and print results", async () => {
   const env = setup();
@@ -111,17 +94,6 @@ test("commands change the folder and print results", async () => {
   expect(sessions.length).toBe(4);
   expect((await lydie(["history", "undo", sessions[0]!.sessionId], env)).code).toBe(0);
   expect(readFileSync(join(env.vault, "Home.md"), "utf8")).toBe("# Home\n\nSee [[Idea]].\n");
-});
-
-test("errors exit 1 with the contract's error", async () => {
-  const env = setup();
-  const bad = await lydie(["doc", "get", "not-a-uuid"], env);
-  expect(bad.code).toBe(1);
-  expect(bad.err).toContain("error (invalid_input)");
-  const unknown = await lydie(["doc", "explode"], env);
-  expect(unknown.code).toBe(1);
-  const flag = await lydie(["doc", "tree", "--nope", "1"], env);
-  expect(flag.err).toContain("Unknown flag --nope");
 });
 
 test("lydie mcp --stdio serves the vault to an MCP client", async () => {

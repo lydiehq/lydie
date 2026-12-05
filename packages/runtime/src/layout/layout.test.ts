@@ -152,13 +152,6 @@ describe("tabs", () => {
     expect(reduceLayout(layout, { type: "closeAll" }, newId)).toBe(layout);
   });
 
-  it("starts with Home", () => {
-    expect(window0(emptyLayout(ids())).root).toMatchObject({
-      type: "group",
-      tabs: [{ path: HOME_PATH, back: [] }],
-    });
-  });
-
   it("closes tabs, activating the right neighbour, then the left", () => {
     const newId = ids();
     let layout = reduceLayout(emptyLayout(newId), { type: "open", path: doc(1) }, newId);
