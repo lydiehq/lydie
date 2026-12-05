@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Lydie Clipper",
   "short_name": "Lydie",
-  "description": "Save articles, recipes, selections and links to your Lydie inbox as Markdown.",
+  "description": "Save articles, recipes, videos, selections and links to your Lydie inbox as Markdown.",
   "version": "0.1.0",
   "minimum_chrome_version": "120",
   "action": {

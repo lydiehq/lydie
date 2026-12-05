@@ -18,6 +18,7 @@ function page(over: Partial<PageData> = {}): PageData {
     wordCount: 400,
     selectionHtml: "",
     jsonLd: [],
+    video: null,
     ...over,
   };
 }

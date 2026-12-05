@@ -1,8 +1,12 @@
 // Runs in the page being clipped (injected by the popup, see page/entry.ts): reads what a clip
 // needs and returns plain data. Defuddle finds the article; it strips scripts from the document it
 // is given, so it gets a copy and the page is left as it was. Defuddle may not fetch anything
-// (useAsync: false): a clip reads only the page in front of you.
+// (useAsync: false): a clip reads only the page in front of you. The one exception is a YouTube
+// video's transcript, fetched afterwards from YouTube itself (video.ts, fetchVideoExtras).
 import Defuddle from "defuddle";
+
+import { readVideo } from "./video.ts";
+import type { VideoData } from "./video.ts";
 
 export type PageData = {
   url: string;
@@ -19,11 +23,14 @@ export type PageData = {
   selectionHtml: string;
   // Every JSON-LD object on the page (arrays and @graph flattened).
   jsonLd: unknown[];
+  // A video page's video (YouTube, Vimeo), else null.
+  video: VideoData | null;
 };
 
 export function extractPage(doc: Document): PageData {
   const url = doc.location?.href ?? doc.URL;
   const result = new Defuddle(doc.cloneNode(true) as Document, { url, useAsync: false }).parse();
+  const jsonLd = readJsonLd(doc);
   return {
     url,
     title: (result.title || doc.title).trim(),
@@ -35,7 +42,8 @@ export function extractPage(doc: Document): PageData {
     contentHtml: absolutise(result.content, doc.baseURI),
     wordCount: result.wordCount,
     selectionHtml: absolutise(selectionHtml(doc), doc.baseURI),
-    jsonLd: readJsonLd(doc),
+    jsonLd,
+    video: readVideo(doc, url, jsonLd),
   };
 }
 

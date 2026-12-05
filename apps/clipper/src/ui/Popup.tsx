@@ -9,6 +9,7 @@ import { buildClip, TYPE_LABELS, typesFor } from "../clip/build.ts";
 import type { Connection } from "../connection.ts";
 import { capture } from "../connection.ts";
 import { loadConnection } from "../storage.ts";
+import { useSettledPage } from "./settled-page.ts";
 import { readActiveTab } from "./tab.ts";
 import type { TabRead } from "./tab.ts";
 
@@ -65,19 +66,23 @@ function ClipForm({
   connection: Connection;
   read: Extract<TabRead, { kind: "page" }>;
 }) {
-  const types = typesFor(read.page);
+  const { page, pending: reading } = useSettledPage(read.page, read.settled);
+  const types = typesFor(page);
   const [type, setType] = useState<CaptureType>(types[0] ?? "bookmark");
   // null: the type's own title (a recipe's name, the page's title).
   const [title, setTitle] = useState<string | null>(null);
   const [save, setSave] = useState<Save>({ kind: "idle" });
-  const clip = buildClip(read.page, type, htmlToMarkdown);
+  const clip = buildClip(page, type, htmlToMarkdown);
   const shownTitle = title ?? clip.title;
   const entries = Object.entries(clip.properties);
 
   const submit = () => {
     if (save.kind === "saving" || save.kind === "saved") return;
     setSave({ kind: "saving" });
-    void capture(connection, { ...clip, title: shownTitle })
+    // A video saved while its transcript is on the way waits for it.
+    void read.settled
+      .then((latest) => buildClip(latest, type, htmlToMarkdown))
+      .then((ready) => capture(connection, { ...ready, title: shownTitle }))
       .then(() => setSave({ kind: "saved" }))
       .catch((error: unknown) =>
         setSave({ kind: "error", message: error instanceof Error ? error.message : String(error) }),
@@ -141,6 +146,15 @@ function ClipForm({
             </div>
           ))}
         </dl>
+      )}
+      {type === "video" && page.video?.provider === "youtube" && !page.video.transcript && (
+        <output className="block text-xs text-gray-500">
+          {reading
+            ? "Reading the transcript…"
+            : page.video.live
+              ? "A live stream has no transcript yet."
+              : "This video has no transcript."}
+        </output>
       )}
       <section
         aria-label="Preview"
