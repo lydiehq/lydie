@@ -90,7 +90,7 @@ const keyOf = (name: string, params: Record<string, string>) =>
   `${name}:${params.id ?? params.databaseId ?? params.parentId ?? params.workspaceId}`;
 
 const backend = {
-  info: { mode: "local", workspaceId: "ws", workspaceName: "Test", persistent: true },
+  info: { mode: "local", workspaceId: "ws", persistent: true },
   execute: async (id: string, input: unknown) => {
     executed.push({ id, input });
     return {};

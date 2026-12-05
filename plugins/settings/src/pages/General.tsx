@@ -29,21 +29,29 @@ import { DEFAULTS, FONT_SIZES, LINE_WIDTHS, PREFS } from "../preferences.ts";
 import type { LineWidth, Theme } from "../preferences.ts";
 import { PrivacySection } from "../PrivacySetting.tsx";
 
-// A synced workspace's picture, beside its name in the sidebar and the workspace list. Owners and
-// admins change it.
+// Whoever has the workspace on their own device may change its name; in a cloud workspace, its
+// owners and admins may change its name and picture.
+function useCanManageWorkspace(): boolean {
+  const workspace = useWorkspace();
+  const { state } = useAccount();
+  const me = state.status === "signed-out" ? null : state.user.id;
+  const synced = workspace.mode === "synced";
+  const role = useQuerySelect(
+    "workspace.members",
+    synced ? { workspaceId: workspace.workspaceId } : null,
+    (members) => members.data.find((m) => m.userId === me)?.role ?? null,
+  );
+  return !synced || role === "owner" || role === "admin";
+}
+
+// A synced workspace's picture, beside its name in the sidebar and the workspace list.
 function WorkspacePicture() {
   const app = useApp();
   const workspace = useWorkspace();
   const image = useWorkspaceImage();
   const name = useWorkspaceName();
-  const { api, state } = useAccount();
-  const me = state.status === "signed-out" ? null : state.user.id;
-  const role = useQuerySelect(
-    "workspace.members",
-    { workspaceId: workspace.workspaceId },
-    (members) => members.data.find((m) => m.userId === me)?.role ?? null,
-  );
-  const canChange = role === "owner" || role === "admin";
+  const { api } = useAccount();
+  const canChange = useCanManageWorkspace();
   // What was saved, until the synced row catches up (it still holds `over`).
   const [saved, setSaved] = useState<{ image: string | null; over: string | null } | null>(null);
   return (
@@ -100,9 +108,9 @@ export function GeneralPage() {
   const [spellcheck, setSpellcheck] = useDeviceSetting(PREFS.spellcheck, DEFAULTS.spellcheck);
 
   const hosted = api?.scope.kind === "hosted";
-  const rename = hosted
-    ? (name: string) => api.call("workspace.rename", { workspaceId: workspace.workspaceId, name })
-    : app.services?.renameWorkspace;
+  const canManage = useCanManageWorkspace();
+  const folder = Boolean(app.services?.vault);
+  const canRename = canManage && !folder;
 
   return (
     <SettingsSections>
@@ -113,21 +121,26 @@ export function GeneralPage() {
             label="Name"
             htmlFor="settings-workspace-name"
             description={
-              rename
-                ? hosted
-                  ? "Everyone in the workspace sees it."
-                  : "Applies when the window reopens."
-                : "This workspace's name is set by its folder."
+              folder
+                ? "This workspace's name is set by its folder."
+                : !canManage
+                  ? "Owners and admins can change it."
+                  : workspace.mode === "synced"
+                    ? "Everyone in the workspace sees it."
+                    : undefined
             }
           >
             <SettingsTextInput
               id="settings-workspace-name"
               value={name}
               required
-              disabled={!rename}
-              onSave={async (name) => {
-                await rename?.(name);
-              }}
+              disabled={!canRename}
+              onSave={(next) =>
+                app.backend.ops.workspace.rename(
+                  { workspaceId: workspace.workspaceId, name: next },
+                  { history: false },
+                )
+              }
             />
           </SettingsRow>
           <SettingsRow label="Stored">

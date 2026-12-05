@@ -140,8 +140,8 @@ export type LiveQueries = {
   "database.templates": { params: { databaseId: string }; row: Document };
   // One window of a view: its rows in order, then every group header, then one meta item.
   "database.view": { params: DatabaseViewParams; row: DatabaseViewItem };
-  // Hosted workspaces only (no row in local mode): zero or one row, the workspace's name and
-  // picture as they are now (`info.workspaceName` is the name the window opened with).
+  // Zero or one row: the workspace's name, picture and address as they are now, in every kind of
+  // workspace.
   "workspace.get": { params: { workspaceId: string }; row: WorkspaceRow };
   // Hosted workspaces only (empty in local mode): the people person properties can name.
   "workspace.members": { params: { workspaceId: string }; row: WorkspaceMemberRow };
@@ -347,13 +347,12 @@ export type BackendDocuments = {
 
 // ---- The backend
 
+// What cannot change while the window is open. What can (the workspace's name, picture and
+// address) is the `workspace.get` row: `useWorkspaceDetails`.
 export type BackendInfo = {
   // "local": local-only database (browser-private or a folder); "synced": attached to the cloud.
   mode: "local" | "synced";
   workspaceId: string;
-  workspaceName: string;
-  // A hosted workspace's name in web app URLs (`/w/<slug>`), when this device knows it.
-  workspaceSlug?: string | null;
   // false when the database only lives in memory (no OPFS); the UI must say so.
   persistent: boolean;
   // In memory on purpose (the marketing site's try-out), whose window says so itself.

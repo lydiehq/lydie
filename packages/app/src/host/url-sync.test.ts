@@ -97,13 +97,9 @@ async function setup(options: { overlays?: boolean; slug?: string } = {}) {
     store,
     runtime,
     events: hub,
-    info: {
-      workspaceId: WS,
-      workspaceName: "Test",
-      persistent: true,
-      ...(options.slug ? { workspaceSlug: options.slug } : {}),
-    },
+    info: { workspaceId: WS, persistent: true },
   });
+  await store.workspaces.put({ id: WS, name: "Test", slug: options.slug ?? null });
   const plugin = definePlugin({
     id: "test-overlays",
     name: "Test overlays",
@@ -146,7 +142,7 @@ async function setup(options: { overlays?: boolean; slug?: string } = {}) {
     return stop;
   };
   const focused = () => host.app.activeTab();
-  return { host, ids, start, focused };
+  return { host, ids, start, focused, store };
 }
 
 describe("the address bar", () => {
@@ -388,6 +384,26 @@ describe("the address bar", () => {
     start(stale, WS, true);
     expect(focused()!.path).toBe(docPath(two));
     await until(() => stale.url() === `/w/acme/d/two-${hex(two)}`);
+  });
+
+  test("the address follows the workspace's slug, and entries with the old one still work", async () => {
+    const { host, ids, start, store, focused } = await setup({ slug: "acme" });
+    const [one] = ids as [string];
+    const hex = one.replaceAll("-", "");
+    const browser = createHistory();
+    start(browser, WS, true);
+    host.app.openDoc(one);
+    await until(() => browser.url() === `/w/acme/d/one-${hex}`);
+    host.app.open("/trash");
+    await until(() => browser.url() === "/w/acme/trash");
+
+    await store.workspaces.put({ id: WS, name: "Test", slug: "acme-co" });
+    await until(() => browser.url() === "/w/acme-co/trash");
+    expect(browser.urls()).toHaveLength(2);
+    expect(host.app.href(docPath(one), "One")).toBe(`/w/acme-co/d/one-${hex}`);
+
+    browser.back();
+    expect(focused()!.path).toBe(docPath(one));
   });
 
   test("links to pages get the address bar's URLs, and the browser their modified clicks", async () => {

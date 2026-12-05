@@ -395,6 +395,7 @@ export function toWorkspace(row: Row): WorkspaceRow {
     id: String(row.id),
     name: typeof row.name === "string" ? row.name : "",
     image: str(row.image),
+    slug: str(row.slug),
   };
 }
 

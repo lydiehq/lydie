@@ -168,6 +168,13 @@ export type Store = {
   // `createRuntime({ versions: createSnapshotVersions(store.versions) })`. Device-only.
   readonly versions: VersionStore;
 
+  // A local workspace's own row (a folder's, this browser's), which `workspace.get` and
+  // `workspace.rename` read. Writes the name, adding the row if there is none. A cloud
+  // workspace's row comes from sync.
+  workspaces: {
+    put(row: { id: string; name: string; slug?: string | null }): Promise<void>;
+  };
+
   // Device-local window/tab layouts (JSON), never synced. See `@lydie/runtime/layout`.
   layouts: {
     load(id: string): Promise<unknown>;
@@ -642,6 +649,26 @@ export async function createStore(
       },
       async clear(id) {
         await db.execute("DELETE FROM doc_conflicts WHERE id = ?", [id]);
+      },
+    },
+
+    workspaces: {
+      async put({ id, name, slug = null }) {
+        const now = new Date().toISOString();
+        await db.writeTransaction(async (tx) => {
+          const found = await tx.getOptional("SELECT id FROM workspaces WHERE id = ?", [id]);
+          if (found) {
+            await tx.execute(
+              "UPDATE workspaces SET name = ?, slug = ?, updated_at = ? WHERE id = ?",
+              [name, slug, now, id],
+            );
+          } else {
+            await tx.execute(
+              "INSERT INTO workspaces (id, name, slug, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+              [id, name, slug, now, now],
+            );
+          }
+        });
       },
     },
 

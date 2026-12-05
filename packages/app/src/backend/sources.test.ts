@@ -38,7 +38,7 @@ async function open(): Promise<Backend> {
     runtime,
     blob,
     events: hub,
-    info: { workspaceId: WS, workspaceName: "Test", persistent: true },
+    info: { workspaceId: WS, persistent: true },
     lingerMs: 0,
   });
   cleanup.push(async () => {

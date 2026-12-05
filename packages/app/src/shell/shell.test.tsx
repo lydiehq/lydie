@@ -104,7 +104,7 @@ async function setup(
     store,
     runtime,
     events: hub,
-    info: { workspaceId: WS, workspaceName: "Test", persistent: true },
+    info: { workspaceId: WS, persistent: true },
   });
   const platform = createTestPlatform(options.platform);
   const host = await startApp({

@@ -43,7 +43,8 @@ keeps the types `AppApi` and `PluginContext` name (`HostServices`, `PluginsApi`,
 ```ts
 // Backend (src/backend.ts) — what the UI needs from the data layer, wherever the database runs
 type Backend = {
-  info: { mode: "local" | "synced"; workspaceId; workspaceName; persistent;
+  info: { mode: "local" | "synced"; workspaceId; persistent;   // only what cannot change while
+          // the window is open: the name, picture and address are `workspace.get`'s row
           ephemeral? /* in memory on purpose (the site's try-out): the sidebar does not warn */;
           welcomeDocId? /* the Getting started page this open created (a new folder) */ };
   ops: BackendOps;                      // ops.doc.move(input, { scope?, coalesce?, history?, sessionId?, label? })
@@ -69,8 +70,9 @@ LiveQueries: "doc.children" | "doc.tree" | "doc.get" | "doc.search" | "doc.backl
   "database.view" (DatabaseViewParams { databaseId, viewId?, view?: { type?, config? }, window?, me?, today? }
     → DatabaseViewItem: rows in order, then group headers, then { kind: "meta", total, offset, viewType };
     `database.setValues` and `doc.rename` paint into it optimistically; windows linger 1 s, not 10) |
-  "workspace.get" ({ workspaceId } → 0/1 WorkspaceRow { id, name, image }, hosted only: the name
-    and picture as they are now) |
+  "workspace.get" ({ workspaceId } → 0/1 WorkspaceRow { id, name, image, slug }: the workspace's
+    own row as it is now, in every kind of workspace (a folder's and this browser's are written
+    on this device, a cloud one's syncs); renamed with the `workspace.rename` operation) |
   "workspace.members" ({ workspaceId } → WorkspaceMemberRow, hosted only) |
   "database.properties" ({ databaseId } → DatabaseProperty; works without the database row: a shared row) |
   "database.templates" ({ databaseId } → Document: its page templates in order, live ones only) |
@@ -87,7 +89,7 @@ definePlugin({ id, name, description?, essential?, optIn?, permissions?, activat
 //   id: kebab-case, unique ("core" is the shell's, "shared" is taken). A second plugin with an id
 //   already started is not started. activate throwing removes everything it registered.
 PluginPermission = "account" | "vault" | "device" | "plugins" | "agents"   // what the plugin's app may reach:
-//   account → services.account, services.renameWorkspace; vault → services.vault; device →
+//   account → services.account; vault → services.vault; device →
 //   appLock, screenCapture, keepRunning, shortcuts, updater; plugins → plugins.setEnabled (throws without); agents →
 //   services.agents. Without the
 //   permission the member is absent. services.collab and services.about are everyone's.
@@ -192,9 +194,9 @@ LayerDef { id, component }   // over the whole window, always there (docked chat
 DRAG_TYPES { doc, tab }    // drag-and-drop MIME types shared with the host
 
 // React (src/react.tsx)
-useBackend, useApp, useWorkspace, useWorkspaceName() (the workspace's name, live for a synced one;
-`info.workspaceName` is the name the window opened with: show this one), useWorkspaceImage() (the
-synced workspace's picture, live; null: the generated one), useQuery(name, params | null),
+useBackend, useApp, useWorkspace, useWorkspaceDetails() (the `workspace.get` row, live; null until
+loaded, which the host does before the first paint), useWorkspaceName() ("" until then),
+useWorkspaceImage() (null: the generated picture), useQuery(name, params | null),
 useQuerySelect(name, params, select),
 useOps() (records on the tab's / active tab's undo scope), useHistory(scope?), useStatus(),
 <Portal container> (render into another element; plugins do not import react-dom),
@@ -219,7 +221,7 @@ Providers (host only): BackendProvider, HostProvider (HostBridge { app, appFor?(
 
 // Host services (types in src/hosted.ts); every part optional
 app.services?: HostServices { account?: AccountApi, collab?: CollabApi, vault?: VaultApi,
-  agents?: AgentsApi, about?: AboutInfo, renameWorkspace?(name) }   // the first four in depth:
+  agents?: AgentsApi, about?: AboutInfo }   // the first four in depth:
   //   "/hosted" below
 app.plugins?: { list() → PluginInfo[], subscribe?(fn), setEnabled(id, on) }   // per device,
 //   applied on reload. PluginInfo { id, name, description, enabled, essential, permissions,
@@ -237,9 +239,11 @@ Live queries += "workspace.teamspaces" | "teamspace.members" | "doc.access" | "d
   { documentId, sourceId, sourceTitle, links }: the nearest page whose link reaches this one,
   itself or one above with subpages, as the core's public read resolves it)
 useObservable(obs) /* Observable { get, subscribe } */, useDeviceSetting(key, initial) /* in the
-  calling plugin's storage */   (src/react.tsx)
+  calling plugin's storage; follows changes from other windows of the device too */   (src/react.tsx)
 
 // Helpers
+workspaceDetails(backend) → WorkspaceRow | null   // the workspace's row now, outside React
+preloadWorkspace(backend, timeoutMs?)   // starts that live query and waits for it (startApp does)
 gettingStartedId(workspaceId), GETTING_STARTED_TITLE   // the contract's: a new workspace's page
 parseActorRef(ref), type DocumentVersion   // the contract's: who an `authors` entry is; a version
 //   of a body (doc.listVersions / getVersion / restoreVersion through `backend.execute` and `ops`)

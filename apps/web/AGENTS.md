@@ -20,6 +20,10 @@ composition root.
   database, runtime and Getting started page. The workspace id is minted on
   first run (`localStorage` `lydie:local-workspace`) together with the Getting started page
   (`createGettingStarted`, one transaction, not on the undo stack), which the window opens.
+  Its name is the `workspaces` row in its database (`workspace.get`, `workspace.rename`); the
+  record keeps a copy (`mirrorWorkspaceName`) only so a window of another workspace can list it,
+  and reads it when asked (`browserWorkspace`). A database from before the row gets one with
+  the record's name (`ensureWorkspaceRow`).
 - First run elsewhere (`src/welcome.ts`, LYD-313): a desktop folder window opens
   `backend.info.welcomeDocId` (the main process wrote the page into a new, empty folder). A new
   hosted workspace (`createWorkspace({ gettingStarted: true })`, from "New cloud workspace…" or the

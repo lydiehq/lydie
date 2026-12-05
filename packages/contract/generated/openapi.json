@@ -5767,6 +5767,81 @@
         "x-lydie-undoable": true
       }
     },
+    "/workspaces/{workspaceId}": {
+      "patch": {
+        "operationId": "workspace.rename",
+        "summary": "Rename a workspace",
+        "description": "Changes the name, the slug (the workspace's name in web app URLs, /w/<slug>), or both. The slug stays as it is unless one is given, so links keep working through a rename. Only a cloud workspace has a slug, and a folder's workspace is named after its folder.",
+        "tags": [
+          "workspace"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LydieVersion"
+          },
+          {
+            "name": "workspaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "slug": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "pattern": "^[\\p{L}\\p{N}]+(?:-[\\p{L}\\p{N}]+)*$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceSummary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-lydie-kind": "mutation",
+        "x-lydie-scopes": [
+          "docs:write"
+        ],
+        "x-lydie-destructive": false,
+        "x-lydie-idempotent": true,
+        "x-lydie-undoable": true
+      }
+    },
     "/workspaces/{workspaceId}/activity/query": {
       "post": {
         "operationId": "activity.list",
@@ -11573,6 +11648,60 @@
         "minLength": 1,
         "maxLength": 64,
         "description": "Workspace id."
+      },
+      "WorkspaceRole": {
+        "type": "string",
+        "enum": [
+          "owner",
+          "admin",
+          "member",
+          "guest"
+        ],
+        "description": "Guests only see pages shared with them."
+      },
+      "WorkspaceSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/WorkspaceId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "description": "The workspace's name in web app URLs: /w/<slug>. Null: a workspace on a device.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "image": {
+            "description": "Its picture: an image URL or an SVG data: URL. Null: the generated one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "$ref": "#/components/schemas/WorkspaceRole"
+          },
+          "createdAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "updatedAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "image",
+          "role",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
       }
     },
     "parameters": {

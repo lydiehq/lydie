@@ -74,7 +74,7 @@ useTitleBarInset(platform), titleBarInset
   shell's, is `host.app`). It shares the host's members and has its own `storage` (keys under
   `plugin:<id>:`; `storage.shared` under `plugin:shared:`; listeners keyed by the stored key), and
   only what its `permissions` reach: `SERVICE_PERMISSIONS` maps every `HostServices` member
-  (account and renameWorkspace: "account"; vault: "vault"; agents: "agents"; collab and about:
+  (account: "account"; vault: "vault"; agents: "agents"; collab and about:
   everyone), "device"
   adds appLock, screenCapture, keepRunning, shortcuts and updater (when `capabilities.updater`), and
   `plugins.setEnabled` throws without "plugins".
@@ -93,6 +93,10 @@ useTitleBarInset(platform), titleBarInset
   the plugin registered. All of these land in `host.pluginErrors` and in Settings → Plugins
   (`PluginInfo.error`, live through `plugins.subscribe`); an essential plugin that fails also
   shows an error toast. Test: `shell/plugin-scope.test.tsx`.
+- **Other windows**: `DeviceStorage.subscribe` (localStorage's `storage` event, which every
+  other tab or desktop window of the origin gets) hands a key another window changed to this
+  window's `app.storage` listeners and the keymap, so a theme, a shortcut or a plugin's setting
+  follows at once. Test: "what another window changes…" in `shell/plugin-scope.test.tsx`.
 - **Plugin storage keys**: before areas, plugins' keys sat directly under `plugin:` by convention.
   `migratePluginStorage` runs at every start and moves the ones that changed name
   (`LEGACY_STORAGE_PREFIXES`: `plugin:editor.*` and `plugin:appearance.*` to settings',
@@ -211,8 +215,9 @@ useTitleBarInset(platform), titleBarInset
 - **URLs** (`host/url.ts`, `host/url-sync.ts`; the web shell starts `syncUrl`): the address bar
   follows the focused tab. A tab's path (`Tab.path`: `/`, `/d/<docId>#heading`, `/trash`,
   whatever a view registers) is its URL below the base, with a `w/<slug>/` prefix when
-  `workspaceId` is passed (hosted; the slug is `backend.info.workspaceSlug`, else the id; both
-  are read). A document's URL carries its title, `d/<title>-<id as 32 hex>`: the title is read
+  `workspaceId` is passed (hosted; the slug of the live `workspace.get` row, else `slug`, the
+  one this device saw before, else the id; the id and every slug seen while the page is open are
+  read, and a new slug rewrites the current entry). A document's URL carries its title, `d/<title>-<id as 32 hex>`: the title is read
   live for the focused tab and rewrites the entry when it arrives or changes; only the id counts
   when a URL is read, so stale titles and bare ids open the same page. The window's query
   string is kept. The focused tab navigating adds a history entry; a focus change, a closed tab or a

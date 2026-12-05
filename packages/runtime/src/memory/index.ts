@@ -29,6 +29,7 @@ import type {
   Search,
   ThreadRow,
   Versions,
+  WorkspaceRecord,
 } from "../ports.ts";
 import { linkKey } from "../text.ts";
 import { queryTrigrams, SIMILAR_TITLE, titleSimilarity } from "../trigrams.ts";
@@ -41,6 +42,7 @@ export type MemoryState = {
   blocks: Map<string, Block[]>;
   attachments: Map<string, Attachment>;
   threads: Map<string, ThreadRow>;
+  workspaces: Map<string, WorkspaceRecord>;
   databases: Map<string, Database>;
   properties: Map<string, DatabaseProperty>;
   views: Map<string, DatabaseView>;
@@ -82,6 +84,7 @@ function emptyState(): MemoryState {
     blocks: new Map(),
     attachments: new Map(),
     threads: new Map(),
+    workspaces: new Map(),
     databases: new Map(),
     properties: new Map(),
     views: new Map(),
@@ -346,6 +349,15 @@ export function createMemoryPorts(): MemoryPorts {
       },
       async purge(id) {
         state.attachments.delete(id);
+      },
+    },
+    workspaces: {
+      async get(id) {
+        return clone(state.workspaces.get(id) ?? null);
+      },
+      async update(id, patch) {
+        const row = state.workspaces.get(id);
+        if (row) state.workspaces.set(id, { ...row, ...clone(patch) });
       },
     },
     threads: {

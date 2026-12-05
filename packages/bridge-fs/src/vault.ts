@@ -4,9 +4,9 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
-import { actorRef, operations } from "@lydie/contract";
+import { actorRef, LydieError, operations } from "@lydie/contract";
 import type { Actor, LydieEvent, Operations } from "@lydie/contract";
 import {
   coreHandlers,
@@ -15,7 +15,7 @@ import {
   createSnapshotVersions,
   uuid,
 } from "@lydie/runtime";
-import type { Blob, Exports, Runtime, Versions } from "@lydie/runtime";
+import type { Blob, Exports, Handlers, Runtime, Versions } from "@lydie/runtime";
 import type { Store } from "@lydie/store";
 import { openNodeStore } from "@lydie/store/node";
 import type { NodeStoreOptions } from "@lydie/store/node";
@@ -162,6 +162,16 @@ function databasePathOf(name: string, dataDir: string): string {
 // define an operation before its local handler exists, createRuntime refuses that, and a vault must
 // still open. Every operation has a handler today; a skipped one is reported once.
 let reported = false;
+// A folder's workspace is named after its folder: its row is written on every open, and renaming
+// it is renaming the folder.
+const folderHandlers: Handlers<Operations> = {
+  async "workspace.rename"() {
+    throw new LydieError("invalid_input", "This workspace is named after its folder", {
+      hint: "Rename the folder instead.",
+    });
+  },
+};
+
 export function runnableOperations(): Operations {
   const missing = Object.keys(operations).filter((id) => !Object.hasOwn(coreHandlers, id));
   if (missing.length && !reported) {
@@ -275,6 +285,8 @@ export async function openVault(options: OpenVaultOptions): Promise<Vault> {
       (await provider()?.checkpoint?.(id, markdown, at)) ?? null,
   };
 
+  await store.workspaces.put({ id: config.workspaceId, name: basename(folder) });
+
   const actor = options.actor ?? LOCAL_USER;
   const bridge = new Bridge({
     root: folder,
@@ -293,6 +305,7 @@ export async function openVault(options: OpenVaultOptions): Promise<Vault> {
   const runtime = createRuntime({
     registry: runnableOperations(),
     ...store.ports,
+    handlers: folderHandlers,
     actor,
     blob: bridge.blob,
     ...(options.exports ? { exports: options.exports } : {}),

@@ -68,7 +68,7 @@ const keyOf = (name: string, params: Record<string, string>) =>
   `${name}:${params.id ?? params.workspaceId}`;
 
 const backend = {
-  info: { mode: "local", workspaceId: WS, workspaceName: "Test", persistent: true },
+  info: { mode: "local", workspaceId: WS, persistent: true },
   ops: {
     doc: {
       listTree: async () => ({ entries: tree.map((d) => ({ ...d, depth: 0 })) }),

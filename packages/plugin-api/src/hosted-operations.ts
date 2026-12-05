@@ -313,7 +313,7 @@ export type WorkspaceRole = "owner" | "admin" | "member" | "guest";
 export type WorkspaceSummary = {
   id: WorkspaceId;
   name: string;
-  slug: string;
+  slug: string | null;
   image: string | null;
   role: WorkspaceRole;
   createdAt: Timestamp;
@@ -631,11 +631,6 @@ export type HostedOperations = {
   };
   // GET /workspaces: List your workspaces
   "workspace.list": { input: Record<string, never>; output: { workspaces: WorkspaceSummary[] } };
-  // PATCH /workspaces/{workspaceId}: Rename a workspace
-  "workspace.rename": {
-    input: { workspaceId: WorkspaceId } & { name?: string; slug?: string };
-    output: WorkspaceSummary;
-  };
   // PUT /workspaces/{workspaceId}/image: Set a workspace's picture
   "workspace.setImage": {
     input: { workspaceId: WorkspaceId } & { image: string | null };

@@ -2,7 +2,6 @@
 // shared by every window on that folder and closed when the last one closes. The database lives in
 // `userData/workspaces/`, so nothing is written into the folder except `.lydie/`.
 // Electron-free so it is unit-tested directly.
-import { basename } from "node:path";
 
 import { backendService, createLocalBackend, serveBackend } from "@lydie/app/backend";
 import type { BackendContract, LocalBackend } from "@lydie/app/backend";
@@ -161,7 +160,6 @@ export class VaultManager {
         blob: vault.blob,
         info: {
           workspaceId: vault.workspaceId,
-          workspaceName: basename(folder),
           persistent: true,
           welcomeDocId: vault.gettingStartedId ?? null,
         },

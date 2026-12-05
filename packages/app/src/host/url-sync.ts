@@ -49,8 +49,10 @@ export type UrlSyncOptions = {
   // The app's base path: "/" or "/app/".
   base: string;
   // Set for workspaces a link can be shared to (hosted): URLs then name the workspace, by its
-  // slug when the backend knows it (`info.workspaceSlug`).
+  // slug (the `workspace.get` row's, followed live) or else its id.
   workspaceId?: string | null;
+  // The slug to use until the row has loaded (one this device saw before).
+  slug?: string | null;
   // Titles in document URLs. Default: true.
   titles?: boolean;
   history?: UrlHistory;
@@ -83,10 +85,19 @@ export function syncUrl(host: Host, options: UrlSyncOptions): () => void {
   const history = options.history ?? browserHistory();
   const base = options.base.endsWith("/") ? options.base : `${options.base}/`;
   const workspaceId = options.workspaceId ?? null;
-  const slug = host.backend.info.workspaceSlug ?? null;
-  // What URLs call this workspace, and what they may call it.
-  const workspace = workspaceId === null ? null : (slug ?? workspaceId);
-  const names = new Set([host.backend.info.workspaceId, ...(slug ? [slug] : [])]);
+  const details = host.backend.live("workspace.get", {
+    workspaceId: host.backend.info.workspaceId,
+  });
+  const slug = () => details.getSnapshot().data[0]?.slug ?? options.slug ?? null;
+  // What URLs call this workspace, and what they may call it: its id, and every slug it had while
+  // this page was open.
+  const workspace = () => (workspaceId === null ? null : (slug() ?? workspaceId));
+  const names = new Set([host.backend.info.workspaceId]);
+  const remember = () => {
+    const current = slug();
+    if (current) names.add(current);
+  };
+  remember();
   // Set while the layout is being moved to what an entry says.
   let applying = false;
   // A `history.go` of ours (closing an overlay) is on its way.
@@ -139,7 +150,7 @@ export function syncUrl(host: Host, options: UrlSyncOptions): () => void {
     const def = open ? overlayDef(open.id) : undefined;
     const { search } = history.location();
     if (open && def) {
-      const url = appUrl(base, `/${def.url!.path(open.props)}`, workspace, search);
+      const url = appUrl(base, `/${def.url!.path(open.props)}`, workspace(), search);
       return { tab, open, overlay: true, url };
     }
     const path = tab?.path ?? HOME_PATH;
@@ -152,7 +163,7 @@ export function syncUrl(host: Host, options: UrlSyncOptions): () => void {
       const { pathname, hash } = history.location();
       return { tab, open, overlay: false, url: pathname + search + hash };
     }
-    return { tab, open, overlay: false, url: appUrl(base, path, workspace, search, title) };
+    return { tab, open, overlay: false, url: appUrl(base, path, workspace(), search, title) };
   };
 
   // The focused document's title, for its URL (null until it is known). One live query, moved
@@ -174,12 +185,16 @@ export function syncUrl(host: Host, options: UrlSyncOptions): () => void {
   function onTitle() {
     if (started && !applying && !leaving && !pending && !last.overlay) settle();
   }
+  function onDetails() {
+    remember();
+    if (started && !applying && !leaving && !pending) settle();
+  }
 
   let last = shown();
 
   // Links to pages carry their URL, and modified clicks on them are the browser's.
   const offLinks = host.attachLinks({
-    href: (path, title) => appUrl(base, path, workspace, history.location().search, title),
+    href: (path, title) => appUrl(base, path, workspace(), history.location().search, title),
   });
 
   const entry = (under: boolean): { lydie: Entry } => ({
@@ -324,6 +339,7 @@ export function syncUrl(host: Host, options: UrlSyncOptions): () => void {
     host.contributions.subscribe("overlay", onOverlays),
     history.onPop(onPop),
     () => titled?.off(),
+    details.subscribe(onDetails),
     // The app's own Back and Forward are the window's.
     host.attachWindowHistory({ go: (delta) => history.go(delta) }),
   ];

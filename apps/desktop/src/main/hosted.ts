@@ -373,18 +373,12 @@ export class HostedManager {
       blob,
       // no `yjs`: collab runs in the renderer, with tokens from `collabToken`.
     });
-    const workspaces = await this.session.workspaces().catch(() => []);
     const backend = createLocalBackend({
       store: parts.store,
       runtime: parts.runtime,
       blob,
       events: hub,
-      info: {
-        mode: "synced",
-        workspaceId: scope.workspaceId,
-        workspaceName: workspaces.find((w) => w.id === scope.workspaceId)?.name ?? "Workspace",
-        persistent: true,
-      },
+      info: { mode: "synced", workspaceId: scope.workspaceId, persistent: true },
       status: {
         get: () => parts.backendStatus.get(),
         subscribe: (listener) => parts.backendStatus.subscribe(listener),

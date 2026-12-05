@@ -131,13 +131,14 @@ async function startTry<T>(options: {
     dbFilename: `lydie-try-${uuid()}.db`,
     vfs: WASQLiteVFS.InMemoryVfs,
   });
+  await store.workspaces.put({ id: workspaceId, name: WORKSPACE_NAME });
   const hub = createEventHub();
   const { blob } = createMemoryPorts();
   const runtime = createRuntime<Operations>({
     ...store.ports,
     registry: handledOperations(),
     blob,
-    exports: browserExports(() => WORKSPACE_NAME),
+    exports: browserExports(),
     versions: createSnapshotVersions(store.versions),
     events: hub.port,
     extract: markdownExtract,
@@ -148,7 +149,7 @@ async function startTry<T>(options: {
     runtime,
     blob,
     events: hub,
-    info: { workspaceId, workspaceName: WORKSPACE_NAME, persistent: false, ephemeral: true },
+    info: { workspaceId, persistent: false, ephemeral: true },
   });
   const filled = await options.fill(runtime, workspaceId);
   const host = await startApp({

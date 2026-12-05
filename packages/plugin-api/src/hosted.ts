@@ -383,6 +383,4 @@ export type HostServices = {
   agents?: AgentsApi;
   // Every plugin.
   about?: AboutInfo;
-  // "account": renames this workspace (local browser workspaces keep the name on this device).
-  renameWorkspace?: (name: string) => Promise<void>;
 };

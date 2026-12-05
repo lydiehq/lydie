@@ -1180,7 +1180,7 @@ export type WorkspaceRole = "owner" | "admin" | "member" | "guest";
 export type WorkspaceSummary = {
   id: WorkspaceId;
   name: string;
-  slug: string;
+  slug: string | null;
   image: string | null;
   role: WorkspaceRole;
   createdAt: Timestamp;

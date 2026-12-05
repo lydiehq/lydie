@@ -1,4 +1,4 @@
-import { useApp } from "@lydie/plugin-api";
+import { useApp, useWorkspaceName } from "@lydie/plugin-api";
 import { useAccount } from "@lydie/plugin-api/hosted";
 import type {
   HandoffOutcome,
@@ -66,7 +66,9 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
   const [workspaces, setWorkspaces] = useState<HostedWorkspaceSummary[] | null>(null);
   // A cloud workspace's id, or "new".
   const [choice, setChoice] = useState("new");
-  const [name, setName] = useState(app.workspace.workspaceName);
+  const workspaceName = useWorkspaceName();
+  // The new cloud workspace's name, once the person edits it.
+  const [name, setName] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -144,7 +146,7 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
     const found = workspaces?.find((w) => w.id === choice);
     const target: Promise<{ id: string; name: string }> =
       choice === "new"
-        ? api.createWorkspace({ name: name.trim() || app.workspace.workspaceName }).then(created)
+        ? api.createWorkspace({ name: name?.trim() || workspaceName }).then(created)
         : found
           ? Promise.resolve(found)
           : Promise.reject(new Error("Choose a workspace"));
@@ -251,7 +253,7 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
           <p className="text-sm text-gray-600">
             You edited {plural(ask.count, "document")} in this browser while signed out. If you do
             not move {ask.count === 1 ? "it" : "them"}, {ask.count === 1 ? "it stays" : "they stay"}{" "}
-            here, under “{app.workspace.workspaceName}” in the workspace menu.
+            here, under “{workspaceName}” in the workspace menu.
           </p>
           <Checkbox isSelected={neverAsk} onChange={setNeverAsk}>
             Don’t ask again
@@ -283,9 +285,7 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
     >
       <Dialog aria-label={`${verb} to cloud`} className="flex flex-col gap-3 p-5">
         <Heading slot="title" className="text-base font-medium text-gray-900">
-          {move
-            ? "Setting up Lydie Cloud"
-            : `${verb} “${app.workspace.workspaceName}” to the cloud`}
+          {move ? "Setting up Lydie Cloud" : `${verb} “${workspaceName}” to the cloud`}
         </Heading>
 
         {move && (step.kind === "moving" || step.kind === "running") && (
@@ -323,7 +323,9 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
                 </SelectItem>,
               ]}
             </Select>
-            {choice === "new" && <TextField label="Name" value={name} onChange={setName} />}
+            {choice === "new" && (
+              <TextField label="Name" value={name ?? workspaceName} onChange={setName} />
+            )}
           </>
         )}
 

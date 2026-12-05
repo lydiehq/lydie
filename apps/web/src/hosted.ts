@@ -56,18 +56,8 @@ export const localKv: KeyValueStorage = {
   delete: async (key) => localStorage.removeItem(`lydie:${key}`),
 };
 
-// Hosted workspace names, so a hosted window can paint its name before the network answers.
+// Hosted workspaces this browser has listed, by id (with their names).
 const NAMES_KEY = "lydie:hosted-workspace-names";
-
-export function cachedWorkspaceName(id: string): string | null {
-  try {
-    return (
-      (JSON.parse(localStorage.getItem(NAMES_KEY) ?? "{}") as Record<string, string>)[id] ?? null
-    );
-  } catch {
-    return null;
-  }
-}
 
 // Their slugs (`/w/<slug>`), so URLs can be written and read before the network answers.
 const SLUGS_KEY = "lydie:hosted-workspace-slugs";
@@ -258,7 +248,7 @@ export type AccountOptions = {
   scopes: { set(scope: WorkspaceScope): Promise<void> };
   scope: WorkspaceScope;
   wanted: WorkspaceScope | null;
-  localWorkspace: LocalWorkspaceSummary | null;
+  localWorkspace: () => LocalWorkspaceSummary | null;
   handoff: HandoffApi | null;
   sync: HostedSync | null;
   providerReturn?: ProviderReturn | null;
@@ -371,7 +361,10 @@ export function createAccount(options: AccountOptions): AccountApi {
         throw toHostedError(error);
       }
     },
-    localWorkspaces: () => (options.localWorkspace ? [options.localWorkspace] : []),
+    localWorkspaces: () => {
+      const local = options.localWorkspace();
+      return local ? [local] : [];
+    },
     // The browser has one local workspace.
     openLocalWorkspace: async () => {
       if (options.scope.kind !== "local") await reopen({ kind: "local", workspaceId: null });
