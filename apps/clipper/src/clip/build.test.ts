@@ -19,6 +19,7 @@ function page(over: Partial<PageData> = {}): PageData {
     partial: false,
     selectionHtml: "",
     jsonLd: [],
+    video: null,
     ...over,
   };
 }

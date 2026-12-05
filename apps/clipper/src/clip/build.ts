@@ -4,6 +4,7 @@ import type { CaptureType, Properties } from "@lydie/contract";
 
 import type { PageData } from "../page/extract.ts";
 import { findRecipe, type RecipeContext, recipeMarkdown } from "./recipe.ts";
+import { videoMarkdown, videoProperties } from "./video.ts";
 
 export type Clip = {
   type: CaptureType;
@@ -25,11 +26,16 @@ export const TYPE_LABELS: Record<CaptureType, string> = {
   selection: "Selection",
   bookmark: "Bookmark",
   recipe: "Recipe",
+  video: "Video",
 };
 
 // The types this page can be clipped as, the likeliest first: what you selected, then a recipe,
-// then the article, then a bookmark (a short page is a bookmark before it is an article).
+// then the article, then a bookmark (a short page is a bookmark before it is an article). A video
+// page is a video first, and never an article (that would be its description).
 export function typesFor(page: PageData): CaptureType[] {
+  if (page.video) {
+    return ["video", ...(page.selectionHtml.trim() ? (["selection"] as const) : []), "bookmark"];
+  }
   const hasArticle = page.contentHtml.trim() !== "";
   const long = hasArticle && page.wordCount >= ARTICLE_MIN_WORDS;
   return [
@@ -76,7 +82,8 @@ function bookmarkMarkdown(page: PageData): string {
   const parts: string[] = [];
   if (page.image) parts.push(`![](${page.image})`);
   if (page.description) parts.push(page.description);
-  parts.push(`[${page.url}](${page.url})`);
+  const url = page.video?.url ?? page.url;
+  parts.push(`[${url}](${url})`);
   return `${parts.join("\n\n")}\n`;
 }
 
@@ -85,7 +92,7 @@ export function buildClip(page: PageData, type: CaptureType, toMarkdown: ToMarkd
   const clip = {
     type,
     title,
-    url: page.url,
+    url: page.video?.url ?? page.url,
     properties: base(page),
     partial: type === "article" && page.partial,
   };
@@ -112,6 +119,18 @@ export function buildClip(page: PageData, type: CaptureType, toMarkdown: ToMarkd
         ...clip,
         title: recipe.name || title.replace(/\s+recipe$/i, ""),
         markdown: recipeMarkdown(recipe, notes),
+        properties,
+      };
+    }
+    case "video": {
+      const video = page.video;
+      if (!video) return { ...clip, markdown: bookmarkMarkdown(page) };
+      const published = dateOf(video.published) ?? clip.properties.Published;
+      const properties = videoProperties(video, typeof published === "string" ? published : null);
+      return {
+        ...clip,
+        title: video.title || title,
+        markdown: videoMarkdown(video) || bookmarkMarkdown(page),
         properties,
       };
     }

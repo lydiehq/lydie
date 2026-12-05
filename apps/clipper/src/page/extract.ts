@@ -1,7 +1,8 @@
 // Runs in the page being clipped (injected by the popup, see page/entry.ts): reads what a clip
 // needs and returns plain data. Defuddle finds the article in a prepared copy of the page
 // (snapshot.ts), so the page is left as it was. Defuddle may not fetch anything (useAsync:
-// false): a clip reads only the page in front of you.
+// false): a clip reads only the page in front of you. The one exception is a YouTube video's
+// transcript, fetched afterwards from YouTube itself (video.ts, fetchVideoExtras).
 import Defuddle from "defuddle";
 
 import { markCodeLanguages } from "./code.ts";
@@ -11,6 +12,8 @@ import { readRecipeCard, type RecipeCard } from "./recipe-card.ts";
 import { selectionHtml } from "./selection.ts";
 import { snapshotDocument } from "./snapshot.ts";
 import { absoluteUrl, resolveFragmentLinks, resolveLinks, withoutTracking } from "./urls.ts";
+import { readVideo } from "./video.ts";
+import type { VideoData } from "./video.ts";
 
 export type PageData = {
   url: string;
@@ -31,6 +34,8 @@ export type PageData = {
   jsonLd: unknown[];
   // A recipe plugin's card: ingredient groups and notes, which JSON-LD leaves out.
   recipeCard?: RecipeCard;
+  // A video page's video (YouTube, Vimeo), else null.
+  video: VideoData | null;
 };
 
 export function extractPage(doc: Document): PageData {
@@ -164,6 +169,7 @@ function pageMetadata(doc: Document, url: string, selection: string, jsonLd: unk
     partial: false,
     selectionHtml: selection,
     jsonLd,
+    video: attempt(() => readVideo(doc, url, jsonLd), null),
     recipeCard: attempt(
       () => readRecipeCard(doc, (html) => absoluteHtml(html, doc.baseURI)),
       undefined,

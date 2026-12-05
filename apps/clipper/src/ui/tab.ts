@@ -1,10 +1,15 @@
 // Reads the active tab: injects page.js (the reader, see page/entry.ts) and calls it. activeTab
 // grants this for the tab the popup was opened on, and only then.
+import { wantsTranscript, withVideoExtras } from "../clip/video.ts";
 import type { PageData } from "../page/extract.ts";
 import { withoutTracking } from "../page/urls.ts";
+import type { VideoExtras } from "../page/video.ts";
 
-// `unread`: the page could not be read, so this is only what the tab itself says (a bookmark).
-export type TabRead = { kind: "page"; page: PageData; unread?: boolean } | { kind: "unsupported" };
+export type TabRead =
+  // `settled`: the page once its video's transcript is in (or given up on). `unread`: the page
+  // could not be read, so this is only what the tab itself says (a bookmark).
+  | { kind: "page"; page: PageData; settled: Promise<PageData>; unread?: boolean }
+  | { kind: "unsupported" };
 
 function tabOnly(url: string, title = ""): TabRead {
   const page: PageData = {
@@ -20,8 +25,9 @@ function tabOnly(url: string, title = ""): TabRead {
     partial: false,
     selectionHtml: "",
     jsonLd: [],
+    video: null,
   };
-  return { kind: "page", page, unread: true };
+  return { kind: "page", page, settled: Promise.resolve(page), unread: true };
 }
 
 export async function readActiveTab(): Promise<TabRead> {
@@ -35,7 +41,11 @@ export async function readActiveTab(): Promise<TabRead> {
       func: () => (globalThis as { __lydieClip?: () => unknown }).__lydieClip?.(),
     });
     const page = result?.result as PageData | undefined;
-    return page ? { kind: "page", page } : tabOnly(tab.url, tab.title);
+    if (!page) return tabOnly(tab.url, tab.title);
+    const settled = wantsTranscript(page)
+      ? readVideoExtras(tab.id).then((extras) => withVideoExtras(page, extras))
+      : Promise.resolve(page);
+    return { kind: "page", page, settled };
   } catch (error) {
     // The browser's own pages and its extension store refuse scripts.
     const message = error instanceof Error ? error.message : String(error);
@@ -44,4 +54,23 @@ export async function readActiveTab(): Promise<TabRead> {
     }
     return tabOnly(tab.url, tab.title);
   }
+}
+
+// How long the popup waits for a transcript before saving without one.
+const EXTRAS_TIMEOUT_MS = 8000;
+
+// A YouTube video's transcript and player details, fetched by the reader already in the tab.
+async function readVideoExtras(tabId: number): Promise<VideoExtras | null> {
+  const read = chrome.scripting
+    .executeScript({
+      target: { tabId },
+      func: () =>
+        (globalThis as { __lydieVideoExtras?: () => Promise<unknown> }).__lydieVideoExtras?.(),
+    })
+    .then(([result]) => (result?.result as VideoExtras | null | undefined) ?? null)
+    .catch(() => null);
+  const timeout = new Promise<null>((resolve) =>
+    setTimeout(() => resolve(null), EXTRAS_TIMEOUT_MS),
+  );
+  return Promise.race([read, timeout]);
 }

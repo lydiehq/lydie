@@ -1,6 +1,6 @@
-import type { Document, Operations } from "@lydie/contract";
+import type { CaptureType, Color, Document, Operations } from "@lydie/contract";
 
-import type { Handlers } from "../runtime.ts";
+import type { Handlers, MutationContext } from "../runtime.ts";
 
 // One capture appended to the inbox: a list item (after `time` when given), extra lines indented.
 export function captureLine(text: string, time?: string): string {
@@ -18,6 +18,14 @@ export function appendTo(body: string, line: string): string {
   return `${trimmed}${separator}${line}\n`;
 }
 
+const TYPE_OPTIONS: readonly { name: CaptureType; color: Color }[] = [
+  { name: "article", color: "blue" },
+  { name: "selection", color: "yellow" },
+  { name: "bookmark", color: "gray" },
+  { name: "recipe", color: "orange" },
+  { name: "video", color: "red" },
+];
+
 // The properties a titled capture fills in, made when the inbox becomes a collection. Keys are the
 // frontmatter keys; Link is the key connectors match pages by.
 export const INBOX_PROPERTIES = [
@@ -26,18 +34,22 @@ export const INBOX_PROPERTIES = [
     name: "Type",
     type: "select",
     key: "Type",
-    config: {
-      options: [
-        { name: "article", color: "blue" },
-        { name: "selection", color: "yellow" },
-        { name: "bookmark", color: "gray" },
-        { name: "recipe", color: "orange" },
-      ],
-    },
+    config: { options: TYPE_OPTIONS },
   },
   { name: "Site", type: "text", key: "Site" },
   { name: "Captured", type: "createdTime" },
 ] as const;
+
+// An inbox made before a type existed lacks its option; a row's value alone would show unstyled.
+async function addTypeOption(ctx: MutationContext, inboxId: string, type: CaptureType) {
+  const database = await ctx.tx.databases?.get(inboxId);
+  if (!database || database.deletedAt) return;
+  const properties = await ctx.tx.databases!.properties(inboxId);
+  const property = properties.find((p) => p.key === "Type" && p.type === "select");
+  if (!property || property.config.options?.some((o) => o.name === type)) return;
+  const color = TYPE_OPTIONS.find((o) => o.name === type)?.color ?? "default";
+  await ctx.exec("database.addOption", { propertyId: property.id, option: { name: type, color } });
+}
 
 export const inboxHandlers: Handlers<Operations> = {
   // Composite: its steps (doc.create, doc.updateBody) are logged and replayed on their own, with
@@ -67,6 +79,8 @@ export const inboxHandlers: Handlers<Operations> = {
           databaseId: inbox.id,
           add: INBOX_PROPERTIES.map((p) => ({ ...p })),
         });
+      } else if (input.type) {
+        await addTypeOption(ctx, inbox.id, input.type);
       }
       const properties = {
         ...input.properties,
