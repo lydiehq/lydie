@@ -1,6 +1,7 @@
 // A collection shown in another page: `![[Tasks.base]]` (first view) or `![[Tasks.base#Board]]`
 // shows the live view with a compact toolbar, and "Open as page" opens the collection itself.
-// `![[<id>.base]]` names one that a title cannot (two with one title in a page, a "/" in it).
+// `![[<id>.base]]` names one whatever its title (the slash items write it outside a folder:
+// `embed-target.ts`).
 // Personal view changes made here belong to this embed. Events stay inside the embed so the
 // editor around it does not treat keys, clipboard or drags as its own.
 import {
@@ -30,6 +31,8 @@ export function parseBaseTarget(target: string): { name: string; view: string | 
 export function isBaseTarget(target: string): boolean {
   return parseBaseTarget(target) !== null;
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const stop = (event: SyntheticEvent) => event.stopPropagation();
 
@@ -154,7 +157,14 @@ export function InlineDatabase({ target, sourceId }: { target: string; sourceId?
           </div>
         ) : (
           <div data-embed-inset="">
-            <EmptyState title={`No collection named “${parsed.name}”`} className="py-6" />
+            <EmptyState
+              title={
+                UUID.test(parsed.name)
+                  ? "This collection no longer exists"
+                  : `No collection named “${parsed.name}”`
+              }
+              className="py-6"
+            />
           </div>
         )
       ) : !definition ? (

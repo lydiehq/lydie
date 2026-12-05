@@ -1258,6 +1258,14 @@ describe("inline collections and properties", () => {
     const inline = focused().getByTestId("inline-database");
     await inline.waitFor();
     await inline.getByRole("grid", { name: "Table" }).waitFor();
+    // Named by id outside a folder, so a rename right away (before the page is saved) keeps it.
+    const id = (await inline
+      .locator("[data-database-id]")
+      .first()
+      .getAttribute("data-database-id"))!;
+    expect(await inline.getAttribute("data-target")).toBe(`${id}.base`);
+    await api(`(host, id) => host.backend.ops.doc.rename({ id, title: "Reading list" })`, id);
+    await inline.getByRole("link", { name: "Reading list", exact: true }).first().waitFor();
     await inline
       .getByRole("grid", { name: "Table" })
       .getByRole("button", { name: "New", exact: true })
@@ -1276,11 +1284,15 @@ describe("inline collections and properties", () => {
       3000,
       "row undone",
     );
-    // The embed survives a reload (it is Markdown: ![[Untitled collection.base]]).
+    // The embed survives a reload (it is Markdown: ![[<id>.base]]), showing the new title.
     await page.waitForTimeout(600);
     await page.reload();
     await page.getByTestId("app-shell").waitFor();
-    await focused().getByTestId("inline-database").waitFor();
+    await focused()
+      .getByTestId("inline-database")
+      .getByRole("link", { name: "Reading list", exact: true })
+      .first()
+      .waitFor();
   });
 
   test("properties panel: a page's frontmatter and a row's schema", async () => {

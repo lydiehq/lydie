@@ -308,6 +308,28 @@ describe("links and blocks", () => {
     expect((await ops.doc.unresolvedLinks({ workspaceId: WS })).links).toEqual([]);
   });
 
+  it("resolves an embed of a collection by id when the collection was renamed before the page was saved", async () => {
+    const { ops } = setup();
+    const page = await ops.doc.create({ workspaceId: WS, title: "Page" });
+    const { database } = await ops.database.create({
+      workspaceId: WS,
+      parentId: page.id,
+      title: "Untitled collection",
+    });
+    await ops.doc.rename({ id: database.id, title: "Books" });
+    await ops.doc.updateBody({
+      id: page.id,
+      markdown: `![[Untitled collection.base]]\n\n![[${database.id}.base]]\n`,
+    });
+    const { links } = await ops.doc.outgoingLinks({ id: page.id });
+    expect(links.map((l) => [l.targetRef, l.target?.id ?? null])).toEqual([
+      // By name: written before the rename, read after it, it matches nothing.
+      ["Untitled collection.base", null],
+      [`${database.id}.base`, database.id],
+    ]);
+    expect((await ops.doc.backlinks({ id: database.id })).backlinks).toHaveLength(1);
+  });
+
   it("finds unlinked mentions of the title and aliases", async () => {
     const { ops } = setup();
     const target = await ops.doc.create({

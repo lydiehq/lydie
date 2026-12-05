@@ -42,11 +42,10 @@ export const workspaceHandlers: Handlers<Operations> = {
     const filename = exportFilename(name, new Date());
     const progress = ctx.progress;
     const data = zipStream(
-      exportWorkspace(
-        { read: (fn) => fn(ctx.tx), blob: ctx.blob },
-        input.workspaceId,
-        progress ? { onEntry: (done, total) => progress({ done, total }) } : {},
-      ),
+      exportWorkspace({ read: (fn) => fn(ctx.tx), blob: ctx.blob }, input.workspaceId, {
+        ...(progress ? { onEntry: (done, total) => progress({ done, total }) } : {}),
+        ...(exports.rewriteLinks ? { rewriteLinks: exports.rewriteLinks } : {}),
+      }),
     );
     const saved = await exports.save({ workspaceId: input.workspaceId, filename, data });
     return { url: saved.url, filename, expiresAt: saved.expiresAt };

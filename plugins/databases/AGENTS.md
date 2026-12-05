@@ -6,7 +6,7 @@ slash item "Collection", "New sheet", a CSV import) and stays one: nothing in th
 into a collection or a collection back into a page (decided Nov 2026, LYD-489). The operations
 `database.create { documentId }` and `database.delete` remain for agents and the API, and the open
 page follows them. Its views show on its own page (under the page's text) and inline
-(`![[Name.base]]` / `![[Name.base#View]]` in any document).
+(`![[Name.base]]` / `![[Name.base#View]]`, or `![[<id>.base]]`, in any document).
 
 A **sheet** is a collection whose rows are records (`isSheet(definition.database.config)`,
 `rows: "records"` in the contract): the same properties, views and operations, but a row has no
@@ -141,6 +141,13 @@ Licence: AGPL-3.0-only.
   into collection" / "Turn back into page" (removed: collections are made, not converted).
 - Slash items (`slash.ts`): "Collection" (a child collection of this page, blank or from a starter, embedded here) and
   "View of a collection…" (overlay `databases.pick`, then an embed). "database" still finds them.
+  The embed they write (`embed-target.ts`, tested) names the collection by title in a folder window
+  (`services.vault`, hence the `vault` permission: the file bridge rewrites embeds on rename, and
+  Obsidian reads names) and by id elsewhere (`![[<id>.base]]`): a name only stays tied to the
+  collection once the page's links are indexed, and a rename before that (a hosted page's body is
+  saved seconds after the edit) would leave it matching nothing. An export writes the name again
+  (contract `planFolder`'s `databaseLink`). New collections still get a title no other page has
+  (`unique-titles.ts`), since `X.base` matches any page titled X.
 - Templates for a collection's new pages (LYD-499): pages of the collection listed in
   `config.templateIds`, left out of every view, count and relation picker; one may be
   `config.defaultTemplateId`. The UI says "Templates for {Collection}". `NewButton.tsx` is the
@@ -425,7 +432,7 @@ chip, invisible hit areas) and takes the shared recipes (`buttonStyles`, `Checkb
 ## Tests
 
 `bun test` (DOM preload from `@lydie/ui`'s `test/setup.ts`, see `bunfig.toml`): the row menu, automation
-sentences and editor model, the head's fold (`collapse-model`), filter model, chips model, overlays, implied values, slash items, starters, templates and the "New" menu, cell values (paste parsing, fill), calendar arithmetic,
+sentences and editor model, embed targets and unique titles (`embed-target`), the head's fold (`collapse-model`), filter model, chips model, overlays, implied values, slash items, starters, templates and the "New" menu, cell values (paste parsing, fill), calendar arithmetic,
 columns/items/summaries/windowing, CSV import/export (`table-import`, `table-export`, `table-plan`). End to end:
 `apps/web/e2e/databases.e2e.ts` and `databases-perf.e2e.ts` (`bun run test:e2e:databases` in
 `apps/web`).

@@ -320,7 +320,7 @@ append, oldStr?, newStr, replaceAll? }` (Linear's `patch`), all or nothing. Old
 The one writer of the local folder layout, shared by the file bridge and every export
 (`planFolder` and `frontmatterBlock` are in `@lydie/contract/files`; the rest in the main entry):
 `planFolder({ workspaceId, documents, databases, attachments, attachmentsFolder? })` → `{ entries,
-keyOf(id), attachmentLink(documentId, link), meta(written?) }`. Entries are notes (`<key>.md`, `head` = frontmatter with `id:`; a
+keyOf(id), attachmentLink(documentId, link), databaseLink(link), meta(written?) }`. Entries are notes (`<key>.md`, `head` = frontmatter with `id:`; a
 database's own note is `optional`), `.base` files, attachments (once per SHA-256) and empty database
 folders; `meta()` gives `.lydie/workspace.json`, `ids.json`, `order.json` and `attachments.json`.
 Rules are bridge-fs's "On-disk rules": file name = title (`fileNameFor`, `uniqueName`
@@ -330,7 +330,9 @@ case-insensitive, the attachments folder reserved at the top), relation and file
 it), `baseDefinitionOf`, `baseFileFor`, `compareNames`, `titleOf`. Hosted bodies can name a file
 by id (`attachment:<id>`, the API's `…/attachments/<id>/…` URLs; `attachmentIdIn(ref)`):
 `attachmentLink` gives what such a link becomes in the folder (the vault path in a wikilink or
-embed, the path relative to the note in a Markdown link). `sections: { list: [{ id, name }], of(id) }`
+embed, the path relative to the note in a Markdown link). Pages outside a folder embed a database
+by id (`![[<id>.base]]`): `databaseLink` gives `<Name>.base` instead, unless another note has that
+name (then the id stays, which Lydie still resolves). `sections: { list: [{ id, name }], of(id) }`
 groups top-level documents into a folder per section, in list order, after the top-level
 documents without one (the core: a folder per teamspace, "Private", "Shared with you"; a
 workspace's one shared space has none, its pages are the top level); a section folder keeps its
