@@ -6,7 +6,7 @@ import type { ClipperConnection } from "@lydie/contract";
 import type { Workspace } from "./auth/oauth.ts";
 import { ConnectError, refreshTokens, revoke } from "./auth/oauth.ts";
 import type { Clip } from "./clip/build.ts";
-import type { CaptureOutput, Fetch } from "./connection.ts";
+import type { CaptureOutput, CaptureTarget, Fetch } from "./connection.ts";
 import { capture, CaptureError, normaliseApiUrl, validConnection } from "./connection.ts";
 
 export const DEFAULT_API = "https://api.lydie.co";
@@ -210,28 +210,27 @@ export function accessToken(
   });
 }
 
-// Saves a clip to a connection's inbox. A refused OAuth token is refreshed and tried once more
-// (it may have been revoked early, or the clock is off).
+// Saves a clip to a connection's inbox. `prepare` runs first with the target the clip goes to
+// (copying its images there). A refused OAuth token is refreshed and the clip sent once more (it
+// may have been revoked early, or the clock is off).
 export async function saveClip(
   connection: Connection,
   clip: Clip,
   deps: Deps = defaultDeps(),
+  options: { prepare?: (target: CaptureTarget, clip: Clip) => Promise<Clip> } = {},
 ): Promise<CaptureOutput> {
-  const send = (token: string) =>
-    capture(
-      {
-        apiUrl: connection.apiUrl,
-        workspaceId: connection.workspace.id,
-        token,
-        auth: connection.auth.kind,
-      },
-      clip,
-      deps.fetcher,
-    );
-  const result = await send(await accessToken(connection.id, deps)).catch(async (error) => {
+  const target = async (force: boolean): Promise<CaptureTarget> => ({
+    apiUrl: connection.apiUrl,
+    workspaceId: connection.workspace.id,
+    token: await accessToken(connection.id, deps, { force }),
+    auth: connection.auth.kind,
+  });
+  const first = await target(false);
+  const ready = options.prepare ? await options.prepare(first, clip) : clip;
+  const result = await capture(first, ready, deps.fetcher).catch(async (error) => {
     if (!(error instanceof CaptureError) || error.status !== 401) throw error;
     if (connection.auth.kind !== "oauth") throw error;
-    return send(await accessToken(connection.id, deps, { force: true }));
+    return capture(await target(true), ready, deps.fetcher);
   });
   await rememberLast(connection.id, deps.store);
   return result;

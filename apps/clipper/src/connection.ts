@@ -39,6 +39,7 @@ export function captureInput(workspaceId: string, clip: Clip): CaptureInput {
     url: clip.url,
     type: clip.type,
     ...(Object.keys(clip.properties).length ? { properties: clip.properties } : {}),
+    ...(clip.attachments?.length ? { attachments: clip.attachments } : {}),
   };
 }
 

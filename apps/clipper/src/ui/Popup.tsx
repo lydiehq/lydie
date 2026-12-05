@@ -21,13 +21,15 @@ import { buildClip, TYPE_LABELS, typesFor } from "../clip/build.ts";
 import { CaptureError } from "../connection.ts";
 import type { Connection } from "../connections.ts";
 import { connectionLabel, loadConnections, preferredConnection, saveClip } from "../connections.ts";
+import { copyImages, sha256 } from "../images.ts";
+import { imageFetcher } from "./image-fetch.ts";
 import { useSettledPage } from "./settled-page.ts";
 import { readActiveTab } from "./tab.ts";
 import type { TabRead } from "./tab.ts";
 
 type Save =
   | { kind: "idle" }
-  | { kind: "saving" }
+  | { kind: "saving"; copying?: { done: number; total: number } }
   | { kind: "saved"; to: Connection; link: string | null }
   | { kind: "error"; message: string; reconnect: boolean };
 
@@ -138,14 +140,25 @@ function ClipForm({
     : clip.partial
       ? "Only part of this article is on the page. Sign in to the site to save all of it."
       : null;
+  const thumbnail = type === "post" ? page.post?.images[0]?.src : undefined;
 
   const submit = () => {
     if (save.kind === "saving" || save.kind === "saved") return;
     setSave({ kind: "saving" });
-    // A video saved while its transcript is on the way waits for it.
+    // A video saved while its transcript is on the way waits for it. Images are copied into the
+    // workspace first, with the same token the clip is saved with.
     void read.settled
       .then((latest) => buildClip(latest, type, htmlToMarkdown))
-      .then((ready) => saveClip(target, { ...ready, title: shownTitle }))
+      .then((ready) =>
+        saveClip(target, { ...ready, title: shownTitle }, undefined, {
+          prepare: (to, clip) =>
+            copyImages(to, clip, {
+              fetchImage: imageFetcher(read.tabId),
+              hash: sha256,
+              onProgress: (done, total) => setSave({ kind: "saving", copying: { done, total } }),
+            }).finally(() => setSave({ kind: "saving" })),
+        }),
+      )
       .then((saved) =>
         setSave({
           kind: "saved",
@@ -217,17 +230,27 @@ function ClipForm({
         </Select>
       </div>
       <TextField label="Title" size="sm" value={shownTitle} onChange={setTitle} autoFocus />
-      {entries.length > 0 && (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-          {entries.map(([key, value]) => (
-            <div key={key} className="contents">
-              <dt className="text-gray-500">{key}</dt>
-              <dd className="truncate text-gray-800">
-                {Array.isArray(value) ? value.join(", ") : String(value)}
-              </dd>
-            </div>
-          ))}
-        </dl>
+      {(entries.length > 0 || thumbnail) && (
+        <div className="flex items-start gap-3">
+          {thumbnail && (
+            <img
+              src={thumbnail}
+              alt=""
+              referrerPolicy="no-referrer"
+              className="size-16 shrink-0 rounded-md bg-gray-950/4 object-cover"
+            />
+          )}
+          <dl className="grid min-w-0 flex-1 grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+            {entries.map(([key, value]) => (
+              <div key={key} className="contents">
+                <dt className="text-gray-500">{key}</dt>
+                <dd className="truncate text-gray-800">
+                  {Array.isArray(value) ? value.join(", ") : String(value)}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
       )}
       {notice && (
         <p className="flex items-start gap-1.5 text-xs text-gray-600">
@@ -277,6 +300,12 @@ function ClipForm({
               </SelectItem>
             ))}
           </Select>
+        )}
+        {save.kind === "saving" && save.copying && save.copying.total > 0 && (
+          <p aria-live="polite" className="text-xs text-gray-500">
+            Copying images {Math.min(save.copying.done + 1, save.copying.total)} of{" "}
+            {save.copying.total}
+          </p>
         )}
         <Button type="submit" size="sm" isPending={save.kind === "saving"}>
           Save to inbox

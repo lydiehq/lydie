@@ -8,10 +8,10 @@ import type { VideoExtras } from "../page/video.ts";
 export type TabRead =
   // `settled`: the page once its video's transcript is in (or given up on). `unread`: the page
   // could not be read, so this is only what the tab itself says (a bookmark).
-  | { kind: "page"; page: PageData; settled: Promise<PageData>; unread?: boolean }
+  | { kind: "page"; page: PageData; settled: Promise<PageData>; tabId: number; unread?: boolean }
   | { kind: "unsupported" };
 
-function tabOnly(url: string, title = ""): TabRead {
+function tabOnly(tabId: number, url: string, title = ""): TabRead {
   const page: PageData = {
     url: withoutTracking(url),
     title: title.trim(),
@@ -27,7 +27,7 @@ function tabOnly(url: string, title = ""): TabRead {
     jsonLd: [],
     video: null,
   };
-  return { kind: "page", page, settled: Promise.resolve(page), unread: true };
+  return { kind: "page", page, settled: Promise.resolve(page), tabId, unread: true };
 }
 
 export async function readActiveTab(): Promise<TabRead> {
@@ -41,18 +41,18 @@ export async function readActiveTab(): Promise<TabRead> {
       func: () => (globalThis as { __lydieClip?: () => unknown }).__lydieClip?.(),
     });
     const page = result?.result as PageData | undefined;
-    if (!page) return tabOnly(tab.url, tab.title);
+    if (!page) return tabOnly(tab.id, tab.url, tab.title);
     const settled = wantsTranscript(page)
       ? readVideoExtras(tab.id).then((extras) => withVideoExtras(page, extras))
       : Promise.resolve(page);
-    return { kind: "page", page, settled };
+    return { kind: "page", page, settled, tabId: tab.id };
   } catch (error) {
     // The browser's own pages and its extension store refuse scripts.
     const message = error instanceof Error ? error.message : String(error);
     if (/cannot be scripted|cannot access|extensions gallery/i.test(message)) {
       return { kind: "unsupported" };
     }
-    return tabOnly(tab.url, tab.title);
+    return tabOnly(tab.id, tab.url, tab.title);
   }
 }
 

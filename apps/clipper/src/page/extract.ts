@@ -8,6 +8,8 @@ import Defuddle from "defuddle";
 import { markCodeLanguages } from "./code.ts";
 import { resolveImages } from "./images.ts";
 import { isPartial, removePrompt } from "./partial.ts";
+import { extractPost } from "./post.ts";
+import type { PostData } from "./post.ts";
 import { readRecipeCard, type RecipeCard } from "./recipe-card.ts";
 import { selectionHtml } from "./selection.ts";
 import { snapshotDocument } from "./snapshot.ts";
@@ -36,6 +38,7 @@ export type PageData = {
   recipeCard?: RecipeCard;
   // A video page's video (YouTube, Vimeo), else null.
   video: VideoData | null;
+  post?: PostData;
 };
 
 export function extractPage(doc: Document): PageData {
@@ -62,6 +65,16 @@ export function extractPage(doc: Document): PageData {
     wordCount: result.wordCount,
     partial,
   };
+}
+
+// A post the reader can't make sense of is clipped like any other page.
+function withPost(doc: Document, url: string): { post?: PostData } {
+  try {
+    const post = extractPost(doc, url);
+    return post ? { post } : {};
+  } catch {
+    return {};
+  }
 }
 
 // The copy Defuddle reads: shadow DOM in place, code blocks labelled with their language, one
@@ -170,6 +183,7 @@ function pageMetadata(doc: Document, url: string, selection: string, jsonLd: unk
     selectionHtml: selection,
     jsonLd,
     video: attempt(() => readVideo(doc, url, jsonLd), null),
+    ...withPost(doc, url),
     recipeCard: attempt(
       () => readRecipeCard(doc, (html) => absoluteHtml(html, doc.baseURI)),
       undefined,

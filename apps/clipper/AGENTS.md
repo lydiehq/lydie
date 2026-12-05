@@ -2,7 +2,7 @@
 
 The web clipper: a browser extension (Chrome MV3) that saves the page you're reading into a hosted
 workspace's inbox. LYD-300; the plan is the "Lydie Clipper" page in the Lydie workspace. This is the
-first version (the plan's "Extension MVP"): article, selection, bookmark, recipe and video.
+first version (the plan's "Extension MVP"): article, selection, bookmark, recipe, video and post.
 
 Licence: AGPL-3.0-only.
 
@@ -13,53 +13,48 @@ is authoritative.
 
 ## How it works
 
-- **Connecting** (LYD-542; plan: "Clipper: connecting to Lydie Cloud, folders and the browser"
-  in the Lydie workspace). "Connect to Lydie" signs in with OAuth 2.1 (PKCE, a public client)
-  against the core's authorization server, the one MCP clients use, asking for `inbox:write` only:
-  the clipper can add to one workspace's inbox and read nothing (no "already saved" check, no
-  picking a collection; later, see below).
-  - `auth/oauth.ts`: discovery, dynamic client registration (once per server and redirect URI,
-    remembered), the authorize URL, checking the answer (`state`, `iss`), the token calls. The
-    token response names the workspace (`workspace: { id, name, url }`), which an `inbox:write`
-    token couldn't look up.
-  - `auth/connect.ts` runs it with the browser's sign-in window (`chrome.identity.launchWebAuthFlow`,
-    redirect `https://<extension id>.chromiumapp.org/`). It runs in the service worker
-    (`background.ts`, asked by `auth/messages.ts`), because a popup closes when the sign-in window
-    takes focus; the worker then reopens the popup. Connecting another workspace sends
-    `prompt=consent`, or the server's remembered consent would answer with the first one.
-  - `connections.ts`: the workspaces, in `chrome.storage.local` (never synced: tokens). Access
-    tokens last an hour; the refresh token rotates on every use and the server ends the whole
-    connection when a used one comes back, so `accessToken` refreshes under a Web Lock and reads
-    the stored tokens inside it. `saveClip` refreshes and retries once on a 401. Disconnecting
-    revokes the refresh token (ends the grant).
-  - Lydie Cloud's API is in `host_permissions`, so connecting asks the browser for nothing; another
-    server (the settings' "Other ways to connect": development, self-hosting) asks for its origin
-    (`optional_host_permissions`) on the click.
-  - A clipper key (Settings → Agents & API, `decodeClipperKey` in `@lydie/contract`) still works
-    there, and the first version's stored key becomes a connection.
-  - The popup's "Save to" picker appears with two or more workspaces and remembers the last one.
+- **Connecting** (LYD-542; plan: "Clipper: connecting to Lydie Cloud, folders and the browser" in
+  the Lydie workspace). "Connect to Lydie" signs in with OAuth 2.1 (PKCE, a public client) against
+  the core's authorization server, the one MCP clients use, asking for `inbox:write` only: the
+  clipper can add to one workspace's inbox and read nothing (no "already saved" check, no picking a
+  collection; later, see below). - `auth/oauth.ts`: discovery, dynamic client registration (once per
+  server and redirect URI, remembered), the authorize URL, checking the answer (`state`, `iss`), the
+  token calls. The token response names the workspace (`workspace: { id, name, url }`), which an
+  `inbox:write` token couldn't look up. - `auth/connect.ts` runs it with the browser's sign-in
+  window (`chrome.identity.launchWebAuthFlow`, redirect `https://<extension id>.chromiumapp.org/`).
+  It runs in the service worker (`background.ts`, asked by `auth/messages.ts`), because a popup
+  closes when the sign-in window takes focus; the worker then reopens the popup. Connecting another
+  workspace sends `prompt=consent`, or the server's remembered consent would answer with the first
+  one. - `connections.ts`: the workspaces, in `chrome.storage.local` (never synced: tokens). Access
+  tokens last an hour; the refresh token rotates on every use and the server ends the whole
+  connection when a used one comes back, so `accessToken` refreshes under a Web Lock and reads the
+  stored tokens inside it. `saveClip` refreshes and retries once on a 401. Disconnecting revokes the
+  refresh token (ends the grant). - Lydie Cloud's API is in `host_permissions`, so connecting asks
+  the browser for nothing; another server (the settings' "Other ways to connect": development,
+  self-hosting) asks for its origin (`optional_host_permissions`) on the click. - A clipper key
+  (Settings → Agents & API, `decodeClipperKey` in `@lydie/contract`) still works there, and the
+  first version's stored key becomes a connection. - The popup's "Save to" picker appears with two
+  or more workspaces and remembers the last one.
 - **Reading the page.** The popup injects `dist/page.js` (`src/page/entry.ts`, a classic IIFE
   script) into the active tab (`activeTab` + `scripting`), then calls `__lydieClip()` in the same
   isolated world. `extractPage` runs Defuddle, with `useAsync: false` so nothing is fetched, on a
   prepared copy of the document; the page itself is never changed. It returns plain data
   (`PageData`): metadata, the article's HTML, whether the article looks cut short, the selection's
   HTML, every JSON-LD object and, on a video page, the video (`video`). One file per step in
-  `src/page/`:
-  - `snapshot.ts`: the copy, with open shadow roots written into it where the browser shows them
-    (slots filled). Web components keep content there (MDN's code examples).
-  - `code.ts`: each code block's language as `data-lang` (GitHub's `highlight-source-js`,
-    `brush: js`, Prism, highlight.js, Shiki, Rouge, Pygments), and CodeMirror editors as code blocks.
-  - `images.ts`: one absolute `src` per image, the widest `srcset` / `<picture>` candidate up to
-    2000px, a lazy-loading attribute over a placeholder.
-  - `urls.ts`: links absolute and without click tracking (`utm_*`, `fbclid`, …). Same-page links
-    stay for Defuddle (footnotes); afterwards, those whose target was left out point at the page.
-  - `partial.ts`: the article is likely a paywall's teaser (JSON-LD `isAccessibleForFree` with the
-    marked part missing, a declared length far above what is there, "to continue reading" at the
-    end, a visible sign-in prompt). The popup then says so, and the prompt is left out of the clip.
-  - `recipe-card.ts`: a recipe plugin's card (WP Recipe Maker, Tasty, Dotdash, Mediavine,
-    Chefkoch, a generic fallback): ingredient groups and notes, which JSON-LD leaves out.
-  - `selection.ts`: the selection as blocks: words inside a paragraph become one, inside a code
-    block stay code (with its language), list items and table rows keep their list or table.
+  `src/page/`: - `snapshot.ts`: the copy, with open shadow roots written into it where the browser
+  shows them (slots filled). Web components keep content there (MDN's code examples). - `code.ts`:
+  each code block's language as `data-lang` (GitHub's `highlight-source-js`, `brush: js`, Prism,
+  highlight.js, Shiki, Rouge, Pygments), and CodeMirror editors as code blocks. - `images.ts`: one
+  absolute `src` per image, the widest `srcset` / `<picture>` candidate up to 2000px, a lazy-loading
+  attribute over a placeholder. - `urls.ts`: links absolute and without click tracking (`utm_*`,
+  `fbclid`, …). Same-page links stay for Defuddle (footnotes); afterwards, those whose target was
+  left out point at the page. - `partial.ts`: the article is likely a paywall's teaser (JSON-LD
+  `isAccessibleForFree` with the marked part missing, a declared length far above what is there, "to
+  continue reading" at the end, a visible sign-in prompt). The popup then says so, and the prompt is
+  left out of the clip. - `recipe-card.ts`: a recipe plugin's card (WP Recipe Maker, Tasty, Dotdash,
+  Mediavine, Chefkoch, a generic fallback): ingredient groups and notes, which JSON-LD leaves out. -
+  `selection.ts`: the selection as blocks: words inside a paragraph become one, inside a code block
+  stay code (with its language), list items and table rows keep their list or table.
 
   Each step can fail on its own without losing the clip; if Defuddle fails, the page's metadata
   makes a bookmark, and if the page can't be read at all, the tab's title and address do (the
@@ -69,6 +64,18 @@ is authoritative.
   `page/entry.ts` makes a passthrough `default` policy there first; it applies to that world only,
   and the reader never writes into the live page.
 
+- **Posts** (`src/page/post.ts`, Instagram so far; the type and the UI say "Post", never the
+  site). Only on a post's address (`/p/`, `/reel/`, `/reels/`, `/tv/`, with or without the handle).
+  The markup's class names are generated, so it reads structure, `href` shapes and `datetime`
+  only; localised labels are never the only signal. The date is the `<time>` inside the post's
+  own permalink; the caption is the block whose `<time>` is not a link (comments' are), its
+  handle must be the post's, and `<br>`s become lines. Media are images that are not inside a
+  link or `[role=dialog]` (profile pictures, the grid of more posts and the login dialog are):
+  a carousel's slides ordered by `translateX` (only the slide on screen and its neighbours are
+  loaded; the empty spacer after the last slide says how many there are), a reel's poster frame,
+  else the first picture. Each field falls back to the og tags, but only when `og:url` has this
+  post's id (after moving between posts in the app they can be an earlier post's), then to
+  nothing; with neither a caption nor a picture there is no post and the page clips as before.
 - **Videos** (`page/video.ts`, `page/youtube.ts`). YouTube (watch, Shorts, youtu.be, embed,
   youtube-nocookie, live) and Vimeo links are recognised by `parseVideoUrl`, which also gives the
   saved Link: only the video (`watch?v=ID`, `/shorts/ID`), no playlist, start time or tracking.
@@ -85,13 +92,17 @@ is authoritative.
   single auto-generated track, else YouTube's default), a written track over a generated one, and
   never a machine translation. Six seconds in the tab, eight in the popup; without a transcript the
   clip saves without the section. Live streams and premieres don't ask.
-- **Building the clip** (`src/clip/`, pure). `typesFor` orders the types the page offers:
-  selection, recipe (schema.org/Recipe JSON-LD), article (120+ words), bookmark; a video page
-  offers video, selection, bookmark. `buildClip` makes
-  the title, Markdown and properties for one type. HTML becomes Lydie Markdown through
-  `htmlToMarkdown` from `@lydie/editor/html`, the same converter as the app's
-  `editor.fromHtml`. Properties use frontmatter keys: Site, Author and Published (YYYY-MM-DD), plus
-  Duration ("18:40", "1:02:03") for a video, whose Author is the channel.
+- **Building the clip** (`src/clip/`, pure). `typesFor` orders the types the page offers: selection,
+  post, recipe (schema.org/Recipe JSON-LD), article (120+ words), bookmark; a video page offers
+  video, selection, bookmark. `buildClip` makes the title, Markdown and properties for one type.
+  HTML becomes Lydie Markdown through `htmlToMarkdown` from `@lydie/editor/html`, the same converter
+  as the app's `editor.fromHtml`. Properties use frontmatter keys: Site, Author and Published
+  (YYYY-MM-DD), plus Duration ("18:40", "1:02:03") for a video, whose Author is the channel. A
+  post's title is the caption's first line that is not only hashtags (80 characters, cut at a word),
+  else "@handle on Instagram"; Author is "@handle", Published the day the reader's clock gives it.
+  Its body is the pictures, the caption, a line for a video or for slides that were not loaded, and
+  the link. Hashtags stay in the caption: a `tags` property would fill the workspace's tags and go
+  out through connectors.
 - **Recipes** (`clip/recipe.ts`, `clip/recipe-text.ts`). From schema.org/Recipe JSON-LD: the
   page's own recipe on a roundup (by URL, then title), with `@id` references resolved. Properties:
   Servings, Prep time, Cook time, Total time ("12 h 25 min"; prep + cook when missing), Category,
@@ -112,14 +123,24 @@ is authoritative.
   `###` per chapter and paragraphs of a few sentences, each starting with a timestamp link
   (`watch?v=ID&t=754s`). Generated captions say so in a line under the heading. A transcript that
   would pass the capture limit (`CAPTURE_MARKDOWN_MAX`) stops with a note saying where.
-- **Saving.** `POST {api}/v1/workspaces/{id}/inbox` (`inbox.capture`) with a title, `url`, `type`
-  and `properties`, sending `Lydie-Version`. The runtime makes the inbox a collection the first
-  time (Link, Type, Site, Captured). Its pages are the rows and quick capture's list stays above
-  the views.
+- **Copying images** (`src/images.ts`, pure; `src/ui/image-fetch.ts` does the fetching). On save,
+  the remote `![](…)` images in the Markdown (not in code, not a link's text; at most 20, 15 MB
+  each) are fetched, four at a time, within 15 s overall and 10 s each. The popup fetches first
+  (a CORS request from the extension's origin); a host that refuses is asked from the tab,
+  through `executeScript` (activeTab), returning base64. Each is hashed (SHA-256), offered to
+  `inbox.prepareUpload` and PUT when `upload` is not null; then the capture carries them as
+  `attachments` and the Markdown says `![[<filename>]]` (`<handle>-<id>-1.jpg` for a post, else
+  the address's file name; the extension follows the bytes). An image that fails stays linked;
+  401/403/404/405 from `prepareUpload` (an older server, a key without the scope) skips copying.
+- **Saving.** `POST {api}/v1/workspaces/{id}/inbox` (`inbox.capture`) with a title, `url`, `type`,
+  `properties` and `attachments`, sending `Lydie-Version`. The runtime makes the inbox a collection
+  the first time (Link, Type, Site, Captured). Its pages are the rows and quick capture's list stays
+  above the views.
 - **UI.** React and `@lydie/ui`. It follows the system's light or dark theme (the `.dark` class on
   `<html>`). The popup shows a type picker, an editable title, the properties and a preview of
   the Markdown, with a one-line note when only part of an article is on the page or the page
-  couldn't be read. Mod+Enter saves. On YouTube it shows "Reading the transcript…" while the
+  couldn't be read, a thumbnail of a post's first picture, and "Copying images 2 of 5" while it
+  saves. Mod+Enter saves. On YouTube it shows "Reading the transcript…" while the
   transcript is fetched; saving before then waits for it. Once saved it says where ("Saved to
   Studio") and links to the page in the web app when the workspace's address is known. A refused
   connection offers "Connect again". The shortcut that opens the popup is Alt+Shift+L
@@ -146,19 +167,20 @@ by the unit tests (`connection.test.ts`), not end to end.
 
 ## Not yet
 
-- Folder workspaces, through the desktop app over native messaging (LYD-543), and browser
-  workspaces, through an open Lydie tab (LYD-544).
+- Folder workspaces, through the desktop app over native messaging (LYD-543). Browser workspaces are
+  not offered: they're a sandbox (plan).
 - A client-ID metadata document for the store build, so the consent page can trust the name
   "Lydie Clipper" (dynamic registration lets anyone use it); a manifest `key` to fix the
   development id.
-- Images are linked, not copied. Clips should copy them as attachments (link rot), which needs an
-  upload a capture-only token is allowed to make.
+- Posts: the video itself (a streamed `blob:`), carousel slides that were not loaded, reel
+  transcripts, a save button on the feed, syncing the Saved collection. The logged-in post page
+  was never inspected; the reader is built from the logged-out one.
 - Choosing a collection other than the inbox, and "already saved" (both need a narrow read).
 - Content a page loads only when you scroll to it is not there to read; the clipper never scrolls
   your page. Defuddle's checks that need layout (tiny images, mobile styles) don't run either,
   because it reads a copy.
-- More types: AI chat pages, threads, products. Vimeo transcripts (its text tracks need the
-  player's config), other video sites. Per-type views in the app.
-  The cards view with covers.
+- More types: AI chat pages, threads and other sites' posts, products. Vimeo transcripts (its
+  text tracks need the player's config), other video sites. Per-type views in the app. The cards
+  view with covers.
 - Highlights, a context menu ("Save link", "Save selection"), Firefox and Safari builds, and a
   store listing (title by function, never a platform's name; see the plan).

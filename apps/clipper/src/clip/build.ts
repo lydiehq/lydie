@@ -2,7 +2,9 @@
 // the popup previews and `inbox.capture` saves. Pure: the HTML-to-Markdown step is passed in.
 import type { CaptureType, Properties } from "@lydie/contract";
 
+import type { ClipAttachment } from "../images.ts";
 import type { PageData } from "../page/extract.ts";
+import { postMarkdown, postProperties, postTitle } from "./post.ts";
 import { findRecipe, type RecipeContext, recipeMarkdown } from "./recipe.ts";
 import { videoMarkdown, videoProperties } from "./video.ts";
 
@@ -14,6 +16,9 @@ export type Clip = {
   properties: Properties;
   // An article whose page holds only its start (a paywall's teaser): the popup says so.
   partial?: boolean;
+  // Names the copied images: "<prefix>-1.jpg".
+  imagePrefix?: string;
+  attachments?: ClipAttachment[];
 };
 
 export type ToMarkdown = (html: string) => string;
@@ -27,11 +32,12 @@ export const TYPE_LABELS: Record<CaptureType, string> = {
   bookmark: "Bookmark",
   recipe: "Recipe",
   video: "Video",
+  post: "Post",
 };
 
-// The types this page can be clipped as, the likeliest first: what you selected, then a recipe,
-// then the article, then a bookmark (a short page is a bookmark before it is an article). A video
-// page is a video first, and never an article (that would be its description).
+// The types this page can be clipped as, the likeliest first: what you selected, then a post or a
+// recipe, then the article, then a bookmark (a short page is a bookmark before it is an article).
+// A video page is a video first, and never an article (that would be its description).
 export function typesFor(page: PageData): CaptureType[] {
   if (page.video) {
     return ["video", ...(page.selectionHtml.trim() ? (["selection"] as const) : []), "bookmark"];
@@ -40,6 +46,7 @@ export function typesFor(page: PageData): CaptureType[] {
   const long = hasArticle && page.wordCount >= ARTICLE_MIN_WORDS;
   return [
     ...(page.selectionHtml.trim() ? (["selection"] as const) : []),
+    ...(page.post ? (["post"] as const) : []),
     ...(findRecipe(page.jsonLd, recipeContext(page)) ? (["recipe"] as const) : []),
     ...(long ? (["article"] as const) : []),
     "bookmark" as const,
@@ -132,6 +139,17 @@ export function buildClip(page: PageData, type: CaptureType, toMarkdown: ToMarkd
         title: video.title || title,
         markdown: videoMarkdown(video) || bookmarkMarkdown(page),
         properties,
+      };
+    }
+    case "post": {
+      if (!page.post) return { ...clip, markdown: bookmarkMarkdown(page) };
+      return {
+        ...clip,
+        title: postTitle(page.post) || title,
+        url: page.post.url,
+        markdown: postMarkdown(page.post, toMarkdown),
+        properties: postProperties(page.post),
+        imagePrefix: [page.post.handle, page.post.id].filter(Boolean).join("-"),
       };
     }
     case "bookmark":
