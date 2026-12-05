@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it, spyOn } from "bun:test";
 
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import type { Editor, JSONContent } from "@tiptap/core";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { NodeSelection } from "@tiptap/pm/state";
+import { CellSelection } from "@tiptap/pm/tables";
 import * as Y from "yjs";
 
 import { loadGrammars } from "../extensions/code-highlight";
@@ -246,5 +249,181 @@ describe("block drag handle", () => {
     pointer = textOf(editor!, "two");
     await hover();
     await waitFor(() => expect(handle.style.visibility).toBe(""));
+  });
+
+  const p = (text: string): JSONContent => ({
+    type: "paragraph",
+    content: [{ type: "text", text }],
+  });
+  const li = (...content: JSONContent[]): JSONContent => ({ type: "listItem", content });
+  const ul = (...items: JSONContent[]): JSONContent => ({ type: "bulletList", content: items });
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  type Box = [left: number, top: number, bottom: number];
+
+  // Lays blocks out by `layout` (every other element is a 600 × 20 box at the top); `pointer(x, y)`
+  // is the position ProseMirror resolves a point to. A click on the handle opens its block menu,
+  // which selects the block the handle is on.
+  async function mount(doc: JSONContent, layout: (node: ProseMirrorNode) => Box | undefined) {
+    let editor: Editor | undefined;
+    const { container } = render(
+      <LydieEditor
+        content={doc}
+        onCreate={(e) => (editor = e)}
+        dragHandle={<span />}
+        renderBlockMenu={() => null}
+      />,
+    );
+    await waitFor(() => expect(container.querySelector(".drag-handle")).not.toBeNull());
+    const handle = container.querySelector<HTMLElement>(".drag-handle")!;
+    const view = editor!.view;
+    const placed = new Map<Element, DOMRect>([[handle, new DOMRect(-100, -100, 1, 1)]]);
+    view.state.doc.descendants((node, pos) => {
+      const box = layout(node);
+      const dom = view.nodeDOM(pos);
+      if (box && dom instanceof Element) {
+        placed.set(dom, new DOMRect(box[0], box[1], 600 - box[0], box[2] - box[1]));
+      }
+    });
+    boxes = spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      return placed.get(this) ?? new DOMRect(0, 0, 600, 20);
+    });
+    let pointer: (x: number, y: number) => number = () => 0;
+    view.posAtCoords = ({ left, top }) => ({ pos: pointer(left, top), inside: -1 });
+    return {
+      editor: editor!,
+      // Where the textblock reading `text` starts, or the leaf of that type.
+      at: (text: string) => {
+        let found = -1;
+        view.state.doc.descendants((node, pos) => {
+          if (found !== -1) return false;
+          if (node.isTextblock ? node.textContent === text : node.type.name === text) found = pos;
+        });
+        return found;
+      },
+      hover: async (resolve: (x: number, y: number) => number, x = 10, y = 10) => {
+        pointer = resolve;
+        view.dom.dispatchEvent(
+          new MouseEvent("mousemove", { bubbles: true, clientX: x, clientY: y }),
+        );
+        await frame();
+        await frame();
+      },
+      picked: () => {
+        act(() => (handle.firstElementChild as HTMLElement).click());
+        const { selection } = editor!.state;
+        // The menu locked the handle.
+        act(() => view.dispatch(view.state.tr.setMeta("hideDragHandle", true)));
+        // A selected table becomes all its cells.
+        if (selection instanceof CellSelection) return "table";
+        return selection instanceof NodeSelection
+          ? `${selection.node.type.name}@${selection.from}`
+          : null;
+      },
+    };
+  }
+
+  it("is on a quote or a footnote from its first line, and on the blocks after it", async () => {
+    const doc: JSONContent = {
+      type: "doc",
+      content: [
+        { type: "blockquote", content: [p("quote line"), p("quote more")] },
+        { type: "blockquote", content: [ul(li(p("listed quote")))] },
+        { type: "footnoteDefinition", attrs: { label: "1" }, content: [p("note")] },
+      ],
+    };
+    const { at, hover, picked } = await mount(doc, () => undefined);
+    for (const [line, block] of [
+      ["quote line", "blockquote@0"],
+      ["quote more", `paragraph@${at("quote more")}`],
+      // The quote, the list, the item, then the line.
+      ["listed quote", `blockquote@${at("listed quote") - 3}`],
+      ["note", `footnoteDefinition@${at("note") - 1}`],
+    ] as const) {
+      await hover(() => at(line) + 2);
+      expect(picked()).toBe(block);
+    }
+  });
+
+  it("stays on a table for a list or quote inside a cell", async () => {
+    const cell = (...content: JSONContent[]): JSONContent => ({ type: "tableCell", content });
+    const doc: JSONContent = {
+      type: "doc",
+      content: [
+        {
+          type: "table",
+          content: [
+            { type: "tableRow", content: [cell(p("head")), cell(p("head 2"))] },
+            {
+              type: "tableRow",
+              content: [
+                cell(ul(li(p("in a list")))),
+                cell({ type: "blockquote", content: [p("quoted"), p("quoted more")] }),
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const { at, hover, picked } = await mount(doc, () => undefined);
+    for (const line of ["in a list", "quoted", "quoted more"]) {
+      await hover(() => at(line) + 2);
+      expect(picked()).toBe("table");
+    }
+  });
+
+  // A nested item is indented past where its handle sits, so the pointer crosses its parent's
+  // indent on the way to it.
+  it("is on a nested item with the pointer in its parent's indent or the margin", async () => {
+    const doc: JSONContent = {
+      type: "doc",
+      content: [p("before"), ul(li(p("fruit"), ul(li(p("apple")))))],
+    };
+    const { at, hover, picked } = await mount(doc, (node) => {
+      const text = node.textContent;
+      if (text === "before") return [0, 0, 20];
+      if (text === "fruitapple") return [node.type.name === "bulletList" ? 0 : 36, 20, 60];
+      if (text === "fruit") return [36, 20, 40];
+      if (text === "apple") return [node.type.name === "bulletList" ? 36 : 72, 40, 60];
+      return undefined;
+    });
+    const apple = at("apple");
+    // Left of the item's text, over its parent's indent: ProseMirror resolves into its line.
+    await hover(() => apple + 2, 50, 50);
+    expect(picked()).toBe(`listItem@${apple - 1}`);
+    // In the margin, which ProseMirror resolves to between the top-level blocks.
+    await hover((x) => (x >= 72 ? apple + 2 : at("before") + 8), -40, 50);
+    expect(picked()).toBe(`listItem@${apple - 1}`);
+  });
+
+  it("is on a raw block over its lower half too", async () => {
+    const doc: JSONContent = {
+      type: "doc",
+      content: [p("before"), { type: "rawBlock", attrs: { source: "<b>raw</b>" } }, p("after")],
+    };
+    const { at, hover, picked } = await mount(doc, (node) =>
+      node.type.name === "rawBlock"
+        ? [0, 20, 60]
+        : node.textContent === "after"
+          ? [0, 60, 80]
+          : undefined,
+    );
+    const raw = at("rawBlock");
+    // ProseMirror resolves a leaf's lower half to the position after it.
+    await hover((_x, y) => (y < 40 ? raw : raw + 1), 100, 50);
+    expect(picked()).toBe(`rawBlock@${raw}`);
+  });
+
+  it("stays on the nested item under the pointer after a change it did not type", async () => {
+    const doc: JSONContent = { type: "doc", content: [ul(li(p("fruit"), ul(li(p("apple")))))] };
+    const { editor, at, hover, picked } = await mount(doc, () => undefined);
+    await hover(() => at("apple") + 2);
+    // A collaborator types in the line above.
+    act(() => {
+      editor.view.dispatch(editor.state.tr.insertText("!", at("fruit") + 1));
+    });
+    for (let i = 0; i < 3; i++) await frame();
+    expect(picked()).toBe(`listItem@${at("apple") - 1}`);
   });
 });

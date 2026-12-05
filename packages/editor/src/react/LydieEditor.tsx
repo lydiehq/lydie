@@ -1,4 +1,6 @@
+import { shift } from "@floating-ui/dom";
 import type { AnyExtension, Editor, FocusPosition, JSONContent } from "@tiptap/core";
+import type { RuleContext } from "@tiptap/extension-drag-handle";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import type { EditorState } from "@tiptap/pm/state";
@@ -34,6 +36,7 @@ import type {
   TableHandleProps,
 } from "./context";
 import { DefaultSuggestionList } from "./DefaultSuggestionList";
+import { dragHandleKey, dragHandlePointer, dragHandlePointerKey } from "./drag-handle-pointer";
 import { startBlockDrag } from "./drag-preview";
 import { calloutView } from "./node-views/callout-view";
 import { codeBlockView, CodeLanguagePickers } from "./node-views/CodeBlockView";
@@ -110,30 +113,66 @@ export type LydieEditorProps = {
 // The block the drag handle is on. `label` is its short type, set for headings ("H1"…"H6").
 export type DragHandleBlock = { type: string; label?: string };
 
+// Blocks whose first line is the block itself, as a list item's is: a quote's bar and a footnote's
+// number start on it, and a toggle's chevron. Callouts and directives have a header row of their
+// own, which is theirs.
+function firstLineIsParent(parent: ProseMirrorNode | null) {
+  return (
+    parent?.type.name === "blockquote" ||
+    parent?.type.name === "footnoteDefinition" ||
+    isToggle(parent)
+  );
+}
+
+// As in Notion, the handle is for the innermost block on the pointer's row, wherever it is across
+// the row, margin included (no edge detection, which hands the row to an outer block left of an
+// indented one, on the way to its handle).
 const DRAG_HANDLE_NESTED = {
-  edgeDetection: { threshold: -16 },
-  // A cell's content is not a block of its own: the table's grips move rows and columns, and the
-  // block handle stays on the table as a whole.
+  edgeDetection: "none" as const,
   rules: [
+    // A cell's content is not a block of its own: the table's grips move rows and columns, and the
+    // block handle stays on the table as a whole.
     {
       id: "notInsideTableCells",
-      evaluate: ({ parent }: { parent: ProseMirrorNode | null }) =>
-        parent?.type.name === "tableCell" || parent?.type.name === "tableHeader" ? 1000 : 0,
+      evaluate: ({ $pos, depth }: RuleContext) => {
+        for (let d = depth - 1; d > 0; d--) {
+          const name = $pos.node(d).type.name;
+          if (name === "tableCell" || name === "tableHeader") return 1000;
+        }
+        return 0;
+      },
     },
     // Blocks in a column have handles of their own; a column has none (it is moved by its
     // blocks), and the row loses to the block under the pointer.
     {
       id: "columnsByTheirBlocks",
-      evaluate: ({ node }: { node: ProseMirrorNode }) =>
+      evaluate: ({ node }: RuleContext) =>
         node.type.name === "column" ? 1000 : node.type.name === "columnList" ? 500 : 0,
     },
-    // A toggle's line is the toggle: its handle (left of the chevron) moves and turns the toggle.
+    // The first block of a quote, footnote or toggle is the container; so is the first item of a
+    // list that opens a quote (`> - item`).
     {
-      id: "toggleByItsLine",
-      evaluate: ({ parent, isFirst }: { parent: ProseMirrorNode | null; isFirst: boolean }) =>
-        isFirst && isToggle(parent) ? 1000 : 0,
+      id: "firstLineIsTheBlock",
+      evaluate: ({ node, parent, isFirst, $pos, depth }: RuleContext) => {
+        if (!isFirst) return 0;
+        if (firstLineIsParent(parent)) return 1000;
+        const item = node.type.name === "listItem" || node.type.name === "taskItem";
+        return item &&
+          depth > 2 &&
+          $pos.index(depth - 2) === 0 &&
+          firstLineIsParent($pos.node(depth - 2))
+          ? 1000
+          : 0;
+      },
     },
   ],
+};
+// Left of the block, and pushed inside the editor's scroller when the editor is too narrow for it
+// to fit in the margin (a split pane).
+const HANDLE_POSITION = {
+  placement: "left-start" as const,
+  strategy: "absolute" as const,
+  middleware: [shift({ crossAxis: true, padding: 2 })],
 };
 const BUBBLE_OPTIONS = { placement: "bottom" as const };
 
@@ -382,10 +421,23 @@ function BlockDragHandle({
     document.addEventListener("dragstart", onDragStart);
     return () => document.removeEventListener("dragstart", onDragStart);
   }, [editor]);
+  const grip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const plugin = dragHandlePointer({
+      handle: () => grip.current?.parentElement ?? null,
+      block: () => target.current,
+    });
+    editor.registerPlugin(plugin, (added, plugins) => [added, ...plugins]);
+    return () => {
+      if (!editor.isDestroyed) editor.unregisterPlugin(dragHandlePointerKey);
+    };
+  }, [editor]);
   return (
     <DragHandle
       editor={editor}
+      pluginKey={dragHandleKey}
       nested={DRAG_HANDLE_NESTED}
+      computePositionConfig={HANDLE_POSITION}
       getReferencedVirtualElement={() => handleAnchor(target.current)}
       // TipTap hides the handle when a drag ends, but the drop's own transaction has already
       // re-targeted it to whatever block now sits at the dragged block's old position, and a hover
@@ -423,6 +475,7 @@ function BlockDragHandle({
       }}
     >
       <div
+        ref={grip}
         className="flex items-center"
         style={{ height: state?.lineHeight }}
         {...(renderMenu

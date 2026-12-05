@@ -150,6 +150,13 @@ React:
   `dragHandle` (a node, or `(block: DragHandleBlock | null) => node` for the block under the
   pointer, `{ type, label? }` with `label` "H1"…"H6" for headings; the function form sets
   `data-block-labels` on the content so `editor-content.css` drops its own heading hover label;
+  the handle is on the innermost block on the pointer's row, wherever the pointer is along it
+  (margin, indents and an embed's or divider's lower half included), as in Notion:
+  `react/drag-handle-pointer.ts` re-aims TipTap's hit test into that block, keeps the handle while
+  the pointer travels to it, and puts it back on that block after a change the editor did not type
+  (TipTap moves it to the top-level block); a quote's, a footnote definition's and a toggle's first
+  line is the block itself (as a list item's), a callout's and a directive's header row; in an
+  editor too narrow for the margin it is pushed inside the scroller;
   the handle is as tall as the block's first line; for a bulleted or numbered item it is measured
   from the list's left edge, so it sits left of the marker as in Notion; a table's is measured
   from the text column (its wrapper, which scrolls a wide table inside the column), and a bare embed's (a collection, which the
@@ -161,7 +168,7 @@ React:
   forgets the block it was on, so the next hover shows it (TipTap re-targets it on the drop and only
   shows it for a different block); it never
   targets a table cell's content, the table moves as one block; blocks in a column have their own
-  handles, a column none), `renderCodeLanguagePicker`,
+  handles, a column and a row of columns none, as in Notion), `renderCodeLanguagePicker`,
   `renderBlockMenu(props: BlockMenuProps)` (a click on the drag handle, Notion's ⋮⋮ menu: the
   block is selected and the handle stays on it while the menu is open; `blockMenuFor(editor, pos)`
   in `react/block-menu.ts` builds `{ label, embed, turnInto, actions }`: the kinds the block can
@@ -311,7 +318,8 @@ commands, typed through the input-rule plugin), `extensions/paste-into-line.test
 toggle's, list item's, to-do's or quote's line, through `view.pasteHTML`, which runs the paste
 props), `extensions/indent-handler.test.ts` (Tab and
 Shift-Tab on a selected block of every kind never remove it), `react/LydieEditor.test.tsx` (mount, update,
-controlled content, editable, Yjs, the drag handle after a drop), `extensions/columns.test.ts` (insert, drop beside, move out,
+controlled content, editable, Yjs, the drag handle after a drop and which block it is on, with
+stubbed block boxes and `posAtCoords`), `extensions/columns.test.ts` (insert, drop beside, move out,
 refusals, undo, HTML round trip, and `handleDrop` with stubbed block boxes since happy-dom has no
 layout), `extensions/column-layout.test.ts` (zones and widths), `extensions/column-resize.test.ts`
 (the resize bar from the keyboard, with real keydown events on an editor mounted in the document;
