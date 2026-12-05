@@ -13,8 +13,7 @@ export type TrayActions = {
 };
 
 export type TrayMenuItem =
-  | { type: "separator" }
-  | { label: string; action: keyof TrayActions; accelerator?: string };
+  { type: "separator" } | { label: string; action: keyof TrayActions; accelerator?: string };
 
 // `quickCapture`: the shortcut that is registered, or null when there is none.
 export function trayMenu(quickCapture: string | null): TrayMenuItem[] {

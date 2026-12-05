@@ -161,19 +161,23 @@ Packages export TypeScript source directly. React 19 with React Compiler and fun
 components. Zod 4. Colours: light-mode Tailwind classes with `bg-surface`/`bg-elevated` and
 `gray-950/N` overlays instead of white/black; dark mode follows from the theme (see
 `packages/ui/AGENTS.md`, "Colours and dark mode"). No uppercase text anywhere in the UI (no `uppercase` class, no all-caps labels): section titles are sentence case, `text-xs font-medium`. Components `PascalCase.tsx`, other files `kebab-case.ts`. oxlint lints;
-`bun fmt` decides formatting and import order. Our own lint rules are in `scripts/oxlint-plugin.ts`:
+`bun fmt` decides formatting and import order. Our own lint rules are in `scripts/lint-plugin.ts`:
 `lydie/icon-button-tooltip` (a button that shows only an icon needs a tooltip; see `packages/ui/AGENTS.md`)
 and `lydie/person-avatar` (an `Avatar` gets an `image`; draw a person by user id with `PersonAvatar` from
 `@lydie/plugin-api`, which finds their picture; off in the web app's playground).
-Shared rules are in `oxlint-base.json`, which other configs extend; keep `jsPlugins` in `.oxlintrc.json`,
-because the linter fails when two configs in one run load the same plugin.
 
 ### Lint
 
-`bun run lint` is Bun's own linter (`bun lint --type-aware`, through `scripts/lint.ts`), reading the
-oxlint config files. It is only in Bun's canary builds until a release ships it, so lint needs
-`bun upgrade --canary`; everything else runs on the pinned release too. `bun run lint <paths>` lints
-some files, `bun run lint --changed` the ones that differ from `main`.
+Lint is Bun's own linter, configured under `[lint]` in `bunfig.toml` (rules, overrides, ignores, our
+plugin); formatting is `[fmt]` there. No lint or format packages are installed.
+
+- `bun run lint`: the rules that need no types, in a second or two. `bun run lint <paths>` lints some
+  files, `bun run lint --changed` the ones that differ from `main`.
+- `bun run lint:types`: also the rules that need types, which type checks the repo first. `bun run check`
+  and CI run this one.
+
+`bun lint` is only in Bun's canary builds until a release ships it, so lint needs
+`bun upgrade --canary`; everything else runs on the pinned release too.
 
 ## Contributing
 

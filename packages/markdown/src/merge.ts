@@ -9,8 +9,7 @@ export type TextConflict = {
 };
 
 export type MergeResult =
-  | { clean: true; text: string }
-  | { clean: false; conflicts: TextConflict[]; marked: string };
+  { clean: true; text: string } | { clean: false; conflicts: TextConflict[]; marked: string };
 
 export function splitLines(text: string): string[] {
   return text.match(/[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+$/g) ?? [];

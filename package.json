@@ -26,7 +26,6 @@
       "drizzle-orm": "^0.45.4",
       "hono": "^4.13.23",
       "motion": "^14.14.0",
-      "oxfmt": "^0.78.0",
       "react": "^19.3.1",
       "react-aria": "^3.53.1",
       "react-aria-components": "^1.22.1",
@@ -43,8 +42,9 @@
   "scripts": {
     "dev:web": "bun --filter=@lydie/web dev",
     "dev:desktop": "bun --filter=@lydie/desktop dev",
-    "lint": "bun scripts/lint.ts",
-    "lint:fix": "bun scripts/lint.ts --fix",
+    "lint": "bun scripts/lint.ts --no-type-aware",
+    "lint:types": "bun scripts/lint.ts --type-aware",
+    "lint:fix": "bun scripts/lint.ts --no-type-aware --fix",
     "format": "bun fmt",
     "format:check": "bun fmt --check",
     "typecheck": "bun check --no-script -p tsconfig.json && bun --filter='*' typecheck",
@@ -55,13 +55,12 @@
     "seed:demo": "bun scripts/seed/demo-folder.ts",
     "bench": "bun test ./scripts/bench/store.bench.ts --timeout 600000",
     "bench:markdown": "bun --filter=@lydie/markdown run bench",
-    "check": "bun run lint && bun run format:check && bun run typecheck && bun run test && bun run check:boundaries && bun run check:generated"
+    "check": "bun run lint:types && bun run format:check && bun run typecheck && bun run test && bun run check:boundaries && bun run check:generated"
   },
   "devDependencies": {
     "@changesets/cli": "3.0.3",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
-    "oxfmt": "catalog:",
     "typescript": "catalog:"
   }
 }

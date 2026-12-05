@@ -76,10 +76,10 @@ jobs:
           bun-version: canary
       - name: Lint
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: bun --revision && bun run lint
+        run: bun --revision && bun run lint:types
       - name: Lint rule tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: bun test ./scripts/oxlint-plugin.test.ts
+        run: bun test ./scripts/lint-plugin.test.ts
 
   windows-tests:
     name: Unit tests (Windows)

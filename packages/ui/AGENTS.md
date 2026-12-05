@@ -15,7 +15,7 @@ nothing internal. `client/scripts/check-boundaries.ts` is authoritative and runs
 - One positioning approach: react-aria's own overlays. No tippy.js or floating-ui here.
 - A button that shows only an icon has a tooltip: `<Button size="icon-…" aria-label>` shows its
   label by itself, a plain `<button>` goes inside `<WithTooltip label>`. The lint rule
-  `lydie/icon-button-tooltip` (`client/scripts/oxlint-plugin.ts`) enforces it.
+  `lydie/icon-button-tooltip` (`client/scripts/lint-plugin.ts`) enforces it.
 - Variants use `tailwind-variants` (`tv`); `compose()` in `components/utils.ts` replaces the cva beta's.
 - Icons: MingCute (Apache-2.0, licence in `src/icons/MINGCUTE-LICENSE`), its default line style
   ("core-regular"). Add one to `src/icons/mingcute.tsx` by copying its `elements` from
@@ -122,7 +122,7 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   with rubber-banding and springs and collapses past its minimum: the sidebar, the right panel,
   the collections page drawer; motion in `layout/elastic.ts`), `sidebarSectionTitleClass` (every sidebar section title: sentence case,
   `text-xs font-medium`, never uppercase), `sidebarItemStyles`/`sidebarItemIconStyles` (the `h-[30px]
-  rounded-lg` recipe), Separator, CollaborationCaret + `renderCollaborationCaret`/
+rounded-lg` recipe), Separator, CollaborationCaret + `renderCollaborationCaret`/
   `renderCollaborationSelection`/`useUserColor`.
 - **Identity** (`src/identity`): the shape says what kind of thing it is (a person is a circle,
   a place a squircle), the drawing who it is (people and places get doodles, agents a sparkle,
@@ -148,7 +148,7 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   `SCRIBBLE_PENS` on `SCRIBBLE_PAPER`, or with `ink="screen"` in one of `SCRIBBLE_LIGHTS` on
   `SCRIBBLE_SCREEN`; round or a squircle; `scribbleFor(seed)` picks the doodle and pen; the line
   is about 1.3 px at any size. `scribbleImage(choice, shape?)` and `drawnScribbleImage(strokes,
-  pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a workspace's
+pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a workspace's
   image), round unless `shape` is "squircle"; `randomScribbleImage(shape?)` is a random doodle and
   pen as such a picture; `ScribbleCanvas` draws one with the pointer (also
   takes `shape`); `scribbleOutline(shape)` is the outline's path. `cut.ts` holds the canonical

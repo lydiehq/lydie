@@ -29,7 +29,7 @@ optional peer dependency, used only by the `./react` entry.
   `dialogs`, `windows`, `menus`, `deepLinks`, `clipboard`, `secrets`, `updater`,
   `services` (`ServiceChannel | null`), `openExternal(url)`, `setColorScheme?(scheme)` (desktop: native
   menus and dialogs follow the app's theme), `downloads?` (`Downloads | null`: `save({ url, filename,
-  onProgress? })` → `DownloadResult` `saved` { name } | `started` | `cancelled`; a file from a
+onProgress? })` → `DownloadResult` `saved` { name } | `started` | `cancelled`; a file from a
   hosted export or backup link, streamed to where the person picks; `DownloadProgress` { received,
   total: number | null }. Both shells have it (the browser's falls back to a plain link where it
   cannot write the file, `started`); without it the app hands the link to the browser). All member types are exported: `ColorScheme`,
@@ -89,8 +89,8 @@ test renders to a string.
   navigation. `createTestPlatform` drives it with `test.trackpadScroll(event)`.
 
 - `Platform.appLock?: AppLock | null` (LYD-383): `state()` → `AppLockState { enabled, locked,
-  idleMinutes, touchId: { available, enabled }, retryAt, file }`, `onChange`, `setUp({ secret,
-  idleMinutes, touchId })`, `update({ idleMinutes?, touchId? })` (unlocked only),
+idleMinutes, touchId: { available, enabled }, retryAt, file }`, `onChange`, `setUp({ secret,
+idleMinutes, touchId })`, `update({ idleMinutes?, touchId? })` (unlocked only),
   `changeSecret({ current, secret })` and `remove(current)` (false when `current` is wrong), `lock()`,
   `unlock(secret)`, `unlockWithTouchId()`. Desktop only; the shell draws the lock screen.
 
@@ -104,7 +104,7 @@ test renders to a string.
   macOS; the browser has none. `createTestPlatform` has it when `capabilities.os` is either system.
 
 - `Platform.net?: Net | null` (desktop): `getText(url)` → `NetResponse { status, contentType, text,
-  url }`, an https GET made by the shell, outside the page's CORS rules (feeds such as Letterboxd's
+url }`, an https GET made by the shell, outside the page's CORS rules (feeds such as Letterboxd's
   RSS send no CORS headers). No cookies; text up to `NET_MAX_BYTES` (5 MB); public addresses only:
   `isPublicHttpsUrl(url)` and `isPrivateAddress(host)` (`src/net.ts`, tested) are the rules a shell
   applies before the request, after resolving the name, and on every redirect. The browser has none.

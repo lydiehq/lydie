@@ -33,7 +33,7 @@ process that creates controls (the desktop app, one per folder) does not evaluat
 
 - **Sessions and actors.** Each MCP session (HTTP: the transport's `Mcp-Session-Id`; stdio: one per
   process) is a history session; every call runs as `agent(app = client name, id = session id,
-  onBehalfOf = "local")`, so the session's changes are listed with `list_session_changes` and
+onBehalfOf = "local")`, so the session's changes are listed with `list_session_changes` and
   reverted with `undo_session`, and never land on the user's Cmd+Z stack.
 - **HTTP security.** Bound to 127.0.0.1 only. Every request needs `Authorization: Bearer <token>`
   (401 otherwise); a request with an `Origin` not in `allowedOrigins` gets 403 (MCP spec, DNS
@@ -42,7 +42,7 @@ process that creates controls (the desktop app, one per folder) does not evaluat
   `<dataDir>/mcp/<hash of the folder path>.token`: the user's data folder, not the vault, because
   `.lydie/` is meant to be synced.
 - **Errors** are tool results with `isError: true` and the contract's `{ error: { code, message,
-  hint?, details? } }` envelope as text. Results carry `structuredContent` matching `outputSchema`.
+hint?, details? } }` envelope as text. Results carry `structuredContent` matching `outputSchema`.
 - The tool list is the runtime's registry (`runnableOperations()`), so it follows the contract.
 
 ## Dispatch

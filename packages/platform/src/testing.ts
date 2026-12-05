@@ -25,8 +25,7 @@ import type {
 } from "./types.ts";
 
 type Node =
-  | { kind: "directory"; mtime: number }
-  | { kind: "file"; mtime: number; data: Uint8Array };
+  { kind: "directory"; mtime: number } | { kind: "file"; mtime: number; data: Uint8Array };
 
 export type TestPlatformOptions = {
   scope?: WorkspaceScope;

@@ -144,8 +144,7 @@ export async function createRemoteBackend(
     properties: (databaseId) =>
       (
         registry.peek(liveKey("database.get", { id: databaseId }))?.getSnapshot().data[0] as
-          | DatabaseDefinition
-          | undefined
+          DatabaseDefinition | undefined
       )?.properties ?? null,
   };
 

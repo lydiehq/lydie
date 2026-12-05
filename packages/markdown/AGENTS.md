@@ -19,7 +19,7 @@ micromark/mdast-util-* (parsing), `prosemirror-model`, `yaml`.
 - The schema is a contract with `@lydie/editor`; `src/schema.test.ts` pins it. Change both together
   and update `SPEC.md` "Schema contract".
 - `fixtures/` is byte-exact test data (CRLF, BOM, tabs): `.gitattributes` disables line-ending
-  conversion and `.oxfmtrc.json` keeps `bun fmt` out of it. Never reformat it.
+  conversion and `[fmt] ignorePatterns` in the root `bunfig.toml` keeps `bun fmt` out of it. Never reformat it.
 
 ## Public API (`src/index.ts`)
 

@@ -17,8 +17,7 @@ import type { SyncStatus } from "./sync.ts";
 import type { RejectedChange } from "./upload.ts";
 
 export type AccountWireState =
-  | { status: "signed-out" }
-  | { status: "signed-in" | "expired"; user: SessionUser };
+  { status: "signed-out" } | { status: "signed-in" | "expired"; user: SessionUser };
 
 // A hosted API failure, kept intact across the process boundary.
 export type WireError = {

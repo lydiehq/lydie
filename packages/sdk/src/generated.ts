@@ -313,16 +313,7 @@ export type ChildEntry = {
 };
 
 export type Color =
-  | "default"
-  | "gray"
-  | "brown"
-  | "orange"
-  | "yellow"
-  | "green"
-  | "blue"
-  | "purple"
-  | "pink"
-  | "red";
+  "default" | "gray" | "brown" | "orange" | "yellow" | "green" | "blue" | "purple" | "pink" | "red";
 
 // A destination account. Credentials are never returned.
 export type Connection = {
@@ -502,12 +493,7 @@ export type DocumentVersion = {
 export type Error = {
   error: {
     code:
-      | "invalid_input"
-      | "not_found"
-      | "conflict"
-      | "forbidden"
-      | "unknown_operation"
-      | "internal";
+      "invalid_input" | "not_found" | "conflict" | "forbidden" | "unknown_operation" | "internal";
     message: string;
     hint?: string;
     details?: unknown;

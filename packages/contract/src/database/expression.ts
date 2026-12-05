@@ -14,19 +14,7 @@ export type Index = { kind: "index"; object: Expr; index: Expr };
 export type Call = { kind: "call"; callee: Expr; args: Expr[] };
 export type Unary = { kind: "unary"; op: "!" | "-"; arg: Expr };
 export type BinaryOp =
-  | "+"
-  | "-"
-  | "*"
-  | "/"
-  | "%"
-  | "=="
-  | "!="
-  | ">"
-  | "<"
-  | ">="
-  | "<="
-  | "&&"
-  | "||";
+  "+" | "-" | "*" | "/" | "%" | "==" | "!=" | ">" | "<" | ">=" | "<=" | "&&" | "||";
 export type Binary = { kind: "binary"; op: BinaryOp; left: Expr; right: Expr };
 export type ListExpr = { kind: "list"; items: Expr[] };
 export type Expr = Literal | Ident | Member | Index | Call | Unary | Binary | ListExpr;

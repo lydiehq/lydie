@@ -214,7 +214,7 @@ parseLayout(value): Layout | null
   (`link.file()`); `link.asFile()` / `file(link)` give a `FileValue` whose `properties` are the
   linked page's stored values, typed by its collection's schema (dates as dates, relations as
   links, one hop further). `note.Tasks.filter(!value.asFile().properties.Done)
-  .map(value.asFile().properties.Estimate).sum()` (or `.reduce(acc + value, 0)`).
+.map(value.asFile().properties.Estimate).sum()` (or `.reduce(acc + value, 0)`).
 - Loading (`related.ts`): a formula that reads a relation loads its pages (every relation is
   followed anyway). When it also opens pages (`asFile`, `linksTo`, `file(…)`), the planner asks
   for the related collection's schema (`resolveSchemas`) and follows that collection's
@@ -553,7 +553,7 @@ hosted core (which runs these handlers).
 ## Threads (`handlers/thread.ts`)
 
 - Ports: `threads?: ThreadsRead (& ThreadsWrite)` on `DbRead`/`DbTx`: `get`, `list(documentId,
-  { includeDeleted? })` (threads and replies, oldest first), `insert`, `update`, `purgeFor(docIds)`.
+{ includeDeleted? })` (threads and replies, oldest first), `insert`, `update`, `purgeFor(docIds)`.
   One `ThreadRow` per thread and per reply (`parentId`); `assembleThreads(rows)` builds `Thread[]`
   and leaves deleted replies out. `openThreads(tx, documentId)` is for `doc.get`.
 - `thread.create` with a quote finds it in `ctx.extract(body).text` (as given, then as plain text

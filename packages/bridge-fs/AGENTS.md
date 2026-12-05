@@ -131,7 +131,7 @@ VaultChange = { type: "create" | "update" | "delete"; path } | { type: "rescan" 
   writes keep the frontmatter bytes, the file's line endings (new lines get CRLF in CRLF files) and
   its final newline. Nothing is written when the content is unchanged.
 - **Ids** (`ids.ts`): `.lydie/ids.json[key]` > an `id:` in the frontmatter (a UUID; a ULID from before November 2026 reads as the same id) > `deriveId(workspace,
-  key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are never rewritten: a
+key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are never rewritten: a
   rename of one is recorded in `.lydie/ids.json`, which holds only ids that differ from the default.
 - **Order**: siblings sort by name (natural, case-insensitive) unless `.lydie/order.json` lists the
   folder; then the listed names come first in that order. The bridge writes a folder's list only when

@@ -194,8 +194,7 @@ export function applyCodeHighlight(
     removeBlocks.push(...entries);
     if (node.type.name !== name) continue;
     const previous = (entries.find((d) => d.from === pos) ?? entries[0])?.spec as
-      | BlockSpec
-      | undefined;
+      BlockSpec | undefined;
     const built = buildBlock(node, pos, previous);
     addDecorations.push(...built.decorations);
     addBlocks.push(built.block);
