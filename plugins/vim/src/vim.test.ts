@@ -9,8 +9,9 @@ import {
 } from "@lydie/plugin-api/editor";
 import type { JSONContent, ProseMirrorNode } from "@lydie/plugin-api/editor";
 
-import { applyVim, createShared, INITIAL, modeOf, Vim, vimKey } from "./vim.ts";
+import { adoptClipboard, applyVim, createShared, INITIAL, modeOf, Vim, vimKey } from "./vim.ts";
 import type { KeyPress, Shared } from "./vim.ts";
+import { parseVimrc } from "./vimrc.ts";
 
 const schema = getLydieSchema();
 
@@ -40,12 +41,10 @@ function show(doc: ProseMirrorNode): string {
   return out.join("|");
 }
 
-function editor(
-  blocks: JSONContent[],
-  shared: Shared = createShared(),
-  options: { insertEscape?: string } = {},
-) {
+function editor(blocks: JSONContent[], shared: Shared = createShared(), vimrc = "") {
   const clock = { now: 0 };
+  const { config } = parseVimrc(vimrc);
+  const written: string[] = [];
   const plugin = new Plugin({
     key: vimKey,
     state: { init: () => INITIAL, apply: (tr, value, _old, next) => applyVim(tr, value, next) },
@@ -74,8 +73,9 @@ function editor(
       run: (command) => void ran.push(command),
       layout: null,
       mac: true,
-      insertEscape: () => options.insertEscape ?? "",
+      config: () => config,
       now: () => clock.now,
+      clipboard: { write: (value) => void written.push(value) },
     },
     shared,
   );
@@ -107,6 +107,7 @@ function editor(
       return api;
     },
     clock,
+    written,
     // A key in insert mode: typed, unless Vim takes it.
     insert(key: string) {
       if (!vim.key({ key })) state = state.apply(state.tr.insertText(key));
@@ -258,6 +259,12 @@ test("whole lines are whole blocks", () => {
   expect(e.keys("ggdG").doc).toBe("");
   expect(e.state.doc.childCount).toBe(1);
   expect(e.keys("P").doc).toBe("one|- a|- b|- a|three|");
+});
+
+test("dd lands on the next line's first word, whatever the deleted line's indentation", () => {
+  const e = editor([p("    one"), p("two"), p("  three")]);
+  expect(e.keys("$dd").rest).toBe("two");
+  expect(e.keys("dd").rest).toBe("three");
 });
 
 test("3dd, cc and S", () => {
@@ -433,7 +440,7 @@ test("a selected block is left with j and k, deleted with d, and o opens a line 
 });
 
 test("jk leaves insert mode when it is set to, and types as text when it is slow", () => {
-  const e = editor([p("abc")], createShared(), { insertEscape: "jk" });
+  const e = editor([p("abc")], createShared(), "inoremap jk <Esc>");
   e.keys("A").insert("j").insert("k");
   expect(e.mode).toBe("normal");
   expect(e.doc).toBe("abc");
@@ -473,4 +480,67 @@ test(": takes a command line: :w changes nothing, :q closes the tab, a number is
   expect(vimKey.getState(e.keys("<BS><BS>").state)?.pending).toBe("");
   expect(vimKey.getState(e.keys(":q<Esc>").state)?.pending).toBe("");
   expect(e.ran.length).toBe(3);
+});
+
+test("mappings from a vimrc: a leader, a motion for operators too, and one that maps on", () => {
+  const e = editor(
+    [p("  one two three"), p("four")],
+    createShared(),
+    `" comments and blank lines are fine
+
+let mapleader = " "
+nnoremap <leader>d dd
+noremap H ^
+noremap L $
+nmap Q Hx
+nnoremap Y y$`,
+  );
+  expect(e.keys("L").rest).toBe("e");
+  expect(e.keys("H").rest).toBe("one two three");
+  expect(e.keys("wdH").doc).toBe("  two three|four");
+  expect(e.keys("$Q").doc).toBe("  wo three|four");
+  expect(e.keys("wYP").doc).toBe("  wo threethree|four");
+  e.keys(" ");
+  expect(vimKey.getState(e.state)?.pending).toBe(" ");
+  expect(e.keys("d").doc).toBe("four");
+});
+
+test("keys that start a mapping but do not finish it do what they always did", () => {
+  const e = editor([p("one two three")], createShared(), "nnoremap gw dw\nnnoremap g dd");
+  // `gg` is no mapping: the shorter `g` one runs, then `g` starts over.
+  expect(e.keys("wgw").doc).toBe("one three");
+  e.keys("g");
+  e.clock.now += 2000;
+  expect(e.keys("l").doc).toBe("");
+});
+
+test("an insert-mode mapping can type, and leave what it does not match alone", () => {
+  const e = editor([p("")], createShared(), "inoremap ;; <Esc>A!<Esc>\nimap jj <Esc>");
+  e.keys("i").insert("a").insert(";").insert("b");
+  expect(e.doc).toBe("a;b");
+  e.insert(";").insert(";");
+  expect(e.doc).toBe("a;b!");
+  expect(e.mode).toBe("normal");
+});
+
+test("a mapping to a : command runs it", () => {
+  const e = editor([p("one")], createShared(), "nnoremap <leader>q :q<CR>\nnnoremap ZZ :wq<CR>");
+  expect(e.keys("\\qZZ").ran).toEqual(["close", "close"]);
+});
+
+test("with clipboard=unnamed, yanks go to the clipboard and what was copied elsewhere is put", () => {
+  const shared = createShared();
+  const e = editor([p("one two"), p("three")], shared, "set clipboard=unnamed");
+  e.keys("yiw");
+  expect(e.written).toEqual(["one"]);
+  e.keys("jyy");
+  expect(e.written).toEqual(["one", "three\n"]);
+  // Reading back what Vim wrote keeps the register as it was, blocks and all.
+  adoptClipboard(shared, "three\n");
+  expect(shared.register?.slice).not.toBeNull();
+  adoptClipboard(shared, "from elsewhere");
+  expect(e.keys("ggP").doc).toBe("from elsewhereone two|three");
+  adoptClipboard(shared, "a\nb");
+  expect(e.keys("$p").doc).toBe("from elsewhereone twoa|b|three");
+  expect(editor([p("one")]).keys("yy").written).toEqual([]);
 });

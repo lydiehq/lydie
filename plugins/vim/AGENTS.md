@@ -53,9 +53,22 @@ normal mode draws a block cursor (a decoration) in place of the caret.
 - `:` takes a command line, shown in the indicator: `:w` (nothing to do, pages save as they are
   typed, and it says so), `:q`, `:wq` and `:x` close the tab, `:12` and `:$` go to a line, a
   trailing `!` is ignored. Anything else is "Not a command".
-- Settings → Vim (`Settings.tsx`): keys that leave insert mode when typed one after the other
-  within a second, such as `jk` (`insertEscape` in the plugin's storage, read per key, so no
-  reload). The first keys are typed as usual and taken back when the last one comes.
+- Settings → Vim (`Settings.tsx`) takes a vimrc, kept in the plugin's storage on this device and
+  read per key, so it applies without a reload. `vimrc.ts` reads a subset and reports every line
+  it skips (the page lists them), so a vimrc written for Vim can be pasted as it is:
+  - `map nmap vmap xmap omap imap`, their `noremap` forms and `unmap`s, with `<leader>`, `<Esc>`,
+    `<CR>`, `<Space>`, `<BS>`, `<Tab>`, `<C-x>`, `<lt>`, `<Bar>`; `<silent>` and the like are
+    ignored. `let mapleader`. No `<expr>`, no Vim script.
+  - `set clipboard=unnamed` (or `unnamedplus`), `set timeoutlen=`.
+    A mapping's keys wait for each other for `timeoutlen` (checked when the next key comes: there
+    is no timer). In insert mode the keys are typed as they come and taken back when the mapping
+    completes (`inoremap jk <Esc>`), so its left side is typed characters only. `noremap` feeds
+    its keys past the mappings; `map` through them, twenty deep at most. A key that waits for a
+    character (`f`, `r`, the `:` line) is never mapped. `.` repeats the keys a mapping became.
+- With `clipboard=unnamed`, every yank and delete is also written to the system clipboard, and
+  what was copied elsewhere becomes the register: read when the editor gets focus, only where
+  the browser asks at most once (Chromium, the desktop app), and on Cmd+C in the page. In
+  Firefox and Safari `p` puts what was yanked or copied in the page; Cmd+V is the clipboard.
 - One register and one last change for every page in the window (`createShared`).
 
 Keys (`extension.ts`): the `vim` extension is ahead of every other key handler (priority 1100).
@@ -67,11 +80,11 @@ selects the block and is never reached while this plugin is on).
 
 ## Not done
 
-Named registers and the system clipboard (`"+y`; Cmd+C and Cmd+V work in every mode), macros,
-marks, `:` commands beyond those above (`:s`, ranges), block-wise visual mode, `*` and `#`, `ge`, `gu`/`gU`/`g~` as operators,
-counts for `i`/`a`/`o`/`p`/`.`, `ip`/`ap`, mappings other than the insert-mode escape, and an e2e test.
+Named registers, macros, marks, `:` commands beyond those above (`:s`, ranges), block-wise visual
+mode, `*` and `#`, `ge`, `gu`/`gU`/`g~` as operators, counts for `i`/`a`/`o`/`p`/`.`, `ip`/`ap`,
+Vim script and plugins, a vimrc file in a folder workspace, and an e2e test.
 
 ## Tests
 
 `bun test`: `src/vim.test.ts` types key sequences at an `EditorState` with the Lydie schema and
-no DOM; `src/extension.test.ts` covers `pressOf`.
+no DOM; `src/vimrc.test.ts` covers the parser; `src/extension.test.ts` covers `pressOf`.

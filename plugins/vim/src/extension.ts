@@ -4,13 +4,13 @@ import type { AnyExtension, Editor, EditorState } from "@lydie/plugin-api/editor
 
 import { createLayout } from "./layout.ts";
 import { isChar } from "./lines.ts";
-import { applyVim, cursorCell, INITIAL, modeOf, Vim, vimKey } from "./vim.ts";
+import { adoptClipboard, applyVim, cursorCell, INITIAL, modeOf, Vim, vimKey } from "./vim.ts";
 import type { KeyPress, Layout, Shared, VimHost } from "./vim.ts";
 
 export type VimOptions = {
   shared: Shared;
   run: VimHost["run"];
-  insertEscape: VimHost["insertEscape"];
+  config: VimHost["config"];
 };
 
 const NAMED = new Set(["Escape", "Enter", "Backspace", "Delete", "Tab"]);
@@ -61,6 +61,18 @@ function cursorDecorations(state: EditorState): DecorationSet {
   return DecorationSet.create(state.doc, [widget]);
 }
 
+// The clipboard's text where reading it asks at most once (Chromium). Firefox and Safari show a
+// paste prompt on every read, so there `p` puts only what was yanked or copied in the page.
+async function clipboardText(): Promise<string | null> {
+  try {
+    const name = "clipboard-read" as PermissionName;
+    const { state } = await navigator.permissions.query({ name });
+    return state === "denied" ? null : await navigator.clipboard.readText();
+  } catch {
+    return null;
+  }
+}
+
 const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
 type Storage = { vim: Vim | null };
@@ -99,8 +111,17 @@ export function createVimExtensions(options: VimOptions): AnyExtension[] {
           return (layout ??= createLayout(editor.view));
         },
         mac: isMac(),
-        insertEscape: options.insertEscape,
+        config: options.config,
         now: () => Date.now(),
+        clipboard: {
+          write: (text) => void navigator.clipboard?.writeText(text).catch(() => {}),
+        },
+      };
+      const readClipboard = () => {
+        if (options.config().clipboard) void clipboardText().then((text) => adopt(text));
+      };
+      const adopt = (text: string | null) => {
+        if (text !== null) adoptClipboard(options.shared, text);
       };
       const vim = new Vim(host, options.shared);
       (this.storage as Storage).vim = vim;
@@ -118,6 +139,16 @@ export function createVimExtensions(options: VimOptions): AnyExtension[] {
             },
             handleTextInput: (view) => modeOf(view.state) !== "insert",
             handleDOMEvents: {
+              focus: () => {
+                readClipboard();
+                return false;
+              },
+              // Cmd+C in the page: the same text `p` would find on the clipboard.
+              copy: (view) => {
+                const { from, to } = view.state.selection;
+                if (options.config().clipboard) adopt(view.state.doc.textBetween(from, to, "\n"));
+                return false;
+              },
               beforeinput(view, event) {
                 if (modeOf(view.state) === "insert" || !TYPING.test(event.inputType)) return false;
                 event.preventDefault();

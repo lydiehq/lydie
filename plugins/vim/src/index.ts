@@ -2,8 +2,9 @@ import { definePlugin } from "@lydie/plugin-api";
 
 import { createVimExtensions } from "./extension.ts";
 import { Indicator } from "./Indicator.tsx";
-import { INSERT_ESCAPE_KEY, VimSettingsPage } from "./Settings.tsx";
+import { VIMRC_KEY, VimSettingsPage } from "./Settings.tsx";
 import { createShared } from "./vim.ts";
+import { parseVimrc } from "./vimrc.ts";
 
 const COMMANDS = {
   find: "editor-view.find",
@@ -21,18 +22,23 @@ export const vimPlugin = definePlugin({
   activate(ctx) {
     // One register and one last change for every page, as in Vim.
     const shared = createShared();
+    let parsed = { source: "", config: parseVimrc("").config };
     const extensions = createVimExtensions({
       shared,
       run: (command) => void ctx.app.runCommand(COMMANDS[command]).catch(() => {}),
-      insertEscape: () => ctx.app.storage.get<string>(INSERT_ESCAPE_KEY) ?? "",
+      config: () => {
+        const source = ctx.app.storage.get<string>(VIMRC_KEY) ?? "";
+        if (source !== parsed.source) parsed = { source, config: parseVimrc(source).config };
+        return parsed.config;
+      },
     });
     ctx.editor.register({ extensions: () => extensions, overlay: Indicator });
     ctx.settings.register({
       id: "vim",
       group: "App",
       title: "Vim",
-      description: "Keys of your own for the Vim plugin.",
-      keywords: ["vim", "jk", "escape", "insert mode", "mapping"],
+      description: "Mappings and options for the Vim plugin, as a vimrc.",
+      keywords: ["vim", "vimrc", "jk", "escape", "mapping", "leader", "clipboard"],
       component: VimSettingsPage,
     });
   },
