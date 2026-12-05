@@ -43,6 +43,8 @@ normalizeForMarkdown(doc): Node                  // what the doc reads back as a
 plainText(node): string
 columnShares(widths): number[]                   // each column's share of its row (percent; null widths share the rest);
                                                  // also `@lydie/markdown/columns`, without the parser (the editor's import)
+COLORS, isColor(value), HIGHLIGHT_EMOJI, Color   // the colours of `highlight`/`textColor` and Obsidian's emoji;
+                                                 // also `@lydie/markdown/colors`, without the parser
 ```
 
 `doc` arguments accept a ProseMirror node from any schema with the Lydie names, or its JSON;

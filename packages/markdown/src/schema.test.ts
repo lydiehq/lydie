@@ -57,7 +57,8 @@ describe("schema contract", () => {
       bold: [],
       italic: [],
       strike: [],
-      highlight: [],
+      highlight: ["color"],
+      textColor: ["color"],
       code: [],
     });
   });

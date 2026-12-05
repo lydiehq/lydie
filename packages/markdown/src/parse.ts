@@ -5,10 +5,13 @@ import type * as M from "mdast";
 import type { ContainerDirective } from "mdast-util-directive";
 import type { Mark, Node } from "prosemirror-model";
 
+import { emojiColor, HIGHLIGHT_TAG_OPEN_RE, TEXT_COLOR_OPEN_RE } from "./colors";
+import type { Color } from "./colors";
 import { splitFrontmatter } from "./frontmatter";
 import type { Frontmatter, Properties } from "./frontmatter";
 import { schema } from "./schema";
 import { parseMdast } from "./syntax";
+import type { HighlightNode } from "./syntax";
 
 // Markdown trivia of the original block, used when an edited block is re-serialised so that it
 // keeps the author's style (bullet character, fence, emphasis marker, ...).
@@ -618,8 +621,70 @@ function table(ctx: Ctx, node: M.Table): Out {
 
 function inlines(ctx: Ctx, nodes: M.PhrasingContent[]): Node[] {
   const out: Node[] = [];
-  for (const n of nodes) inline(ctx, n, [], out);
+  phrasing(ctx, nodes, [], out);
   return out;
+}
+
+// Siblings, with the colour tags (colors.ts) paired into marks. A tag pairs only with the first
+// closing tag of its name among its siblings, with no tag of that name between them and no
+// whitespace just inside; anything else stays raw.
+function phrasing(ctx: Ctx, nodes: M.PhrasingContent[], marks: readonly Mark[], out: Node[]): void {
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i]!;
+    const pair = node.type === "html" ? colorTag(nodes, i) : null;
+    if (!pair) {
+      inline(ctx, node, marks, out);
+      continue;
+    }
+    phrasing(ctx, nodes.slice(i + 1, pair.close), pair.mark.addToSet(marks), out);
+    i = pair.close;
+  }
+}
+
+function colorTag(nodes: M.PhrasingContent[], open: number): { mark: Mark; close: number } | null {
+  const value = (nodes[open] as M.Html).value;
+  let match = TEXT_COLOR_OPEN_RE.exec(value);
+  let mark: Mark;
+  let tag: string;
+  if (match) {
+    mark = schema.marks.textColor.create({ color: match[1] });
+    tag = "span";
+  } else if ((match = HIGHLIGHT_TAG_OPEN_RE.exec(value))) {
+    mark = schema.marks.highlight.create({ color: match[1] });
+    tag = "mark";
+  } else return null;
+  const opener = new RegExp(`^<${tag}[\\s/>]`, "i");
+  for (let i = open + 1; i < nodes.length; i++) {
+    const node = nodes[i]!;
+    if (node.type !== "html") continue;
+    if (opener.test(node.value)) return null;
+    if (node.value !== `</${tag}>`) continue;
+    const first = nodes[open + 1];
+    const last = nodes[i - 1];
+    if (i === open + 1 || !first || !last) return null;
+    if (first.type === "text" && /^\s/.test(first.value)) return null;
+    if (last.type === "text" && /\s$/.test(last.value)) return null;
+    return { mark, close: i };
+  }
+  return null;
+}
+
+// Obsidian's `==🔴x==`: the emoji right after `==` colours the highlight. When nothing, or
+// whitespace, follows it, it stays text in a plain highlight.
+function highlightChildren(
+  ctx: Ctx,
+  node: HighlightNode,
+): { color: Color | null; children: M.PhrasingContent[] } {
+  const first = node.children[0];
+  const color = emojiColor(ctx.source.slice(start(ctx, node) + 2, start(ctx, node) + 4));
+  if (!color || first?.type !== "text") return { color: null, children: node.children };
+  const rest = first.value.slice(2);
+  if (/^\s/.test(rest) || (!rest && node.children.length === 1)) {
+    return { color: null, children: node.children };
+  }
+  const children = node.children.slice(1);
+  if (rest) children.unshift({ ...first, value: rest });
+  return { color, children };
 }
 
 function rawInline(
@@ -644,8 +709,7 @@ function rawInline(
 function inline(ctx: Ctx, node: M.PhrasingContent, marks: readonly Mark[], out: Node[]): void {
   const m = schema.marks;
   const withMark = (mark: Mark, children: M.PhrasingContent[]) => {
-    const next = mark.addToSet(marks);
-    for (const c of children) inline(ctx, c, next, out);
+    phrasing(ctx, children, mark.addToSet(marks), out);
   };
   switch (node.type) {
     case "text": {
@@ -659,8 +723,10 @@ function inline(ctx: Ctx, node: M.PhrasingContent, marks: readonly Mark[], out: 
       return withMark(m.bold.create(), node.children);
     case "delete":
       return withMark(m.strike.create(), node.children);
-    case "lydieHighlight":
-      return withMark(m.highlight.create(), node.children);
+    case "lydieHighlight": {
+      const { color, children } = highlightChildren(ctx, node);
+      return withMark(m.highlight.create({ color }), children);
+    }
     case "link":
       return withMark(m.link.create({ href: node.url, title: node.title ?? null }), node.children);
     case "inlineCode": {
