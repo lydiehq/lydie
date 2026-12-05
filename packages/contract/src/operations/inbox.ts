@@ -9,6 +9,9 @@ export const CAPTURE_TYPES = ["article", "selection", "bookmark", "recipe", "vid
 export const CaptureType = z.enum(CAPTURE_TYPES).meta({ id: "CaptureType" });
 export type CaptureType = z.infer<typeof CaptureType>;
 
+// The longest body a capture may have (a long video's transcript can come close).
+export const CAPTURE_MARKDOWN_MAX = 200_000;
+
 // The inbox: a top-level page (named "Inbox" unless the caller names another) that quick capture,
 // the web clipper and automations add to. Its own scope, inbox:write, lets a token add to it
 // without reading or changing anything else.
@@ -29,7 +32,7 @@ export const inboxCapture = defineOperation({
     "automation) cannot read or change anything else. Returns ids only, never content.",
   input: z.object({
     workspaceId: WorkspaceId,
-    markdown: z.string().trim().min(1).max(200_000),
+    markdown: z.string().trim().min(1).max(CAPTURE_MARKDOWN_MAX),
     title: z.string().trim().min(1).max(255).optional(),
     url: z
       .url({ protocol: /^https?$/ })
