@@ -18,9 +18,12 @@ export type LaunchArgs = {
   diagnostics: boolean;
   // The Windows jump list's "New Window" task.
   newWindow?: boolean;
+  // Started by the web clipper's relay: no window; the app quits again once it is not needed.
+  clipper?: boolean;
 };
 
 export const NEW_WINDOW_SWITCH = "--new-window";
+export const CLIPPER_SWITCH = "--clipper";
 
 export type LaunchArgsOptions = {
   // The deep-link scheme, without "://".
@@ -57,6 +60,8 @@ export function parseLaunchArgs(argv: readonly string[], options: LaunchArgsOpti
         result.diagnostics = true;
       } else if (arg === NEW_WINDOW_SWITCH) {
         result.newWindow = true;
+      } else if (arg === CLIPPER_SWITCH) {
+        result.clipper = true;
       }
       continue;
     }
