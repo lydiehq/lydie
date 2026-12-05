@@ -32,8 +32,11 @@ export const FolderDestination = z.object({
 });
 export type FolderDestination = z.infer<typeof FolderDestination>;
 
-// The capture without its workspace: the folder decides that.
-export const NativeCapture = inboxCapture.input.omit({ workspaceId: true, time: true });
+// The capture without its workspace: the folder decides that. Built from the shape because the
+// input's own refinements forbid `omit`; the operation checks them again when it runs.
+export const NativeCapture = z
+  .object(inboxCapture.input.shape)
+  .omit({ workspaceId: true, time: true });
 export type NativeCapture = z.input<typeof NativeCapture>;
 
 const requestId = z.number().int().min(0);
