@@ -185,6 +185,9 @@ export async function desktopAccount(
       backupCodes: async (password) =>
         unwrap(await client.request("twoFactorBackupCodes", { password })),
     },
+    requestPasswordReset: async (email) =>
+      void unwrap(await client.request("requestPasswordReset", { email })),
+    changePassword: async (input) => void unwrap(await client.request("changePassword", input)),
     setImage: async (image) => unwrap(await client.request("setImage", { image })),
     signUp: async (input) => unwrap(await client.request("signUp", input)),
     signInWith: async (provider) => unwrap(await client.request("signInWith", { provider })),

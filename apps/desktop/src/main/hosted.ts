@@ -532,6 +532,22 @@ export class HostedManager {
           input: password,
           handle: (input) => toWire(() => session.twoFactor.backupCodes(input.password)),
         },
+        requestPasswordReset: {
+          input: z.object({ email: z.string().min(1).max(320) }),
+          handle: (input) =>
+            toWire(async () => {
+              await session.requestPasswordReset(input.email);
+              return null;
+            }),
+        },
+        changePassword: {
+          input: z.object({
+            currentPassword: z.string().min(1).max(1024),
+            newPassword: z.string().min(1).max(1024),
+            signOutOthers: z.boolean().optional(),
+          }),
+          handle: (input) => toWire(() => session.changePassword(input)),
+        },
         setImage: {
           // A picture URL or a drawn avatar as an SVG data: URL, a few kB.
           input: z.object({ image: z.string().max(200_000).nullable() }),
