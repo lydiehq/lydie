@@ -7,6 +7,7 @@ import Defuddle from "defuddle";
 import { markCodeLanguages } from "./code.ts";
 import { resolveImages } from "./images.ts";
 import { isPartial, removePrompt } from "./partial.ts";
+import { readRecipeCard, type RecipeCard } from "./recipe-card.ts";
 import { selectionHtml } from "./selection.ts";
 import { snapshotDocument } from "./snapshot.ts";
 import { absoluteUrl, resolveFragmentLinks, resolveLinks, withoutTracking } from "./urls.ts";
@@ -28,6 +29,8 @@ export type PageData = {
   selectionHtml: string;
   // Every JSON-LD object on the page (arrays and @graph flattened).
   jsonLd: unknown[];
+  // A recipe plugin's card: ingredient groups and notes, which JSON-LD leaves out.
+  recipeCard?: RecipeCard;
 };
 
 export function extractPage(doc: Document): PageData {
@@ -86,6 +89,17 @@ function finish(
     return body.innerHTML;
   }, html);
   return { contentHtml, partial };
+}
+
+// Card HTML with absolute links and full-size images, as the article gets.
+function absoluteHtml(html: string, base: string): string {
+  if (!html) return "";
+  return attempt(() => {
+    const body = new DOMParser().parseFromString(html, "text/html").body;
+    resolveImages(body, base);
+    resolveLinks(body, base);
+    return body.innerHTML;
+  }, html);
 }
 
 // "A post | Example" → "A post" when Example is the site; "… (Published 2022)", which the New
@@ -150,6 +164,10 @@ function pageMetadata(doc: Document, url: string, selection: string, jsonLd: unk
     partial: false,
     selectionHtml: selection,
     jsonLd,
+    recipeCard: attempt(
+      () => readRecipeCard(doc, (html) => absoluteHtml(html, doc.baseURI)),
+      undefined,
+    ),
   };
 }
 

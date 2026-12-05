@@ -38,6 +38,8 @@ is authoritative.
   - `partial.ts`: the article is likely a paywall's teaser (JSON-LD `isAccessibleForFree` with the
     marked part missing, a declared length far above what is there, "to continue reading" at the
     end, a visible sign-in prompt). The popup then says so, and the prompt is left out of the clip.
+  - `recipe-card.ts`: a recipe plugin's card (WP Recipe Maker, Tasty, Dotdash, Mediavine,
+    Chefkoch, a generic fallback): ingredient groups and notes, which JSON-LD leaves out.
   - `selection.ts`: the selection as blocks: words inside a paragraph become one, inside a code
     block stay code (with its language), list items and table rows keep their list or table.
 
@@ -49,9 +51,19 @@ is authoritative.
   selection, recipe (schema.org/Recipe JSON-LD), article (120+ words), bookmark. `buildClip` makes
   the title, Markdown and properties for one type. HTML becomes Lydie Markdown through
   `htmlToMarkdown` from `@lydie/editor/html`, the same converter as the app's
-  `editor.fromHtml`. Properties use frontmatter keys: Site, Author and Published (YYYY-MM-DD), plus
-  Servings, Total time and Cuisine for a recipe. Recipe ingredients are a checklist, and steps are
-  numbered lists under their sections.
+  `editor.fromHtml`. Properties use frontmatter keys: Site, Author and Published (YYYY-MM-DD).
+- **Recipes** (`clip/recipe.ts`, `clip/recipe-text.ts`). From schema.org/Recipe JSON-LD: the
+  page's own recipe on a roundup (by URL, then title), with `@id` references resolved. Properties:
+  Servings, Prep time, Cook time, Total time ("12 h 25 min"; prep + cook when missing), Category,
+  Cuisine, Calories and Rating (numbers). Not keywords: sites stuff them. The body is the cover
+  (the widest image, or the og:image when bigger), the description, a video link, ingredients as a
+  checklist, steps as numbered lists under their sections (a step's own name in bold, its photo
+  when no other step shares it), the card's notes, and nutrition per serving. Ingredients get the
+  card's groups only when the card lists the same items in the same order (most matching by
+  words: cards and JSON-LD drift); otherwise the list stays flat. Decimals before cups, spoons and
+  counts become fractions ("0.333 cup" → "⅓ cup"); metric stays decimal. The body is built as a
+  `@lydie/markdown` document and serialized, so ingredient text is escaped only where needed.
+  Fixtures from real sites are in `test/fixtures/recipes/` (JSON-LD and card markup, cut down).
 - **Saving.** `POST {api}/v1/workspaces/{id}/inbox` (`inbox.capture`) with a title, `url`, `type`
   and `properties`, sending `Lydie-Version`. The runtime makes the inbox a collection the first
   time (Link, Type, Site, Captured). Its pages are the rows and quick capture's list stays above
