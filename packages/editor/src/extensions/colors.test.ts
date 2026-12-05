@@ -183,6 +183,16 @@ describe("pasting coloured HTML", () => {
     ]);
   });
 
+  it("reads a yellow highlight as the plain one", () => {
+    expect(
+      marksOf(
+        html(
+          '<p><mark data-color="yellow">a</mark><span style="background-color: yellow">b</span></p>',
+        ),
+      ),
+    ).toEqual([["ab", "highlight:null"]]);
+  });
+
   it("drops colours Markdown cannot hold", () => {
     expect(
       marksOf(

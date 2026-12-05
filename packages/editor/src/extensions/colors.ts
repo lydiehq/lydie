@@ -64,7 +64,11 @@ export const Highlight = BaseHighlight.extend({
     return {
       color: {
         default: null,
-        parseHTML: (el) => highlightColorOf(el),
+        // Yellow is the plain highlight here, as the menu sets it.
+        parseHTML: (el) => {
+          const color = highlightColorOf(el);
+          return color === "yellow" ? null : color;
+        },
         renderHTML: (attrs) => (isColor(attrs.color) ? { "data-color": attrs.color } : {}),
       },
     };
