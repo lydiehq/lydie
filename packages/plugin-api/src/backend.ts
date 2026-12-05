@@ -112,6 +112,8 @@ export type LiveQueries = {
   // `updatedAt` only when the row itself changes.
   "doc.recent": { params: { workspaceId: string; limit?: number }; row: Document };
   "doc.search": { params: { workspaceId: string; text: string; limit?: number }; row: SearchHit };
+  // The pages doc.deletePropertyValue would change (outside collections that own the key).
+  "doc.withValue": { params: { workspaceId: string; key: string; value: string }; row: Document };
   "doc.backlinks": { params: { id: string }; row: Backlink };
   // The links in one document as written, each with the live document it resolves to (or null).
   "doc.links": { params: { id: string }; row: OutgoingLink };

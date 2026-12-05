@@ -287,6 +287,43 @@
     {
       "command": [
         "doc",
+        "value",
+        "rm"
+      ],
+      "operation": "doc.deletePropertyValue",
+      "summary": "Delete a property value from every page",
+      "description": "Removes value from the property key on every live page of the workspace that has it, in one step: from a list, or the whole property when it holds only that value. Pages in a collection with a property of that key are left alone (database.deleteOption deletes their option).",
+      "readOnly": false,
+      "destructive": true,
+      "args": [
+        {
+          "key": "workspaceId",
+          "name": "workspaceId",
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "description": "Workspace id."
+        },
+        {
+          "key": "key",
+          "name": "key",
+          "type": "string",
+          "required": true,
+          "nullable": false
+        },
+        {
+          "key": "value",
+          "name": "value",
+          "type": "string",
+          "required": true,
+          "nullable": false
+        }
+      ],
+      "flags": []
+    },
+    {
+      "command": [
+        "doc",
         "update"
       ],
       "operation": "doc.update",

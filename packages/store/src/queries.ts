@@ -281,6 +281,33 @@ export function recent(
   };
 }
 
+// Live pages whose `key` is `value` or a list holding it, leaving out rows of a collection with a
+// property of that key (their option belongs to the schema): what doc.deletePropertyValue changes.
+export function pagesWithValue(
+  workspaceId: string,
+  key: string,
+  value: string,
+): StoreQuery<Document> {
+  return {
+    name: "pagesWithValue",
+    sql: `SELECT ${documentColumns("d")} FROM documents d
+          WHERE d.workspace_id = ? AND d.deleted_at IS NULL
+            AND EXISTS (
+              SELECT 1 FROM json_each(d.properties) p WHERE p.key = ? AND (
+                (p.type = 'text' AND p.value = ?)
+                OR (p.type = 'array' AND EXISTS (
+                  SELECT 1 FROM json_each(p.value) v WHERE v.type = 'text' AND v.value = ?))))
+            AND NOT EXISTS (
+              SELECT 1 FROM databases db JOIN database_properties dp ON dp.database_id = db.id
+              WHERE db.id = d.parent_id AND db.deleted_at IS NULL
+                AND dp.key = ? AND dp.deleted_at IS NULL)
+          ORDER BY d.id`,
+    parameters: [workspaceId, key, value, value, key],
+    map: toDocument,
+    key: (d) => d.id,
+  };
+}
+
 const BACKLINK_COLUMNS = `s.id AS source_id, s.title AS source_title, s.parent_id AS source_parent_id,
   s.workspace_id AS workspace_id, l.kind AS kind, l.syntax AS syntax, l.target_ref AS target_ref,
   l.source_block_id AS source_block_id, l.target_heading AS target_heading,
@@ -845,6 +872,7 @@ export const queries = {
   children,
   getDoc,
   recent,
+  pagesWithValue,
   backlinks,
   blockBacklinks,
   outgoingLinks,

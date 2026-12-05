@@ -159,7 +159,8 @@ targetKey(target)                             // link target → title key; "X.b
 //   DatabasesWrite { insert, update, insertProperty, updateProperty, insertView, updateView },
 //   DatabasePatch, PropertyPatch, ViewPatch, ViewQuery; docs.getMany? / docs.updateMany? (bulk)
 // DbTx (+ writes, oplog, savepoint?). Optional capabilities: docs.childEntries/ancestors/
-// findAllByLinkKey/findAllByLinkKeys/slotKeys/trashed/purge, links.blockBacklinks/from/unresolved,
+// findAllByLinkKey/findAllByLinkKeys/slotKeys/trashed/purge/withPropertyValue (doc.deletePropertyValue;
+// without it the handler reads the tree), links.blockBacklinks/from/unresolved,
 // activity.latestMany/insertMany/updateMany, Search.mentions, Blob.has. Plus LinkRow, BlockRow,
 // HistoryRow, SlotAnchor, SlotKeys, AttachmentPatch, MentionsQuery. `workspaces?` (WorkspacesRead
 // { get } / WorkspacesWrite { update(id, WorkspacePatch) }, WorkspaceRecord): the workspace's own

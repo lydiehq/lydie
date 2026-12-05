@@ -6355,6 +6355,96 @@
         "x-lydie-undoable": true
       }
     },
+    "/workspaces/{workspaceId}/property-values/delete": {
+      "post": {
+        "operationId": "doc.deletePropertyValue",
+        "summary": "Delete a property value from every page",
+        "description": "Removes value from the property key on every live page of the workspace that has it, in one step: from a list, or the whole property when it holds only that value. Pages in a collection with a property of that key are left alone (database.deleteOption deletes their option).",
+        "tags": [
+          "doc"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LydieVersion"
+          },
+          {
+            "name": "workspaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "value": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  }
+                },
+                "required": [
+                  "key",
+                  "value"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "updated": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Uuid"
+                      }
+                    }
+                  },
+                  "required": [
+                    "updated"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-lydie-kind": "mutation",
+        "x-lydie-scopes": [
+          "docs:write"
+        ],
+        "x-lydie-destructive": true,
+        "x-lydie-idempotent": true,
+        "x-lydie-undoable": true
+      }
+    },
     "/workspaces/{workspaceId}/search": {
       "get": {
         "operationId": "doc.search",

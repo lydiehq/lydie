@@ -35,7 +35,7 @@ import type { KeyboardEvent, ReactNode, RefObject } from "react";
 import { useBackend, useOps, useWorkspace } from "../react.tsx";
 import { useDatabase, useDatabaseView } from "./hooks.ts";
 import { useMembers } from "./members.ts";
-import { OptionSettings } from "./OptionList.tsx";
+import { OptionSettings, ValueSettings } from "./OptionList.tsx";
 import { fileLabel, OptionPill, RelationChips } from "./PropertyValueView.tsx";
 import type { PropertyLike } from "./values.ts";
 import {
@@ -424,8 +424,9 @@ function OptionsEditor({ property, value, initialText, onChange, onClose }: Prop
     text: o.name,
     selected: selected.includes(o.name),
     label: <OptionPill name={o.name} color={o.color} />,
+    // A collection's own options, or (outside a collection) the values pages keep on their own.
     trailing:
-      property.databaseId && !o.id.startsWith("value:") ? (
+      Boolean(property.databaseId) !== o.id.startsWith("value:") ? (
         // A press does not reach the option (react-aria stops it).
         <Button
           variant="ghost"
@@ -498,9 +499,16 @@ function OptionsEditor({ property, value, initialText, onChange, onClose }: Prop
               ))}
             </div>
           )}
-          {editing && property.databaseId && (
-            <OptionSettings property={property} option={editing} onDone={closeSettings} />
-          )}
+          {editing &&
+            (property.databaseId ? (
+              <OptionSettings property={property} option={editing} onDone={closeSettings} />
+            ) : (
+              <ValueSettings
+                property={property}
+                value={editing.name}
+                onLeave={() => onClose("cancel")}
+              />
+            ))}
         </>
       }
     />

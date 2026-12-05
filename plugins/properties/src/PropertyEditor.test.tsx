@@ -5,7 +5,7 @@ import { BackendProvider, HostProvider } from "@lydie/plugin-api";
 import type { Backend, HostBridge } from "@lydie/plugin-api";
 import { OptionList, PropertyEditor, PropertyValueView } from "@lydie/plugin-api/databases";
 import type { PropertyLike } from "@lydie/plugin-api/databases";
-import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 
 afterEach(cleanup);
 
@@ -23,6 +23,7 @@ const backend = {
       executed.push({ id: `database.${method}`, input });
     await fn({ database: { updateOption: run("updateOption"), moveOption: run("moveOption") } });
   },
+  query: async () => [{ id: "a" }, { id: "b" }],
   live: () => ({
     key: "x",
     getSnapshot: () => EMPTY,
@@ -32,17 +33,26 @@ const backend = {
 const EMPTY = { data: [], isLoading: false, error: undefined };
 let refuse: string | null = null;
 const notified: { title: string }[] = [];
+const confirms: { message: string; destructive?: boolean }[] = [];
+let confirmAnswer = true;
 const host = {
   app: {
     backend,
     historyScope: () => "default",
     notify: (options: { title: string }) => notified.push(options),
+    confirm: async (options: { message: string; destructive?: boolean }) => {
+      confirms.push(options);
+      return confirmAnswer;
+    },
+    formatKeybinding: () => "⌘Z",
   },
 } as unknown as HostBridge;
 
 beforeEach(() => {
   executed.length = 0;
   notified.length = 0;
+  confirms.length = 0;
+  confirmAnswer = true;
   refuse = null;
 });
 
@@ -165,6 +175,28 @@ describe("option editors", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  test("a page's own tag: deleted from every page that has it, after saying how many", async () => {
+    const { getByLabelText, getByRole, onClose } = setup(tags, ["a", "b"]);
+    fireEvent.click(getByLabelText("Edit b"));
+    fireEvent.click(getByRole("button", { name: "Delete from every page" }));
+    expect(onClose).toHaveBeenCalledWith("cancel");
+    await waitFor(() => expect(executed.length).toBe(1));
+    expect(confirms[0]).toMatchObject({ message: "Delete “b” from 2 pages?", destructive: true });
+    expect(executed[0]).toEqual({
+      id: "doc.deletePropertyValue",
+      input: { workspaceId: "ws", key: "Tags", value: "b" },
+    });
+  });
+
+  test("a page's own tag: nothing is deleted when the person cancels", async () => {
+    confirmAnswer = false;
+    const { getByLabelText, getByRole } = setup(tags, ["a"]);
+    fireEvent.click(getByLabelText("Edit a"));
+    fireEvent.click(getByRole("button", { name: "Delete from every page" }));
+    await waitFor(() => expect(confirms.length).toBe(1));
+    expect(executed).toEqual([]);
+  });
+
   test("the X in a selected option's pill takes it off", () => {
     const { getByLabelText, onChange } = setup(tags, ["a", "b"]);
     const remove = getByLabelText("Remove a");
@@ -224,6 +256,17 @@ describe("option list", () => {
     act(() => void target.dispatchEvent(over));
     fireEvent.drop(target, { dataTransfer });
   }
+
+  test("each option's delete is always shown, not only on hover", () => {
+    const view = list("select", priority);
+    const remove = view.getByLabelText("Delete High");
+    expect(remove.closest(".hidden")).toBeNull();
+    expect(view.getByLabelText("Move High down").closest(".hidden")).not.toBeNull();
+    fireEvent.click(remove);
+    expect(executed).toEqual([
+      { id: "database.deleteOption", input: { propertyId, optionId: "h" } },
+    ]);
+  });
 
   test("dragging puts an option before the one it is dropped on", () => {
     const view = list("select", priority);

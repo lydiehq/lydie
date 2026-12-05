@@ -103,6 +103,9 @@ export type DocsRead = {
   ): Promise<(Document & { descendantCount: number })[]>;
   // Several documents by id (missing ones left out). Order is unspecified.
   getMany?(ids: readonly string[]): Promise<Document[]>;
+  // Live documents whose `properties[key]` is `value` or a list holding it. May include more
+  // (the caller checks); order is unspecified.
+  withPropertyValue?(workspaceId: string, key: string, value: string): Promise<Document[]>;
 };
 
 export type DocsWrite = {

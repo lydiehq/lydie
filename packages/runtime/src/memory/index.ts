@@ -195,6 +195,15 @@ export function createMemoryPorts(): MemoryPorts {
         }
         return out;
       },
+      async withPropertyValue(workspaceId, key, value) {
+        return [...state.docs.values()]
+          .filter((d) => {
+            if (d.workspaceId !== workspaceId || d.deletedAt) return false;
+            const current = d.properties[key];
+            return Array.isArray(current) ? current.includes(value) : current === value;
+          })
+          .map(clone);
+      },
       async trashed(workspaceId) {
         return [...state.docs.values()]
           .filter((d) => {

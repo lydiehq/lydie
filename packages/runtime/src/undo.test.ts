@@ -584,6 +584,14 @@ const scenarios: Record<string, Scenario> = {
         ops.doc.setProperties({ id: a.id, set: { status: "done", rating: 5 }, unset: ["tags"] });
     },
   },
+  "doc.deletePropertyValue": {
+    async arrange({ ops }) {
+      await ops.doc.create({ workspaceId: WS, title: "A", properties: { tags: ["x", "y"] } });
+      await ops.doc.create({ workspaceId: WS, title: "B", properties: { tags: ["x"], k: 1 } });
+      await ops.doc.create({ workspaceId: WS, title: "C", properties: { tags: "x" } });
+      return () => ops.doc.deletePropertyValue({ workspaceId: WS, key: "tags", value: "x" });
+    },
+  },
   "doc.updateBody": {
     async arrange({ ops }) {
       await ops.doc.create({ workspaceId: WS, title: "Target" });

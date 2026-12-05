@@ -65,7 +65,8 @@ type Backend = {
   close();
 };
 LiveQueries: "doc.children" | "doc.tree" | "doc.get" | "doc.search" | "doc.backlinks" |
-  "doc.blockBacklinks" | "doc.unresolvedLinks" | "doc.unlinkedMentions" | "trash.list" | "attachment.list" |
+  "doc.blockBacklinks" | "doc.unresolvedLinks" | "doc.withValue" ({ workspaceId, key, value } → the
+  pages `doc.deletePropertyValue` changes) | "doc.unlinkedMentions" | "trash.list" | "attachment.list" |
   "database.get" ({ id } → 0/1 DatabaseDefinition) | "database.list" ({ workspaceId } → DatabaseSummaryRow) |
   "database.view" (DatabaseViewParams { databaseId, viewId?, view?: { type?, config? }, window?, me?, today? }
     → DatabaseViewItem: rows in order, then group headers, then { kind: "meta", total, offset, viewType };
@@ -386,10 +387,12 @@ useMembers() → Map<userId, WorkspaceMemberRow>
 PropertyEditor({ property: PropertyLike, value, related?, initialText?, rowId?, onChange(value),
   onClose("commit" | "cancel" | "tab" | "shiftTab") })   // per-type editors, shared by every plugin
   // (the relation picker offers only the pages `relation.filter` matches, with "Show all"; the
-  // option picker's ••• edits one option: its name, colour, deletion). Needs the host above it
+  // option picker's ••• edits one option: its name, colour, deletion; outside a collection, a
+  // page's own value (a tag) has "Delete from every page", `doc.deletePropertyValue` after a
+  // confirmation with the number of pages). Needs the host above it
 OptionList({ property })   // a select, multi-select or status property's options in their order,
   // which sorting and grouping follow: drag (or the up and down buttons), rename, recolour, add,
-  // delete; a status by group, moved between groups too. Each change is an operation. In the
+  // delete (always shown; the arrows on hover); a status by group, moved between groups too. Each change is an operation. In the
   // column's menu and the properties panel's
 EditorPopover({ anchor, label, cover /* anchor height */, onClose, fill?, strong?, nonModal? })
   // the popover an editor opens in, over the value (it pops out of its cell or row, as in Notion);
