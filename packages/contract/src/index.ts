@@ -38,6 +38,7 @@ export type {
   UndoSpec,
 } from "./define.ts";
 export * from "./clipper-key.ts";
+export * from "./clipper-native.ts";
 export * from "./operations/activity.ts";
 export * from "./operations/attachment.ts";
 export * from "./operations/database.ts";
