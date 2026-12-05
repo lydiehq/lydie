@@ -182,6 +182,16 @@ export type AccountApi = {
   verifySignIn(input: { code: string; method: "app" | "backup" }): Promise<AccountUser>;
   // Null where this window cannot change it.
   readonly twoFactor: TwoFactorApi | null;
+  // Emails a link that sets a new password on the web app's reset page. Resolves alike whether or
+  // not the address has an account, so the answer never tells which ones do.
+  requestPasswordReset(email: string): Promise<void>;
+  // The signed-in account's password (`twoFactor.hasPassword` says whether it has one). Rejects
+  // with code INVALID_PASSWORD for a wrong current one. signOutOthers signs out every other device.
+  changePassword(input: {
+    currentPassword: string;
+    newPassword: string;
+    signOutOthers?: boolean;
+  }): Promise<void>;
   // Sets the signed-in person's picture: an image URL, or a drawn avatar as an SVG `data:` URL
   // (`scribbleImage` in the UI kit). Null goes back to the generated one. Members see it too.
   setImage(image: string | null): Promise<AccountUser>;

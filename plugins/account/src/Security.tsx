@@ -11,23 +11,25 @@ import {
 } from "@lydie/plugin-api/ui";
 import { useEffect, useState } from "react";
 
+import { ChangePasswordDialog } from "./ChangePasswordDialog.tsx";
 import { errorMessage, relativeTime } from "./format.ts";
 import { TwoFactorDialog } from "./TwoFactorDialog.tsx";
 import type { TwoFactorAction } from "./TwoFactorDialog.tsx";
 
-// Two-step verification and where the account is signed in (hosted accounts, signed in).
+// The password, two-step verification and where the account is signed in (hosted accounts,
+// signed in).
 export function SecuritySections() {
   return (
     <>
-      <TwoFactorSection />
+      <PasswordSection />
       <DevicesSection />
     </>
   );
 }
 
-function TwoFactorSection() {
+function PasswordSection() {
   const { api, state } = useAccount();
-  const [action, setAction] = useState<TwoFactorAction | null>(null);
+  const [action, setAction] = useState<TwoFactorAction | "password" | null>(null);
   const twoFactor = api?.twoFactor ?? null;
   // null while unknown (or offline): the row then offers nothing it might have to take back.
   const [hasPassword, setHasPassword] = useState<boolean | null>(null);
@@ -47,6 +49,14 @@ function TwoFactorSection() {
   return (
     <SettingsSection title="Security">
       <SettingsCard>
+        {/* An account that signs in only with Google has no password to change. */}
+        {hasPassword && (
+          <SettingsRow label="Password" description="The password you sign in with.">
+            <Button size="sm" variant="secondary" onPress={() => setAction("password")}>
+              Change password…
+            </Button>
+          </SettingsRow>
+        )}
         <SettingsRow
           label="Two-step verification"
           description={
@@ -77,7 +87,11 @@ function TwoFactorSection() {
             ))}
         </SettingsRow>
       </SettingsCard>
-      {action && <TwoFactorDialog action={action} close={() => setAction(null)} />}
+      {action === "password" ? (
+        <ChangePasswordDialog close={() => setAction(null)} />
+      ) : (
+        action && <TwoFactorDialog action={action} close={() => setAction(null)} />
+      )}
     </SettingsSection>
   );
 }

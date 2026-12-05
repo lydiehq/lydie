@@ -56,6 +56,14 @@ synced workspace's picture (`image` from `workspaces()`; this window's name and 
 `useWorkspaceName`, `useWorkspaceImage`). A new cloud workspace made by a move takes this
 workspace's name as it is now (`workspaceDetails`).
 
+Passwords: "Forgot password?" under the password in the sign-in dialog switches it to the email
+alone (prefilled) and `api.requestPasswordReset`, which ends on the same message whether or not
+there is an account (`RESET_SENT`); the emailed link finishes on the web app's
+`/reset-password` page. The Security section has "Change password…" for an account with a
+password (`twoFactor.hasPassword`; Google-only accounts see no row): `ChangePasswordDialog`
+(current, new twice, "Sign out my other devices"), `api.changePassword`. The rules and messages
+are `format.ts` (`newPasswordProblem`, `passwordMessage`, unit-tested).
+
 Two-step verification (LYD-384): the sign-in dialog asks for a code from the authenticator app (or
 a backup code) when `signIn` rejects with "two_factor_required". The Account page's Security section
 (`Security.tsx`) turns it on (`TwoFactorDialog`: password → QR code and setup key → code → backup

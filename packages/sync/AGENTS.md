@@ -38,7 +38,11 @@ createSession({ baseUrl, secrets, fetch?, version?, checkTimeoutMs? }): Session
   // backupCodes }, confirm(code), disable(password), backupCodes(password) }: confirm and disable
   // take over the session the server replaced them with. setImage(image | null) sets the picture
   // (Better Auth's update-user; the core copies it to the person's memberships) and refreshes the
-  // stored user.
+  // stored user. requestPasswordReset(email) answers alike for any address; resetPassword({ token,
+  // newPassword }) needs no session, ends every session of the account and does not sign in
+  // (INVALID_TOKEN when used or expired); changePassword({ currentPassword, newPassword,
+  // signOutOthers? }) (INVALID_PASSWORD), and with signOutOthers takes over the new session the
+  // server makes. Fakes: test/fake-core.ts (`passwords`, `resetMails`); src/password.test.ts.
   // load(): the stored token and user, no network (windows open from it); check(): the server's
   // answer (fresh details, or expired) within checkTimeoutMs (CHECK_TIMEOUT_MS, 10 s; offline or
   // slow keeps the session); restore() = load, then check.

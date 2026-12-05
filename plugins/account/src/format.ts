@@ -31,6 +31,33 @@ export function authMessage(error: unknown, mode: "sign-in" | "sign-up"): string
   return errorMessage(error);
 }
 
+// What the server accepts for a password, as at sign-up.
+export const PASSWORD_MIN = 8;
+export const PASSWORD_MAX = 128;
+
+// Why a new password (typed twice) cannot be sent yet, or null.
+export function newPasswordProblem(next: string, confirm: string): string | null {
+  if (next.length < PASSWORD_MIN) return `Use at least ${PASSWORD_MIN} characters.`;
+  if (next.length > PASSWORD_MAX) return `Use at most ${PASSWORD_MAX} characters.`;
+  if (confirm && next !== confirm) return "The two passwords are not the same.";
+  return null;
+}
+
+// What every reset request answers, whether or not there is an account for the address.
+export const RESET_SENT =
+  "If there's an account for that address, we've sent a link to reset the password. It works for an hour.";
+
+// Changing the password, in plain words.
+export function passwordMessage(error: unknown): string {
+  const e = error as HostedApiError | null;
+  const code = (e?.code ?? "").toUpperCase();
+  if (code === "INVALID_PASSWORD") return "That current password is not right.";
+  if (code === "PASSWORD_TOO_SHORT") return `Use at least ${PASSWORD_MIN} characters.`;
+  if (code === "PASSWORD_TOO_LONG") return `Use at most ${PASSWORD_MAX} characters.`;
+  if (code === "CREDENTIAL_ACCOUNT_NOT_FOUND") return "This account has no password to change.";
+  return errorMessage(error);
+}
+
 // The error code of a password sign-in that also needs a code (AccountApi.signIn).
 export const TWO_FACTOR_REQUIRED = "two_factor_required";
 

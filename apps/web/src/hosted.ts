@@ -304,6 +304,8 @@ export function createAccount(options: AccountOptions): AccountApi {
       disable: (password) => hosted(async () => void (await session.twoFactor.disable(password))),
       backupCodes: (password) => hosted(() => session.twoFactor.backupCodes(password)),
     },
+    requestPasswordReset: (email) => hosted(() => session.requestPasswordReset(email)),
+    changePassword: (input) => hosted(async () => void (await session.changePassword(input))),
     setImage: (image) => hosted(() => session.setImage(image)),
     async signUp(input) {
       try {

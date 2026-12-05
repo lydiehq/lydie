@@ -212,7 +212,7 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
 - It only handles GETs to its own origin: navigations below the base that are not a file (no `.`
   in the last segment) and not a same-origin API (`VITE_LYDIE_API_URL` starting with `/`), and
   `assets/` plus the precached files. The API on its own origin, OAuth and provider returns (pages
-  of the app: `/oauth/consent`, `?login=`) and everything else are left alone.
+  of the app: `/oauth/consent`, `/reset-password`, `?login=`) and everything else are left alone.
 - `sw.js` must be served with `max-age=0, must-revalidate` (as the deploy does for everything
   outside `assets/`); hashed assets must stay deployed after a release. To withdraw it, ship a
   `sw.ts` that deletes its caches and calls `self.registration.unregister()`.
@@ -224,7 +224,8 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   (`/d/<title>-<docId>`, `/trash`, …; `/settings/<page>` for the settings overlay), under
   `/w/<slug>/` in a hosted workspace (its id where this browser has not cached the slug). The server must answer these with `index.html` (no
   segment has a dot). Top-level names taken by pages outside the app: `invite`, `s`, `oauth`,
-  `playground`. Details: `packages/app/AGENTS.md`, "URLs".
+  `reset-password`, `playground` (also listed in `public/boot-shell.js`, which paints no shell for
+  them). Details: `packages/app/AGENTS.md`, "URLs".
 - The URL says which workspace a window opens (`src/scope.ts`, used by `compose.ts`):
   `w/<slug or id>/…` is that hosted workspace (resolved from `lydie:hosted-workspace-slugs`, a
   cache of `session.workspaces()`, else by asking), the app's base is the workspace opened last (the
@@ -276,7 +277,13 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   `/oauth/consent?request=` (an app asks to use the hosted MCP server: client, scopes in plain
   words, workspace picker, Approve / Deny; logic in `src/oauth-consent.ts`, unit-tested). An
   account with no workspace yet (signed up to connect the app) gets "My notes", with the Getting
-  started page, by approving.
+  started page, by approving. `/reset-password?token=` (`ResetPasswordPage.tsx`, the link of a
+  password reset email for every client, the desktop app's too): a new password typed twice (the
+  sign-up rule, `src/password.ts`, unit-tested), then the inline sign-in, then "Open Lydie" (the
+  cloud workspace used last, or the account's first). A missing, used or expired link says so and
+  asks for a new one. The inline sign-in asks for the two-step code where the account has it, and
+  has "Forgot password?" (`ForgotPasswordForm`, shared with the desktop start screen): the same
+  answer whether or not there is an account for the address.
 - "Sign in" (command palette, Settings → Account) is a stub dialog (hosted sync wiring: see
   `packages/sync/INTEGRATION.md`).
 

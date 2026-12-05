@@ -1,7 +1,7 @@
 // An in-memory stand-in for the core's HTTP API, as a `fetch` function, with failure injection.
 // It implements the parts of the protocol @lydie/sync relies on: upload with
 // per-entry results and dedupe by operation id, tokens, attachment uploads, Better Auth sign-in,
-// and version history (list, get, restore as collab does it).
+// password reset and change, and version history (list, get, restore as collab does it).
 import { uuidFromBits } from "@lydie/contract";
 
 import type { AppliedOperation, FetchLike } from "../src/types.ts";
@@ -57,6 +57,10 @@ export type FakeCore = {
   // entry in `bodies` is not on the server.
   bodies: Map<string, string>;
   versions: Map<string, Array<{ version: FakeVersion; markdown: string }>>;
+  // Passwords by email; an address not listed signs in with "password1234".
+  passwords: Map<string, string>;
+  // Reset links the server would have emailed: one entry per request for a known address.
+  resetMails: Array<{ email: string; token: string }>;
   // Adds a version holding `markdown` (newest first) and returns it.
   addVersion(
     documentId: string,
@@ -82,6 +86,8 @@ export function createFakeCore(baseUrl = "http://core.test"): FakeCore {
     tokenCount: { sync: 0, collab: 0 },
     bodies: new Map(),
     versions: new Map(),
+    passwords: new Map(),
+    resetMails: [],
     addVersion(documentId, markdown, kind = "auto", restoredFrom = null) {
       const list = core.versions.get(documentId) ?? [];
       const version: FakeVersion = {
@@ -119,9 +125,14 @@ export function createFakeCore(baseUrl = "http://core.test"): FakeCore {
     const auth = new Headers(init?.headers).get("authorization")?.replace(/^Bearer /, "");
     const userId = auth ? core.sessions.get(auth) : undefined;
 
+    // Better Auth answers its own errors as `{ code, message }`, without the envelope.
+    const authError = (status: number, code: string) => json(status, { code, message: code });
+    const passwordOf = (email: string) => core.passwords.get(email) ?? "password1234";
+    const emailOf = (id: string) => id.replace(/^user-/, "");
+
     if (path === "/auth/sign-in/email" || path === "/auth/sign-up/email") {
       const { email, password } = body as { email: string; password: string };
-      if (password !== "password1234") return error(401, "INVALID_EMAIL_OR_PASSWORD", "Invalid");
+      if (password !== passwordOf(email)) return error(401, "INVALID_EMAIL_OR_PASSWORD", "Invalid");
       const token = `token-${email}`;
       core.sessions.set(token, `user-${email}`);
       return json(
@@ -145,6 +156,43 @@ export function createFakeCore(baseUrl = "http://core.test"): FakeCore {
         session: {},
         user: { id: userId, email: `${userId}@x`, name: "N", image: null },
       });
+    }
+    if (path === "/auth/request-password-reset") {
+      const { email } = body as { email: string };
+      if (core.passwords.has(email)) {
+        core.resetMails.push({ email, token: `reset-${core.resetMails.length + 1}` });
+      }
+      return json(200, { status: true, message: "If this email exists, check your email" });
+    }
+    if (path === "/auth/reset-password") {
+      const { token, newPassword } = body as { token: string; newPassword: string };
+      if (newPassword.length < 8) return authError(400, "PASSWORD_TOO_SHORT");
+      const index = core.resetMails.findIndex((mail) => mail.token === token);
+      if (index < 0) return authError(400, "INVALID_TOKEN");
+      const [mail] = core.resetMails.splice(index, 1);
+      core.passwords.set(mail!.email, newPassword);
+      for (const [key, id] of core.sessions) {
+        if (id === `user-${mail!.email}`) core.sessions.delete(key);
+      }
+      return json(200, { status: true });
+    }
+    if (path === "/auth/change-password") {
+      if (!userId) return authError(401, "UNAUTHORIZED");
+      const input = body as {
+        currentPassword: string;
+        newPassword: string;
+        revokeOtherSessions?: boolean;
+      };
+      const email = emailOf(userId);
+      if (input.currentPassword !== passwordOf(email)) return authError(400, "INVALID_PASSWORD");
+      if (input.newPassword.length < 8) return authError(400, "PASSWORD_TOO_SHORT");
+      core.passwords.set(email, input.newPassword);
+      const user = { id: userId, email, name: email.split("@")[0], image: null };
+      if (!input.revokeOtherSessions) return json(200, { token: null, user });
+      for (const [key, id] of core.sessions) if (id === userId) core.sessions.delete(key);
+      const token = `token-${email}-${core.sessions.size + 2}`;
+      core.sessions.set(token, userId);
+      return json(200, { token, user }, { "set-auth-token": token });
     }
     if (path === "/auth/sign-out") {
       if (auth) core.sessions.delete(auth);

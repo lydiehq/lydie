@@ -10,6 +10,7 @@ import {
   errorMessage,
   failureOf,
   providerMessage,
+  RESET_SENT,
   TWO_FACTOR_REQUIRED,
   twoFactorMessage,
 } from "./format.ts";
@@ -29,7 +30,7 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
   const app = useApp();
   const { api, state } = useAccount();
   const options = (props ?? {}) as SignInProps;
-  const [mode, setMode] = useState(options.mode ?? "sign-in");
+  const [mode, setMode] = useState<"sign-in" | "sign-up" | "forgot">(options.mode ?? "sign-in");
   const [email, setEmail] = useState(
     options.email ?? (state.status === "expired" ? state.user.email : ""),
   );
@@ -44,6 +45,8 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
   // The password was right and the account asks for a code too.
   const [secondFactor, setSecondFactor] = useState<"app" | "backup" | null>(null);
   const [code, setCode] = useState("");
+  // The reset link was asked for (the answer is the same whether or not there is an account).
+  const [resetSent, setResetSent] = useState(false);
 
   if (!api) return null;
 
@@ -83,18 +86,35 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
     setBusy(true);
     setError(null);
     const credentials = { email: email.trim(), password };
+    const how = mode === "sign-up" ? "sign-up" : "sign-in";
     const account =
-      mode === "sign-up"
+      how === "sign-up"
         ? api.signUp({ ...credentials, ...(name.trim() ? { name: name.trim() } : {}) })
         : api.signIn(credentials);
-    const failed = await failureOf(account.then(() => signedIn(mode)));
+    const failed = await failureOf(account.then(() => signedIn(how)));
     if ((failed?.error as { code?: string } | null)?.code === TWO_FACTOR_REQUIRED) {
       setPassword("");
       setSecondFactor("app");
     } else if (failed) {
-      setError(authMessage(failed.error, mode));
+      setError(authMessage(failed.error, how));
     }
     setBusy(false);
+  };
+
+  const requestReset = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    const failed = await failureOf(api.requestPasswordReset(email.trim()));
+    if (failed) setError(errorMessage(failed.error));
+    else setResetSent(true);
+    setBusy(false);
+  };
+
+  const backToSignIn = () => {
+    setMode("sign-in");
+    setResetSent(false);
+    setError(null);
   };
 
   const verify = async (event: FormEvent) => {
@@ -174,6 +194,63 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
     );
   }
 
+  if (mode === "forgot") {
+    return (
+      <Modal isOpen isDismissable onOpenChange={(open) => !open && close()} size="sm">
+        <Dialog aria-label="Reset your password" className="p-5">
+          <form onSubmit={(event) => void requestReset(event)} className="flex flex-col gap-3">
+            <Heading slot="title" className="text-base font-medium text-gray-900">
+              Reset your password
+            </Heading>
+            {resetSent ? (
+              <output className="block text-sm text-gray-600">{RESET_SENT}</output>
+            ) : (
+              <>
+                <p className="text-sm text-gray-600">
+                  Enter the email you sign in with. We'll send you a link to choose a new password.
+                </p>
+                <TextField
+                  label="Email"
+                  type="email"
+                  isRequired
+                  value={email}
+                  onChange={setEmail}
+                  autoComplete="email"
+                  // oxlint-disable-next-line jsx-a11y/no-autofocus -- the dialog's only field
+                  autoFocus
+                />
+              </>
+            )}
+            {error && (
+              <p role="alert" className="text-sm text-red-600">
+                {error}
+              </p>
+            )}
+            <div className="mt-1 flex items-center justify-between gap-2">
+              <Button variant="ghost" size="sm" onPress={backToSignIn}>
+                Back to sign in
+              </Button>
+              {resetSent ? (
+                <Button size="sm" onPress={close}>
+                  Done
+                </Button>
+              ) : (
+                <div className="flex gap-2">
+                  <Button variant="secondary" size="sm" onPress={close}>
+                    Cancel
+                  </Button>
+                  <Button type="submit" size="sm" isPending={busy} isDisabled={!email.trim()}>
+                    Send link
+                  </Button>
+                </div>
+              )}
+            </div>
+          </form>
+        </Dialog>
+      </Modal>
+    );
+  }
+
   const signUp = mode === "sign-up";
   return (
     <Modal isOpen isDismissable onOpenChange={(open) => !open && close()} size="sm">
@@ -237,6 +314,19 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
             autoComplete={signUp ? "new-password" : "current-password"}
             description={signUp ? "At least 8 characters." : undefined}
           />
+          {!signUp && (
+            <Button
+              variant="ghost"
+              size="xs"
+              className="-mt-1.5 self-end"
+              onPress={() => {
+                setMode("forgot");
+                setError(null);
+              }}
+            >
+              Forgot password?
+            </Button>
+          )}
           {error && (
             <p role="alert" className="text-sm text-red-600">
               {error}
