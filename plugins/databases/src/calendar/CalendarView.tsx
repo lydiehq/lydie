@@ -2,7 +2,14 @@
 // The calendar: month or week, rows placed by a date property. Drag an event to another day to
 // move it, drag its edges to change a range, click a day to create a row on it.
 import { docPath, PageLink, useApp, useBackend, useOps, useTab } from "@lydie/plugin-api";
-import { todayIso, useDatabaseView } from "@lydie/plugin-api/databases";
+import {
+  isEmptyValue,
+  PropertyValueView,
+  relatedRows,
+  rowValue,
+  todayIso,
+  useDatabaseView,
+} from "@lydie/plugin-api/databases";
 import type { DatabaseProperty, ViewRow } from "@lydie/plugin-api/databases";
 import {
   AddRegular,
@@ -14,12 +21,14 @@ import {
   Select,
   SelectItem,
 } from "@lydie/plugin-api/ui";
-import { useState } from "react";
+import { memo, useState } from "react";
 import type { DragEvent } from "react";
 
 import { useAgentRows } from "../AgentRun.tsx";
 import { useViewContext } from "../context.tsx";
 import { rowMenuHandlers, useRowMenu } from "../row-menu.tsx";
+import { calendarColumns } from "../view-model.ts";
+import type { Column } from "../view-model.ts";
 import { addDays, gridDays, monthLabel, moveDate, shiftAnchor, span } from "./calendar-model.ts";
 import type { CalendarMode } from "./calendar-model.ts";
 
@@ -63,6 +72,7 @@ export function CalendarView(_props: { maxHeight?: number | undefined }) {
   );
   useAgentRows(result.rows);
   const rowMenu = useRowMenu();
+  const columns = property ? calendarColumns(definition, view, property.id) : [];
 
   if (!property) {
     return (
@@ -282,7 +292,7 @@ export function CalendarView(_props: { maxHeight?: number | undefined }) {
                     data-menu-title={row.title}
                     draggable
                     onDragStart={(event) => startDrag(event, row, "move", day)}
-                    className={`group/event relative flex items-center rounded px-1 ${rowMenu.openId === row.id ? "bg-blue-200" : "bg-blue-100"} text-xs text-blue-950 ${start !== end ? (day === start ? "rounded-r-none" : day === end ? "rounded-l-none" : "rounded-none") : ""}`}
+                    className={`group/event relative flex flex-col rounded px-1 ${rowMenu.openId === row.id ? "bg-blue-200" : "bg-blue-100"} text-xs text-blue-950 ${start !== end ? (day === start ? "rounded-r-none" : day === end ? "rounded-l-none" : "rounded-none") : ""}`}
                   >
                     {day === start && start !== end && (
                       <span
@@ -302,10 +312,13 @@ export function CalendarView(_props: { maxHeight?: number | undefined }) {
                       onOpen={(mode) =>
                         mode === "replace" ? ctx.peekRow(row.id) : app.openDoc(row.id, { mode })
                       }
-                      className={`min-w-0 flex-1 truncate rounded text-left ${focusRingInsetClass}`}
+                      className={`min-w-0 truncate rounded text-left ${focusRingInsetClass}`}
                     >
                       {day === start || day === days[0] ? row.title || "Untitled" : " "}
                     </PageLink>
+                    {(day === start || day === days[0]) && (
+                      <EventProperties row={row} columns={columns} wrap={mode === "week"} />
+                    )}
                     {day === end && (
                       <span
                         draggable
@@ -326,3 +339,42 @@ export function CalendarView(_props: { maxHeight?: number | undefined }) {
     </div>
   );
 }
+
+// The view's visible properties that have a value, on one line in a month's cell and on at most
+// three in a week's.
+export const EventProperties = memo(function EventProperties({
+  row,
+  columns,
+  wrap,
+}: {
+  row: ViewRow;
+  columns: readonly Column[];
+  wrap: boolean;
+}) {
+  const shown = columns.flatMap((column) => {
+    const value = rowValue(column.property, row);
+    return isEmptyValue(value) && column.property.type !== "checkbox" ? [] : [{ column, value }];
+  });
+  if (shown.length === 0) return null;
+  return (
+    <div
+      data-testid="event-properties"
+      className={`flex min-w-0 gap-x-1.5 overflow-hidden text-[11px] leading-5 text-blue-950/70 ${wrap ? "max-h-15 flex-wrap" : "h-5"}`}
+    >
+      {shown.map(({ column, value }) => (
+        <span
+          key={column.property.id}
+          title={column.property.name}
+          className="flex max-w-full min-w-0 shrink-0 items-center overflow-hidden"
+        >
+          <PropertyValueView
+            property={column.property}
+            value={value}
+            related={relatedRows(column.property, row)}
+            maxRelated={1}
+          />
+        </span>
+      ))}
+    </div>
+  );
+});

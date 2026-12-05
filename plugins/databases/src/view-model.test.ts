@@ -4,6 +4,7 @@ import type { DatabaseDefinition, DatabaseProperty, ViewRow } from "@lydie/plugi
 
 import {
   allColumns,
+  calendarColumns,
   movedColumns,
   summarize,
   tableItems,
@@ -36,8 +37,10 @@ const definition = {
   properties: [num, title, done, due],
   views: [],
 } as unknown as DatabaseDefinition;
-const view = (columns: { propertyId: string; visible: boolean; width?: number }[]) =>
-  ({ id: "v", config: { columns } }) as unknown as Parameters<typeof allColumns>[1];
+const view = (
+  columns: { propertyId: string; visible: boolean; width?: number }[],
+  type = "table",
+) => ({ id: "v", type, config: { columns } }) as unknown as Parameters<typeof allColumns>[1];
 
 const row = (properties: Record<string, unknown>): ViewRow => ({
   id: crypto.randomUUID(),
@@ -71,6 +74,31 @@ describe("columns", () => {
       "Due",
     ]);
     expect(allColumns(definition, v)[1]!.width).toBe(90);
+  });
+
+  test("a calendar shows only the properties listed as visible", () => {
+    const v = view([{ propertyId: "P2", visible: true }], "calendar");
+    expect(allColumns(definition, v).map((c) => [c.property.name, c.visible])).toEqual([
+      ["Name", true],
+      ["Done", true],
+      ["Points", false],
+      ["Due", false],
+    ]);
+    expect(calendarColumns(definition, view([], "calendar"), "P3")).toEqual([]);
+    const ticked = view(
+      [
+        { propertyId: "P3", visible: true },
+        { propertyId: "P1", visible: true },
+        { propertyId: "P2", visible: false },
+      ],
+      "calendar",
+    );
+    expect(calendarColumns(definition, ticked, "P3").map((c) => c.property.name)).toEqual([
+      "Points",
+    ]);
+    // Ticking one in the menu lists the rest as hidden, so the calendar keeps them out.
+    const next = withColumn(allColumns(definition, view([], "calendar")), "P1", { visible: true });
+    expect(next.filter((c) => c.visible).map((c) => c.propertyId)).toEqual(["P0", "P1"]);
   });
 
   test("hiding, resizing and moving keep every column listed", () => {
