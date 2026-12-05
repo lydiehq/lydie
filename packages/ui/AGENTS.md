@@ -298,7 +298,7 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
   text, and again when its width changes (a panel resized or sized after it mounts), so a
   textarea that grows never measures its own height by hand.
 - **CSS**: `@lydie/ui/styles.css` (theme tokens: neutral oklch grays, `surface` and `elevated`,
-  Inter Variable, 14 px `--text-sm`, shadows surface/container/popover/document-icon/depth, colour `paper`; checkbox
+  Inter Variable, 14 px `--text-sm`, shadows surface/control/container/popover/document-icon/depth (`shadow-control` is `shadow-surface` with the stronger `--control-ring` hairline in dark mode, for checkboxes), colour `paper`; checkbox
   animation; `icon-muted` utility; `surface-depth` utility (a hairline `--depth-border`,
   `bg-clip-padding` and the layered `shadow-depth`; dark values in `dark.css`; `--depth-shine` is
   a top edge catching the light, brighter than the hairline in dark mode only), used by secondary

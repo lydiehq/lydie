@@ -70,6 +70,10 @@
   --shadow-surface:
     rgb(0 0 0 / 0.07) 0px 2px 4px 0px, rgb(0 0 0 / 0.1) 0px 1px 1px 0px,
     var(--surface-ring) 0px 0px 0px 1px;
+  /* Checkboxes: unchecked, the hairline is all they show, so --control-ring is stronger in dark mode. */
+  --shadow-control:
+    rgb(0 0 0 / 0.07) 0px 2px 4px 0px, rgb(0 0 0 / 0.1) 0px 1px 1px 0px,
+    var(--control-ring) 0px 0px 0px 1px;
   --shadow-container: 0px 0px 8px -4px rgba(0, 0, 0, 0.25), 0 0 1px 0 rgba(0, 0, 0, 0.2);
   /* Everything that floats: `shadow-md ring-1 ring-border` for popovers, menus
      and cards, `shadow-lg` with the same ring for dialogs. The hairline is part of the shadow, so
