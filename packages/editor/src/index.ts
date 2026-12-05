@@ -36,6 +36,15 @@ export { Directive, directiveLabel } from "./extensions/directive";
 export type { DirectiveAttrs } from "./extensions/directive";
 export { Embed } from "./extensions/embed";
 export type { EmbedAttrs } from "./extensions/embed";
+export {
+  embeddedEditorIn,
+  EmbedEnter,
+  EmbedNavigation,
+  focusEmbedded,
+  hostOf,
+  leaveEmbedded,
+} from "./extensions/embed-navigation";
+export { embeddableRange } from "./extensions/embed-range";
 export { FootnoteDefinition, FootnoteReference } from "./extensions/footnote";
 export type { FootnoteAttrs } from "./extensions/footnote";
 export { IndentHandler } from "./extensions/indent-handler";

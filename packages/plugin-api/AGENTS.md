@@ -76,7 +76,7 @@ LiveQueries: "doc.children" | "doc.tree" | "doc.get" | "doc.search" | "doc.backl
   "workspace.members" ({ workspaceId } → WorkspaceMemberRow, hosted only) |
   "database.properties" ({ databaseId } → DatabaseProperty; works without the database row: a shared row) |
   "database.templates" ({ databaseId } → Document: its page templates in order, live ones only) |
-  "doc.links" ({ id } → OutgoingLink: the document's links as written, `target` the live document or null)
+  "doc.links" ({ id } → OutgoingLink: the document's links as written, `target` the live document or null; `targetId` when it is null but the link resolves to a page in the trash or not readable here)
 LiveState<T> = { data: readonly T[]; isLoading; error }   // unchanged rows keep identity
 BackendStatus = { sync: "local-only" | "signed-out" | "auth-expired" | "offline" | "connecting" |
   "syncing" | "synced" | "error"; pendingOperations; pendingUploads; conflicts; lastSyncedAt; error;
@@ -135,7 +135,10 @@ DocumentMenuItemDef { id, label /* or (doc) => label, read when a menu opens: do
 //   (the page's ••• menu shows the icon and puts each group between separators),
 DocumentSelection { docs /* in the list's order */, top /* not inside another selected one */,
   scope? /* the list's tab's undo scope */, clear() }   // two or more documents selected in a list
-LinkRendererDef { id, kind: "link" | "embed" | "preview", match(target), component({ target, sourceId? }) },
+LinkRendererDef { id, kind: "link" | "embed" | "preview", match(target), component({ target, sourceId?, host? }) },
+// host (an embed in an editor): EmbedHost { within (pages whose editors it is inside, outermost first),
+// Body (EmbeddedBodyProps { docId, fallback, readOnly?, onEditor? }: an editor on a page's whole body),
+// selected, editable, replaceWith(blocks) }
 EditorContributions { extensions?, slashItems? (array or getter), overlay?({ editor, docId, tabId }) }
 DocumentSlotDef { id, slot: "actions" | "top" | "header" | "body", order?, component({ docId, tab, fallback }) }
 //   inside the doc view: actions at the right of the top bar, before the ••• menu (Share); top slots above the title, header slots under it (properties); body slots replace the
@@ -537,6 +540,20 @@ measured); fixed row height per grid; keep interaction state in the store, data 
   { docId, tabId }), readOnly? }`, buttons in the selection toolbar after the formatting ones
   (the editor-view plugin draws them). `readOnly: true` actions are also shown, on their own, to
   someone who may comment on the page but not edit it.
+
+## Synced blocks (LYD-546, `src/synced-blocks.ts`)
+
+A synced block is a page of its own embedded whole (`![[Page]]`) and edited in place wherever it is
+embedded (`EmbedHost.Body`). `doc.createSyncedBlock` makes the page; these put its embed in the open
+editor, so the page's own body changes through its editor (collaboration or `doc.updateBody`):
+
+- `turnIntoSyncedBlock(app, editor, docId)`: the selected blocks (widened by `embeddableRange` to
+  where an embed may stand: a list item takes its list) become the synced page's content, its
+  embed takes their place. `insertSyncedBlock(app, editor, docId)`: an empty one at the caret.
+  Both ask the new block's editor to take the caret (`takeEmbedFocus(docId)`, read by `Body`).
+- `syncedContent(app, { editor, markdown })`: the blocks to put in place of an embed ("Unsync").
+- `syncedBlockClipboard(target)`: HTML and text that paste as the same synced block.
+- `docIdOfEditor(editor)`: the nearest `data-doc-id` around an editor (an embedded editor's own page).
 
 ## Sources (`@lydie/plugin-api/sources`, `src/sources/`)
 

@@ -27,6 +27,7 @@ export * from "./placement.ts";
 export * from "./trash.ts";
 export * from "./document-menu.ts";
 export * from "./actors.ts";
+export * from "./synced-blocks.ts";
 // What `AppApi` names; the services in depth are `@lydie/plugin-api/hosted`, importing is
 // `@lydie/plugin-api/import`.
 export type { AboutInfo, HostServices, Observable, PluginInfo, PluginsApi } from "./hosted.ts";

@@ -265,6 +265,12 @@ Parity with Bases (help.obsidian.md/bases/functions, checked Nov 2026; added in 
   or name; `doc.setProperties` otherwise), then `doc.updateBody` last, because a hosted body write
   reaches collab before the transaction commits. Only the steps are logged. `version` is null when
   no body was given. Tests: `doc-update.test.ts` and its undo scenario.
+- `doc.createSyncedBlock` (composite, LYD-546; MCP `create_synced_block`): `doc.create` of a page
+  under `id` holding `markdown` (titled by `syncedBlockTitle`, its first heading or line, made
+  unique among its siblings Obsidian style), then with `oldStr` `doc.updateBody` replacing that
+  text with the embed (checked before anything is written). `embed` names the page by its title
+  when no other page has it, else by its path of titles, else (a title on the way that cannot be in
+  a path) by its id (`synced-block.ts`). Tests: `synced-block.test.ts` and its undo scenario.
 - `history.undoSession` (composite) reverts a session newest first, each change in a savepoint; it
   skips changes that someone outside the session changed later (same entity and aspect, or `*`), those
   that depend on a skipped one, and those that fail. The result is one undo step for the caller.

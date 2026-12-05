@@ -1,15 +1,10 @@
 import {
-  atTop,
   ContributionBoundary,
   DocIcon,
   docIdOf,
-  docPath,
   DOCUMENT_HEAD_TRANSITION,
   DocumentHeadProvider,
   DocumentSlots,
-  linkStyleOf,
-  linkTargetFor,
-  markdownHref,
   PAGE_WIDTH_TRANSITION_MS,
   pageColumnClass,
   pageCoverOf,
@@ -29,44 +24,35 @@ import {
   useTabStateSnapshot,
 } from "@lydie/plugin-api";
 import type {
-  AppApi,
-  Backend,
   DocumentHead,
   DocWithBody,
   JSONContent,
   ParsedDocument,
-  SlashCommandItem,
   TabTint,
   ViewProps,
 } from "@lydie/plugin-api";
-import { defaultSlashItems, Extension, LydieEditor } from "@lydie/plugin-api/editor";
-import type { BlockMenuProps, Editor, WikiLinkSuggestion } from "@lydie/plugin-api/editor";
+import { Extension, LydieEditor } from "@lydie/plugin-api/editor";
+import type { Editor } from "@lydie/plugin-api/editor";
 import { useCollabDocument } from "@lydie/plugin-api/hosted";
 import {
-  BlockHandleMenu,
   Button,
-  CommandList,
-  DocumentThumbnailIcon,
-  DragHandleGrip,
   EmptyState,
   ErrorState,
   LoadingState,
   NoAccessIllustration,
   NotFoundIllustration,
   StatusBanner,
-  TableHandleMenu,
   useAutosize,
 } from "@lydie/plugin-api/ui";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, KeyboardEvent, RefObject } from "react";
 
 import { Breadcrumbs } from "./Breadcrumbs.tsx";
-import { BubbleMenu } from "./BubbleMenu.tsx";
+import { rememberGesture, useReadOnlyEmbeds, useSharedEditorProps } from "./editor-props.tsx";
+import { EmbeddedBody } from "./EmbeddedBody.tsx";
 import { ConflictBanner, EXTERNAL, useFileSession } from "./file-session.tsx";
 import { FindBar } from "./FindBar.tsx";
 import { PageMenu, shownFullWidth } from "./PageMenu.tsx";
-import { rankSlash, recordSlashUse } from "./slash-ranking.ts";
-import type { SlashRecents } from "./slash-ranking.ts";
 import { clearTitleDraft, setTitleDraft, useTitleDraft } from "./title-drafts.ts";
 
 // A collection's own page: whether its head (cover, icon, title, description) is folded away
@@ -476,44 +462,6 @@ function useWidthTransition(
   return root;
 }
 
-const SLASH_RECENTS = "slash-recents";
-
-// The `/` menu: the editor's blocks and every plugin's items, each recording its use.
-function slashItems(app: AppApi): SlashCommandItem[] {
-  return [...defaultSlashItems, ...app.editor.slashItems()].map((item) => ({
-    ...item,
-    run: (editor: Editor) => {
-      const recents = app.storage.get<SlashRecents>(SLASH_RECENTS) ?? {};
-      app.storage.set(SLASH_RECENTS, recordSlashUse(recents, item.id, Date.now()));
-      // A plugin's item that throws would escape the editor's key handler: say so instead.
-      try {
-        item.run(editor);
-      } catch (error) {
-        app.notify({
-          title: `${item.title} failed`,
-          description: error instanceof Error ? error.message : String(error),
-          kind: "error",
-        });
-      }
-    },
-  }));
-}
-
-// Remembers the modifier keys of the last pointer press, for links the editor opens.
-let lastGesture = { metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, button: 0 };
-
-// `![[target]]`: the first plugin embed renderer that takes the target.
-function EmbedSlot({ target, sourceId }: { target: string; sourceId: string }) {
-  const renderers = useContributions("link");
-  const renderer = renderers.find((r) => r.kind === "embed" && r.match(target));
-  if (!renderer) return <span className="text-gray-500">{`![[${target}]]`}</span>;
-  return (
-    <ContributionBoundary pluginId={renderer.pluginId} label="Embed" compact>
-      <renderer.component target={target} sourceId={sourceId} />
-    </ContributionBoundary>
-  );
-}
-
 // Mounted once per editor: what plugins draw beside it (link popovers, mention menus). They float,
 // so one that crashes leaves nothing in the page (the console has the error) rather than an error
 // box wherever the overlay happens to sit.
@@ -566,41 +514,6 @@ function scrollToTarget(editor: Editor, heading: string | null, blockId: string 
   setTimeout(() => el?.removeAttribute("data-flash"), 1200);
 }
 
-// The page a link's target names as a title: its last path segment, without `.md`.
-function linkTitle(target: string): string {
-  return target.split("/").at(-1)?.replace(/\.md$/i, "") ?? target;
-}
-
-// The document a wiki link in `fromId` opens, null when there is none. The saved link carries the
-// runtime's resolution; a link typed since the last save falls back to a title search.
-async function wikiLinkTarget(
-  backend: Backend,
-  fromId: string,
-  target: string,
-): Promise<string | null> {
-  const key = (ref: string) =>
-    ref
-      .replace(/#.*$/, "")
-      .replace(/\.(md|base)$/i, "")
-      .trim()
-      .toLowerCase();
-  try {
-    const saved = (await backend.query("doc.links", { id: fromId })).find(
-      (l) => key(l.targetRef) === key(target),
-    );
-    if (saved) return saved.target?.id ?? null;
-    const title = linkTitle(target).toLowerCase();
-    const hits = await backend.query("doc.search", {
-      workspaceId: backend.info.workspaceId,
-      text: linkTitle(target),
-      limit: 20,
-    });
-    return hits.find((h) => h.title.toLowerCase() === title)?.id ?? null;
-  } catch {
-    return null;
-  }
-}
-
 function DocEditor({
   entry,
   tabId,
@@ -621,7 +534,6 @@ function DocEditor({
 }) {
   const app = useApp();
   const ops = useOps();
-  const backend = useBackend();
   const readTabState = useTabStateSnapshot();
   const id = entry.document.id;
   const markdown = entry.body?.markdown ?? "";
@@ -671,6 +583,8 @@ function DocEditor({
   // Folder vaults in Electron: edits go through the file bridge's session (LYD-196).
   const file = useFileSession(id, editorRef, dirty, !binding);
   const [dismissedConflict, setDismissedConflict] = useState<string | null>(null);
+  const shared = useSharedEditorProps({ id, tabId, editorRef, Body: EmbeddedBody });
+  const readOnlyEmbeds = useReadOnlyEmbeds(id, EmbeddedBody);
 
   const save = () => {
     if (timer.current) clearTimeout(timer.current);
@@ -798,74 +712,6 @@ function DocEditor({
       scrollToTarget(editor, heading, blockId);
   }, [heading, blockId]);
 
-  const searchDocuments = async (query: string): Promise<WikiLinkSuggestion[]> => {
-    const q = query.trim();
-    if (!q) return [];
-    const hits = await backend.query("doc.search", {
-      workspaceId: backend.info.workspaceId,
-      text: q,
-      limit: 8,
-    });
-    const lower = q.toLowerCase();
-    const sorted = hits
-      .filter((h) => h.id !== id)
-      .sort(
-        (a, b) =>
-          Number(b.title.toLowerCase().startsWith(lower)) -
-          Number(a.title.toLowerCase().startsWith(lower)),
-      );
-    // In a folder window, links follow its settings (format and path), read now so a change in
-    // Settings applies to the next link.
-    const style = linkStyleOf(app);
-    if (!style) return sorted.map((h) => ({ target: h.title, title: h.title }));
-    return Promise.all(
-      sorted.map(async (h) => {
-        const target = await linkTargetFor(backend, id, h.id, style.path);
-        return {
-          target,
-          title: h.title,
-          ...(target !== h.title ? { description: target } : {}),
-          ...(style.format === "markdown" ? { href: markdownHref(target) } : {}),
-        };
-      }),
-    );
-  };
-
-  // Mod-Alt-9 and the `+` menu: a child of this page, first among its children, linked as the
-  // folder's settings say.
-  const createSubPage = async (title: string): Promise<WikiLinkSuggestion> => {
-    const workspaceId = backend.info.workspaceId;
-    const name = title.trim().slice(0, 255) || "Untitled";
-    const created = await ops.doc.create({
-      workspaceId,
-      parentId: id,
-      title: name,
-      ...(await atTop(backend, workspaceId, id)),
-    });
-    const style = linkStyleOf(app);
-    if (!style) return { target: name, title: name };
-    const target = await linkTargetFor(backend, id, created.id, style.path);
-    return {
-      target,
-      title: name,
-      ...(style.format === "markdown" ? { href: markdownHref(target) } : {}),
-    };
-  };
-
-  const openWikiLink = async (attrs: { target: string; heading?: string | null }) => {
-    // Without the links plugin: Mod-click follows (as Obsidian does while editing).
-    const mode = app.modeFor(lastGesture, "edit");
-    let docId = await wikiLinkTarget(backend, id, attrs.target);
-    if (!docId) {
-      const created = await ops.doc.create({
-        workspaceId: backend.info.workspaceId,
-        title: linkTitle(attrs.target),
-      });
-      docId = created.id;
-    }
-    app.open(docPath(docId, { heading: attrs.heading ?? undefined }), { mode });
-  };
-
   if (binding?.unavailable) {
     return (
       <EmptyState
@@ -889,15 +735,7 @@ function DocEditor({
         if (scrollTimer.current) clearTimeout(scrollTimer.current);
         scrollTimer.current = setTimeout(() => app.setTabState(tabId, { scroll: top }), 250);
       }}
-      onMouseDownCapture={(event) => {
-        lastGesture = {
-          metaKey: event.metaKey,
-          ctrlKey: event.ctrlKey,
-          shiftKey: event.shiftKey,
-          altKey: event.altKey,
-          button: event.button,
-        };
-      }}
+      onMouseDownCapture={rememberGesture}
     >
       {editor && !editor.isDestroyed && <FindBar editor={editor} tabId={tabId} />}
       {binding?.readOnly && (
@@ -973,7 +811,7 @@ function DocEditor({
                 content={content}
                 editable={false}
                 extensions={app.editor.extensions()}
-                renderEmbed={({ target }) => <EmbedSlot target={target} sourceId={id} />}
+                renderEmbed={readOnlyEmbeds}
                 fullWidth={fullWidth}
                 className="grow"
               />
@@ -994,35 +832,9 @@ function DocEditor({
                 }
                 onCreate={onCreate}
                 placeholder="Write something, or press / for commands"
-                slashItems={slashItems(app)}
-                filterSlashItems={(items, query) =>
-                  rankSlash(items, query, app.storage.get<SlashRecents>(SLASH_RECENTS) ?? {})
-                }
-                renderSlashMenu={(menu) => <CommandList aria-label="Insert block" {...menu} />}
-                searchDocuments={searchDocuments}
-                createSubPage={createSubPage}
-                renderWikiLinkMenu={(menu) => (
-                  <CommandList
-                    aria-label="Link to document"
-                    emptyLabel="No matching documents"
-                    {...menu}
-                    items={menu.items.map((item) => ({
-                      // The `+` menu's "new page" entry can share its title with a hit.
-                      id: item.create ? `new:${item.target}` : item.target,
-                      title: item.title ?? item.target,
-                      ...(item.description ? { description: item.description } : {}),
-                      icon: <DocumentThumbnailIcon size="sm" />,
-                    }))}
-                  />
-                )}
-                onOpenWikiLink={(attrs) => void openWikiLink(attrs)}
-                bubbleMenu={(editor) => <BubbleMenu editor={editor} docId={id} tabId={tabId} />}
+                {...shared}
                 bubbleMenuWhenReadOnly={mayComment}
-                dragHandle={(block) => <DragHandleGrip label={block?.label} />}
-                renderTableHandle={(handle) => <TableHandleMenu {...handle} />}
-                renderBlockMenu={(menu) => <BlockMenu app={app} menu={menu} />}
                 extensions={[...app.editor.extensions(), titleShortcut]}
-                renderEmbed={({ target }) => <EmbedSlot target={target} sourceId={id} />}
                 fullWidth={fullWidth}
                 className="grow"
               />
@@ -1032,21 +844,6 @@ function DocEditor({
       </DocumentHeadProvider>
       {editor && !editor.isDestroyed && <EditorOverlays editor={editor} docId={id} tabId={tabId} />}
     </div>
-  );
-}
-
-// The block handle's menu, with the editor's shortcuts ("Mod-Shift-ArrowUp") as this platform
-// writes them.
-function BlockMenu({ app, menu }: { app: AppApi; menu: BlockMenuProps }) {
-  return (
-    <BlockHandleMenu
-      {...menu}
-      label={menu.embed && /\.base(#|$)/i.test(menu.embed) ? "Collection" : menu.label}
-      actions={menu.actions.map(({ shortcut, ...action }) => ({
-        ...action,
-        ...(shortcut ? { shortcut: app.formatKeybinding(shortcut.replaceAll("-", "+")) } : {}),
-      }))}
-    />
   );
 }
 

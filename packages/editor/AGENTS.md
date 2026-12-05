@@ -169,13 +169,24 @@ React:
   `{ axis, actions: TableHandleAction[], onOpenChange }`; opening it selects the line and keeps
   the controls in place; plus "+" bars along the right and bottom edges, `.lydie-table-add`, that
   add a column or row at the end and put the caret in its first cell; positioned against the
-  editor's root, which is `relative`), `extensions`, `renderEmbed({ target, selected })`
+  editor's root, which is `relative`), `extensions`, `renderEmbed({ target, selected, editable, replaceWith })`
   (installs a React node view for `embed`; without it embeds show as source; a drag the browser
   starts inside it, e.g. on an attachment's image, moves the embed as its block handle does:
   TipTap's node view keeps drag events from ProseMirror, so the browser's own drag used to drop
-  a copy, an `image` with a `blob:` URL, beside it), `filterSlashItems(items,
+  a copy, an `image` with a `blob:` URL, beside it; an editor the host draws inside it, a synced
+  block, keeps its events, paste, drags and selection to itself; `replaceWith(blocks)` puts
+  blocks in place of the embed, as Unsync does), `filterSlashItems(items,
   query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
   (`items, query, selectedIndex, onSelect, onHighlight`); keys and positioning are handled here.
+- Editors inside embeds (synced blocks; `embed-navigation.ts`, `embed-range.ts`): `EmbedNavigation`
+  (in every editor; priority 5, after lists, tables and menus) moves the caret into the editor an
+  embed holds with the arrow keys at the edge of the block next to it, and out at the edge of the
+  embedded editor (after an embed that ends the page, onto a new line); Escape in an embedded
+  editor whose block is already selected selects the embed in the page. `EmbedEnter` (priority 200):
+  Enter on a selected embed holding an editor goes into it. Helpers: `embeddedEditorIn(dom)`,
+  `hostOf(editor)` (`{ host, pos }` of the embed it is in), `focusEmbedded(editor, "start" |
+  "end")`, `leaveEmbedded(editor, "before" | "after" | "select")`, and `embeddableRange(state)`
+  (the blocks the selection spans, widened to where an embed may stand).
 - Building blocks for plugin extensions (plugins reach TipTap/ProseMirror only through here):
   `Extension`, `getMarkRange`, `EditorState` (for headless tests), `Plugin`, `PluginKey`,
   `NodeSelection`, `TextSelection`, `Decoration`, `DecorationSet`, `Step`, `StepMap`, `Mapping`,

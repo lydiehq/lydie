@@ -12,6 +12,7 @@ import { Code, CodeBlock, Image, Link, OrderedList } from "./core-overrides";
 import { Directive } from "./directive";
 import { DragFeedback } from "./drag-feedback";
 import { Embed } from "./embed";
+import { EmbedEnter, EmbedNavigation } from "./embed-navigation";
 import { FootnoteDefinition, FootnoteReference } from "./footnote";
 import { IndentHandler } from "./indent-handler";
 import { KeyboardShortcuts } from "./keyboard-shortcuts";
@@ -168,6 +169,8 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
     }),
     Toggle,
     EscapeSelectsBlock,
+    EmbedNavigation,
+    EmbedEnter,
     DragFeedback,
     SlashCommands.configure({
       items: getSlashItems,

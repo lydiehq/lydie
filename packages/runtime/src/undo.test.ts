@@ -610,6 +610,16 @@ const scenarios: Record<string, Scenario> = {
         });
     },
   },
+  "doc.createSyncedBlock": {
+    async arrange({ ops }) {
+      const a = await ops.doc.create({
+        workspaceId: WS,
+        title: "A",
+        markdown: "Intro\n\n## Checklist\n\n- [ ] Water\n",
+      });
+      return () => ops.doc.createSyncedBlock({ id: a.id, oldStr: "## Checklist\n\n- [ ] Water" });
+    },
+  },
   "doc.restoreVersion": {
     async arrange({ ops, runtime }) {
       const a = await ops.doc.create({ workspaceId: WS, title: "A", markdown: "one [[Missing]]" });

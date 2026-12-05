@@ -13,6 +13,7 @@ import type { DbRead, DbTx, DocPatch, LinkRow, RestoredVersion } from "../ports.
 import { placeKey } from "../position.ts";
 import { bodyLinkRows, cachedRelationKeys, propertyLinks } from "../property-links.ts";
 import type { Handlers, MutationContext, Prepares } from "../runtime.ts";
+import { embedTarget, freeTitle, syncedBlockTitle } from "../synced-block.ts";
 import { applyEdits, bodyVersion, linkKey } from "../text.ts";
 import type { Extracted, ExtractedLink } from "../text.ts";
 import { openThreads } from "./thread.ts";
@@ -601,6 +602,38 @@ export const docHandlers: Handlers<Operations> = {
     })) as { document: Document; version: string; warnings: Warning[] };
   },
 
+  // Composite: the page, then (with oldStr) the body edit that puts its embed in place of the
+  // text, last for the same reason as in doc.update.
+  async "doc.createSyncedBlock"(ctx, input) {
+    const source = await requireLive(ctx.tx, input.id);
+    if (input.oldStr !== undefined) {
+      const body = (await ctx.tx.bodies.get(source.id))?.markdown ?? "";
+      // Fails here, before anything is written, when oldStr is missing or ambiguous.
+      applyEdits(body, [{ type: "replace", oldStr: input.oldStr, newStr: "" }]);
+    }
+    const markdown = input.markdown ?? input.oldStr ?? "";
+    const title = await freeTitle(
+      ctx.tx,
+      source.workspaceId,
+      source.id,
+      syncedBlockTitle(markdown),
+    );
+    const document = (await ctx.exec("doc.create", {
+      workspaceId: source.workspaceId,
+      parentId: source.id,
+      title,
+      markdown: markdown.trim() ? `${markdown.trim()}\n` : "",
+    })) as Document;
+    const embed = `![[${await embedTarget(ctx.tx, document)}]]`;
+    if (input.oldStr !== undefined) {
+      await ctx.exec("doc.updateBody", {
+        id: source.id,
+        edits: [{ type: "replace", oldStr: input.oldStr, newStr: embed }],
+      });
+    }
+    return { document, embed };
+  },
+
   // The version operations read the `Versions` port in their prepare step (`docPrepares`),
   // outside the transaction; the handlers use what it found.
   async "doc.listVersions"(ctx) {
@@ -732,6 +765,7 @@ export const docHandlers: Handlers<Operations> = {
                   icon: typeof t.properties.icon === "string" ? t.properties.icon : null,
                 }
               : null,
+          ...(r.targetId && !(t && !t.deletedAt) ? { targetId: r.targetId } : {}),
         };
       }),
     };

@@ -1,7 +1,7 @@
-import type { Editor } from "@tiptap/core";
+import type { Editor, NodeViewRenderer } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
-import type { EditorView } from "@tiptap/pm/view";
-import { NodeViewWrapper } from "@tiptap/react";
+import type { EditorView, NodeView, ViewMutationRecord } from "@tiptap/pm/view";
+import { NodeViewWrapper, ReactNodeViewRenderer } from "@tiptap/react";
 import type { NodeViewProps } from "@tiptap/react";
 import { useEffect, useRef } from "react";
 
@@ -42,6 +42,30 @@ function dragEmbed(editor: Editor, pos: number, event: DragEvent) {
   );
 }
 
+// An editor the host draws inside the embed (a synced block) handles its own events, selection
+// and DOM: the page's editor would otherwise take its keys, paste and clicks, and read its caret
+// as a selection of the embed.
+function inEmbeddedEditor(target: EventTarget | Node | null, dom: HTMLElement): boolean {
+  const el =
+    target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
+  const editor = el?.closest("[data-lydie-editor]");
+  return Boolean(editor && dom.contains(editor));
+}
+
+export const embedViewRenderer: NodeViewRenderer = (props) => {
+  const view = ReactNodeViewRenderer(EmbedView)(props) as NodeView & {
+    dom: HTMLElement;
+    stopEvent: (event: Event) => boolean;
+    ignoreMutation: (mutation: ViewMutationRecord) => boolean;
+  };
+  const stopEvent = view.stopEvent.bind(view);
+  const ignoreMutation = view.ignoreMutation.bind(view);
+  view.stopEvent = (event) => inEmbeddedEditor(event.target, view.dom) || stopEvent(event);
+  view.ignoreMutation = (mutation) =>
+    inEmbeddedEditor(mutation.target, view.dom) || ignoreMutation(mutation);
+  return view;
+};
+
 // `![[target]]`: what to show is the host's business (`renderEmbed`); without it, the source.
 export function EmbedView({ node, selected, editor, getPos }: NodeViewProps) {
   const { renderEmbed } = useLydieEditorSlots();
@@ -54,6 +78,7 @@ export function EmbedView({ node, selected, editor, getPos }: NodeViewProps) {
     const element = ref.current;
     if (!element) return;
     const onDragStart = (event: DragEvent) => {
+      if (inEmbeddedEditor(event.target, element)) return;
       const pos = getPos();
       if (pos !== undefined) dragEmbed(editor, pos, event);
     };
@@ -63,7 +88,26 @@ export function EmbedView({ node, selected, editor, getPos }: NodeViewProps) {
 
   return (
     <NodeViewWrapper ref={ref} data-type="embed" data-target={target} contentEditable={false}>
-      {renderEmbed ? renderEmbed({ target, selected }) : <span>{`![[${target}]]`}</span>}
+      {renderEmbed ? (
+        renderEmbed({
+          target,
+          selected,
+          editable: editor.isEditable,
+          replaceWith: (content) => {
+            const pos = getPos();
+            if (pos === undefined || !editor.isEditable) return;
+            const embed = editor.state.doc.nodeAt(pos);
+            if (embed?.type.name !== "embed") return;
+            editor
+              .chain()
+              .focus()
+              .insertContentAt({ from: pos, to: pos + embed.nodeSize }, content)
+              .run();
+          },
+        })
+      ) : (
+        <span>{`![[${target}]]`}</span>
+      )}
     </NodeViewWrapper>
   );
 }

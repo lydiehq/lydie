@@ -194,6 +194,9 @@ export const OutgoingLink = z
       .describe(
         "The live document it resolves to; null when it resolves to nothing or to the trash.",
       ),
+    targetId: Uuid.optional().describe(
+      "Only while target is null: the id it resolves to, in the trash or not readable here.",
+    ),
   })
   .meta({ id: "OutgoingLink" });
 export type OutgoingLink = z.infer<typeof OutgoingLink>;

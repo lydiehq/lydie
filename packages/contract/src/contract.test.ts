@@ -73,9 +73,10 @@ describe("parity", () => {
   });
 
   // Raised from 55,000 when a relation's choices got a filter (LYD-485): change_database_schema
-  // carries the filter schema since. Raised from 57,000 for install_template (LYD-502).
+  // carries the filter schema since. Raised from 57,000 for install_template (LYD-502), from
+  // 58,000 for create_synced_block (LYD-546).
   it("keeps the agent tool list small", () => {
-    expect(JSON.stringify({ tools: toMcpTools(operations) }).length).toBeLessThan(58_000);
+    expect(JSON.stringify({ tools: toMcpTools(operations) }).length).toBeLessThan(58_500);
   });
 
   it("declares only known events", () => {

@@ -5,12 +5,14 @@ import { LinkInteractions } from "./extension.ts";
 import { attachmentImages } from "./image-view.ts";
 import { LinkLayer } from "./LinkLayer.tsx";
 import { ReadPreview } from "./ReadPreview.tsx";
+import { syncedSlashItem, turnIntoSyncedAction } from "./synced-actions.tsx";
 
 export const linksPlugin = definePlugin({
   id: "links",
   name: "Links",
   description:
-    "Link popover (hover preview, follow, edit, unlink, convert), unresolved links and embeds.",
+    "Link popover (hover preview, follow, edit, unlink, convert), unresolved links, embeds and " +
+    "synced blocks.",
   // A folder's link format for links it writes (`linkStyleOf`).
   permissions: ["vault"],
   activate(ctx) {
@@ -20,6 +22,8 @@ export const linksPlugin = definePlugin({
         attachmentImages((id) => ctx.app.backend.attachments.url(id)),
       ],
       overlay: LinkLayer,
+      slashItems: () => [syncedSlashItem(ctx.app)],
+      selectionActions: [turnIntoSyncedAction(ctx.app)],
     });
     ctx.links.register({
       id: "embed",
