@@ -17,6 +17,7 @@ import { openVault, vaultService } from "@lydie/bridge-fs";
 import type { Vault, VaultStatus } from "@lydie/bridge-fs";
 
 import { ServiceRegistry } from "./services.ts";
+import { until } from "./test-wait.ts";
 import { registerVaultServices, VaultManager } from "./vaults.ts";
 
 const dirs: string[] = [];
@@ -83,7 +84,7 @@ test("services are routed to the calling window's vault", async () => {
     (s) => statuses.push(s as VaultStatus),
     caller,
   );
-  await new Promise((r) => setTimeout(r, 10));
+  await until(() => statuses.length > 0);
   off();
   expect(statuses[0]).toMatchObject({ state: "ready", folder });
   expect(existsSync(join(folder, ".lydie/workspace.json"))).toBe(true);
@@ -148,9 +149,8 @@ test("folder settings: read, change and stream through the vault service (LYD-26
   await expect(request("setSettings", { newNoteFolder: "../out" })).rejects.toThrow(
     /newNoteFolder/,
   );
-  await new Promise((r) => setTimeout(r, 10));
+  await until(() => seen.length >= 2);
   off();
-  expect(seen.length).toBeGreaterThanOrEqual(2);
 });
 
 test("a window is served once the database is open; its writes wait for the index", async () => {
@@ -189,6 +189,7 @@ test("a window is served once the database is open; its writes wait for the inde
       caller,
     )
     .then(() => (created = true));
+  // Proves the write waits for the index; nothing to wait for.
   await Bun.sleep(50);
   expect(created).toBe(false);
   // Reads are answered meanwhile.

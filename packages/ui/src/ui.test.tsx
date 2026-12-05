@@ -179,16 +179,13 @@ describe("@lydie/ui", () => {
 
   it("formatTimelineTime reads relative, time-only and dated", () => {
     const now = new Date(2026, 10, 15, 12, 0);
-    expect(
-      formatTimelineTime(new Date(2026, 10, 15, 11, 59, 40).toISOString(), "relative", now),
-    ).toBe("Just now");
-    expect(formatTimelineTime(new Date(2026, 10, 15, 9, 0).toISOString(), "relative", now)).toBe(
-      "3 hours ago",
-    );
-    expect(formatTimelineTime(new Date(2026, 10, 12, 9, 0).toISOString(), "relative", now)).toMatch(
-      /12/,
-    );
-    expect(formatTimelineTime(new Date(2025, 0, 2).toISOString(), "date", now)).toMatch(/2025/);
-    expect(formatTimelineTime("nope", "date", now)).toBe("");
+    const format = (at: Date, as: "relative" | "time" | "date") =>
+      formatTimelineTime(at.toISOString(), as, now, "en-GB");
+    expect(format(new Date(2026, 10, 15, 11, 59, 40), "relative")).toBe("Just now");
+    expect(format(new Date(2026, 10, 15, 9, 0), "relative")).toBe("3 hours ago");
+    expect(format(new Date(2026, 10, 12, 9, 0), "relative")).toBe("12 Nov");
+    expect(format(new Date(2026, 10, 12, 9, 5), "time")).toBe("09:05");
+    expect(format(new Date(2025, 0, 2), "date")).toBe("2 Jan 2025");
+    expect(formatTimelineTime("nope", "date", now, "en-GB")).toBe("");
   });
 });

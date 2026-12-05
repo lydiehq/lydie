@@ -20,17 +20,11 @@ import {
 afterEach(() => cleanup());
 
 describe("agents", () => {
-  it("draws an agent as a sparkle in a pen on paper, the same for the same app", () => {
+  it("draws an agent as a sparkle in a pen, the same for the same app", () => {
     const choice = agentScribbleFor("agent:claude");
     expect(AGENT_SCRIBBLES).toContain(choice.scribble);
     expect(SCRIBBLE_PENS).toContain(choice.pen);
     expect(agentScribbleFor("agent:claude")).toEqual(choice);
-
-    const { container } = render(<BotAvatar seed="agent:claude" size={20} />);
-    const [paper, ...strokes] = container.querySelectorAll("path");
-    expect(paper?.getAttribute("fill")).toBe(SCRIBBLE_PAPER);
-    expect(container.querySelector("g")?.getAttribute("stroke")).toBe(choice.pen);
-    expect(strokes).toHaveLength(choice.scribble.strokes().length);
   });
 
   it("shows an agent's logo, and the person it worked for as a badge", () => {

@@ -417,6 +417,7 @@ function BoardColumn({
       </div>
       <div
         ref={list}
+        data-testid="column-cards"
         className={`${BOARD_LIST} relative max-h-[70vh] overflow-y-auto`}
         onScroll={(event) => {
           const el = event.currentTarget;
@@ -435,7 +436,7 @@ function BoardColumn({
         {rows.slice(start, end).map((row, j) => (
           // Reaches 4px past the card, for the drop line.
           <div key={row.id} className="relative -m-1 p-1">
-            {dropAt === start + j && <div className={`${line} top-0`} />}
+            {dropAt === start + j && <div data-drop-line className={`${line} top-0`} />}
             <div
               data-card={row.id}
               data-menu-row={row.id}
@@ -484,12 +485,12 @@ function BoardColumn({
               </span>
             </div>
             {dropAt === rows.length && start + j === rows.length - 1 && (
-              <div className={`${line} bottom-0`} />
+              <div data-drop-line className={`${line} bottom-0`} />
             )}
           </div>
         ))}
         {room.after > 0 && <div aria-hidden className="shrink-0" style={{ height: room.after }} />}
-        {dropAt !== null && rows.length === 0 && <div className={`${line} top-0`} />}
+        {dropAt !== null && rows.length === 0 && <div data-drop-line className={`${line} top-0`} />}
         {win.isLoading &&
           rows.length === 0 &&
           Array.from({ length: Math.min(count, 3) }, (_, i) => (

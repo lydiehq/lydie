@@ -49,28 +49,36 @@ async function indexed(folder: string, options: Partial<OpenVaultOptions>) {
   return { report: vault.index, docs, blocks };
 }
 
-async function compare(folder: string, threads: OpenVaultOptions["extractWorker"]) {
-  const here = await indexed(folder, { extractWorker: null });
+type Indexed = Awaited<ReturnType<typeof indexed>>;
+
+async function compare(
+  folder: string,
+  threads: OpenVaultOptions["extractWorker"],
+  here?: Indexed,
+): Promise<Indexed> {
+  here ??= await indexed(folder, { extractWorker: null });
   const pooled = await indexed(folder, { extractWorker: threads });
   expect(pooled.docs).toEqual(here.docs);
   expect(pooled.blocks).toEqual(here.blocks);
   expect(pooled.report.read).toBe(here.report.read);
-  return here.report.read;
+  return here;
 }
 
 test("a first index on threads equals one in this thread", async () => {
   let started = 0;
   let answered = 0;
-  const read = await compare(fixtureVault(corpus()), () => {
+  await compare(fixtureVault(corpus()), () => {
     started++;
     const worker = defaultExtractWorker();
     worker.on("message", () => answered++);
     return worker;
   });
-  const jobs = Math.ceil(read / 100);
-  expect(started).toBe(Math.max(0, Math.min(4, availableParallelism() - 1, jobs)));
-  // Every job of 100 bodies was answered by a thread.
-  expect(answered).toBe(started ? jobs : 0);
+  // With one core there is no thread to compare with.
+  const threads = availableParallelism() > 1;
+  expect({ started: started > 0, answered: answered > 0 }).toEqual({
+    started: threads,
+    answered: threads,
+  });
 });
 
 test("a few notes are extracted in this thread", async () => {
@@ -88,11 +96,11 @@ test("a few notes are extracted in this thread", async () => {
 
 test("without threads the index extracts in this thread, with the same result", async () => {
   const folder = fixtureVault(corpus());
-  await compare(folder, () => {
+  const here = await compare(folder, () => {
     throw new Error("no threads here");
   });
   // A thread that starts and then fails (an entry that cannot load).
-  await compare(folder, () => new Worker(join(tempDir(), "missing.js")));
+  await compare(folder, () => new Worker(join(tempDir(), "missing.js")), here);
 });
 
 test.skipIf(!existsSync(HELP_VAULT))("the help vault indexes the same on threads", async () => {

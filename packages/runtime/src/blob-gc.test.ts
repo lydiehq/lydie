@@ -48,12 +48,26 @@ describe("collectBlobs", () => {
     await ops.attachment.purge({ id: a.id });
     // The sweep starts while the upload is between `has` and attachment.create.
     let sweep!: Promise<unknown>;
+    let sweepDone = false;
+    let listed!: () => void;
+    const hasListed = new Promise<void>((resolve) => (listed = resolve));
     const slow: Blob = {
       ...ports.blob,
+      list: async () => {
+        const entries = await ports.blob.list!();
+        listed();
+        return entries;
+      },
       has: async (key) => {
         const found = await ports.blob.has!(key);
-        sweep = collectBlobs({ db: ports.db, blob: slow }, { now: later() });
-        await new Promise((resolve) => setTimeout(resolve, 10));
+        sweep = collectBlobs({ db: ports.db, blob: slow }, { now: later() }).finally(
+          () => (sweepDone = true),
+        );
+        await hasListed;
+        // Only microtasks remain before the sweep reaches the gate (memory ports do no I/O);
+        // one macrotask lets them all run.
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(sweepDone).toBe(false);
         return found;
       },
     };

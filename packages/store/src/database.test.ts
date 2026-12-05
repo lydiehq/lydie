@@ -19,7 +19,7 @@ import { createMemoryPorts } from "@lydie/runtime/memory";
 import { openNodeStore } from "./node.ts";
 import { queries } from "./queries.ts";
 import type { Store } from "./store.ts";
-import { closeTestStores, nextLive, openTestStore } from "./test-utils.ts";
+import { closeTestStores, nextLive, openTestStore, waitFor } from "./test-utils.ts";
 
 afterEach(closeTestStores);
 
@@ -907,6 +907,7 @@ describe("live views", () => {
     });
     try {
       await nextLive(view, (items) => items.length > 0);
+      // Only proves that nothing more runs, so a short wait is all there is to do.
       const settle = () => new Promise((r) => setTimeout(r, 80));
       await settle();
       const base = runs.n;
@@ -919,8 +920,12 @@ describe("live views", () => {
       // A related row (a project the tasks point at) changes their relation titles: re-run.
       const [project] = await store.query(queries.children(WS, projects.database.id));
       await runtime.ops.doc.rename({ id: project!.id, title: "Renamed project" });
-      await settle();
-      expect(runs.n).toBe(base + 1);
+      expect(
+        await waitFor(
+          () => runs.n,
+          (n) => n > base,
+        ),
+      ).toBe(base + 1);
       // A row moved in from elsewhere: re-run, and it shows.
       await runtime.ops.doc.move({ id: note.id, parentId: db });
       const moved = await nextLive(view, (items) =>
@@ -934,7 +939,7 @@ describe("live views", () => {
 
   it("repaint on changes and keep unchanged rows", async () => {
     const { store, runtime } = await openTestStore();
-    const { db, P, projects } = await scenario(runtime);
+    const { db, P } = await scenario(runtime);
     const view = store.liveView({
       databaseId: db,
       view: { config: { sorts: [{ propertyId: P.title.id }] } },
@@ -980,7 +985,6 @@ describe("live views", () => {
             JSON.stringify(i.row.computed[P.project.id]).includes("Renamed project"),
         ),
       );
-      expect(projects.database.id).toBeDefined();
     } finally {
       await view.close();
     }

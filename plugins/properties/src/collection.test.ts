@@ -7,7 +7,6 @@ import {
   canAdopt,
   catalogueOf,
   copiedConfig,
-  describeEntry,
   strayEntries,
   suggest,
 } from "./collection.ts";
@@ -98,12 +97,12 @@ describe("the catalogue", () => {
     ]);
   });
 
-  test("matches by name prefix and describes where a property comes from", () => {
+  test("matches by name prefix, shortest name first, then by collection", () => {
     expect(suggest(entries, "")).toEqual([]);
-    expect(suggest(entries, "sta").map(describeEntry)).toEqual([
-      "Start · from Tasks · Date",
-      "Status · from Projects · 1 option",
-      "Status · from Tasks · Select",
+    expect(suggest(entries, "sta").map((e) => [e.name, e.collection])).toEqual([
+      ["Start", "Tasks"],
+      ["Status", "Projects"],
+      ["Status", "Tasks"],
     ]);
   });
 

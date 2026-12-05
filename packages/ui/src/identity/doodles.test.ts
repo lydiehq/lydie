@@ -3,9 +3,8 @@ import { describe, expect, it } from "bun:test";
 import { doodleIcon, doodleMarkup, doodlePaths, DOODLES, parseDoodleIcon } from "./doodles";
 
 describe("doodles", () => {
-  it("has 64, each with its own id and something drawn inside the box", () => {
-    expect(DOODLES).toHaveLength(64);
-    expect(new Set(DOODLES.map((d) => d.id)).size).toBe(64);
+  it("each has its own id and something drawn inside the box", () => {
+    expect(new Set(DOODLES.map((d) => d.id)).size).toBe(DOODLES.length);
     for (const doodle of DOODLES) {
       const points = doodle.strokes().flat();
       expect(points.length).toBeGreaterThan(1);

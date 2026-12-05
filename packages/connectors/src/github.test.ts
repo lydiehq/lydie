@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { connectorContract, helpers, sampleDoc } from "@lydie/connectors-sdk/contract-suite";
 
@@ -33,10 +33,10 @@ connectorContract(
 
 describe("github connector", () => {
   let fake: FakeGitHub;
-  beforeAll(async () => {
+  beforeEach(async () => {
     fake = await createFakeGitHub();
   });
-  afterAll(() => fake.stop());
+  afterEach(() => fake.stop());
 
   const ctx = () =>
     testContext({

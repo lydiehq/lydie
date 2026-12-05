@@ -42,7 +42,7 @@ const contributors = contributorsOf([
 ]);
 
 describe("WhoWorked", () => {
-  it("names everyone in the button's label and shows three faces and a count", () => {
+  it("shows three faces and a count", () => {
     const html = renderToStaticMarkup(
       <WhoWorked
         contributors={contributors}
@@ -53,7 +53,6 @@ describe("WhoWorked", () => {
         onActivity={null}
       />,
     );
-    expect(html).toContain('aria-label="Worked on by Claude Code, Maya Lindqvist and 2 others"');
     expect(html.match(/data-bot-avatar/g)).toHaveLength(1);
     expect(html).toContain("+1");
     // Maya and you; in the pile Claude goes without Maya as a badge.

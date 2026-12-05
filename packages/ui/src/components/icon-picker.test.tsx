@@ -2,12 +2,22 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from "bun:
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
+import { loadEmoji } from "../emoji/emoji";
+import { loadIconSet, loadSetIcon } from "../icon-sets/icon-sets";
 import { IconPicker } from "../index";
 
 // happy-dom lays nothing out: without a size the virtualized list would render no cells.
 const sized = ["clientWidth", "clientHeight"] as const;
 const before = sized.map((key) => Object.getOwnPropertyDescriptor(HTMLElement.prototype, key));
-beforeAll(() => {
+beforeAll(async () => {
+  // Loaded up front, so the picker finds them at once instead of after a wait that a slow runner
+  // outlasts.
+  await Promise.all([
+    loadEmoji(),
+    loadIconSet("mingcute"),
+    loadSetIcon("mingcute", "archive"),
+    loadSetIcon("mingcute", "rocket"),
+  ]);
   Object.defineProperty(HTMLElement.prototype, "clientWidth", {
     configurable: true,
     get: () => 304,
@@ -35,8 +45,9 @@ function type(input: HTMLElement, text: string) {
   fireEvent.change(input, { target: { value: text } });
 }
 
-// The emoji and the set's names and drawings arrive from their own chunks.
-const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+// The emoji and the set's names and drawings are loaded (above); their promises still resolve after
+// the render.
+const settle = () => act(async () => {});
 
 describe("IconPicker", () => {
   it("opens on the set's icons, suggested then by category, picked in the chosen colour", async () => {

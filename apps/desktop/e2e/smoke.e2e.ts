@@ -99,12 +99,22 @@ describe("desktop smoke", () => {
       "# Hello from the renderer\n",
     );
 
-    // Give FSEvents a moment so the external edit lands in its own batch.
-    await page.waitForTimeout(300);
+    // The watcher has reported the renderer's own write, so the external edit lands in a batch of
+    // its own.
+    // The log lists the newest first.
+    const lines = async () =>
+      ((await page.getByTestId("watch-log").textContent()) ?? "").split("\n").filter(Boolean);
+    let seen = 0;
+    const fresh = (all: string[]) => all.slice(0, all.length - seen);
+    const logged = async (pattern: RegExp) =>
+      fresh(await poll(lines, (all) => fresh(all).some((line) => pattern.test(line)), 10_000)).join(
+        "\n",
+      );
+    const own = /(create|update) notes\/hello\.md/;
+    expect(await logged(own)).toMatch(own);
+    seen = (await lines()).length;
     await writeFile(join(folder, "notes", "hello.md"), "# Edited on disk\n");
     await writeFile(join(folder, "notes", "external.md"), "new");
-    const log = () => page.getByTestId("watch-log").textContent();
-    const logged = (pattern: RegExp) => poll(log, (text) => pattern.test(text ?? ""), 10_000);
     const external = /(create|update) notes\/external\.md/;
     expect(await logged(external)).toMatch(external);
     const hello = /update notes\/hello\.md/;
@@ -185,6 +195,7 @@ describe("desktop smoke", () => {
         window.location.href = "lydie-app://elsewhere/index.html";
       })
       .catch(() => {});
+    // Proves the page stays, so there is no outcome to wait for.
     await page.waitForTimeout(300);
     expect(page.url()).toBe(before);
   });

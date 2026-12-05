@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, jest } from "bun:test";
 
 import { docIdOf, HOME_PATH } from "@lydie/contract";
 import type { Layout, LayoutNode, LayoutSplit, TabGroup, TabPath } from "@lydie/contract";
@@ -521,6 +521,10 @@ describe("invariants under random action sequences", () => {
 });
 
 describe("controller", () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   it("notifies per tab, so one tab's change does not reach another's subscribers", () => {
     const controller = createLayoutController({ newId: ids() });
     controller.dispatch({ type: "open", path: doc(1) });
@@ -540,13 +544,16 @@ describe("controller", () => {
   });
 
   it("debounces saves and restores what it saved", async () => {
+    jest.useFakeTimers();
     let saved: unknown = null;
     let saves = 0;
+    let onSave = () => {};
     const persist = {
       load: async () => saved,
       save: async (layout: Layout) => {
         saves++;
         saved = JSON.parse(JSON.stringify(layout));
+        onSave();
       },
     };
     const controller = await openLayoutController({ persist, debounceMs: 20, newId: ids() });
@@ -555,7 +562,9 @@ describe("controller", () => {
     const tabId = activeGroup(controller.getState()).tabs[0]!.id;
     controller.dispatch({ type: "setTabState", tabId, state: { scrollTop: 42 } });
     expect(saves).toBe(0);
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    const firstSave = new Promise<void>((resolve) => (onSave = resolve));
+    jest.advanceTimersByTime(20);
+    await firstSave;
     expect(saves).toBe(1);
     controller.dispatch({ type: "close", tabId });
     await controller.close();

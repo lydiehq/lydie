@@ -17,6 +17,7 @@ import {
   tree,
   treeItem,
   until,
+  untilSaved,
   watchErrors,
 } from "./helpers.ts";
 import type { Server } from "./helpers.ts";
@@ -59,6 +60,11 @@ async function redo() {
   await page.keyboard.press(`${MOD}+Shift+z`);
 }
 
+// Writes the debounced layout now, so a reload finds it.
+async function flushLayout() {
+  await page.evaluate(() => (window as any).__lydie.host.layout.flush());
+}
+
 async function reload() {
   await page.reload();
   await page.getByTestId("app-shell").waitFor({ timeout: 30_000 });
@@ -74,8 +80,7 @@ describe("documents", () => {
 
   test("create, edit and reload keeps the document", async () => {
     await createDoc(page, "Groceries", "Tomatoes and coffee");
-    // Let the debounced save land.
-    await page.waitForTimeout(800);
+    await untilSaved(page, "Groceries", "Tomatoes and coffee");
     await reload();
     await treeItem(page, "Groceries").click();
     await activeEditor(page).getByText("Tomatoes and coffee").waitFor();
@@ -203,7 +208,7 @@ describe("tabs", () => {
     await showing("Beta");
     // The layout comes back after a reload.
     const before = await page.getByTestId("tab").allTextContents();
-    await page.waitForTimeout(500);
+    await flushLayout();
     await reload();
     await until(
       async () => (await page.getByTestId("tab-group").count()) === 2,
@@ -263,8 +268,7 @@ describe("navigation", () => {
     await showing("Alpha");
     expect(path()).toBe(alpha);
     const before = await tabs(page).count();
-    // Let the debounced layout save land.
-    await page.waitForTimeout(500);
+    await flushLayout();
     await page.goto(new URL(beta, server.url).toString());
     await page.getByTestId("app-shell").waitFor({ timeout: 30_000 });
     await showing("Beta");
@@ -292,7 +296,7 @@ describe("navigation", () => {
 
   test("full-text search finds body text", async () => {
     await createDoc(page, "Recipes", "Grandma's tomato soup with basil");
-    await page.waitForTimeout(800);
+    await untilSaved(page, "Recipes", "basil");
     await blur();
     await page.keyboard.press(`${MOD}+Shift+f`);
     const field = page.getByRole("searchbox", { name: "Search documents" });
@@ -320,7 +324,8 @@ describe("navigation", () => {
       .waitFor();
     await page.keyboard.press("Enter");
     await activeEditor(page).getByText("Target note").waitFor();
-    await page.waitForTimeout(800);
+    // Backlinks come from the saved body.
+    await untilSaved(page, "Source note", "Target note");
     // The right panel shows backlinks of the open document.
     await activeEditor(page)
       .getByText("Target note")
@@ -388,19 +393,25 @@ describe("navigation", () => {
     // Reopened from the tab row, it follows the pointer and keeps the width it is left at.
     await page.getByRole("button", { name: "Expand sidebar" }).click();
     await page.getByTestId("sidebar").waitFor();
-    let last = -1;
+    // Opened, and its spring at rest: the same width over four frames.
     await until(
-      async () => {
-        const now = await width();
-        const settled = now >= 200 && now === last;
-        last = now;
-        await page.waitForTimeout(100);
-        return settled;
-      },
+      () =>
+        page.locator("#app-sidebar").evaluate(
+          (el) =>
+            new Promise<boolean>((resolve) => {
+              const widths: number[] = [];
+              const step = () => {
+                widths.push(el.getBoundingClientRect().width);
+                if (widths.length < 4) requestAnimationFrame(step);
+                else resolve(widths[0]! >= 200 && widths.every((w) => w === widths[0]));
+              };
+              requestAnimationFrame(step);
+            }),
+        ),
       3000,
       "reopened",
     );
-    const target = last + 80;
+    const target = (await width()) + 80;
     await drag(80);
     await until(async () => Math.abs((await width()) - target) < 2, 3000, "follows the pointer");
     await reload();

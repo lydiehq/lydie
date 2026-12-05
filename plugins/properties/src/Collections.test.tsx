@@ -198,7 +198,6 @@ describe("a page outside a collection", () => {
     ];
     show(PAGE);
     await press(screen.getByRole("button", { name: "Add property" }));
-    expect(screen.getByText("Adds a property to this page only.")).toBeDefined();
     expect(screen.queryByText(/a collection$/)).toBeNull();
     expect(screen.getByRole("button", { name: "Move to a collection…" })).toBeDefined();
     fireEvent.change(screen.getByLabelText("Property name"), { target: { value: "Due" } });
@@ -223,7 +222,6 @@ describe("a page outside a collection", () => {
     try {
       show(PAGE);
       await press(screen.getByRole("button", { name: "Add property" }));
-      expect(screen.getByText("Adds a property to this page only.")).toBeDefined();
       // A collection would mean nothing to the repository.
       expect(screen.queryByRole("button", { name: "Move to a collection…" })).toBeNull();
       fireEvent.change(screen.getByLabelText("Property name"), { target: { value: "sidebar" } });

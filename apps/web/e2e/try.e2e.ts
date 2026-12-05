@@ -110,6 +110,7 @@ test("the app's shortcuts work in it and nowhere else on the page", async () => 
 
   await page.locator("h1").click();
   await page.keyboard.press(`${MOD}+k`);
+  // Proves nothing opens, so there is no outcome to wait for.
   await page.waitForTimeout(300);
   expect(await dialogs.count()).toBe(0);
 

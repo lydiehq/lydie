@@ -1,6 +1,6 @@
 // A chat with an agent in the desktop app: "New chat" opens a tab of its own, a message starts the
 // agent (a scripted one, LYDIE_AGENTS), and the chat is kept apart from the notes.
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -10,6 +10,7 @@ import { join, resolve } from "node:path";
 import { _electron as electron } from "playwright-core";
 import type { ElectronApplication, Page } from "playwright-core";
 
+import { closeDialogs } from "./dialogs.ts";
 import { launchEnv } from "./env.ts";
 import { poll } from "./poll.ts";
 
@@ -23,6 +24,10 @@ let base: string;
 let folder: string;
 let app: ElectronApplication;
 let page: Page;
+
+// The scripted agent waits after the first input of a "write" or "rewrite" call until the test
+// lets it go on, so the moment in between can be looked at.
+const release = (step: "write" | "rewrite") => writeFile(join(base, "hold", step), "");
 
 // The app on the test's folder, offering the scripted agent.
 const launch = () =>
@@ -39,6 +44,7 @@ const launch = () =>
           // This test runs in Bun, which runs the agent's TypeScript as it is.
           command: process.execPath,
           args: [fakeAgent],
+          env: { FAKE_HOLD_DIR: join(base, "hold") },
           keyEnv: null,
           signIn: "",
         },
@@ -51,6 +57,7 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
     base = await realpath(await mkdtemp(join(tmpdir(), "lydie-e2e-chat-")));
     folder = join(base, "vault");
     await mkdir(folder, { recursive: true });
+    await mkdir(join(base, "hold"));
     await writeFile(join(folder, "Note.md"), "A note.\n");
     app = await launch();
     page = await app.firstWindow();
@@ -60,6 +67,10 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
   afterAll(async () => {
     await app?.close();
     await rm(base, { recursive: true, force: true });
+  });
+
+  afterEach(async () => {
+    await closeDialogs(page, "chat");
   });
 
   it("starts from the home page's box, and is a tab of its own with a row in the sidebar", async () => {
@@ -113,6 +124,7 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
     const writing = page.locator("[aria-busy=true]").filter({ hasText: "Trip to Lisbon" });
     await writing.waitFor({ timeout: 10_000 });
     await page.screenshot({ path: join(tmpdir(), "lydie-desktop-chat-writing.png") });
+    await release("write");
 
     // Then the tab is the page itself, in a second pane, with what the agent wrote.
     const written = page
@@ -209,6 +221,7 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
     // The page is beside the chat as soon as the edit names it, before it changes.
     const beside = page.locator("[data-testid=tab-view]:not([data-focused]) [data-doc-content]");
     await beside.getByText("A note.").waitFor({ timeout: 10_000 });
+    await release("rewrite");
     await beside
       .getByText("A note, rewritten to be longer than it was.")
       .waitFor({ timeout: 10_000 });

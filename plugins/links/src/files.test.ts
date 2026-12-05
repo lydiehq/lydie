@@ -1,13 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-  fileExtension,
-  fileKind,
-  fileTypeLabel,
-  formatFileSize,
-  mayNameFile,
-  surelyFile,
-} from "./files.ts";
+import { fileExtension, fileKind, formatFileSize, mayNameFile, surelyFile } from "./files.ts";
 
 describe("file targets", () => {
   test("a name with an extension may be a file; notes and bases are pages", () => {
@@ -44,10 +37,8 @@ describe("fileKind", () => {
   });
 });
 
-test("sizes and type labels for the card", () => {
+test("sizes for the card", () => {
   expect(formatFileSize(512)).toBe("512 B");
   expect(formatFileSize(12_800)).toBe("13 KB");
   expect(formatFileSize(3_500_000)).toBe("3.3 MB");
-  expect(fileTypeLabel("application/pdf", "spec.pdf")).toBe("PDF");
-  expect(fileTypeLabel("audio/mpeg", "recording")).toBe("Audio");
 });

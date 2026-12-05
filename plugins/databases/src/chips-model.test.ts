@@ -5,7 +5,6 @@ import type { DatabaseProperty, FilterCondition, FilterNode } from "@lydie/plugi
 import {
   addChip,
   chipOperatorOf,
-  chipOperators,
   filterChips,
   removeChip,
   replaceChip,
@@ -66,8 +65,8 @@ describe("filter chips", () => {
     };
     const chips = filterChips(filter, properties);
     expect(chips.kind).toBe("simple");
-    if (chips.kind !== "simple") return;
-    expect(chips.chips.map((c) => [c.propertyLabel, c.opLabel, c.valueLabel])).toEqual([
+    const list = chips.kind === "simple" ? chips.chips : [];
+    expect(list.map((c) => [c.propertyLabel, c.opLabel, c.valueLabel])).toEqual([
       ["Status", "is any of", "Todo, Doing"],
       ["Points", ">", "5"],
       ["Done", "is", "Unchecked"],
@@ -136,18 +135,6 @@ describe("operators follow the number of values", () => {
   });
 
   test("choice operators are offered as pairs", () => {
-    expect(chipOperators("status").map((o) => o.label)).toEqual([
-      "is",
-      "is not",
-      "is empty",
-      "is not empty",
-    ]);
-    expect(chipOperators("multiSelect").map((o) => o.label)).toEqual([
-      "contains",
-      "does not contain",
-      "is empty",
-      "is not empty",
-    ]);
     expect(chipOperatorOf(cond("P1", "in", ["a", "b"]), "status")).toBe("positive");
     expect(chipOperatorOf(cond("P3", "gt", 1), "number")).toBe("gt");
   });

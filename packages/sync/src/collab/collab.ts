@@ -3,6 +3,7 @@ import { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
 
 import { backoffDelay } from "../backoff.ts";
+import type { BackoffOptions } from "../backoff.ts";
 import { isApiError, messageOf } from "../http.ts";
 import type { ApiClient } from "../http.ts";
 import { createObservable, jsonEqual } from "../types.ts";
@@ -85,6 +86,7 @@ export type CollabOptions = {
   // Node without a global WebSocket (Electron main has one since Node 22; Bun has one).
   WebSocketPolyfill?: unknown;
   // Socket reconnect backoff (Hocuspocus' own retry). Defaults: 1 s doubling to 30 s, jittered.
+  // When given, token retries follow it too (default: 500 ms doubling to 30 s).
   reconnect?: { delayMs?: number; maxDelayMs?: number };
   // Compact a document's stored updates into one after this many appends. Default 200.
   compactEvery?: number;
@@ -158,6 +160,10 @@ type Entry = {
 export function createCollab(options: CollabOptions): Collab {
   const compactEvery = options.compactEvery ?? 200;
   const flushMs = options.flushMs ?? 500;
+  const tokenBackoff: BackoffOptions = {
+    ...(options.reconnect?.delayMs !== undefined ? { baseMs: options.reconnect.delayMs } : {}),
+    ...(options.reconnect?.maxDelayMs !== undefined ? { maxMs: options.reconnect.maxDelayMs } : {}),
+  };
   const entries = new Map<string, Entry>();
   // Documents `warm` holds open, each until its timer lets it go.
   const warmed = new Map<string, { doc: CollabDocument; timer: ReturnType<typeof setTimeout> }>();
@@ -243,7 +249,7 @@ export function createCollab(options: CollabOptions): Collab {
           }
           setConnection("offline");
           await new Promise<void>((resolve) => {
-            socketTimer = setTimeout(resolve, backoffDelay(socketAttempt++));
+            socketTimer = setTimeout(resolve, backoffDelay(socketAttempt++, tokenBackoff));
           });
         }
       }
@@ -374,7 +380,7 @@ export function createCollab(options: CollabOptions): Collab {
       if (UNAVAILABLE_REASONS.has(reason)) return makeUnavailable(entry, reason);
       // "unauthenticated" (stale token) or the token could not be fetched: refresh and retry.
       token = null;
-      const delay = backoffDelay(entry.tokenRetries++);
+      const delay = backoffDelay(entry.tokenRetries++, tokenBackoff);
       refresh(entry, { reason });
       entry.retryTimer = setTimeout(() => {
         entry.retryTimer = null;

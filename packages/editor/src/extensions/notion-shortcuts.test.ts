@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, mock } from "bun:test";
 
+import { waitFor } from "@testing-library/react";
 import { Editor, isMacOS } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
@@ -68,6 +69,7 @@ function press(target: Editor, shortcut: string) {
   const { view } = target;
   return view.someProp("handleKeyDown", (f) => f(view, event)) ?? false;
 }
+// Only to prove the + menu does not open: gives its async search a turn first.
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("block type shortcuts", () => {
@@ -133,17 +135,18 @@ describe("block type shortcuts", () => {
       },
     );
     press(target, "Mod-Alt-9");
-    await tick();
+    await waitFor(() =>
+      expect(blocks(target)[1]).toEqual({
+        type: "paragraph",
+        content: [
+          {
+            type: "wikiLink",
+            attrs: { target: "Plans", heading: null, blockId: null, alias: null },
+          },
+        ],
+      }),
+    );
     expect(createSubPage).toHaveBeenCalledWith("Plans");
-    expect(blocks(target)[1]).toEqual({
-      type: "paragraph",
-      content: [
-        {
-          type: "wikiLink",
-          attrs: { target: "Plans", heading: null, blockId: null, alias: null },
-        },
-      ],
-    });
     expect(blocks(target)[0]).toEqual(p("Before"));
   });
 
@@ -393,7 +396,7 @@ describe("the + menu", () => {
   it("offers a new sub-page first, then matching documents", async () => {
     const { target, menu, createSubPage } = setup();
     type(target, "see +Meet");
-    await tick();
+    await waitFor(() => expect(menu.seen.at(-1)?.items).toHaveLength(2));
     expect(menu.isOpen()).toBe(true);
     const last = menu.seen.at(-1)!;
     expect(last.items.map((i) => [i.target, Boolean(i.create)])).toEqual([
@@ -401,19 +404,20 @@ describe("the + menu", () => {
       ["Meeting notes", false],
     ]);
     last.command(last.items[0]!);
-    await tick();
+    await waitFor(() =>
+      expect(blocks(target)[0]?.content).toEqual([
+        text("see "),
+        { type: "wikiLink", attrs: { target: "Meet", heading: null, blockId: null, alias: null } },
+        text(" "),
+      ]),
+    );
     expect(createSubPage).toHaveBeenCalledWith("Meet");
-    expect(blocks(target)[0]?.content).toEqual([
-      text("see "),
-      { type: "wikiLink", attrs: { target: "Meet", heading: null, blockId: null, alias: null } },
-      text(" "),
-    ]);
   });
 
   it("links an existing document", async () => {
     const { target, menu, createSubPage } = setup();
     type(target, "+Meet");
-    await tick();
+    await waitFor(() => expect(menu.seen.at(-1)?.items).toHaveLength(2));
     const last = menu.seen.at(-1)!;
     last.command(last.items[1]!);
     expect(createSubPage).not.toHaveBeenCalled();

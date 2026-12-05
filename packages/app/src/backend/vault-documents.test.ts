@@ -56,11 +56,18 @@ function fakeVault() {
     channel,
     sent,
     emit: (event: DocumentSessionEvent) => emit?.(event),
+    connected: () => emit !== null,
     staleNextSave: () => (staleOnce = true),
   };
 }
 
-const tick = () => new Promise((r) => setTimeout(r, 10));
+async function until(predicate: () => boolean) {
+  const deadline = Date.now() + 3000;
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error("timed out");
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
 
 describe("vault document sessions", () => {
   test("updates and saves carry seq and the last applied version", async () => {
@@ -70,16 +77,15 @@ describe("vault document sessions", () => {
     );
     const seen: DocumentSessionEvent[] = [];
     const off = session.subscribe((e) => seen.push(e));
-    await tick();
+    await until(vault.connected);
     expect(session.update({ type: "doc" })).toBe(1);
     expect(session.update({ type: "doc" })).toBe(2);
     vault.emit({ type: "steps", steps: [], source: "Hi\n", version: 1, basedOn: 2 });
-    await tick();
+    await until(() => seen.length === 1);
     expect(seen.map((e) => e.type === "steps" && [e.version, e.basedOn])).toEqual([[1, 2]]);
     expect(session.update({ type: "doc" })).toBe(3);
     const saved = await session.save({ type: "doc" });
     expect(saved).toEqual({ changed: true, seq: 4 });
-    await tick();
     expect(vault.sent).toEqual([
       { op: "update", seq: 1 },
       { op: "update", seq: 2 },
