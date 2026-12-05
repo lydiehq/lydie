@@ -36,6 +36,8 @@ Vault = { folder, workspaceId, databasePath, store, runtime, bridge, blob, index
 // into a folder that held nothing but system files (.DS_Store, Thumbs.db, …), write the Getting
 // started page (LYD-313) in one transaction off the undo stack; `gettingStartedId` is its id, else
 // null. A folder with notes, an `.obsidian/` or an earlier `.lydie/` never gets it.
+// Every open writes the workspace's row (`Store.workspaces.put`) with the folder's name, which is
+// its name: the runtime refuses `workspace.rename` here ("Rename the folder instead").
 // extractWorker: starts a thread for the index's Markdown extraction (see "Indexing cost").
 // Default: `src/extract-worker.ts`, which runs under Bun; a bundle passes its build of
 // `@lydie/bridge-fs/extract-worker` (the desktop app: `?modulePath`); null: this thread only.

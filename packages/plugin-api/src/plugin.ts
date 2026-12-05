@@ -608,8 +608,7 @@ export type PluginContext = {
 
 // What a plugin's app may reach beyond documents, views and its own storage. A plugin's app lacks
 // what it does not declare (Settings → Plugins lists what each declares).
-// "account": the hosted account (`services.account`: sign-in, workspaces, hosted operations) and
-//   renaming the workspace (`services.renameWorkspace`).
+// "account": the hosted account (`services.account`: sign-in, workspaces, hosted operations).
 // "vault": the open folder (`services.vault`: its settings, the local MCP server).
 // "device": the app lock, privacy mode, staying in the tray, system-wide shortcuts and app updates
 //   (`appLock`, `screenCapture`, `keepRunning`, `shortcuts`, `updater`).

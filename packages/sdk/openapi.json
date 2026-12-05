@@ -8554,7 +8554,7 @@
       "patch": {
         "operationId": "workspace.rename",
         "summary": "Rename a workspace",
-        "description": "Changes the name, the slug (the workspace's name in web app URLs, /w/<slug>), or both. The slug stays as it is unless one is given, so links keep working through a rename.",
+        "description": "Changes the name, the slug (the workspace's name in web app URLs, /w/<slug>), or both. The slug stays as it is unless one is given, so links keep working through a rename. Only a cloud workspace has a slug, and a folder's workspace is named after its folder.",
         "tags": ["workspace"],
         "parameters": [
           {
@@ -8618,7 +8618,7 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": false,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": true
       }
     },
     "/workspaces/{workspaceId}/activity/query": {
@@ -16339,8 +16339,8 @@
             "type": "string"
           },
           "slug": {
-            "type": "string",
-            "description": "The workspace's name in web app URLs: /w/<slug>."
+            "description": "The workspace's name in web app URLs: /w/<slug>. Null: a workspace on a device.",
+            "type": ["string", "null"]
           },
           "image": {
             "description": "Its picture: an image URL or an SVG data: URL. Null: the generated one.",

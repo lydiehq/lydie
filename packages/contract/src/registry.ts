@@ -89,7 +89,7 @@ import {
   threadSetAnchor,
 } from "./operations/thread.ts";
 import { trashEmpty, trashList } from "./operations/trash.ts";
-import { workspaceExport } from "./operations/workspace.ts";
+import { workspaceExport, workspaceRename } from "./operations/workspace.ts";
 
 export type Registry = Readonly<Record<string, AnyOperation>>;
 
@@ -200,6 +200,7 @@ export const operations = createRegistry(
   databaseWriteRows,
   databaseChangeSchema,
   databaseChangeViews,
+  workspaceRename,
   workspaceExport,
   templateInstall,
   inboxCapture,

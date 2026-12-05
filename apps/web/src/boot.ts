@@ -8,7 +8,7 @@ import { docIdOf } from "@lydie/plugin-api";
 
 import { compose } from "./compose.ts";
 import { EMBED, SEED } from "./early.ts";
-import { webBase } from "./hosted.ts";
+import { cachedWorkspaceSlug, webBase } from "./hosted.ts";
 import { pluginsFor } from "./plugins.ts";
 import { openWelcome } from "./welcome.ts";
 
@@ -82,7 +82,12 @@ async function boot(onProgress: (label: string) => void): Promise<Host> {
   const waiting = composition.services.account?.wanted;
   if (composition.platform.capabilities.browserTab && !EMBED && !waiting) {
     const { mode, workspaceId } = composition.backend.info;
-    syncUrl(host, { base: webBase(), workspaceId: mode === "synced" ? workspaceId : null });
+    syncUrl(
+      host,
+      mode === "synced"
+        ? { base: webBase(), workspaceId, slug: cachedWorkspaceSlug(workspaceId) }
+        : { base: webBase() },
+    );
   }
   if (composition.notice) host.app.notify({ title: composition.notice, kind: "warning" });
   return host;

@@ -1,6 +1,7 @@
 export type * from "./backend.ts";
 export * from "./plugin.ts";
 export * from "./react.tsx";
+export * from "./workspace.ts";
 export { ContributionBoundary } from "./contribution-boundary.tsx";
 export * from "./document-slots.tsx";
 export * from "./document-head.tsx";

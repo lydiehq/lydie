@@ -52,7 +52,9 @@ The Account page opens with the avatar (`AvatarCard.tsx`, `AvatarEditor` from th
 the picture at 96 px, "Choose a doodle" (the ten scribbles and six pens, `scribbleImage`), "Draw
 your own" (`ScribbleCanvas`, `drawnScribbleImage`); a new account starts with a random doodle. Saving calls
 `api.setImage`, so it follows the account into every workspace. The workspace list shows each
-synced workspace's picture (`image` from `workspaces()`; this window's live, `useWorkspaceImage`).
+synced workspace's picture (`image` from `workspaces()`; this window's name and picture live,
+`useWorkspaceName`, `useWorkspaceImage`). A new cloud workspace made by a move takes this
+workspace's name as it is now (`workspaceDetails`).
 
 Two-step verification (LYD-384): the sign-in dialog asks for a code from the authenticator app (or
 a backup code) when `signIn` rejects with "two_factor_required". The Account page's Security section

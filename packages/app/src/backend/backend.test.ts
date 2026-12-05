@@ -35,6 +35,7 @@ async function openLocal(
 ) {
   const { exports, ...backendExtra } = extra;
   const store = await openNodeStore({ path: tempDatabase() });
+  await store.workspaces.put({ id: WS, name: "Test" });
   const hub = createEventHub();
   const { blob } = createMemoryPorts();
   const runtime = createRuntime({
@@ -50,7 +51,7 @@ async function openLocal(
     runtime,
     blob,
     events: hub,
-    info: { workspaceId: WS, workspaceName: "Test", persistent: true },
+    info: { workspaceId: WS, persistent: true },
     lingerMs: 0,
     ...backendExtra,
   });
@@ -112,9 +113,17 @@ for (const [kind, open] of [
       expect(backend.info).toEqual({
         mode: "local",
         workspaceId: WS,
-        workspaceName: "Test",
         persistent: true,
       });
+    });
+
+    test("the workspace's row follows a rename", async () => {
+      const backend = await open();
+      const handle = backend.live("workspace.get", { workspaceId: WS });
+      await waitFor(handle, (s) => s.data[0]?.name === "Test");
+      await backend.ops.workspace.rename({ workspaceId: WS, name: "Work" });
+      const renamed = await waitFor(handle, (s) => s.data[0]?.name === "Work");
+      expect(renamed.data).toEqual([{ id: WS, name: "Work", image: null, slug: null }]);
     });
 
     test("operations and typed errors", async () => {

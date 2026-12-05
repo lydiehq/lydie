@@ -56,6 +56,8 @@ export type DeviceStorage = {
   set(key: string, value: unknown): void;
   // Every key that has a value.
   keys?(): string[];
+  // Keys another window of this device changed (another tab, another desktop window).
+  subscribe?(listener: (key: string) => void): () => void;
 };
 
 export function createDeviceStorage(prefix = "lydie:"): DeviceStorage {
@@ -92,6 +94,20 @@ export function createDeviceStorage(prefix = "lydie:"): DeviceStorage {
         if (key?.startsWith(prefix)) keys.push(key.slice(prefix.length));
       }
       return keys;
+    },
+    subscribe(listener) {
+      const target = globalThis as Partial<
+        Pick<Window, "addEventListener" | "removeEventListener">
+      >;
+      if (!backing || !target.addEventListener || !target.removeEventListener) return () => {};
+      // Fired in every other window of the origin, never in the one that wrote.
+      const onStorage = (event: StorageEvent) => {
+        if (event.storageArea === backing && event.key?.startsWith(prefix)) {
+          listener(event.key.slice(prefix.length));
+        }
+      };
+      target.addEventListener("storage", onStorage);
+      return () => target.removeEventListener!("storage", onStorage);
     },
   };
 }

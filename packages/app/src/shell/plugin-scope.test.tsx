@@ -19,7 +19,8 @@ import { useEffect } from "react";
 import { removeTempDatabases, tempDatabase } from "../../test/temp.ts";
 import { createEventHub, createLocalBackend } from "../backend/local.ts";
 import { handledOperations } from "../backend/registry.ts";
-import { createMemoryStorage } from "../host/stores.ts";
+import { createDeviceStorage, createMemoryStorage } from "../host/stores.ts";
+import type { DeviceStorage } from "../host/stores.ts";
 import { startApp } from "../start.ts";
 import { LydieApp } from "./LydieApp.tsx";
 
@@ -42,7 +43,7 @@ const hush = () => {
 
 async function setup(
   plugins: readonly PluginDef[],
-  options: { storage?: ReturnType<typeof createMemoryStorage>; services?: HostServices } = {},
+  options: { storage?: DeviceStorage; services?: HostServices } = {},
 ) {
   const store = await openNodeStore({ path: tempDatabase() });
   const hub = createEventHub();
@@ -56,7 +57,7 @@ async function setup(
     store,
     runtime,
     events: hub,
-    info: { workspaceId: WS, workspaceName: "Test", persistent: true },
+    info: { workspaceId: WS, persistent: true },
   });
   const storage = options.storage ?? createMemoryStorage();
   const host = await startApp({
@@ -121,6 +122,50 @@ describe("a plugin's own app", () => {
     expect(storage.get("plugin:core:shell.peekHintSeen")).toBe(true);
   });
 
+  test("what another window changes reaches this window's listeners and shortcuts", async () => {
+    const memory = createMemoryStorage();
+    const others = new Set<(key: string) => void>();
+    const storage: DeviceStorage = {
+      ...memory,
+      subscribe(listener) {
+        others.add(listener);
+        return () => others.delete(listener);
+      },
+    };
+    const elsewhere = (key: string, value: unknown) => {
+      memory.set(key, value);
+      for (const listener of others) listener(key);
+    };
+    const a = capturing("alpha");
+    const { host } = await setup([a.plugin], { storage });
+    const app = a.seen.ctx!.app;
+    const heard: unknown[] = [];
+    app.storage.subscribe!("theme", () => heard.push(app.storage.get("theme")));
+    elsewhere("plugin:alpha:theme", "dark");
+    expect(heard).toEqual(["dark"]);
+
+    const binding = () => host.app.commands().find((c) => c.id === "core.newTab")?.keybindings;
+    elsewhere("keymap", { "core.newTab": ["Mod+Y"] });
+    expect(binding()).toEqual(["Mod+Y"]);
+
+    host.dispose();
+    expect(others.size).toBe(0);
+  });
+
+  test("device storage hears the browser's storage events for its own keys", () => {
+    const storage = createDeviceStorage("test:");
+    const heard: string[] = [];
+    const off = storage.subscribe!((key) => heard.push(key));
+    for (const key of ["test:theme", "other:theme"]) {
+      window.dispatchEvent(new StorageEvent("storage", { key, storageArea: localStorage }));
+    }
+    off();
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "test:keymap", storageArea: localStorage }),
+    );
+    expect(heard).toEqual(["theme"]);
+  });
+
   test("keys stored under their old names move to the plugin's area on start", async () => {
     const storage = createMemoryStorage();
     storage.set("plugin:threads.shown", false);
@@ -154,7 +199,6 @@ describe("a plugin's own app", () => {
       account,
       collab,
       vault: { folder: "/notes", mcp: null, settings: null },
-      renameWorkspace: async () => {},
     };
     const plain = capturing("plain");
     const signedIn = capturing("signed-in", { permissions: ["account"] });
@@ -162,7 +206,6 @@ describe("a plugin's own app", () => {
     const { host } = await setup([plain.plugin, signedIn.plugin, admin.plugin], { services });
     const plainApp = plain.seen.ctx!.app;
     expect(plainApp.services?.account).toBeUndefined();
-    expect(plainApp.services?.renameWorkspace).toBeUndefined();
     expect(plainApp.services?.vault).toBeUndefined();
     expect(plainApp.services?.collab).toBe(collab);
     expect(() => plainApp.plugins!.setEnabled("signed-in", false)).toThrow(/permission/);
@@ -170,7 +213,6 @@ describe("a plugin's own app", () => {
 
     const signedInApp = signedIn.seen.ctx!.app;
     expect(signedInApp.services?.account).toBeDefined();
-    expect(signedInApp.services?.renameWorkspace).toBeDefined();
     expect(signedInApp.services?.vault).toBeUndefined();
 
     admin.seen.ctx!.app.plugins!.setEnabled("plain", false);

@@ -11,7 +11,7 @@ afterEach(cleanup);
 
 const executed: { id: string; input: unknown }[] = [];
 const backend = {
-  info: { mode: "local", workspaceId: "ws", workspaceName: "Test", persistent: true },
+  info: { mode: "local", workspaceId: "ws", persistent: true },
   execute: async (id: string, input: unknown) => {
     executed.push({ id, input });
     return {};

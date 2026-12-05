@@ -78,7 +78,12 @@ function visible(state: MemoryState) {
         .sort(bySort)
         .map(({ id, name, type, config }) => ({ id, name, type, config })),
     }));
-  return { docs, bodies, links, attachments, threads, blocks, databases };
+  const workspaces = [...state.workspaces.values()].map(({ id, name, slug }) => ({
+    id,
+    name,
+    slug,
+  }));
+  return { docs, bodies, links, attachments, threads, blocks, databases, workspaces };
 }
 
 // A tasks database related (two-way) to a projects database, with rows.
@@ -702,6 +707,20 @@ const scenarios: Record<string, Scenario> = {
       const a = await session.doc.create({ workspaceId: WS, title: "Agent doc", markdown: "x" });
       await session.doc.rename({ id: a.id, title: "Agent doc 2" });
       return () => runtime.ops.history.undoSession({ sessionId: "s1" });
+    },
+  },
+  "workspace.rename": {
+    async arrange({ ports, ops }) {
+      const at = "2026-11-12T09:00:00.000Z";
+      ports.state.workspaces.set(WS, {
+        id: WS,
+        name: "My notes",
+        slug: "my-notes",
+        image: null,
+        createdAt: at,
+        updatedAt: at,
+      });
+      return () => ops.workspace.rename({ workspaceId: WS, name: "Work", slug: "work" });
     },
   },
   "inbox.capture": {

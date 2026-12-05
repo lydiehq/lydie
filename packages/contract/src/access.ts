@@ -12,12 +12,16 @@ export const ACCESS_LEVELS = ["view", "comment", "edit", "full"] as const;
 export const AccessLevelValue = z.enum(ACCESS_LEVELS);
 export type AccessLevelValue = z.infer<typeof AccessLevelValue>;
 
+// Unlike the rest, every workspace has its own row: a folder's and this browser's are written on
+// this device, a cloud workspace's syncs.
 export const WorkspaceRow = z
   .object({
     id: WorkspaceId,
     name: z.string(),
     // An image URL or an SVG data: URL; null: the generated picture.
     image: z.string().nullable(),
+    // `/w/<slug>` in the web app; null outside the cloud.
+    slug: z.string().nullable(),
   })
   .meta({ id: "WorkspaceRow" });
 export type WorkspaceRow = z.infer<typeof WorkspaceRow>;

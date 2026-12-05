@@ -12,11 +12,13 @@ import { appUrl, belowBase } from "@lydie/app/url";
 import { gettingStartedId, LYDIE_VERSION } from "@lydie/contract";
 import type { Operations } from "@lydie/contract";
 import type { Platform } from "@lydie/platform";
-import type { HostServices } from "@lydie/plugin-api";
-import type { WorkspaceScope } from "@lydie/plugin-api/hosted";
+import type { Backend, HostServices } from "@lydie/plugin-api";
+import type { LocalWorkspaceSummary, WorkspaceScope } from "@lydie/plugin-api/hosted";
 import { createGettingStarted, createRuntime, createSnapshotVersions, uuid } from "@lydie/runtime";
 import type { Blob as BlobPort } from "@lydie/runtime";
 import { createMemoryPorts } from "@lydie/runtime/memory";
+import { queries } from "@lydie/store";
+import type { Store } from "@lydie/store";
 import { deleteWebDatabaseFiles, openWebStore } from "@lydie/store/web";
 import { createScopePreference, createSession } from "@lydie/sync";
 import type { Session } from "@lydie/sync";
@@ -36,7 +38,6 @@ import { browserExports } from "./exports.ts";
 import {
   apiUrl,
   cachedWorkspaceId,
-  cachedWorkspaceName,
   cachedWorkspaceSlug,
   collabApi,
   completeProviderReturn,
@@ -76,10 +77,29 @@ async function deleteDiscardedDatabases(current: string): Promise<void> {
   else localStorage.removeItem(DISCARDED_KEY);
 }
 
-function renameLocalWorkspace(name: string) {
-  const raw = localStorage.getItem(WORKSPACE_KEY);
-  const record = raw ? (JSON.parse(raw) as WorkspaceRecord) : null;
-  if (record) localStorage.setItem(WORKSPACE_KEY, JSON.stringify({ ...record, name }));
+// This browser's workspace as the workspace menu lists it, read when asked: from a window of
+// another workspace too, which cannot read its database.
+function browserWorkspace(current: boolean): LocalWorkspaceSummary | null {
+  const record = existingLocalWorkspace();
+  return record ? { id: record.id, name: record.name, kind: "browser", current } : null;
+}
+
+// The workspace's row in its database is its name. A database from before the row existed gets
+// one with the name its record kept.
+async function ensureWorkspaceRow(store: Store, workspace: WorkspaceRecord): Promise<void> {
+  const [row] = await store.query(queries.workspace(workspace.id));
+  if (!row) await store.workspaces.put({ id: workspace.id, name: workspace.name });
+}
+
+// Keeps the record's name the row's, for `browserWorkspace` in other windows.
+function mirrorWorkspaceName(backend: Backend): void {
+  const live = backend.live("workspace.get", { workspaceId: backend.info.workspaceId });
+  live.subscribe(() => {
+    const name = live.getSnapshot().data[0]?.name;
+    const record = existingLocalWorkspace();
+    if (!name || !record || record.id !== backend.info.workspaceId || record.name === name) return;
+    localStorage.setItem(WORKSPACE_KEY, JSON.stringify({ ...record, name }));
+  });
 }
 
 function localWorkspace(): WorkspaceRecord & { created: boolean } {
@@ -254,12 +274,13 @@ export async function composeBrowser(
   // Notes live only here: ask the browser not to evict them under storage pressure. Chromium decides
   // silently, Firefox may ask the user once.
   if (store.persistent && !options.benchmark && !options.embed) void requestPersistentStorage();
+  await ensureWorkspaceRow(store, workspace);
   const hub = createEventHub();
   const runtime = createRuntime<Operations>({
     ...store.ports,
     registry: handledOperations(),
     blob,
-    exports: browserExports(() => existingLocalWorkspace()?.name ?? workspace.name),
+    exports: browserExports(),
     // Snapshots in the same database: there is no folder or server to keep them.
     versions: createSnapshotVersions(store.versions),
     events: hub.port,
@@ -271,12 +292,9 @@ export async function composeBrowser(
     runtime,
     blob,
     events: hub,
-    info: {
-      workspaceId: workspace.id,
-      workspaceName: workspace.name,
-      persistent: store.persistent,
-    },
+    info: { workspaceId: workspace.id, persistent: store.persistent },
   });
+  if (!options.benchmark) mirrorWorkspaceName(backend);
 
   const t2 = performance.now();
   let welcomeDocId: string | null = null;
@@ -308,7 +326,7 @@ export async function composeBrowser(
     scopes,
     scope: { kind: "local", workspaceId: workspace.id },
     wanted,
-    localWorkspace: { id: workspace.id, name: workspace.name, kind: "browser", current: true },
+    localWorkspace: () => browserWorkspace(true),
     handoff: createHandoff({
       session,
       store,
@@ -343,11 +361,7 @@ export async function composeBrowser(
     backend,
     welcomeDocId,
     ...(notice ? { notice } : {}),
-    services: {
-      account,
-      about,
-      renameWorkspace: async (name) => renameLocalWorkspace(name),
-    },
+    services: { account, about },
     local: {
       async seedLarge(onProgress) {
         // One SQL query; the doc.listChildren operation counts children one query at a time.
@@ -417,8 +431,6 @@ async function composeHosted(options: {
     info: {
       mode: "synced",
       workspaceId: scope.workspaceId,
-      workspaceName: cachedWorkspaceName(scope.workspaceId) ?? "Workspace",
-      workspaceSlug: cachedWorkspaceSlug(scope.workspaceId),
       persistent: (parts.store as { persistent?: boolean }).persistent ?? true,
     },
     status: {
@@ -445,16 +457,13 @@ async function composeHosted(options: {
     .then(rememberWorkspaceNames)
     .catch(() => {});
   const user = { name: parts.user.name || parts.user.email, color: colourFor(parts.user.id) };
-  // The switcher offers this browser's workspace too, once it exists.
-  const browserWorkspace = existingLocalWorkspace();
   const account = createAccount({
     session,
     scopes: options.scopes,
     scope,
     wanted: null,
-    localWorkspace: browserWorkspace
-      ? { ...browserWorkspace, kind: "browser", current: false }
-      : null,
+    // The switcher offers this browser's workspace too, once it exists.
+    localWorkspace: () => browserWorkspace(false),
     handoff: null,
     sync: parts.sync,
     providerReturn: options.providerReturn,

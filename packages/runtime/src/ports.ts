@@ -228,6 +228,21 @@ export type ThreadsWrite = {
   purgeFor(documentIds: readonly string[]): Promise<void>;
 };
 
+export type WorkspaceRecord = {
+  id: string;
+  name: string;
+  slug: string | null;
+  image: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type WorkspacePatch = { name?: string; slug?: string; updatedAt: string };
+
+export type WorkspacesRead = { get(id: string): Promise<WorkspaceRecord | null> };
+
+export type WorkspacesWrite = { update(id: string, patch: WorkspacePatch): Promise<void> };
+
 // What one history entry changed: `<entity id>|<aspect>`, e.g. `01J…|title`, `01J…|*`.
 export type HistoryRow = HistoryEntry & { touches: string[]; scope: string | null };
 
@@ -379,6 +394,7 @@ export type DbRead = {
   history?: HistoryRead;
   activity?: ActivityRead;
   databases?: DatabasesRead;
+  workspaces?: WorkspacesRead;
   // Search bound to this transaction. Queries use it when present: a read outside the transaction
   // can wait for it forever where all reads share one connection (the browser).
   search?: Search;
@@ -394,6 +410,7 @@ export type DbTx = {
   history?: HistoryRead & HistoryWrite;
   activity?: ActivityRead & ActivityWrite;
   databases?: DatabasesRead & DatabasesWrite;
+  workspaces?: WorkspacesRead & WorkspacesWrite;
   search?: Search;
   oplog: OperationLog;
   // Runs `fn` so that its writes roll back on its own if it throws, without failing the whole

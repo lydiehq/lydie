@@ -3,6 +3,7 @@
 // here meanwhile, they are asked, in those words, whether to move them along. Someone with nothing
 // in the cloud yet is not asked anything: this browser's notes move there (a new account's first
 // cloud workspace is what they wrote before signing in).
+import { workspaceDetails } from "@lydie/plugin-api";
 import type { AppApi } from "@lydie/plugin-api";
 import type { AccountApi, HostedWorkspaceSummary } from "@lydie/plugin-api/hosted";
 
@@ -136,6 +137,8 @@ function within<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
 }
 
 const WAIT_MS = 8000;
+// What a browser workspace starts as, should neither its row nor its record answer.
+const DEFAULT_NAME = "My notes";
 
 async function decideAndDo(
   app: AppApi,
@@ -196,10 +199,12 @@ async function decideAndDo(
     empty,
   });
   if (next.kind === "move") {
+    // The new cloud workspace takes this one's name as it is now.
+    const here = next.into ? null : await within(workspaceDetails(app.backend), wait, null);
     app.overlays.open("account.handoff", {
       move: next.into
         ? { workspaceId: next.into.id, workspaceName: next.into.name }
-        : { workspaceId: null, workspaceName: local?.name ?? app.workspace.workspaceName },
+        : { workspaceId: null, workspaceName: here?.name || local?.name || DEFAULT_NAME },
     } satisfies HandoffProps);
   } else if (options.how === "start") {
     // Nothing to carry out: the window stays as it opened.

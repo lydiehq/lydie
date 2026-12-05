@@ -108,7 +108,8 @@ zipStream(entries) → ReadableStream<Uint8Array>   // fflate, one entry in memo
 exportFilename(name, now) → "Notes 2026-11-15.zip"
 // workspace.export (handlers/workspace.ts): zips exportWorkspace over the query's transaction
 // and hands it to the `exports?: Exports` port of createRuntime ({ save({ workspaceId, filename,
-// data }) → { url, expiresAt }, workspaceName? }): a blob URL in the browser (apps/web), a save
+// data }) → { url, expiresAt }, workspaceName? /* when the workspace has no row here */ }): the
+// zip is named after the workspace's row (`workspaces` port). A blob URL in the browser (apps/web), a save
 // dialog on the desktop, the current directory in the CLI. Without the port it fails `internal`.
 // `ExecuteOptions.onProgress({ done, total })` (`ctx.progress` in query handlers) hears how many
 // of the export's entries are written.
@@ -160,7 +161,11 @@ targetKey(target)                             // link target → title key; "X.b
 // DbTx (+ writes, oplog, savepoint?). Optional capabilities: docs.childEntries/ancestors/
 // findAllByLinkKey/findAllByLinkKeys/slotKeys/trashed/purge, links.blockBacklinks/from/unresolved,
 // activity.latestMany/insertMany/updateMany, Search.mentions, Blob.has. Plus LinkRow, BlockRow,
-// HistoryRow, SlotAnchor, SlotKeys, AttachmentPatch, MentionsQuery.
+// HistoryRow, SlotAnchor, SlotKeys, AttachmentPatch, MentionsQuery. `workspaces?` (WorkspacesRead
+// { get } / WorkspacesWrite { update(id, WorkspacePatch) }, WorkspaceRecord): the workspace's own
+// row, which `workspace.rename` writes (role "owner" in its output: a workspace on a device is
+// its person's; a slug only where the row has one; history touches `<workspaceId>|name|slug`)
+// and `workspace.export` names its zip after.
 // FreshOptions { fresh? }: bodies.put, links.replaceFrom and blocks.replaceFor get { fresh: true }
 // from doc.create with an id it minted (no rows to replace; a backend may ignore it).
 // docs.trashed(ws, { limit? }): newest deletion first; a backend may return more.

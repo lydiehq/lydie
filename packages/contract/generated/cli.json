@@ -3085,6 +3085,43 @@
     {
       "command": [
         "workspace",
+        "rename"
+      ],
+      "operation": "workspace.rename",
+      "summary": "Rename a workspace",
+      "description": "Changes the name, the slug (the workspace's name in web app URLs, /w/<slug>), or both. The slug stays as it is unless one is given, so links keep working through a rename. Only a cloud workspace has a slug, and a folder's workspace is named after its folder.",
+      "readOnly": false,
+      "destructive": false,
+      "args": [
+        {
+          "key": "workspaceId",
+          "name": "workspaceId",
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "description": "Workspace id."
+        },
+        {
+          "key": "name",
+          "name": "name",
+          "type": "string",
+          "required": false,
+          "nullable": false
+        }
+      ],
+      "flags": [
+        {
+          "key": "slug",
+          "name": "slug",
+          "type": "string",
+          "required": false,
+          "nullable": false
+        }
+      ]
+    },
+    {
+      "command": [
+        "workspace",
         "export"
       ],
       "operation": "workspace.export",

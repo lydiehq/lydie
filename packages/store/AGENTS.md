@@ -64,6 +64,7 @@ type Store = {
   uploads: { get(id), list({ state? }), set(id, state, error?) };   // attachment byte upload state
   conflicts: { list(ws), set({ id, workspaceId, kind, details? }), clear(id) };
   layouts: { load(id), save(id, json), remove(id) };   // device-only; see @lydie/runtime/layout
+  workspaces: { put({ id, name, slug? }) };   // a local workspace's own row (see Schema)
   versions: VersionStore;   // @lydie/runtime's, over `document_versions`: snapshots for version
                             // history where there is no folder (createSnapshotVersions(store.versions))
   queryView(ViewParams): Promise<ViewResult & { viewType }>;  // a database view, once
@@ -118,8 +119,10 @@ Watched queries run unthrottled so an operation's repaint fits in a frame (see t
 PowerSync tables (JSON-backed views). Synced in "synced" mode, local-only in "local" mode (columns match
 the core's Postgres tables):
 
-- `workspaces(id, name, image, created_by, created_at, updated_at)` (`image`: the workspace's
-  picture, hosted only)
+- `workspaces(id, name, image, slug, created_by, created_at, updated_at)` (`image`, `slug`: the
+  picture and `/w/<slug>` of a cloud workspace). Unlike the other shared tables it has a row in
+  local mode too: the workspace's own, written by `Store.workspaces.put({ id, name })` (a folder
+  on every open, a browser workspace once) and renamed by `workspace.rename` (`workspaces` port)
 - `workspace_members(id, workspace_id, user_id, role, user_name, user_email, user_image, created_at,
   updated_at)`
 - `teamspaces(id, workspace_id, name, description, icon, visibility, is_default, created_by, created_at,

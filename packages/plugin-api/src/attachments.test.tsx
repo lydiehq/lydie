@@ -16,7 +16,7 @@ const attachment = (id: string, filename: string) => ({ id, filename }) as Attac
 
 function backendWith(state: LiveState<Attachment>) {
   return {
-    info: { mode: "local", workspaceId: "ws", workspaceName: "W", persistent: true },
+    info: { mode: "local", workspaceId: "ws", persistent: true },
     live: () => ({ key: "attachment.list", getSnapshot: () => state, subscribe: () => () => {} }),
   } as unknown as Backend;
 }

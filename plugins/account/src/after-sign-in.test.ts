@@ -125,7 +125,11 @@ function harness(over: Partial<AccountApi> & { changedSince?: () => Promise<numb
     },
     overlays: { open: (id: string, props?: unknown) => void opened.push({ id, props }) },
     notify: (toast: ToastOptions) => void toasts.push(toast),
-    workspace: { workspaceName: "My notes" },
+    workspace: { workspaceId: "local-1" },
+    backend: {
+      info: { workspaceId: "local-1" },
+      query: async () => [{ id: "local-1", name: "Field notes", image: null, slug: null }],
+    },
   } as unknown as AppApi;
   const api = {
     scope: { kind: "local", workspaceId: "local-1" },
@@ -162,7 +166,7 @@ describe("continueAfterSignIn", () => {
     expect(h.opened).toEqual([
       {
         id: "account.handoff",
-        props: { move: { workspaceId: null, workspaceName: "My notes" } },
+        props: { move: { workspaceId: null, workspaceName: "Field notes" } },
       },
     ]);
   });

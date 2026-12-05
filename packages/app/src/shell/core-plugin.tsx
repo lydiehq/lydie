@@ -11,6 +11,7 @@ import {
   markdownHref,
   resolvePath,
   useApp,
+  workspaceDetails,
 } from "@lydie/plugin-api";
 import type { AppApi, PathMatch } from "@lydie/plugin-api";
 import { ArrowUpRegular, Button, EmptyState, FileNewRegular, LinkRegular } from "@lydie/ui";
@@ -155,8 +156,11 @@ export const corePlugin = definePlugin({
 async function pageLink(app: AppApi, id: string): Promise<string> {
   const account = app.services?.account;
   if (app.workspace.mode === "synced" && account) {
-    const [row] = await app.backend.query("doc.get", { id });
-    const workspace = app.workspace.workspaceSlug ?? app.workspace.workspaceId;
+    const [[row], details] = await Promise.all([
+      app.backend.query("doc.get", { id }),
+      workspaceDetails(app.backend),
+    ]);
+    const workspace = details?.slug ?? app.workspace.workspaceId;
     return account.webUrl(appUrl("", docPath(id), workspace, "", row?.document.title ?? null));
   }
   const [row] = await app.backend.query("doc.get", { id });

@@ -1,4 +1,5 @@
 import type { Platform } from "@lydie/platform";
+import { preloadWorkspace } from "@lydie/plugin-api";
 import type { Backend, HostServices, PluginDef } from "@lydie/plugin-api";
 import { openLayoutController } from "@lydie/runtime/layout";
 
@@ -26,13 +27,16 @@ export type StartOptions = {
 export async function startApp(options: StartOptions): Promise<Host> {
   // One database can hold several workspaces; layouts are per workspace and window.
   const key = `window:${options.backend.info.workspaceId}:${options.platform.windows.id}`;
-  const layout = await openLayoutController({
-    persist: {
-      load: () => options.backend.layouts.load(key),
-      save: (value) => options.backend.layouts.save(key, value),
-    },
-    ...(options.layoutDebounceMs !== undefined ? { debounceMs: options.layoutDebounceMs } : {}),
-  });
+  const [layout] = await Promise.all([
+    openLayoutController({
+      persist: {
+        load: () => options.backend.layouts.load(key),
+        save: (value) => options.backend.layouts.save(key, value),
+      },
+      ...(options.layoutDebounceMs !== undefined ? { debounceMs: options.layoutDebounceMs } : {}),
+    }),
+    preloadWorkspace(options.backend),
+  ]);
   // One layout document per window; it holds exactly one window entry.
   const windowId = layout.getState().windows[0]!.id;
   const storage = options.storage ?? createDeviceStorage();

@@ -546,12 +546,17 @@ export function createHost(options: HostOptions): Host {
   // are its own (`appFor`).
 
   const storageListeners = new Map<string, Set<() => void>>();
+  const storageChanged = (key: string) => {
+    for (const listener of [...(storageListeners.get(key) ?? [])]) listener();
+  };
+  // Another window's change reaches this one's listeners as its own would.
+  const offStorage = storage.subscribe?.(storageChanged);
   // One area of device storage, by key prefix; listeners are keyed by the stored (full) key.
   const storageArea = (prefix: string): PluginStorage => ({
     get: <T>(key: string) => storage.get<T>(prefix + key),
     set: (key, value) => {
       storage.set(prefix + key, value);
-      for (const listener of [...(storageListeners.get(prefix + key) ?? [])]) listener();
+      storageChanged(prefix + key);
     },
     subscribe: (key, listener) => {
       let set = storageListeners.get(prefix + key);
@@ -1273,6 +1278,8 @@ export function createHost(options: HostOptions): Host {
     tabInfo,
     dispose() {
       held?.cancel();
+      offStorage?.();
+      keymap.close();
       for (const off of disposers.splice(0).reverse()) off();
       for (const request of confirms.get()) request.resolve(false);
     },

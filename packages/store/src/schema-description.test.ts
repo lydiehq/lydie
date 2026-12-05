@@ -18,6 +18,7 @@ describe("synced schema description (for checking a peer's client schema)", () =
       created_by: "TEXT",
       image: "TEXT",
       name: "TEXT",
+      slug: "TEXT",
       updated_at: "TEXT",
     });
     expect(SYNCED_SCHEMA.tables.documents?.restricted).toBe("INTEGER");

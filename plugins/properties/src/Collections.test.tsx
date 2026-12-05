@@ -85,7 +85,7 @@ function output(id: string, input: Record<string, unknown>): unknown {
 }
 
 const backend = {
-  info: { mode: "local", workspaceId: "ws", workspaceName: "Test", persistent: true },
+  info: { mode: "local", workspaceId: "ws", persistent: true },
   execute: async (id: string, input: Record<string, unknown>, options?: unknown) => {
     executed.push({ id, input, options });
     return output(id, input);
