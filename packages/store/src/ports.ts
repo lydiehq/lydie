@@ -42,6 +42,7 @@ import {
   blockBacklinks,
   childEntriesSql,
   outgoingLinks,
+  pagesWithValue,
   search as searchQuery,
   treeParameters,
   treeSql,
@@ -255,6 +256,10 @@ function docsRead(tx: LockContext): DocsRead {
         [json(ids)],
       );
       return rows.map(toDocument);
+    },
+    async withPropertyValue(workspaceId, key, value) {
+      const q = pagesWithValue(workspaceId, key, value);
+      return (await tx.getAll<Row>(q.sql, [...q.parameters])).map(toDocument);
     },
     async trashed(workspaceId, options) {
       // The roots first (limited), then what was deleted together with each, in one statement.

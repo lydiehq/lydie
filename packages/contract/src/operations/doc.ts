@@ -182,6 +182,32 @@ export const docSetProperties = defineOperation({
   cli: { command: ["doc", "props"], args: ["id"] },
 });
 
+// A collection's options are deleted with database.deleteOption; this is for the lists pages keep
+// on their own (tags), which no schema owns.
+export const docDeletePropertyValue = defineOperation({
+  id: "doc.deletePropertyValue",
+  summary: "Delete a property value from every page",
+  description:
+    "Removes value from the property key on every live page of the workspace that has it, in " +
+    "one step: from a list, or the whole property when it holds only that value. Pages in a " +
+    "collection with a property of that key are left alone (database.deleteOption deletes " +
+    "their option).",
+  input: z.object({
+    workspaceId: WorkspaceId,
+    key: PropertyKey,
+    value: z.string().min(1).max(1000),
+  }),
+  output: z.object({ updated: z.array(Uuid) }),
+  scopes: ["docs:write"],
+  destructive: true,
+  idempotent: true,
+  undo: "inverse",
+  composite: true,
+  rest: { method: "POST", path: "/workspaces/{workspaceId}/property-values/delete" },
+  mcp: { none: "update_doc removes a value from a page's properties." },
+  cli: { command: ["doc", "value", "rm"], args: ["workspaceId", "key", "value"] },
+});
+
 // One change to a body (Linear's `patch`). Without `type` it is a replacement, as before.
 export const BODY_EDIT_TYPES = [
   "replace",

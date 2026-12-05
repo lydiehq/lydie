@@ -154,6 +154,7 @@ const storeQueries: StoreBacked = {
     queries.recent(p.workspaceId, p.limit === undefined ? {} : { limit: p.limit }),
   "doc.search": (p) =>
     queries.search(p.workspaceId, p.text, p.limit === undefined ? {} : { limit: p.limit }),
+  "doc.withValue": (p) => queries.pagesWithValue(p.workspaceId, p.key, p.value),
   "doc.backlinks": (p) => queries.backlinks(p.id),
   // With the targets' page icons, which editors draw on wiki links (`target.icon`).
   "doc.links": (p) => queries.outgoingLinks(p.id),

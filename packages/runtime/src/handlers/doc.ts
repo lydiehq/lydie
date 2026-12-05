@@ -540,6 +540,42 @@ export const docHandlers: Handlers<Operations> = {
     return { ...doc, ...patch };
   },
 
+  async "doc.deletePropertyValue"(ctx, input) {
+    const { workspaceId, key, value } = input;
+    const candidates = ctx.tx.docs.withPropertyValue
+      ? await ctx.tx.docs.withPropertyValue(workspaceId, key, value)
+      : await ctx.tx.docs.tree(workspaceId, { includeDeleted: false });
+    const governed = new Map<string, Promise<boolean>>();
+    const isGoverned = (parentId: string) => {
+      let known = governed.get(parentId);
+      if (!known) {
+        known = (async () => {
+          const database = await ctx.tx.databases?.get(parentId);
+          if (!database || database.deletedAt) return false;
+          const properties = await ctx.tx.databases!.properties(parentId);
+          return properties.some((p) => p.key === key);
+        })();
+        governed.set(parentId, known);
+      }
+      return known;
+    };
+    const updated: string[] = [];
+    for (const doc of [...candidates].sort((a, b) => a.id.localeCompare(b.id))) {
+      if (doc.workspaceId !== workspaceId || doc.deletedAt) continue;
+      const current = doc.properties[key];
+      const list = Array.isArray(current) ? current : null;
+      if (list ? !list.includes(value) : current !== value) continue;
+      if (doc.parentId && (await isGoverned(doc.parentId))) continue;
+      const rest = list?.filter((v) => v !== value) ?? [];
+      await ctx.exec(
+        "doc.setProperties",
+        rest.length > 0 ? { id: doc.id, set: { [key]: rest } } : { id: doc.id, unset: [key] },
+      );
+      updated.push(doc.id);
+    }
+    return { updated };
+  },
+
   async "doc.updateBody"(ctx, input) {
     const doc = await requireLive(ctx.tx, input.id);
     const stored = await ctx.tx.bodies.get(doc.id);

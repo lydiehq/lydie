@@ -16,6 +16,8 @@ import {
 import { useLayoutEffect, useRef, useState } from "react";
 import type { DragEvent, KeyboardEvent } from "react";
 
+import type { Backend, BackendOps } from "../backend.ts";
+import type { AppApi } from "../plugin.ts";
 import { useApp, useBackend, useOps, useTab } from "../react.tsx";
 import type { PropertyLike } from "./values.ts";
 import { OPTION_COLORS, optionsOf } from "./values.ts";
@@ -252,6 +254,73 @@ export function OptionSettings({
   );
 }
 
+type ValueInput = { workspaceId: string; key: string; value: string };
+
+// Outside the component: the compiler does not take conditionals inside a try.
+async function deleteEverywhere(
+  app: AppApi,
+  backend: Backend,
+  ops: BackendOps,
+  property: PropertyLike,
+  input: ValueInput,
+) {
+  try {
+    const pages = (await backend.query("doc.withValue", input)).length;
+    const confirmed = await app.confirm({
+      message: `Delete “${input.value}” from ${pages === 1 ? "1 page" : `${pages} pages`}?`,
+      detail: `It is removed from ${property.name} on every page that has it. Undo with ${app.formatKeybinding("Mod+Z")}.`,
+      confirmLabel: "Delete",
+      destructive: true,
+    });
+    if (confirmed) await ops.doc.deletePropertyValue(input, { label: `Delete ${input.value}` });
+  } catch (error) {
+    app.notify({
+      title: `Could not delete “${input.value}”`,
+      description: error instanceof Error ? error.message : String(error),
+      kind: "error",
+    });
+  }
+}
+
+// A value pages keep on their own (a tag outside a collection): there is no option to rename or
+// colour, but it can go from every page that has it. `onLeave` closes the picker first, which
+// would otherwise stay over the question.
+export function ValueSettings({
+  property,
+  value,
+  onLeave,
+}: {
+  property: PropertyLike;
+  value: string;
+  onLeave: () => void;
+}) {
+  const app = useApp();
+  const backend = useBackend();
+  const ops = useOps();
+  return (
+    <div
+      role="group"
+      aria-label={`${value} settings`}
+      className="mb-1 flex flex-col border-b border-gray-950/6 pb-1"
+    >
+      <Button
+        variant="destructive"
+        size="sm"
+        preventFocusOnPress
+        onPress={() => {
+          onLeave();
+          const input = { workspaceId: backend.info.workspaceId, key: property.key, value };
+          void deleteEverywhere(app, backend, ops, property, input);
+        }}
+        className="justify-start"
+      >
+        <DeleteRegular data-icon="inline-start" />
+        Delete from every page
+      </Button>
+    </div>
+  );
+}
+
 // ---- The list
 
 type Drop = { group: StatusGroup | undefined; beforeId: string | null };
@@ -417,22 +486,23 @@ export function OptionList({ property }: { property: PropertyLike }) {
                         >
                           <DownRegular aria-hidden />
                         </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          aria-label={`Delete ${option.name}`}
-                          tooltip="Delete"
-                          onPress={() => {
-                            const near = list[index + 1] ?? list[index - 1];
-                            if (near) refocus.current = { id: near.id, control: "delete" };
-                            void ops.remove(option);
-                          }}
-                          data-control="delete"
-                          className="text-gray-500"
-                        >
-                          <DeleteRegular aria-hidden />
-                        </Button>
                       </span>
+                      {/* Always there, unlike the arrows: deleting is what people look for. */}
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={`Delete ${option.name}`}
+                        tooltip="Delete"
+                        onPress={() => {
+                          const near = list[index + 1] ?? list[index - 1];
+                          if (near) refocus.current = { id: near.id, control: "delete" };
+                          void ops.remove(option);
+                        }}
+                        data-control="delete"
+                        className="shrink-0 text-gray-500"
+                      >
+                        <DeleteRegular aria-hidden />
+                      </Button>
                     </div>
                     {colouring === option.id && (
                       <OptionColors
