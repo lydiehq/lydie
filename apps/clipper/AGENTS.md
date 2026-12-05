@@ -1,8 +1,9 @@
 # AGENTS.md - @lydie/clipper
 
 The web clipper: a browser extension (Chrome MV3) that saves the page you're reading into a hosted
-workspace's inbox. LYD-300; the plan is the "Lydie Clipper" page in the Lydie workspace. This is the
-first version (the plan's "Extension MVP"): article, selection, bookmark, recipe, video and post.
+workspace's inbox, or copies it as Markdown to paste anywhere. LYD-300; the plan is the "Lydie
+Clipper" page in the Lydie workspace. This is the first version (the plan's "Extension MVP"):
+article, selection, bookmark, recipe, video and post.
 
 Licence: AGPL-3.0-only.
 
@@ -136,6 +137,15 @@ is authoritative.
   `properties` and `attachments`, sending `Lydie-Version`. The runtime makes the inbox a collection
   the first time (Link, Type, Site, Captured). Its pages are the rows and quick capture's list stays
   above the views.
+- **Copy as Markdown** (`clip/copy.ts`, `ui/copy-action.ts`, `ui/CopyButton.tsx`). The clip as
+  the file it would be in Lydie, for pasting anywhere: frontmatter (`serialize` from
+  `@lydie/markdown`) with Link, Type, the clip's properties and Captured (the local day), then the
+  title as a `# heading` (in Lydie a title is the file name, which pasted text lacks; a body that
+  already opens with that heading keeps its own) and the body. Written as `text/plain` with
+  `navigator.clipboard.writeText` (no `clipboardWrite` permission: the popup is focused). Like
+  saving, it waits for a video's transcript. Mod+Shift+C copies (Mod+C stays the title field's).
+  Without a connection the popup still reads the page and shows `CopyForm`, the same preview with
+  Copy as Markdown as its action and a note to connect, so it works with no account and no app.
 - **UI.** React and `@lydie/ui`. It follows the system's light or dark theme (the `.dark` class on
   `<html>`). The popup shows a type picker, an editable title, the properties and a preview of
   the Markdown, with a one-line note when only part of an article is on the page or the page

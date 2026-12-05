@@ -198,6 +198,25 @@ describe("save", () => {
     );
   });
 
+  test("strings a YAML 1.1 reader takes for numbers or booleans are quoted", () => {
+    const properties = {
+      Duration: "18:40",
+      Long: "1:02:03",
+      Answer: "yes",
+      Big: "1_000",
+      Bits: "0b101",
+      Plain: "18:40 min",
+      Date: "2026-11-03",
+      Count: 4,
+    };
+    const plain = parse("x\n");
+    const out = save({ original: plain, doc: plain.doc, properties }).source;
+    expect(out).toBe(
+      '---\nDuration: "18:40"\nLong: "1:02:03"\nAnswer: "yes"\nBig: "1_000"\nBits: "0b101"\nPlain: 18:40 min\nDate: 2026-11-03\nCount: 4\n---\nx\n',
+    );
+    expect(parse(out).properties).toEqual(properties);
+  });
+
   test("editor attributes and empty paragraphs are ignored", () => {
     const src = "a\n\nb\n";
     const doc = json(src);

@@ -1,5 +1,5 @@
 // The toolbar popup: what the page will be saved as (type, title, properties, the start of the
-// body), and one button that adds it to the inbox.
+// body), and a button that adds it to the inbox (or copies it as Markdown).
 import type { CaptureType } from "@lydie/contract";
 import { docUrlSegment } from "@lydie/contract";
 import { htmlToMarkdown } from "@lydie/editor/html";
@@ -22,6 +22,9 @@ import { CaptureError } from "../connection.ts";
 import type { Connection } from "../connections.ts";
 import { connectionLabel, loadConnections, preferredConnection, saveClip } from "../connections.ts";
 import { copyImages, sha256 } from "../images.ts";
+import { settledClipText } from "./copy-action.ts";
+import { CopyAsMarkdown } from "./CopyButton.tsx";
+import { ConnectNote, CopyForm } from "./CopyForm.tsx";
 import { imageFetcher } from "./image-fetch.ts";
 import { useSettledPage } from "./settled-page.ts";
 import { readActiveTab } from "./tab.ts";
@@ -55,7 +58,13 @@ export function Popup() {
   if (connections === undefined || read === null) {
     return <LoadingState label="Reading the page" />;
   }
-  if (!connections.preferred) return <NotConnected />;
+  if (!connections.preferred) {
+    return read.kind === "page" ? (
+      <CopyForm read={read} note={<ConnectNote />} />
+    ) : (
+      <NotConnected />
+    );
+  }
   if (read.kind === "unsupported") {
     return (
       <EmptyState
@@ -307,6 +316,18 @@ function ClipForm({
             {save.copying.total}
           </p>
         )}
+        <CopyAsMarkdown
+          text={() => settledClipText(read.settled, type, shownTitle)}
+          onError={(message) =>
+            setSave((s) =>
+              message
+                ? { kind: "error", message, reconnect: false }
+                : s.kind === "error"
+                  ? { kind: "idle" }
+                  : s,
+            )
+          }
+        />
         <Button type="submit" size="sm" isPending={save.kind === "saving"}>
           Save to inbox
         </Button>

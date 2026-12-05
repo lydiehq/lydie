@@ -71,8 +71,20 @@ export function deepEqual(a: unknown, b: unknown): boolean {
   );
 }
 
+// Strings YAML 1.2 writes plain but YAML 1.1 readers (PyYAML, Ruby, Jekyll) take for booleans or
+// numbers: "yes", "18:40" (sexagesimal, 1120), "1_000", "0b101". Quoted, every reader agrees.
+const YAML_11_SCALAR =
+  /^(?:y|n|yes|no|on|off|[-+]?\d[\d_]*(?::[0-5]?\d)+(?:\.\d*)?|[-+]?0b[01_]+|[-+]?\d[\d_]*_[\d_]*(?:\.\d*)?)$/i;
+
 function stringifyPair(key: string, value: unknown, eol: string): string {
-  const text = stringify({ [key]: value }, { lineWidth: 0 }).replace(/\n$/, "");
+  const quote = typeof value === "string" && YAML_11_SCALAR.test(value);
+  const text = stringify(
+    { [key]: value },
+    {
+      lineWidth: 0,
+      ...(quote ? { defaultStringType: "QUOTE_DOUBLE", defaultKeyType: "PLAIN" } : {}),
+    },
+  ).replace(/\n$/, "");
   return text.split("\n").join(eol);
 }
 
