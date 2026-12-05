@@ -1,6 +1,7 @@
 // Per-device preferences (this plugin's `app.storage`) and how the window applies them: the editor
-// reads them as CSS variables on <html>, not from storage. apps/web/public/theme.js reads the theme
-// and reduced motion before the app loads, under their stored names (`plugin:settings:appearance.*`).
+// reads them as CSS variables on <html>, not from storage. apps/web/public/theme.js reads the theme,
+// reduced motion and the font size before the app loads, under their stored names
+// (`plugin:settings:appearance.*`, `plugin:settings:editor.fontSize`).
 import type { AppApi } from "@lydie/plugin-api";
 import { REDUCE_MOTION_ATTRIBUTE } from "@lydie/plugin-api/ui";
 
@@ -25,14 +26,15 @@ export const DEFAULTS = {
   spellcheck: true,
 };
 
-export const FONT_SIZES = [13, 14, 15, 16, 17, 18, 20];
+export const FONT_SIZES = [13, 14, 15, 16, 17, 18, 20, 22, 24];
 
-// `--editor-block-max-width` of the editor's content (null: the editor's own default).
+// `--page-text-width`, the text column of every page (null: the stylesheet's own, 43 of the
+// document's rem: 688px at 16px). In `--doc-rem`, so the column grows with the text size.
 export const LINE_WIDTHS: Record<LineWidth, { label: string; css: string | null }> = {
-  narrow: { label: "Narrow", css: "560px" },
+  narrow: { label: "Narrow", css: "calc(var(--doc-rem) * 33)" },
   default: { label: "Default", css: null },
-  wide: { label: "Wide", css: "880px" },
-  full: { label: "Full width", css: "none" },
+  wide: { label: "Wide", css: "calc(var(--doc-rem) * 53)" },
+  full: { label: "Full width", css: "100%" },
 };
 
 // Applies the theme, reduced motion, the editor's measurements and spellchecking to the window, now
@@ -56,8 +58,8 @@ export function applyPreferences(app: AppApi): () => void {
     if (size === DEFAULTS.fontSize) root.style.removeProperty("--editor-font-size");
     else root.style.setProperty("--editor-font-size", `${size}px`);
     const width = LINE_WIDTHS[app.storage.get<LineWidth>(PREFS.lineWidth) ?? DEFAULTS.lineWidth];
-    if (width?.css) root.style.setProperty("--editor-block-max-width", width.css);
-    else root.style.removeProperty("--editor-block-max-width");
+    if (width?.css) root.style.setProperty("--page-text-width", width.css);
+    else root.style.removeProperty("--page-text-width");
     // Inherited by every editable element that does not set its own.
     root.spellcheck = app.storage.get<boolean>(PREFS.spellcheck) ?? DEFAULTS.spellcheck;
   };

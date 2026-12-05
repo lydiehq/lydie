@@ -2,7 +2,29 @@
  * Document typography, after Linear's: body text close to the headings' contrast, markers as
  * strong as the text, inline code in a bordered chip. Links are Notion's: the text's own colour
  * over a thin grey underline.
+ *
+ * The text size (`--editor-font-size`, a setting) scales the whole document, as zooming the page
+ * would: its sizes are in `--doc-rem`, the document's 1rem (16px at the default size), and the
+ * text column, `--page-text-width`, is 43 of them. The page's title, the editor and the views
+ * that line up with it all take the column from there. The gutters (`--editor-block-padding-x`)
+ * and the editor's chrome stay in rem.
  */
+/* Registered so getComputedStyle gives it in px (the threads plugin's margin measures with it). */
+@property --page-text-width {
+  syntax: "<length-percentage>";
+  inherits: true;
+  initial-value: 688px;
+}
+
+:root,
+.editor-content {
+  --doc-rem: var(--editor-font-size, 16px);
+}
+
+:root {
+  --page-text-width: calc(var(--doc-rem) * 43);
+}
+
 .editor-content {
   --editor-content-color: var(--color-gray-900);
   --editor-content-heading-color: var(--color-gray-950);
@@ -22,9 +44,16 @@
   --editor-content-th-bg: color-mix(in oklab, var(--color-gray-950) 3%, transparent);
   --editor-content-hr-color: color-mix(in oklab, var(--color-gray-950) 5%, transparent);
   --editor-content-blockquote-border-color: var(--color-gray-300);
+  --doc-spacing: calc(var(--doc-rem) / 4);
+  /* A block's widest, its gutters included (the host sets `--editor-block-max-width` for full
+     width). */
+  --editor-block-width: var(
+    --editor-block-max-width,
+    calc(var(--page-text-width) + 2 * var(--editor-block-padding-x, 1rem))
+  );
   /* A list's text sits 24px in: the list's padding (the marker ends there) plus the item's. */
-  --editor-list-indent: calc(var(--spacing) * 5);
-  --editor-list-item-indent: calc(var(--spacing) * 1);
+  --editor-list-indent: calc(var(--doc-spacing) * 5);
+  --editor-list-item-indent: calc(var(--doc-spacing) * 1);
 
   /* On the dark page the text is as light as the headings: a step dimmer reads as grey there. */
   :where(.dark) & {
@@ -32,14 +61,14 @@
   }
 
   color: var(--editor-content-color);
-  font-size: var(--editor-font-size, 16px);
+  font-size: var(--doc-rem);
   line-height: 1.6;
   /* The app's body sets tabular figures, and Inter's also widen hyphens, commas and periods. */
   font-variant-numeric: normal;
 
   &[data-doc-content] > :not(.doc-block-wide):not([data-doc-block-wide]) {
     width: 100%;
-    max-width: var(--editor-block-max-width, 720px);
+    max-width: var(--editor-block-width);
     margin-inline: auto;
     padding-inline: var(--editor-block-padding-x, 1rem);
   }
@@ -83,7 +112,7 @@
       > table:not([data-editor-widget-table])
     ) {
     width: calc(100% - 2 * var(--editor-block-padding-x, 1rem));
-    max-width: calc(var(--editor-block-max-width, 720px) - 2 * var(--editor-block-padding-x, 1rem));
+    max-width: calc(var(--editor-block-width) - 2 * var(--editor-block-padding-x, 1rem));
     padding-inline: 0;
     overflow-x: auto;
   }
@@ -121,12 +150,12 @@
   [data-embed-bare] [data-embed-column] {
     max-width: var(
       --editor-text-width,
-      calc(var(--editor-block-max-width, 720px) - 2 * var(--editor-block-padding-x, 1rem))
+      calc(var(--editor-block-width) - 2 * var(--editor-block-padding-x, 1rem))
     );
   }
 
   > * + * {
-    margin-top: calc(var(--spacing) * 4);
+    margin-top: calc(var(--doc-spacing) * 4);
   }
 
   p {
@@ -146,38 +175,38 @@
   }
 
   h1 {
-    font-size: var(--text-2xl);
+    font-size: calc(var(--doc-rem) * 1.5);
     line-height: var(--text-2xl--line-height);
     font-weight: var(--font-weight-semibold);
-    margin-top: calc(var(--spacing) * 4);
+    margin-top: calc(var(--doc-spacing) * 4);
     font-family: var(--font-heading);
     color: var(--editor-content-heading-color);
   }
 
   h2 {
-    font-size: var(--text-xl);
+    font-size: calc(var(--doc-rem) * 1.25);
     line-height: var(--text-xl--line-height);
     font-weight: var(--font-weight-semibold);
-    margin-top: calc(var(--spacing) * 4);
+    margin-top: calc(var(--doc-spacing) * 4);
     font-family: var(--font-heading);
     color: var(--editor-content-heading-color);
   }
 
   h3 {
-    font-size: var(--text-lg);
+    font-size: calc(var(--doc-rem) * 1.125);
     line-height: var(--text-lg--line-height);
     color: var(--editor-content-heading-color);
     font-weight: var(--font-weight-semibold);
-    margin-top: calc(var(--spacing) * 4);
+    margin-top: calc(var(--doc-spacing) * 4);
     font-family: var(--font-heading);
   }
 
   h4 {
-    font-size: var(--text-base);
+    font-size: var(--doc-rem);
     line-height: var(--text-base--line-height);
     color: var(--editor-content-heading-color);
     font-weight: var(--font-weight-semibold);
-    margin-top: calc(var(--spacing) * 4);
+    margin-top: calc(var(--doc-spacing) * 4);
     font-family: var(--font-heading);
   }
 
@@ -237,7 +266,7 @@
   }
 
   ul li + li {
-    margin-top: calc(var(--spacing) * 2);
+    margin-top: calc(var(--doc-spacing) * 2);
   }
 
   ul li::marker {
@@ -255,7 +284,7 @@
   }
 
   ol li + li {
-    margin-top: calc(var(--spacing) * 2);
+    margin-top: calc(var(--doc-spacing) * 2);
   }
 
   ol li::marker {
@@ -272,7 +301,7 @@
   ul[data-type="taskList"] li {
     display: flex;
     align-items: flex-start;
-    margin-top: calc(var(--spacing) * 2);
+    margin-top: calc(var(--doc-spacing) * 2);
     padding-left: 0;
   }
 
@@ -295,8 +324,8 @@
     position: absolute;
     top: 50%;
     left: 0;
-    width: calc(var(--spacing) * 4);
-    height: calc(var(--spacing) * 4);
+    width: calc(var(--doc-spacing) * 4);
+    height: calc(var(--doc-spacing) * 4);
     margin: 0;
     translate: 0 -50%;
     opacity: 0;
@@ -309,8 +338,8 @@
     align-items: center;
     justify-content: center;
     box-sizing: border-box;
-    width: calc(var(--spacing) * 4);
-    height: calc(var(--spacing) * 4);
+    width: calc(var(--doc-spacing) * 4);
+    height: calc(var(--doc-spacing) * 4);
     border-radius: var(--radius-sm);
     background-color: var(--color-surface);
     box-shadow: var(--shadow-control);
@@ -339,7 +368,7 @@
     flex: 1;
     min-width: 0;
     margin-top: 0;
-    margin-left: calc(var(--spacing) * 3);
+    margin-left: calc(var(--doc-spacing) * 3);
   }
 
   ul[data-type="taskList"] li > div p {
@@ -415,8 +444,8 @@
   }
 
   pre {
-    margin-top: calc(var(--spacing) * 4);
-    margin-bottom: calc(var(--spacing) * 10);
+    margin-top: calc(var(--doc-spacing) * 4);
+    margin-bottom: calc(var(--doc-spacing) * 10);
   }
 
   pre code * + * {
@@ -431,7 +460,7 @@
   pre code {
     font-variant-ligatures: none;
     font-family: var(--font-mono);
-    font-size: var(--text-sm);
+    font-size: calc(var(--doc-rem) * 0.875);
     line-height: 2;
   }
 
@@ -445,7 +474,7 @@
     width: 100%;
     table-layout: auto;
     margin-block: 1.5em;
-    font-size: 0.875rem;
+    font-size: calc(var(--doc-rem) * 0.875);
     line-height: 1.5;
     border-collapse: separate;
     border-spacing: 0;
@@ -454,8 +483,8 @@
   }
 
   table:not([data-editor-widget-table]) :is(th, td) {
-    min-width: 6rem;
-    padding: 0.5rem 0.75rem;
+    min-width: calc(var(--doc-rem) * 6);
+    padding: calc(var(--doc-rem) * 0.5) calc(var(--doc-rem) * 0.75);
     text-align: start;
     vertical-align: top;
     border-inline-end: 1px solid var(--editor-content-td-borders);
@@ -495,26 +524,26 @@
   }
 
   table:not([data-editor-widget-table]) :is(th, td) > * + * {
-    margin-top: calc(var(--spacing) * 2);
+    margin-top: calc(var(--doc-spacing) * 2);
   }
 
   table:not([data-editor-widget-table]) td code {
-    font-size: 0.8125rem;
+    font-size: calc(var(--doc-rem) * 0.8125);
   }
 
   hr {
     border-color: var(--editor-content-hr-color);
-    margin-block: --spacing(6);
+    margin-block: calc(var(--doc-spacing) * 6);
     & + h2 {
-      margin-top: --spacing(6);
+      margin-top: calc(var(--doc-spacing) * 6);
     }
   }
 
   blockquote {
     font-style: italic;
-    border-inline-start-width: 0.25rem;
+    border-inline-start-width: var(--doc-spacing);
     border-inline-start-color: var(--editor-content-blockquote-border-color);
-    padding-inline-start: calc(var(--spacing) * 4);
+    padding-inline-start: calc(var(--doc-spacing) * 4);
   }
 
   blockquote p:first-of-type::before {
@@ -527,9 +556,9 @@
 
   figure {
     figcaption {
-      margin-top: calc(var(--spacing) * 3);
+      margin-top: calc(var(--doc-spacing) * 3);
       text-align: center;
-      font-size: 0.875rem;
+      font-size: calc(var(--doc-rem) * 0.875);
       line-height: var(--text-sm--line-height);
       font-style: italic;
       color: color-mix(in oklab, var(--editor-content-color) 75%, transparent);
@@ -906,7 +935,7 @@ active. */
     background-color: color-mix(in oklab, var(--callout-color) 6%, transparent);
     /* The same rim as a raised card's top edge (`--depth-rim`). */
     box-shadow: inset 0 1px 0 var(--depth-rim);
-    padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
+    padding: calc(var(--doc-spacing) * 3) calc(var(--doc-spacing) * 4);
 
     &:is([data-kind="tip"], [data-kind="success"], [data-kind="check"], [data-kind="done"]) {
       --callout-color: var(--color-green-600);
@@ -924,7 +953,7 @@ active. */
     [data-callout-title] {
       display: flex;
       align-items: center;
-      gap: calc(var(--spacing) * 2);
+      gap: calc(var(--doc-spacing) * 2);
       font-weight: var(--font-weight-medium);
       color: var(--editor-content-heading-color);
     }
@@ -934,7 +963,7 @@ active. */
     }
 
     [data-callout-content] {
-      margin-top: calc(var(--spacing) * 1);
+      margin-top: calc(var(--doc-spacing) * 1);
     }
 
     &[data-folded="true"] [data-callout-content] {
@@ -948,7 +977,7 @@ active. */
   [data-type="callout"][data-toggle] {
     /* A grid, not padding: a top-level block's padding is the text column's (above). */
     display: grid;
-    grid-template-columns: 1.625rem minmax(0, 1fr);
+    grid-template-columns: calc(var(--doc-rem) * 1.625) minmax(0, 1fr);
     border: 0;
     border-radius: 0;
     background: none;
@@ -961,7 +990,7 @@ active. */
       display: flex;
       align-items: center;
       justify-content: center;
-      width: 1.375rem;
+      width: calc(var(--doc-rem) * 1.375);
       /* One line of the toggle's line: a paragraph's, or its heading's. */
       height: calc(1em * 1.8);
       border-radius: 4px;
@@ -974,13 +1003,13 @@ active. */
       }
     }
     &[data-toggle-line="h1"] > [data-toggle-button] {
-      height: calc(var(--text-2xl) * var(--text-2xl--line-height));
+      height: calc(var(--doc-rem) * 1.5 * var(--text-2xl--line-height));
     }
     &[data-toggle-line="h2"] > [data-toggle-button] {
-      height: calc(var(--text-xl) * var(--text-xl--line-height));
+      height: calc(var(--doc-rem) * 1.25 * var(--text-xl--line-height));
     }
     &[data-toggle-line="h3"] > [data-toggle-button] {
-      height: calc(var(--text-lg) * var(--text-lg--line-height));
+      height: calc(var(--doc-rem) * 1.125 * var(--text-lg--line-height));
     }
 
     > [data-callout-content] {
@@ -992,7 +1021,7 @@ active. */
         margin-top: 0;
       }
       > * + * {
-        margin-top: calc(var(--spacing) * 2);
+        margin-top: calc(var(--doc-spacing) * 2);
       }
       /* The heading's own level label would sit on the chevron. */
       > :first-child::before {
@@ -1007,7 +1036,7 @@ active. */
     > [data-toggle-empty] {
       grid-area: 2 / 2;
       display: none;
-      margin-top: calc(var(--spacing) * 1);
+      margin-top: calc(var(--doc-spacing) * 1);
       padding: 0;
       line-height: 1.8;
       color: var(--editor-content-muted-color, var(--color-gray-500));
@@ -1022,7 +1051,7 @@ active. */
   /* Toggles one after another read as a list. */
   :is([data-toggle], details[data-type="toggle"])
     + :is([data-toggle], details[data-type="toggle"]) {
-    margin-top: calc(var(--spacing) * 1);
+    margin-top: calc(var(--doc-spacing) * 1);
   }
 
   /* A toggle outside the editor (share pages, @lydie/connectors-sdk's HTML): a <details>. */
@@ -1041,10 +1070,10 @@ active. */
     }
 
     > .toggle-body {
-      padding-left: 1.375rem;
+      padding-left: calc(var(--doc-rem) * 1.375);
 
       > * + * {
-        margin-top: calc(var(--spacing) * 2);
+        margin-top: calc(var(--doc-spacing) * 2);
       }
     }
   }
@@ -1069,22 +1098,23 @@ active. */
   [data-type="embed"] {
     display: flex;
     align-items: center;
-    gap: calc(var(--spacing) * 2);
+    gap: calc(var(--doc-spacing) * 2);
     border-radius: 10px;
     border: 1px solid var(--editor-content-box-border);
-    padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
-    font-size: 0.875rem;
+    padding: calc(var(--doc-spacing) * 3) calc(var(--doc-spacing) * 4);
+    font-size: calc(var(--doc-rem) * 0.875);
     color: var(--editor-content-heading-color);
   }
 
   /* An embed that brings its own layout (a collection): no box, the full text column. A chart
-     card draws its own box. */
+     card draws its own box. Both are the app's views, so they keep the app's size of text. */
   [data-type="embed"]:has([data-embed-bare]),
   [data-type="embed"]:has([data-embed-card]) {
     display: block;
     border: 0;
     border-radius: 0;
     padding: 0;
+    font-size: 0.875rem;
   }
 
   [data-type="math-inline"] {
@@ -1097,11 +1127,11 @@ active. */
 
   [data-type="math-block"] {
     font-family: var(--font-mono);
-    font-size: var(--text-sm);
+    font-size: calc(var(--doc-rem) * 0.875);
     text-align: center;
     background-color: var(--editor-content-subtle-bg);
     border-radius: 8px;
-    padding: calc(var(--spacing) * 3);
+    padding: calc(var(--doc-spacing) * 3);
     white-space: pre-wrap;
   }
 
@@ -1140,7 +1170,7 @@ active. */
   }
 
   [data-type="math-block"][data-math-view] > [data-math-preview] {
-    font-size: var(--editor-font-size, 16px);
+    font-size: var(--doc-rem);
   }
 
   [data-type="math-block"][data-math-view] > [data-math-preview] .katex-display {
@@ -1149,8 +1179,8 @@ active. */
 
   /* Editing a block: the source, and the typeset form under it as a live preview. */
   [data-type="math-block"][data-math-view][data-editing] > [data-math-preview] {
-    margin-top: calc(var(--spacing) * 3);
-    padding-top: calc(var(--spacing) * 3);
+    margin-top: calc(var(--doc-spacing) * 3);
+    padding-top: calc(var(--doc-spacing) * 3);
     border-top: 1px solid var(--editor-content-box-border);
   }
 
@@ -1169,8 +1199,8 @@ active. */
 
   [data-type="footnote-definition"] {
     display: flex;
-    gap: calc(var(--spacing) * 2);
-    font-size: 0.8125rem;
+    gap: calc(var(--doc-spacing) * 2);
+    font-size: calc(var(--doc-rem) * 0.8125);
     color: var(--editor-content-muted-color);
     &::before {
       content: attr(data-label) ".";
@@ -1186,13 +1216,13 @@ active. */
   [data-type="directive"] {
     border-radius: 10px;
     border: 1px dashed var(--editor-content-box-border);
-    padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
+    padding: calc(var(--doc-spacing) * 3) calc(var(--doc-spacing) * 4);
 
     [data-directive-label] {
       font-family: var(--font-mono);
-      font-size: var(--text-xs);
+      font-size: calc(var(--doc-rem) * 0.75);
       color: var(--editor-content-muted-color);
-      margin-bottom: calc(var(--spacing) * 1);
+      margin-bottom: calc(var(--doc-spacing) * 1);
     }
   }
 
@@ -1200,7 +1230,7 @@ active. */
      editor. */
   [data-type="column-list"] {
     display: flex;
-    gap: calc(var(--spacing) * 10);
+    gap: calc(var(--doc-spacing) * 10);
   }
 
   [data-type="column"] {
@@ -1208,7 +1238,7 @@ active. */
     min-width: 0;
 
     > * + * {
-      margin-top: calc(var(--spacing) * 4);
+      margin-top: calc(var(--doc-spacing) * 4);
     }
   }
 
@@ -1218,7 +1248,7 @@ active. */
   @media (width < 40rem) {
     &:not(.ProseMirror) [data-type="column-list"] {
       flex-direction: column;
-      gap: calc(var(--spacing) * 4);
+      gap: calc(var(--doc-spacing) * 4);
     }
 
     &:not(.ProseMirror) [data-type="column"] {
@@ -1229,7 +1259,7 @@ active. */
   &[data-columns="stacked"] {
     [data-type="column-list"] {
       flex-direction: column;
-      gap: calc(var(--spacing) * 4);
+      gap: calc(var(--doc-spacing) * 4);
     }
 
     [data-type="column"] {
@@ -1239,7 +1269,7 @@ active. */
 
   :is([data-type="raw-block"], [data-type="raw-inline"]) {
     font-family: var(--font-mono);
-    font-size: var(--text-sm);
+    font-size: calc(var(--doc-rem) * 0.875);
     color: var(--editor-content-muted-color);
     background-color: var(--editor-content-subtle-bg);
     border: 1px dashed var(--editor-content-box-border);
@@ -1248,7 +1278,7 @@ active. */
   [data-type="raw-block"] {
     display: block;
     border-radius: 8px;
-    padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
+    padding: calc(var(--doc-spacing) * 2) calc(var(--doc-spacing) * 3);
     white-space: pre-wrap;
 
     textarea {
@@ -1290,7 +1320,7 @@ active. */
   }
 
   [data-type="raw-inline"][data-multiline] {
-    padding: calc(var(--spacing) * 1) calc(var(--spacing) * 2);
+    padding: calc(var(--doc-spacing) * 1) calc(var(--doc-spacing) * 2);
     vertical-align: top;
   }
 

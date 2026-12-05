@@ -101,10 +101,17 @@ Theme commands: "Switch to light/dark theme", "Use system theme", and "Toggle da
 (`settings.theme.toggle`, Mod+Shift+L as in Notion: the opposite of what shows, so it leaves
 "system"). The default is light (`DEFAULTS.theme`, mirrored in `apps/web/public/theme.js`).
 
+Text size commands: "Bigger text", "Smaller text", "Default text size" (`settings.textBigger`,
+`settings.textSmaller`, `settings.textReset`) step the editor font size through `FONT_SIZES`
+(`text-size.ts`, unit-tested). No default keys, since a browser's Mod+= and Mod+- are its zoom;
+the desktop's View menu sends them on Mod+=, Mod+- and Mod+0, and the Font size row says so there.
+
 Preferences are per device (`app.storage`, keys in `preferences.ts`); `applyPreferences` applies
 theme (`.dark`/`.system` on `<html>`, and `app.setColorScheme` for native menus), `data-reduce-motion` on `<html>` (off follows the
-system; mirrored in `theme.js`), `--editor-font-size`, `--editor-block-max-width` and
-`spellcheck` on `<html>`. "New documents" (`NewNoteSetting.tsx`, on Files & links) is the
+system; mirrored in `theme.js`), `--editor-font-size` (also in `theme.js`; it scales the whole
+document and its column, see `@lydie/ui`'s editor-content.css), `--page-text-width` (the line
+width, in `--doc-rem`, so it grows with the text; unset for the default) and `spellcheck` on
+`<html>`. "New documents" (`NewNoteSetting.tsx`, on Files & links) is the
 folder's setting in folder windows (top level, next to the current note, or a folder path, saved
 together with the path), which the host's New document command reads; other windows always put
 new documents at the top level.

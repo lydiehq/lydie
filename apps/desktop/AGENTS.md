@@ -272,7 +272,11 @@ releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no fe
   window has it (`applyMenu`, `win.setMenu`) for its accelerators, with the menu bar hidden and
   not brought back by Alt (`hideMenuBar`; the page draws its own title bar). Electron's default
   menu (Reload on Ctrl+R) is never used: `Menu.setApplicationMenu` runs before the first window.
-  Off macOS the View menu also has a hidden Ctrl+= for zoom in.
+  The View menu's Mod+=, Mod+- and Mod+0 change the documents' text size: they send the settings
+  plugin's `settings.textBigger`, `settings.textSmaller` and `settings.textReset` as menu actions
+  to the focused app window. Zooming the whole window is on Mod+Alt+= / -; its "Actual Size" has
+  no shortcut (Mod+Alt+0 is the editor's "Turn into text"). Each "=" has a hidden "Plus" twin,
+  which needs Shift on most layouts.
   Its Help menu sends the feedback plugin's commands (`feedback.bug`, `feedback.idea`,
   `feedback.email`) as menu actions to the last focused app window, reopening the last workspace
   when there is none, as quick capture does.

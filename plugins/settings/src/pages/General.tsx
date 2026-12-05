@@ -189,7 +189,15 @@ export function GeneralPage() {
 
       <SettingsSection title="Editor" description="Applies to this device.">
         <SettingsCard>
-          <SettingsRow label="Font size">
+          <SettingsRow
+            label="Font size"
+            description={
+              // The desktop's View menu has these keys; a browser keeps them for its zoom.
+              app.shortcuts
+                ? `${app.formatKeybinding("Mod+=")} and ${app.formatKeybinding("Mod+-")} change it, ${app.formatKeybinding("Mod+0")} resets it.`
+                : undefined
+            }
+          >
             <Select
               aria-label="Font size"
               className="w-36"

@@ -41,11 +41,14 @@ type Props = {
   open: (id: string | null) => void;
 };
 
-// The text column's widest, from the editor's CSS: null when the page is full width.
+// The text column's widest with its 1rem padding, from the editor's CSS: null when the page or the
+// line width setting is full width.
 function columnOf(editor: Editor): number | null {
-  const value = getComputedStyle(editor.view.dom).getPropertyValue("--editor-block-max-width");
-  if (value.trim().endsWith("%")) return null;
-  return Number.parseFloat(value) || 720;
+  const style = getComputedStyle(editor.view.dom);
+  const text = style.getPropertyValue("--page-text-width").trim();
+  if (style.getPropertyValue("--editor-block-max-width").trim().endsWith("%")) return null;
+  if (text.endsWith("%")) return null;
+  return (Number.parseFloat(text) || 688) + 32;
 }
 
 function rectOf(editor: Editor, range: Range): DOMRect | null {

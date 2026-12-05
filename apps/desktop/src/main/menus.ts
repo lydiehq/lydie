@@ -33,6 +33,8 @@ type DefaultMenuActions = {
   openDiagnostics?: () => void;
   // Runs one of the page's commands (the feedback plugin's) in the app window focused last.
   runCommand: (id: string) => void;
+  // The same in the app window that has focus; nothing when none does.
+  runInFocused: (id: string) => void;
 };
 
 // The menu until a page sets its own: standard roles plus the few actions the shell owns.
@@ -59,15 +61,31 @@ export function defaultMenu(actions: DefaultMenuActions): MenuItemConstructorOpt
         },
       ]
     : [];
-  // The standard View menu without Reload: its Mod+R belongs to the page.
+  // The standard View menu without Reload (its Mod+R belongs to the page). Mod+=/-/0 change the
+  // documents' text size (the settings plugin's commands); zooming the window is on Mod+Alt.
+  // "Plus" needs Shift on most layouts, so each "=" has a hidden "Plus" twin.
+  const text = (label: string, accelerator: string, id: string): MenuItemConstructorOptions => ({
+    label,
+    accelerator,
+    click: () => actions.runInFocused(id),
+  });
   const view: MenuItemConstructorOptions = {
     label: "View",
     submenu: [
-      { role: "resetZoom" },
-      { role: "zoomIn" },
-      // Ctrl+Plus needs Shift on most layouts; macOS's menu takes Cmd+= by itself.
-      ...(isMac ? [] : [{ role: "zoomIn", accelerator: "Ctrl+=", visible: false } as const]),
-      { role: "zoomOut" },
+      text("Bigger Text", "CmdOrCtrl+=", "settings.textBigger"),
+      { ...text("Bigger Text", "CmdOrCtrl+Plus", "settings.textBigger"), visible: false },
+      text("Smaller Text", "CmdOrCtrl+-", "settings.textSmaller"),
+      text("Default Text Size", "CmdOrCtrl+0", "settings.textReset"),
+      { type: "separator" },
+      { role: "zoomIn", accelerator: "CmdOrCtrl+Alt+=" },
+      { role: "zoomIn", accelerator: "CmdOrCtrl+Alt+Plus", visible: false },
+      { role: "zoomOut", accelerator: "CmdOrCtrl+Alt+-" },
+      // No shortcut: Mod+Alt+0 is the editor's "Turn into text", and the resetZoom role would
+      // take Mod+0 back.
+      {
+        label: "Actual Size",
+        click: (_item, win) => (win as BrowserWindow | undefined)?.webContents.setZoomLevel(0),
+      },
       { type: "separator" },
       { role: "togglefullscreen" },
       ...(developer.length ? [] : [{ role: "toggleDevTools" } as const]),
