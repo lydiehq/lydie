@@ -1,8 +1,14 @@
 // Runs in the page being clipped (injected by the popup, see page/entry.ts): reads what a clip
-// needs and returns plain data. Defuddle finds the article; it strips scripts from the document it
-// is given, so it gets a copy and the page is left as it was. Defuddle may not fetch anything
-// (useAsync: false): a clip reads only the page in front of you.
+// needs and returns plain data. Defuddle finds the article in a prepared copy of the page
+// (snapshot.ts), so the page is left as it was. Defuddle may not fetch anything (useAsync:
+// false): a clip reads only the page in front of you.
 import Defuddle from "defuddle";
+
+import { markCodeLanguages } from "./code.ts";
+import { resolveImages } from "./images.ts";
+import { selectionHtml } from "./selection.ts";
+import { snapshotDocument } from "./snapshot.ts";
+import { absoluteUrl, resolveFragmentLinks, resolveLinks, withoutTracking } from "./urls.ts";
 
 export type PageData = {
   url: string;
@@ -22,31 +28,115 @@ export type PageData = {
 };
 
 export function extractPage(doc: Document): PageData {
-  const url = doc.location?.href ?? doc.URL;
-  const result = new Defuddle(doc.cloneNode(true) as Document, { url, useAsync: false }).parse();
+  const url = withoutTracking(doc.location?.href ?? doc.URL);
+  const base = doc.baseURI;
+  const jsonLd = readJsonLd(doc);
+  const selection = attempt(() => selectionHtml(doc), "");
+  const fallback = pageMetadata(doc, url, selection, jsonLd);
+  const result = attempt(() => new Defuddle(prepare(doc), { url, useAsync: false }).parse(), null);
+  if (!result) return fallback;
+  const contentHtml = finish(result.content, base);
   return {
-    url,
-    title: (result.title || doc.title).trim(),
-    site: result.site.trim(),
-    author: result.author.trim(),
-    published: result.published.trim(),
-    description: result.description.trim(),
-    image: absolute(result.image, doc.baseURI),
-    contentHtml: absolutise(result.content, doc.baseURI),
+    ...fallback,
+    title: titleOf(result.title.trim() || fallback.title, result.site.trim() || fallback.site),
+    site: result.site.trim() || fallback.site,
+    // Wikipedia's author is "Wikipedia": that is the site, not who wrote it.
+    author: authorOf(result.author.trim(), result.site.trim() || fallback.site),
+    published: result.published.trim() || fallback.published,
+    description: result.description.trim() || fallback.description,
+    image: absoluteUrl(result.image, base) || fallback.image,
+    contentHtml,
     wordCount: result.wordCount,
-    selectionHtml: absolutise(selectionHtml(doc), doc.baseURI),
-    jsonLd: readJsonLd(doc),
   };
 }
 
-function selectionHtml(doc: Document): string {
-  const selection = doc.getSelection();
-  if (!selection || selection.isCollapsed || !selection.toString().trim()) return "";
-  const box = doc.createElement("div");
-  for (let i = 0; i < selection.rangeCount; i++) {
-    box.append(selection.getRangeAt(i).cloneContents());
+// The copy Defuddle reads: shadow DOM in place, code blocks labelled with their language, one
+// full-size image per <img>, links absolute and without click tracking. Each step is optional.
+function prepare(doc: Document): Document {
+  const copy = attempt(() => snapshotDocument(doc), null) ?? (doc.cloneNode(true) as Document);
+  const body = copy.body;
+  if (body) {
+    attempt(() => markCodeLanguages(body), undefined);
+    attempt(() => resolveImages(body, doc.baseURI), undefined);
+    attempt(() => resolveLinks(body, doc.baseURI), undefined);
   }
-  return box.innerHTML;
+  return copy;
+}
+
+// After Defuddle: same-page links whose target was left out point back at the page. Parsing a
+// string is what a page's Trusted Types policy forbids, so this may fail; the HTML then stays as
+// Defuddle gave it.
+function finish(html: string, base: string): string {
+  if (!html) return "";
+  return attempt(() => {
+    const body = new DOMParser().parseFromString(html, "text/html").body;
+    resolveFragmentLinks(body, base);
+    return body.innerHTML;
+  }, html);
+}
+
+// "A post | Example" → "A post" when Example is the site; "… (Published 2022)", which the New
+// York Times adds to older stories, goes too.
+export function titleOf(title: string, site: string): string {
+  let out = title.replace(/\s*\(Published \d{4}\)$/, "");
+  if (site) {
+    const escaped = site.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const trimmed = out.replace(new RegExp(`\\s+[|\\-–—·•:]\\s+${escaped}$`, "i"), "");
+    if (trimmed.trim()) out = trimmed;
+  }
+  return out.trim();
+}
+
+function authorOf(author: string, site: string): string {
+  return author.toLowerCase() === site.toLowerCase() ? "" : author;
+}
+
+function attempt<T>(run: () => T, otherwise: T): T {
+  try {
+    return run();
+  } catch {
+    return otherwise;
+  }
+}
+
+function meta(doc: Document, ...names: string[]): string {
+  for (const name of names) {
+    const el = doc.querySelector(`meta[property="${name}"], meta[name="${name}"]`);
+    const value = el?.getAttribute("content")?.trim();
+    if (value) return value;
+  }
+  return "";
+}
+
+function datePublished(jsonLd: unknown[]): string {
+  for (const value of jsonLd) {
+    const date = (value as { datePublished?: unknown }).datePublished;
+    if (typeof date === "string" && date.trim()) return date.trim();
+  }
+  return "";
+}
+
+// What a bookmark needs, read without Defuddle: the fallback when it fails, and the values it
+// leaves empty.
+function pageMetadata(doc: Document, url: string, selection: string, jsonLd: unknown[]): PageData {
+  return {
+    url,
+    title: titleOf(
+      meta(doc, "og:title", "twitter:title") || doc.title.trim(),
+      meta(doc, "og:site_name", "application-name"),
+    ),
+    site: meta(doc, "og:site_name", "application-name"),
+    author: "",
+    published:
+      meta(doc, "article:published_time", "og:article:published_time", "datePublished") ||
+      datePublished(jsonLd),
+    description: meta(doc, "og:description", "description", "twitter:description"),
+    image: absoluteUrl(meta(doc, "og:image", "twitter:image"), doc.baseURI),
+    contentHtml: "",
+    wordCount: 0,
+    selectionHtml: selection,
+    jsonLd,
+  };
 }
 
 export function readJsonLd(doc: Document): unknown[] {
@@ -67,28 +157,4 @@ export function readJsonLd(doc: Document): unknown[] {
     }
   }
   return out;
-}
-
-function absolute(value: string, base: string): string {
-  if (!value) return "";
-  try {
-    return new URL(value, base).toString();
-  } catch {
-    return value;
-  }
-}
-
-// Links and images resolved against the page, so they still work from inside Lydie.
-export function absolutise(html: string, base: string): string {
-  if (!html) return "";
-  const doc = new DOMParser().parseFromString(html, "text/html");
-  for (const a of doc.querySelectorAll("a[href]")) {
-    a.setAttribute("href", absolute(a.getAttribute("href") ?? "", base));
-  }
-  for (const img of doc.querySelectorAll("img")) {
-    const src = img.getAttribute("src") || img.getAttribute("data-src") || "";
-    if (src) img.setAttribute("src", absolute(src, base));
-    img.removeAttribute("srcset");
-  }
-  return doc.body.innerHTML;
 }
