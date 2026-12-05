@@ -22,14 +22,12 @@ export const inboxCapture = defineOperation({
   id: "inbox.capture",
   summary: "Add to the inbox",
   description:
-    "Adds to the workspace's inbox, a top-level page named Inbox that is created when missing. " +
-    "Without a title the text is appended to the inbox as a list item (prefixed with `time`, " +
-    "e.g. 09:41, when given). With a title it becomes a page inside the inbox, with the text as " +
-    "its body, `url` as its Link property, `type` as its Type and `properties` as its other " +
-    "properties; the first titled capture turns the inbox into a collection with Link, Type, " +
-    "Site and Captured properties (unless it was a collection once and was turned back into a " +
-    "page). Needs only the inbox:write scope, so a capture-only token (a web clipper, an " +
-    "automation) cannot read or change anything else. Returns ids only, never content.",
+    "Adds to the workspace's inbox, a top-level page named Inbox (made when missing). Without a " +
+    "title the text is appended as a list item, after `time` (e.g. 09:41) when given. With a " +
+    "title it becomes a page in the inbox: the text as its body, `url` as its Link, `type` as " +
+    "its Type and `properties` as its other properties; the first one makes the inbox a " +
+    "collection. Needs only inbox:write, so a capture-only token (a web clipper, an " +
+    "automation) can't read or change anything else. Returns ids only.",
   input: z.object({
     workspaceId: WorkspaceId,
     markdown: z.string().trim().min(1).max(CAPTURE_MARKDOWN_MAX),
@@ -41,10 +39,7 @@ export const inboxCapture = defineOperation({
     type: CaptureType.optional().describe("What a titled capture is (its Type property)."),
     properties: Properties.refine((p) => Object.keys(p).length <= 32, "At most 32 properties")
       .optional()
-      .describe(
-        "More properties of a titled capture, by frontmatter key (e.g. Site, Author, " +
-          "Published). Link and Type come from `url` and `type`.",
-      ),
+      .describe("More properties, by frontmatter key (e.g. Site, Author, Published)."),
     time: z
       .string()
       .regex(/^\d{2}:\d{2}$/)
