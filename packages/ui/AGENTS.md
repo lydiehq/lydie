@@ -268,7 +268,7 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   | "date", the full date in a tooltip), details?, now? }; `formatTimelineTime`,
   `formatTimelineDate`. The settings plugin's Activity page uses it.
 - **Editor chrome** (`src/editor`, props only): EditorBubbleToolbar (v1's dark selection bar;
-  `colorMenu` goes after its buttons), ColorMenu (Notion's "A": a Menu of "Last used", "Text
+  an item `{ id, element }` places a control of its own, such as the colour menu, among the buttons), ColorMenu (Notion's "A": a Menu of "Last used", "Text
   colour" and "Background colour" sections of `ColorMenuOption`s, each a swatch drawn with the
   document colour tokens, the active ones checked; `onSelect(option)`),
   EditorToolbar (light top bar), BlockTypeSelect, LinkField, CommandList (the `/` and `[[` menus),

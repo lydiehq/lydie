@@ -75,7 +75,6 @@ export function BubbleMenu({ editor, docId, tabId }: Props) {
     }));
   // Without edit access there is no formatting: only what plugins offer for reading.
   if (readOnly) return actions.length > 0 ? <EditorBubbleToolbar items={actions} /> : null;
-  if (actions.length > 0) items.push("separator", ...actions);
   const option = ({ id, kind, color, label }: ColorAction): ColorMenuOption => ({
     id,
     kind,
@@ -84,23 +83,27 @@ export function BubbleMenu({ editor, docId, tabId }: Props) {
     isActive: state.colors[id],
   });
   const last = lastColorAction();
+  items.push({
+    id: "color",
+    element: (
+      <ColorMenu
+        text={textColorActions.map(option)}
+        background={backgroundColorActions.map(option)}
+        lastUsed={last ? option(last) : null}
+        // Mod-Shift-H applies the last used colour.
+        hotkeys={app.keyCaps("Mod+Shift+H")}
+        onSelect={(picked) =>
+          [...textColorActions, ...backgroundColorActions]
+            .find((action) => action.id === picked.id)
+            ?.run(editor)
+        }
+      />
+    ),
+  });
+  if (actions.length > 0) items.push("separator", ...actions);
   return (
     <EditorBubbleToolbar
       items={items}
-      colorMenu={
-        <ColorMenu
-          text={textColorActions.map(option)}
-          background={backgroundColorActions.map(option)}
-          lastUsed={last ? option(last) : null}
-          // Mod-Shift-H applies the last used colour.
-          hotkeys={app.keyCaps("Mod+Shift+H")}
-          onSelect={(picked) =>
-            [...textColorActions, ...backgroundColorActions]
-              .find((action) => action.id === picked.id)
-              ?.run(editor)
-          }
-        />
-      }
       blockTypes={blockTypeActions.map(({ id, label }) => ({ id, label }))}
       activeBlockType={state.blockType}
       onBlockTypeChange={(id) => blockTypeActions.find((a) => a.id === id)?.run(editor)}

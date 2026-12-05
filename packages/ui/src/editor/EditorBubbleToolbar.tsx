@@ -12,8 +12,6 @@ type Props = {
   blockTypes?: BlockTypeOption[];
   activeBlockType?: string;
   onBlockTypeChange?: (id: string) => void;
-  // After the formatting buttons, e.g. the colour menu.
-  colorMenu?: ReactNode;
   // Replaces the buttons, e.g. with an inline link field.
   children?: ReactNode;
   className?: string;
@@ -25,7 +23,6 @@ export function EditorBubbleToolbar({
   blockTypes,
   activeBlockType,
   onBlockTypeChange,
-  colorMenu,
   children,
   className,
 }: Props) {
@@ -51,6 +48,8 @@ export function EditorBubbleToolbar({
           {items.map((item, index) =>
             item === "separator" ? (
               <Separator key={`separator-${index}`} orientation="vertical" className="h-4" />
+            ) : "element" in item ? (
+              <Fragment key={item.id}>{item.element}</Fragment>
             ) : (
               <Button
                 key={item.id}
@@ -69,7 +68,6 @@ export function EditorBubbleToolbar({
               </Button>
             ),
           )}
-          {colorMenu}
         </>
       )}
     </div>

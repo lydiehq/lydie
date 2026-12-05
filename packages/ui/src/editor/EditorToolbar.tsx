@@ -1,4 +1,5 @@
 import { clsx } from "clsx";
+import { Fragment } from "react";
 import type { ReactNode } from "react";
 import { Toolbar } from "react-aria-components";
 
@@ -30,6 +31,8 @@ export function EditorToolbar({ items, end, className }: Props) {
               orientation="vertical"
               className="mx-1 h-6 w-px bg-gray-200"
             />
+          ) : "element" in item ? (
+            <Fragment key={item.id}>{item.element}</Fragment>
           ) : (
             <Button
               key={item.id}

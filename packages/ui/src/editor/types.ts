@@ -13,7 +13,10 @@ export type EditorToolbarAction = {
   onPress: () => void;
 };
 
-export type EditorToolbarItem = EditorToolbarAction | "separator";
+// A control of its own among the buttons, e.g. the colour menu.
+export type EditorToolbarElement = { id: string; element: ReactNode };
+
+export type EditorToolbarItem = EditorToolbarAction | EditorToolbarElement | "separator";
 
 export type BlockTypeOption = { id: string; label: string };
 
