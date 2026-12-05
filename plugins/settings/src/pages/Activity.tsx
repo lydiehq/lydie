@@ -1,4 +1,11 @@
-import { docPath, PageLink, useApp, useQuery, useWorkspace } from "@lydie/plugin-api";
+import {
+  actorsInActivityPath,
+  docPath,
+  PageLink,
+  useApp,
+  useQuery,
+  useWorkspace,
+} from "@lydie/plugin-api";
 import type { Activity, Actor } from "@lydie/plugin-api";
 import { useAccount } from "@lydie/plugin-api/hosted";
 import {
@@ -35,10 +42,12 @@ import type { ActorInfo, Person } from "../activity/actors.ts";
 import { describeActivity, formatRange, plural } from "../activity/describe.ts";
 import type { SentencePart } from "../activity/describe.ts";
 import {
+  addActors,
   addSeen,
   EVENT_GROUPS,
   eventGroups,
   hasFilters,
+  linkedFilters,
   NO_FILTERS,
   personOptions,
   toggle,
@@ -157,7 +166,15 @@ function useUndoableSessions(source: ActivitySource, workspaceId: string, me: st
   return { left, reload: () => setReloads((n) => n + 1) };
 }
 
-export function ActivityPage() {
+// `path`: `by/<ref>/…` (`activityPathFor`), from a link to someone's activity, such as a page's
+// "Who worked on this"; it sets the people filter, and changing the filters drops it.
+export function ActivityPage({
+  path = null,
+  navigate,
+}: {
+  path?: string | null;
+  navigate?: (path: string | null) => void;
+}) {
   const app = useApp();
   const workspace = useWorkspace();
   const workspaceId = workspace.workspaceId;
@@ -178,16 +195,31 @@ export function ActivityPage() {
     [memberRows],
   );
 
-  const [filters, setFilters] = useState<ActivityFilters>(NO_FILTERS);
+  const [filters, setFiltersState] = useState<ActivityFilters>(NO_FILTERS);
   const [search, setSearch] = useState("");
   useEffect(() => {
-    const timer = setTimeout(() => setFilters((f) => ({ ...f, search })), SEARCH_DELAY_MS);
+    const timer = setTimeout(() => setFiltersState((f) => ({ ...f, search })), SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
   }, [search]);
 
   // Everyone seen in any load, so filtering by someone keeps their option (and an agent's
   // sessions) in the list.
   const [seen, setSeen] = useState<readonly Actor[]>([]);
+
+  // Applied while rendering, so the first query is already the linked one.
+  const [appliedPath, setAppliedPath] = useState<string | null>(null);
+  if (path !== appliedPath) {
+    setAppliedPath(path);
+    const linked = linkedFilters(actorsInActivityPath(path), members, local);
+    if (linked) {
+      setFiltersState(linked.filters);
+      setSeen((s) => addActors(s, linked.actors));
+    }
+  }
+  const setFilters = (next: (f: ActivityFilters) => ActivityFilters) => {
+    setFiltersState(next);
+    if (path) navigate?.(null);
+  };
   const options = useMemo(() => personOptions(members, local, seen), [members, local, seen]);
   // One object per distinct query, so the list reloads only when the query changes.
   const queryKey = JSON.stringify(toQuery(workspaceId, filters, options, PAGE_SIZE));
@@ -286,7 +318,7 @@ export function ActivityPage() {
                 variant="secondary"
                 onPress={() => {
                   setSearch("");
-                  setFilters(NO_FILTERS);
+                  setFilters(() => NO_FILTERS);
                 }}
               >
                 Clear filters
@@ -356,6 +388,7 @@ function ActorIcon({ actor }: { actor: ActorInfo }) {
     return (
       <BotAvatar
         seed={actor.key}
+        mark={actor.mark}
         behalf={actor.behalf && { seed: actor.behalf.userId, image: actor.behalf.image }}
         size={20}
       />

@@ -1,4 +1,5 @@
-import { appName, parseActorRef } from "@lydie/plugin-api";
+import { appMark, appName, parseActorRef } from "@lydie/plugin-api";
+import type { AgentMark } from "@lydie/plugin-api/ui";
 
 export type Member = { name: string | null; image: string | null };
 export type Members = ReadonlyMap<string, Member>;
@@ -9,7 +10,12 @@ export type Author = {
   name: string;
   avatar:
     | { kind: "person"; seed: string; image: string | null }
-    | { kind: "agent"; seed: string; behalf: { seed: string; image: string | null } | null }
+    | {
+        kind: "agent";
+        seed: string;
+        mark: AgentMark | null;
+        behalf: { seed: string; image: string | null } | null;
+      }
     | { kind: "lydie" };
 };
 
@@ -30,6 +36,7 @@ export function authorOf(ref: string | null, members: Members): Author {
       avatar: {
         kind: "agent",
         seed: `agent:${actor.app.toLowerCase()}`,
+        mark: appMark(actor.app),
         // Only where someone else could have asked.
         behalf: members.size > 1 ? { seed: actor.onBehalfOf, image: person?.image ?? null } : null,
       },

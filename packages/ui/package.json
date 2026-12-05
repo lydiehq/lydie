@@ -15,6 +15,7 @@
   "scripts": {
     "test": "bun test",
     "generate:emoji": "bun scripts/build-emoji.ts",
+    "generate:icons": "bun scripts/build-icon-sets.ts",
     "typecheck": "bun check"
   },
   "dependencies": {

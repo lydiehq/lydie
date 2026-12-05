@@ -120,6 +120,3 @@ export function HostedOnly({ children, what }: { children: ReactNode; what: stri
     />
   );
 }
-
-// People are drawn the same everywhere: their picture, or their cut of the mark.
-export { Avatar } from "@lydie/plugin-api/ui";

@@ -23,10 +23,17 @@ Licence: AGPL-3.0-only.
 right of the page (document "actions" slot, first) with up to three faces, newest first, and a
 count of the rest. It shows only when someone besides you had a hand in the page: an agent, or
 another person (you alone, or the system alone, shows nothing). Pressed, a popover lists everyone:
-the avatar (`Avatar`, `BotAvatar` with the person an agent worked for, `LydieAvatar`; the
-activity log's seeds), the name ("Claude Code for Maya", the person only when several could have
-asked), what they did (`workOf`: "Created the page, edited, commented") and when; then "Version
-history" and "All activity" (Settings → Activity). In the button's pile agents go
+the avatar (`Avatar`, `BotAvatar` with the app's mark from `appMark` and the person an agent
+worked for, `LydieAvatar`; the activity log's seeds), the name ("Claude Code for Maya", the person
+only when several could have asked), what they did (`workOf`: "Created the page, edited,
+commented") and when; then "Version history" and "All activity" (Settings → Activity). Each row
+is a button that opens its detail in the same popover (`WhoDetail`, Back returns focus to the
+row): what they are as a badge, Person, App or Automatic, with a line or two (`aboutOf`: a
+member's role and email, whom an app works for and in how many sessions, a personal API token,
+file sync), each kind of work on the page with when they last did it (`Contributor.work`), and
+"All activity by …" (Settings → Activity filtered to the refs their rows carry,
+`Contributor.refs`, through `activityPathFor`) in place of the list's footer.
+In the button's pile agents go
 without the person badge. An agent that changed the page in the last two minutes, while it is the
 newest, has a pen circling its face ("Writing now"). Data: `activity.list` with `targetId`, read
 where the activity log reads it (a synced window through `account.callContract`, others on the

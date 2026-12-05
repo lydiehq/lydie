@@ -1,4 +1,4 @@
-import { useApp } from "@lydie/plugin-api";
+import { PersonAvatar, useApp } from "@lydie/plugin-api";
 import { useHostedQuery } from "@lydie/plugin-api/hosted";
 import type { Teamspace, TeamspaceRole, TeamspaceVisibility } from "@lydie/plugin-api/hosted";
 import {
@@ -22,7 +22,7 @@ import {
 import { useState } from "react";
 import type { FormEvent } from "react";
 
-import { Avatar, errorText, HostedOnly, useMembers, useRun } from "./shared.tsx";
+import { errorText, HostedOnly, useMembers, useRun } from "./shared.tsx";
 
 export const VISIBILITY: Record<TeamspaceVisibility, { label: string; help: string }> = {
   open: { label: "Open", help: "Every member can see it, read its pages and join" },
@@ -254,7 +254,7 @@ function TeamspaceDetails({
         <ul className="flex flex-col gap-1" aria-label="Teamspace members">
           {list.map((m) => (
             <li key={m.userId} className="flex items-center gap-2 text-sm">
-              <Avatar seed={m.userId} size={24} />
+              <PersonAvatar userId={m.userId} size={24} />
               <span className="min-w-0 grow truncate">{m.name || m.email}</span>
               {manages ? (
                 <>

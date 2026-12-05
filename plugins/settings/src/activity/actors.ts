@@ -1,5 +1,6 @@
-import { appName } from "@lydie/plugin-api";
+import { appMark, appName } from "@lydie/plugin-api";
 import type { Actor } from "@lydie/plugin-api";
+import type { AgentMark } from "@lydie/plugin-api/ui";
 
 export { appName };
 
@@ -21,6 +22,8 @@ export type ActorInfo = {
   onBehalfOf: string | null;
   // The same person for their avatar, as a badge on the agent's.
   behalf?: { userId: string; image: string | null } | null;
+  // An agent app's brand mark, when there is one.
+  mark?: AgentMark | null;
   // A person's avatar.
   userId: string | null;
   image: string | null;
@@ -59,6 +62,7 @@ export function describeActor(
         kind: "agent",
         key: `agent:${actor.app.toLowerCase()}`,
         name: appName(actor.app),
+        mark: appMark(actor.app),
         // Only where more than one person could have asked.
         onBehalfOf: members.size > 1 ? personName(actor.onBehalfOf) : null,
         behalf:

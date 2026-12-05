@@ -1,4 +1,4 @@
-import { useApp } from "@lydie/plugin-api";
+import { PersonAvatar, useApp } from "@lydie/plugin-api";
 import { useHostedQuery, useTeamspacesShown } from "@lydie/plugin-api/hosted";
 import type { Invitation, Member, WorkspaceRole } from "@lydie/plugin-api/hosted";
 import {
@@ -24,7 +24,6 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 
 import {
-  Avatar,
   errorText,
   HostedOnly,
   ROLE_LABELS,
@@ -176,7 +175,7 @@ function MemberDetails({
     <SettingsDetailsPanel
       title={member.name || member.email}
       description={member.email}
-      icon={<Avatar seed={member.userId} image={member.image} />}
+      icon={<PersonAvatar userId={member.userId} image={member.image} />}
       onClose={close}
       footer={
         <>
@@ -434,7 +433,7 @@ function Members({
           {sorted.map((m) => (
             <SettingsListItem
               key={m.userId}
-              icon={<Avatar seed={m.userId} image={m.image} />}
+              icon={<PersonAvatar userId={m.userId} image={m.image} />}
               title={`${m.name || m.email}${m.userId === me?.userId ? " (you)" : ""}`}
               meta={[m.email, ROLE_LABELS[m.role]]}
               selected={open?.userId === m.userId}

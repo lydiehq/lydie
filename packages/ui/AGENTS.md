@@ -20,7 +20,8 @@ nothing internal. `client/scripts/check-boundaries.ts` is authoritative and runs
 - Icons: MingCute (Apache-2.0, licence in `src/icons/MINGCUTE-LICENSE`), its default line style
   ("core-regular"). Add one to `src/icons/mingcute.tsx` by copying its `elements` from
   `@mingcute/icons` (`dist/styles/core-regular/<name>.js`); name it as `@mingcute/react` does
-  (`settings-3` → `Settings3Regular`). Do not add an icon package. Solid icons (`...Filled`,
+  (`settings-3` → `Settings3Regular`). Do not add an icon package. (Page icons are another
+  thing: every MingCute filled icon, generated and loaded lazily, under "Icon sets" below.) Solid icons (`...Filled`,
   core-filled) only where a filled glyph is the point, e.g. a selected state. `createIcon` is
   marked `/* @__NO_SIDE_EFFECTS__ */` and the package is `"sideEffects": ["**/*.css"]`, so a bundle
   only carries the icons it uses: keep every module free of import-time effects (or list it there).
@@ -125,7 +126,8 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   `renderCollaborationSelection`/`useUserColor`.
 - **Identity** (`src/identity`): the shape says what kind of thing it is (a person is a circle,
   a place a squircle), the drawing who it is (people and places get doodles, agents a sparkle,
-  Lydie its mark in its green). `Avatar` (a person: `seed` = their user id; their `image` if they have one,
+  Lydie its mark in its green). `Avatar` (a person: `seed` = their user id; their `image` if they have one (always pass it, lint
+  rule `lydie/person-avatar`; plugins draw people with plugin-api's `PersonAvatar`, which finds it),
   else `ScribbleIcon` on a circle; takes `style`), `SpaceIcon` (a workspace, teamspace or app:
   its `image` cut to the squircle in SVG if it has one, else `ScribbleIcon` on a squircle;
   workspaces are seeded by name, because a desktop folder's id in the switcher is not its
@@ -134,7 +136,9 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   96 px with "Choose a doodle" and "Draw your own"; props `seed`, `image`, `shape`, `title`,
   `description`, `onSave(image)` (a rejection keeps the editor open), `readOnly`; the
   account's avatar and a workspace's picture), `BotAvatar` (an agent: an MCP client, API token or the CLI;
-  `logo` if it has one, else a hand-drawn sparkle in a pen on the people's paper,
+  `logo` if it has one, else `mark` (one of `AGENT_MARKS`, `identity/agent-marks.ts`: Claude,
+  Cursor, Windsurf, Zed, Gemini, OpenCode, paths from Simple Icons, CC0; drawn in the brand's
+  colour on the people's paper, `data-agent-mark`), else a hand-drawn sparkle in a pen on that paper,
   `agentScribbleFor(seed)`, one of `AGENT_SCRIBBLES` (one sparkle, or a big and a small one), so it
   reads as a machine at 16 px and never passes for a person; `behalf` puts the person it worked
   for in a cut-out at the bottom right), `LydieAvatar` (the system: the white mark on the
@@ -154,6 +158,22 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   other outlines: `cutOutlinePieces` cuts any closed outline with the same true fillets,
   `cutEdge` is a band's edge curve, `SQUIRCLE_PATH` the 100-box squircle. `cutFor(seed)` gives
   one of eight turns and two of `CUT_COLORS` (the playground's mark-based avatars).
+- **Icon sets** (`src/icon-sets/`): libraries a page icon can come from, kept as text
+  `mingcute:pizza` or `mingcute:pizza:blue` (`setIcon(set, name, color?)` writes it,
+  `parseSetIcon(icon)` reads it; the name is not checked, an unknown one draws nothing). One set
+  so far, MingCute's filled icons (`ICON_SETS`; Apache-2.0, `src/icons/MINGCUTE-LICENSE`), in the
+  doodles' colours (`ICON_COLORS` is `DOODLE_COLORS`). `src/icon-sets/mingcute/` is written by
+  `bun run generate:icons` (`scripts/build-icon-sets.ts`, from the npm tarball; it runs `bun fmt`
+  on its output) and committed: `names.json` (the categories in the picker's order),
+  `shard-NNN.json` (the drawings, 16 icons each in that order) and `index.ts`. Nothing of it is in
+  the startup bundle: `loadIconSet(set)` loads the names (one chunk, about 12 kB gzip) and builds
+  `IconSetIndex` { categories, byName }, `loadSetIcon(set, name)` then the one shard that has it
+  (about 4 kB gzip). `SetIcon` ({ set, name, color?, size?, className? }) draws its box at once
+  and the drawing when it is here (`useSyncExternalStore` over `setIconBody`/`subscribeSetIcons`);
+  `setIconMarkup(body)` is the same as SVG markup, `searchSetIcons(index, query)` searches by the
+  start of a word (the name before the category), `setIconLabel("home-3")` is "Home 3". Icons
+  that cannot take a colour (gradients, a fixed fill) are left out. A second set is another
+  entry in `ICON_SETS` with its own generated folder.
 - **Doodles as icons** (`identity/doodles.ts`, `identity/Doodle.tsx`): `DOODLES`, 64 pen doodles
   (the avatars' ten, then things a page might be about; each a `Scribble` with `keywords` for
   search), drawn without paper in the text colour or one of `DOODLE_COLORS` (by name, classes that
@@ -167,11 +187,12 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   `emoji-data.json`, its own chunk, written from emojibase-data by `bun run generate:emoji`, which
   leaves out emoji newer than 15.1) and `searchEmoji(groups, query)` (words by their start, the
   name before the search words; a pasted emoji finds itself).
-- **IconPicker** (`components/IconPicker.tsx`): the content of an icon popover. Tabs "Doodles" (a
-  colour row and the 8 by 8 grid) and "Emoji" (the host's `suggested`, then every group, with
-  buttons that jump to a group); one search over both, the open tab's matches first. `value`,
-  `onPick(icon)` (the host closes), `onRecolor(icon)` (the current doodle in another colour; stays
-  open), `onRemove` (shows "Remove"). Only what is listed can be picked: Enter in the search takes
+- **IconPicker** (`components/IconPicker.tsx`): the content of an icon popover. Tabs "Icons" (a
+  colour row, the host's `suggestedIcons`, then the set's categories), "Emoji" (the host's
+  `suggested`, then every group, with buttons that jump to a group) and "Doodles" (the colour row
+  and the 8 by 8 grid); it opens on the kind the icon is, else Icons. One search over all three,
+  the open tab's matches first. `value`, `onPick(icon)` (the host closes), `onRecolor(icon)` (the
+  current icon or doodle in another colour; stays open), `onRemove` (shows "Remove"). Only what is listed can be picked: Enter in the search takes
   the first match, never the text. Built from React Aria, nothing home-made: `Autocomplete` over a
   `SearchField` and a `ListBox layout="grid"` with `ListBoxSection`/`Header` (focus stays in the
   search while the arrow keys move through the cells as laid out; Enter picks; Escape clears the

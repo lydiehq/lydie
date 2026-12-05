@@ -10,9 +10,11 @@ import {
   cellIndex,
   cellPos,
   cursorIndex,
+  firstLine,
   firstNonBlank,
   isChar,
   isSpace,
+  lastLine,
   lineAt,
   lineText,
   OBJECT,
@@ -33,6 +35,10 @@ import {
   yankLines,
 } from "./ranges.ts";
 import type { Register } from "./ranges.ts";
+import { sameKeys, startsWithKeys } from "./vimrc.ts";
+import type { KeyPress, MapMode, Mapping, VimConfig } from "./vimrc.ts";
+
+export type { KeyPress } from "./vimrc.ts";
 
 export type Mode = "normal" | "insert" | "visual" | "visual-line";
 
@@ -44,11 +50,19 @@ export type VimState = {
   insertStart: number | null;
   // The keys of a command not finished yet ("2d"), for the mode indicator.
   pending: string;
+  // What the last `:` command had to say.
+  message: string;
 };
 
 export const vimKey = new PluginKey<VimState>("vim");
 
-export const INITIAL: VimState = { mode: "normal", lines: null, insertStart: null, pending: "" };
+export const INITIAL: VimState = {
+  mode: "normal",
+  lines: null,
+  insertStart: null,
+  pending: "",
+  message: "",
+};
 
 export function applyVim(tr: Transaction, value: VimState, next: EditorState): VimState {
   let state = value;
@@ -98,8 +112,6 @@ export function cursorCell(state: EditorState): { from: number; to: number } | n
   return { from: cellPos(line, i), to: cellEnd(line, i) };
 }
 
-export type KeyPress = { key: string; ctrl?: boolean };
-
 // What needs the page laid out.
 export type Layout = {
   // One screen line up or down, keeping to the column `x` (the cursor's own when null).
@@ -117,9 +129,13 @@ export type VimHost = {
   redo(): void;
   // Nests or lifts the list items in the selection.
   indent(dir: 1 | -1): void;
-  run(command: "find" | "find-next" | "find-previous"): void;
+  run(command: "find" | "find-next" | "find-previous" | "close"): void;
   layout: Layout | null;
   mac: boolean;
+  // What the person's vimrc asks for; read on every key, so a change needs no reload.
+  config(): VimConfig;
+  now(): number;
+  clipboard: { write(text: string): void } | null;
 };
 
 // What every editor shares, as in Vim: yank in one page, put in another.
@@ -127,9 +143,24 @@ export type Shared = {
   register: Register | null;
   lastFind: CharFind | null;
   lastChange: { keys: KeyPress[]; insert: Slice | null } | null;
+  // The system clipboard's text as last written or read, to tell when something else changed it.
+  clipboard: string | null;
 };
 
-export const createShared = (): Shared => ({ register: null, lastFind: null, lastChange: null });
+export const createShared = (): Shared => ({
+  register: null,
+  lastFind: null,
+  lastChange: null,
+  clipboard: null,
+});
+
+// What was copied outside Vim becomes the register, as with Vim's `clipboard=unnamed`.
+export function adoptClipboard(shared: Shared, text: string) {
+  if (text === "" || text === shared.clipboard) return;
+  shared.clipboard = text;
+  const linewise = text.endsWith("\n");
+  shared.register = { text: linewise ? text.slice(0, -1) : text, slice: null, linewise };
+}
 
 type Operator = "d" | "c" | "y" | ">" | "<";
 
@@ -151,6 +182,13 @@ export class Vim {
   private awaitInsert = false;
   // Commands on a visual selection are not what `.` repeats.
   private inVisual = false;
+  // The `:` line being typed, without the colon.
+  private command = "";
+  private message = "";
+  // The keys so far of a mapping that needs more, and when the last one came.
+  private held: KeyPress[] = [];
+  private heldAt = 0;
+  private depth = 0;
 
   constructor(
     private host: VimHost,
@@ -163,12 +201,107 @@ export class Vim {
 
   // True when the key was Vim's: the editor must not act on it as well.
   key(press: KeyPress): boolean {
+    const config = this.host.config();
+    const now = this.host.now();
+    if (now - this.heldAt > config.timeoutlen) this.settle();
+    this.heldAt = now;
+    const mode = this.mapMode();
+    const maps = mode ? config.maps[mode] : [];
+    if (maps.length === 0 && this.held.length === 0) return this.raw(press);
+    const keys = this.held.concat(press);
+    if (maps.some((map) => map.lhs.length > keys.length && startsWithKeys(map.lhs, keys))) {
+      this.held = keys;
+      // Insert mode types the keys while it waits; a mapping that completes takes them back.
+      if (mode === "i") return false;
+      this.showPending();
+      return true;
+    }
+    const exact = maps.find((map) => sameKeys(map.lhs, keys));
+    if (exact) {
+      const typed = this.held;
+      this.held = [];
+      if (mode === "i" && !this.untype(typed)) return this.raw(press);
+      this.run(exact);
+      this.showPending();
+      return true;
+    }
+    if (this.held.length === 0) return this.raw(press);
+    this.settle();
+    return this.key(press);
+  }
+
+  // The held keys turned out not to start a longer mapping: they are a shorter one, or themselves.
+  private settle() {
+    const held = this.held;
+    if (held.length === 0) return;
+    this.held = [];
+    const mode = this.mapMode();
+    const exact = mode && this.host.config().maps[mode].find((map) => sameKeys(map.lhs, held));
+    if (mode === "i") {
+      if (exact && this.untype(held)) this.run(exact);
+      return;
+    }
+    if (exact) return this.run(exact);
+    this.raw(held[0]!);
+    for (const press of held.slice(1)) this.key(press);
+  }
+
+  private mapMode(): MapMode | null {
+    const mode = this.mode();
+    if (mode === "insert") return "i";
+    // A key that waits for a character (f, r, the : line) takes it as typed.
+    if (this.prefix !== "") return null;
+    if (mode !== "normal") return "v";
+    return this.op ? "o" : "n";
+  }
+
+  private untype(keys: KeyPress[]): boolean {
+    if (keys.length === 0) return true;
+    const typed = keys.map((press) => press.key).join("");
+    const state = this.host.state();
+    const { $head, empty } = state.selection;
+    const offset = $head.parentOffset - typed.length;
+    if (!empty || offset < 0) return false;
+    if ($head.parent.textBetween(offset, $head.parentOffset) !== typed) return false;
+    this.host.dispatch(state.tr.delete($head.pos - typed.length, $head.pos));
+    return true;
+  }
+
+  private run(map: Mapping) {
+    // A mapping that maps to itself would never end.
+    if (this.depth >= 20) return;
+    this.depth++;
+    try {
+      for (const press of map.rhs) {
+        if (map.remap) this.key(press);
+        else this.feed(press);
+      }
+    } finally {
+      this.depth--;
+    }
+  }
+
+  // A key from a mapping, which the editor never sees: insert mode's text is typed here.
+  private feed(press: KeyPress) {
+    if (press.key === "Escape") return void this.escape();
+    if (this.raw(press) || press.ctrl || !isChar(press.key)) return;
+    const state = this.host.state();
+    if (modeOf(state) === "insert") this.host.dispatch(state.tr.insertText(press.key));
+  }
+
+  private raw(press: KeyPress): boolean {
     const mode = this.mode();
     const escape =
       press.key === "Escape" ||
       (press.ctrl === true && (press.key === "[" || (this.host.mac && press.key === "c")));
     if (mode === "insert") return escape && press.key !== "Escape" ? this.escape() : false;
+    this.message = "";
     if (escape) return this.escape();
+    if (this.prefix === ":") {
+      this.commandKey(press);
+      this.showPending();
+      return true;
+    }
     if (press.ctrl && !(press.key === "r" || (this.host.mac && "du".includes(press.key)))) {
       return false;
     }
@@ -187,7 +320,9 @@ export class Vim {
   escape(): boolean {
     const mode = this.mode();
     if (mode === "insert") return this.leaveInsert();
-    const pending = this.count !== "" || this.op !== null || this.prefix !== "";
+    const pending =
+      this.count !== "" || this.op !== null || this.prefix !== "" || this.held.length > 0;
+    this.held = [];
     this.reset();
     if (mode === "normal") {
       this.showPending();
@@ -199,9 +334,50 @@ export class Vim {
     return true;
   }
 
-  // ---- State
+  private commandKey(press: KeyPress) {
+    if (press.key === "Enter") {
+      const command = this.command.trim();
+      this.done();
+      return this.ex(command);
+    }
+    if (press.key === "Backspace") {
+      if (this.command === "") return this.done();
+      this.command = this.command.slice(0, -1);
+      return;
+    }
+    if (!press.ctrl && isChar(press.key)) this.command += press.key;
+  }
+
+  private ex(command: string) {
+    const { doc } = this.host.state();
+    const name = command.replace(/!$/, "");
+    if (name === "") return;
+    if (/^\d+$/.test(name) || name === "$") {
+      const first = firstLine(doc);
+      const line =
+        name === "$"
+          ? lastLine(doc)
+          : first && (lineSteps(doc, first, 1, Math.min(Number(name), 99999) - 1) ?? first);
+      if (line) this.move(firstNonBlank(line));
+      return;
+    }
+    const writes = /^(w|write|up|update|wa|wall)$/.test(name);
+    const quits = /^(q|quit|clo|close|bd|bdelete)$/.test(name);
+    if (writes) this.message = "Pages save as you type";
+    else if (quits || /^(wq|x|xit)$/.test(name)) this.host.run("close");
+    else if (!/^(noh|nohlsearch)$/.test(name)) this.message = `Not a command: ${command}`;
+  }
+
+  private store(register: Register) {
+    this.shared.register = register;
+    if (!this.host.config().clipboard) return;
+    const text = register.linewise ? `${register.text}\n` : register.text;
+    this.shared.clipboard = text;
+    this.host.clipboard?.write(text);
+  }
 
   private reset() {
+    this.command = "";
     this.count = "";
     this.op = null;
     this.prefix = "";
@@ -221,9 +397,10 @@ export class Vim {
 
   private showPending() {
     const state = this.host.state();
-    const pending = `${this.op ? `${this.op.count ?? ""}${this.op.key}` : ""}${this.count}${this.prefix}`;
-    if (vimKey.getState(state)?.pending === pending) return;
-    this.host.dispatch(state.tr.setMeta(vimKey, { pending }));
+    const pending = `${this.op ? `${this.op.count ?? ""}${this.op.key}` : ""}${this.count}${this.prefix}${this.command}${this.held.map((press) => press.key).join("")}`;
+    const shown = vimKey.getState(state);
+    if (shown?.pending === pending && shown.message === this.message) return;
+    this.host.dispatch(state.tr.setMeta(vimKey, { pending, message: this.message }));
   }
 
   private takeCount(): number | null {
@@ -246,8 +423,6 @@ export class Vim {
     }
     return false;
   }
-
-  // ---- Transactions
 
   private normalAt(tr: Transaction, pos: number): Transaction {
     const at = Math.max(0, Math.min(pos, tr.doc.content.size));
@@ -292,8 +467,6 @@ export class Vim {
     this.host.dispatch(this.normalAt(state.tr, pos));
     return true;
   }
-
-  // ---- Motions
 
   // A motion's target, null when it cannot move, undefined when the key is no motion.
   private target(key: string, pos: number, op: boolean): Target | null | undefined {
@@ -342,8 +515,6 @@ export class Vim {
     const end = Math.max(from, target.pos);
     return { from: start, to: target.inclusive ? endOfCell(doc, end) : end, linewise: false };
   }
-
-  // ---- Normal mode
 
   private normal(key: string) {
     const state = this.host.state();
@@ -394,7 +565,7 @@ export class Vim {
       this.count += key;
       return;
     }
-    if (key === "g" || key === "z" || "fFtT".includes(key)) {
+    if (key === "g" || key === "z" || "fFtT".includes(key) || (key === ":" && !this.op)) {
       this.prefix = key;
       return;
     }
@@ -571,22 +742,23 @@ export class Vim {
     if (range.linewise) {
       const lines = lineRange(doc, range.from, range.to);
       if (!lines) return this.done();
-      this.shared.register = yankLines(doc, lines);
+      this.store(yankLines(doc, lines));
       if (op === "y") {
         // The cursor stays, or goes up to the first line taken.
         const top = Math.min(range.from, range.to);
         if (top < cursor) this.move(this.lineStart(doc, top));
         return this.done();
       }
-      if (op === "d")
-        this.change(this.normalAt(tr, this.lineStart(tr.doc, deleteLines(tr, lines))));
-      else this.change(this.insertAt(tr, clearLines(tr, lines)));
+      if (op === "d") {
+        const at = deleteLines(tr, lines);
+        this.change(this.normalAt(tr, this.lineStart(tr.doc, at)));
+      } else this.change(this.insertAt(tr, clearLines(tr, lines)));
       return this.done(true);
     }
     const from = Math.min(range.from, range.to);
     const to = Math.max(range.from, range.to);
     if (from === to && op !== "c") return this.done();
-    if (from < to) this.shared.register = yankChars(doc, from, to);
+    if (from < to) this.store(yankChars(doc, from, to));
     if (op === "y") {
       this.move(from);
       return this.done();
@@ -691,7 +863,7 @@ export class Vim {
     this.replaying = true;
     try {
       this.reset();
-      for (const press of last.keys) this.key(press);
+      for (const press of last.keys) this.raw(press);
       const state = this.host.state();
       if (vimKey.getState(state)?.mode === "insert") {
         if (last.insert) this.host.dispatch(state.tr.replaceSelection(last.insert));
@@ -732,11 +904,11 @@ export class Vim {
       case "d":
       case "x":
         if (selection.empty) break;
-        this.shared.register = {
+        this.store({
           text: doc.textBetween(selection.from, selection.to, "\n"),
           slice: selection.content(),
           linewise: selection instanceof NodeSelection && selection.node.isBlock,
-        };
+        });
         if (key !== "y") this.change(state.tr.deleteSelection().scrollIntoView());
         break;
       case "o":
@@ -757,8 +929,6 @@ export class Vim {
     }
     return this.done();
   }
-
-  // ---- Visual modes
 
   // The cells the selection's two ends are on.
   private visualEnds(state: EditorState, mode: Mode): { anchor: number; head: number } {
@@ -912,7 +1082,7 @@ export class Vim {
         if (range.linewise) {
           const lines = lineRange(doc, range.from, range.to);
           if (!lines) return this.done();
-          this.shared.register = yankLines(doc, lines);
+          this.store(yankLines(doc, lines));
           if (register.linewise) {
             // Put under the selection first: what is over it keeps its positions.
             at = putLines(tr, register, range.to, false);
@@ -924,7 +1094,7 @@ export class Vim {
           }
         } else {
           if (range.to > range.from) {
-            this.shared.register = yankChars(doc, range.from, range.to);
+            this.store(yankChars(doc, range.from, range.to));
             tr.delete(range.from, range.to);
           }
           at = register.linewise
