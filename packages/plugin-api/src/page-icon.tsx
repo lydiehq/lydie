@@ -1,6 +1,7 @@
 // Page icons and covers are frontmatter properties, so a vault stays readable elsewhere:
-//   icon: "🚀"                  an emoji (or any short text), or one of our doodles:
-//                                `doodle:star`, in a colour `doodle:star:blue`
+//   icon: "🚀"                  an emoji (or any short text), an icon from a set:
+//                                `mingcute:pizza`, in a colour `mingcute:pizza:blue`, or one of
+//                                our doodles: `doodle:star`, `doodle:star:blue`
 //   cover: "banner.png"          an attachment file name, an http(s) URL, a colour (`blue`, see
 //                                COVER_COLORS, or a hex such as "#e8d5c4") or a gradient
 //                                (`gradient:dusk`, see COVER_GRADIENTS)
@@ -14,8 +15,14 @@ import {
   DoodleIcon,
   doodleMarkup,
   GitHubIcon,
+  ICON_COLORS,
   LinkRegular,
+  loadSetIcon,
   parseDoodleIcon,
+  parseSetIcon,
+  SetIcon,
+  setIconBody,
+  setIconMarkup,
 } from "@lydie/ui";
 import { useMemo } from "react";
 
@@ -95,8 +102,8 @@ export function pageCoverOf(
   };
 }
 
-// A page's icon as it is drawn: the emoji as text, a doodle as its drawing, as tall as the text
-// around it unless `size` (px) is given.
+// A page's icon as it is drawn: the emoji as text, a set's icon or a doodle as its drawing, as
+// tall as the text around it unless `size` (px) is given.
 export function PageIcon({
   icon,
   size,
@@ -104,9 +111,20 @@ export function PageIcon({
 }: {
   icon: string;
   size?: number;
-  // For the doodle's drawing, e.g. `size-full` to fill an icon box.
+  // For the drawing, e.g. `size-full` to fill an icon box.
   className?: string;
 }) {
+  const fromSet = parseSetIcon(icon);
+  if (fromSet)
+    return (
+      <SetIcon
+        set={fromSet.set}
+        name={fromSet.name}
+        color={fromSet.color}
+        className={className}
+        {...(size === undefined ? {} : { size })}
+      />
+    );
   const doodle = parseDoodleIcon(icon);
   if (!doodle) return icon;
   return (
@@ -119,8 +137,26 @@ export function PageIcon({
   );
 }
 
+// So a drawing that arrives late does not replace a newer icon.
+const filling = new WeakMap<HTMLElement, string>();
+
 // The same into an element, where React does not draw (an editor decoration).
 export function fillPageIcon(element: HTMLElement, icon: string): void {
+  filling.set(element, icon);
+  const fromSet = parseSetIcon(icon);
+  if (fromSet) {
+    element.classList.add(ICON_COLORS[fromSet.color]);
+    const body = setIconBody(fromSet.set, fromSet.name);
+    element.innerHTML = setIconMarkup(body ?? "");
+    if (body === undefined)
+      void loadSetIcon(fromSet.set, fromSet.name).then(
+        (loaded) => {
+          if (loaded && filling.get(element) === icon) element.innerHTML = setIconMarkup(loaded);
+        },
+        () => {},
+      );
+    return;
+  }
   const doodle = parseDoodleIcon(icon);
   if (!doodle) {
     element.textContent = icon;
@@ -273,7 +309,7 @@ export function useIsDatabase(id: string | null | undefined): boolean {
   return useDatabaseIds(Boolean(id)).has(id ?? "");
 }
 
-// A page icon (emoji or doodle) when set; otherwise a page with lines of text, a shorter page with another
+// A page icon (emoji, a set's icon or a doodle) when set; otherwise a page with lines of text, a shorter page with another
 // popping out behind when it has pages inside (`hasChildren`, the tree), and with `id`, a small
 // table for a database. `className` sizes the box the icon is centred in.
 export function DocIcon({
