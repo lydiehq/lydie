@@ -27,8 +27,6 @@
       "hono": "^4.13.23",
       "motion": "^14.14.0",
       "oxfmt": "^0.78.0",
-      "oxlint": "^1.95.0",
-      "oxlint-tsgolint": "^7.0.2009",
       "react": "^19.3.1",
       "react-aria": "^3.53.1",
       "react-aria-components": "^1.22.1",
@@ -45,8 +43,8 @@
   "scripts": {
     "dev:web": "bun --filter=@lydie/web dev",
     "dev:desktop": "bun --filter=@lydie/desktop dev",
-    "lint": "oxlint --type-aware",
-    "lint:fix": "oxlint --type-aware --fix",
+    "lint": "bun scripts/lint.ts",
+    "lint:fix": "bun scripts/lint.ts --fix",
     "format": "bun fmt",
     "format:check": "bun fmt --check",
     "typecheck": "bun check --no-script -p tsconfig.json && bun --filter='*' typecheck",
@@ -64,8 +62,6 @@
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
     "oxfmt": "catalog:",
-    "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "typescript": "catalog:"
   }
 }

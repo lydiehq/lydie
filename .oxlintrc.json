@@ -1,5 +1,4 @@
 {
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
   "extends": ["./oxlint-base.json"],
   "ignorePatterns": ["**/dist/**", "**/out/**", "**/node_modules/**", "**/public/**", "**/*.d.ts"],
   "plugins": [],

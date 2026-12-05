@@ -13,12 +13,24 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 let counter = 0;
 
+// Bun releases before 1.4.6 have no linter; CI runs this file again on one that does.
+const describeLint = describe.skipIf(Bun.semver.order(Bun.version, "1.4.6") < 0);
+
 // Lints one JSX snippet with the real config and returns how often the rule fired.
 async function violations(jsx: string, rule = "icon-button-tooltip") {
   const file = join(dir, `case-${counter++}.tsx`);
   writeFileSync(file, `export const element = (\n${jsx}\n);\n`);
   const proc = Bun.spawn(
-    ["bunx", "oxlint", "-c", join(clientRoot, ".oxlintrc.json"), "--format", "json", file],
+    [
+      process.execPath,
+      "lint",
+      "--no-script",
+      "-c",
+      join(clientRoot, ".oxlintrc.json"),
+      "--format",
+      "json",
+      file,
+    ],
     { cwd: clientRoot, stdout: "pipe", stderr: "pipe" },
   );
   const out = await new Response(proc.stdout).text();
@@ -27,7 +39,7 @@ async function violations(jsx: string, rule = "icon-button-tooltip") {
   return diagnostics.filter((d) => d.code === `lydie(${rule})`).length;
 }
 
-describe("lydie/icon-button-tooltip", () => {
+describeLint("lydie/icon-button-tooltip", () => {
   it("accepts buttons that say what they do", async () => {
     const ok = [
       `<Button>Save</Button>`,
@@ -63,7 +75,7 @@ describe("lydie/icon-button-tooltip", () => {
   });
 });
 
-describe("lydie/person-avatar", () => {
+describeLint("lydie/person-avatar", () => {
   it("accepts avatars that can show a picture", async () => {
     const ok = [
       `<Avatar seed={id} image={user.image} />`,

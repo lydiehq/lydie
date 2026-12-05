@@ -7,6 +7,7 @@ import {
   formatKeybinding,
   fuzzyScore,
   prefetchDoc,
+  selectionActions,
   useActiveTab,
   useContributions,
   useQuery,
@@ -15,11 +16,20 @@ import type {
   CommandChoice,
   CommandChoices,
   CommandInfo,
+  Document,
   DocumentMenuItemDef,
   DocumentRef,
+  DocumentSelection,
+  DocumentSelectionAction,
   SearchHit,
 } from "@lydie/plugin-api";
-import { CheckRegular, ConfirmDialog, PickerDialog, RightRegular } from "@lydie/ui";
+import {
+  CheckRegular,
+  ConfirmDialog,
+  DocumentsRegular,
+  PickerDialog,
+  RightRegular,
+} from "@lydie/ui";
 import type { PickerItem } from "@lydie/ui";
 import { useDeferredValue, useEffect, useState, useSyncExternalStore } from "react";
 
@@ -51,16 +61,22 @@ export function Confirms() {
 
 const DOC_PREFIX = "doc:";
 const MENU_PREFIX = "menu:";
+const SELECTION_PREFIX = "selection:";
 // fuzzyScore adds 300 when the title contains the query; below that a command is a loose
 // subsequence match and ranks under the documents.
 const STRONG_MATCH = 200;
 
-// The document the palette acts on (its pill), and its menu's items that apply to it.
-type PaletteContext = {
-  doc: DocumentRef;
-  deleted: boolean;
-  menu: readonly (DocumentMenuItemDef & { pluginId: string })[];
-};
+// What the palette acts on (its pill): the documents selected in a list, or the open document
+// with its menu's items that apply to it.
+type PaletteContext =
+  | { kind: "selection"; selection: DocumentSelection; actions: readonly DocumentSelectionAction[] }
+  | {
+      kind: "document";
+      doc: DocumentRef;
+      deleted: boolean;
+      properties: Document["properties"];
+      menu: readonly (DocumentMenuItemDef & { pluginId: string })[];
+    };
 
 const menuItemId = (m: { pluginId: string; id: string }) => `${MENU_PREFIX}${m.pluginId}:${m.id}`;
 
@@ -153,14 +169,21 @@ const groupRank = (group: string) => {
   return index === -1 ? GROUP_ORDER.length : index;
 };
 
-// The actions on the context's document, like Linear's on the issue in its pill: plugin commands,
-// then its menu's items, then the operations (ending with the destructive ones). Delete or
-// Restore, whichever applies.
+// The actions on the context, like Linear's on the issue in its pill. A selection: what its
+// list's menu offers. A document: plugin commands, then its menu's items, then the operations
+// (ending with the destructive ones); Delete or Restore, whichever applies.
 function contextItems(
   all: readonly CommandInfo[],
   context: PaletteContext,
   item: (c: CommandInfo) => PickerItem,
 ): PickerItem[] {
+  if (context.kind === "selection") {
+    return context.actions.map((a) => ({
+      id: `${SELECTION_PREFIX}${a.id}`,
+      title: a.paletteTitle ?? a.label,
+      icon: a.icon ?? <RightRegular />,
+    }));
+  }
   const commands = all.filter(
     (c) =>
       c.scope === "document" && c.id !== (context.deleted ? "op.doc.delete" : "op.doc.restore"),
@@ -263,25 +286,50 @@ function paletteItems(
   ];
 }
 
-// The open document as the palette's context, until its pill is removed.
+// The palette's context: the selected documents first, then the open document. Removing the pill
+// moves on to the next, then to none.
 function usePaletteContext() {
+  const { app } = useHostInternal();
   const tab = useActiveTab();
-  const [removed, setRemoved] = useState(false);
-  const docId = removed ? null : docIdOf(tab?.path);
+  const [removed, setRemoved] = useState<readonly PaletteContext["kind"][]>([]);
+  const selection = useSyncExternalStore(
+    app.documentSelection.subscribe,
+    app.documentSelection.get,
+  );
+  const docId = docIdOf(tab?.path);
   const row = useQuery("doc.get", docId ? { id: docId } : null).data[0]?.document;
   const menu = useContributions("documentMenu");
-  const remove = () => setRemoved(true);
-  if (!row) return { context: null, properties: null, remove };
-  const doc: DocumentRef = { id: row.id, title: row.title, parentId: row.parentId };
-  const context: PaletteContext = {
-    doc,
-    deleted: row.deletedAt !== null,
-    menu: menu
-      .filter((m) => !m.when || m.when(doc))
-      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
-  };
-  return { context, properties: row.properties, remove };
+  const contexts: PaletteContext[] = [];
+  if (selection) {
+    contexts.push({
+      kind: "selection",
+      selection,
+      actions: selectionActions(selection, menu, app),
+    });
+  }
+  if (row) {
+    const doc: DocumentRef = { id: row.id, title: row.title, parentId: row.parentId };
+    contexts.push({
+      kind: "document",
+      doc,
+      deleted: row.deletedAt !== null,
+      properties: row.properties,
+      menu: menu
+        .filter((m) => !m.when || m.when(doc))
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+    });
+  }
+  const context = contexts.find((c) => !removed.includes(c.kind)) ?? null;
+  return { context, remove: () => context && setRemoved([...removed, context.kind]) };
 }
+
+const contextPill = (context: PaletteContext) =>
+  context.kind === "selection"
+    ? { label: `${context.selection.docs.length} documents`, icon: <DocumentsRegular /> }
+    : {
+        label: context.doc.title || "Untitled",
+        icon: <DocIcon id={context.doc.id} properties={context.properties} />,
+      };
 
 function CommandPalette({ close }: { close: () => void }) {
   const host = useHostInternal();
@@ -293,7 +341,7 @@ function CommandPalette({ close }: { close: () => void }) {
   const nested = commands.find((c) => c.id === nestedId && c.choices) ?? null;
   const docs = useDocumentHits(nested ? "" : text);
   const choices = useChoices(nested?.choices ?? null, text);
-  const { context, properties, remove } = usePaletteContext();
+  const { context, remove } = usePaletteContext();
   const back = () => {
     setNestedId(null);
     setQuery("");
@@ -342,13 +390,7 @@ function CommandPalette({ close }: { close: () => void }) {
       isLoading={docs.isLoading}
       height="fixed"
       emptyText={query.trim() ? "No commands or documents" : "No commands"}
-      context={
-        context && {
-          label: context.doc.title || "Untitled",
-          icon: <DocIcon id={context.doc.id} properties={properties} />,
-          onRemove: remove,
-        }
-      }
+      context={context && { ...contextPill(context), onRemove: remove }}
       onClose={close}
       onSelect={(item, event) => {
         if (commands.find((c) => c.id === item.id)?.choices) {
@@ -360,9 +402,12 @@ function CommandPalette({ close }: { close: () => void }) {
         if (item.id.startsWith(DOC_PREFIX)) {
           const mode = host.app.modeFor({ ...event, button: 0 });
           host.app.openDoc(item.id.slice(DOC_PREFIX.length), { mode });
-        } else if (item.id.startsWith(MENU_PREFIX)) {
-          const entry = context?.menu.find((m) => menuItemId(m) === item.id);
-          if (entry) void entry.run(context!.doc, host.app);
+        } else if (context?.kind === "selection" && item.id.startsWith(SELECTION_PREFIX)) {
+          const id = item.id.slice(SELECTION_PREFIX.length);
+          void context.actions.find((a) => a.id === id)?.run();
+        } else if (context?.kind === "document" && item.id.startsWith(MENU_PREFIX)) {
+          const entry = context.menu.find((m) => menuItemId(m) === item.id);
+          if (entry) void entry.run(context.doc, host.app);
         } else void host.app.runCommand(item.id);
       }}
     />

@@ -1,4 +1,4 @@
-// Lydie's own lint rules, loaded by oxlint as a JS plugin (`jsPlugins` in .oxlintrc.json).
+// Lydie's own lint rules, loaded by `bun lint` as a JS plugin (`jsPlugins` in .oxlintrc.json).
 //
 // lydie/person-avatar: see `personAvatar` below.
 //
@@ -12,7 +12,7 @@
 // "Only an icon" is read from the JSX: at least one icon element and no text. Content the rule
 // cannot see into (`{children}`, another component) counts as text.
 
-// The parts of the ESTree JSX nodes the rule reads; oxlint passes plain ESTree objects.
+// The parts of the ESTree JSX nodes the rule reads; the linter passes plain ESTree objects.
 type Node = {
   type: string;
   parent?: Node;

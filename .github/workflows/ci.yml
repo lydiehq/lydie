@@ -41,9 +41,6 @@ jobs:
         run: bun install --frozen-lockfile
 
       # Each check runs even when an earlier one failed, so one run reports every problem.
-      - name: Lint
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: bun run lint
       - name: Format
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run format:check
@@ -60,34 +57,18 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run check:generated
 
-  # `bun lint` reads our oxlint config and runs the same rules, but is only in Bun's canary builds,
-  # which are rebuilt in place. It runs here for comparison and never fails the workflow; once a
-  # Bun release has it, it replaces oxlint in `lint` and this job goes.
-  bun-lint-canary:
-    name: bun lint (canary, advisory)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
+      # `bun lint` is only in Bun's canary builds, so the lint steps come last, on canary. Once
+      # BUN_VERSION has it, they run with the rest and this setup step goes.
       - uses: oven-sh/setup-bun@v2
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         with:
           bun-version: canary
-
-      - uses: actions/cache@v6
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-          restore-keys: bun-${{ runner.os }}-
-
-      # Types come from node_modules, so the type-aware rules need the install.
-      - run: bun install --frozen-lockfile
-      - run: bun --revision
-      - name: bun lint
-        run: bun lint --type-aware --no-script
+      - name: Lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun --revision && bun run lint
+      - name: Lint rule tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun test ./scripts/oxlint-plugin.test.ts
 
   windows-tests:
     name: Unit tests (Windows)
