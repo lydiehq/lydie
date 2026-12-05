@@ -1,5 +1,5 @@
 // The toolbar popup: what the page will be saved as (type, title, properties, the start of the
-// body), and one button that adds it to the inbox.
+// body), and a button that adds it to the inbox (or copies it as Markdown).
 import type { CaptureType } from "@lydie/contract";
 import { htmlToMarkdown } from "@lydie/editor/html";
 import {
@@ -17,6 +17,8 @@ import { buildClip, TYPE_LABELS, typesFor } from "../clip/build.ts";
 import type { Connection } from "../connection.ts";
 import { capture } from "../connection.ts";
 import { loadConnection } from "../storage.ts";
+import { settledClipText } from "./copy-action.ts";
+import { CopyAsMarkdown } from "./CopyButton.tsx";
 import { useSettledPage } from "./settled-page.ts";
 import { readActiveTab } from "./tab.ts";
 import type { TabRead } from "./tab.ts";
@@ -186,6 +188,14 @@ function ClipForm({
         </p>
       )}
       <div className="flex items-center justify-end gap-2">
+        <CopyAsMarkdown
+          text={() => settledClipText(read.settled, type, shownTitle)}
+          onError={(message) =>
+            setSave((s) =>
+              message ? { kind: "error", message } : s.kind === "error" ? { kind: "idle" } : s,
+            )
+          }
+        />
         <Button type="submit" size="sm" isPending={save.kind === "saving"}>
           Save to inbox
         </Button>
