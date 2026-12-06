@@ -47,6 +47,7 @@ import type {
 } from "@lydie/sync";
 import { z } from "zod";
 
+import { DEEP_LINK_SCHEME } from "../shared/bootstrap.ts";
 import type { ServiceImplementation, ServiceRegistry } from "./services.ts";
 
 type HostedHost = {
@@ -129,9 +130,8 @@ export function createFileKv(file: string): KeyValueStorage & { flush(): Promise
   };
 }
 
-// `fetch` over node:http(s). Electron's fetch (undici, and `net.fetch`) adds `Sec-Fetch-*` headers,
-// and the auth endpoints then refuse a request without an Origin as a cross-site browser request.
-// A native client sends neither.
+// `fetch` over node:http(s), which sends exactly the headers given. Electron's fetch (undici, and
+// `net.fetch`) adds `Sec-Fetch-*` headers, and Better Auth then takes the request for a browser's.
 export async function nodeFetch(input: string, init: RequestInit = {}): Promise<Response> {
   const url = new URL(input);
   const body =
@@ -168,12 +168,18 @@ export async function nodeFetch(input: string, init: RequestInit = {}): Promise<
   });
 }
 
-// Names the app in the core's list of signed-in devices ("Lydie desktop app on macOS").
-function withUserAgent(fetch: typeof nodeFetch): typeof nodeFetch {
+// The Origin a native client names itself with (Better Auth's way): the core lists it in its
+// trusted origins, which a sign-in or two-step verification with an Origin must come from.
+export const APP_ORIGIN = `${DEEP_LINK_SCHEME}://`;
+
+// The User-Agent names the app in the core's list of signed-in devices ("Lydie desktop app on
+// macOS").
+export function asDesktopApp(fetch: typeof nodeFetch): typeof nodeFetch {
   const agent = `Lydie-Desktop (${process.platform})`;
   return (input, init) => {
     const headers = new Headers(init?.headers);
     if (!headers.has("user-agent")) headers.set("user-agent", agent);
+    if (!headers.has("origin")) headers.set("origin", APP_ORIGIN);
     return fetch(input, { ...init, headers });
   };
 }
@@ -210,7 +216,7 @@ export class HostedManager {
       baseUrl: options.apiUrl,
       secrets: options.secrets,
       version: LYDIE_VERSION,
-      fetch: options.fetch ?? withUserAgent(nodeFetch),
+      fetch: options.fetch ?? asDesktopApp(nodeFetch),
     });
     this.kv = options.kv ?? createFileKv(join(options.dataDir, "account.json"));
     this.scopes = createScopePreference(this.kv);

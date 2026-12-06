@@ -163,7 +163,10 @@ canonical path>/` (`chatsDirectory`, mode 0600): on this device, not in the fold
   service. The account service (`@lydie/sync`'s `accountService`) answers the renderer: sign-in,
   workspaces, hosted API requests, collab tokens, sync status. Collab runs in the renderer.
 - Hosted HTTP from main goes through `nodeFetch` (node:http): Electron's `fetch` adds `Sec-Fetch-*`
-  headers and the auth endpoints then demand an Origin.
+  headers, which make Better Auth take the request for a browser's. The session's requests go
+  through `asDesktopApp`, which sends `Origin: lydie://` (`APP_ORIGIN`, the deep-link scheme, the
+  way Better Auth's Electron client names a native app; the core trusts it for sign-in and two-step
+  verification) and the `Lydie-Desktop` User-Agent (the device name in the sessions list).
 - `LYDIE_API_URL` overrides the API origin (default: https://api.lydie.co in packaged builds,
   http://localhost:4100 in development).
 
