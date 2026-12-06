@@ -68,7 +68,7 @@ function snapshot(folder: string): Record<string, string> {
       if (entry.name.startsWith(".")) continue;
       const path = join(dir, entry.name);
       if (entry.isDirectory()) walk(path);
-      else if (entry.name.endsWith(".md")) out[relative(folder, path)] = readFileSync(path, "utf8");
+      else if (entry.name.endsWith(".md")) out[relative(folder, path).replaceAll("\\", "/")] = readFileSync(path, "utf8");
     }
   };
   walk(folder);
