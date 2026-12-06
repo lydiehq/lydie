@@ -241,6 +241,35 @@ describe("Lydie's own writes", () => {
   });
 });
 
+describe("links to nothing in relation values", () => {
+  test("resolve when Lydie gives a document that name (Obsidian's rules)", async () => {
+    const folder = fixtureVault({});
+    const vault = await openTestVault(folder);
+    const s = await seed(vault);
+    writeFileSync(
+      join(folder, "Sources/Source 2.md"),
+      '---\nTarget:\n  - "[[Targets/Target C]]"\n---\n',
+    );
+    writeFileSync(join(folder, "Sources/Source 3.md"), '---\nTarget:\n  - "[[Target D]]"\n---\n');
+    await vault.bridge.rescan(["Sources/Source 2.md", "Sources/Source 3.md"]);
+    const source2 = vault.bridge.idOf("Sources/Source 2.md")!;
+    const source3 = vault.bridge.idOf("Sources/Source 3.md")!;
+    expect((await propertiesOf(vault, source2)).Target).toEqual(["[[Targets/Target C]]"]);
+
+    await vault.runtime.ops.doc.rename({ id: s.b.id, title: "Target C" });
+    expect((await propertiesOf(vault, source2)).Target).toEqual([s.b.id]);
+    const d = await vault.runtime.ops.database.createRow({
+      databaseId: s.targets.database.id,
+      title: "Target D",
+    });
+    expect((await propertiesOf(vault, source3)).Target).toEqual([d.id]);
+    // And from then on they follow it.
+    await vault.runtime.ops.doc.rename({ id: s.b.id, title: "Target C2" });
+    expect((await propertiesOf(vault, source2)).Target).toEqual([s.b.id]);
+    expect(read(folder, "Sources/Source 2.md")).toContain(linkList("Targets/Target C2"));
+  });
+});
+
 describe("renames made by another program", () => {
   test("while open: rows that relate to the document get its new path", async () => {
     const folder = fixtureVault({});

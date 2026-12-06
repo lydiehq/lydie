@@ -2201,6 +2201,9 @@ export class Bridge {
         }
       }
       await this.writeContents(placed, propertiesOnly(events));
+      // Rows whose values were links to nothing may name a new document (Obsidian's rules).
+      const created = placed.filter((p) => p.created).map((p) => p.entry);
+      if (created.length) await this.resolveRowLinks(created);
       for (const folder of touchedFolders) await this.syncOrder(folder);
       if (attachments) await this.syncAttachments(events);
       await this.flushBases();
@@ -2671,6 +2674,8 @@ export class Bridge {
     for (const e of moved) {
       if (this.schemas.has(e.id)) this.baseDirty.set(e.id, baseFileFor(oldKeys.get(e.id)!));
     }
+    // Rows whose values were links to nothing may name the new path (Obsidian's rules).
+    await this.resolveRowLinks(moved);
   }
 
   // After moves found on disk (another program, or while closed): Lydie keeps the ids, so it

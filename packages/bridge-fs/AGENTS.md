@@ -185,11 +185,12 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
 - **Row values:** frontmatter ⇄ `properties` through `fromFileValue`/`toFileValue` for relation and
   files properties (`"[[Path/Title]]"` ⇄ ids; unresolved links stay as written). Other types are the
   frontmatter values as they are (option names, numbers, dates, lists). After a rescan that adds
-  or moves documents, `resolveRowLinks` resolves values that are still links (`doc.setProperties`
-  as the bridge), so a row read before its target existed catches up. Which rows hold such
-  values, and the file name each waits for, is kept from every operation's events (`rowLinks`,
-  built from the rows the first time; dropped on `database.changed`), so only rows naming an
-  arrived document are read. Bare titles resolve through an index of entries by file name.
+  or moves documents, and after Lydie creates or moves one, `resolveRowLinks` resolves values that
+  are still links (`doc.setProperties` as the bridge), so a row read before its target existed
+  catches up (Obsidian's rule: a link to nothing resolves once a note of that name appears). Which
+  rows hold such values, and the file name each waits for, is kept from every operation's events
+  (`rowLinks`, built from the rows the first time; dropped on `database.changed`), so only rows
+  naming an arrived document are read. Bare titles resolve through an index of entries by file name.
 - **Ids are the truth, paths a rendering of them** (lydiehq/lydie#123). Whenever documents move
   (rename, move, a folder or collection with them, restore from the trash, a move by another
   program or while closed), `relinkRows` writes the relation and file values of every row that
