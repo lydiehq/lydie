@@ -201,6 +201,32 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   them, or with links to nothing in their place (another program's stale edit merged into the
   write), keeps the ids and the file is written again (`staleLinks`). Files edited elsewhere are
   read as written. Tests: `relations.test.ts`.
+- **Two-way relations** (lydiehq/lydie#124): both ends of a pair agree in the database and in
+  both files, whatever wrote the value. The rule is the runtime's ("Two-way relations" in
+  @lydie/runtime's AGENTS.md); the bridge only feeds it what files say and writes the files it
+  changed:
+  - Files edited elsewhere are applied with `doc.setProperties` and `doc.create`, which carry a
+    row's change to the other end. The bridge writes no file for its own operations, so the rows
+    they changed (`synced`, from its own `doc.propertiesChanged` events, less the rows whose file
+    was just applied) are written at the end of the rescan, the write batch or the index
+    (`flushSynced`).
+  - When one rescan applies several rows whose two-way values changed (`relationEdits`), a link
+    either of them lists is put back afterwards (`unionEdits`), so the result does not depend on
+    the order the files were read in: an edge follows the file that changed it, and when both ends
+    were edited, a link either still lists stays.
+  - Open and rebuild (`reconcilePairs`, after `indexDatabases`): one read of each paired
+    database's rows, `reconcileTwoWay` with `changed` = rows read from files whose two-way values
+    differ from what the database held, then one `database.setValues { exact }` per database with
+    the rows that change. So an edit made while closed drives the other end, a rebuild is a union,
+    and pairs an older version left one-sided are repaired on the next open.
+  - Writing a row keeps the links its file has where they still name the same documents by
+    Obsidian's reading (`fileProperties` with the file's frontmatter): a value that agrees is not
+    rewritten (`Project: "[[Project X]]"` stays a scalar with a bare title), and a link added to a
+    list leaves the other items as written. Stale paths are written anew from the ids.
+  - Reading a relation value, a link's name prefers a page of the relation's database
+    (`idForValue`), as the runtime does when a relation adopts values rows already hold.
+  - A file deleted elsewhere is purged; the other end keeps its link (as Obsidian keeps a link to a
+    deleted note, and as purging through the API does). Tests: `two-way.test.ts`.
 - **Relation targets:** a .base file names a relation's target database by id. A database folder
   can have another document id here than in the file: it was indexed while another Lydie process
   was still writing the folder, or the folder was copied without `.lydie/`. When the id names no
