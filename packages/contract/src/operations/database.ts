@@ -170,10 +170,12 @@ export const databaseSetDefinition = defineOperation({
   description:
     "Applies a whole definition (what fromBase reads from a .base file): properties and views " +
     "with a known id are updated, new ones created, live ones missing from it deleted. Row " +
-    "values are not touched.",
+    "values are not touched, except by a relation it adds or makes two-way (as " +
+    "database.addProperty).",
   input: z.object({ id: Uuid, definition: DefinitionInput }),
   output: DatabaseDefinition,
   ...write,
+  emits: ["database.changed", "doc.propertiesChanged"],
   destructive: true,
   idempotent: true,
   rest: { method: "PUT", path: "/databases/{id}/definition" },
@@ -261,9 +263,11 @@ export const databaseAddProperty = defineOperation({
   id: "database.addProperty",
   summary: "Add a database property",
   description:
-    "Adds a property. key defaults to the name (the frontmatter key in a folder). A two-way " +
-    "relation also adds the synced property on the related database " +
-    "(config.relation.reversePropertyId is its id). A uniqueId (config.prefix, e.g. LYD) numbers " +
+    "Adds a property. key defaults to the name (the frontmatter key in a folder). A relation " +
+    "turns values rows already hold under its key that are [[links]] to pages of the related " +
+    "database into those pages. A two-way relation also adds the synced property on the " +
+    "related database (config.relation.reversePropertyId is its id) and fills both sides with " +
+    "every link either side holds. A uniqueId (config.prefix, e.g. LYD) numbers " +
     'the existing rows in creation order; its key may not be "id".',
   input: z.object({
     databaseId: Uuid,
@@ -306,7 +310,9 @@ export const databaseUpdateProperty = defineOperation({
   summary: "Update a database property",
   description:
     "Replaces the property's configuration and/or its key. A new key moves every row's value " +
-    "to it (one undo step).",
+    "to it (one undo step). Making a relation two-way creates the synced property on the " +
+    "related database, or takes config.relation.reversePropertyId (a relation of that " +
+    "database to this one) as it, and fills both sides with every link either side holds.",
   input: z.object({
     id: Uuid,
     key: PropertyKeyName.optional(),
@@ -377,9 +383,13 @@ export const databaseDeleteProperty = defineOperation({
 export const databaseRestoreProperty = defineOperation({
   id: "database.restoreProperty",
   summary: "Restore a database property",
+  description:
+    "Brings a deleted property back. Restoring one side of a two-way relation pairs it again: " +
+    "both sides then hold every link either side holds.",
   input: z.object({ id: Uuid }),
   output: DatabaseProperty,
   ...write,
+  emits: ["database.changed", "doc.propertiesChanged"],
   destructive: false,
   idempotent: true,
   rest: { method: "POST", path: "/database-properties/{id}/restore" },
@@ -624,7 +634,9 @@ export const databaseSetValues = defineOperation({
   description:
     "Sets property values on one or many rows in one step: rowIds with set/unset applies the " +
     "same values to every row; updates gives each row its own. Values are checked against the " +
-    "property type; unknown select options are added. Relation changes update the two-way side. " +
+    "property type; unknown select options are added. A two-way relation's other side gets " +
+    "the links added and loses the ones removed, and a page this writes that the other side " +
+    "lacks is added there too (writing the same value repairs it). " +
     'uniqueId values are positive whole numbers: pass 12 or "LYD-12".',
   input: z
     .object({

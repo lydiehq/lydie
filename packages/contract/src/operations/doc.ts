@@ -37,7 +37,8 @@ export const docCreate = defineOperation({
   summary: "Create a document",
   description:
     "Creates a document in a workspace, optionally under a parent and with an initial Markdown body. " +
-    "Without afterId/beforeId it is appended as the last child.",
+    "Without afterId/beforeId it is appended as the last child. Two-way relation values " +
+    "reach their other side.",
   input: z.object({
     workspaceId: WorkspaceId,
     id: Uuid.optional().describe("Client-minted id. Generated when omitted."),
@@ -63,7 +64,7 @@ export const docCreate = defineOperation({
   destructive: false,
   idempotent: false,
   undo: "inverse",
-  emits: ["doc.created", "doc.bodyUpdated"],
+  emits: ["doc.created", "doc.bodyUpdated", "doc.propertiesChanged"],
   rest: { method: "POST", path: "/documents" },
   mcp: { name: "create_doc", title: "Create document" },
   cli: { command: ["doc", "create"], args: ["title"] },
@@ -165,7 +166,9 @@ export const docPurge = defineOperation({
 export const docSetProperties = defineOperation({
   id: "doc.setProperties",
   summary: "Set document properties",
-  description: "Merges `set` into the document's properties and removes the keys in `unset`.",
+  description:
+    "Merges `set` into the document's properties and removes the keys in `unset`. On a row of a " +
+    "database, a two-way relation's change reaches its other side, as in database.setValues.",
   input: z.object({
     id: Uuid,
     set: Properties.default({}),

@@ -15,6 +15,7 @@ import { bodyLinkRows, cachedRelationKeys, propertyLinks } from "../property-lin
 import type { Handlers, MutationContext, Prepares } from "../runtime.ts";
 import { applyEdits, bodyVersion, linkKey } from "../text.ts";
 import type { Extracted, ExtractedLink } from "../text.ts";
+import { syncRowRelations } from "./database.ts";
 import { openThreads } from "./thread.ts";
 
 export async function requireDoc(tx: DbRead, id: string): Promise<Document> {
@@ -399,6 +400,7 @@ export const docHandlers: Handlers<Operations> = {
     const fresh = input.id === undefined;
     if (input.markdown !== undefined) await writeBody(ctx, doc, input.markdown, null, { fresh });
     else if (mayLink(doc.properties)) await indexLinks(ctx, doc, null, { fresh });
+    await syncRowRelations(ctx, null, doc);
     return doc;
   },
 
@@ -524,19 +526,25 @@ export const docHandlers: Handlers<Operations> = {
     const patch = { properties, updatedAt: ctx.now, updatedBy: ctx.actorRef };
     await ctx.tx.docs.update(doc.id, patch);
     await relinkProperties(ctx, { ...doc, ...patch }, doc.properties);
-    const set: Properties = {};
-    const unset: string[] = [];
-    for (const key of changed) {
-      if (key in doc.properties) set[key] = doc.properties[key]!;
-      else unset.push(key);
-    }
-    ctx.inverse("doc.setProperties", { id: doc.id, set, unset });
     ctx.emit(
       "doc.propertiesChanged",
       doc.workspaceId,
       { id: doc.id, properties },
       { keys: changed },
     );
+    // A row's two-way relation values also change the other end, and are restored exactly by the
+    // inverses that records.
+    const covered = await syncRowRelations(ctx, doc, { ...doc, ...patch });
+    const set: Properties = {};
+    const unset: string[] = [];
+    for (const key of changed) {
+      if (covered.has(key)) continue;
+      if (key in doc.properties) set[key] = doc.properties[key]!;
+      else unset.push(key);
+    }
+    if (Object.keys(set).length > 0 || unset.length > 0) {
+      ctx.inverse("doc.setProperties", { id: doc.id, set, unset });
+    }
     return { ...doc, ...patch };
   },
 
