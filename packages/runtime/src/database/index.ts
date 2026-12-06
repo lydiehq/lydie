@@ -84,3 +84,5 @@ export type {
   AutomationMark,
   RowChange,
 } from "./automations.ts";
+export { reconcileTwoWay } from "./two-way.ts";
+export type { TwoWayRow, TwoWaySide } from "./two-way.ts";

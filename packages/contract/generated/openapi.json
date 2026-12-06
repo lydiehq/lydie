@@ -330,7 +330,7 @@
       "patch": {
         "operationId": "database.updateProperty",
         "summary": "Update a database property",
-        "description": "Replaces the property's configuration and/or its key. A new key moves every row's value to it (one undo step).",
+        "description": "Replaces the property's configuration and/or its key. A new key moves every row's value to it (one undo step). Making a relation two-way creates the synced property on the related database, or takes config.relation.reversePropertyId (a relation of that database to this one) as it, and fills both sides with every link either side holds.",
         "tags": [
           "database"
         ],
@@ -599,6 +599,7 @@
       "post": {
         "operationId": "database.restoreProperty",
         "summary": "Restore a database property",
+        "description": "Brings a deleted property back. Restoring one side of a two-way relation pairs it again: both sides then hold every link either side holds.",
         "tags": [
           "database"
         ],
@@ -1799,7 +1800,7 @@
       "post": {
         "operationId": "database.addProperty",
         "summary": "Add a database property",
-        "description": "Adds a property. key defaults to the name (the frontmatter key in a folder). A two-way relation also adds the synced property on the related database (config.relation.reversePropertyId is its id). A uniqueId (config.prefix, e.g. LYD) numbers the existing rows in creation order; its key may not be \"id\".",
+        "description": "Adds a property. key defaults to the name (the frontmatter key in a folder). A relation turns values rows already hold under its key that are [[links]] to pages of the related database into those pages. A two-way relation also adds the synced property on the related database (config.relation.reversePropertyId is its id) and fills both sides with every link either side holds. A uniqueId (config.prefix, e.g. LYD) numbers the existing rows in creation order; its key may not be \"id\".",
         "tags": [
           "database"
         ],
@@ -2150,7 +2151,7 @@
       "patch": {
         "operationId": "database.setValues",
         "summary": "Set row values",
-        "description": "Sets property values on one or many rows in one step: rowIds with set/unset applies the same values to every row; updates gives each row its own. Values are checked against the property type; unknown select options are added. Relation changes update the two-way side. uniqueId values are positive whole numbers: pass 12 or \"LYD-12\".",
+        "description": "Sets property values on one or many rows in one step: rowIds with set/unset applies the same values to every row; updates gives each row its own. Values are checked against the property type; unknown select options are added. A two-way relation's other side gets the links added and loses the ones removed, and a page this writes that the other side lacks is added there too (writing the same value repairs it). uniqueId values are positive whole numbers: pass 12 or \"LYD-12\".",
         "tags": [
           "database"
         ],
@@ -3375,7 +3376,7 @@
       "put": {
         "operationId": "database.setDefinition",
         "summary": "Replace a database's schema and views",
-        "description": "Applies a whole definition (what fromBase reads from a .base file): properties and views with a known id are updated, new ones created, live ones missing from it deleted. Row values are not touched.",
+        "description": "Applies a whole definition (what fromBase reads from a .base file): properties and views with a known id are updated, new ones created, live ones missing from it deleted. Row values are not touched, except by a relation it adds or makes two-way (as database.addProperty).",
         "tags": [
           "database"
         ],
@@ -3568,7 +3569,7 @@
       "post": {
         "operationId": "doc.create",
         "summary": "Create a document",
-        "description": "Creates a document in a workspace, optionally under a parent and with an initial Markdown body. Without afterId/beforeId it is appended as the last child.",
+        "description": "Creates a document in a workspace, optionally under a parent and with an initial Markdown body. Without afterId/beforeId it is appended as the last child. Two-way relation values reach their other side.",
         "tags": [
           "doc"
         ],
@@ -4526,7 +4527,7 @@
       "patch": {
         "operationId": "doc.setProperties",
         "summary": "Set document properties",
-        "description": "Merges `set` into the document's properties and removes the keys in `unset`.",
+        "description": "Merges `set` into the document's properties and removes the keys in `unset`. On a row of a database, a two-way relation's change reaches its other side, as in database.setValues.",
         "tags": [
           "doc"
         ],

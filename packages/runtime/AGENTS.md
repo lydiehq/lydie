@@ -154,6 +154,8 @@ truthy, isEmptyValue, toJson, toText, EvalError, MAX_LIST, MAX_TEXT, MAX_STEPS
 pageFile(row, schema, ctx)                    // a page as Bases' file type (see "Formulas")
 definitionOf(tx, id), queryView(ctx, def, config, window, today), requireDatabase(tx, id)
 targetKey(target)                             // link target → title key; "X.base" → "x"
+reconcileTwoWay({ forward, reverse }, rows, changed?) → Map<rowId, { key: ids | null }>
+                                              // two-way pair agreement (see "Two-way relations")
 
 // Ports (types): Versions, VersionsPort (+ restore?), RestoredVersion, BodyChange,
 //   Db { read, write }, DbRead { docs, bodies, links, blocks?, attachments?,
@@ -333,9 +335,9 @@ properties) are operations and do go on the stack; typing in a title should pass
   are composite: they run `doc.*` and `database.setValues`, so the log holds only those (the core
   replays them without a database view engine).
 - `database.setValues` is the one bulk write: checks values by type (`checkValue`), adds unknown select
-  options (pinned as `newOptions`), keeps two-way relations consistent (both sides, `limit: "one"`
-  reassigns), writes all rows with `docs.updateMany`, and records one `setValues { exact: true }`
-  inverse per database with the previous values. `exact` skips checks, options and relation syncing.
+  options (pinned as `newOptions`), keeps two-way relations consistent (see "Two-way relations"),
+  writes all rows with `docs.updateMany`, and records one `setValues { exact: true }` inverse per
+  database with the previous values. `exact` skips checks, options and relation syncing.
 - Option renames/deletes, key changes and type conversions rewrite rows through the same path
   (`rewriteRows`), so each is one undo step that restores the exact previous values.
 - `database.query` uses `databases.query` when the backend has it (SQL in @lydie/store) and otherwise
@@ -343,6 +345,38 @@ properties) are operations and do go on the stack; typing in a title should pass
 - View semantics live in `database/view.ts` (top comment); @lydie/store's SQL must match them
   (`store/src/database.test.ts` runs 126 view cases on both).
 - Link targets `X.base` resolve to the document titled X (inline databases, `![[Tasks.base#View]]`).
+
+## Two-way relations (lydiehq/lydie#124)
+
+A two-way pair is one set of links shown from both ends, as Obsidian derives backlinks from the
+links in properties. Each end is stored (a row's frontmatter lists its own end, so Obsidian shows
+it), and every way a value changes keeps the two ends equal:
+
+- **A change on one end** (`syncTwoWay`, from `database.setValues` unless `exact`, and from
+  `doc.setProperties` and `doc.create` on a row of a live database: `syncRowRelations`) reaches the
+  other end as link adds and removes. A row also gets added where an end it names lacks it, so
+  writing the same value repairs a pair that drifted apart. A `limit: "one"` end that gains a link
+  loses its previous one, and that row loses the link back (a rewrite, LYD-246).
+  `doc.setProperties` and `doc.create` record exact `setValues` inverses for the row's relation keys
+  and the other rows, so undo restores both ends as they were, drifted or not.
+- **Setting a pair up** (`adoptRelation`: `database.addProperty` of a relation, `updateProperty`
+  making one two-way or naming an existing relation of the other database as its other side, which
+  is then made to point back, `restoreProperty` of a two-way side, `setDefinition` adding or pairing
+  a relation): values already under the key that are `[[links]]` naming a row of the related
+  database by title become its id (frontmatter read before the property existed;
+  `changePropertyType` to relation does the same before converting), then `reconcileTwoWay` makes
+  each end the union of both. One rewrite of both databases' rows per side, with exact inverses,
+  in the same undo step. Undo of a pairing re-pairs on redo, which reconciles again.
+- **`reconcileTwoWay(pair, rows, changed?)`** (pure, `database/two-way.ts`) is the rule for many
+  rows at once, also used by the file bridge when it indexes a folder. `changed`: rows whose values
+  came from an edit made elsewhere, with their previous values. A link such a row dropped is dropped
+  from the other end, unless that row changed too and still lists it; everything else is a union. A
+  limit-one end keeps the link it holds (with none, the first implied one); the links it would
+  exceed the limit with are removed from the other rows.
+- Not touched: rows in the trash (as either end; they keep their values, as `doc.delete` leaves
+  them), links to purged pages (dangling ids stay, as Obsidian keeps a link to a deleted note), ids
+  outside the related database, a pair whose other side is deleted (one-way until restored).
+- Tests: `database/two-way.test.ts`.
 
 ## Automations and buttons (`database/automations.ts`, LYD-501)
 

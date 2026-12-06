@@ -23,7 +23,7 @@
     {
       "name": "create_doc",
       "title": "Create document",
-      "description": "Create a document. Creates a document in a workspace, optionally under a parent and with an initial Markdown body. Without afterId/beforeId it is appended as the last child.",
+      "description": "Create a document. Creates a document in a workspace, optionally under a parent and with an initial Markdown body. Without afterId/beforeId it is appended as the last child. Two-way relation values reach their other side.",
       "inputSchema": {
         "type": "object",
         "properties": {
