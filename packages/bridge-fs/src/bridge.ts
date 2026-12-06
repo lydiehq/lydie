@@ -11,7 +11,7 @@
 //   write   handleEvents(): for every document an operation touched, make the file match the
 //           database (create, write, rename/move with link rewriting, trash, restore, purge).
 //   merge   open documents (S2): external edits are reconciled with the editor's state.
-import { fromFileValue, isLydieError, toFileValue } from "@lydie/contract";
+import { fromFileValue, isLydieError, isUuid, toFileValue } from "@lydie/contract";
 import type {
   Actor,
   Attachment,
@@ -1465,17 +1465,42 @@ export class Bridge {
   }
 
   // A file's properties as the database stores them: in rows, relation and file links become ids.
-  private dbProperties(parentId: string | null, content: FileContent): Properties {
+  // `known`: the database's values, when the bridge wrote the file itself. Their ids are the truth
+  // and the links only say where those documents are, so a value the file holds as rendered from
+  // them, or with links to nothing in their place, stays the ids (`staleLinks` finds such files).
+  // Files edited elsewhere are read as written (Obsidian's rules).
+  private dbProperties(
+    parentId: string | null,
+    content: FileContent,
+    known?: Properties,
+  ): Properties {
     const linked = this.rowSchema(parentId);
     if (!linked?.length || !content.frontmatter) return content.properties;
     const out: Properties = { ...content.properties };
     for (const p of linked) {
       if (!Object.hasOwn(content.frontmatter, p.key)) continue;
-      out[p.key] = fromFileValue(p, content.frontmatter[p.key], {
-        idFor: (t) => this.idForLink(t),
-      });
+      const written = content.frontmatter[p.key];
+      const had = known?.[p.key];
+      if (had !== undefined && had !== null && sameFileValue(written, this.fileValue(p, had))) {
+        out[p.key] = had;
+        continue;
+      }
+      const value = fromFileValue(p, written, { idFor: (t) => this.idForLink(t) });
+      out[p.key] = had !== undefined && hasIds(had) && hasLinks(value) ? had : value;
     }
     return out;
+  }
+
+  // Whether a file the bridge wrote names other documents in relation or file values than the
+  // database's ids, which `dbProperties` kept: then it is written again from the database.
+  private staleLinks(parentId: string | null, content: FileContent, known: Properties): boolean {
+    if (!this.rowSchema(parentId)?.length) return false;
+    const kept = this.dbProperties(parentId, content, known);
+    return JSON.stringify(kept) !== JSON.stringify(this.dbProperties(parentId, content));
+  }
+
+  private fileValue(p: DatabaseProperty, value: NonNullable<Properties[string]>) {
+    return toFileValue(p, value, { linkFor: (id) => this.linkFor(id) });
   }
 
   // The inverse: relation and file ids become `[[path]]` links in the row's frontmatter.
@@ -1486,7 +1511,7 @@ export class Bridge {
     for (const p of linked) {
       const value = out[p.key];
       if (value === undefined || value === null) continue;
-      out[p.key] = toFileValue(p, value, { linkFor: (id) => this.linkFor(id) });
+      out[p.key] = this.fileValue(p, value);
     }
     return out;
   }
@@ -2002,6 +2027,7 @@ export class Bridge {
   // Makes a document's body and properties in the database match file content (as the bridge).
   // Returns false when the body changed in the database since `body` was read (an operation
   // committed meanwhile): then nothing is applied, and writing that operation merges both sides.
+  // `own`: the bridge wrote the file (see dbProperties).
   private async applyContent(
     id: string,
     doc: Document,
@@ -2009,6 +2035,7 @@ export class Bridge {
     content: FileContent,
     version?: string,
     exec: Exec = (op, input) => this.exec(op, input),
+    own = false,
   ): Promise<boolean> {
     if (body !== content.body) {
       try {
@@ -2022,7 +2049,7 @@ export class Bridge {
         throw error;
       }
     }
-    const properties = this.dbProperties(doc.parentId, content);
+    const properties = this.dbProperties(doc.parentId, content, own ? doc.properties : undefined);
     const set: Properties = {};
     const unset: string[] = [];
     for (const [key, value] of Object.entries(properties)) {
@@ -2506,16 +2533,34 @@ export class Bridge {
     const same =
       from !== null &&
       (from.body === undefined || from.body === landed.body) &&
-      JSON.stringify(from.properties) === JSON.stringify(this.dbProperties(from.parentId, landed));
+      JSON.stringify(from.properties) ===
+        JSON.stringify(this.dbProperties(from.parentId, landed, from.properties));
     if (!same) {
       const row = await this.store.getDoc(entry.id, { includeBody: true });
-      if (
-        row &&
-        (row.body?.markdown !== landed.body ||
-          JSON.stringify(row.document.properties) !==
-            JSON.stringify(this.dbProperties(row.document.parentId, landed)))
-      ) {
-        await this.applyContent(entry.id, row.document, row.body?.markdown ?? null, landed);
+      if (row) {
+        const { document } = row;
+        if (
+          row.body?.markdown !== landed.body ||
+          JSON.stringify(document.properties) !==
+            JSON.stringify(this.dbProperties(document.parentId, landed, document.properties))
+        ) {
+          await this.applyContent(
+            entry.id,
+            document,
+            row.body?.markdown ?? null,
+            landed,
+            undefined,
+            undefined,
+            true,
+          );
+        }
+        if (this.staleLinks(document.parentId, landed, document.properties)) {
+          await this.writeContents(
+            [{ entry, created: false, isDatabase: this.schemas.has(entry.id) }],
+            new Set([entry.id]),
+          );
+          return;
+        }
       }
     }
     await this.notifySession(entry.id, final);
@@ -2612,6 +2657,9 @@ export class Bridge {
     await this.persist(moved);
     folders.add(oldFolder);
     await this.cleanupFolder(oldFolder);
+    // Rows first: their relation links are written from ids, so the body links rewritten next
+    // never decide what a relation points at.
+    await this.relinkRows(new Set(moved.map((e) => e.id)));
     await this.rewriteLinksTo(
       moved.map((e) => e.id),
       oldKeys,
@@ -2620,10 +2668,20 @@ export class Bridge {
     for (const e of moved) {
       if (this.schemas.has(e.id)) this.baseDirty.set(e.id, baseFileFor(oldKeys.get(e.id)!));
     }
-    // Relation and file values in rows are paths in the files: rewrite the rows that point here.
-    for (const rowId of await this.rowsReferencing(new Set(moved.map((e) => e.id)))) {
-      if (!moved.some((e) => e.id === rowId)) await this.syncDocToDisk(rowId, folders, new Set());
+  }
+
+  // Relation and file values are ids in the database and `[[path]]` links in row files: the rows
+  // whose values point at `ids` (moved rows among them) get their links written again from the
+  // ids, naming where those documents are now. Only their frontmatter changes.
+  private async relinkRows(ids: ReadonlySet<string>): Promise<void> {
+    if (ids.size === 0) return;
+    const placed: Placed[] = [];
+    for (const rowId of await this.rowsReferencing(ids)) {
+      const entry = this.entries.get(rowId);
+      if (!entry || entry.trashed) continue;
+      placed.push({ entry, created: false, isDatabase: this.schemas.has(rowId) });
     }
+    await this.writeContents(placed, new Set(placed.map((p) => p.entry.id)));
   }
 
   // A note's folder that lost its last child goes away (a folder without a note is a document and
@@ -2694,6 +2752,8 @@ export class Bridge {
     await this.persist(moved);
     folders.add(folder);
     await this.removeEmptyTrashFolders(parentKey(from));
+    // Rows written meanwhile name it by id; it may also come back under another name.
+    await this.relinkRows(new Set(moved.map((e) => e.id)));
     return entry;
   }
 
@@ -3086,6 +3146,23 @@ function linkedName(value: string): string {
   const inner = value.replace(/^\[\[/, "").replace(/\]\]$/, "");
   const target = inner.split("|")[0]!.split("#")[0]!.trim().replace(/\.md$/i, "");
   return (target.split("/").pop() ?? "").toLowerCase();
+}
+
+function hasIds(value: Properties[string]): boolean {
+  return Array.isArray(value) && value.some((x) => isUuid(x));
+}
+
+// Links that resolved to nothing, as `fromFileValue` leaves them.
+function hasLinks(value: Properties[string]): boolean {
+  return Array.isArray(value) && value.some((x) => x.trimStart().startsWith("[["));
+}
+
+// A frontmatter value as YAML gave it, compared with one the bridge would write.
+function sameFileValue(written: unknown, rendered: Properties[string]): boolean {
+  const text = (x: unknown) => (typeof x === "string" ? x : JSON.stringify(x));
+  const items = (v: unknown) =>
+    Array.isArray(v) ? v.map(text) : v === null || v === undefined ? [] : [text(v)];
+  return JSON.stringify(items(written)) === JSON.stringify(items(rendered));
 }
 
 // Documents whose only change is to their properties: their files keep the body they have.
