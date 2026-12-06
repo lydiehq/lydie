@@ -872,6 +872,7 @@ export class Bridge {
 
     await this.indexAttachments();
     await this.indexDatabases(disk, contents, trashDisk);
+    await this.relinkMoved(plan.moved.map((p) => p.entry));
     await this.forget(removed.map((e) => e.id));
     await this.persist(touched);
     for (const key of Object.keys(this.meta.files.ids)) {
@@ -1709,6 +1710,8 @@ export class Bridge {
     // the document or give its file a new id.
     if (await this.mayHaveMoved(plan, gone)) return this.syncPaths([...rawPaths, ""], gone);
     const changedIds = await this.applyPlan(plan);
+    // Another program moved documents: rows that relate to them still name their old paths.
+    await this.relinkMoved(plan.moved.map((m) => m.entry));
     if (trashTouched) changedIds.push(...(await this.syncTrash()));
     // Folders that arrived or moved may carry a database; a full rescan checks every database.
     for (const item of [...plan.created, ...plan.moved]) {
@@ -2668,6 +2671,20 @@ export class Bridge {
     for (const e of moved) {
       if (this.schemas.has(e.id)) this.baseDirty.set(e.id, baseFileFor(oldKeys.get(e.id)!));
     }
+  }
+
+  // After moves found on disk (another program, or while closed): Lydie keeps the ids, so it
+  // writes the paths, where Obsidian would leave such links broken.
+  private async relinkMoved(moved: readonly Entry[]): Promise<void> {
+    if (moved.length === 0) return;
+    const ids = new Set<string>();
+    for (const m of moved) for (const e of this.subtree(m.key)) ids.add(e.id);
+    try {
+      await this.relinkRows(ids);
+    } catch (error) {
+      this.onError(error);
+    }
+    await this.persistDeferred();
   }
 
   // Relation and file values are ids in the database and `[[path]]` links in row files: the rows

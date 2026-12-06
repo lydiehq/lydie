@@ -191,9 +191,10 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   built from the rows the first time; dropped on `database.changed`), so only rows naming an
   arrived document are read. Bare titles resolve through an index of entries by file name.
 - **Ids are the truth, paths a rendering of them** (lydiehq/lydie#123). Whenever documents move
-  (rename, move, a folder or collection with them, restore from the trash), `relinkRows` writes
-  the relation and file values of every row that points at them (moved rows too) from the ids:
-  only frontmatter, nothing when the text is the same. On a move in Lydie this runs before body links are rewritten (`rewriteLinksTo`), whose
+  (rename, move, a folder or collection with them, restore from the trash, a move by another
+  program or while closed), `relinkRows` writes the relation and file values of every row that
+  points at them (moved rows too) from the ids: only frontmatter, nothing when the text is the
+  same. On a move in Lydie this runs before body links are rewritten (`rewriteLinksTo`), whose
   read-back would otherwise take a stale path for the value. Reading back a file the bridge wrote
   (`landed`, `applyContent(…, own)`) never replaces ids: a value the file holds as rendered from
   them, or with links to nothing in their place (another program's stale edit merged into the
@@ -255,7 +256,8 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   `store.conflicts.set({ kind: "file", details: FileConflict })`.
 - **Rename/move** rewrites links in other files (and relative links in the moved file) with
   `rewriteLinks`, touching only link bytes, after rows' relation values were written from their
-  ids (see "Databases").
+  ids (see "Databases"). Body links are not rewritten after a move by another program (as in
+  Obsidian); relation values are.
 
 ## Open documents (S2)
 

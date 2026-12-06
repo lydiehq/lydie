@@ -2,7 +2,7 @@
 // moves (target, source, their folders, collections), the database keeps the ids and the files
 // name where the documents are now (GitHub lydiehq/lydie#123).
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { cleanup, fixtureVault, openTestVault } from "./test-utils.ts";
@@ -238,5 +238,46 @@ describe("Lydie's own writes", () => {
     expect(r.file).toContain(linkList("Targets/Target A2"));
     expect(r.file).toContain("Note: x");
     expect(r.file).toContain("Seen [[Target A]]");
+  });
+});
+
+describe("renames made by another program", () => {
+  test("while open: rows that relate to the document get its new path", async () => {
+    const folder = fixtureVault({});
+    const vault = await openTestVault(folder);
+    const s = await seed(vault, { body: "[[Target A]]\n", twoWay: true });
+    renameSync(join(folder, "Targets/Target A.md"), join(folder, "Targets/Target Z.md"));
+    await vault.bridge.rescan(["Targets/Target A.md", "Targets/Target Z.md"]);
+    const r = await relationOf(vault, folder, s.source.id);
+    expect(r.value).toEqual([s.a.id]);
+    expect(r.file).toContain(linkList("Targets/Target Z"));
+    // An edit made in Obsidian afterwards reads the relation as the file says.
+    writeFileSync(
+      join(folder, "Sources/Source 1.md"),
+      r.file.replace("[[Target A]]", "[[Target Z]] edited"),
+    );
+    await vault.bridge.rescan(["Sources/Source 1.md"]);
+    expect((await propertiesOf(vault, s.source.id)).Target).toEqual([s.a.id]);
+    expect((await propertiesOf(vault, s.a.id)).Sources).toEqual([s.source.id]);
+
+    // The source moved by another program: the reverse side follows.
+    renameSync(join(folder, "Sources/Source 1.md"), join(folder, "Source 1.md"));
+    await vault.bridge.rescan(["Sources/Source 1.md", "Source 1.md"]);
+    expect(read(folder, "Targets/Target Z.md")).toContain('Sources:\n  - "[[Source 1]]"\n');
+  });
+
+  test("while closed: the next open writes the new path", async () => {
+    const folder = fixtureVault({});
+    const vault = await openTestVault(folder);
+    const s = await seed(vault);
+    const databasePath = vault.databasePath;
+    await vault.close();
+    renameSync(join(folder, "Targets"), join(folder, "Things"));
+    renameSync(join(folder, "Things/Targets.base"), join(folder, "Things/Things.base"));
+    const reopened = await openTestVault(folder, { databasePath });
+    await reopened.bridge.idle();
+    const r = await relationOf(reopened, folder, s.source.id);
+    expect(r.value).toEqual([s.a.id]);
+    expect(r.file).toContain(linkList("Things/Target A"));
   });
 });
