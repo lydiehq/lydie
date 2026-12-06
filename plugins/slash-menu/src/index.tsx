@@ -2,8 +2,6 @@
 // registry's commands that act on the open document (the rest, such as "Collapse all documents",
 // belong to the palette). Ranking (fuzzy, recently used first) is the editor view's.
 import {
-  attachmentRefusal,
-  contentTypeOfFile,
   definePlugin,
   describeSkippedFiles,
   docIdOf,
@@ -20,6 +18,7 @@ import type { PickerItem } from "@lydie/plugin-api/ui";
 import { useEffect, useState } from "react";
 
 import { fileDrop } from "./file-drop.ts";
+import { storeFiles } from "./upload.ts";
 
 type PickProps = { title: string; onPick: (title: string) => void };
 
@@ -122,8 +121,8 @@ function pickFiles(accept: string): Promise<File[]> {
 }
 
 // Adds files as attachments and embeds them (`![[name.png]]`, as Obsidian does) at `at` (the
-// selection by default; a drop passes where it landed). In a cloud workspace, files of a type its
-// core refuses are skipped and named in one toast.
+// selection by default; a drop passes where it landed), under names made unique (`storeFiles`).
+// In a cloud workspace, files of a type its core refuses are skipped and named in one toast.
 export async function uploadInto(
   app: AppApi,
   editor: Editor,
@@ -145,28 +144,9 @@ async function addAndEmbed(
   files: readonly File[],
   tracked: { get(): number },
 ) {
-  const embeds = [];
-  const skipped: string[] = [];
-  const hosted = app.workspace.mode === "synced";
   const documentId = docIdOfEditor(editor) ?? activeDocId(app);
-  for (const file of files) {
-    const contentType = contentTypeOfFile(file.name, file.type);
-    if (attachmentRefusal({ name: file.name, contentType }, { hosted, importing: false })) {
-      skipped.push(file.name);
-      continue;
-    }
-    const attachment = await app.backend.attachments.add(
-      {
-        workspaceId: app.workspace.workspaceId,
-        documentId,
-        filename: file.name,
-        contentType,
-        data: new Uint8Array(await file.arrayBuffer()),
-      },
-      { scope: app.historyScope() },
-    );
-    embeds.push({ type: "embed", attrs: { target: attachment.filename } });
-  }
+  const { filenames, skipped } = await storeFiles(app, files, documentId);
+  const embeds = filenames.map((target) => ({ type: "embed", attrs: { target } }));
   const message = describeSkippedFiles(skipped);
   if (message) app.notify({ title: message, kind: "warning" });
   if (embeds.length && !editor.isDestroyed) {
