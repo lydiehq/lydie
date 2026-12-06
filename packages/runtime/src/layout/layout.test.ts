@@ -510,7 +510,8 @@ describe("invariants under random action sequences", () => {
           expect(findGroup(layout, g.id)!.group.activeTabId).not.toBeNull();
     }
     expect(parseLayout(JSON.parse(JSON.stringify(layout)))).toEqual(layout);
-  });
+    // CI on Windows runs every package at once: 0.2 s alone, over 5 s there.
+  }, 30_000);
 });
 
 describe("controller", () => {
