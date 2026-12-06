@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { createFileKv, HostedManager, nodeFetch } from "./hosted.ts";
+import { asDesktopApp, createFileKv, HostedManager, nodeFetch } from "./hosted.ts";
 import { until } from "./test-wait.ts";
 
 const dirs: string[] = [];
@@ -149,6 +149,29 @@ test("nodeFetch sends no Sec-Fetch headers", async () => {
     expect(await response.json()).toEqual({ ok: true });
     expect(Object.keys(seen).some((k) => k.startsWith("sec-fetch"))).toBe(false);
     expect(seen.origin).toBeUndefined();
+  } finally {
+    server.stop(true);
+  }
+});
+
+test("the desktop app names itself in Origin and User-Agent", async () => {
+  let seen: Record<string, string> = {};
+  const server = Bun.serve({
+    port: 0,
+    fetch(request) {
+      seen = Object.fromEntries(request.headers);
+      return Response.json({});
+    },
+  });
+  try {
+    await asDesktopApp(nodeFetch)(`http://127.0.0.1:${server.port}/auth/two-factor/verify-totp`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    expect(seen.origin).toBe("lydie://");
+    expect(seen["user-agent"]).toBe(`Lydie-Desktop (${process.platform})`);
+    expect(Object.keys(seen).some((k) => k.startsWith("sec-fetch"))).toBe(false);
   } finally {
     server.stop(true);
   }
