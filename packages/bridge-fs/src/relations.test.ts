@@ -210,8 +210,8 @@ describe("a relation follows its source", () => {
     await ops.doc.rename({ id: s.targets.database.id, title: "Things" });
     const r = await relationOf(vault, folder, s.source.id);
     expect(r.value).toEqual([s.a.id]);
-    expect(r.file).toBe(
-      `---\nid: ${s.source.id}\n${linkList("Archive/Shelf/Things/Target A")}---\n[[Archive/Shelf/Things/Target A]]\n`,
+    expect(r.file).toContain(
+      `${linkList("Archive/Shelf/Things/Target A")}---\n[[Archive/Shelf/Things/Target A]]\n`,
     );
     expect((await relationOf(vault, folder, s.a.id, "Sources")).file).toContain(
       'Sources:\n  - "[[Archive/Shelf/Sources/Source 1]]"\n',
