@@ -112,6 +112,8 @@ export type {
   BlockMenuProps,
   CodeLanguagePickerProps,
   EmbedRenderProps,
+  HandleHint,
+  HandleHintProps,
   TableHandleAction,
   TableHandleProps,
 } from "./react/context";

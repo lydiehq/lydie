@@ -290,11 +290,14 @@ const columnDrops = () =>
         if (side) {
           if (!dropBeside(tr, source, side.target)) return false;
         } else {
-          const fromColumn = columnDepth(doc, source.from) > 0;
-          if (!fromColumn && !containsColumns(slice.content)) return false;
           const hit = view.posAtCoords({ left: point.x, top: point.y });
           if (!hit) return false;
           const insert = dropPoint(doc, hit.pos, slice) ?? hit.pos;
+          // Back among themselves: nothing moves. ProseMirror would delete and insert them again,
+          // which leaves an empty paragraph where they were a container's whole content.
+          if (insert >= source.from && insert <= source.to) return true;
+          const fromColumn = columnDepth(doc, source.from) > 0;
+          if (!fromColumn && !containsColumns(slice.content)) return false;
           if (refusesDrop(doc, insert, slice)) return true;
           if (!moveBlocks(tr, source, insert)) return true;
         }

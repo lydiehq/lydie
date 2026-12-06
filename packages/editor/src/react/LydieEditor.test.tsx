@@ -270,6 +270,7 @@ describe("block drag handle", () => {
         content={doc}
         onCreate={(e) => (editor = e)}
         dragHandle={<span />}
+        addBlockButton={<span />}
         renderBlockMenu={() => null}
       />,
     );
@@ -311,7 +312,7 @@ describe("block drag handle", () => {
         await frame();
       },
       picked: () => {
-        act(() => (handle.firstElementChild as HTMLElement).click());
+        act(() => handle.querySelector<HTMLElement>('[aria-label="Block options"]')!.click());
         const { selection } = editor!.state;
         // The menu locked the handle.
         act(() => view.dispatch(view.state.tr.setMeta("hideDragHandle", true)));
@@ -425,5 +426,21 @@ describe("block drag handle", () => {
     });
     for (let i = 0; i < 3; i++) await frame();
     expect(picked()).toBe(`listItem@${at("apple") - 1}`);
+  });
+
+  it("adds a block below the one it is on from its `+`, and above with Alt", async () => {
+    const doc: JSONContent = { type: "doc", content: [p("one"), ul(li(p("fruit")))] };
+    const { editor, at, hover } = await mount(doc, () => undefined);
+    const plus = () => document.querySelector<HTMLElement>('[aria-label="Add block"]')!;
+    await hover(() => at("one") + 2);
+    act(() => plus().click());
+    expect(editor.state.doc.child(1).textContent).toBe("/");
+
+    await hover(() => at("fruit") + 2);
+    act(() => {
+      plus().dispatchEvent(new MouseEvent("click", { bubbles: true, altKey: true }));
+    });
+    const list = editor.state.doc.child(2);
+    expect([list.child(0).textContent, list.child(1).textContent]).toEqual(["/", "fruit"]);
   });
 });

@@ -270,7 +270,9 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
 - **Editor chrome** (`src/editor`, props only): EditorBubbleToolbar (v1's dark selection bar),
   EditorToolbar (light top bar), BlockTypeSelect, LinkField, CommandList (the `/` and `[[` menus),
   CodeLanguagePicker, DragHandleGrip (`label` shows e.g. "H2" in place of the grip until the
-  handle is hovered), TableHandleMenu (the grip pill on a table's row or column and its Menu,
+  handle is hovered), AddBlockGlyph (the `+` beside it; fills `@lydie/editor`'s
+  `addBlockButton`), BlockHandleHint (their tooltips, Notion's "**Drag** to move" lines; fills
+  `renderHandleHint`), TableHandleMenu (the grip pill on a table's row or column and its Menu,
   sections split by separators; fills `@lydie/editor`'s `renderTableHandle`; type
   TableHandleMenuAction), BlockHandleMenu (the block handle's menu, anchored to its `trigger`:
   "Turn into" as a submenu with the current kind checked, then the actions with their shortcuts

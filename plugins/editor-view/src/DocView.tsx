@@ -43,6 +43,8 @@ import { defaultSlashItems, Extension, LydieEditor } from "@lydie/plugin-api/edi
 import type { BlockMenuProps, Editor, WikiLinkSuggestion } from "@lydie/plugin-api/editor";
 import { useCollabDocument } from "@lydie/plugin-api/hosted";
 import {
+  AddBlockGlyph,
+  BlockHandleHint,
   BlockHandleMenu,
   Button,
   CommandList,
@@ -1021,6 +1023,8 @@ function DocEditor({
                 bubbleMenu={(editor) => <BubbleMenu editor={editor} docId={id} tabId={tabId} />}
                 bubbleMenuWhenReadOnly={mayComment}
                 dragHandle={(block) => <DragHandleGrip label={block?.label} />}
+                addBlockButton={<AddBlockGlyph />}
+                renderHandleHint={(hint) => <BlockHandleHint {...hint} />}
                 renderTableHandle={(handle) => <TableHandleMenu {...handle} />}
                 renderBlockMenu={(menu) => <BlockMenu app={app} menu={menu} />}
                 extensions={[...app.editor.extensions(), titleShortcut]}

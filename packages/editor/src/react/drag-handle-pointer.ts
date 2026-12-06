@@ -148,6 +148,10 @@ export function dragHandlePointer({ handle, block }: Options) {
           const aimed = aimAtRow(view, x, y);
           return aimed ? forward(view, aimed) : false;
         },
+        // TipTap hides the handle on any key, so Option or Alt held for the `+`'s "add above" would
+        // take it away. True keeps the key from TipTap, and from ProseMirror, which has no use for a
+        // bare modifier.
+        keydown: (_view, event) => event.key === "Alt" && visible(),
         mouseleave: () => {
           last = null;
           return false;

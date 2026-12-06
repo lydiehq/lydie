@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 export type CodeLanguagePickerProps = {
   language: string | null;
@@ -75,6 +75,16 @@ export type BlockMenuProps = {
   turnInto: BlockMenuItem[];
   actions: BlockMenuAction[];
   onClose: () => void;
+};
+
+// One line of a block handle button's tooltip, Notion's "**Drag** to move".
+export type HandleHint = { action: string; result: string };
+
+export type HandleHintProps = {
+  // The button (the `+` or the grip): a focusable element with an interactive role, which the
+  // host wraps in its tooltip.
+  trigger: ReactElement;
+  hints: readonly HandleHint[];
 };
 
 export type LydieEditorSlots = {

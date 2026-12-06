@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { Editor } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
 import { Slice } from "@tiptap/pm/model";
-import { NodeSelection } from "@tiptap/pm/state";
+import { AllSelection, NodeSelection } from "@tiptap/pm/state";
 
 import { setColumnsStacked } from "./column-resize";
 import { canDropBeside, dropBeside, MAX_COLUMNS, moveBlocks, refusesDrop } from "./columns";
@@ -263,6 +263,20 @@ describe("dropping from the block handle", () => {
     const e = createEditor(doc(p("A"), p("B")));
     layOut(e);
     expect(dragAndDrop(e, block(e, "B"), 300, 20)).toBeFalsy();
+    expect(content(e)).toEqual([p("A"), p("B")]);
+  });
+
+  // ProseMirror would delete the whole document and insert it again after the empty paragraph
+  // the deletion leaves.
+  it("moves nothing when the blocks are dropped among themselves", () => {
+    const e = createEditor(doc(p("A"), p("B")));
+    layOut(e);
+    const { view } = e;
+    view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));
+    const slice = view.state.selection.content();
+    view.dragging = { slice, move: true };
+    const event = new MouseEvent("drop", { clientX: 300, clientY: 20 }) as DragEvent;
+    expect(view.someProp("handleDrop", (f) => f(view, event, slice, true))).toBe(true);
     expect(content(e)).toEqual([p("A"), p("B")]);
   });
 });
