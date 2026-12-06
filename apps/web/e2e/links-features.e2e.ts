@@ -1170,6 +1170,20 @@ describe("pasting and dropping files", () => {
     expect(await attachmentNames()).toEqual(["image.png"]);
   });
 
+  test("a second image.png pasted while the first is stored gets a name of its own", async () => {
+    await note("Screenshots", "text");
+    const screenshot = [{ name: "image.png", type: "image/png", base64: PNG }];
+    await transfer("paste", focusedEditor, screenshot);
+    await transfer("paste", focusedEditor, screenshot);
+    await activeEditor(page).locator("img[alt='image 2.png']").waitFor();
+    await activeEditor(page).locator("img[alt='image.png']").waitFor();
+    expect(await attachmentNames()).toEqual(["image 2.png", "image.png"]);
+    expect((await blocks()).filter((b) => b.startsWith("embed:")).sort()).toEqual([
+      "embed:image 2.png",
+      "embed:image.png",
+    ]);
+  });
+
   test("files dropped on a page land between the blocks under the pointer", async () => {
     await note("Dropped", "alpha", "beta", "gamma");
     const handled = await transfer(
