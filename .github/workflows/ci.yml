@@ -64,6 +64,9 @@ jobs:
       - name: Package boundaries
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run check:boundaries
+      - name: Nothing private
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun run check:private
       - name: Generated files are up to date
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run check:generated
@@ -80,6 +83,42 @@ jobs:
       - name: Lint rule tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun test ./scripts/lint-plugin.test.ts
+
+  # The commits a push or pull request adds, with gitleaks' default rules (.gitleaks.toml). The
+  # binary is fetched by version and checksum rather than through its action, which needs a licence
+  # key for organisations.
+  secret-scan:
+    name: Secret scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl -fsSL -o "$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v$VERSION/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "$SHA256  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+
+      - name: Scan
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        # Without a known base (a run by hand, a new branch), the checked-out files instead.
+        run: |
+          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            "$RUNNER_TEMP/gitleaks" git --no-banner --redact --config .gitleaks.toml \
+              --log-opts="$BASE..$GITHUB_SHA" .
+          else
+            "$RUNNER_TEMP/gitleaks" dir --no-banner --redact --config .gitleaks.toml .
+          fi
 
   windows-tests:
     name: Unit tests (Windows)
