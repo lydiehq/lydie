@@ -111,12 +111,14 @@ jobs:
       - name: Scan
         env:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        # Without a known base (a run by hand, a new branch), the checked-out files instead.
         run: |
-          range="$BASE..$GITHUB_SHA"
-          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            range="-1 $GITHUB_SHA"
+          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            "$RUNNER_TEMP/gitleaks" git --no-banner --redact --config .gitleaks.toml \
+              --log-opts="$BASE..$GITHUB_SHA" .
+          else
+            "$RUNNER_TEMP/gitleaks" dir --no-banner --redact --config .gitleaks.toml .
           fi
-          "$RUNNER_TEMP/gitleaks" git --no-banner --redact --config .gitleaks.toml --log-opts="$range" .
 
   windows-tests:
     name: Unit tests (Windows)
