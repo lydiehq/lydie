@@ -97,7 +97,7 @@ export const attachmentGetText = defineQuery({
   id: "attachment.getText",
   summary: "Read the text in an attachment",
   description:
-    "The text inside a file, page by page: the text a PDF carries (not scanned pages or images).",
+    "The text inside a file, page by page: what a PDF carries, and what was recognised in pictures and scans where the app can.",
   input: z.object({
     id: Uuid,
     fromPage: z.number().int().min(1).default(1),

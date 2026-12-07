@@ -940,7 +940,7 @@
     {
       "name": "get_attachment_text",
       "title": "Read attachment text",
-      "description": "Read the text in an attachment. The text inside a file, page by page: the text a PDF carries (not scanned pages or images).",
+      "description": "Read the text in an attachment. The text inside a file, page by page: what a PDF carries, and what was recognised in pictures and scans where the app can.",
       "inputSchema": {
         "type": "object",
         "properties": {
