@@ -202,19 +202,60 @@ describe("sign in with Google from the desktop app", () => {
     });
   }
 
+  // The return address the core was given for the latest attempt, as the core sends it back.
+  function returnOf(opened: string[], params: string) {
+    const start = new URL(opened.at(-1) ?? "");
+    expect(start.origin + start.pathname).toBe(`${API}/v1/auth/social/google`);
+    const back = new URL(start.searchParams.get("return_to") ?? "");
+    expect(`${back.protocol}//${back.host}${back.pathname}`).toBe(RETURN);
+    for (const [key, value] of new URLSearchParams(params)) back.searchParams.set(key, value);
+    return back.toString();
+  }
+
   test("opens the browser on the core and signs in when the deep link comes back", async () => {
     const opened: string[] = [];
     const m = googleManager(opened);
     const done = m.signInWith("google");
     await until(() => opened.length > 0);
-    expect(opened).toEqual([
-      `${API}/v1/auth/social/google?return_to=${encodeURIComponent(RETURN)}`,
-    ]);
     // Other deep links still go to windows.
     expect(m.takeSignInLink("lydie://open?doc=1")).toBe(false);
-    expect(m.takeSignInLink(`${RETURN}?login=ott-1`)).toBe(true);
+    expect(m.takeSignInLink(returnOf(opened, "login=ott-1"))).toBe(true);
     expect(await done).toEqual({ ...user, admin: false });
     expect(m.session.token()).toBe("session-1");
+  });
+
+  // Another page's link carries its own account's token: the fake core refuses it, so taking it
+  // would end the attempt with an error.
+  test("a return this attempt did not start is swallowed and the attempt keeps waiting", async () => {
+    const opened: string[] = [];
+    const m = googleManager(opened);
+    const done = m.signInWith("google");
+    await until(() => opened.length > 0);
+    const state = new URL(returnOf(opened, "")).searchParams.get("login_state");
+    const forged = [
+      `${RETURN}?login=ott-other`,
+      `${RETURN}?login=ott-other&login_state=`,
+      `${RETURN}?login=ott-other&login_state=${"0".repeat(64)}`,
+      `${RETURN}?login=ott-other&login_state=${state}0`,
+      `${RETURN}?login=ott-other&login_state=é`,
+    ];
+    for (const link of forged) expect(m.takeSignInLink(link)).toBe(true);
+    expect(m.takeSignInLink(returnOf(opened, "login=ott-1"))).toBe(true);
+    expect(await done).toEqual({ ...user, admin: false });
+  });
+
+  test("a superseded attempt's return is not accepted for the newer one", async () => {
+    const opened: string[] = [];
+    const m = googleManager(opened);
+    const first = m.signInWith("google").catch(() => {});
+    await until(() => opened.length === 1);
+    const firstReturn = returnOf(opened, "login=ott-other");
+    const second = m.signInWith("google");
+    await first;
+    await until(() => opened.length === 2);
+    expect(m.takeSignInLink(firstReturn)).toBe(true);
+    expect(m.takeSignInLink(returnOf(opened, "login=ott-1"))).toBe(true);
+    expect(await second).toEqual({ ...user, admin: false });
   });
 
   test("an error, a cancel or a newer attempt ends the wait with its code", async () => {
@@ -229,7 +270,7 @@ describe("sign in with Google from the desktop app", () => {
 
     const denied = codeOf(m.signInWith("google"));
     await browserOpened(1);
-    m.takeSignInLink(`${RETURN}?login_error=access_denied`);
+    m.takeSignInLink(returnOf(opened, "login_error=access_denied"));
     expect(await denied).toBe("access_denied");
 
     const cancelled = codeOf(m.signInWith("google"));
