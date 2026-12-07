@@ -163,6 +163,16 @@ Any page that does this needs `'wasm-unsafe-eval'` if it has a `script-src`, and
 `worker-src 'self' blob:`. Test: `bun run test:e2e:try` (`e2e/try-page` is a page whose styles clash
 with the app's on purpose; also run it with `BROWSER=webkit`) and `scope-css.test.ts`.
 
+## The text inside files
+
+`src/attachment-texts.ts` (`indexAttachmentTexts(backend)`, started by `compose` for every shell
+once the first screen is idle, as its own chunk) reads the text of attached PDFs with the
+viewer's pdf.js and records it through `backend.attachments.texts`, so search finds it: the
+files already here, then again 1.5 s after the workspace's files change. Only bytes on this
+device are read; in the desktop app the window reads and the main process stores. Tests:
+`attachment-texts.test.ts`, "search finds a word inside a PDF" in `e2e/links-features.e2e.ts`,
+and the main process's side in `apps/desktop/e2e/vault.e2e.ts`.
+
 ## Hosted bodies ahead of time
 
 A hosted page's body is not in the synced metadata: it comes from the collab service the first

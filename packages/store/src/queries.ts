@@ -467,7 +467,8 @@ export function unlinkedMentions(
 export function search(
   workspaceId: string,
   text: string,
-  options: { limit?: number } = {},
+  // files: also the text inside attached files (hits with `attachment`).
+  options: { limit?: number; files?: boolean } = {},
 ): StoreQuery<SearchHit> {
   const match = toFtsQuery(text);
   const limit = options.limit ?? 20;
@@ -507,6 +508,23 @@ export function search(
   // core. The hits run twice (NOT EXISTS stops at the first one): a CTE used twice was 4× slower.
   // The check is the outer loop of a CROSS JOIN, so with hits doc_props is not read at all;
   // without, it is scanned (`+`: through the workspace index it is one lookup per row).
+  // Text inside files: one hit per attachment of a live document, from its best page. The best
+  // pages are picked before the join, so a common word reads a bounded number of them.
+  const fileHits = `SELECT id, title, snippet, min(score) AS score, 0 AS len, attachment_id,
+                           attachment_filename, attachment_page
+         FROM (
+           SELECT d.id AS id, d.title AS title, f.snippet AS snippet, f.score AS score,
+                  a.id AS attachment_id, a.filename AS attachment_filename,
+                  p.page AS attachment_page
+           FROM (
+             SELECT rowid, snippet(attachment_fts, 0, '<mark>', '</mark>', '…', 16) AS snippet,
+                    bm25(attachment_fts) AS score
+             FROM attachment_fts WHERE attachment_fts MATCH ? ORDER BY rank LIMIT 500) f
+           JOIN attachment_text_pages p ON p.id = f.rowid
+           JOIN attachments a ON a.sha256 = p.sha256
+           JOIN documents d ON d.id = a.document_id
+           WHERE a.workspace_id = ? AND a.deleted_at IS NULL AND d.deleted_at IS NULL)
+         GROUP BY attachment_id`;
   const grams = queryTrigrams(text);
   const found = grams.map(() => "(instr(d.gram_text, ?) > 0)").join(" + ");
   return {
@@ -514,16 +532,22 @@ export function search(
     // A query that can never match keeps the descriptor watchable for empty input.
     sql: !match
       ? "SELECT NULL AS id WHERE 0"
-      : `SELECT id, title, snippet, score FROM (
+      : `SELECT id, title, snippet, score, attachment_id, attachment_filename, attachment_page FROM (
            SELECT * FROM (
-             SELECT id, title, snippet, score, 0 AS len FROM (${hits}) ORDER BY score, id LIMIT ?)
+             SELECT id, title, snippet, score, 0 AS len, NULL AS attachment_id,
+                    NULL AS attachment_filename, NULL AS attachment_page
+             FROM (${hits}) ORDER BY score, id LIMIT ?)
            UNION ALL
-           SELECT id, title, title, 1.0 - found * 1.0 / ?, length(title) FROM (
+           SELECT id, title, title, 1.0 - found * 1.0 / ?, length(title), NULL, NULL, NULL FROM (
              SELECT d.id, d.title, ${found} AS found
              FROM (SELECT 1 WHERE NOT EXISTS (${hits})) CROSS JOIN doc_props d
              WHERE +d.workspace_id = ? AND d.deleted_at IS NULL)
-           WHERE found * 1.0 / ? >= ?)
-         ORDER BY score, len, id
+           WHERE found * 1.0 / ? >= ?${
+             options.files
+               ? ` UNION ALL SELECT * FROM (${fileHits} ORDER BY score, attachment_id LIMIT ?)`
+               : ""
+           })
+         ORDER BY score, len, id, attachment_id
          LIMIT ?`,
     parameters: !match
       ? []
@@ -536,11 +560,18 @@ export function search(
           workspaceId,
           grams.length,
           SIMILAR_TITLE,
+          ...(options.files ? [match, workspaceId, limit] : []),
           limit,
         ],
     map: toSearchHit,
-    key: (h) => h.id,
-    tables: ["documents", "document_bodies", "database_properties"],
+    key: (h) => (h.attachment ? `${h.id}\u0000${h.attachment.id}` : h.id),
+    tables: [
+      "documents",
+      "document_bodies",
+      "database_properties",
+      "attachments",
+      "attachment_texts",
+    ],
   };
 }
 

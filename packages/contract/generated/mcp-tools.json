@@ -510,7 +510,7 @@
     {
       "name": "search",
       "title": "Search documents",
-      "description": "Search documents. Full-text search over titles and bodies. Words are matched as prefixes; all words must match. A title equal to the query comes first. When nothing matches, titles similar to the query (sharing most of its letter trigrams, so typos still find them) are returned instead, without <mark> highlights.",
+      "description": "Search documents. Full-text search over titles, bodies and the text inside attached PDFs. Words are matched as prefixes; all words must match. A title equal to the query comes first. When nothing matches, titles similar to the query (sharing most of its letter trigrams, so typos still find them) are returned instead, without <mark> highlights.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -528,6 +528,11 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 50
+          },
+          "files": {
+            "default": true,
+            "description": "Also search the text inside attached files.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -565,6 +570,28 @@
               "score": {
                 "type": "number",
                 "description": "Lower is better (bm25)."
+              },
+              "attachment": {
+                "description": "The match is inside this file of the document, on this page.",
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/Uuid"
+                  },
+                  "filename": {
+                    "type": "string"
+                  },
+                  "page": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "id",
+                  "filename",
+                  "page"
+                ],
+                "additionalProperties": false
               },
               "url": {
                 "type": "string",
@@ -905,6 +932,47 @@
       },
       "_meta": {
         "lydie/operation": "attachment.get",
+        "lydie/scopes": [
+          "docs:read"
+        ]
+      }
+    },
+    {
+      "name": "get_attachment_text",
+      "title": "Read attachment text",
+      "description": "Read the text in an attachment. The text inside a file, page by page: the text a PDF carries (not scanned pages or images).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "description": "UUID (lowercase, with hyphens)."
+          },
+          "fromPage": {
+            "default": 1,
+            "type": "integer",
+            "minimum": 1
+          },
+          "toPage": {
+            "description": "Inclusive. Default: the last page.",
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "title": "Read attachment text",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "lydie/operation": "attachment.getText",
         "lydie/scopes": [
           "docs:read"
         ]

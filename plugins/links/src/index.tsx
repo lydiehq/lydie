@@ -2,6 +2,7 @@ import { definePlugin } from "@lydie/plugin-api";
 
 import { EmbedBlock } from "./Embed.tsx";
 import { LinkInteractions } from "./extension.ts";
+import { FileTabTitle, FileView } from "./FileView.tsx";
 import { attachmentImages } from "./image-view.ts";
 import { LinkLayer } from "./LinkLayer.tsx";
 import { ReadPreview } from "./ReadPreview.tsx";
@@ -21,6 +22,8 @@ export const linksPlugin = definePlugin({
       ],
       overlay: LinkLayer,
     });
+    // A file on its own, where a search hit inside it leads.
+    ctx.views.register({ path: "/file/*", component: FileView, tabTitle: FileTabTitle });
     ctx.links.register({
       id: "embed",
       kind: "embed",

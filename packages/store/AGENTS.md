@@ -172,10 +172,14 @@ see @lydie/runtime "Activity"), `blocks(doc_id, block_id, workspace_id, type, te
 ord)`, `attachment_uploads(id, state, error, attempts, updated_at)`, `doc_conflicts(id, workspace_id,
 kind, details, detected_at)`, `device_layouts(id, state, updated_at)`, `document_versions(id,
 document_id, ord, meta JSON, markdown)` (migration 12, index (document_id, ord); see "Version
-history").
+history"), `attachment_texts(sha256, status, source, engine, engine_version, error, updated_at)`
+and `attachment_text_pages(id, sha256, page, text)` (migration 13: the text read from attachment
+bytes, the runtime's `attachmentTexts` port; `queries.search(…, { files: true })` adds one hit
+per attachment of a live document, from its best page; test `attachment-text.test.ts`).
 
 Derived (rebuildable, maintained by triggers on PowerSync's internal tables): `search_map(rowid,
-doc_id)`, `search_fts` (FTS5: title, body; `unicode61 remove_diacritics 2`), `doc_keys(doc_id,
+doc_id)`, `search_fts` (FTS5: title, body; `unicode61 remove_diacritics 2`), `attachment_fts`
+(FTS5: text, the pages of `attachment_text_pages` under their ids), `doc_keys(doc_id,
 workspace_id, key = lower(trim(title)))` for indexed link resolution, `doc_props(id, workspace_id,
 parent_id, title, sort_key, props JSONB, created_at, updated_at, created_by, updated_by, deleted_at,
 gram_text)` indexed by parent (database views), by (workspace_id, updated_at) (`recent`, no sort)

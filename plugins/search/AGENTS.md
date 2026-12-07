@@ -21,4 +21,6 @@ A "search" view tab: full-text search (`doc.search`, deferred input, state in th
 `Autocomplete` over the results: the arrow keys move through them from the search field and Enter
 opens the highlighted one (the first after typing). Each result is a link (`pageLinkProps`), so
 clicks and modified clicks open as they do on any page link, and previews on hover
-(`useHoverPreview`).
+(`useHoverPreview`). It asks for
+matches inside files too (`files: true`): such a hit shows the file's name, the page and the
+document it belongs to, and opens the file at that page (`filePath`).

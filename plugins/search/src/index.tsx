@@ -2,6 +2,7 @@ import {
   definePlugin,
   docPath,
   docPreviewTarget,
+  filePath,
   pageLinkProps,
   useApp,
   useHoverPreview,
@@ -15,6 +16,7 @@ import {
   AutocompleteItem,
   EmptyState,
   ErrorState,
+  FileRegular,
   ListBox,
   NoResultsIllustration,
   Search2Regular,
@@ -41,6 +43,42 @@ function Snippet({ text }: { text: string }) {
     </>
   );
 }
+
+// A match inside a file: the file by name, the page it is on, and the document it belongs to.
+// Opens the file at that page.
+const FileResult = memo(function FileResult({
+  hit,
+  file,
+}: {
+  hit: SearchHit;
+  file: NonNullable<SearchHit["attachment"]>;
+}) {
+  const app = useApp();
+  const link = pageLinkProps(app, filePath(file.id, file.page));
+  return (
+    <AutocompleteItem
+      id={`${hit.id}:${file.id}`}
+      href={link.href}
+      textValue={file.filename}
+      onClickCapture={link.onClick}
+      onAuxClick={link.onAuxClick}
+      data-testid="search-result"
+      data-kind="file"
+      className="flex flex-col items-start gap-0.5 px-3 py-2"
+    >
+      <span className="flex max-w-full items-center gap-1.5 text-sm font-medium text-gray-900">
+        <FileRegular aria-hidden className="size-4 shrink-0 text-gray-500" />
+        <span className="truncate">{file.filename}</span>
+      </span>
+      <span className="text-xs text-gray-500">
+        Page {file.page} · in {hit.title || "Untitled"}
+      </span>
+      <span className="line-clamp-2 text-xs text-gray-500">
+        <Snippet text={hit.snippet} />
+      </span>
+    </AutocompleteItem>
+  );
+});
 
 // A link row: Enter on the highlighted result clicks its link (React Aria), with the keys' modifiers.
 const Result = memo(function Result({ hit }: { hit: SearchHit }) {
@@ -81,7 +119,9 @@ function SearchView({ tab }: ViewProps) {
   const deferred = useDeferredValue(query.trim());
   const { data, isLoading, error } = useQuery(
     "doc.search",
-    deferred ? { workspaceId: workspace.workspaceId, text: deferred, limit: 50 } : null,
+    deferred
+      ? { workspaceId: workspace.workspaceId, text: deferred, limit: 50, files: true }
+      : null,
   );
   return (
     <Autocomplete inputValue={query} onInputChange={setQuery}>
@@ -100,7 +140,7 @@ function SearchView({ tab }: ViewProps) {
           ) : !deferred ? (
             <EmptyState
               illustration={<SearchIllustration />}
-              title="Search titles and text"
+              title="Search titles, text and PDFs"
               description="Results update as you type."
             />
           ) : data.length === 0 && !isLoading ? (
@@ -111,7 +151,13 @@ function SearchView({ tab }: ViewProps) {
             />
           ) : (
             <ListBox aria-label="Search results" items={data} className="p-0">
-              {(hit) => <Result hit={hit} />}
+              {(hit) =>
+                hit.attachment ? (
+                  <FileResult hit={hit} file={hit.attachment} />
+                ) : (
+                  <Result hit={hit} />
+                )
+              }
             </ListBox>
           )}
         </div>
@@ -123,7 +169,7 @@ function SearchView({ tab }: ViewProps) {
 export const searchPlugin = definePlugin({
   id: "search",
   name: "Search",
-  description: "Full-text search over titles and bodies.",
+  description: "Full-text search over titles, bodies and the text inside attached PDFs.",
   activate(ctx) {
     ctx.views.register({
       path: "/search",

@@ -642,6 +642,46 @@ describe("link preview and menu", () => {
     await pageOne.and(page.locator("[data-drawn]")).waitFor({ timeout: 15_000 });
   });
 
+  test("search finds a word inside a PDF and opens the file at its page", async () => {
+    await upload("Manuals", [
+      { name: "radiator.pdf", mimeType: "application/pdf", buffer: pdfWithPages(6) },
+    ]);
+    await activeEditor(page).getByTestId("pdf-viewer").waitFor();
+    await page.keyboard.press(`${MOD}+Shift+F`);
+    const view = page.getByTestId("search-view");
+    await view.getByRole("searchbox").fill("page 5 spec");
+    // The window reads the file's text a moment after it arrives.
+    const hit = view.locator("[data-testid=search-result][data-kind=file]");
+    await hit.waitFor({ timeout: 20_000 });
+    expect(await hit.innerText()).toMatch(
+      /radiator\.pdf\s+Page 5 · in Manuals\s+Page 5 of the spec/,
+    );
+    expect(await hit.locator("mark").allInnerTexts()).toEqual(["Page", "5", "spec"]);
+    await shot("search-file");
+
+    await hit.click();
+    const file = page.getByTestId("file-view");
+    await file.waitFor();
+    expect(await file.innerText()).toContain("radiator.pdf");
+    expect(await file.getByRole("link", { name: "Manuals" }).count()).toBe(1);
+    const viewer = file.getByTestId("pdf-viewer");
+    const box = viewer.locator("> div").first();
+    await until(
+      async () => {
+        const tops = await viewer
+          .locator("[data-testid=pdf-page]")
+          .evaluateAll((pages) => pages.map((p) => (p as HTMLElement).offsetTop));
+        const at = await box.evaluate((b) => b.scrollTop);
+        return at > 0 && at === tops[4];
+      },
+      15_000,
+      "opened at page 5",
+    );
+    // The file's own page gives the viewer the height of the window, not the embed's 640 px.
+    expect(await box.evaluate((b) => b.clientHeight)).toBeGreaterThan(640);
+    await shot("file-view");
+  });
+
   test("a PDF opened at a page stays where the reader scrolled when the window resizes", async () => {
     await upload("At a page", [
       { name: "paged.pdf", mimeType: "application/pdf", buffer: pdfWithPages(6) },

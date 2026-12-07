@@ -38,7 +38,7 @@ export function FileEmbed({
   );
 }
 
-function FileHeader({ attachment, url }: { attachment: Attachment; url: string | null }) {
+export function FileHeader({ attachment, url }: { attachment: Attachment; url: string | null }) {
   return (
     <div className="flex items-center gap-2 px-3 py-2 text-sm">
       <FileRegular aria-hidden className="size-4 shrink-0 text-gray-500" />
@@ -86,7 +86,16 @@ function FileBody({
   return null;
 }
 
-function PdfBody({ attachment, fragment }: { attachment: Attachment; fragment: string | null }) {
+export function PdfBody({
+  attachment,
+  fragment,
+  fill,
+}: {
+  attachment: Attachment;
+  fragment: string | null;
+  // The file's own page: the viewer takes the height there is.
+  fill?: boolean;
+}) {
   const { bytes, retry } = useAttachmentBytes(attachment.id);
   if (bytes === undefined) return <div aria-busy="true" className="h-40 bg-gray-950/4" />;
   if (!bytes)
@@ -101,6 +110,11 @@ function PdfBody({ attachment, fragment }: { attachment: Attachment; fragment: s
       </div>
     );
   return (
-    <PdfViewer data={bytes} label={attachment.filename} initialPage={pageFromFragment(fragment)} />
+    <PdfViewer
+      data={bytes}
+      label={attachment.filename}
+      initialPage={pageFromFragment(fragment)}
+      {...(fill ? { fill: true } : {})}
+    />
   );
 }

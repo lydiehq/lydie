@@ -209,7 +209,8 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
 - **QrCode** (`src/components/QrCode.tsx`): `value`, `label`, `size`; an `<img>` of an SVG built
   with `uqr`, dark on white in both themes.
 - **PdfViewer** (`src/components/PdfViewer.tsx`, `src/components/pdf/`): `data` (bytes; copied,
-  pdf.js hands its input to the worker), `label`, `initialPage?`. pdf.js (`pdfjs-dist`) loads on
+  pdf.js hands its input to the worker), `label`, `initialPage?`, `fill?` (the height of its box
+  instead of at most 640 px; a file's own page). `loadPdfJs` is exported for reading a PDF's text. pdf.js (`pdfjs-dist`) loads on
   first use (`loadPdfJs`, about 1.7 MB with the worker, its own chunks); the worker is a build file
   (`?url`, declared in `pdf/asset-url.d.ts`), so `worker-src 'self'` covers it and pdf.js 6 needs
   no eval. Pages are stacked in a box of at most 640 px, each drawn to a canvas when within 600 px

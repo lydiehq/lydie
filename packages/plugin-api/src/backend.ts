@@ -4,6 +4,7 @@
 // composition root. Types only: implementations live in `@lydie/app/backend`.
 import type {
   Attachment,
+  AttachmentTextRecord,
   Backlink,
   ChildEntry,
   Database,
@@ -19,6 +20,7 @@ import type {
   Operations,
   OutgoingLink,
   OutputOf,
+  PendingAttachmentText,
   PublicAccess,
   PublicPageRow,
   SearchHit,
@@ -112,7 +114,11 @@ export type LiveQueries = {
   // Live documents, most recently changed first (default 20). Hosted: live edits by others reach
   // `updatedAt` only when the row itself changes.
   "doc.recent": { params: { workspaceId: string; limit?: number }; row: Document };
-  "doc.search": { params: { workspaceId: string; text: string; limit?: number }; row: SearchHit };
+  // `files`: also matches inside attached files (hits with `attachment`, several per document).
+  "doc.search": {
+    params: { workspaceId: string; text: string; limit?: number; files?: boolean };
+    row: SearchHit;
+  };
   // The pages doc.deletePropertyValue would change (outside collections that own the key).
   "doc.withValue": { params: { workspaceId: string; key: string; value: string }; row: Document };
   "doc.backlinks": { params: { id: string }; row: Backlink };
@@ -283,6 +289,17 @@ export type BackendAttachments = {
   // The bytes when they are on this device, else null (then `url` gives the server's link). For
   // viewers that read the file themselves (PDFs): a page may not fetch `blob:` URLs under the CSP.
   read?(attachmentId: string): Promise<Uint8Array | null>;
+  // The text inside files, which search finds: the shell reads it from the bytes and records it
+  // here. Absent where the workspace's database is not this app's to fill.
+  readonly texts?: BackendAttachmentTexts;
+};
+
+export type BackendAttachmentTexts = {
+  // Bytes of the workspace's live attachments with no text recorded, by SHA-256 ascending.
+  pending(options: { after?: string; limit: number }): Promise<PendingAttachmentText[]>;
+  // Null: the bytes are not on this device.
+  bytes(sha256: string): Promise<Uint8Array | null>;
+  put(record: AttachmentTextRecord): Promise<void>;
 };
 
 // ---- Layout persistence (the reducer runs in the renderer; only load/save cross processes)

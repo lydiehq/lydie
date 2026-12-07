@@ -8,7 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./memory": "./src/memory/index.ts",
-    "./layout": "./src/layout/index.ts"
+    "./layout": "./src/layout/index.ts",
+    "./attachment-text": "./src/attachment-text.ts"
   },
   "scripts": {
     "test": "bun test ./src",

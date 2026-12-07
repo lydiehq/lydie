@@ -96,7 +96,11 @@ export type Store = {
 
   getDoc(id: string, options?: { includeBody?: boolean }): Promise<DocWithBody | null>;
   listTree(workspaceId: string, options?: TreeOptions): Promise<TreeEntry[]>;
-  search(workspaceId: string, query: string, options?: { limit?: number }): Promise<SearchHit[]>;
+  search(
+    workspaceId: string,
+    query: string,
+    options?: { limit?: number; files?: boolean },
+  ): Promise<SearchHit[]>;
   backlinks(id: string): Promise<Backlink[]>;
   // Links out of a document with what they resolve to (live: `live(queries.outgoingLinks(id))`).
   outgoingLinks(sourceId: string): Promise<OutgoingLink[]>;

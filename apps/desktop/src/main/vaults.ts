@@ -14,7 +14,7 @@ import type {
   VaultServiceContract,
 } from "@lydie/bridge-fs";
 import { vaultService } from "@lydie/bridge-fs/service";
-import { operations } from "@lydie/contract";
+import { AttachmentTextRecord, operations } from "@lydie/contract";
 import { PlatformError } from "@lydie/platform";
 import type { ServiceContract, ServiceHandlers, Unsubscribe } from "@lydie/platform";
 import type { Exports } from "@lydie/runtime";
@@ -225,6 +225,7 @@ function afterIndex(
       undo: writes(r.undo),
       redo: writes(r.redo),
       attachmentAdd: writes(r.attachmentAdd),
+      attachmentTextPut: writes(r.attachmentTextPut),
     },
   };
 }
@@ -314,6 +315,12 @@ const backendSchemas = {
     }),
     attachmentRead: z.object({ id: z.string() }),
     attachmentRemoteUrl: z.object({ id: z.string() }),
+    attachmentTextPending: z.object({
+      after: z.string().optional(),
+      limit: z.number().int().min(1).max(500),
+    }),
+    attachmentTextBytes: z.object({ sha256: z.string().regex(/^[0-9a-f]{64}$/) }),
+    attachmentTextPut: z.object({ record: AttachmentTextRecord }),
     dismissRejected: z.object({ operationIds: z.array(z.string()).optional() }),
     layoutLoad: z.object({ id: z.string() }),
     layoutSave: z.object({ id: z.string(), layout: z.unknown() }),

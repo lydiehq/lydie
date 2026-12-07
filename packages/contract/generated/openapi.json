@@ -326,6 +326,79 @@
         "x-lydie-undoable": true
       }
     },
+    "/attachments/{id}/text": {
+      "get": {
+        "operationId": "attachment.getText",
+        "summary": "Read the text in an attachment",
+        "description": "The text inside a file, page by page: the text a PDF carries (not scanned pages or images).",
+        "tags": [
+          "attachment"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LydieVersion"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          {
+            "name": "fromPage",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "toPage",
+            "in": "query",
+            "required": false,
+            "description": "Inclusive. Default: the last page.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentText"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-lydie-kind": "query",
+        "x-lydie-scopes": [
+          "docs:read"
+        ],
+        "x-lydie-destructive": false,
+        "x-lydie-idempotent": true
+      }
+    },
     "/database-properties/{id}": {
       "patch": {
         "operationId": "database.updateProperty",
@@ -6659,7 +6732,7 @@
       "get": {
         "operationId": "doc.search",
         "summary": "Search documents",
-        "description": "Full-text search over titles and bodies. Words are matched as prefixes; all words must match. A title equal to the query comes first. When nothing matches, titles similar to the query (sharing most of its letter trigrams, so typos still find them) are returned instead, without <mark> highlights.",
+        "description": "Full-text search over titles, bodies and the text inside attached PDFs. Words are matched as prefixes; all words must match. A title equal to the query comes first. When nothing matches, titles similar to the query (sharing most of its letter trigrams, so typos still find them) are returned instead, without <mark> highlights.",
         "tags": [
           "doc"
         ],
@@ -6694,6 +6767,16 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 50
+            }
+          },
+          {
+            "name": "files",
+            "in": "query",
+            "required": false,
+            "description": "Also search the text inside attached files.",
+            "schema": {
+              "default": true,
+              "type": "boolean"
             }
           }
         ],
@@ -7664,6 +7747,73 @@
           "createdAt",
           "updatedAt",
           "deletedAt"
+        ],
+        "additionalProperties": false
+      },
+      "AttachmentText": {
+        "type": "object",
+        "properties": {
+          "attachmentId": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "pending",
+              "none"
+            ],
+            "description": "pending: not read yet. none: the file has no text that can be read."
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "text-layer",
+                  "ocr"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "text-layer: text the file carries. ocr: recognised from its pixels."
+          },
+          "pageCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Pages with text, whatever range was asked for."
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "page": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "page",
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "attachmentId",
+          "status",
+          "source",
+          "pageCount",
+          "pages"
         ],
         "additionalProperties": false
       },
@@ -10611,6 +10761,29 @@
           "score": {
             "type": "number",
             "description": "Lower is better (bm25)."
+          },
+          "attachment": {
+            "description": "The match is inside this file of the document, on this page.",
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/Uuid"
+              },
+              "filename": {
+                "type": "string"
+              },
+              "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "id",
+              "filename",
+              "page"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

@@ -4,6 +4,7 @@ import type {
   ActorRef,
   AppliedOperation,
   Attachment,
+  AttachmentTextRecord,
   Backlink,
   Block,
   ChildEntry,
@@ -19,6 +20,7 @@ import type {
   Link,
   LydieEvent,
   OutgoingLink,
+  PendingAttachmentText,
   SchemaRewrite,
   SearchHit,
   ThreadRow,
@@ -210,6 +212,22 @@ export type AttachmentsWrite = {
   insert(attachment: Attachment): Promise<void>;
   update(id: string, patch: AttachmentPatch): Promise<void>;
   purge(id: string): Promise<void>;
+};
+
+// Text read from attachment bytes, kept per SHA-256 (bytes never change, so it never goes
+// stale).
+export type AttachmentTextsRead = {
+  get(sha256: string): Promise<AttachmentTextRecord | null>;
+  // Bytes of the workspace's live attachments that have no record, by SHA-256 ascending, one
+  // entry per SHA-256.
+  pending(
+    workspaceId: string,
+    options: { after?: string; limit: number },
+  ): Promise<PendingAttachmentText[]>;
+};
+
+export type AttachmentTextsWrite = {
+  put(record: AttachmentTextRecord): Promise<void>;
 };
 
 export type { ThreadRow };
@@ -410,6 +428,7 @@ export type DbRead = {
   links: LinksRead;
   blocks?: BlocksRead;
   attachments?: AttachmentsRead;
+  attachmentTexts?: AttachmentTextsRead;
   threads?: ThreadsRead;
   favorites?: FavoritesRead;
   history?: HistoryRead;
@@ -427,6 +446,7 @@ export type DbTx = {
   links: LinksRead & LinksWrite;
   blocks?: BlocksRead & BlocksWrite;
   attachments?: AttachmentsRead & AttachmentsWrite;
+  attachmentTexts?: AttachmentTextsRead & AttachmentTextsWrite;
   threads?: ThreadsRead & ThreadsWrite;
   favorites?: FavoritesRead & FavoritesWrite;
   history?: HistoryRead & HistoryWrite;
@@ -446,7 +466,13 @@ export type Db = {
   write<T>(fn: (tx: DbTx) => Promise<T>): Promise<T>;
 };
 
-export type SearchQuery = { workspaceId: string; query: string; limit: number };
+export type SearchQuery = {
+  workspaceId: string;
+  query: string;
+  limit: number;
+  // Also the text inside attached files (hits with `attachment`). Off unless asked for.
+  files?: boolean;
+};
 
 export type MentionsQuery = {
   workspaceId: string;

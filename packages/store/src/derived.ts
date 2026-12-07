@@ -11,12 +11,14 @@ import type { CommonPowerSyncDatabase, LockContext } from "@powersync/common";
 // doc_props mirrors every document's columns with its properties as JSONB, indexed by parent: the
 // table database views query (2–3× faster than parsing the JSON text through PowerSync's views).
 // Its gram_text is the title prepared for search's typo fallback (see gramText).
+// attachment_fts indexes the pages of attachment_text_pages (a plain table, see migrations.ts)
+// under the same rowids.
 // doc_versions and doc_parent_versions count changes per document (row and body) and per parent,
 // so a live query can tell that a write elsewhere left its rows alone (StoreQuery.guard).
 
 // Bump when the derived objects change shape; the next open rebuilds them (inside the migration
 // transaction, see migrations.ts).
-const DERIVED_VERSION = 6;
+const DERIVED_VERSION = 7;
 
 // The title as @lydie/runtime's `trigrams` sees it, as one string: ASCII lower-case (lower()),
 // separators as spaces, and every word padded "  word " with a "|" between words. A query trigram
@@ -37,6 +39,7 @@ export const DERIVED_TABLES = [
   "doc_props",
   "doc_parent_versions",
   "doc_versions",
+  "attachment_fts",
 ] as const;
 
 export type InternalNames = { documents: string; bodies: string };
@@ -125,6 +128,10 @@ function triggerStatements({ documents, bodies }: InternalNames): string[] {
      BEGIN ${setBody("coalesce(json_extract(NEW.data, '$.markdown'), '')", "NEW.id")} END`,
     `CREATE TRIGGER IF NOT EXISTS lydie_search_body_delete AFTER DELETE ON ${bodies}
      BEGIN ${setBody("''", "OLD.id")} END`,
+    `CREATE TRIGGER IF NOT EXISTS lydie_attachment_text_insert AFTER INSERT ON attachment_text_pages
+     BEGIN INSERT INTO attachment_fts(rowid, text) VALUES (NEW.id, NEW.text); END`,
+    `CREATE TRIGGER IF NOT EXISTS lydie_attachment_text_delete AFTER DELETE ON attachment_text_pages
+     BEGIN DELETE FROM attachment_fts WHERE rowid = OLD.id; END`,
   ];
 }
 
@@ -155,6 +162,8 @@ const TRIGGERS = [
   "lydie_search_body_delete",
   "lydie_props_doc_insert",
   "lydie_props_doc_update",
+  "lydie_attachment_text_insert",
+  "lydie_attachment_text_delete",
 ];
 
 async function create(tx: LockContext, names: InternalNames): Promise<void> {
@@ -170,6 +179,10 @@ async function create(tx: LockContext, names: InternalNames): Promise<void> {
   await tx.execute(
     `CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(
        title, body, tokenize = 'unicode61 remove_diacritics 2', prefix = '2 3')`,
+  );
+  await tx.execute(
+    `CREATE VIRTUAL TABLE IF NOT EXISTS attachment_fts USING fts5(
+       text, tokenize = 'unicode61 remove_diacritics 2', prefix = '2 3')`,
   );
   await tx.execute(
     "CREATE TABLE IF NOT EXISTS doc_keys (doc_id TEXT PRIMARY KEY, workspace_id TEXT, key TEXT NOT NULL) WITHOUT ROWID",
@@ -206,6 +219,9 @@ async function populate(tx: LockContext, names: InternalNames): Promise<void> {
      FROM documents d
      JOIN search_map m ON m.doc_id = d.id
      LEFT JOIN document_bodies b ON b.id = d.id`,
+  );
+  await tx.execute(
+    "INSERT INTO attachment_fts(rowid, text) SELECT id, text FROM attachment_text_pages",
   );
   await tx.execute(
     `INSERT INTO doc_keys(doc_id, workspace_id, key)
