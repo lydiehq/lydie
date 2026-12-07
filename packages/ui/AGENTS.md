@@ -44,8 +44,9 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
 
 ## Public API (`src/index.ts`)
 
-- **Components** (`src/components`, react-aria wrappers): AlertDialog, Autocomplete(+Item,
-  Section), Breadcrumbs/Breadcrumb, Button and LinkButton (one look,
+- **Components** (`src/components`, react-aria wrappers): AlertDialog, Autocomplete (React Aria's: a SearchField and a ListBox after it, focus
+  kept in the field while the arrow keys move a highlight through the list and Enter acts on it;
+  no `filter` for results from a query) and AutocompleteItem (a row of it, laid out by the caller), Breadcrumbs/Breadcrumb, Button and LinkButton (one look,
   `buttonStyles`, also for plain elements that must look like a button: variant
   primary|secondary|ghost|destructive (primary is flat dark gray, `bg-gray-800 text-surface`,
   no gradient or shadow, pure white in dark mode; destructive is ghost with red text); size xs..xl, icon-2xs..icon-xl, text
