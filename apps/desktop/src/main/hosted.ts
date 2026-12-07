@@ -3,7 +3,7 @@
 // synced database, runtime and sync engine per hosted workspace, served to the renderer over the
 // backend service like a folder's vault. Collab runs in the renderer with tokens from here.
 // Electron-free so it is unit-tested directly.
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
@@ -25,6 +25,7 @@ import {
   accountService,
   createScopePreference,
   createSession,
+  PROVIDER_STATE_PARAM,
   readProviderReturn,
   toWire,
 } from "@lydie/sync";
@@ -184,6 +185,13 @@ export function asDesktopApp(fetch: typeof nodeFetch): typeof nodeFetch {
   };
 }
 
+function sameNonce(given: string | null, expected: string) {
+  if (given === null) return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 const wireState = (state: SessionState): AccountWireState =>
   state.status === "signed-out" ? state : { status: state.status, user: state.user };
 
@@ -208,6 +216,8 @@ export class HostedManager {
     resolve: (user: SessionUser) => void;
     reject: (error: Error) => void;
     timer: ReturnType<typeof setTimeout>;
+    // Carried in the return address: only the browser this attempt opened can bring it back.
+    nonce: string;
   } | null = null;
   readonly ready: Promise<SessionState>;
 
@@ -238,11 +248,14 @@ export class HostedManager {
       );
     }
     this.cancelSignInWith("superseded");
+    const nonce = randomBytes(32).toString("hex");
     const done = new Promise<SessionUser>((resolve, reject) => {
       const timer = setTimeout(() => this.cancelSignInWith("timeout"), SIGN_IN_TIMEOUT_MS);
-      this.pendingSignIn = { resolve, reject, timer };
+      this.pendingSignIn = { resolve, reject, timer, nonce };
     });
-    await openExternal(this.session.socialUrl(provider, signInReturn));
+    const returnTo = new URL(signInReturn);
+    returnTo.searchParams.set(PROVIDER_STATE_PARAM, nonce);
+    await openExternal(this.session.socialUrl(provider, returnTo.toString()));
     return done;
   }
 
@@ -267,8 +280,10 @@ export class HostedManager {
     if (!signInReturn || `${url.protocol}//${url.host}${url.pathname}` !== signInReturn)
       return false;
     const pending = this.pendingSignIn;
-    // A stale link (the app stopped waiting): its token expires unused.
-    if (!pending) return true;
+    // A stale link (the app stopped waiting), or one this attempt did not start (another page
+    // sending its own account's token): swallowed, its token expires unused.
+    if (!pending || !sameNonce(url.searchParams.get(PROVIDER_STATE_PARAM), pending.nonce))
+      return true;
     this.pendingSignIn = null;
     clearTimeout(pending.timer);
     const result = readProviderReturn(url);
