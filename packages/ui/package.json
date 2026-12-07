@@ -28,7 +28,7 @@
     "react-aria": "catalog:",
     "react-aria-components": "catalog:",
     "react-stately": "catalog:",
-    "tailwind-merge": "^3.7.1",
+    "tailwind-merge": "^3.7.3",
     "tailwind-scrollbar": "^4.0.2",
     "tailwind-variants": "^4.1.0",
     "tailwindcss-react-aria-components": "^2.2.0",
