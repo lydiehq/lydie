@@ -1,6 +1,9 @@
 [install]
 # Hoisted keeps a single node_modules at the install root instead of one per workspace package.
 linker = "hoisted"
+# New releases wait three days before an install picks them, so a hijacked package is likely
+# pulled first. Versions already in bun.lock are unaffected.
+minimumReleaseAge = 259200
 
 [fmt]
 printWidth = 100
