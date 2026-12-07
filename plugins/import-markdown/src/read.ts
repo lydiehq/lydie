@@ -17,7 +17,12 @@ import type {
   ImportWarning,
 } from "@lydie/plugin-api/import";
 
+import { addCollections, collectionFolder } from "./collections.ts";
+
 const NOTE = /\.(md|markdown)$/i;
+// Where a Lydie export says how the pages of a folder are ordered, when not by name.
+const ORDER = ".lydie/order.json";
+const ORDER_FILE = /(^|\/)\.lydie\/order\.json$/;
 
 const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const dirname = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
@@ -87,6 +92,26 @@ function propertyValue(value: unknown): PropertyValue | undefined {
   return undefined;
 }
 
+// Folder path → the names of its pages in order, as `.lydie/order.json` has them.
+async function readOrder(entry: ImportEntry | undefined): Promise<Map<string, string[]>> {
+  const order = new Map<string, string[]>();
+  if (!entry) return order;
+  try {
+    const parsed: unknown = JSON.parse(await entry.text());
+    for (const [folder, names] of Object.entries(parsed ?? {})) {
+      if (Array.isArray(names)) {
+        order.set(
+          folder.toLowerCase(),
+          names.map((name) => String(name).toLowerCase()),
+        );
+      }
+    }
+  } catch {
+    // Unreadable: the pages come in by name.
+  }
+  return order;
+}
+
 type Node = {
   key: string;
   id: string;
@@ -101,7 +126,8 @@ export async function readMarkdownFiles(
 ): Promise<ImportPlan> {
   context.onProgress({ done: 0, total: 0, label: "Opening the files" });
   const single = files.length === 1 ? files[0]!.name.replace(/\.zip$/i, "") : null;
-  return planFromEntries(await importEntries(files), context, single ?? "Markdown");
+  const entries = await importEntries(files, { keep: ORDER_FILE });
+  return planFromEntries(entries, context, single ?? "Markdown");
 }
 
 export async function planFromEntries(
@@ -119,17 +145,15 @@ export async function planFromEntries(
     rootTitle = top!;
     entries = entries.map((e) => ({ ...e, path: e.path.slice(top!.length + 1) }));
   }
+  const order = await readOrder(entries.find((e) => e.path === ORDER));
+  entries = entries.filter((e) => !ORDER_FILE.test(e.path));
 
   const notes = entries.filter((e) => NOTE.test(e.path));
   if (notes.length === 0) throw new Error("No Markdown files were found in what you picked.");
   const skipped = (ext: string) => entries.filter((e) => extension(e.path) === ext).length;
   const files = (n: number, what: string) =>
     n === 1 ? `1 ${what} file was` : `${n} ${what} files were`;
-  if (skipped("base")) {
-    warnings.push({
-      message: `${files(skipped("base"), "collection (.base)")} left out: their pages come in as pages, without the collection's properties and views.`,
-    });
-  }
+  const bases = entries.filter((e) => extension(e.path) === "base");
   if (skipped("canvas")) {
     warnings.push({ message: `${files(skipped("canvas"), "canvas (.canvas)")} left out.` });
   }
@@ -164,6 +188,11 @@ export async function planFromEntries(
       continue;
     }
     node.note = note;
+  }
+  // A collection without pages is a folder with only its .base file.
+  for (const base of bases) {
+    const folder = collectionFolder(base.path);
+    if (folder) nodeFor(folder);
   }
 
   // ---- Files
@@ -204,14 +233,24 @@ export async function planFromEntries(
 
   // ---- Notes
   const pages: ImportPage[] = [];
+  const pageAt = new Map<string, ImportPage>();
+  const noteDirs = new Map<string, string>();
+  const writtenIds = new Map<string, string>();
   const children = new Map<string | null, Node[]>();
   for (const node of nodes.values()) {
     children.set(node.parentKey, [...(children.get(node.parentKey) ?? []), node]);
   }
   const ordered: Node[] = [];
   const visit = (key: string | null) => {
-    const list = (children.get(key) ?? []).sort((a, b) =>
-      a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: "base" }),
+    const placed = order.get(key?.toLowerCase() ?? "");
+    const place = (node: Node) => {
+      const index = placed?.indexOf(node.title.toLowerCase()) ?? -1;
+      return index < 0 ? Infinity : index;
+    };
+    const list = (children.get(key) ?? []).sort(
+      (a, b) =>
+        (place(a) === place(b) ? 0 : place(a) - place(b)) ||
+        a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: "base" }),
     );
     for (const node of list) {
       ordered.push(node);
@@ -242,11 +281,15 @@ export async function planFromEntries(
     }
     if (node.note && text !== null) {
       const noteDir = dirname(node.note.path);
+      noteDirs.set(node.id, noteDir);
       const { properties, body } = context.app.editor.splitFrontmatter(text);
       const kept: Record<string, PropertyValue> = {};
       for (const [key, value] of Object.entries(properties ?? {})) {
         // A Lydie export's own id: the imported page gets a new one.
-        if (key === "id" && isUuid(value)) continue;
+        if (key === "id" && isUuid(value)) {
+          writtenIds.set(node.id, value);
+          continue;
+        }
         const converted = propertyValue(value);
         if (converted === undefined) {
           warnings.push({ source: node.title, message: `The property “${key}” was left out.` });
@@ -269,6 +312,23 @@ export async function planFromEntries(
       }
     }
     pages.push(page);
+    pageAt.set(node.key.toLowerCase(), page);
+  }
+
+  const left = await addCollections({
+    bases,
+    pages: pageAt,
+    writtenIds,
+    fileRef(target, row) {
+      const path = find(target, noteDirs.get(row.id) ?? "");
+      return path ? importFileRef(fileOf(byPath.get(path.toLowerCase())!, row.id)) : null;
+    },
+    warnings,
+  });
+  if (left) {
+    warnings.push({
+      message: `${files(left, "collection (.base)")} left out: a collection is a folder of pages, and ${left === 1 ? "this one names" : "these name"} no folder of the import.`,
+    });
   }
 
   // Files no note embeds still come along, with the page of their folder if it is one.

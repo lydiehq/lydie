@@ -14,6 +14,8 @@ export type ImportEntriesOptions = {
   // A folder every entry of a zip starts with that is not part of the content (Notion's
   // "Export-<uuid>/"); removed from the paths.
   stripRoot?: RegExp;
+  // Hidden files that are part of the content after all (a Lydie export's `.lydie/order.json`).
+  keep?: RegExp;
 };
 
 // `.obsidian`, `.git`, `.DS_Store`, macOS's resource forks.
@@ -27,7 +29,7 @@ async function addZip(
   options: ImportEntriesOptions,
 ): Promise<void> {
   const entries = (await openZip(blob)).filter(
-    (e) => !e.path.endsWith("/") && !isHiddenPath(e.path),
+    (e) => !e.path.endsWith("/") && (!isHiddenPath(e.path) || options.keep?.test(e.path)),
   );
   const root = options.stripRoot?.exec(entries[0]?.path ?? "")?.[0];
   const strip = root && entries.every((e) => e.path.startsWith(root)) ? root.length : 0;
@@ -54,7 +56,7 @@ export async function importEntries(
     }
     // A folder picked in the browser keeps its relative paths.
     const path = file.webkitRelativePath || file.name;
-    if (isHiddenPath(path)) continue;
+    if (isHiddenPath(path) && !options.keep?.test(path)) continue;
     out.push({
       path,
       size: file.size,

@@ -598,7 +598,9 @@ ctx.importers.register(ImporterDef { id, name, description, icon?, order?, accep
 ImportPlan { rootTitle, pages: ImportPage[] /* parents first */, files: ImportFile[], warnings }
 ImportPage { id /* newImportId() */, parentId /* a plan page or null: the root */, title, markdown,
   properties? /* frontmatter, icon, cover */, database?: { titleName?, properties: ImportProperty[],
-    templates? /* ids of pages under it that are row templates */ },
+    templates? /* ids of pages under it that are row templates */,
+    definition? /* DefinitionInput: the whole collection as a .base file has it (views and
+      settings too), applied as it is in place of the other fields; ids are new ones */ },
   values? /* a row's, by ImportProperty.id; relations hold page ids, files importFileRef */ }
 ImportProperty { id, name, type, key?, config? /* relation.databaseId: a plan page;
   a two-way relation is a property on each side, naming the other in relation.reversePropertyId */ }
@@ -615,7 +617,7 @@ skipUnattachable(plan, { hosted }) → ImportPlan   // drops files the workspace
 runImport(app, plan, { onProgress?({ phase, done, total }), signal? }) → ImportResult
 //   { rootId, rootTitle, pages, databases, files, failedFiles, warnings, stopped }
 //   phases: pages (all created, no bodies), databases (database.create on every one, then
-//   addProperty), bodies (doc.updateBody, placeholders resolved), files (attachments.add), values
+//   addProperty, or database.setDefinition for a `definition`), bodies (doc.updateBody, placeholders resolved), files (attachments.add), values
 //   (database.setValues, a value at a time for a step the database refuses), then the sides of
 //   two-way relations are connected. Small transactions, history: false. The root page goes at
 //   the top level with a number if its title is taken; attachment names get one too. Links are the
@@ -623,8 +625,11 @@ runImport(app, plan, { onProgress?({ phase, done, total }), signal? }) → Impor
 //   [ ] | # ^ / (a collection: `![[<id>.base]]`).
 importTitle, uniqueName, uniqueFileName, linkTargets, resolvePlaceholders   // its pure parts
 
-importEntries(files, { stripRoot? }) → ImportEntry[] { path, size, read(), text() }
-//   picked files flattened: zips opened (and zips at their top), hidden paths left out
+importEntries(files, { stripRoot?, keep? }) → ImportEntry[] { path, size, read(), text() }
+//   picked files flattened: zips opened (and zips at their top), hidden paths left out (but
+//   those matching `keep`)
+readBase(text, FromBaseOptions) → Promise<FromBaseResult>   // a .base file as a collection: the
+//   contract's `fromBase`, with its YAML parser loaded on first use
 openZip(blob) → ZipEntry[] { path, size, modified, blob(), read(), text() }   // one entry
 //   inflated at a time, from slices of the file (zip64 aware); ZipError
 ```

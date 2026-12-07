@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
@@ -55,6 +55,13 @@ async function skipped(file: string): Promise<string[]> {
   });
   return found;
 }
+
+// Babel installs its own and leaves it; with one set, Bun's Error.captureStackTrace refuses plain
+// objects, which the SQLite store's worker setup passes it in tests that run after this one.
+const prepareStackTrace = Error.prepareStackTrace;
+afterAll(() => {
+  Error.prepareStackTrace = prepareStackTrace;
+});
 
 describe("React Compiler", () => {
   test("compiles every component and hook", async () => {
