@@ -24,7 +24,7 @@
     "@parcel/watcher": "2.6.0",
     "fractional-indexing": "4.0.0",
     "prosemirror-model": "1.25.13",
-    "prosemirror-transform": "1.12.5",
+    "prosemirror-transform": "1.12.8",
     "yaml": "2.9.1"
   },
   "devDependencies": {

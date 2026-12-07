@@ -9,7 +9,7 @@
       "plugins/*"
     ],
     "catalog": {
-      "@babel/core": "^7.29.16",
+      "@babel/core": "^7.29.17",
       "@rolldown/plugin-babel": "^0.3.2",
       "@tailwindcss/vite": "^4.3.5",
       "@testing-library/react": "^16.3.3",
@@ -21,19 +21,19 @@
       "@types/node": "^26.6.11",
       "@types/react": "^19.3.3",
       "@types/react-dom": "^19.3.0",
-      "@vitejs/plugin-react": "^6.3.0",
+      "@vitejs/plugin-react": "^6.3.1",
       "babel-plugin-react-compiler": "^1.0.0",
       "drizzle-orm": "^0.45.4",
       "hono": "^4.13.23",
       "motion": "^14.14.0",
       "react": "^19.3.1",
-      "react-aria": "^3.53.1",
-      "react-aria-components": "^1.22.1",
+      "react-aria": "^3.54.0",
+      "react-aria-components": "^1.23.0",
       "react-stately": "^3.51.0",
       "react-dom": "^19.3.1",
       "tailwindcss": "^4.3.5",
       "typescript": "^7.0.2",
-      "vite": "^8.4.0",
+      "vite": "^8.4.1",
       "yjs": "^13.6.33",
       "zod": "^4.6.7"
     }
@@ -59,7 +59,7 @@
     "check": "bun run lint:types && bun run format:check && bun run typecheck && bun run test && bun run check:boundaries && bun run check:private && bun run check:generated"
   },
   "devDependencies": {
-    "@changesets/cli": "3.0.3",
+    "@changesets/cli": "3.1.0",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
     "typescript": "catalog:"
