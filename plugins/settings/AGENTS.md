@@ -35,7 +35,9 @@ layout is unchanged; the phone layout lives in `max-md:` classes. The search (`s
 finds pages and the sections they declare (`SettingsPageDef.sections`, titled as their
 `SettingsSection`): a section is listed under its page, and choosing it opens the page and scrolls
 to it (`revealSection`, which waits for sections that show late). Add a new section to its page's
-`sections`, with its rows' labels as keywords. The command palette's keys (Mod+K) focus the search
+`sections`, with its rows' labels as keywords. A page that lists data passes a function of the
+app instead, asked each time the search runs, and marks each row `data-settings-section` (Plugins:
+one per plugin, so "templates" finds Plugins › Templates). The command palette's keys (Mod+K) focus the search
 instead of opening the palette; a field that records a shortcut has `data-records-keys` and gets
 the key itself. Escape closes the innermost
 layer first. Closing fades out like the other dialogs: the Modal closes, and the overlay is

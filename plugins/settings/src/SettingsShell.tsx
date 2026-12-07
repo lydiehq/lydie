@@ -44,7 +44,12 @@ export function SettingsShell({ close, props }: { close: () => void; props: unkn
   const all = useContributions("settings");
   const pages = all
     .filter((p) => !p.when || p.when(app))
-    .map((p) => ({ ...p, sections: p.sections?.filter((s) => !s.when || s.when(app)) ?? [] }));
+    .map((p) => ({
+      ...p,
+      sections: (typeof p.sections === "function" ? p.sections(app) : (p.sections ?? [])).filter(
+        (s) => !s.when || s.when(app),
+      ),
+    }));
   const pageId = options.page ?? null;
   const path = options.path ?? null;
   const [query, setQuery] = useState("");
