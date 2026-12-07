@@ -2,11 +2,11 @@
 // folder, this browser's workspace and a cloud workspace (whose local replica uploads them).
 //
 // Order: every page (no body yet, so links made by the bodies resolve to pages that exist), the
-// databases and their properties, the bodies, the files, then the row values (files values need
-// the attachments' ids), and last the two-way relations. Each step is a few small transactions
-// rather than one long one, so the window stays responsive, and none of it is on an undo stack: the
-// import sits under one page, which can be moved to the trash.
-import type { PropertyConfigInput, PropertyValue } from "@lydie/contract";
+// databases and their properties (or their whole definition), the bodies, the files, then the row
+// values (files values need the attachments' ids), and last the two-way relations. Each step is a
+// few small transactions rather than one long one, so the window stays responsive, and none of it
+// is on an undo stack: the import sits under one page, which can be moved to the trash.
+import type { PropertyConfigInput, PropertyType, PropertyValue } from "@lydie/contract";
 
 import type { AppApi } from "../plugin.ts";
 import { IMPORT_FILE_PREFIX, IMPORT_LINK_PREFIX, newImportId } from "./plan.ts";
@@ -242,15 +242,29 @@ export async function runImport(
 
   // ---- Databases: all of them first, so relations can point at any of them.
   report("databases", 0);
-  const added = new Map<string, Map<string, ImportProperty>>();
+  const added = new Map<string, Map<string, { name: string; type: PropertyType }>>();
+  const schemas = new Map<string, Map<string, ImportProperty>>();
   if (databases.length && !stopped()) {
     await backend.transaction(
       LABEL,
       async (ops) => {
         for (const page of databases) {
+          const database = page.database!;
+          if (database.definition) {
+            // Made with the definition's title property and first view, so applying it keeps both.
+            const title = database.definition.properties.find((p) => p.type === "title");
+            const view = database.definition.views[0];
+            await ops.database.create({
+              workspaceId,
+              documentId: page.id,
+              ...(title ? { titlePropertyId: title.id } : {}),
+              ...(view ? { viewId: view.id, viewType: view.type } : {}),
+            });
+            continue;
+          }
           const definition = await ops.database.create({ workspaceId, documentId: page.id });
           const title = definition.properties.find((p) => p.type === "title");
-          const name = page.database!.titleName?.trim();
+          const name = database.titleName?.trim();
           if (title && name && name !== title.name) {
             await ops.database.renameProperty({ id: title.id, name });
           }
@@ -261,8 +275,26 @@ export async function runImport(
   }
   for (const [index, page] of databases.entries()) {
     if (stopped()) return result;
+    const database = page.database!;
+    if (database.definition) {
+      try {
+        await backend.ops.database.setDefinition(
+          { id: page.id, definition: database.definition },
+          write,
+        );
+        added.set(page.id, new Map(database.definition.properties.map((p) => [p.id, p])));
+      } catch (error) {
+        warnings.push({
+          source: page.title,
+          message: `Its properties and views could not be set up: ${message(error)}`,
+        });
+      }
+      result.databases++;
+      report("databases", index + 1);
+      continue;
+    }
     const properties = new Map<string, ImportProperty>();
-    for (const property of page.database!.properties) {
+    for (const property of database.properties) {
       try {
         await backend.ops.database.addProperty(
           {
@@ -283,12 +315,9 @@ export async function runImport(
         });
       }
     }
-    if (page.database!.templates?.length) {
+    if (database.templates?.length) {
       try {
-        await backend.ops.database.update(
-          { id: page.id, templateIds: page.database!.templates },
-          write,
-        );
+        await backend.ops.database.update({ id: page.id, templateIds: database.templates }, write);
       } catch (error) {
         warnings.push({
           source: page.title,
@@ -297,6 +326,7 @@ export async function runImport(
       }
     }
     added.set(page.id, properties);
+    schemas.set(page.id, properties);
     result.databases++;
     report("databases", index + 1);
   }
@@ -416,11 +446,11 @@ export async function runImport(
   }
 
   // ---- Two-way relations: connected once both sides have their values, which keeps the order of
-  // each and writes every row once.
+  // each and writes every row once. A definition's are connected when it is applied.
   if (stopped()) return result;
   const sides = new Map<string, { page: ImportPage; property: ImportProperty }>();
   for (const page of databases) {
-    for (const property of added.get(page.id)?.values() ?? []) {
+    for (const property of schemas.get(page.id)?.values() ?? []) {
       if (property.config?.relation?.twoWay) sides.set(property.id, { page, property });
     }
   }
