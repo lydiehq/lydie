@@ -50,12 +50,13 @@
     "typecheck": "bun check --no-script -p tsconfig.json && bun --filter='*' typecheck",
     "test": "bun test --timeout 30000 ./scripts && bun run --filter='*' test",
     "check:boundaries": "bun scripts/check-boundaries.ts",
+    "check:private": "bun scripts/check-private.ts",
     "check:generated": "bun --filter=@lydie/contract --filter=@lydie/sdk run generate:check",
     "seed": "bun scripts/seed/index.ts",
     "seed:demo": "bun scripts/seed/demo-folder.ts",
     "bench": "bun test ./scripts/bench/store.bench.ts --timeout 600000",
     "bench:markdown": "bun --filter=@lydie/markdown run bench",
-    "check": "bun run lint:types && bun run format:check && bun run typecheck && bun run test && bun run check:boundaries && bun run check:generated"
+    "check": "bun run lint:types && bun run format:check && bun run typecheck && bun run test && bun run check:boundaries && bun run check:private && bun run check:generated"
   },
   "devDependencies": {
     "@changesets/cli": "3.0.3",

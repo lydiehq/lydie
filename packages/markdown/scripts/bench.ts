@@ -4,7 +4,7 @@
 //   - the app's save path on it: editor JSON in, save, then the index's extract of the saved text;
 //     a session of saves with the last save as the original and with the opened text (stale), and
 //     with the original as a string (a folder session, `toMarkdown(string)`)
-//   - collab's store (services/collab codec): a 2,000-block page with links and inline code from a
+//   - the collab server's store: a 2,000-block page with links and inline code from a
 //     Y.Doc, the previous Markdown as a string, the document as JSON, one edit per store; verified
 //     only where it changed and, for comparison, in full
 //   - parse + no-op save for every file of the Obsidian help vault (if downloaded)

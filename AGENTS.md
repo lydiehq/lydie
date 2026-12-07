@@ -43,7 +43,7 @@ which is authoritative: change the table there first, then here.
 
 ```bash
 bun install
-bun run check          # lint, format:check, typecheck, test, check:boundaries
+bun run check          # lint, format:check, typecheck, test, check:boundaries, check:private
 bun run format         # bun fmt; config is [fmt] in bunfig.toml (format:check to verify)
 bun run typecheck      # bun check in every package (use `bun check --no-script` at this root)
 bun run test           # bun test ./scripts, then every package's `test` script
@@ -69,11 +69,15 @@ bun e2e/dashboards-shots.ts        # in apps/web, with `bun run dev` running: se
 version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
 
 - `checks`: `bun install --frozen-lockfile`, then format:check, typecheck, test,
-  check:boundaries and check:generated (`generate --check` in `@lydie/contract` and `@lydie/sdk`),
+  check:boundaries, check:private (no tracked file names the hosted core or a real home folder;
+  `scripts/check-private.ts`) and check:generated (`generate --check` in `@lydie/contract` and
+  `@lydie/sdk`),
   then lint and the lint rule tests on Bun canary (see "Lint").
   A pull request runs only the tests its change can reach (`scripts/test-affected.ts`: the
   packages it touches and everything depending on them; a change outside the packages runs all);
   `main` runs all of them, so a test the selection missed still fails within a merge.
+- `secret-scan`: gitleaks over the commits a push or pull request adds. Made-up secrets in tests
+  are allowed by path in `.gitleaks.toml`.
 - Speed: the Linux jobs turn `fsync()` into a no-op (`eatmydata`; the runner is thrown away), the
   Windows jobs keep Defender's real-time scanning out of the workspace.
 - `web-e2e`: `apps/web` `test:e2e`, `test:e2e:links` and `test:e2e:try` in Chromium. The databases suites (performance
