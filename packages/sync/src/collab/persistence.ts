@@ -13,6 +13,8 @@ export type YjsPersistence = {
   setDirty(docId: string, dirty: boolean): Promise<void>;
   // Documents with unacknowledged local edits.
   dirty(): Promise<string[]>;
+  // Documents with anything stored.
+  stored(): Promise<string[]>;
 };
 
 export function createMemoryYjsPersistence(): YjsPersistence & {
@@ -43,6 +45,9 @@ export function createMemoryYjsPersistence(): YjsPersistence & {
     },
     async dirty() {
       return [...dirtySet];
+    },
+    async stored() {
+      return [...new Set([...docs.keys(), ...dirtySet])];
     },
   };
 }
@@ -121,6 +126,21 @@ export function createIndexedDbYjsPersistence(name: string): YjsPersistence {
       const request = tx.objectStore("dirty").getAllKeys();
       await done(tx);
       return (request.result as IDBValidKey[]).map(String);
+    },
+    async stored() {
+      const db = await open();
+      const tx = db.transaction(["updates", "dirty"], "readonly");
+      const ids = new Set<string>();
+      const cursor = tx.objectStore("updates").index("doc").openKeyCursor(null, "nextunique");
+      cursor.onsuccess = () => {
+        if (!cursor.result) return;
+        ids.add(String(cursor.result.key));
+        cursor.result.continue();
+      };
+      const dirty = tx.objectStore("dirty").getAllKeys();
+      await done(tx);
+      for (const key of dirty.result) ids.add(String(key));
+      return [...ids];
     },
   };
 }

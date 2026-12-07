@@ -14,6 +14,8 @@ export type YjsStore = {
   clear(docId: string): Promise<void>;
   setDirty(docId: string, dirty: boolean): Promise<void>;
   dirty(): Promise<string[]>;
+  // Documents with anything stored.
+  stored(): Promise<string[]>;
 };
 
 export function toBase64(bytes: Uint8Array): string {
@@ -105,6 +107,12 @@ export function createYjsStore(db: CommonPowerSyncDatabase): YjsStore {
     async dirty() {
       const rows = await db.getAll<{ id: string }>(
         "SELECT id FROM yjs_snapshots WHERE dirty = 1 ORDER BY id",
+      );
+      return rows.map((r) => r.id);
+    },
+    async stored() {
+      const rows = await db.getAll<{ id: string }>(
+        "SELECT doc_id AS id FROM yjs_updates UNION SELECT id FROM yjs_snapshots ORDER BY id",
       );
       return rows.map((r) => r.id);
     },

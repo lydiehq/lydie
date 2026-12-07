@@ -317,14 +317,24 @@ export async function desktopCollab(
   backend: Backend,
   user: { id: string; name: string },
 ): Promise<Collab> {
-  const { colourFor, createCollab, createIndexedDbYjsPersistence } =
+  const { colourFor, createCollab, createIndexedDbYjsPersistence, forgetUnreadableWhenSynced } =
     await import("./hosted-lazy.ts");
-  return createCollab({
+  const collab = createCollab({
     token: async () => unwrap(await client.request("collabToken", null)),
     persistence: createIndexedDbYjsPersistence(hostedDatabaseName(user.id)),
     user: { name: user.name, color: colourFor(user.id) },
     gate: (docId, signal) => whenServerHas(backend, docId, signal),
   });
+  forgetUnreadableWhenSynced(
+    collab,
+    {
+      get: () => backend.status.get().sync === "synced",
+      subscribe: (listener) =>
+        backend.status.subscribe(() => listener(backend.status.get().sync === "synced")),
+    },
+    async (docId) => Boolean((await backend.query("doc.access", { id: docId }))[0]?.level),
+  );
+  return collab;
 }
 
 // A desktop window with neither a folder nor a hosted workspace: the start screen picks one.
