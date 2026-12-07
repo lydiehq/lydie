@@ -47,6 +47,7 @@ export type { ForgetSignedOutOptions } from "./account-data.ts";
 export {
   colourFor,
   createHostedBackendParts,
+  forgetUnreadableWhenSynced,
   SignInRequiredError,
   whenServerHas,
 } from "./hosted.ts";

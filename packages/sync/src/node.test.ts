@@ -36,11 +36,13 @@ describe("file Yjs persistence", () => {
     for (const u of loaded) Y.applyUpdate(copy, u);
     expect(copy.getText("body").toJSON()).toBe("one two");
     expect(await reopened.dirty()).toEqual(["doc1"]);
+    expect(await reopened.stored()).toEqual(["doc1"]);
 
     await reopened.replace("doc1", Y.encodeStateAsUpdate(copy));
     expect(await reopened.load("doc1")).toHaveLength(1);
     await reopened.clear("doc1");
     expect(await reopened.load("doc1")).toEqual([]);
+    expect(await reopened.stored()).toEqual([]);
     expect(await createFileYjsPersistence(dir).dirty()).toEqual([]);
   });
 

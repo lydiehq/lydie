@@ -116,7 +116,10 @@ createCollab({ api | token, persistence, url?, user?, reconnect?, compactEvery?,
   // (the server has it); so pages created offline or a moment ago are never refused or lost
   // providers use Hocuspocus' sessionAwareness (each one its own session on the server), so a
   // document closed and opened again at once never reaches the closing connection
-  // { open(docId): CollabDocument, warm(docId, holdMs?), status, setUser(user), pushPending(timeoutMs?), close() }
+  // { open(docId): CollabDocument, warm(docId, holdMs?), status, setUser(user), pushPending(timeoutMs?),
+  //   forgetUnreadable(readable), close() }
+forgetUnreadableWhenSynced(collab, synced, readable)   // each time sync catches up, drops the stored
+  // bodies of documents the user can no longer read (not open, no unsent edits); hosted parts do it
   // warm: opens a document ahead of its being asked for and holds it `holdMs` (10 s), so an
   // `open` then finds it loaded. Returns nothing when its body is here (a copy stored on this
   // device, or the server's has arrived), else a promise for when it is; a document the server

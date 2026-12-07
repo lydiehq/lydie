@@ -6,6 +6,7 @@ export {
   createCollab,
   createHostedBackendParts,
   createIndexedDbYjsPersistence,
+  forgetUnreadableWhenSynced,
   planHandoff,
   runHandoff,
   SignInRequiredError,
