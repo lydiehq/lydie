@@ -65,6 +65,9 @@ export type LocalBackendOptions = {
   };
   // Hosted mode: a URL for attachment bytes that are not on this device yet.
   resolveRemoteUrl?: (attachmentId: string) => Promise<string | null>;
+  // false: the host reads the text inside files itself (the desktop's text recognition), so its
+  // windows are not asked to (`attachments.texts` is left out).
+  windowsReadText?: boolean;
 };
 
 // The in-process backend has two extras the transport needs.
@@ -513,7 +516,7 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
       async read(id) {
         return (await backend.readAttachment(id))?.data ?? null;
       },
-      ...(options.blob
+      ...(options.blob && options.windowsReadText !== false
         ? {
             texts: attachmentTextSource(
               { db: store.ports.db, blob: options.blob },

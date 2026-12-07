@@ -372,11 +372,12 @@ export function createMemoryPorts(): MemoryPorts {
       async get(sha256) {
         return clone(state.attachmentTexts.get(sha256) ?? null);
       },
-      async pending(workspaceId, { after, limit }) {
+      async pending(workspaceId, { after, limit, supersedes }) {
         const found = new Map<string, PendingAttachmentText>();
         for (const a of state.attachments.values()) {
           if (a.workspaceId !== workspaceId || a.deletedAt) continue;
-          if (state.attachmentTexts.has(a.sha256) || found.has(a.sha256)) continue;
+          const record = state.attachmentTexts.get(a.sha256);
+          if (found.has(a.sha256) || (record && !supersedes?.includes(record.engine))) continue;
           if (after !== undefined && a.sha256 <= after) continue;
           found.set(a.sha256, {
             sha256: a.sha256,

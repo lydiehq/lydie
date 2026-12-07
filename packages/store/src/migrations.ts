@@ -260,6 +260,9 @@ export const MIGRATIONS: readonly Migration[] = [
     // `favorites` is a PowerSync table (no SQL); bumped for the same reason as 10.
     name: "favorites: a person's favorite documents",
     async up() {},
+  },
+  {
+    version: 14,
     // Text read from attachment bytes (a PDF's text layer, recognised text), per SHA-256 and
     // page. Device-only; `attachment_fts` (derived) indexes the pages.
     name: "attachment texts",
@@ -278,6 +281,7 @@ export const MIGRATIONS: readonly Migration[] = [
         sha256 TEXT NOT NULL,
         page INTEGER NOT NULL,
         text TEXT NOT NULL,
+        lines TEXT,
         UNIQUE (sha256, page)
       )`);
     },

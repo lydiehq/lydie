@@ -68,6 +68,29 @@ e2e/                          Playwright-on-Electron tests against the built app
   No navigation is allowed for it.
 - Main-process modules that can run without Electron stay Electron-free so they are unit-tested.
 
+## Text recognition (macOS, LYD-588)
+
+`native/ocr.swift` is built by `scripts/build-native.ts` into `native/build/lydie-ocr`, a
+universal command-line tool that reads the text in a picture or a PDF with Apple's Vision
+framework (`RecognizeTextRequest`, macOS 15 or later; `probe` says whether this Mac can). A PDF
+page that carries text keeps it; a scanned page is drawn and recognised. It writes one JSON line
+per page, each recognised line with its box. It is packaged like the trackpad addon (`files`,
+`asarUnpack`) and signed with the app.
+
+`src/main/text-recognition.ts` runs it, one process per file: Vision has hung for good on some
+systems, and a process that says nothing for a minute is killed and the file recorded as
+unreadable, never tried in a loop. `findRecognizer(mainDir)` gives the managers the recognizer,
+or null where there is none (not a Mac, an older macOS, a build without the helper). With one,
+a folder's vault and a hosted workspace's database read their files in the main process
+(`recognizeTexts`, the runtime's `keepAttachmentTexts`: files already here, then 1.5 s after
+the files change) and their windows are not asked to (`createLocalBackend({ windowsReadText:
+false })`). Without one, windows read the text PDFs carry (apps/web `attachment-texts.ts`).
+Nothing leaves the machine. `LYDIE_TEXT_RECOGNITION=off` turns it off.
+
+Tests: `src/main/text-recognition.test.ts` (stand-in helpers for timeouts and errors; the real
+helper where it is built and able), `e2e/text-recognition.e2e.ts` (a picture in a folder is
+found by search; skips where the helper cannot recognise).
+
 ## Adding a main-process service (database, file bridge, MCP server)
 
 1. Declare its contract with `defineService<Contract>("name")` where both sides can import it (a

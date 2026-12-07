@@ -344,6 +344,13 @@ export const AttachmentText = z
   .meta({ id: "AttachmentText" });
 export type AttachmentText = z.infer<typeof AttachmentText>;
 
+export const AttachmentTextLine = z.object({
+  text: z.string(),
+  box: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+  confidence: z.number().min(0).max(1).optional(),
+});
+export type AttachmentTextLine = z.infer<typeof AttachmentTextLine>;
+
 // What a store keeps per SHA-256, and what a reader hands it. Derived from the bytes: whoever
 // fills it can read it again.
 export const AttachmentTextRecord = z.object({
@@ -354,7 +361,15 @@ export const AttachmentTextRecord = z.object({
   // What read it, so a better reader can tell which records to read again.
   engine: z.string().min(1).max(100),
   engineVersion: z.string().max(100),
-  pages: z.array(z.object({ page: z.number().int().min(1), text: z.string() })),
+  pages: z.array(
+    z.object({
+      page: z.number().int().min(1),
+      text: z.string(),
+      // Where recognised text is on the page, for marking a match: each line's box as fractions
+      // of the page, [x, y, width, height] from the top left. Text a file carries has none.
+      lines: z.array(AttachmentTextLine).optional(),
+    }),
+  ),
   error: z.string().nullable(),
   updatedAt: Timestamp,
 });

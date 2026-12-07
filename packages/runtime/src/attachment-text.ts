@@ -1,10 +1,14 @@
-import type { AttachmentTextRecord, PendingAttachmentText } from "@lydie/contract";
+import type {
+  AttachmentTextLine,
+  AttachmentTextRecord,
+  PendingAttachmentText,
+} from "@lydie/contract";
 
 import type { Blob, Db } from "./ports.ts";
 
 export type RecognizedText = {
   source: "text-layer" | "ocr";
-  pages: readonly { page: number; text: string }[];
+  pages: readonly { page: number; text: string; lines?: readonly AttachmentTextLine[] }[];
 };
 
 // Reads the text out of a file's bytes. Each shell brings the ones it can run (pdf.js for a
@@ -12,6 +16,9 @@ export type RecognizedText = {
 export type TextRecognizer = {
   engine: string;
   engineVersion: string;
+  // Engines whose records this one replaces: it reads what they read and more (OCR over a PDF's
+  // own text), so their files are read again, once.
+  supersedes?: readonly string[];
   accepts(file: { contentType: string; filename: string }): boolean;
   // Null: nothing to read in this file.
   recognize(
@@ -40,9 +47,15 @@ const MAX_PAGE_CHARS = 100_000;
 // window's backend.
 export type AttachmentTextSource = {
   // Bytes with no record yet, by SHA-256 ascending, one entry per SHA-256.
-  pending(options: { after?: string; limit: number }): Promise<PendingAttachmentText[]>;
+  pending(options: {
+    after?: string;
+    limit: number;
+    supersedes?: readonly string[];
+  }): Promise<PendingAttachmentText[]>;
   // Null: not on this device.
   bytes(sha256: string): Promise<Uint8Array | null>;
+  // The record there is, for a reader that supersedes others.
+  get?(sha256: string): Promise<AttachmentTextRecord | null>;
   put(record: AttachmentTextRecord): Promise<void>;
 };
 
@@ -55,6 +68,7 @@ export function attachmentTextSource(
     pending: (options) =>
       ports.db.read(async (tx) => (await tx.attachmentTexts?.pending(workspaceId, options)) ?? []),
     bytes: (sha256) => ports.blob.get(sha256),
+    get: (sha256) => ports.db.read(async (tx) => (await tx.attachmentTexts?.get(sha256)) ?? null),
     put: (record) =>
       ports.db.write(async (tx) => {
         await tx.attachmentTexts?.put(record);
@@ -64,7 +78,8 @@ export function attachmentTextSource(
 
 // Reads the text of every file that has none recorded and whose bytes are here, one file at a
 // time, and records it. A file that cannot be read is recorded as such, so it is not tried on
-// every run; bytes that are not on this device are skipped and tried again next time.
+// every run; bytes that are not on this device are skipped and tried again next time. A reader
+// that supersedes another and finds nothing keeps what the other read, under its own name.
 export async function indexAttachmentTexts(
   source: AttachmentTextSource,
   recognizer: TextRecognizer,
@@ -81,6 +96,7 @@ export async function indexAttachmentTexts(
     const batch = await source.pending({
       ...(cursor === undefined ? {} : { after: cursor }),
       limit: batchSize,
+      ...(recognizer.supersedes?.length ? { supersedes: recognizer.supersedes } : {}),
     });
     if (batch.length === 0) return result;
     for (const file of batch) {
@@ -110,7 +126,11 @@ export async function indexAttachmentTexts(
         const recognized = await recognizer.recognize(data, file, signal ? { signal } : {});
         if (options.signal?.aborted) return result;
         const pages = (recognized?.pages ?? [])
-          .map((p) => ({ page: p.page, text: tidy(p.text) }))
+          .map((p) => ({
+            page: p.page,
+            text: tidy(p.text),
+            ...(p.lines?.length ? { lines: [...p.lines] } : {}),
+          }))
           .filter((p) => p.text !== "");
         if (recognized && pages.length > 0) {
           record.status = "ready";
@@ -123,9 +143,69 @@ export async function indexAttachmentTexts(
         record.error = error instanceof Error ? error.message : String(error);
         result.failed++;
       }
+      if (record.status === "none" && recognizer.supersedes?.length) {
+        const previous = await source.get?.(file.sha256);
+        if (previous?.status === "ready") {
+          record.status = "ready";
+          record.source = previous.source;
+          record.pages = previous.pages;
+        }
+      }
       await source.put(record);
     }
   }
+}
+
+export type KeepAttachmentTextsOptions = {
+  // Tells when the workspace's files changed (a live `attachment.list`); returns how to stop.
+  onFilesChanged(listener: () => void): () => void;
+  // After the last change, so a paste of several files is one run. Default 1500.
+  settleMs?: number;
+  onError?(error: unknown): void;
+};
+
+// Reads files as they arrive, starting with the ones already here: one run at a time, and one
+// more when files changed during a run. Returns a function that stops it.
+export function keepAttachmentTexts(
+  source: AttachmentTextSource,
+  recognizer: TextRecognizer,
+  options: KeepAttachmentTextsOptions,
+): () => void {
+  const abort = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let running = false;
+  let again = false;
+
+  const run = async () => {
+    if (running) {
+      again = true;
+      return;
+    }
+    running = true;
+    try {
+      await indexAttachmentTexts(source, recognizer, { signal: abort.signal });
+    } catch (error) {
+      if (!abort.signal.aborted) options.onError?.(error);
+    } finally {
+      running = false;
+      if (again && !abort.signal.aborted) {
+        again = false;
+        schedule();
+      }
+    }
+  };
+  const schedule = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => void run(), options.settleMs ?? 1500);
+  };
+
+  const off = options.onFilesChanged(schedule);
+  schedule();
+  return () => {
+    abort.abort();
+    clearTimeout(timer);
+    off();
+  };
 }
 
 function tidy(text: string): string {

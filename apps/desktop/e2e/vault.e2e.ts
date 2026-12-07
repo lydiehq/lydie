@@ -52,7 +52,8 @@ beforeAll(async () => {
   app = await electron.launch({
     executablePath: electronBinary,
     args: [mainScript, "--diagnostics", `--open-folder=${folder}`],
-    env: launchEnv({ LYDIE_USER_DATA: join(base, "user-data") }),
+    // Off: this suite hands the main process text the way a window does.
+    env: launchEnv({ LYDIE_USER_DATA: join(base, "user-data"), LYDIE_TEXT_RECOGNITION: "off" }),
   });
   page = await app.firstWindow();
   await page.getByTestId("files").waitFor();

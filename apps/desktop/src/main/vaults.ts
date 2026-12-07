@@ -17,10 +17,12 @@ import { vaultService } from "@lydie/bridge-fs/service";
 import { AttachmentTextRecord, operations } from "@lydie/contract";
 import { PlatformError } from "@lydie/platform";
 import type { ServiceContract, ServiceHandlers, Unsubscribe } from "@lydie/platform";
-import type { Exports } from "@lydie/runtime";
+import { attachmentTextSource } from "@lydie/runtime";
+import type { Exports, TextRecognizer } from "@lydie/runtime";
 import { z } from "zod";
 
 import type { ServiceCaller, ServiceImplementation, ServiceRegistry } from "./services.ts";
+import { recognizeTexts } from "./text-recognition.ts";
 
 export type VaultHost = {
   readonly folder: string;
@@ -51,6 +53,9 @@ export type VaultManagerOptions = {
   // `@lydie/bridge-fs/extract-worker` (`?modulePath` in index.ts). Without it, extraction runs in
   // the main process.
   extractWorker?: ExtractWorker;
+  // Recognises the text in a folder's images and PDFs here (text-recognition.ts); null where
+  // this machine cannot, and then windows read the text PDFs carry.
+  recognizer?: () => Promise<TextRecognizer | null>;
 };
 
 type Slot = {
@@ -131,6 +136,8 @@ export class VaultManager {
 
   private openSlot(folder: string): Slot {
     const onError = this.options.onError ?? ((error: unknown) => console.error("[vault]", error));
+    let stopped = false;
+    let stopRecognizing = () => {};
     const ready = (async (): Promise<VaultHost> => {
       // The file bridge (with the Markdown parser) and the database driver (PowerSync, undici,
       // better-sqlite3) load when the first folder opens, not before the app is ready.
@@ -154,10 +161,12 @@ export class VaultManager {
         () => {},
         () => {},
       );
+      const recognizer = (await this.options.recognizer?.()) ?? null;
       const backend = createLocalBackend({
         store: vault.store,
         runtime: vault.runtime,
         blob: vault.blob,
+        ...(recognizer ? { windowsReadText: false } : {}),
         info: {
           workspaceId: vault.workspaceId,
           persistent: true,
@@ -166,6 +175,20 @@ export class VaultManager {
         events: { port: { publish() {} }, subscribe: (listener) => vault.subscribe(listener) },
       });
       const mcp = this.options.mcp?.(vault) ?? null;
+      // Once the folder is indexed: before that its files are still being found.
+      if (recognizer) {
+        void indexed.then(() => {
+          if (stopped) return;
+          stopRecognizing = recognizeTexts(
+            attachmentTextSource({ db: vault.store.ports.db, blob: vault.blob }, vault.workspaceId),
+            recognizer,
+            (listener) =>
+              backend
+                .live("attachment.list", { workspaceId: vault.workspaceId })
+                .subscribe(listener),
+          );
+        });
+      }
       return {
         folder,
         vault,
@@ -184,8 +207,10 @@ export class VaultManager {
         return host;
       }),
       close: async () => {
+        stopped = true;
         try {
           const host = await ready;
+          stopRecognizing();
           await this.options.onClose?.(folder);
           host.vaultHandlers.close();
           await host.mcp?.close();

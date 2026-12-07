@@ -71,7 +71,8 @@ const FileResult = memo(function FileResult({
         <span className="truncate">{file.filename}</span>
       </span>
       <span className="text-xs text-gray-500">
-        Page {file.page} · in {hit.title || "Untitled"}
+        {/* A picture has one page; saying so would be noise. */}
+        {/\.pdf$/i.test(file.filename) ? `Page ${file.page} · ` : ""}in {hit.title || "Untitled"}
       </span>
       <span className="line-clamp-2 text-xs text-gray-500">
         <Snippet text={hit.snippet} />
@@ -140,7 +141,7 @@ function SearchView({ tab }: ViewProps) {
           ) : !deferred ? (
             <EmptyState
               illustration={<SearchIllustration />}
-              title="Search titles, text and PDFs"
+              title="Search titles, text and files"
               description="Results update as you type."
             />
           ) : data.length === 0 && !isLoading ? (
@@ -169,7 +170,7 @@ function SearchView({ tab }: ViewProps) {
 export const searchPlugin = definePlugin({
   id: "search",
   name: "Search",
-  description: "Full-text search over titles, bodies and the text inside attached PDFs.",
+  description: "Full-text search over titles, bodies and the text inside attached files.",
   activate(ctx) {
     ctx.views.register({
       path: "/search",

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { join } from "node:path";
 
+import type { AttachmentTextLine } from "@lydie/contract";
 import { addAttachment, attachmentTextSource, indexAttachmentTexts } from "@lydie/runtime";
 import type { TextRecognizer } from "@lydie/runtime";
 
@@ -165,6 +166,39 @@ describe("attachment text", () => {
     expect(await pages()).toEqual([]);
     expect(await store.db.getAll("SELECT rowid FROM attachment_fts")).toEqual([]);
     expect(await store.db.getAll("SELECT sha256 FROM attachment_texts")).toEqual([]);
+  });
+
+  it("keeps the lines of recognised text, and hands a better reader the files of another", async () => {
+    const { store, source, add } = await setup();
+    const pdf = await add("scan.pdf", "printed");
+    await indexAttachmentTexts(source, fake);
+    expect(await source.pending({ limit: 10 })).toEqual([]);
+    expect(await source.pending({ limit: 10, supersedes: ["other"] })).toEqual([]);
+    expect(await source.pending({ limit: 10, supersedes: ["other", "fake"] })).toEqual([
+      { sha256: pdf.sha256, contentType: "application/pdf", filename: "scan.pdf" },
+    ]);
+    const lines: AttachmentTextLine[] = [
+      { text: "handwritten", box: [0.1, 0.2, 0.5, 0.05], confidence: 0.9 },
+    ];
+    await source.put({
+      sha256: pdf.sha256,
+      status: "ready",
+      source: "ocr",
+      engine: "ocr",
+      engineVersion: "1",
+      pages: [
+        { page: 1, text: "handwritten", lines },
+        { page: 2, text: "printed" },
+      ],
+      error: null,
+      updatedAt: "2026-12-08T00:00:00.000Z",
+    });
+    expect((await source.get!(pdf.sha256))?.pages).toEqual([
+      { page: 1, text: "handwritten", lines },
+      { page: 2, text: "printed" },
+    ]);
+    expect(await source.pending({ limit: 10, supersedes: ["fake"] })).toEqual([]);
+    expect(await store.db.getAll("SELECT count(*) AS n FROM attachment_fts")).toEqual([{ n: 2 }]);
   });
 
   it("wakes a live search when a file's text arrives", async () => {

@@ -130,6 +130,69 @@ describe("indexAttachmentTexts", () => {
   });
 });
 
+describe("a reader that supersedes another", () => {
+  // Reads "pictures" too, and returns each line with its box.
+  const ocr: TextRecognizer = {
+    engine: "ocr",
+    engineVersion: "1",
+    supersedes: ["fake"],
+    accepts: () => true,
+    async recognize(data) {
+      const text = new TextDecoder().decode(data);
+      if (text === "unreadable") throw new Error("Timed out");
+      if (text === "blank") return null;
+      return {
+        source: "ocr",
+        pages: [{ page: 1, text, lines: [{ text, box: [0.1, 0.2, 0.5, 0.05], confidence: 0.9 }] }],
+      };
+    },
+  };
+
+  it("takes the files the other read, and the ones it could not, once", async () => {
+    const { ports, add, source } = setup();
+    const pdf = await add("scan.pdf", "application/pdf", "scanned words");
+    const photo = await add("card.png", "image/png", "handwritten words");
+    expect(await indexAttachmentTexts(source, fake)).toEqual({ read: 1, failed: 0, skipped: 1 });
+    expect(await indexAttachmentTexts(source, ocr)).toEqual({ read: 2, failed: 0, skipped: 0 });
+    expect(await indexAttachmentTexts(source, ocr)).toEqual({ read: 0, failed: 0, skipped: 0 });
+    // The first reader leaves what the better one read alone.
+    expect(await indexAttachmentTexts(source, fake)).toEqual({ read: 0, failed: 0, skipped: 0 });
+    expect(ports.state.attachmentTexts.get(pdf.sha256)).toMatchObject({ engine: "ocr" });
+    expect(ports.state.attachmentTexts.get(photo.sha256)).toMatchObject({
+      engine: "ocr",
+      source: "ocr",
+      pages: [
+        {
+          page: 1,
+          text: "handwritten words",
+          lines: [{ text: "handwritten words", box: [0.1, 0.2, 0.5, 0.05], confidence: 0.9 }],
+        },
+      ],
+    });
+  });
+
+  it("keeps what the other read when it finds nothing or fails", async () => {
+    const { ports, add, source } = setup();
+    const failing = await add("a.pdf", "application/pdf", "unreadable");
+    const blank = await add("b.pdf", "application/pdf", "blank");
+    await indexAttachmentTexts(source, fake);
+    expect(await indexAttachmentTexts(source, ocr)).toEqual({ read: 1, failed: 1, skipped: 0 });
+    expect(ports.state.attachmentTexts.get(failing.sha256)).toMatchObject({
+      status: "ready",
+      source: "text-layer",
+      engine: "ocr",
+      error: "Timed out",
+      pages: [{ page: 1, text: "unreadable" }],
+    });
+    expect(ports.state.attachmentTexts.get(blank.sha256)).toMatchObject({
+      status: "ready",
+      engine: "ocr",
+      pages: [{ page: 1, text: "blank" }],
+    });
+    expect(await indexAttachmentTexts(source, ocr)).toEqual({ read: 0, failed: 0, skipped: 0 });
+  });
+});
+
 describe("createPdfTextRecognizer", () => {
   it("joins a page's runs into lines and closes the document", async () => {
     let closed = 0;

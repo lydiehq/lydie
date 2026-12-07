@@ -22,5 +22,5 @@ A "search" view tab: full-text search (`doc.search`, deferred input, state in th
 opens the highlighted one (the first after typing). Each result is a link (`pageLinkProps`), so
 clicks and modified clicks open as they do on any page link, and previews on hover
 (`useHoverPreview`). It asks for
-matches inside files too (`files: true`): such a hit shows the file's name, the page and the
+matches inside files too (`files: true`): such a hit shows the file's name, the page (of a PDF) and the
 document it belongs to, and opens the file at that page (`filePath`).

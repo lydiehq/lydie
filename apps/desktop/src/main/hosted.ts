@@ -20,7 +20,8 @@ import type { BackendContract } from "@lydie/app/backend";
 import { LYDIE_VERSION, uuidsForUlids } from "@lydie/contract";
 import type { Operations } from "@lydie/contract";
 import type { ServiceHandlers, WorkspaceScope as PlatformScope } from "@lydie/platform";
-import { createRuntime } from "@lydie/runtime";
+import { attachmentTextSource, createRuntime } from "@lydie/runtime";
+import type { TextRecognizer } from "@lydie/runtime";
 import {
   accountService,
   createScopePreference,
@@ -54,6 +55,7 @@ import { z } from "zod";
 
 import { DEEP_LINK_SCHEME } from "../shared/bootstrap.ts";
 import type { ServiceImplementation, ServiceRegistry } from "./services.ts";
+import { recognizeTexts } from "./text-recognition.ts";
 
 type HostedHost = {
   parts: HostedParts<ReturnType<typeof createRuntime<Operations>>>;
@@ -79,6 +81,9 @@ export type HostedManagerOptions = {
   // Where the provider sign-in comes back (the app's deep link). Null where the scheme is not
   // registered with the OS (development builds), which turns provider sign-in off.
   signInReturn?: string | null;
+  // Recognises the text in a workspace's images and PDFs here (text-recognition.ts): the files
+  // whose bytes are on this device.
+  recognizer?: () => Promise<TextRecognizer | null>;
 };
 
 // How long a provider sign-in in the browser may take before the app stops waiting.
@@ -462,7 +467,9 @@ export class HostedManager {
       blob,
       // no `yjs`: collab runs in the renderer, with tokens from `collabToken`.
     });
+    const recognizer = (await this.options.recognizer?.()) ?? null;
     const backend = createLocalBackend({
+      ...(recognizer ? { windowsReadText: false } : {}),
       store: parts.store,
       runtime: parts.runtime,
       blob,
@@ -483,10 +490,19 @@ export class HostedManager {
     void parts
       .start()
       .catch((error: unknown) => console.warn("[hosted] sync did not start", error));
+    const stopRecognizing = recognizer
+      ? recognizeTexts(
+          attachmentTextSource({ db: parts.store.ports.db, blob }, scope.workspaceId),
+          recognizer,
+          (listener) =>
+            backend.live("attachment.list", { workspaceId: scope.workspaceId }).subscribe(listener),
+        )
+      : () => {};
     return {
       parts,
       handlers: serveBackend(backend),
       async close() {
+        stopRecognizing();
         await backend.close();
         await parts.close();
       },

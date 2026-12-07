@@ -1,5 +1,5 @@
 import { actorRef } from "@lydie/contract";
-import type { Activity, Document } from "@lydie/contract";
+import type { Activity, AttachmentTextLine, Document } from "@lydie/contract";
 import { linkKey } from "@lydie/runtime";
 import type {
   ActivityRead,
@@ -662,7 +662,7 @@ function attachmentTexts(tx: LockContext): AttachmentTextsRead & AttachmentTexts
       );
       if (!row) return null;
       const pages = await tx.getAll<Row>(
-        "SELECT page, text FROM attachment_text_pages WHERE sha256 = ? ORDER BY page",
+        "SELECT page, text, lines FROM attachment_text_pages WHERE sha256 = ? ORDER BY page",
         [sha256],
       );
       return {
@@ -671,21 +671,30 @@ function attachmentTexts(tx: LockContext): AttachmentTextsRead & AttachmentTexts
         source: row.source === "text-layer" || row.source === "ocr" ? row.source : null,
         engine: String(row.engine),
         engineVersion: String(row.engine_version),
-        pages: pages.map((p) => ({ page: Number(p.page), text: String(p.text) })),
+        pages: pages.map((p) => ({
+          page: Number(p.page),
+          text: String(p.text),
+          ...(typeof p.lines === "string"
+            ? { lines: JSON.parse(p.lines) as AttachmentTextLine[] }
+            : {}),
+        })),
         error: typeof row.error === "string" ? row.error : null,
         updatedAt: String(row.updated_at),
       };
     },
-    async pending(workspaceId, { after, limit }) {
+    async pending(workspaceId, { after, limit, supersedes }) {
+      const engines = supersedes ?? [];
       // The bare columns come from the row of min(id).
       const rows = await tx.getAll<Row>(
         `SELECT a.sha256 AS sha256, a.content_type AS content_type, a.filename AS filename,
                 min(a.id) AS first
          FROM attachments a
          WHERE a.workspace_id = ? AND a.deleted_at IS NULL AND (? IS NULL OR a.sha256 > ?)
-           AND NOT EXISTS (SELECT 1 FROM attachment_texts t WHERE t.sha256 = a.sha256)
+           AND NOT EXISTS (
+             SELECT 1 FROM attachment_texts t WHERE t.sha256 = a.sha256
+               AND t.engine NOT IN (${engines.map(() => "?").join(", ")}))
          GROUP BY a.sha256 ORDER BY a.sha256 LIMIT ?`,
-        [workspaceId, after ?? null, after ?? null, limit],
+        [workspaceId, after ?? null, after ?? null, ...engines, limit],
       );
       return rows.map((r) => ({
         sha256: String(r.sha256),
@@ -711,8 +720,8 @@ function attachmentTexts(tx: LockContext): AttachmentTextsRead & AttachmentTexts
       await tx.execute("DELETE FROM attachment_text_pages WHERE sha256 = ?", [record.sha256]);
       for (const page of record.pages) {
         await tx.execute(
-          "INSERT INTO attachment_text_pages (sha256, page, text) VALUES (?, ?, ?)",
-          [record.sha256, page.page, page.text],
+          "INSERT INTO attachment_text_pages (sha256, page, text, lines) VALUES (?, ?, ?, ?)",
+          [record.sha256, page.page, page.text, page.lines ? JSON.stringify(page.lines) : null],
         );
       }
     },

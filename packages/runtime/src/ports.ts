@@ -220,9 +220,11 @@ export type AttachmentTextsRead = {
   get(sha256: string): Promise<AttachmentTextRecord | null>;
   // Bytes of the workspace's live attachments that have no record, by SHA-256 ascending, one
   // entry per SHA-256.
+  // `supersedes`: also bytes whose record was made by one of these engines (a reader that
+  // reads more than they do takes their files again).
   pending(
     workspaceId: string,
-    options: { after?: string; limit: number },
+    options: { after?: string; limit: number; supersedes?: readonly string[] },
   ): Promise<PendingAttachmentText[]>;
 };
 

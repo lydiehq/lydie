@@ -173,7 +173,7 @@ ord)`, `attachment_uploads(id, state, error, attempts, updated_at)`, `doc_confli
 kind, details, detected_at)`, `device_layouts(id, state, updated_at)`, `document_versions(id,
 document_id, ord, meta JSON, markdown)` (migration 12, index (document_id, ord); see "Version
 history"), `attachment_texts(sha256, status, source, engine, engine_version, error, updated_at)`
-and `attachment_text_pages(id, sha256, page, text)` (migration 13: the text read from attachment
+and `attachment_text_pages(id, sha256, page, text, lines JSON)` (migration 13: the text read from attachment
 bytes, the runtime's `attachmentTexts` port; `queries.search(…, { files: true })` adds one hit
 per attachment of a live document, from its best page; test `attachment-text.test.ts`).
 

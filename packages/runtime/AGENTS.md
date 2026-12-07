@@ -638,6 +638,13 @@ limit })` (bytes of live attachments with no record, by SHA-256), `put(record)`.
   is the source over ports; a window's backend is another (`Backend.attachments.texts`).
 - `createPdfTextRecognizer(openPdf, version)` reads a PDF's own text through the parts of pdf.js
   it is handed (`PdfTextDocument`); the runtime does not depend on pdf.js. Scanned pages come
-  back empty. An OCR engine is another `TextRecognizer` (LYD-588).
+  back empty. An OCR engine is another `TextRecognizer` (the desktop's Vision helper, LYD-588).
+- A recognizer may name engines it `supersedes` (it reads what they read and more): `pending`
+  then also returns files those engines recorded, once. When it finds nothing or fails on such
+  a file, the earlier text is kept under its name (`source.get`). Recognised pages carry
+  `lines` (text, box as fractions of the page from the top left, confidence), stored for
+  marking matches later.
+- `keepAttachmentTexts(source, recognizer, { onFilesChanged, settleMs?, onError? })` runs the
+  index now and after each change to the files, one run at a time.
 - Also exported as `@lydie/runtime/attachment-text`, for a window that must not load the rest.
 - Tests: `attachment-text.test.ts`.

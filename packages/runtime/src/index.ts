@@ -44,12 +44,14 @@ export {
   createPdfTextRecognizer,
   indexAttachmentTexts,
   isPdf,
+  keepAttachmentTexts,
   pdfPageText,
 } from "./attachment-text.ts";
 export type {
   AttachmentTextSource,
   IndexAttachmentTextsOptions,
   IndexAttachmentTextsResult,
+  KeepAttachmentTextsOptions,
   OpenPdf,
   PdfTextDocument,
   RecognizedText,
