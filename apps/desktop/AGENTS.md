@@ -367,8 +367,11 @@ allows https for its own fetches.
   workspace (`account.json`) decides. A folder that cannot be opened falls back to the start screen
   without an error dialog. Profiles from before `lastWorkspace` reopen the newest recent folder
   unless a synced workspace is preferred.
-- The start screen (`apps/web/src/DesktopStart.tsx`) lists recent folders and, when signed in, the
-  synced workspaces; "Remove from the list" calls `folders.forget`.
+- The start screen (`apps/web/src/DesktopStart.tsx`) asks "Where do your notes live?" with two
+  tiles: a folder on this computer (opens the folder picker) and Lydie Cloud (a dialog to sign in,
+  with Google or email and password, or when signed in the account's cloud workspaces). Under them
+  the recent folders and, when signed in, the cloud workspaces; "Remove from the list" calls
+  `folders.forget`.
 - The sidebar's workspace menu lists the same (`desktopAccount` in `apps/web/src/desktop.ts`:
   `localWorkspaces` are the recent folders). Switching replaces the window: a folder opens with
   `windows.open({ replace: true })`, a synced workspace opens in a new window and the folder window

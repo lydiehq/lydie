@@ -60,6 +60,7 @@ export * from "./icons/CollapseArrow";
 export * from "./icons/CollectionItemIcon";
 export * from "./icons/DocumentThumbnailIcon";
 export * from "./icons/GitHubIcon";
+export * from "./icons/GoogleIcon";
 export * from "./icons/MarkdownIcon";
 export * from "./icons/NotionIcon";
 export * from "./icons/mingcute";
