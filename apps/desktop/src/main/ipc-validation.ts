@@ -1,5 +1,6 @@
 // The Electron-free half of IPC handling, unit-tested on its own.
 import { PlatformError } from "@lydie/platform";
+import type { SecretStorage } from "@lydie/platform";
 import type { z } from "zod";
 
 import { invokeContract } from "../shared/ipc-contract.ts";
@@ -90,4 +91,15 @@ export function checkExternalUrl(url: string): URL {
     throw new PlatformError("invalid-argument", `Refusing to open ${parsed.protocol} URLs`);
   }
   return parsed;
+}
+
+// What `secrets:*` reaches: keys of the renderer's own, apart from those the main process keeps in
+// the same store (session tokens, agents' API keys), which page script must never read or replace.
+export function rendererSecrets(store: SecretStorage): SecretStorage {
+  const own = (key: string) => `renderer:${key}`;
+  return {
+    get: (key) => store.get(own(key)),
+    set: (key, value) => store.set(own(key), value),
+    delete: (key) => store.delete(own(key)),
+  };
 }
