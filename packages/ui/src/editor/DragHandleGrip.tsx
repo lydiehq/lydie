@@ -1,6 +1,8 @@
 import clsx from "clsx";
+import type { ComponentProps, ReactElement } from "react";
 
-import { DotsVerticalRegular } from "../icons/mingcute";
+import { WithTooltip } from "../components/Tooltip";
+import { AddRegular, DotsVerticalRegular } from "../icons/mingcute";
 
 type Props = {
   // The block's short type (a heading's "H2"), shown in place of the grip until the pointer is
@@ -26,5 +28,43 @@ export function DragHandleGrip({ label }: Props) {
         aria-hidden="true"
       />
     </div>
+  );
+}
+
+// Notion's `+` beside the grip, for `@lydie/editor`'s `addBlockButton`.
+export function AddBlockGlyph() {
+  return (
+    <span className="flex min-w-4 cursor-pointer items-center justify-center rounded text-gray-400 hover:text-gray-600">
+      <AddRegular className="size-4" aria-hidden="true" />
+    </span>
+  );
+}
+
+type HintProps = {
+  trigger: ReactElement;
+  hints: readonly { action: string; result: string }[];
+};
+
+// The tooltip on the block handle's buttons, Notion's "Drag to move" over "Click to open menu";
+// fills `@lydie/editor`'s `renderHandleHint`.
+export function BlockHandleHint({ trigger, hints }: HintProps) {
+  return (
+    <WithTooltip
+      placement="bottom"
+      offset={6}
+      label={
+        <span className="flex flex-col py-0.5">
+          {hints.map((hint) => (
+            <span key={hint.action} className="text-white/60">
+              <span className="font-medium text-white">{hint.action}</span> {hint.result}
+            </span>
+          ))}
+        </span>
+      }
+    >
+      {/* A plain element with a button role and tabIndex, as Focusable needs; its types expect
+          react-aria's own element props. */}
+      {trigger as ComponentProps<typeof WithTooltip>["children"]}
+    </WithTooltip>
   );
 }

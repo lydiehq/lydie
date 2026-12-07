@@ -166,9 +166,19 @@ React:
   blocks as a card, `.lydie-drag-preview`, lifted from where they were (`react/drag-preview.ts`,
   replacing TipTap's bare clone), dims them in place and hides the handle until it ends, then
   forgets the block it was on, so the next hover shows it (TipTap re-targets it on the drop and only
-  shows it for a different block); it never
+  shows it for a different block); a handle on a block inside a selection of several sibling
+  blocks drags all of them, as in Notion (`selectedBlocksAt`, a TipTap `NodeRangeSelection`
+  loaded with the handle's chunk; a selection ending at a block's very start leaves that block
+  out), and a drop among the dragged blocks moves nothing; it never
   targets a table cell's content, the table moves as one block; blocks in a column have their own
-  handles, a column and a row of columns none, as in Notion), `renderCodeLanguagePicker`,
+  handles, a column and a row of columns none, as in Notion),
+  `addBlockButton` (Notion's `+` left of the grip: a click adds an empty block below the block,
+  Option/Alt-click above, of the kind its parent takes (a new item in a list), with `/` typed in
+  it so the `/` menu opens; an empty paragraph gets the `/` itself (`react/add-block.ts`); Alt
+  held over the handle does not hide it, as other keys do), `renderHandleHint({ trigger, hints })`
+  (wraps the `+` and the grip in the host's tooltip with Notion's hints, "Drag to move" / "Click to
+  open menu" and "Click to add below" / "Option-click to add a block above"; `@lydie/ui`'s
+  `BlockHandleHint`), `renderCodeLanguagePicker`,
   `renderBlockMenu(props: BlockMenuProps)` (a click on the drag handle, Notion's ⋮⋮ menu: the
   block is selected and the handle stays on it while the menu is open; `blockMenuFor(editor, pos)`
   in `react/block-menu.ts` builds `{ label, embed, turnInto, actions }`: the kinds the block can
@@ -319,7 +329,8 @@ toggle's, list item's, to-do's or quote's line, through `view.pasteHTML`, which 
 props), `extensions/indent-handler.test.ts` (Tab and
 Shift-Tab on a selected block of every kind never remove it), `react/LydieEditor.test.tsx` (mount, update,
 controlled content, editable, Yjs, the drag handle after a drop and which block it is on, with
-stubbed block boxes and `posAtCoords`), `extensions/columns.test.ts` (insert, drop beside, move out,
+stubbed block boxes and `posAtCoords`, its `+`), `react/block-handle.test.ts` (headless: what the
+`+` adds where, which blocks a selection drags), `extensions/columns.test.ts` (insert, drop beside, move out,
 refusals, undo, HTML round trip, and `handleDrop` with stubbed block boxes since happy-dom has no
 layout), `extensions/column-layout.test.ts` (zones and widths), `extensions/column-resize.test.ts`
 (the resize bar from the keyboard, with real keydown events on an editor mounted in the document;

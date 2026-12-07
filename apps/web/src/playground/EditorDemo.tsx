@@ -10,6 +10,8 @@ import {
 } from "@lydie/editor";
 import type { Editor, JSONContent, SlashCommandItem, WikiLinkSuggestion } from "@lydie/editor";
 import {
+  AddBlockGlyph,
+  BlockHandleHint,
   BlockHandleMenu,
   BoldRegular,
   BulbRegular,
@@ -383,6 +385,8 @@ export function EditorDemo() {
                 />
               )}
               dragHandle={(block) => <DragHandleGrip label={block?.label} />}
+              addBlockButton={<AddBlockGlyph />}
+              renderHandleHint={(hint) => <BlockHandleHint {...hint} />}
               renderTableHandle={(handle) => <TableHandleMenu {...handle} />}
               renderBlockMenu={(menu) => <BlockHandleMenu {...menu} />}
               renderCodeLanguagePicker={(picker) => <CodeLanguagePicker {...picker} />}

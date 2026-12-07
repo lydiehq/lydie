@@ -1,6 +1,8 @@
 import { shift } from "@floating-ui/dom";
+import { isMacOS } from "@tiptap/core";
 import type { AnyExtension, Editor, FocusPosition, JSONContent } from "@tiptap/core";
 import type { RuleContext } from "@tiptap/extension-drag-handle";
+import type { NodeRangeSelection } from "@tiptap/extension-node-range";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import type { EditorState } from "@tiptap/pm/state";
@@ -12,6 +14,7 @@ import type {
   CSSProperties,
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
+  ReactElement,
   ReactNode,
 } from "react";
 import type { Doc as YDoc } from "yjs";
@@ -27,17 +30,20 @@ import type {
   SearchDocuments,
   WikiLinkSuggestion,
 } from "../extensions/wiki-link-suggestion";
+import { addBlockAt } from "./add-block";
 import { blockMenuFor } from "./block-menu";
 import { LydieEditorSlotsContext } from "./context";
 import type {
   BlockMenuProps,
   CodeLanguagePickerProps,
   EmbedRenderProps,
+  HandleHint,
+  HandleHintProps,
   TableHandleProps,
 } from "./context";
 import { DefaultSuggestionList } from "./DefaultSuggestionList";
 import { dragHandleKey, dragHandlePointer, dragHandlePointerKey } from "./drag-handle-pointer";
-import { startBlockDrag } from "./drag-preview";
+import { dragSelectedBlocks, startBlockDrag } from "./drag-preview";
 import { calloutView } from "./node-views/callout-view";
 import { codeBlockView, CodeLanguagePickers } from "./node-views/CodeBlockView";
 import { EmbedView } from "./node-views/EmbedView";
@@ -97,6 +103,11 @@ export type LydieEditorProps = {
   // the pointer, so the handle can show its type (a heading's "H2") in place of the hover label
   // the document styles would otherwise add next to it.
   dragHandle?: ReactNode | ((block: DragHandleBlock | null) => ReactNode);
+  // Content of Notion's `+` left of the grip: a click adds an empty block below the block (with
+  // Option or Alt, above) and opens the `/` menu in it; on an empty line it opens it there.
+  addBlockButton?: ReactNode;
+  // Wraps the `+` and the grip in the host's tooltip, with Notion's hints ("Drag to move").
+  renderHandleHint?: (props: HandleHintProps) => ReactNode;
   renderCodeLanguagePicker?: (props: CodeLanguagePickerProps) => ReactNode;
   // The grip on a hovered table's row or column and its menu (the editor positions it and
   // supplies the actions). Without it a plain fallback shows.
@@ -181,6 +192,8 @@ type BubbleProps = { editor: Editor; state: EditorState; from: number; to: numbe
 // v1's rule: show for a real text selection, not for empty or whitespace-only ranges.
 function shouldShowBubble({ editor, state, from, to }: BubbleProps, whenReadOnly = false) {
   if ((!editor.isEditable && !whenReadOnly) || state.selection.empty) return false;
+  // Blocks dragged from the handle are selected while they move.
+  if (editor.view.dragging) return false;
   // Whole cells (a table grip's row or column) have the table menu instead.
   if (state.selection instanceof NodeSelection || state.selection instanceof CellSelection) {
     return false;
@@ -279,8 +292,15 @@ function buildExtensions(
 // TipTap's drag handle imports its Yjs support (y-tiptap, yjs) whether or not the document is
 // collaborative, so it loads on its own, fetched once the editor module is evaluated: it only
 // appears on hover.
+let NodeRange: typeof NodeRangeSelection | null = null;
 const loadDragHandle = () =>
-  import("@tiptap/extension-drag-handle-react").then((m) => ({ default: m.DragHandle }));
+  Promise.all([
+    import("@tiptap/extension-drag-handle-react"),
+    import("@tiptap/extension-node-range"),
+  ]).then(([handle, range]) => {
+    NodeRange = range.NodeRangeSelection;
+    return { default: handle.DragHandle };
+  });
 const DragHandle = lazy(loadDragHandle);
 if (typeof window !== "undefined") {
   const idle =
@@ -345,16 +365,30 @@ function handleAnchor(dom: Element | null) {
   };
 }
 
+const GRIP_HINTS: readonly HandleHint[] = [
+  { action: "Drag", result: "to move" },
+  { action: "Click", result: "to open menu" },
+];
+
+const addHints = (): readonly HandleHint[] => [
+  { action: "Click", result: "to add below" },
+  { action: isMacOS() ? "Option-click" : "Alt-click", result: "to add a block above" },
+];
+
 // The handle sits at the block's top-left corner; as tall as the block's first line, its content is
 // centred on that line (a heading's is taller than a paragraph's).
 function BlockDragHandle({
   editor,
   content,
+  addButton,
   renderMenu,
+  renderHint,
 }: {
   editor: Editor;
   content: NonNullable<LydieEditorProps["dragHandle"]>;
+  addButton: ReactNode;
   renderMenu: LydieEditorProps["renderBlockMenu"];
+  renderHint: LydieEditorProps["renderHandleHint"];
 }) {
   const [state, setState] = useState<HandleState | null>(null);
   // Set in onNodeChange, which TipTap calls right before it positions the handle.
@@ -362,6 +396,14 @@ function BlockDragHandle({
   // The block the handle is on, for the menu.
   const hovered = useRef<{ node: ProseMirrorNode; pos: number } | null>(null);
   const [menu, setMenu] = useState<BlockMenuProps | null>(null);
+  const addBlock = (above: boolean) => {
+    const at = hovered.current;
+    if (!at || !editor.isEditable || editor.state.doc.nodeAt(at.pos) !== at.node) return;
+    const tr = addBlockAt(editor.state, at.pos, above ? "before" : "after");
+    if (!tr) return;
+    editor.view.dispatch(tr);
+    editor.view.focus();
+  };
   // A click (not a drag) on the grip: the block is selected, as in Notion, and the handle stays
   // on it until the menu closes.
   const openMenu = (trigger: HTMLElement) => {
@@ -410,21 +452,39 @@ function BlockDragHandle({
   // while the handle is on a block (a collaborator typing), and reading its style forces a style
   // recalculation each time.
   const measured = useRef<{ dom: Element; state: HandleState } | null>(null);
-  // On the document, so it runs after TipTap's listener on the handle (see startBlockDrag). The
-  // handle lives beside the ProseMirror root, not inside it.
+  // On the document, bubbling so it runs after TipTap's listener on the handle (see
+  // startBlockDrag), and capturing to see the selection before TipTap replaces it. The handle
+  // lives beside the ProseMirror root, not inside it.
   useEffect(() => {
-    const onDragStart = (event: DragEvent) => {
-      if (editor.isDestroyed || !(event.target instanceof Element)) return;
+    const fromHandle = (event: DragEvent) => {
+      if (editor.isDestroyed || !(event.target instanceof Element)) return false;
       const handle = event.target.closest(".drag-handle");
-      if (handle && editor.view.dom.parentElement?.contains(handle)) startBlockDrag(editor, event);
+      return Boolean(handle && editor.view.dom.parentElement?.contains(handle));
     };
+    let before: Parameters<typeof dragSelectedBlocks>[2] | null = null;
+    const onCapture = (event: DragEvent) => {
+      before = fromHandle(event)
+        ? { doc: editor.state.doc, selection: editor.state.selection }
+        : null;
+    };
+    const onDragStart = (event: DragEvent) => {
+      if (!fromHandle(event)) return;
+      const at = hovered.current;
+      if (before && at && NodeRange) dragSelectedBlocks(editor, NodeRange, before, at.pos);
+      before = null;
+      startBlockDrag(editor, event);
+    };
+    document.addEventListener("dragstart", onCapture, true);
     document.addEventListener("dragstart", onDragStart);
-    return () => document.removeEventListener("dragstart", onDragStart);
+    return () => {
+      document.removeEventListener("dragstart", onCapture, true);
+      document.removeEventListener("dragstart", onDragStart);
+    };
   }, [editor]);
-  const grip = useRef<HTMLDivElement>(null);
+  const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const plugin = dragHandlePointer({
-      handle: () => grip.current?.parentElement ?? null,
+      handle: () => row.current?.parentElement ?? null,
       block: () => target.current,
     });
     editor.registerPlugin(plugin, (added, plugins) => [added, ...plugins]);
@@ -432,6 +492,47 @@ function BlockDragHandle({
       if (!editor.isDestroyed) editor.unregisterPlugin(dragHandlePointerKey);
     };
   }, [editor]);
+  const height = state?.lineHeight;
+  const hinted = (trigger: ReactElement, hints: readonly HandleHint[]) =>
+    renderHint ? renderHint({ trigger, hints }) : trigger;
+  const grip = (
+    <div
+      className="flex items-center"
+      style={{ height }}
+      {...(renderMenu
+        ? {
+            role: "button",
+            // Shown on hover only; the keyboard has the same actions as shortcuts.
+            tabIndex: -1,
+            "aria-label": "Block options",
+            "aria-haspopup": "menu" as const,
+            onClick: (event: ReactMouseEvent<HTMLElement>) => openMenu(event.currentTarget),
+            onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => {
+              if (event.key !== "Enter" && event.key !== " ") return;
+              event.preventDefault();
+              openMenu(event.currentTarget);
+            },
+          }
+        : {})}
+    >
+      {typeof content === "function" ? content(state?.block ?? null) : content}
+    </div>
+  );
+  const add = addButton ? (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-label="Add block"
+      className="flex items-center"
+      style={{ height }}
+      // The handle is draggable: a press on the `+` must not start a drag, nor take the focus
+      // from the text.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={(event) => addBlock(event.altKey)}
+    >
+      {addButton}
+    </button>
+  ) : null;
   return (
     <DragHandle
       editor={editor}
@@ -474,27 +575,9 @@ function BlockDragHandle({
         );
       }}
     >
-      <div
-        ref={grip}
-        className="flex items-center"
-        style={{ height: state?.lineHeight }}
-        {...(renderMenu
-          ? {
-              role: "button",
-              // Shown on hover only; the keyboard has the same actions as shortcuts.
-              tabIndex: -1,
-              "aria-label": "Block options",
-              "aria-haspopup": "menu" as const,
-              onClick: (event: ReactMouseEvent<HTMLElement>) => openMenu(event.currentTarget),
-              onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => {
-                if (event.key !== "Enter" && event.key !== " ") return;
-                event.preventDefault();
-                openMenu(event.currentTarget);
-              },
-            }
-          : {})}
-      >
-        {typeof content === "function" ? content(state?.block ?? null) : content}
+      <div ref={row} className="flex items-start">
+        {add && hinted(add, addHints())}
+        {renderMenu ? hinted(grip, GRIP_HINTS) : grip}
       </div>
       {menu && renderMenu?.(menu)}
     </DragHandle>
@@ -681,7 +764,9 @@ function EditorWithContent(props: LydieEditorProps) {
             <BlockDragHandle
               editor={editor}
               content={dragHandle}
+              addButton={props.addBlockButton}
               renderMenu={props.renderBlockMenu}
+              renderHint={props.renderHandleHint}
             />
           </Suspense>
         )}
