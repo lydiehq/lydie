@@ -3,6 +3,443 @@
 import type { TemplateBundle } from "../src/templates.ts";
 
 export const TEMPLATE_BUNDLES: Record<string, TemplateBundle> = {
+  "meeting-notes": {
+    "slug": "meeting-notes",
+    "title": "Meeting notes",
+    "description": "Keep every meeting's agenda, notes, decisions and action items on a page of its own, by date and by kind, with a blank page ready for the next one.",
+    "icon": "📝",
+    "pageCount": 11,
+    "rootId": "01a2502b-249a-7462-80da-2d9da71f5545",
+    "pages": [
+      {
+        "id": "01a2502b-249a-7462-80da-2d9da71f5545",
+        "parentId": null,
+        "title": "Meeting notes",
+        "properties": {
+          "icon": "📝"
+        },
+        "markdown": "\nEvery meeting on a page of its own: what you meant to talk about, what was said, what was decided and who does what next.\n\n![[Meetings.base]]\n\n## How it works\n\n- Each meeting has the same four headings: Agenda, Notes, Decisions and Action items. Press **New** in [[Meetings]] for the next one. [[Meeting]] is a blank one with the headings, to copy from.\n- Write the agenda before the meeting, and share the page so everyone can add to it.\n- Write each action item as a task with a name in front of it, so it is clear who does it.\n- **Date** puts the meeting on the **Calendar**. **Type** puts it in a column of **By type**, and **One-on-ones** lists only those.\n- Start the next meeting with the open action items from the last one. A link to the last page keeps them one click away.\n\n## Make it yours\n\n- Add a type for each meeting you hold often, and a name to **Attendees** for each person you meet.\n- Add a property for anything else you want to keep: the project, a link to the recording.\n- Delete the example meetings once you have written a few of your own.\n"
+      },
+      {
+        "id": "01a2502b-249f-72ca-a138-49984f02cc78",
+        "parentId": "01a2502b-249a-7462-80da-2d9da71f5545",
+        "title": "Meetings",
+        "properties": {},
+        "markdown": ""
+      },
+      {
+        "id": "01a2502b-24b7-700b-8dec-2d6abe807df8",
+        "parentId": "01a2502b-249f-72ca-a138-49984f02cc78",
+        "title": "Team sync 7 Dec",
+        "properties": {
+          "icon": "🗓️",
+          "Date": "2026-12-07",
+          "Type": "Team sync",
+          "Attendees": [
+            "Maya",
+            "Sam",
+            "Priya",
+            "Jonas"
+          ]
+        },
+        "markdown": "\nThe Monday sync. Each person says what they did last week, what is next and what is in the way.\n\n## Agenda\n\n1. Action items from [[Team sync 30 Nov]]\n2. Where the website redesign is\n3. The holiday rota\n\n## Notes\n\n- **Sam** finished the new pricing page. It is waiting for Maya's review.\n- **Priya** is halfway through the onboarding emails. The welcome email is done; the other two need copy.\n- **Jonas** found that sign-up is slow on mobile: about 4 seconds before the form shows. He thinks it is the font loading.\n- The website redesign is a week behind. The homepage copy is the hold-up, not the design.\n\n## Decisions\n\n- The homepage copy moves to Maya this week, so Sam can keep going on the templates.\n- No releases between 21 December and 4 January.\n\n## Action items\n\n- [ ] Maya: review the pricing page by Wednesday\n- [ ] Maya: first draft of the homepage copy by Friday\n- [ ] Jonas: try loading the font after the form and measure again\n- [ ] Priya: put the holiday rota in the team calendar\n"
+      },
+      {
+        "id": "01a2502b-24b8-77ca-a9f5-41b925958732",
+        "parentId": "01a2502b-249f-72ca-a138-49984f02cc78",
+        "title": "Team sync 30 Nov",
+        "properties": {
+          "icon": "🗓️",
+          "Date": "2026-11-30",
+          "Type": "Team sync",
+          "Attendees": [
+            "Maya",
+            "Sam",
+            "Priya",
+            "Jonas"
+          ]
+        },
+        "markdown": "\nThe Monday sync. Lea was out.\n\n## Agenda\n\n1. Action items from last week\n2. Feedback from the Halden Studio call\n3. The launch date\n\n## Notes\n\n- **Priya** shared the notes from [[Halden Studio check-in]]. They want an export to PDF before they roll it out to the whole studio.\n- **Jonas** fixed the bug where invites went to spam. Open rates are back to normal.\n- We talked about moving the launch to January. Most of the work left is copy and the help pages.\n\n## Decisions\n\n- The launch moves to 13 January.\n- PDF export goes ahead of the calendar work.\n\n## Action items\n\n- [x] Sam: finish the pricing page\n- [x] Priya: tell Halden Studio about the PDF export\n- [ ] Jonas: estimate the PDF export\n"
+      },
+      {
+        "id": "01a2502b-24b9-7452-9e47-338ba3494f4e",
+        "parentId": "01a2502b-249f-72ca-a138-49984f02cc78",
+        "title": "Maya and Sam 3 Dec",
+        "properties": {
+          "icon": "☕",
+          "Date": "2026-12-03",
+          "Type": "One-on-one",
+          "Attendees": [
+            "Maya",
+            "Sam"
+          ]
+        },
+        "markdown": "\nEvery other Thursday. Sam brings the topics; Maya adds hers at the end.\n\n## Agenda\n\n1. How the last two weeks went\n2. Sam's growth plan\n3. Taking on the design system\n\n## Notes\n\n- Sam liked owning the pricing page from start to finish and wants more work like that.\n- Code review takes too long when it waits on one person. Sam asked to review Jonas's front-end changes too.\n- Sam wants to lead the design system next quarter. Maya thinks it is a good fit, with a check-in each month.\n\n## Decisions\n\n- Sam leads the design system from January.\n- Sam joins front-end reviews from this week.\n\n## Action items\n\n- [ ] Maya: tell the team Sam leads the design system\n- [ ] Sam: write a one-page plan for the design system before the next 1-1\n"
+      },
+      {
+        "id": "01a2502b-24ba-7607-aa89-d60fa2659866",
+        "parentId": "01a2502b-249f-72ca-a138-49984f02cc78",
+        "title": "Priya and Jonas 2 Dec",
+        "properties": {
+          "icon": "☕",
+          "Date": "2026-12-02",
+          "Type": "One-on-one",
+          "Attendees": [
+            "Priya",
+            "Jonas"
+          ]
+        },
+        "markdown": "\nMonthly. Jonas's first since he joined the support rota.\n\n## Agenda\n\n1. How the support rota is going\n2. On-call\n3. Anything else\n\n## Notes\n\n- Support is fine, but the same three questions come up every week. Jonas thinks help pages would answer most of them.\n- Being on call on Sundays is hard with his commute on Monday. He asked to swap Sundays for Saturdays.\n\n## Decisions\n\n- Jonas moves to Saturdays on the on-call rota.\n\n## Action items\n\n- [ ] Priya: change the on-call rota\n- [ ] Jonas: list the three questions and draft a help page for each\n"
+      },
+      {
+        "id": "01a2502b-24bb-72c0-9ee6-c2f301817169",
+        "parentId": "01a2502b-249f-72ca-a138-49984f02cc78",
+        "title": "Website redesign kickoff",
+        "properties": {
+          "icon": "🚀",
+          "Date": "2026-11-18",
+          "Type": "Project",
+          "Attendees": [
+            "Maya",
+            "Sam",
+            "Lea"
+          ]
+        },
+        "markdown": "\nThe start of the website redesign. The goal is a site that says what the product does in one screen.\n\n## Agenda\n\n1. Why we are doing it\n2. What is in and out\n3. Who does what\n4. Dates\n\n## Notes\n\n- Most visitors leave the homepage without scrolling. The heading says what we believe, not what the product does.\n- **In**: the homepage, pricing, the templates and the download page. **Out**: the blog, the help centre.\n- Lea showed three directions for the homepage. Everyone liked the second: the product in a window, and one line above it.\n\n## Decisions\n\n- Lea's second direction.\n- Sam builds the pages, Lea designs them, Maya writes the copy.\n- Done by 10 January, before the launch.\n\n## Action items\n\n- [x] Lea: the homepage design in full, by 25 November\n- [x] Sam: set up the new pages behind a flag\n- [ ] Maya: homepage copy\n"
+      },
+      {
+        "id": "01a2502b-24bc-7720-99ec-6f662da571e5",
+        "parentId": "01a2502b-249f-72ca-a138-49984f02cc78",
+        "title": "Halden Studio check-in",
+        "properties": {
+          "icon": "🤝",
+          "Date": "2026-11-27",
+          "Type": "Client",
+          "Attendees": [
+            "Priya",
+            "Maya"
+          ]
+        },
+        "markdown": "\nA monthly call with Halden Studio, an architecture practice of 12 people. With Ines (studio manager) and Tom (an architect).\n\n## Agenda\n\n1. How the first month went\n2. What is missing\n3. Rolling it out to the whole studio\n\n## Notes\n\n- Five people use it every day, mostly for project notes and the meeting notes for each site visit.\n- They print notes for clients who want paper, and copying into a document takes them a long time.\n- Tom asked for a way to see every project's open action items in one place.\n- They want to roll it out to all 12 people in January if the PDF export is there.\n\n## Decisions\n\n- The next check-in is the first week of January, after the PDF export ships.\n\n## Action items\n\n- [x] Priya: send Ines a summary of this call\n- [ ] Maya: look at how to show open action items across projects\n- [ ] Priya: book the January check-in\n"
+      },
+      {
+        "id": "01a2502b-24bd-745a-835a-9b2ad1def9ae",
+        "parentId": "01a2502b-249f-72ca-a138-49984f02cc78",
+        "title": "Q1 planning",
+        "properties": {
+          "icon": "🧭",
+          "Date": "2026-11-24",
+          "Type": "Planning",
+          "Attendees": [
+            "Maya",
+            "Sam",
+            "Priya",
+            "Jonas",
+            "Lea"
+          ]
+        },
+        "markdown": "\nWhat we do between January and March. Everyone brought their top three.\n\n## Agenda\n\n1. What went well in Q4\n2. Everyone's top three\n3. Choose three goals\n4. Who owns each\n\n## Notes\n\n- Q4: the redesign started, invites work again, two new clients. Mobile sign-up is still slow.\n- The top threes had a lot in common: the launch, PDF export and the help pages came up four times each.\n- Calendar sync came up twice but is a lot of work. It waits for Q2.\n\n## Decisions\n\n- Goal 1: launch on 13 January, with the new website. Owner: Maya.\n- Goal 2: PDF export, then Halden Studio's rollout. Owner: Jonas.\n- Goal 3: a help page for each of the ten most common questions. Owner: Priya.\n\n## Action items\n\n- [x] Maya: put the three goals on the team page\n- [ ] Each owner: a plan of one page for their goal by 4 December\n"
+      },
+      {
+        "id": "01a2502b-24bf-734e-b91d-01be329f3d7a",
+        "parentId": "01a2502b-249f-72ca-a138-49984f02cc78",
+        "title": "Launch week retro",
+        "properties": {
+          "icon": "🔁",
+          "Date": "2026-10-16",
+          "Type": "Retro",
+          "Attendees": [
+            "Maya",
+            "Sam",
+            "Priya",
+            "Jonas",
+            "Lea"
+          ]
+        },
+        "markdown": "\nA look back at the October beta launch. What to keep, what to change.\n\n## Agenda\n\n1. What went well\n2. What did not\n3. What we change next time\n\n## Notes\n\n- **Went well**: the launch post, the waitlist emails, nobody worked late.\n- **Did not**: the sign-up bug on the first day. Nobody had tested sign-up on a phone.\n- Support questions came in through four channels and some were answered twice.\n\n## Decisions\n\n- A checklist for every release, with sign-up on a phone on it.\n- Support questions go to one inbox.\n\n## Action items\n\n- [x] Jonas: write the release checklist\n- [x] Priya: move support to one inbox\n"
+      },
+      {
+        "id": "01a2502b-24b6-7006-894f-9912d91f994f",
+        "parentId": "01a2502b-249f-72ca-a138-49984f02cc78",
+        "title": "Meeting",
+        "properties": {
+          "icon": "📝"
+        },
+        "markdown": "\n## Agenda\n\n1. Open action items from the last meeting\n\n## Notes\n\n## Decisions\n\n## Action items\n\n- [ ] Name: what, by when\n"
+      }
+    ],
+    "databases": [
+      {
+        "id": "01a2502b-249f-72ca-a138-49984f02cc78",
+        "definition": {
+          "config": {
+            "filter": null,
+            "source": null,
+            "templateIds": [
+              "01a2502b-24b6-7006-894f-9912d91f994f"
+            ],
+            "defaultTemplateId": "01a2502b-24b6-7006-894f-9912d91f994f",
+            "extra": {}
+          },
+          "properties": [
+            {
+              "id": "01a2502b-24a0-75e3-a1ad-d317a894649c",
+              "name": "Meeting",
+              "type": "title",
+              "key": "name",
+              "config": {}
+            },
+            {
+              "id": "01a2502b-24a1-7425-ac81-d71458c058e1",
+              "name": "Date",
+              "type": "date",
+              "key": "Date",
+              "config": {}
+            },
+            {
+              "id": "01a2502b-24a2-7587-b9ec-b23fde983a2c",
+              "name": "Type",
+              "type": "select",
+              "key": "Type",
+              "config": {
+                "options": [
+                  {
+                    "id": "01a2502b-24a5-7553-a14a-3a83d2ceb5be",
+                    "name": "Team sync",
+                    "color": "blue"
+                  },
+                  {
+                    "id": "01a2502b-24a6-715a-a1f0-73d68ab33d07",
+                    "name": "One-on-one",
+                    "color": "purple"
+                  },
+                  {
+                    "id": "01a2502b-24a7-7167-b14b-076b2c3f7bc7",
+                    "name": "Project",
+                    "color": "green"
+                  },
+                  {
+                    "id": "01a2502b-24a8-7144-aade-d8e9824ee62d",
+                    "name": "Client",
+                    "color": "orange"
+                  },
+                  {
+                    "id": "01a2502b-24a9-74a0-b4b3-b019da1bcc8f",
+                    "name": "Planning",
+                    "color": "yellow"
+                  },
+                  {
+                    "id": "01a2502b-24aa-737a-a646-d5ceff8f63d1",
+                    "name": "Retro",
+                    "color": "pink"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "01a2502b-24a3-7685-8482-b536f4c12932",
+              "name": "Attendees",
+              "type": "multiSelect",
+              "key": "Attendees",
+              "config": {
+                "options": [
+                  {
+                    "id": "01a2502b-24ab-76b6-adbf-cc16759686bd",
+                    "name": "Maya",
+                    "color": "red"
+                  },
+                  {
+                    "id": "01a2502b-24ac-7403-88b3-fef0825d27f5",
+                    "name": "Sam",
+                    "color": "blue"
+                  },
+                  {
+                    "id": "01a2502b-24ae-72dd-925c-97e098f6d492",
+                    "name": "Priya",
+                    "color": "green"
+                  },
+                  {
+                    "id": "01a2502b-24af-761b-b061-9358430c1a28",
+                    "name": "Jonas",
+                    "color": "orange"
+                  },
+                  {
+                    "id": "01a2502b-24b0-72ce-aecd-85eb34d0ddc8",
+                    "name": "Lea",
+                    "color": "purple"
+                  }
+                ]
+              }
+            }
+          ],
+          "views": [
+            {
+              "id": "01a2502b-24b1-76ac-b192-c172eb09aaa2",
+              "name": "All meetings",
+              "type": "table",
+              "config": {
+                "filter": null,
+                "sorts": [
+                  {
+                    "propertyId": "01a2502b-24a1-7425-ac81-d71458c058e1",
+                    "direction": "desc"
+                  }
+                ],
+                "groupBy": null,
+                "subGroupBy": null,
+                "columns": [
+                  {
+                    "propertyId": "01a2502b-24a0-75e3-a1ad-d317a894649c",
+                    "visible": true,
+                    "width": 260
+                  },
+                  {
+                    "propertyId": "01a2502b-24a1-7425-ac81-d71458c058e1",
+                    "visible": true
+                  },
+                  {
+                    "propertyId": "01a2502b-24a2-7587-b9ec-b23fde983a2c",
+                    "visible": true
+                  },
+                  {
+                    "propertyId": "01a2502b-24a3-7685-8482-b536f4c12932",
+                    "visible": true,
+                    "width": 280
+                  }
+                ],
+                "limit": null,
+                "summaries": {},
+                "layout": {},
+                "extra": {}
+              }
+            },
+            {
+              "id": "01a2502b-24b2-73cf-9524-f13cc1c6d6dc",
+              "name": "Calendar",
+              "type": "calendar",
+              "config": {
+                "filter": null,
+                "sorts": [],
+                "groupBy": null,
+                "subGroupBy": null,
+                "columns": [
+                  {
+                    "propertyId": "01a2502b-24a0-75e3-a1ad-d317a894649c",
+                    "visible": true
+                  },
+                  {
+                    "propertyId": "01a2502b-24a2-7587-b9ec-b23fde983a2c",
+                    "visible": true
+                  },
+                  {
+                    "propertyId": "01a2502b-24a1-7425-ac81-d71458c058e1",
+                    "visible": false
+                  },
+                  {
+                    "propertyId": "01a2502b-24a3-7685-8482-b536f4c12932",
+                    "visible": false
+                  }
+                ],
+                "limit": null,
+                "summaries": {},
+                "layout": {
+                  "calendarPropertyId": "01a2502b-24a1-7425-ac81-d71458c058e1",
+                  "calendarMode": "month"
+                },
+                "extra": {}
+              }
+            },
+            {
+              "id": "01a2502b-24b3-7290-b31c-887b4ac1c961",
+              "name": "By type",
+              "type": "board",
+              "config": {
+                "filter": null,
+                "sorts": [
+                  {
+                    "propertyId": "01a2502b-24a1-7425-ac81-d71458c058e1",
+                    "direction": "desc"
+                  }
+                ],
+                "groupBy": {
+                  "propertyId": "01a2502b-24a2-7587-b9ec-b23fde983a2c",
+                  "direction": "asc"
+                },
+                "subGroupBy": null,
+                "columns": [
+                  {
+                    "propertyId": "01a2502b-24a0-75e3-a1ad-d317a894649c",
+                    "visible": true
+                  },
+                  {
+                    "propertyId": "01a2502b-24a1-7425-ac81-d71458c058e1",
+                    "visible": true
+                  },
+                  {
+                    "propertyId": "01a2502b-24a3-7685-8482-b536f4c12932",
+                    "visible": true
+                  },
+                  {
+                    "propertyId": "01a2502b-24a2-7587-b9ec-b23fde983a2c",
+                    "visible": false
+                  }
+                ],
+                "limit": null,
+                "summaries": {},
+                "layout": {},
+                "extra": {}
+              }
+            },
+            {
+              "id": "01a2502b-24b4-770e-b6aa-f55f6d53a091",
+              "name": "One-on-ones",
+              "type": "table",
+              "config": {
+                "filter": {
+                  "type": "condition",
+                  "propertyId": "01a2502b-24a2-7587-b9ec-b23fde983a2c",
+                  "op": "eq",
+                  "value": "One-on-one"
+                },
+                "sorts": [
+                  {
+                    "propertyId": "01a2502b-24a1-7425-ac81-d71458c058e1",
+                    "direction": "desc"
+                  }
+                ],
+                "groupBy": null,
+                "subGroupBy": null,
+                "columns": [
+                  {
+                    "propertyId": "01a2502b-24a0-75e3-a1ad-d317a894649c",
+                    "visible": true,
+                    "width": 260
+                  },
+                  {
+                    "propertyId": "01a2502b-24a1-7425-ac81-d71458c058e1",
+                    "visible": true
+                  },
+                  {
+                    "propertyId": "01a2502b-24a3-7685-8482-b536f4c12932",
+                    "visible": true,
+                    "width": 280
+                  },
+                  {
+                    "propertyId": "01a2502b-24a2-7587-b9ec-b23fde983a2c",
+                    "visible": false
+                  }
+                ],
+                "limit": null,
+                "summaries": {},
+                "layout": {},
+                "extra": {}
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
   "reading-list": {
     "slug": "reading-list",
     "title": "Reading list",

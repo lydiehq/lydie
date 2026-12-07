@@ -6557,10 +6557,11 @@
             "schema": {
               "type": "string",
               "enum": [
+                "meeting-notes",
                 "reading-list",
                 "recipes"
               ],
-              "description": "Which template: reading-list (reading list), recipes (recipe book)."
+              "description": "Which template: meeting-notes (meeting notes), reading-list (reading list), recipes (recipe book)."
             }
           }
         ],
