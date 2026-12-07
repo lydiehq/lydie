@@ -85,8 +85,10 @@ Without secrets the app is ad-hoc signed, every file ends in `-unsigned` and the
 tell people how to open it. macOS quarantines such a download (Privacy & Security → "Open
 Anyway", or for "Lydie is damaged and can't be opened",
 `xattr -dr com.apple.quarantine /Applications/Lydie.app`) and the updater cannot install it (see
-below). Set these repository secrets (Settings → Secrets and variables → Actions)
-to sign and notarise:
+below). Set these secrets in the `release` environment (Settings → Environments → `release`,
+with a deployment tag rule for `v*` and a required reviewer) to sign and notarise. Only tag builds
+run in that environment, so a dry run is unsigned. The values reach the job only in the Package
+step, after install and build, and the key file is deleted when that step ends.
 
 | Secret             | Value                                                                                |
 | ------------------ | ------------------------------------------------------------------------------------ |
