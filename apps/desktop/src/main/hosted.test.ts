@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+import { openNodeStore } from "@lydie/store/node";
+import { hostedDatabaseName } from "@lydie/sync";
 
 import { asDesktopApp, createFileKv, HostedManager, nodeFetch } from "./hosted.ts";
 import { until } from "./test-wait.ts";
@@ -36,8 +39,9 @@ async function manager(options: {
   signedIn: boolean;
   preferred?: string;
   fetch?: (input: string, init?: RequestInit) => Promise<Response>;
+  dir?: string;
 }) {
-  const dir = mkdtempSync(join(tmpdir(), "lydie-hosted-"));
+  const dir = options.dir ?? mkdtempSync(join(tmpdir(), "lydie-hosted-"));
   dirs.push(dir);
   const kv = fileKv(join(dir, "account.json"));
   if (options.preferred) await kv.set("lydie.scope", options.preferred);
@@ -45,7 +49,7 @@ async function manager(options: {
     options.signedIn ? { [`lydie.session:${API}`]: JSON.stringify({ token: "t", user }) } : {},
   );
   return new HostedManager({
-    dataDir: dir,
+    dataDir: options.dir ?? dir,
     apiUrl: API,
     secrets,
     kv,
@@ -128,6 +132,57 @@ test("a workspace whose last window closed is busy until its database is closed"
   expect(m.busy()).toBe(false);
   await closing;
   expect(closed).toBe(true);
+});
+
+describe("signing out removes the account's copy from the device", () => {
+  // The synced copy as a hosted window leaves it; `pendingUpload` leaves bytes not uploaded yet.
+  async function copyOnDisk(options: { pendingUpload?: boolean } = {}) {
+    const dir = mkdtempSync(join(tmpdir(), "lydie-hosted-"));
+    mkdirSync(join(dir, "hosted"));
+    const path = join(dir, "hosted", hostedDatabaseName(user.id));
+    const store = await openNodeStore({ path, mode: "synced" });
+    if (options.pendingUpload) await store.uploads.set("attachment-1", "local");
+    await store.close();
+    return { dir, path };
+  }
+
+  test("once no window has it open", async () => {
+    const { dir, path } = await copyOnDisk();
+    const m = await manager({
+      signedIn: true,
+      preferred: "hosted:w1",
+      fetch: async () => Response.json({ user, workspaces: [] }),
+      dir,
+    });
+    await m.scopeFor("win", { kind: "none" });
+    expect(await m.backendFor("win")).not.toBeNull();
+    await m.signOut();
+    await m.forgetWhenIdle();
+    expect(existsSync(path)).toBe(true);
+    await m.forget("win");
+    await m.forgetWhenIdle();
+    expect(existsSync(path)).toBe(false);
+  });
+
+  test("but keeps one with changes the server does not have", async () => {
+    const { dir, path } = await copyOnDisk({ pendingUpload: true });
+    const m = await manager({ signedIn: true, dir });
+    await m.ready;
+    await m.signOut();
+    await m.forgetWhenIdle();
+    expect(existsSync(path)).toBe(true);
+  });
+
+  test("and a copy left from an earlier sign-out goes at the next start", async () => {
+    const { dir, path } = await copyOnDisk();
+    const kv = fileKv(join(dir, "account.json"));
+    await kv.set("lydie.signed-out-users", JSON.stringify([user.id]));
+    await kv.flush();
+    const m = await manager({ signedIn: false, dir });
+    await m.ready;
+    await m.forgetWhenIdle();
+    expect(existsSync(path)).toBe(false);
+  });
 });
 
 test("nodeFetch sends no Sec-Fetch headers", async () => {

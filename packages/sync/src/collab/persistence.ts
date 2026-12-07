@@ -124,3 +124,38 @@ export function createIndexedDbYjsPersistence(name: string): YjsPersistence {
     },
   };
 }
+
+// The documents with unacknowledged edits in the IndexedDB copy named `name`, without keeping it
+// open; none when there is no copy.
+export async function indexedDbYjsDirty(name: string): Promise<string[]> {
+  const known = await indexedDB.databases?.();
+  if (known && !known.some((db) => db.name === `${name}-yjs`)) return [];
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(`${name}-yjs`);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  try {
+    if (!db.objectStoreNames.contains("dirty")) return [];
+    const tx = db.transaction("dirty", "readonly");
+    const keys = await new Promise<IDBValidKey[]>((resolve, reject) => {
+      const request = tx.objectStore("dirty").getAllKeys();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    return keys.map(String);
+  } finally {
+    db.close();
+  }
+}
+
+// Removes the IndexedDB copy named `name`. Rejects while a window still has it open (the browser
+// then removes it once that window lets go).
+export function deleteIndexedDbYjsPersistence(name: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(`${name}-yjs`);
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(new Error("The copy is open in another window"));
+  });
+}

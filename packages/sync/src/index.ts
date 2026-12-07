@@ -21,7 +21,12 @@ export type {
   CollabToken,
   CollabUser,
 } from "./collab/collab.ts";
-export { createIndexedDbYjsPersistence, createMemoryYjsPersistence } from "./collab/persistence.ts";
+export {
+  createIndexedDbYjsPersistence,
+  createMemoryYjsPersistence,
+  deleteIndexedDbYjsPersistence,
+  indexedDbYjsDirty,
+} from "./collab/persistence.ts";
 export type { YjsPersistence } from "./collab/persistence.ts";
 export { createConnector } from "./connector.ts";
 export type { ConnectorOptions, LydieConnector, SyncToken } from "./connector.ts";
@@ -37,6 +42,8 @@ export type {
   HandoffSummary,
   HandoffTarget,
 } from "./handoff.ts";
+export { createSignedOutUsers, forgetSignedOutUsers, hasUnsyncedChanges } from "./account-data.ts";
+export type { ForgetSignedOutOptions } from "./account-data.ts";
 export {
   colourFor,
   createHostedBackendParts,

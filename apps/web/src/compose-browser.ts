@@ -19,8 +19,14 @@ import type { Blob as BlobPort } from "@lydie/runtime";
 import { createMemoryPorts } from "@lydie/runtime/memory";
 import { queries } from "@lydie/store";
 import type { Store } from "@lydie/store";
-import { deleteWebDatabaseFiles, openWebStore } from "@lydie/store/web";
-import { createScopePreference, createSession } from "@lydie/sync";
+import { deleteWebDatabaseFiles, openWebStore, readWebDatabaseFiles } from "@lydie/store/web";
+import {
+  createScopePreference,
+  createSession,
+  forgetSignedOutUsers,
+  hasUnsyncedChanges,
+  hostedDatabaseName,
+} from "@lydie/sync";
 import type { Session } from "@lydie/sync";
 
 import { ABOUT } from "./compose.ts";
@@ -75,6 +81,31 @@ async function deleteDiscardedDatabases(current: string): Promise<void> {
   }
   if (left.length > 0) localStorage.setItem(DISCARDED_KEY, JSON.stringify(left));
   else localStorage.removeItem(DISCARDED_KEY);
+}
+
+// Removes the synced copy of accounts signed out in this browser, unless it holds changes the
+// server does not have. One tab at a time; a copy another tab still has open waits for a later start.
+async function forgetSignedOutAccounts(currentUserId: string | null): Promise<void> {
+  const run = () =>
+    forgetSignedOutUsers({
+      kv: localKv,
+      currentUserId,
+      async unsynced(userId) {
+        const name = hostedDatabaseName(userId);
+        if (!(await readWebDatabaseFiles(name)).database) return false;
+        const store = await openWebStore({ dbFilename: name, mode: "synced" });
+        try {
+          return await hasUnsyncedChanges(store, store.yjs);
+        } finally {
+          await store.close();
+        }
+      },
+      remove: (userId) => deleteWebDatabaseFiles(hostedDatabaseName(userId)),
+    });
+  if (!navigator.locks) return void (await run());
+  await navigator.locks.request("lydie:forget-signed-out", { ifAvailable: true }, (lock) =>
+    lock ? run() : undefined,
+  );
 }
 
 // This browser's workspace as the workspace menu lists it, read when asked: from a window of
@@ -215,6 +246,13 @@ export async function composeBrowser(
   // The stored session, read without the network; the server's check follows in the background.
   const stored = session.load().catch(() => session.state.get());
   void stored.then(() => session.check()).catch(() => {});
+  if (!options.benchmark) {
+    void stored
+      .then((state) =>
+        forgetSignedOutAccounts(state.status === "signed-out" ? null : state.user.id),
+      )
+      .catch(() => {});
+  }
   const decision = await decideScope({
     linked,
     preferred,

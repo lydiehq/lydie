@@ -54,6 +54,11 @@ readProviderReturn(url) → { token } | { error } | null; withoutProviderReturn(
 SessionState = signed-out | signed-in { user, token } | expired { user }
 WindowScope = { kind: "local", workspaceId | null } | { kind: "hosted", workspaceId }
 formatScope, parseScope, hostedDatabaseName(userId), createScopePreference(kv).{ get, set, choose }
+createSignedOutUsers(kv).{ list, add, remove }   // accounts signed out here whose copy is still to go
+forgetSignedOutUsers({ kv, currentUserId, unsynced(userId), remove(userId) }) → { removed, kept }
+  // run at start (web, desktop renderer for its IndexedDB bodies, desktop main for the database)
+  // and whenever no window has a copy open; a copy with unsynced changes is kept, not discarded
+hasUnsyncedChanges(store, bodies?)   // operation log, attachment uploads, dirty Yjs bodies
 
 // Composition
 createHostedBackendParts({ scope, baseUrl, version, secrets, openStore, createRuntime, blob?,
@@ -121,7 +126,8 @@ CollabDocument { id, ydoc, awareness, state: Observable<CollabDocState>, loaded,
 CollabDocState { status: loading|offline|connecting|syncing|synced|unavailable|auth-expired, readOnly,
   level, unsyncedChanges, reason, lastSyncedAt }
 YjsPersistence { load, append, replace, clear, setDirty, dirty }
-createMemoryYjsPersistence(), createIndexedDbYjsPersistence(name); "@lydie/sync/node": createFileYjsPersistence(dir)
+createMemoryYjsPersistence(), createIndexedDbYjsPersistence(name), indexedDbYjsDirty(name),
+deleteIndexedDbYjsPersistence(name); "@lydie/sync/node": createFileYjsPersistence(dir)
 
 // Attachments
 createAttachmentSync({ api, store, blob, put?, fetch? }).{ progress, run(), downloadUrl(id), download(id) }

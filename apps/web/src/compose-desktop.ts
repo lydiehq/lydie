@@ -6,7 +6,13 @@ import type { Platform, ServiceChannel } from "@lydie/platform";
 import { createAgentsApi } from "./agents.ts";
 import { ABOUT } from "./compose.ts";
 import type { Composition } from "./compose.ts";
-import { accountClient, desktopAccount, desktopCollab, NoWorkspaceError } from "./desktop.ts";
+import {
+  accountClient,
+  desktopAccount,
+  desktopCollab,
+  forgetSignedOutBodies,
+  NoWorkspaceError,
+} from "./desktop.ts";
 import { collabApi } from "./hosted.ts";
 import { createVaultApi } from "./vault.ts";
 import { warmBodies } from "./warm-bodies.ts";
@@ -19,6 +25,7 @@ export async function composeDesktop(
   const about = { ...ABOUT, version: injected.app.version, shell: "desktop" };
   const client = accountClient(services);
   const info = await client.request("scope", null).catch(() => null);
+  if (info) void forgetSignedOutBodies(client).catch(() => {});
   if (info?.scope?.kind === "hosted") {
     const [backend, account, { colourFor }] = await Promise.all([
       createRemoteBackend(services),

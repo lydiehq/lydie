@@ -21,6 +21,7 @@ import type { Store } from "@lydie/store";
 import {
   acceptProviderReturn,
   beginProviderSignIn,
+  createSignedOutUsers,
   isApiError,
   withoutProviderReturn,
 } from "@lydie/sync";
@@ -338,10 +339,17 @@ export function createAccount(options: AccountOptions): AccountApi {
       providerReturn = null;
       return taken;
     },
+    // Every tab reloads signed out, so none holds the account's copy when the next start removes
+    // it (`forgetSignedOutAccounts`).
     async signOut() {
+      const user = session.user();
       await session.signOut();
+      if (user) await createSignedOutUsers(localKv).add(user.id);
       if (options.scope.kind === "hosted") {
-        await reopen({ kind: "local", workspaceId: null });
+        await options.scopes.set({ kind: "local", workspaceId: null });
+        reloadAllTabs({ reload: () => window.location.assign(webBase()) });
+      } else {
+        reloadAllTabs();
       }
     },
     async workspaces() {
