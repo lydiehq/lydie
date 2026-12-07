@@ -4,8 +4,8 @@
 // backend service like a folder's vault. Collab runs in the renderer with tokens from here.
 // Electron-free so it is unit-tested directly.
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { existsSync, readFileSync } from "node:fs";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { dirname, join } from "node:path";
@@ -25,6 +25,10 @@ import {
   accountService,
   createScopePreference,
   createSession,
+  createSignedOutUsers,
+  forgetSignedOutUsers,
+  hasUnsyncedChanges,
+  hostedDatabaseName,
   PROVIDER_STATE_PARAM,
   readProviderReturn,
   toWire,
@@ -220,6 +224,8 @@ export class HostedManager {
     nonce: string;
   } | null = null;
   readonly ready: Promise<SessionState>;
+  // Removing the copies of accounts signed out here; opening a workspace waits for it.
+  private forgetting: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: HostedManagerOptions) {
     this.session = createSession({
@@ -235,6 +241,59 @@ export class HostedManager {
     // or no keychain: the window opens signed out (or from the stored session).
     this.ready = this.session.load().catch(() => this.session.state.get());
     void this.ready.then(() => this.session.check()).catch(() => {});
+    void this.ready.then(() => this.forgetWhenIdle());
+  }
+
+  async signOut() {
+    const user = this.session.user();
+    await this.session.signOut();
+    if (user) await createSignedOutUsers(this.kv).add(user.id);
+    void this.forgetWhenIdle();
+  }
+
+  private hostedPath(userId: string) {
+    return join(this.options.dataDir, "hosted", hostedDatabaseName(userId));
+  }
+
+  // Removes the databases of accounts signed out here once no workspace is open, unless they hold
+  // changes the server does not have (`forgetSignedOutUsers`). Resolves when done.
+  forgetWhenIdle(): Promise<void> {
+    if (this.slots.size > 0 || this.closing.size > 0) return this.forgetting;
+    this.forgetting = this.forgetting
+      .then(async () => {
+        const state = this.session.state.get();
+        await forgetSignedOutUsers({
+          kv: this.kv,
+          currentUserId: state.status === "signed-out" ? null : state.user.id,
+          unsynced: async (userId) => {
+            const path = this.hostedPath(userId);
+            if (!existsSync(path)) return false;
+            const { openNodeStore, unpackedAsar } = await import("./hosted-lazy.ts");
+            const store = await openNodeStore({
+              path,
+              mode: "synced",
+              ...(this.options.packaged ? { workerUrl: unpackedAsar } : {}),
+            });
+            try {
+              return await hasUnsyncedChanges(store);
+            } finally {
+              await store.close();
+            }
+          },
+          remove: async (userId) => {
+            const path = this.hostedPath(userId);
+            await Promise.all(
+              ["", "-wal", "-shm", "-journal"].map((suffix) =>
+                rm(`${path}${suffix}`, { force: true }),
+              ),
+            );
+          },
+        });
+      })
+      .catch((error: unknown) =>
+        console.warn("[hosted] could not remove a signed-out copy", error),
+      );
+    return this.forgetting;
   }
 
   // Opens the browser on the provider and waits for the deep link that brings the session back.
@@ -364,6 +423,7 @@ export class HostedManager {
   }
 
   private async open(scope: WindowScope & { kind: "hosted" }): Promise<HostedHost> {
+    await this.forgetting;
     const hub = createEventHub();
     const {
       createDirectoryBlob,
@@ -444,6 +504,7 @@ export class HostedManager {
     if (slot.holders.size > 0) return;
     this.slots.delete(workspaceId);
     await this.close(slot);
+    void this.forgetWhenIdle();
   }
 
   private close(slot: Slot): Promise<void> {
@@ -596,7 +657,7 @@ export class HostedManager {
         signOut: {
           input: z.null(),
           handle: async () => {
-            await session.signOut();
+            await this.signOut();
             return null;
           },
         },

@@ -21,7 +21,14 @@ import type {
   WorkspaceScope,
 } from "@lydie/plugin-api/hosted";
 import { createApiCaller } from "@lydie/sdk";
-import { accountService, hostedDatabaseName } from "@lydie/sync";
+import {
+  accountService,
+  createSignedOutUsers,
+  deleteIndexedDbYjsPersistence,
+  forgetSignedOutUsers,
+  hostedDatabaseName,
+  indexedDbYjsDirty,
+} from "@lydie/sync";
 import type {
   AccountServiceContract,
   AccountWireState,
@@ -31,6 +38,7 @@ import type {
   Wire,
 } from "@lydie/sync";
 
+import { localKv } from "./hosted.ts";
 import { rememberWelcome } from "./welcome.ts";
 
 export type AccountClient = ServiceClient<AccountServiceContract>;
@@ -195,7 +203,9 @@ export async function desktopAccount(
     // The desktop app signs in without leaving the window.
     takeProviderReturn: () => null,
     async signOut() {
+      const before = state.get();
       await client.request("signOut", null);
+      if (before.status !== "signed-out") await createSignedOutUsers(localKv).add(before.user.id);
       if (hosted) await openScope({ kind: "local", workspaceId: null });
     },
     workspaces: async () => unwrap(await client.request("workspaces", null)),
@@ -281,6 +291,23 @@ function whenServerHas(backend: Backend, docId: string, signal: AbortSignal): Pr
     signal.addEventListener("abort", onAbort);
     check();
   });
+}
+
+// Removes the page bodies windows keep for accounts signed out on this device, unless they hold
+// edits the server does not have (the main process removes the database). A copy another window
+// still has open waits for a later start.
+export async function forgetSignedOutBodies(client: AccountClient): Promise<void> {
+  const wire = await client.request("state", null);
+  const run = () =>
+    forgetSignedOutUsers({
+      kv: localKv,
+      currentUserId: wire.status === "signed-out" ? null : wire.user.id,
+      unsynced: async (userId) => (await indexedDbYjsDirty(hostedDatabaseName(userId))).length > 0,
+      remove: (userId) => deleteIndexedDbYjsPersistence(hostedDatabaseName(userId)),
+    });
+  await navigator.locks.request("lydie:forget-signed-out", { ifAvailable: true }, (lock) =>
+    lock ? run() : undefined,
+  );
 }
 
 // Collab in the renderer of a hosted window: tokens from main, bodies kept in this window's
