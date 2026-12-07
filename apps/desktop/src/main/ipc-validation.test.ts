@@ -3,12 +3,14 @@ import { describe, expect, it } from "bun:test";
 import { toPlatformError } from "@lydie/platform";
 
 import { invokeContract } from "../shared/ipc-contract.ts";
+import { agentKeySecret } from "./agents.ts";
 import {
   checkDownloadUrl,
   checkExternalUrl,
   checkSender,
   createOriginPolicy,
   parseInput,
+  rendererSecrets,
 } from "./ipc-validation.ts";
 
 function code(run: () => unknown) {
@@ -128,5 +130,27 @@ describe("checkDownloadUrl", () => {
       expect(code(() => checkDownloadUrl(url, api))).toBe("permission-denied");
     }
     expect(code(() => checkDownloadUrl("not a url", api))).toBe("invalid-argument");
+  });
+});
+
+describe("rendererSecrets", () => {
+  it("keeps the renderer away from the main process's secrets", async () => {
+    const values = new Map([
+      [agentKeySecret("claude-code"), "sk-ant-secret"],
+      ["lydie.session:https://api.lydie.co", '{"token":"session"}'],
+    ]);
+    const store = {
+      get: async (key: string) => values.get(key) ?? null,
+      set: async (key: string, value: string) => void values.set(key, value),
+      delete: async (key: string) => void values.delete(key),
+    };
+    const renderer = rendererSecrets(store);
+    expect(await renderer.get(agentKeySecret("claude-code"))).toBeNull();
+    await renderer.set(agentKeySecret("claude-code"), "sk-attacker");
+    await renderer.delete(agentKeySecret("claude-code"));
+    expect(values.get(agentKeySecret("claude-code"))).toBe("sk-ant-secret");
+    expect(values.get("lydie.session:https://api.lydie.co")).toBe('{"token":"session"}');
+    await renderer.set("diagnostics.token", "s3cret");
+    expect(await renderer.get("diagnostics.token")).toBe("s3cret");
   });
 });
