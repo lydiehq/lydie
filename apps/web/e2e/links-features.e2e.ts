@@ -185,6 +185,45 @@ describe("link preview and menu", () => {
     await shot("split");
   });
 
+  test("the web app's link to a page of this workspace opens it here, not in the browser", async () => {
+    await note("Rho", "Rho body");
+    let hex: string | undefined;
+    await until(
+      async () => (hex = /-([0-9a-f]{32})$/.exec(new URL(page.url()).pathname)?.[1]) !== undefined,
+      3000,
+      "titled URL",
+    );
+    const here = `https://app.lydie.co/w/acme/d/rho-${hex}`;
+    const gone = "https://app.lydie.co/w/acme/d/gone-01a26062a1017606b93681084d0632e8";
+    await note("Sigma", "to here", "to gone");
+    const linkWord = async (back: number, href: string) => {
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(null))));
+      for (let i = 0; i < back; i++) await page.keyboard.press("Shift+ArrowLeft");
+      await page.evaluate((h) => navigator.clipboard.writeText(h), href);
+      await page.keyboard.press(`${MOD}+v`);
+      await activeEditor(page).locator(`a[href='${href}']`).waitFor();
+    };
+    await linkWord(4, gone);
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("End");
+    await linkWord(4, here);
+    const urlLink = (href: string) => activeEditor(page).locator(`a[href='${href}']`);
+
+    await urlLink(here).click();
+    await menu()
+      .getByRole("link", { name: /^Open$/ })
+      .waitFor();
+    expect(await menu().innerText()).not.toContain("Open in browser");
+    await away();
+    await urlLink(gone).click();
+    await menu().getByRole("button", { name: "Open in browser" }).waitFor();
+    await away();
+
+    await urlLink(here).click({ modifiers: [MOD] });
+    await until(async () => (await focusedTitle()) === "Rho", 3000, "opened here");
+    expect(await tabs(page).count()).toBe(1);
+  });
+
   test("keyboard: Mod+K beside or over a hovered link opens the palette; on a selected link, the menu", async () => {
     await note("Kappa", "Kappa body");
     await note("Lambda", "x [[Kappa]]", "see web");
