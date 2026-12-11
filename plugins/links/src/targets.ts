@@ -1,5 +1,6 @@
 // Pure link helpers: parsing and writing wiki links and Markdown hrefs, preview targets, and the
 // part of a document a `#heading` or `#^block` points at. No data access here.
+import { normalizeId } from "@lydie/plugin-api";
 import type { DocumentOutline, JSONContent } from "@lydie/plugin-api";
 
 export type WikiTarget = {
@@ -88,6 +89,32 @@ export function hrefToTarget(href: string): WikiTarget {
   if (fragment.startsWith("^"))
     return { target, heading: null, blockId: fragment.slice(1) || null, alias: null };
   return { target, heading: fragment || null, blockId: null, alias: null };
+}
+
+export type PageTarget = { id: string; heading: string | null; blockId: string | null };
+
+// The page a web app link names, as Lydie copies a hosted page's link:
+// `<origin>[/<base>]/w/<workspace>/d/<title>-<id as 32 hex digits>` (or `d/<id>`). Null for any
+// other URL. It says nothing of whether the page is in this workspace.
+export function pageOfAppUrl(href: string): PageTarget | null {
+  let url: URL;
+  try {
+    url = new URL(href);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  const segment = /\/w\/[^/]+\/d\/([^/]+)\/?$/.exec(url.pathname)?.[1];
+  if (!segment) return null;
+  const hex = /(?:^|-)([0-9a-f]{32})$/i.exec(segment)?.[1];
+  const id = normalizeId(
+    hex
+      ? `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+      : safeDecode(segment),
+  );
+  if (!id) return null;
+  const { heading, blockId } = hrefToTarget(url.hash);
+  return { id, heading, blockId };
 }
 
 // The Markdown-link form Obsidian writes: `My%20note.md#Heading%20text`.
