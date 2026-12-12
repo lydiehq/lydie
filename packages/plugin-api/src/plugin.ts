@@ -224,7 +224,8 @@ export type StatusItemDef = {
   component: ComponentType;
 };
 
-// A section of a settings page, for the settings' search: `title` is its `SettingsSection`'s.
+// A section of a settings page, for the settings' search: `title` is its `SettingsSection`'s, or
+// that of another element marked `data-settings-section` (a row of a list).
 export type SettingsSectionDef = {
   title: string;
   // What the section holds, e.g. its rows' labels.
@@ -243,7 +244,9 @@ export type SettingsPageDef = {
   description?: string;
   keywords?: readonly string[];
   // Found by the search on their own and scrolled to. Not for a section named like its page.
-  sections?: readonly SettingsSectionDef[];
+  // A function for what the page lists from data (Settings → Plugins: one per plugin), asked
+  // whenever the search runs.
+  sections?: readonly SettingsSectionDef[] | ((app: AppApi) => readonly SettingsSectionDef[]);
   icon?: ReactNode;
   // Hidden from the navigation when false (deep links still open it).
   when?: (app: AppApi) => boolean;

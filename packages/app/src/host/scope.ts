@@ -14,6 +14,7 @@ import type {
   ImporterDef,
   PluginPermission,
   SettingsPageDef,
+  SettingsSectionDef,
   SidebarSectionDef,
   ViewDef,
 } from "@lydie/plugin-api";
@@ -112,9 +113,22 @@ function scoped(kind: ContributionKind, def: unknown, app: AppApi): unknown {
     }
     case "settings": {
       const page = def as SettingsPageDef;
-      const { when } = page;
-      if (!when) return def;
-      return { ...page, when: () => when(app) } satisfies SettingsPageDef;
+      const { when, sections } = page;
+      if (!when && !sections) return def;
+      const scoped = (section: SettingsSectionDef): SettingsSectionDef => {
+        const { when: shows } = section;
+        return shows ? { ...section, when: () => shows(app) } : section;
+      };
+      return {
+        ...page,
+        ...(when ? { when: () => when(app) } : {}),
+        ...(sections
+          ? {
+              sections: () =>
+                (typeof sections === "function" ? sections(app) : sections).map(scoped),
+            }
+          : {}),
+      } satisfies SettingsPageDef;
     }
     case "documentMenu": {
       const item = def as DocumentMenuItemDef;

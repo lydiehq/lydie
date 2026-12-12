@@ -101,7 +101,7 @@ ctx: { plugin, app /* this plugin's */, fail(error) /* a lazily loaded plugin co
 //   Ids are unique per kind: a second registration of an id is refused (a no-op disposer, recorded
 //   in the plugin's errors), the first stays. Command ids start with "<plugin id>.".
 //   Every callback that takes an `app` (CommandDef.run/when/paletteTitle/choices.list,
-//   ViewDef.preload, SidebarSectionAction.run, DocumentMenuItemDef.run, SettingsPageDef.when,
+//   ViewDef.preload, SidebarSectionAction.run, DocumentMenuItemDef.run, SettingsPageDef.when/sections,
 //   ImporterDef.read) gets the contributing plugin's app, whoever calls it. Document menu items,
 //   sidebar actions and selection actions that throw become an error toast.
 CommandDef { id, title, group?, icon? (ReactNode, shown in the palette), keybinding? ("Mod+O"), inText?, hidden?,
@@ -238,7 +238,8 @@ app.plugins?: { list() → PluginInfo[], subscribe?(fn), setEnabled(id, on) }   
 app.storage.subscribe?(key, listener)
 ctx.workspaceMenu.register({ id, order?, component({ close }) })   // the workspace switcher's menu
 SettingsPageDef += { group?, description?, keywords?, icon?, when?(app),
-  sections?: { title /* its SettingsSection's */, keywords?, when?(app) }[] /* for the search */ };
+  sections?: { title /* its SettingsSection's, or a [data-settings-section] row's */, keywords?, when?(app) }[]
+    | (app) => that /* for the search; a function for what the page lists from data */ };
   component gets { path, navigate(path) } (`/settings/<id>/<path>`)
 StatusItemDef += { replacesSyncIndicator? }   PluginDef += { essential?, optIn? /* off until turned on in Settings → Plugins */, permissions? }
 Live queries += "workspace.teamspaces" | "teamspace.members" | "doc.access" | "doc.grants" |
