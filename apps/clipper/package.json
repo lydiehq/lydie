@@ -27,12 +27,12 @@
     "@rolldown/plugin-babel": "catalog:",
     "@tailwindcss/vite": "catalog:",
     "@types/bun": "catalog:",
-    "@types/chrome": "^0.3.9",
+    "@types/chrome": "^0.3.10",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "babel-plugin-react-compiler": "catalog:",
-    "playwright": "^1.65.1",
+    "playwright": "^1.65.2",
     "tailwindcss": "catalog:",
     "vite": "catalog:"
   }
