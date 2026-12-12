@@ -17,7 +17,7 @@
     "fetch-corpus": "bun scripts/fetch-corpus.ts"
   },
   "dependencies": {
-    "mdast-util-directive": "3.2.0",
+    "mdast-util-directive": "3.2.1",
     "mdast-util-from-markdown": "2.1.0",
     "mdast-util-gfm": "3.1.0",
     "mdast-util-math": "3.0.0",
@@ -36,7 +36,7 @@
     "@types/mdast": "4.0.4",
     "@types/node": "catalog:",
     "micromark-util-types": "2.0.3",
-    "prosemirror-transform": "1.12.5",
+    "prosemirror-transform": "1.12.8",
     "typescript": "catalog:"
   }
 }

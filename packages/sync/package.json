@@ -15,15 +15,15 @@
     "typecheck": "bun check"
   },
   "dependencies": {
-    "@hocuspocus/provider": "4.8.0",
+    "@hocuspocus/provider": "4.9.0",
     "@lydie/contract": "workspace:*",
     "@lydie/store": "workspace:*",
-    "@powersync/common": "2.5.0",
+    "@powersync/common": "2.5.1",
     "y-protocols": "1.0.7",
     "yjs": "catalog:"
   },
   "devDependencies": {
-    "@hocuspocus/server": "4.8.0",
+    "@hocuspocus/server": "4.9.0",
     "@types/bun": "catalog:",
     "@types/node": "catalog:"
   }

@@ -91,7 +91,7 @@
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "catalog:",
     "babel-plugin-react-compiler": "catalog:",
-    "playwright": "^1.65.1",
+    "playwright": "^1.65.2",
     "postcss": "^8.5.34",
     "tailwindcss": "catalog:",
     "three": "^0.187.0",
