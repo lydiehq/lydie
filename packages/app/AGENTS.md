@@ -168,6 +168,7 @@ useTitleBarInset(platform), titleBarInset
   page icon", "Set page cover") opens a page of them in the same dialog, the command as its pill
   in place of the document's; Escape, Backspace in the empty search or the pill's button go back,
   and the chosen id runs the command as `args` (`useChoices`, `nestedId` in `CommandPalette`).
+  A command's `keywords` find it as its title does, ranked a little lower (`keywordScore`).
   A switch shows its `paletteTitle` (what it will do now: "Add to favorites" or "Remove from
   favorites") in place of its `title`; a query matches either (`titleScore`). The host reads it
   in `commandInfo`, only while the command is enabled.
@@ -265,7 +266,9 @@ useTitleBarInset(platform), titleBarInset
   holds the window buttons above the workspace row; otherwise (web, native frame) the workspace
   row is level with the tab row. Search (the command palette) and New document are rows in the
   sidebar (`ActionRow` in `Sidebar.tsx`) with their shortcuts at the end, grouped under a leading
-  section that is itself a row (Home).
+  section that is itself a row (Home). While any command has `newMenu`, hovering "New document"
+  shows a menu button in the shortcut's place (`NewRow`; always there on touch): Document, then
+  those commands by their `newMenu` name (Collection, Sheet).
   The top row's icon buttons are squircles where the browser draws them (`topRowButtonClass`).
   With the sidebar
   collapsed, being offline shows at the right of the top-right tab row (`OfflineStatus` in

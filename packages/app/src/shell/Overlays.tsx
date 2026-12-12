@@ -211,8 +211,18 @@ function titleScore(query: string, c: CommandInfo): number | null {
   return shown === null ? name : name === null ? shown : Math.max(shown, name);
 }
 
+// A keyword match ranks below the same match on a title, as in the slash menu.
+function keywordScore(query: string, c: CommandInfo): number | null {
+  let best: number | null = null;
+  for (const word of c.keywords ?? []) {
+    const s = fuzzyScore(query, word);
+    if (s !== null && (best === null || s - 150 > best)) best = s - 150;
+  }
+  return best;
+}
+
 // While typing, like Linear: the context's matching actions lead, then commands whose own title
-// matches without a heading (their group as a breadcrumb), then documents, then every other match
+// or a keyword matches without a heading (their group as a breadcrumb), then documents, then every other match
 // under its group, best group first. Without a context, document actions are left out.
 function paletteItems(
   all: readonly CommandInfo[],
@@ -255,7 +265,9 @@ function paletteItems(
     .map((x) => x.a);
   const scored = commands
     .map((c) => {
-      const title = titleScore(query, c);
+      const own = titleScore(query, c);
+      const keyword = keywordScore(query, c);
+      const title = own === null ? keyword : keyword === null ? own : Math.max(own, keyword);
       return {
         c,
         title,

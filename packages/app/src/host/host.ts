@@ -517,6 +517,8 @@ export function createHost(options: HostOptions): Host {
       enabled,
       ...(enabled && command.paletteTitle ? { paletteTitle: command.paletteTitle(app) } : {}),
       ...(command.choices ? { choices: command.choices } : {}),
+      ...(command.keywords ? { keywords: command.keywords } : {}),
+      ...(command.newMenu ? { newMenu: command.newMenu } : {}),
     };
   };
 

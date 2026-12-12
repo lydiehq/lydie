@@ -24,7 +24,12 @@ page body. What differs here:
   row, "row" instead of "page" in the labels, sheets in the tree's and slash menu's "new" lists.
 
 User-facing words: collection (never "database"), page (never "row"), properties, views, filter,
-sort, group / sub-group, summary. Code names (`database.*` operations, `data-testid`s,
+sort, group / sub-group, summary. One exception, so people who look for a database find it: the
+slash item's description starts "A database:", and "database", "table", "board", "kanban",
+"spreadsheet" and "tracker" are keywords of the slash items and of the palette's "New collection",
+"New sheet" and "Import CSV as collection…" (`COLLECTION_WORDS`). "New collection" and "New sheet"
+are also in the menu on the sidebar's "New document" row (`newMenu`), and a page's menu has "New
+collection inside" (`databases.newInside`, not on a collection). Code names (`database.*` operations, `data-testid`s,
 component names) stay as they are.
 
 Licence: AGPL-3.0-only.
@@ -140,7 +145,8 @@ Licence: AGPL-3.0-only.
 - Document menu: "Edit description" (`databases.describe`) on a collection of pages. No "Turn
   into collection" / "Turn back into page" (removed: collections are made, not converted).
 - Slash items (`slash.ts`): "Collection" (a child collection of this page, blank or from a starter, embedded here) and
-  "View of a collection…" (overlay `databases.pick`, then an embed). "database" still finds them.
+  "View of a collection…" (overlay `databases.pick`, then an embed). "database" still finds them,
+  as do "kanban", "calendar", "spreadsheet" and "tracker".
   The embed they write (`embed-target.ts`, tested) names the collection by title in a folder window
   (`services.vault`, hence the `vault` permission: the file bridge rewrites embeds on rename, and
   Obsidian reads names) and by id elsewhere (`![[<id>.base]]`): a name only stays tied to the

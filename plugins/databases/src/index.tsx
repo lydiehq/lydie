@@ -27,6 +27,9 @@ import { TemplateBanner } from "./TemplateBanner.tsx";
 import { uniqueTitles } from "./unique-titles.ts";
 import { watchDatabases } from "./watch.ts";
 
+// What people coming from other apps call a collection: the palette finds the commands by these.
+const COLLECTION_WORDS = ["database", "table", "board", "kanban", "spreadsheet", "tracker"];
+
 async function uniqueTitle(app: AppApi, base: string): Promise<string> {
   return (await uniqueTitles(app.backend, [base]))[0]!;
 }
@@ -244,6 +247,8 @@ export const databasesPlugin = definePlugin({
       title: "New collection",
       icon: <Table2Regular />,
       group: "Collection",
+      keywords: COLLECTION_WORDS,
+      newMenu: "Collection",
       operation: "database.create",
       async run({ app }) {
         await newCollection(app, null, ({ id, title }) => {
@@ -258,6 +263,8 @@ export const databasesPlugin = definePlugin({
       title: "New sheet",
       icon: <Table2Regular />,
       group: "Collection",
+      keywords: COLLECTION_WORDS,
+      newMenu: "Sheet",
       async run({ app }) {
         await createSheet(app)
           .then((id) => app.openDoc(id, { state: { focusTitle: true } }))
@@ -270,6 +277,7 @@ export const databasesPlugin = definePlugin({
       title: "Import CSV as collection…",
       icon: <FileImportRegular />,
       group: "Collection",
+      keywords: ["database", "table", "spreadsheet", "excel"],
       async run({ app }) {
         await importCsv(app).catch(fail(app, "Could not import the file"));
       },
@@ -319,6 +327,19 @@ export const databasesPlugin = definePlugin({
           app.setTabState(tab.id, state);
         } else app.openDoc(target.databaseId, { mode, state });
       },
+    });
+    ctx.documentMenu.register({
+      id: "databases.newInside",
+      label: "New collection inside",
+      icon: <Table2Regular />,
+      group: "new",
+      // A collection's sub-pages are its pages, so a collection in one would be a page of it.
+      when: (doc) => databases.get(doc.id) === undefined,
+      run: (doc, app) =>
+        newCollection(app, doc.id, ({ id, title }) => {
+          app.openDoc(id, { state: { focusTitle: true } });
+          selectTitle(title);
+        }),
     });
     // The page's text above the views: no placeholder holds its place, so this opens it.
     ctx.documentMenu.register({
