@@ -105,6 +105,9 @@ ctx: { plugin, app /* this plugin's */, fail(error) /* a lazily loaded plugin co
 //   ImporterDef.read) gets the contributing plugin's app, whoever calls it. Document menu items,
 //   sidebar actions and selection actions that throw become an error toast.
 CommandDef { id, title, group?, icon? (ReactNode, shown in the palette), keybinding? ("Mod+O"), inText?, hidden?,
+  keywords? (other words the palette finds it by, not shown: "database" for "New collection"),
+  newMenu? ("Collection": it makes something new, listed under that name in the menu on the
+  sidebar's "New document" row),
   bindable? (false: not in Settings → Keyboard shortcuts; sign out, export, What's new),
   operation?, when?, choices?, paletteTitle?(app), run({ app, source, args }) }
 //   paletteTitle: for a switch, the palette's title for how things are now, so it says what
@@ -133,7 +136,8 @@ DocumentMenuItemDef { id, label /* or (doc) => label, read when a menu opens: do
   run(doc, app), icon?, group?, order?, when?, danger?,
   many?: { label(docs), run(docs, app) } /* the same for a selection of several, offered when `when` holds for each; without it the
   item is for one document only */ }
-//   (the page's ••• menu shows the icon and puts each group between separators),
+//   (the page's ••• menu shows the icon and puts each group between separators; group "new" also
+//   follows "New document inside" in a list's menu),
 DocumentSelection { docs /* in the list's order */, top /* not inside another selected one */,
   scope? /* the list's tab's undo scope */, clear() }   // two or more documents selected in a list
 LinkRendererDef { id, kind: "link" | "embed" | "preview", match(target), component({ target, sourceId? }) },
