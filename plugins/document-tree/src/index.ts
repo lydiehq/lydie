@@ -51,10 +51,10 @@ export const documentTreePlugin = definePlugin({
       scope: "document",
       icon: createElement(StarRegular),
       when: (app) => docIdOf(app.activeTab()?.path) !== null,
-      run: ({ app }) => {
+      run: async ({ app }) => {
         const docId = docIdOf(app.activeTab()?.path);
         if (!docId) return;
-        const on = favoritesOf(app).toggle(docId);
+        const on = await favoritesOf(app).toggle(docId);
         app.notify({ title: on ? "Added to favorites" : "Removed from favorites" });
       },
     });
@@ -66,16 +66,18 @@ export const documentTreePlugin = definePlugin({
       icon: createElement(StarRegular),
       group: "favorite",
       order: 5,
-      run: (doc) => void favoritesOf(app).toggle(doc.id),
+      run: async (doc) => {
+        await favoritesOf(app).toggle(doc.id);
+      },
       // Adds them all unless every one is a favorite already.
       many: {
         label: (docs) =>
           allFavorites(app, docs)
             ? `Remove ${docs.length} documents from favorites`
             : `Add ${docs.length} documents to favorites`,
-        run(docs) {
+        async run(docs) {
           const on = !allFavorites(app, docs);
-          favoritesOf(app).setAll(docs.map(idOf), on);
+          await favoritesOf(app).setAll(docs.map(idOf), on);
           app.notify({
             title: `${docs.length} documents ${on ? "added to" : "removed from"} favorites`,
           });

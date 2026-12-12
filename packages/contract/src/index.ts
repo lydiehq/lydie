@@ -6,6 +6,7 @@ export * from "./database/index.ts";
 export * from "./entities.ts";
 export * from "./errors.ts";
 export * from "./events.ts";
+export * from "./favorite.ts";
 export * from "./folder/index.ts";
 export * from "./getting-started.ts";
 export * from "./ids.ts";
@@ -37,10 +38,12 @@ export type {
   UiProjection,
   UndoSpec,
 } from "./define.ts";
+export * from "./clipper-key.ts";
 export * from "./operations/activity.ts";
 export * from "./operations/attachment.ts";
 export * from "./operations/database.ts";
 export * from "./operations/doc.ts";
+export * from "./operations/favorite.ts";
 export * from "./operations/history.ts";
 export * from "./operations/inbox.ts";
 export * from "./operations/thread.ts";

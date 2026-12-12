@@ -1,0 +1,54 @@
+{
+  "expo": {
+    "name": "Lydie",
+    "slug": "lydie",
+    "version": "0.1.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "scheme": "lydie",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "co.lydie.app",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "co.lydie.app",
+      "softwareKeyboardLayoutMode": "resize",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "monochromeImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0d0d0d"
+      }
+    },
+    "plugins": [
+      "./plugins/with-sqlite-fts5",
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash.png",
+          "imageWidth": 96,
+          "backgroundColor": "#fffefc",
+          "dark": {
+            "image": "./assets/splash-dark.png",
+            "backgroundColor": "#171717"
+          }
+        }
+      ],
+      "expo-status-bar",
+      "expo-secure-store"
+    ],
+    "experiments": {
+      "reactCompiler": true,
+      "typedRoutes": true
+    },
+    "extra": {
+      "router": {
+        "origin": false
+      }
+    }
+  }
+}

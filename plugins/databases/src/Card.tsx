@@ -12,10 +12,10 @@ import {
 import type { ViewLayout, ViewRow } from "@lydie/plugin-api/databases";
 import { memo } from "react";
 
-import { FRESH_ROW, useFreshRow } from "./AgentRun.tsx";
 import { useViewContext } from "./context.tsx";
 import { CoverObject } from "./CoverObject.tsx";
 import type { CoverStyle } from "./CoverObject.tsx";
+import { FRESH_ROW, useFreshRow } from "./fresh-row.ts";
 import type { Column } from "./view-model.ts";
 
 export const Card = memo(function Card({

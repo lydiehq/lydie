@@ -1,0 +1,90 @@
+{
+  "name": "@lydie/mobile",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "main": "index.ts",
+  "scripts": {
+    "dev": "bun run build:editor && APP_VARIANT=development expo start --dev-client",
+    "ios": "bun run build:editor && APP_VARIANT=development expo start --dev-client --ios",
+    "android": "bun run build:editor && APP_VARIANT=development expo start --dev-client --android",
+    "install:ios:simulator": "bun run build:editor && APP_VARIANT=development expo prebuild --clean --platform ios && APP_VARIANT=development expo run:ios --no-bundler",
+    "export:ios": "bun run build:editor && expo export --platform ios --output-dir dist",
+    "eas-build-post-install": "bun run build:editor",
+    "build:editor": "vite build --configLoader runner editor-web --config editor-web/vite.config.ts",
+    "test": "bun test --pass-with-no-tests ./src && bun run test:editor",
+    "test:editor": "bun test --cwd editor-web ./src",
+    "test:e2e:editor": "bun run build:editor && bun test --timeout 60000 ./editor-web/e2e/editor.e2e.ts",
+    "typecheck": "bun check && bun check -p tsconfig.test.json && bun run typecheck:editor",
+    "typecheck:editor": "bun check -p editor-web/tsconfig.json"
+  },
+  "dependencies": {
+    "@expo/metro-runtime": "~57.0.18",
+    "@lydie/contract": "workspace:*",
+    "@lydie/markdown": "workspace:*",
+    "@lydie/runtime": "workspace:*",
+    "@lydie/store": "workspace:*",
+    "@op-engineering/op-sqlite": "18.2.5",
+    "@powersync/react-native": "2.4.1",
+    "expo": "~57.0.32",
+    "expo-asset": "~57.0.22",
+    "expo-constants": "~57.0.23",
+    "expo-crypto": "~57.0.4",
+    "expo-dev-client": "~57.0.21",
+    "expo-file-system": "~57.0.7",
+    "expo-haptics": "~57.0.3",
+    "expo-linking": "~57.0.13",
+    "expo-router": "~57.0.30",
+    "expo-secure-store": "~57.0.4",
+    "expo-splash-screen": "~57.0.11",
+    "expo-status-bar": "~57.0.1",
+    "expo-symbols": "~57.0.3",
+    "expo-system-ui": "~57.0.4",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "react-native": "0.86.3",
+    "react-native-gesture-handler": "~3.2.1",
+    "react-native-keyboard-controller": "1.22.5",
+    "react-native-reanimated": "4.5.1",
+    "react-native-safe-area-context": "~5.9.1",
+    "react-native-screens": "~4.27.0",
+    "react-native-webview": "13.16.1",
+    "react-native-worklets": "0.10.1",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@babel/core": "catalog:",
+    "@happy-dom/global-registrator": "21.0.4",
+    "@lydie/editor": "workspace:*",
+    "@rolldown/plugin-babel": "catalog:",
+    "@tailwindcss/vite": "catalog:",
+    "@tiptap/pm": "catalog:",
+    "@types/bun": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "babel-plugin-react-compiler": "catalog:",
+    "katex": "^0.16.47",
+    "playwright": "^1.65.1",
+    "tailwindcss": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  },
+  "expo": {
+    "install": {
+      "exclude": [
+        "react",
+        "react-dom",
+        "react-native-gesture-handler",
+        "react-native-keyboard-controller",
+        "react-native-safe-area-context",
+        "react-native-screens",
+        "typescript"
+      ]
+    }
+  },
+  "op-sqlite": {
+    "fts5": true
+  }
+}

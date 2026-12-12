@@ -10,14 +10,23 @@ import {
   useQuery,
 } from "@lydie/plugin-api";
 import type { OpenMode } from "@lydie/plugin-api";
+import { imageWidthOf } from "@lydie/plugin-api/editor";
 import { Button, buttonStyles, ExternalLinkRegular } from "@lydie/plugin-api/ui";
+import { useEffect, useRef } from "react";
 
 import { FileEmbed } from "./FileEmbed.tsx";
 import { mayNameFile, surelyFile } from "./files.ts";
+import { imageResizeGrip } from "./image-resize.ts";
 import { useResolved } from "./LinkCard.tsx";
 import { MiniDoc } from "./MiniDoc.tsx";
 import { createNoteFor, follow } from "./open.ts";
-import { isExternalHref, isImageTarget, parseWikiTarget, sectionOf } from "./targets.ts";
+import {
+  formatWikiTarget,
+  isExternalHref,
+  isImageTarget,
+  parseWikiTarget,
+  sectionOf,
+} from "./targets.ts";
 
 function useAttachmentNamedUrl(filename: string): { url: string | null; missing: boolean } {
   const { attachment, isLoading } = useAttachmentNamed(filename || null);
@@ -29,11 +38,36 @@ function useAttachmentNamedUrl(filename: string): { url: string | null; missing:
 // opened again keeps the room for it meanwhile.
 const imageHeights = new Map<string, number>();
 
-function ImageEmbed({ target }: { target: string }) {
+function ImageEmbed({
+  target,
+  width,
+  onResize,
+}: {
+  target: string;
+  // From the embed's `|300`.
+  width: number | null;
+  onResize?: (width: number | null) => void;
+}) {
   const external = isExternalHref(target);
   const local = useAttachmentNamedUrl(external ? "" : target);
   const src = external ? target : local.url;
-  const height = imageHeights.get(target);
+  const height = width === null ? imageHeights.get(target) : undefined;
+  const frame = useRef<HTMLSpanElement>(null);
+  const resize = useRef(onResize);
+  useEffect(() => {
+    resize.current = onResize;
+  });
+  const resizable = onResize !== undefined && src !== null;
+  useEffect(() => {
+    const element = frame.current;
+    if (!element || !resizable) return;
+    const grip = imageResizeGrip(
+      element,
+      () => element.querySelector("img"),
+      (next) => resize.current?.(next),
+    );
+    return () => grip.remove();
+  }, [resizable]);
   if (!src) {
     if (!local.missing && height) return <div aria-busy="true" style={{ height }} />;
     return (
@@ -43,22 +77,33 @@ function ImageEmbed({ target }: { target: string }) {
     );
   }
   return (
-    <img
-      src={src}
-      alt={target}
-      className="max-h-[480px] max-w-full rounded-md"
-      // Until it has loaded, the room it took last time.
-      style={height ? { minHeight: height } : undefined}
-      onLoad={(event) => {
-        const img = event.currentTarget;
-        img.style.minHeight = "";
-        if (img.offsetHeight > 0) imageHeights.set(target, img.offsetHeight);
-      }}
-    />
+    <span ref={frame} data-image-frame="">
+      <img
+        src={src}
+        alt={target}
+        // A width from the file sets the height too; an image of its own size stops at 480px.
+        className={width === null ? "max-h-[480px] rounded-md" : "rounded-md"}
+        // Until it has loaded, the room it took last time.
+        style={{ width: width ?? undefined, minHeight: height }}
+        onLoad={(event) => {
+          const img = event.currentTarget;
+          img.style.minHeight = "";
+          if (width === null && img.offsetHeight > 0) imageHeights.set(target, img.offsetHeight);
+        }}
+      />
+    </span>
   );
 }
 
-export function EmbedBlock({ target, sourceId }: { target: string; sourceId?: string | null }) {
+export function EmbedBlock({
+  target,
+  sourceId,
+  onTargetChange,
+}: {
+  target: string;
+  sourceId?: string | null;
+  onTargetChange?: (target: string) => void;
+}) {
   const app = useApp();
   const link = parseWikiTarget(target);
   const image = isImageTarget(link.target);
@@ -69,7 +114,20 @@ export function EmbedBlock({ target, sourceId }: { target: string; sourceId?: st
   const surely = fileName !== null && surelyFile(fileName);
   const asPage = !image && !(fileName && (file.attachment || file.isLoading || surely));
   const resolved = useResolved(asPage ? link.target : null, sourceId ?? null);
-  if (image) return <ImageEmbed target={link.target} />;
+  if (image)
+    return (
+      <ImageEmbed
+        target={link.target}
+        width={imageWidthOf(link.alias)}
+        onResize={
+          onTargetChange &&
+          ((width) =>
+            onTargetChange(
+              `${formatWikiTarget(link)}${width === null ? "" : `|${Math.round(width)}`}`,
+            ))
+        }
+      />
+    );
   if (file.attachment) return <FileEmbed attachment={file.attachment} fragment={link.heading} />;
   if (fileName && file.isLoading) return <div className="h-10" aria-busy="true" />;
   if (surely)

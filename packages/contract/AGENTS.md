@@ -56,6 +56,15 @@ operations                                // every operation (typed by id)
 type OperationId, Operations, Registry, AnyOperation, InputOf<O>, ParsedInputOf<O>, OutputOf<O>, UndoSpec
 SCOPES, type Scope, hasScope(granted, scope) // "docs:read" | "docs:write" | "inbox:write";
                                           // docs:write covers inbox:write
+CAPTURE_TYPES, CaptureType                // inbox.capture's `type`: article | selection |
+                                          // bookmark | recipe | post (the inbox's Type options)
+CaptureAttachment, MAX_CAPTURE_ATTACHMENTS // inbox.capture's `attachments` (≤ 20, titled
+                                          // captures only, filenames unique ignoring case):
+                                          // { filename, contentType, size, sha256 }, bytes
+                                          // stored first (hosted: the core's inbox.prepareUpload)
+encodeClipperKey(c), decodeClipperKey(key) → ClipperConnection | null
+                                          // "lydie-clip:" + base64url {v:1, apiUrl, workspaceId,
+                                          // token}: the web clipper's key (src/clipper-key.ts)
 ```
 
 Operations (mutations marked M; `undo` none marked ✗):
@@ -66,6 +75,7 @@ Operations (mutations marked M; `undo` none marked ✗):
 | trash      | list, empty M✗                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | attachment | create M, delete M (to trash), restore M, purge M✗, get, list                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | history    | listSessions, listBySession, undoSession M (composite)                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| favorite   | add M, remove M, list                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | activity   | list                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | workspace  | rename M, export                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | template   | install M (composite)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -317,6 +327,9 @@ append, oldStr?, newStr, replaceAll? }` (Linear's `patch`), all or nothing. Old
 
 ## The folder format (`src/folder/`, plan "export guarantee")
 
+The published spec is developers.lydie.co/folder-format, checked against the example folders in
+`examples/folder-format/` by bridge-fs `src/folder-format.test.ts`: change all three together.
+
 The one writer of the local folder layout, shared by the file bridge and every export
 (`planFolder` and `frontmatterBlock` are in `@lydie/contract/files`; the rest in the main entry):
 `planFolder({ workspaceId, documents, databases, attachments, attachmentsFolder? })` → `{ entries,
@@ -449,6 +462,16 @@ actors?: ActorRef[], types?: ActivityType[], targetId?, sessionId?, search? }`, 
   hosted core (collab's snapshots), a folder (snapshots beside its database, or git). A version
   `id` is opaque and belongs to that provider.
 - A backend without the port answers `internal` ("not supported by this backend").
+
+## Favorites
+
+- `Favorite { id, workspaceId, documentId, createdAt }` (`src/favorite.ts`): a document in the
+  caller's own Favorites. Listed by `id` (version 7: the order added).
+- `favorite.add` M (`{ documentId, id? }`; adding one again changes nothing; the document must
+  be live), `favorite.remove` M (`{ documentId }` → `{ documentId, removed }`), `favorite.list`
+  (`{ workspaceId }`, trashed documents included). REST `PUT`/`DELETE
+/documents/{documentId}/favorite`, `GET /workspaces/{workspaceId}/favorites`; CLI `lydie
+favorite add|rm|ls`; not MCP tools. No events, so nothing in the activity log.
 
 ## Threads (LYD-109, plan §3 "Threads")
 

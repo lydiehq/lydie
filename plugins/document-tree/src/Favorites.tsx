@@ -47,7 +47,7 @@ export function FavoritesSection() {
   const onMenuAction = (doc: Document, action: string) => {
     if (action === "open-tab") app.openDoc(doc.id, { mode: "tab" });
     else if (action === "open-split") app.openDoc(doc.id, { mode: "split" });
-    else if (action === "remove") favorites.toggle(doc.id);
+    else if (action === "remove") void favorites.toggle(doc.id);
   };
 
   return (
@@ -88,7 +88,7 @@ export function FavoritesSection() {
                 aria-label={`Remove ${title} from favorites`}
                 tooltip="Remove from favorites"
                 tooltipOptions={{ placement: "top", offset: 8 }}
-                onPress={() => favorites.toggle(doc.id)}
+                onPress={() => void favorites.toggle(doc.id)}
                 className="hidden shrink-0 text-gray-500 group-hover:flex hover:text-gray-700 focus-visible:flex pointer-coarse:flex"
               >
                 <StarFilled />

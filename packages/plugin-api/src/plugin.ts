@@ -361,7 +361,13 @@ export type LinkRendererDef = {
   order?: number;
   match(target: string): boolean;
   // `sourceId`: the document the link is in, when there is one (relative targets).
-  component: ComponentType<{ target: string; sourceId?: string | null }>;
+  // `onTargetChange`: for an embed in an editor that can be edited, rewrites the text between
+  // the brackets (an image's `|300`).
+  component: ComponentType<{
+    target: string;
+    sourceId?: string | null;
+    onTargetChange?: (target: string) => void;
+  }>;
 };
 
 // A component mounted once per editor instance, beside it (link popovers, mention menus).

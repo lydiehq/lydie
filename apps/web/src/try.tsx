@@ -1,5 +1,5 @@
-// The try-outs: the whole app mounted into a page that is not the app, on a database that lives in
-// memory only. Nothing is kept and nothing is written to the page's storage, and no Web Lock is
+// The try-outs: the whole app mounted into a page that is not the app, on a workspace that lives
+// in memory only (the browser's folder and its index, `openMemoryFolder`). Nothing is kept and nothing is written to the page's storage, and no Web Lock is
 // taken, so it never competes with the app on its own host (single-tab browsers). Where notes are
 // kept is the app's host (`appUrl`).
 //
@@ -10,21 +10,17 @@
 //
 // `mountTemplateTry`: the app is a box on the page, with a template added and open (`embed.ts` and
 // `scope-css.ts` keep the app and the page apart).
+//
+// `mountDemoTry`: the same box, with the demo workspace (`scripts/seed/demo.ts`) in it.
 import { createMemoryStorage, LydieApp, startApp } from "@lydie/app";
 import type { Host } from "@lydie/app";
-import {
-  createEventHub,
-  createLocalBackend,
-  handledOperations,
-  markdownExtract,
-} from "@lydie/app/backend";
-import type { Operations } from "@lydie/contract";
-import { definePlugin, PageLink, templateSummary, useActiveTab } from "@lydie/plugin-api";
+import { createLocalBackend } from "@lydie/app/backend";
+import type { WindowState } from "@lydie/platform";
+import { definePlugin, docPath, PageLink, templateSummary, useActiveTab } from "@lydie/plugin-api";
 import type { PluginDef, TabPath } from "@lydie/plugin-api";
 import { sidebarItemStyles } from "@lydie/plugin-api/ui";
-import { createGettingStarted, createRuntime, createSnapshotVersions, uuid } from "@lydie/runtime";
-import { createMemoryPorts } from "@lydie/runtime/memory";
-import { openWebStore, WASQLiteVFS } from "@lydie/store/web";
+import { createGettingStarted } from "@lydie/runtime";
+import type { Runtime } from "@lydie/runtime";
 import { Button, LydieMark, StatusBanner } from "@lydie/ui";
 import { StrictMode, useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
@@ -32,8 +28,11 @@ import { createRoot } from "react-dom/client";
 
 import { canEmbed, keepKeysInside, loadStylesheet, markPage } from "./embed.ts";
 import { browserExports } from "./exports.ts";
+import { openMemoryFolder } from "./local-folder.ts";
 import { createWebPlatform } from "./platform.ts";
 import { plugins, tryPlugins } from "./plugins.ts";
+import { COLLECTION_VIEW_STATE, demoTabs } from "./try-demo.ts";
+import type { DemoTab } from "./try-demo.ts";
 
 export { canEmbed };
 
@@ -112,7 +111,17 @@ function aboutPlugin(about: About) {
   });
 }
 
-type TryRuntime = ReturnType<typeof createRuntime<Operations>>;
+type TryRuntime = Runtime;
+
+// The desktop app's window on macOS (`apps/desktop/src/main/windows.ts`): a title bar the app
+// draws, with room at its left for the window buttons.
+const MAC_WINDOW: WindowState = {
+  focused: true,
+  maximized: false,
+  fullscreen: false,
+  titleBar: { style: "hidden-inset", height: 44, insetLeft: 80, insetRight: 0 },
+  cornerRadius: 0,
+};
 
 // The app on an empty workspace in memory. `fill` writes what the workspace starts with, before the
 // app opens on it.
@@ -120,38 +129,35 @@ async function startTry<T>(options: {
   plugins: PluginDef[];
   fill: (runtime: TryRuntime, workspaceId: string) => Promise<T>;
   storage?: ReturnType<typeof createMemoryStorage>;
+  name?: string;
+  macWindow?: boolean;
 }): Promise<{ host: Host; filled: T }> {
   const web = createWebPlatform();
+  const workspaceName = options.name ?? WORKSPACE_NAME;
   // The page's tab keeps its own title.
-  const platform = { ...web, windows: { ...web.windows, setTitle: () => {} } };
+  const windows = { ...web.windows, setTitle: () => {} };
+  const platform = options.macWindow
+    ? {
+        ...web,
+        capabilities: { ...web.capabilities, customTitleBar: true },
+        windows: { ...windows, state: () => MAC_WINDOW },
+      }
+    : { ...web, windows };
   const workspaceId = WORKSPACE_ID;
-  // Its own name per page: where PowerSync shares a database between tabs, two try-outs would
-  // otherwise share one.
-  const store = await openWebStore({
-    dbFilename: `lydie-try-${uuid()}.db`,
-    vfs: WASQLiteVFS.InMemoryVfs,
-  });
-  await store.workspaces.put({ id: workspaceId, name: WORKSPACE_NAME });
-  const hub = createEventHub();
-  const { blob } = createMemoryPorts();
-  const runtime = createRuntime<Operations>({
-    ...store.ports,
-    registry: handledOperations(),
-    blob,
+  const { vault } = await openMemoryFolder({
+    workspaceId,
+    name: workspaceName,
+    gettingStarted: false,
     exports: browserExports(),
-    versions: createSnapshotVersions(store.versions),
-    events: hub.port,
-    extract: markdownExtract,
-    actor: { type: "user", id: "local" },
   });
   const backend = createLocalBackend({
-    store,
-    runtime,
-    blob,
-    events: hub,
+    store: vault.store,
+    runtime: vault.runtime,
+    blob: vault.blob,
+    events: { port: { publish() {} }, subscribe: (listener) => vault.subscribe(listener) },
     info: { workspaceId, persistent: false, ephemeral: true },
   });
-  const filled = await options.fill(runtime, workspaceId);
+  const filled = await options.fill(vault.runtime, workspaceId);
   const host = await startApp({
     backend,
     platform,
@@ -330,4 +336,90 @@ export async function mountTemplateTry(
   await frameWhen(() => element.querySelector(".ProseMirror") !== null, 5000);
   // Its collection is in a chunk of its own: shown with its rows, if they come soon.
   await frameWhen(() => element.querySelector("[data-card], [role=row]") !== null, 2000);
+}
+
+export type DemoTryOptions = {
+  // The app on its own host, where notes are kept.
+  appUrl: string;
+  // The app's stylesheet, scoped (`scopedAppCss` in `@lydie/web/vite`), by URL.
+  stylesheet: string;
+  theme?: "light" | "dark";
+  workspaceName?: string;
+  // YYYY-MM-DD: the day the demo's dates are counted from. Default: today.
+  today?: string;
+  // The pages open as tabs, by title; the first is the one shown.
+  tabs: DemoTab[];
+  // As the desktop app's window on macOS: a title bar row, with room at its left for the window
+  // buttons. The page draws those: three 12 px circles, 8 px apart, 16 px from the left and 18 px
+  // from the top of the box.
+  macWindow?: boolean;
+  // The sidebar's width in pixels. Default: the app's.
+  sidebarWidth?: number;
+};
+
+// Starts the app in `element`, a box with a size of its own, on the demo workspace, with the
+// sidebar open. Resolves once the first tab's page has painted; until then the page keeps the box
+// hidden (laid out, not `display: none`). Rejects when the app cannot start, and leaves the page
+// as it was. Once per page.
+export async function mountDemoTry(element: HTMLElement, options: DemoTryOptions): Promise<void> {
+  if (!canEmbed()) throw new Error("This browser cannot show the app inside a page");
+  markPage(element);
+
+  const storage = createMemoryStorage();
+  const theme = options.theme ?? "light";
+  storage.set("plugin:settings:appearance.theme", theme);
+  // The page says what this is; the sidebar's room is for the workspace.
+  storage.set("plugin:core:shell.betaNoticeDismissed", true);
+  const [{ host, filled: tabs }] = await Promise.all([
+    startTry({
+      plugins: tryPlugins,
+      storage,
+      ...(options.workspaceName ? { name: options.workspaceName } : {}),
+      ...(options.macWindow ? { macWindow: true } : {}),
+      fill: async (runtime, workspaceId) => {
+        const { seedDemo } = await import("../../../scripts/seed/demo.ts");
+        await runtime.transaction(
+          "Demo workspace",
+          (ops) =>
+            seedDemo(ops, { workspaceId, ...(options.today ? { today: options.today } : {}) }),
+          { history: false },
+        );
+        return demoTabs(runtime.ops, workspaceId, options.tabs);
+      },
+    }),
+    loadStylesheet(options.stylesheet),
+  ]);
+  // The settings plugin sets this too, but loads later.
+  document.documentElement.classList.toggle("dark", theme === "dark");
+  host.shell.set((s) => ({
+    ...s,
+    sidebarOpen: true,
+    panelOpen: false,
+    ...(options.sidebarWidth ? { sidebarWidth: options.sidebarWidth } : {}),
+  }));
+  // Straight to the layout: `app.open` waits for a page's data and drops an open still waiting
+  // when the next comes. A background tab goes in right after the one in front, so the others are
+  // added last first.
+  const [front, ...behind] = tabs;
+  const openTab = (tab: (typeof tabs)[number], mode: "replace" | "background") =>
+    host.dispatch({
+      type: "open",
+      path: docPath(tab.id),
+      mode,
+      ...(tab.view ? { state: { [COLLECTION_VIEW_STATE]: tab.view } } : {}),
+    });
+  if (front) openTab(front, "replace");
+  for (const tab of behind.reverse()) openTab(tab, "background");
+
+  keepKeysInside(element);
+  createRoot(element).render(
+    <StrictMode>
+      <LydieApp framed host={host} />
+    </StrictMode>,
+  );
+  await frameWhen(() => element.querySelector("[data-testid=tree-row]") !== null, 5000);
+  await frameWhen(
+    () => element.querySelector(".ProseMirror, [data-card], [role=row]") !== null,
+    3000,
+  );
 }

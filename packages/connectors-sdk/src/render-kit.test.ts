@@ -82,6 +82,19 @@ describe("site Markdown", () => {
     expect(fromSiteMarkdown(edited, rewrites)).toBe(edited);
   });
 
+  test("an image's width stays out of its alt text, and a pull brings it back", () => {
+    const markdown = "![[pic.png|300]]\n\n![A cat|240](cat.png)\n\n![[named.png|A dog]]\n";
+    const { text, rewrites } = toSiteMarkdown(markdown, {
+      ...helpers,
+      assetUrl: (src) => `/files/${src}`,
+      callouts: "keep",
+    });
+    expect(text).toBe(
+      "![pic](/files/pic.png)\n\n![A cat](/files/cat.png)\n\n![A dog](/files/named.png)\n",
+    );
+    expect(fromSiteMarkdown(text, rewrites)).toBe(markdown);
+  });
+
   test("leaves other directives alone", () => {
     const markdown = "::::columns{gap=2}\n:::column\nA\n:::\n::::\n\n:::note\nB\n:::\n";
     expect(toSiteMarkdown(markdown, { ...helpers, callouts: "keep" }).text).toBe(markdown);

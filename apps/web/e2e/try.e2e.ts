@@ -93,6 +93,31 @@ test("a template's try-out opens on the template, and leaves the page alone", as
   ).toEqual([]);
 });
 
+test("the demo's try-out opens its tabs in order, under a title bar with room for window buttons", async () => {
+  await openTry("?demo");
+  const box = page.locator("#box");
+  const tabs = box.getByTestId("tab-bar").getByRole("tab");
+  expect((await tabs.allInnerTexts()).map((text) => text.trim())).toEqual([
+    "Tasks",
+    "Projects",
+    "Homepage copy",
+  ]);
+  expect(await tabs.first().getAttribute("aria-selected")).toBe("true");
+  await box.getByRole("tab", { name: "Board", selected: true }).waitFor();
+  await box.getByRole("button", { name: /^Workspace: My notes/ }).waitFor();
+  expect(await box.getByTestId("beta-notice").count()).toBe(0);
+  expect(await pageStyles()).toEqual(PAGE);
+
+  // The sidebar's first row is the title bar's, and the tab row is as tall.
+  const edge = (await box.boundingBox())!;
+  const sidebar = (await box.getByTestId("sidebar").boundingBox())!;
+  const workspace = (await box.getByRole("button", { name: /^Workspace:/ }).boundingBox())!;
+  const row = (await box.getByTestId("tab-bar").boundingBox())!;
+  expect(sidebar.width).toBe(220);
+  expect(workspace.y - edge.y).toBeGreaterThanOrEqual(44);
+  expect(row.height).toBe(44);
+});
+
 test("a menu at the pointer opens there, wherever the box is", async () => {
   await openTry("?template=recipes");
   const tab = (await page.locator("#box").getByTestId("tab").first().boundingBox())!;

@@ -4,7 +4,7 @@ export * from "./react.tsx";
 export * from "./workspace.ts";
 export { ContributionBoundary } from "./contribution-boundary.tsx";
 export * from "./document-slots.tsx";
-export * from "./document-head.tsx";
+export * from "./document-scroller.tsx";
 export * from "./link-preview.tsx";
 export * from "./doc-card.tsx";
 export * from "./doc-summary.ts";
@@ -64,6 +64,8 @@ export type { TemplateSummary } from "@lydie/contract";
 // Who did something, as the ref that filters take (`activity.list`'s `actors`); every kind of
 // activity row, and which of them are changes to the workspace itself (hosted workspaces).
 export { ACTIVITY_TYPES, actorRef, isWorkspaceActivityType } from "@lydie/contract";
+// The web clipper's key: a hosted API, a workspace and a capture-only token in one string.
+export { encodeClipperKey } from "@lydie/contract";
 // Which files can be attachments (a cloud workspace's core accepts only some types), a file's
 // type from its name when the browser does not say, and the one line naming skipped files.
 export {
@@ -77,3 +79,4 @@ export type { AnyExtension, Editor, JSONContent, SlashCommandItem } from "@lydie
 // Threads: rows to threads, authorship, and finding a quoted passage in a text.
 export { assembleThreads, describeQuote, findQuote, sameAuthor } from "@lydie/contract";
 export type { Thread, ThreadAnchor, ThreadKind, ThreadReply, ThreadRow } from "@lydie/contract";
+export type { Favorite } from "@lydie/contract";

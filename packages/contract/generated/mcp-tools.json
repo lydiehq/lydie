@@ -3869,7 +3869,7 @@
     {
       "name": "add_to_inbox",
       "title": "Add to inbox",
-      "description": "Add to the inbox. Adds to the workspace's inbox, a top-level page named Inbox that is created when missing. Without a title the text is appended to the inbox as a list item (prefixed with `time`, e.g. 09:41, when given). With a title it becomes a page inside the inbox, with the text as its body and `url` as its `source` property. Needs only the inbox:write scope, so a capture-only token (a web clipper, an automation) cannot read or change anything else. Returns ids only, never content.",
+      "description": "Add to the inbox. Adds to the workspace's inbox, a top-level page named Inbox that is created when missing. Without a title the text is appended to the inbox as a list item (prefixed with `time`, e.g. 09:41, when given). With a title it becomes a page inside the inbox, with the text as its body, `url` as its Link property, `type` as its Type and `properties` as its other properties; the first titled capture turns the inbox into a collection with Link, Type, Site and Captured properties (unless it was a collection once and was turned back into a page). `attachments` (titled captures only) become files of the new page, stored first (hosted: an upload URL from POST /workspaces/{workspaceId}/inbox/uploads). Needs only the inbox:write scope, so a capture-only token (a web clipper, an automation) cannot read or change anything else. Returns ids only, never content.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3892,6 +3892,37 @@
             "maxLength": 4096,
             "format": "uri"
           },
+          "type": {
+            "type": "string",
+            "enum": [
+              "article",
+              "selection",
+              "bookmark",
+              "recipe",
+              "post"
+            ],
+            "description": "What a titled capture is (its Type property)."
+          },
+          "properties": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "additionalProperties": {
+              "$ref": "#/$defs/PropertyValue"
+            },
+            "description": "More properties of a titled capture, by frontmatter key (e.g. Site, Author, Published). Link and Type come from `url` and `type`."
+          },
+          "attachments": {
+            "description": "Files whose bytes are stored. The text shows one with `![[<filename>]]`.",
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/CaptureAttachmentInput"
+            }
+          },
           "time": {
             "description": "Local time of the capture (HH:mm), shown before an appended item.",
             "type": "string",
@@ -3907,7 +3938,60 @@
         },
         "required": [
           "markdown"
-        ]
+        ],
+        "$defs": {
+          "PropertyValue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "CaptureAttachmentInput": {
+            "type": "object",
+            "properties": {
+              "filename": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              "contentType": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            },
+            "required": [
+              "filename",
+              "contentType",
+              "size",
+              "sha256"
+            ]
+          }
+        }
       },
       "outputSchema": {
         "type": "object",

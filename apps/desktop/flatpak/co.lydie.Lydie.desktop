@@ -1,0 +1,16 @@
+[Desktop Entry]
+Name=Lydie
+Comment=Notes and documents in Markdown
+Exec=lydie %U
+Terminal=false
+Type=Application
+Icon=co.lydie.Lydie
+StartupWMClass=co.lydie.Lydie
+Categories=Office;
+Keywords=notes;markdown;writing;wiki;documents;
+MimeType=x-scheme-handler/lydie;
+Actions=new-window;
+
+[Desktop Action new-window]
+Name=New Window
+Exec=lydie --new-window

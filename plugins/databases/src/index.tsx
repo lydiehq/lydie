@@ -207,9 +207,8 @@ export const databasesPlugin = definePlugin({
   description:
     "Collections: pages whose sub-pages share properties and views (table, board, list, " +
     "calendar), on their own page or shown inside other pages.",
-  // account: a synced window reads an agent's run (to undo it) from the hosted API.
   // vault: embeds name a collection by title in a folder window (`collectionEmbedTarget`).
-  permissions: ["account", "vault"],
+  permissions: ["vault"],
   activate(ctx) {
     ctx.documents.register({ id: "database", slot: "body", component: CollectionBody });
     // Before the cover and the icon (page-decor), whose buttons use the room above the title.

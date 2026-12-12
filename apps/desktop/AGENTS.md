@@ -36,6 +36,8 @@ src/main/updater.ts           electron-updater behind the platform Updater; back
 src/main/update-feed.ts       Electron-free: which release a build updates from (channel, GitHub Atom feed)
 src/main/trackpad.ts          loads the trackpad addon; converts its scroll events for the page
 native/trackpad.mm            the trackpad addon (Objective-C++, Node-API): scroll phases for swipes
+src/main/flatpak.ts           Electron-free: the Flatpak app id when running in a Flatpak sandbox
+flatpak/                      the Flatpak (co.lydie.Lydie): manifest, wrapper, desktop entry, metainfo
 src/preload/index.ts          builds the desktop Platform from the contract; exposes window.lydiePlatform
 src/renderer/diagnostics.*    dev-only page exercising every Platform method (not packaged)
 e2e/                          Playwright-on-Electron tests against the built app (bun:test, *.e2e.ts)
@@ -221,7 +223,8 @@ in `open-url`/`open-file`; Windows and Linux put them on the command line, at la
 run's first argument is the app path). On Windows the scheme is registered as `Lydie.exe -- "%1"`,
 so a link can never pass a Chromium switch. A second start with nothing to open brings the last
 window forward. Windows' AppUserModelID is `co.lydie.app` (electron-builder's appId;
-`co.lydie.app.dev` unpackaged), Linux's desktop file name `lydie.desktop`. Environment: `LYDIE_BACKGROUND` (unpackaged only: no Dock icon,
+`co.lydie.app.dev` unpackaged), Linux's desktop file name `lydie.desktop` (`co.lydie.Lydie.desktop`
+in the Flatpak). Environment: `LYDIE_BACKGROUND` (unpackaged only: no Dock icon,
 windows shown inactive and never focused, no background throttling, and Chromium's
 `disable-backgrounding-occluded-windows` and `disable-renderer-backgrounding`, without which a
 covered window gets no frames and closing dialogs never finish; the e2e launches set it through
@@ -399,6 +402,17 @@ allows https for its own fetches.
   work (an AppImage cannot carry the setuid helper). The .deb installs to
   `/opt/Lydie` with electron-builder's AppArmor profile (Ubuntu 24.04 restricts the user
   namespaces Chromium's sandbox needs).
+- Flatpak (`flatpak/`, app id `co.lydie.Lydie`; not on Flathub yet, where the manifest would live
+  in the `flathub/co.lydie.Lydie` repository): repackages the release's .deb on
+  `org.electronjs.Electron2.BaseApp`, started through `zypak-wrapper` (`lydie.sh`; the setuid
+  `chrome-sandbox` is removed), with git built in for git version history. It sees the home
+  folder (`--filesystem=home`): a folder picked through the portal would be a
+  `/run/user/…/doc` path that gets no file events. In the sandbox (`flatpak.ts`: `/.flatpak-info`)
+  the desktop name is `<app id>.desktop`, `lydie://` comes from the exported desktop entry rather
+  than `setAsDefaultProtocolClient`, and the updater does not check (`updateMethod`: `none`).
+  `x-checker-data` follows new GitHub releases. Build and lint it with `flatpak-builder` and
+  `flatpak-builder-lint` (`org.flatpak.Builder`) on Linux. Agents installed on the host are
+  outside the sandbox.
 - asar is on. `@powersync/**`, `comlink`, `better-sqlite3`, `@parcel/watcher*` and `*.node` are in
   `asarUnpack`; PowerSync's worker and extension paths come from its module URL, so `VaultManager`
   opens stores with `store: { workerUrl: unpackedAsar }` (`@lydie/store/node`), which maps

@@ -1109,7 +1109,8 @@ active. */
   /* An embed that brings its own layout (a collection): no box, the full text column. A chart
      card draws its own box. Both are the app's views, so they keep the app's size of text. */
   [data-type="embed"]:has([data-embed-bare]),
-  [data-type="embed"]:has([data-embed-card]) {
+  [data-type="embed"]:has([data-embed-card]),
+  [data-type="embed"]:has([data-image-frame]) {
     display: block;
     border: 0;
     border-radius: 0;
@@ -1329,11 +1330,71 @@ active. */
     border-radius: 8px;
   }
 
+  /* An image and the grip that resizes it. The frame is as wide as the image, so the grip sits on
+     the image's own edge. */
+  [data-image-frame] {
+    position: relative;
+    display: block;
+    width: fit-content;
+    max-width: 100%;
+    line-height: 0;
+    border-radius: 8px;
+
+    img {
+      display: block;
+    }
+  }
+
+  [data-image-resize] {
+    position: absolute;
+    inset-block: 0;
+    right: 0;
+    width: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: col-resize;
+    touch-action: none;
+    opacity: 0;
+    transition: opacity 120ms;
+
+    &::before {
+      content: "";
+      width: 6px;
+      height: min(48px, 50%);
+      border-radius: 9999px;
+      background-color: rgb(15 15 15 / 0.6);
+      box-shadow: 0 0 0 1px rgb(255 255 255 / 0.9);
+    }
+
+    /* The width while it is dragged. */
+    &[data-width]::after {
+      content: attr(data-width) " px";
+      position: absolute;
+      right: calc(var(--spacing) * 2);
+      bottom: calc(var(--spacing) * 2);
+      border-radius: 6px;
+      padding: calc(var(--spacing) * 2) calc(var(--spacing) * 1.5);
+      font-size: 11px;
+      line-height: 1;
+      white-space: nowrap;
+      color: white;
+      background-color: rgb(15 15 15 / 0.7);
+    }
+  }
+
+  [data-image-frame]:is(:hover, [data-resizing]) > [data-image-resize],
+  .ProseMirror-selectednode[data-image-frame] > [data-image-resize],
+  .ProseMirror-selectednode [data-image-frame] > [data-image-resize] {
+    opacity: 1;
+  }
+
   .ProseMirror-selectednode:is(
     [data-type="embed"],
     [data-type="raw-block"],
     [data-type="raw-inline"],
     [data-type="footnote-reference"],
+    [data-image-frame],
     img,
     hr
   ),
@@ -1352,6 +1413,17 @@ active. */
   .ProseMirror-selectednode[data-type="embed"]:has([data-embed-bare]),
   .ProseMirror-selectednode > [data-type="embed"]:has([data-embed-bare]) {
     outline: none;
+  }
+
+  /* An image's ring is the picture's, not the row's. */
+  .ProseMirror-selectednode[data-type="embed"]:has([data-image-frame]),
+  .ProseMirror-selectednode > [data-type="embed"]:has([data-image-frame]) {
+    outline: none;
+  }
+
+  .ProseMirror-selectednode [data-image-frame] {
+    outline: 2px solid color-mix(in oklab, var(--color-blue-500) 50%, transparent);
+    outline-offset: 2px;
   }
 
   table :is(td, th).selectedCell {

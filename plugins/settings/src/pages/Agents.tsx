@@ -1,4 +1,4 @@
-import { useApp, useObservable } from "@lydie/plugin-api";
+import { encodeClipperKey, useApp, useObservable } from "@lydie/plugin-api";
 import { useAccount, useHostedQuery } from "@lydie/plugin-api/hosted";
 import type { AccountApi, VaultApi } from "@lydie/plugin-api/hosted";
 import {
@@ -116,6 +116,8 @@ function ApiTokens({ onSecret }: { onSecret: (secret: string) => void }) {
   const [access, setAccess] = useState<keyof typeof ACCESS>("write");
   const [expiry, setExpiry] = useState<keyof typeof EXPIRY>("d90");
   const [secret, setSecret] = useState<string | null>(null);
+  // A capture-only token is what the web clipper uses: its key is shown with the secret.
+  const [clipperKey, setClipperKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const create = async () => {
@@ -131,6 +133,11 @@ function ApiTokens({ onSecret }: { onSecret: (secret: string) => void }) {
         ...(days ? { expiresInDays: days } : {}),
       });
       setSecret(result.secret);
+      setClipperKey(
+        access === "inbox"
+          ? encodeClipperKey({ apiUrl: api.apiUrl, workspaceId, token: result.secret })
+          : null,
+      );
       onSecret(result.secret);
       setName("");
       await tokens.reload();
@@ -147,11 +154,20 @@ function ApiTokens({ onSecret }: { onSecret: (secret: string) => void }) {
           <output className="flex flex-col gap-2 text-xs text-green-900">
             Copy the token now: it is not shown again.
             <Copyable value={secret} label="API token" />
+            {clipperKey && (
+              <>
+                For the web clipper, paste this key in its settings instead:
+                <Copyable value={clipperKey} label="clipper key" />
+              </>
+            )}
             <Button
               size="xs"
               variant="ghost"
               className="self-start"
-              onPress={() => setSecret(null)}
+              onPress={() => {
+                setSecret(null);
+                setClipperKey(null);
+              }}
             >
               I have copied it
             </Button>

@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>co.lydie.Lydie</id>
+  <name>Lydie</name>
+  <summary>Notes and documents in a folder of Markdown</summary>
+  <developer id="co.lydie">
+    <name>Lydie</name>
+  </developer>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-only</project_license>
+  <launchable type="desktop-id">co.lydie.Lydie.desktop</launchable>
+
+  <description>
+    <p>
+      Lydie is a fast writing app for notes, documents and databases. It works on a folder of plain
+      Markdown files that other apps, such as Obsidian, can open too, so your notes stay yours.
+    </p>
+    <ul>
+      <li>Pages with headings, lists, tables, images and links between notes</li>
+      <li>Databases with table, board and calendar views, stored as Markdown files</li>
+      <li>Changes made to the files outside Lydie show up straight away</li>
+      <li>No account needed for a local folder; sign in to sync a workspace</li>
+      <li>Chats with coding agents you have installed, over your notes</li>
+    </ul>
+    <p>Lydie is in alpha. Keep backups of your notes.</p>
+  </description>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>An essay, with the notes that link to it beside the text</caption>
+      <image>https://raw.githubusercontent.com/lydiehq/lydie/main/.github/screenshot.png</image>
+    </screenshot>
+  </screenshots>
+
+  <url type="homepage">https://lydie.co</url>
+  <url type="bugtracker">https://github.com/lydiehq/lydie/issues</url>
+  <url type="vcs-browser">https://github.com/lydiehq/lydie</url>
+  <url type="help">https://github.com/lydiehq/lydie/discussions</url>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#f4f4f5</color>
+    <color type="primary" scheme_preference="dark">#27272a</color>
+  </branding>
+
+  <content_rating type="oars-1.1"/>
+
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+
+  <releases>
+    <release version="2.0.0~alpha.8" date="2026-12-07" type="development"/>
+  </releases>
+</component>

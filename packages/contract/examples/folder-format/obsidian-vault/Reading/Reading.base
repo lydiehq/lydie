@@ -1,0 +1,9 @@
+filters:
+  and:
+    - file.inFolder("Reading")
+views:
+  - type: table
+    name: Books
+    order:
+      - file.name
+      - note.author

@@ -18,6 +18,7 @@ export const SYNCED_TABLES = [
   "links",
   "attachments",
   "threads",
+  "favorites",
   "databases",
   "database_properties",
   "database_views",
@@ -220,6 +221,13 @@ export function createSchema(mode: StoreMode = "local") {
         updated_by: column.text,
       },
       { ...shared, indexes: { document: ["document_id", "created_at"] } },
+    ),
+
+    // The person's favorite documents, listed by id (version 7: the order added). The core keeps
+    // them per user and syncs each person only theirs, so there is no user column.
+    favorites: new Table(
+      { workspace_id: column.text, document_id: column.text, created_at: column.text },
+      { ...shared, indexes: { workspace: ["workspace_id"], document: ["document_id"] } },
     ),
 
     // Databases (see @lydie/contract's database entities). id = the database document's id.

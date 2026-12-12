@@ -63,6 +63,8 @@ test("table: scrolling 5,000 rows keeps frames short", async () => {
         const grid = document.querySelector<HTMLElement>(
           "[data-testid=tab-view][data-focused] [role=grid]",
         )!;
+        // A collection's table scrolls with its page.
+        const scroller = grid.closest<HTMLElement>("[data-scroll-root]")!;
         const out: number[] = [];
         let last = performance.now();
         let step = 0;
@@ -71,8 +73,8 @@ test("table: scrolling 5,000 rows keeps frames short", async () => {
           if (step > 0) out.push(now - last);
           last = now;
           // ~2 screens per second down, then sideways a little.
-          grid.scrollTop += 180;
-          if (step % 20 === 10) grid.scrollLeft += 60;
+          scroller.scrollTop += 180;
+          if (step % 20 === 10) scroller.scrollLeft += 60;
           step++;
           if (step < 240) requestAnimationFrame(tick);
           else resolve(out);
@@ -99,10 +101,7 @@ type PaintTiming = { input: number; dom: number; frame: number; painted: number 
 
 test("table: a cell edit paints in the first frame after the keypress", async () => {
   const grid = page.locator("[data-testid=tab-view][data-focused] [role=grid]");
-  await grid.evaluate((el) => {
-    el.scrollTop = 0;
-    el.scrollLeft = 0;
-  });
+  await grid.evaluate((el) => el.closest("[data-scroll-root]")!.scrollTo(0, 0));
   await page.waitForTimeout(300);
   const column = await page.evaluate(async (databaseId) => {
     const { host } = (window as any).__lydie;
@@ -302,10 +301,7 @@ async function countRenders(action: () => Promise<void>): Promise<Record<string,
 
 async function scrollGridTo(top: number, left = 0) {
   await focusedGrid().evaluate(
-    (el, { top, left }) => {
-      el.scrollTop = top;
-      el.scrollLeft = left;
-    },
+    (el, { top, left }) => el.closest("[data-scroll-root]")!.scrollTo(left, top),
     { top, left },
   );
   await page.waitForTimeout(400);
@@ -341,6 +337,8 @@ describe("10,000 rows × 40 columns", () => {
             const grid = document.querySelector<HTMLElement>(
               "[data-testid=tab-view][data-focused] [role=grid]",
             )!;
+            const scroller = grid.closest<HTMLElement>("[data-scroll-root]")!;
+            const header = grid.querySelector("[role=row]")!;
             const out: number[] = [];
             let blank = 0;
             let maxCells = 0;
@@ -351,9 +349,8 @@ describe("10,000 rows × 40 columns", () => {
               if (step > 0) out.push(now - last);
               last = now;
               if (checkBlank && step > 0) {
-                const box = grid.getBoundingClientRect();
-                const top = box.top + 34;
-                const bottom = box.bottom - 34;
+                const top = header.getBoundingClientRect().bottom;
+                const bottom = scroller.getBoundingClientRect().bottom - 34;
                 let covered = 0;
                 let height = 34;
                 for (const row of grid.querySelectorAll("[role=row][data-row-id]")) {
@@ -364,8 +361,8 @@ describe("10,000 rows × 40 columns", () => {
                 if (bottom - top - covered > height) blank++;
                 maxCells = Math.max(maxCells, grid.querySelectorAll("[role=gridcell]").length);
               }
-              grid.scrollTop += 180;
-              if (step % 20 === 10) grid.scrollLeft += 60;
+              scroller.scrollTop += 180;
+              if (step % 20 === 10) scroller.scrollLeft += 60;
               step++;
               if (step < 240) requestAnimationFrame(tick);
               else resolve({ frames: out, blank, maxCells });

@@ -197,6 +197,12 @@ describe("updateMethod", () => {
     );
     expect(updateMethod(linux)).toBe("none");
   });
+
+  test("a Flatpak never checks, though it carries the .deb's package type", () => {
+    expect(updateMethod({ ...build, platform: "linux", packageType: "deb", flatpak: true })).toBe(
+      "none",
+    );
+  });
 });
 
 describe("oldBlockMapPath", () => {

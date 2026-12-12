@@ -15,6 +15,7 @@ import type {
   DocumentAccess,
   DocumentBody,
   DocumentGrantRow,
+  Favorite,
   HistorySession,
   InverseStep,
   LinkKind,
@@ -238,6 +239,17 @@ export function toThreadRow(row: Row): ThreadRow {
     deletedAt: str(row.deleted_at),
     createdBy: str(row.created_by),
     updatedBy: str(row.updated_by),
+  };
+}
+
+export const FAVORITE_COLUMNS = "id, workspace_id, document_id, created_at";
+
+export function toFavorite(row: Row): Favorite {
+  return {
+    id: String(row.id),
+    workspaceId: String(row.workspace_id),
+    documentId: String(row.document_id),
+    createdAt: String(row.created_at),
   };
 }
 

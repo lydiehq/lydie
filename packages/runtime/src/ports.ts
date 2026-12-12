@@ -13,6 +13,7 @@ import type {
   Document,
   DocumentBody,
   DocumentVersion,
+  Favorite,
   HistoryEntry,
   HistorySession,
   Link,
@@ -248,6 +249,20 @@ export type WorkspacesRead = { get(id: string): Promise<WorkspaceRecord | null> 
 
 export type WorkspacesWrite = { update(id: string, patch: WorkspacePatch): Promise<void> };
 
+// The acting person's favorites (the backend knows who that is: a hosted one keeps them per user,
+// a local one has one person).
+export type FavoritesRead = {
+  get(documentId: string): Promise<Favorite | null>;
+  // In id order (the order they were added).
+  list(workspaceId: string): Promise<Favorite[]>;
+};
+
+export type FavoritesWrite = {
+  insert(favorite: Favorite): Promise<void>;
+  remove(documentId: string): Promise<void>;
+  purgeFor(documentIds: readonly string[]): Promise<void>;
+};
+
 // What one history entry changed: `<entity id>|<aspect>`, e.g. `01J…|title`, `01J…|*`.
 export type HistoryRow = HistoryEntry & { touches: string[]; scope: string | null };
 
@@ -396,6 +411,7 @@ export type DbRead = {
   blocks?: BlocksRead;
   attachments?: AttachmentsRead;
   threads?: ThreadsRead;
+  favorites?: FavoritesRead;
   history?: HistoryRead;
   activity?: ActivityRead;
   databases?: DatabasesRead;
@@ -412,6 +428,7 @@ export type DbTx = {
   blocks?: BlocksRead & BlocksWrite;
   attachments?: AttachmentsRead & AttachmentsWrite;
   threads?: ThreadsRead & ThreadsWrite;
+  favorites?: FavoritesRead & FavoritesWrite;
   history?: HistoryRead & HistoryWrite;
   activity?: ActivityRead & ActivityWrite;
   databases?: DatabasesRead & DatabasesWrite;

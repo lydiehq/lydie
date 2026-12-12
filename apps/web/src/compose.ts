@@ -1,8 +1,9 @@
 // The one composition point: which Platform and which Backend this window runs on.
 //   - Inside Electron the preload injected a Platform whose `services` reach the main process,
 //     where the database lives: the backend is remote (`compose-desktop.ts`).
-//   - In a plain browser the database runs here (SQLite WASM on OPFS, in PowerSync's worker): the
-//     backend is local, in "local browser mode", with no login (`compose-browser.ts`).
+//   - In a plain browser this browser's workspace is a folder in OPFS kept by the file bridge here,
+//     with SQLite (in PowerSync's worker) as its index: the backend is local, in "local browser
+//     mode", with no login (`compose-browser.ts`, `local-folder.ts`).
 //   - A browser window whose startup scope is a hosted workspace opens the signed-in user's synced
 //     database instead, with the sync engine and the collab pool (`@lydie/sync`). The URL says
 //     which: `w/<workspaceId>/…` is that hosted workspace, the app's base is the workspace opened
@@ -19,8 +20,6 @@ export type Composition = {
   // The Getting started page of a workspace opened for the first time, to open first (in a hosted
   // window, once it has synced).
   welcomeDocId: string | null;
-  // Set when this window owns the database (the web): for seeding and diagnostics.
-  local: { seedLarge(onProgress: (done: number, total: number) => void): Promise<void> } | null;
   // What plugins get besides the backend (`app.services`).
   services: HostServices;
   // Why the workspace the URL names is not the one that opened, to tell the user.
@@ -31,6 +30,8 @@ export type ComposeOptions = {
   benchmark?: boolean;
   // Inside the marketing site's iframe: do not ask the browser to keep storage.
   embed?: boolean;
+  // What opening is doing, when it takes long (moving notes into a folder, seeding).
+  onProgress?: (label: string) => void;
 };
 
 export const ABOUT = {

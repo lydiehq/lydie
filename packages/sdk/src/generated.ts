@@ -269,6 +269,15 @@ export type ButtonConfig = { label?: string; actions: AutomationAction[] };
 
 export type ButtonConfigInput = { label?: string; actions: AutomationAction[] };
 
+export type CaptureAttachmentInput = {
+  filename: string;
+  contentType: string;
+  size: number;
+  sha256: string;
+};
+
+export type CaptureType = "article" | "selection" | "bookmark" | "recipe" | "post";
+
 export type ChartKind = "bar" | "line" | "donut" | "number" | "heatmap";
 
 export type ChartMeasure = "count" | "sum" | "average" | "min" | "max" | "checked";
@@ -498,6 +507,13 @@ export type Error = {
     hint?: string;
     details?: unknown;
   };
+};
+
+export type Favorite = {
+  id: Uuid;
+  workspaceId: WorkspaceId;
+  documentId: Uuid;
+  createdAt: Timestamp;
 };
 
 export type FilterCondition = {
@@ -992,7 +1008,7 @@ export type ThreadAnchor = { quote: string; prefix: string; suffix: string };
 
 export type ThreadAnchorInput = { quote: string; prefix?: string; suffix?: string };
 
-// note: context for the next reader, kept quietly beside the text. comment: expects an answer. edit: a passage an agent wrote that no person has reviewed yet; resolving it keeps the text. Edits are recorded by Lydie, never created by callers.
+// note: context for the next reader, kept quietly beside the text. comment: expects an answer. edit: no longer created; earlier versions marked passages an agent wrote with it.
 export type ThreadKind = "note" | "comment" | "edit";
 
 export type ThreadReply = {
@@ -1708,6 +1724,15 @@ export type ApiOperations = {
     input: { id: Uuid } & { markdown?: string; edits?: BodyEditInput[]; expectedVersion?: string };
     output: { document: Document; version: string; warnings: Warning[] };
   };
+  // PUT /documents/{documentId}/favorite: Add a document to favorites
+  "favorite.add": { input: { documentId: Uuid } & { id?: Uuid }; output: Favorite };
+  // GET /workspaces/{workspaceId}/favorites: List favorites
+  "favorite.list": { input: { workspaceId: WorkspaceId }; output: { favorites: Favorite[] } };
+  // DELETE /documents/{documentId}/favorite: Remove a document from favorites
+  "favorite.remove": {
+    input: { documentId: Uuid };
+    output: { documentId: Uuid; removed: boolean };
+  };
   // GET /history/sessions/{sessionId}: List a session's changes
   "history.listBySession": {
     input: { sessionId: string; limit?: number };
@@ -1737,10 +1762,18 @@ export type ApiOperations = {
       markdown: string;
       title?: string;
       url?: string;
+      type?: CaptureType;
+      properties?: Properties;
+      attachments?: CaptureAttachmentInput[];
       time?: string;
       inbox?: string;
     };
     output: { inboxId: Uuid; documentId: Uuid; created: boolean };
+  };
+  // POST /workspaces/{workspaceId}/inbox/uploads: Get an upload URL for a file to capture
+  "inbox.prepareUpload": {
+    input: { workspaceId: WorkspaceId } & { contentType: string; size: number; sha256: string };
+    output: { upload: BlobUpload | null; maxBytes: number };
   };
   // POST /invitations/accept: Accept an invitation
   "invitation.accept": {
@@ -2194,6 +2227,9 @@ export const apiRoutes = {
   },
   "doc.update": { method: "PATCH", path: "/documents/{id}", query: [] },
   "doc.updateBody": { method: "PATCH", path: "/documents/{id}/body", query: [] },
+  "favorite.add": { method: "PUT", path: "/documents/{documentId}/favorite", query: [] },
+  "favorite.list": { method: "GET", path: "/workspaces/{workspaceId}/favorites", query: [] },
+  "favorite.remove": { method: "DELETE", path: "/documents/{documentId}/favorite", query: [] },
   "history.listBySession": {
     method: "GET",
     path: "/history/sessions/{sessionId}",
@@ -2206,6 +2242,11 @@ export const apiRoutes = {
   },
   "history.undoSession": { method: "POST", path: "/history/sessions/{sessionId}/undo", query: [] },
   "inbox.capture": { method: "POST", path: "/workspaces/{workspaceId}/inbox", query: [] },
+  "inbox.prepareUpload": {
+    method: "POST",
+    path: "/workspaces/{workspaceId}/inbox/uploads",
+    query: [],
+  },
   "invitation.accept": { method: "POST", path: "/invitations/accept", query: [] },
   "invitation.create": { method: "POST", path: "/workspaces/{workspaceId}/invitations", query: [] },
   "invitation.decline": { method: "POST", path: "/invitations/decline", query: [] },
