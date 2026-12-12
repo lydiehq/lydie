@@ -224,7 +224,7 @@ describe("block drag handle", () => {
     const handle = container.querySelector<HTMLElement>(".drag-handle")!;
     const view = editor!.view;
     let pointer = textOf(editor!, "one");
-    view.posAtCoords = () => ({ pos: pointer, inside: pointer - 1 });
+    view.posAtCoords = () => ({ pos: pointer, inside: pointer - 1, affinity: 0 });
     const hover = async () => {
       view.dom.dispatchEvent(
         new MouseEvent("mousemove", { bubbles: true, clientX: 10, clientY: 10 }),
@@ -291,7 +291,7 @@ describe("block drag handle", () => {
       return placed.get(this) ?? new DOMRect(0, 0, 600, 20);
     });
     let pointer: (x: number, y: number) => number = () => 0;
-    view.posAtCoords = ({ left, top }) => ({ pos: pointer(left, top), inside: -1 });
+    view.posAtCoords = ({ left, top }) => ({ pos: pointer(left, top), inside: -1, affinity: 0 });
     return {
       editor: editor!,
       // Where the textblock reading `text` starts, or the leaf of that type.
