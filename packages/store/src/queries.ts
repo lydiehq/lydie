@@ -9,6 +9,7 @@ import type {
   Document,
   DocumentAccess,
   DocumentGrantRow,
+  Favorite,
   OutgoingLink,
   PublicAccess,
   PublicPageRow,
@@ -29,6 +30,7 @@ import {
   DATABASE_COLUMNS,
   DOCUMENT_COLUMNS,
   documentColumns,
+  FAVORITE_COLUMNS,
   PROPERTY_COLUMNS,
   THREAD_COLUMNS,
   toAttachment,
@@ -38,6 +40,7 @@ import {
   toDocument,
   toDocumentAccess,
   toDocWithBody,
+  toFavorite,
   toGrant,
   toMention,
   toOutgoingLink,
@@ -574,6 +577,17 @@ export function threads(documentId: string): StoreQuery<ThreadRow> {
   };
 }
 
+// The person's favorites in a workspace, in the order added (trashed documents included).
+export function favorites(workspaceId: string): StoreQuery<Favorite> {
+  return {
+    name: "favorites",
+    sql: `SELECT ${FAVORITE_COLUMNS} FROM favorites WHERE workspace_id = ? ORDER BY id`,
+    parameters: [workspaceId],
+    map: toFavorite,
+    key: (f) => f.id,
+  };
+}
+
 // ---- Rows of a "database": the children of one document, filtered and sorted by properties.
 
 export type PropertyFilter = {
@@ -881,6 +895,7 @@ export const queries = {
   search,
   attachments,
   threads,
+  favorites,
   rows,
   databases,
   database,

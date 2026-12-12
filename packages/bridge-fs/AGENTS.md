@@ -3,7 +3,8 @@
 The file bridge: keeps the local database an index of a folder of Markdown files and the folder in
 step with operations. The folder is the source of truth (plan §1): everything the bridge writes to
 the database can be rebuilt from the folder and its `.lydie/`. Runs in Node (Electron main, CLI,
-MCP); the bridge reaches the folder only through the files port (see "Files port").
+MCP) and in the browser (the web app's own workspace, a folder in OPFS); the bridge reaches the
+folder only through the files port (see "Files port").
 
 Licence: AGPL-3.0-only.
 
@@ -19,6 +20,7 @@ linkKey, targetKey, uuid). External: `yaml` (reads `lydie.id` of .base files), `
 openVault({ folder, files?, databasePath?, dataDir?, actor?, watch?: boolean | WatchOptions, hooks?,
             onError?, gettingStarted?, indexInBackground?, extractWorker? })
   : Promise<Vault>
+// Node: the database, snapshots, device state, git and extraction threads around openVaultWith.
 // files: the folder's VaultFiles (see "Files port"). Default: nodeVaultFiles(realpath(folder),
 // { hooks }). With other files, `folder` only names the workspace (status, the default database
 // path: a hash of the string), `hooks` does nothing and git version history falls back to snapshots.
@@ -58,6 +60,27 @@ BRIDGE_ACTOR                          // { type: "system", id: "file-bridge" }
 extractBody                           // @lydie/markdown's extract in the runtime's Extract shape
 readContent(source), prefixLength(source), deriveId(workspaceId, key)
 ```
+
+`@lydie/bridge-fs/browser` (`src/browser.ts`, no Node imports):
+
+```ts
+openVaultWith({ folder, files, databasePath, openStore, versionFiles, device?, git?, noGit?,
+                extractPool?, workspaceId?, actor?, watch?, onError?, gettingStarted?: mode | false,
+                exports?, indexInBackground? }) : Promise<Vault>
+// What openVault runs (`open-vault.ts`), with the host's parts: `folder` and `databasePath` are
+// names, `openStore` opens the database, `versionFiles` is where snapshots live (outside the
+// folder), `workspaceId` is what a folder opened for the first time gets. No `git`: the setting
+// cannot be turned on (`noGit` says why). `gettingStarted` is the Getting started page's mode.
+handleVaultFiles(directoryHandle) : VaultFiles   // OPFS or a picked folder (see "Files port")
+memoryVaultFiles(initial?), LOCAL_USER, runnableOperations(), BRIDGE_ACTOR
+writeFolderFrom({ store, blob?, workspaceId }, files, versionFiles)   // see "From a database"
+finishFolderFrom(source, vault, { layouts? }), FolderMismatchError
+```
+
+The bridge's own code needs no Node: SHA-256 of files is WebCrypto (`hashOf`), the ids'
+(`deriveId`, synchronous) a small SHA-256 in `hash.ts`; extraction threads come in as
+`extractPool` (`StartExtractPool`); snapshots are written through a `VaultFiles` of their
+directory. `browser.test.ts` opens vaults that way on a fake of OPFS.
 
 `openVault` creates the store (database outside the folder), the runtime (`extract: extractBody`,
 `blob: bridge.blob`, `events`: the bridge) and indexes the folder. The runtime only gets the
@@ -100,16 +123,22 @@ VaultChange = { type: "create" | "update" | "delete"; path } | { type: "rescan" 
   bridge.ts). The Node files resolve symlinks (`resolveInside`); memory files have none.
 - `readFileState(files, path)` adds the text (null when not UTF-8) and SHA-256 to `read`.
 - Implementations: `node-files.ts` (`nodeVaultFiles`: `node:fs`, temp file + fsync + rename,
-  `WriteHooks` for crash tests, @parcel/watcher with native ignores) and `memory-files.ts`
-  (`memoryVaultFiles`: case-sensitive names, strictly increasing mtimes, no symlinks). `files.test.ts` runs one
-  contract against both; `memory.test.ts` runs the bridge's main paths on memory files, with a
-  `folder` that does not exist on disk.
+  `WriteHooks` for crash tests, @parcel/watcher with native ignores), `memory-files.ts`
+  (`memoryVaultFiles`: case-sensitive names, strictly increasing mtimes, no symlinks) and
+  `handle-files.ts` (`handleVaultFiles`: File System API directory handles; atomic writes are
+  `createWritable()`, which replaces the file on `close`; `move()` where the handle has it, else
+  copy and delete; `watch` hears only its own writes, so one page at a time writes a folder;
+  folders' mtime is 0). `files.test.ts` runs one contract against all of them, the handles on
+  `fake-handles.ts` (an in-memory `FileSystemDirectoryHandle`, with and without `move`); the web
+  app's e2e runs them on real OPFS. `memory.test.ts` runs the bridge's main paths on memory
+  files, with a `folder` that does not exist on disk.
 - The shape follows `@lydie/platform`'s `WorkspaceFiles` (relative paths, stat/list/read/write/
   rename/delete/watch), so an adapter from it is thin: `move` = stat + `rename`, `removeIfEmpty` =
   `list` + `delete`, `watch` maps `FileChange` one to one. bridge-fs does not depend on platform.
-- Outside the port, on purpose: the database, snapshots (`version-store.ts`, beside the database),
-  git (`git-versions.ts`, needs the folder on this disk), `exportsTo` (a directory the CLI saves
-  zips to) and `vault.ts`'s Node wiring (realpath, data directory).
+- Outside the folder's port, on purpose: the database, snapshots (`version-store.ts`, beside the
+  database, through a `VaultFiles` of their own directory), git (`git-versions.ts`, needs the
+  folder on this disk), `exportsTo` (a directory the CLI saves zips to) and `vault.ts`'s Node
+  wiring (realpath, data directory, device state).
 
 ## On-disk rules
 
@@ -312,6 +341,20 @@ Ordering over the vault service (LYD-254, `serve.ts`):
   dropped. Otherwise the update is dropped and the save answers `stale`; the client then sends the
   whole document. Typing in a 2,000-block note sends about 200 bytes per pause instead of 1.2 MB.
 
+## From a database (`from-database.ts`)
+
+A workspace that lived only in a database (the browser's, before it was a folder) moves into an
+empty folder: `writeFolderFrom` writes the live documents with the workspace export (ids in
+`id:`, `.lydie/` as the export writes it), the trash as the bridge keeps it (each trashed subtree
+under `.trash/` with its roots at the top, every document in `.lydie/trash.json`, roots with
+`parentId` and `sortKey`, its ids and order merged into `ids.json` and `order.json`), and the
+snapshots into `versionFiles`. A vault then indexes the folder, and `finishFolderFrom` checks it
+against the database (ids, parents, titles, trashed or not, properties, bodies, live order; a
+title only as the folder format writes it: `fileNameFor`, a "Name 1" for a taken name) and throws
+`FolderMismatchError` on a difference; it then copies favorites, threads and the named window layouts.
+Activity and undo history stay behind. The caller keeps the database until this resolves, and
+starts again from an empty folder after an interruption (`from-database.test.ts`).
+
 ## Exports
 
 File names (`fileNameFor`, `uniqueName`, `compareNames`, `titleOf`), `baseDefinitionOf`,
@@ -389,13 +432,13 @@ watcher) and checks that every edit is on disk and that database and folder agre
   longest gap 895 → 63 ms; 10k notes (background): 3.5 → 2.2 s, 236 → 75 ms. In the desktop app
   (help vault): indexed in 11.9 → 6.1 s, longest wait of a window's request 635 → 63 ms.
 
-## Version history (`version-store.ts`, `git-versions.ts`, wiring in `vault.ts`)
+## Version history (`version-store.ts`, `git-versions.ts`, wiring in `open-vault.ts`)
 
 The vault gives the runtime one `Versions` port (plan §4, "One mechanism per job"); the
 `versionHistory` folder setting chooses what answers it. `vault.versionHistory()` is what is in use.
 
 - **snapshots** (default): @lydie/runtime's `createSnapshotVersions` over `createFileVersionStore`.
-  Files live beside the database, outside the folder (`<database path without .sqlite>.versions/`:
+  Files live beside the database, outside the folder (Node: `<database path without .sqlite>.versions/`:
   `<doc id>.json` and `<doc id>/<version id>.md`), so they are never notes, are not synced by
   iCloud or Dropbox, and survive a rebuilt database. A purged document's versions are deleted.
   Every body save records a version, so the store writes a document's files at once only when

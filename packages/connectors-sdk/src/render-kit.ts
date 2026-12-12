@@ -1,5 +1,12 @@
 import { attachmentIdIn } from "@lydie/contract";
-import { extract, type LinkRef, parse, type Span } from "@lydie/markdown";
+import {
+  extract,
+  imageWidthOf,
+  type LinkRef,
+  parse,
+  type Span,
+  splitImageAlt,
+} from "@lydie/markdown";
 import YAML from "yaml";
 
 import { renderMarkdown, type RenderOptions } from "./html";
@@ -251,9 +258,17 @@ function rewriteLink(link: LinkRef, source: string, options: MarkdownOptions): s
   const isAsset = attachment || (link.kind !== "wikilink" && looksLikeFile(link.target));
   if (isAsset) {
     const url = options.assetUrl(link.target);
-    const alt = link.alias ?? link.target.split("/").pop()!.replace(FILE_EXTENSION, "");
-    if (!url) return link.kind === "markdown" ? escapeLinkText(link.alias ?? alt) : "";
-    if (link.kind === "markdown") return `[${escapeLinkText(link.alias ?? alt)}](${url})`;
+    // A width (`![[pic.png|300]]`, `![A cat|300](cat.png)`) is Lydie's and Obsidian's syntax:
+    // elsewhere it would be read as the alt text.
+    const alias =
+      link.kind === "image"
+        ? splitImageAlt(link.alias).alt || null
+        : link.kind === "embed" && imageWidthOf(link.alias) !== null
+          ? null
+          : link.alias;
+    const alt = alias ?? link.target.split("/").pop()!.replace(FILE_EXTENSION, "");
+    if (!url) return link.kind === "markdown" ? escapeLinkText(alt) : "";
+    if (link.kind === "markdown") return `[${escapeLinkText(alt)}](${url})`;
     if (link.kind === "image" || IMAGE_FILE.test(link.target)) {
       return `![${escapeLinkText(alt)}](${url})`;
     }

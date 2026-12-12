@@ -31,6 +31,15 @@ describe("share page HTML", () => {
     );
   });
 
+  test("an image keeps the width it was given, and the width is not its alt text", () => {
+    const html = renderMarkdown("![A cat|240](cat.png)\n\n![[pic.png|300]]\n\n![[wide.png]]\n", {
+      resolveAsset: (src) => `/files/${src}`,
+    });
+    expect(html).toContain('<img src="/files/cat.png" alt="A cat" width="240" loading="lazy">');
+    expect(html).toContain('<img src="/files/pic.png" alt="pic" width="300" loading="lazy">');
+    expect(html).toContain('<img src="/files/wide.png" alt="wide" loading="lazy">');
+  });
+
   test("wraps a table as the editor does", () => {
     expect(renderMarkdown("| A |\n| --- |\n| 1 |\n")).toBe(
       '<div class="tableWrapper"><table><tr><th>A</th></tr><tr><td>1</td></tr></table></div>',

@@ -215,20 +215,33 @@ export async function createRemoteBackend(
     newId: uuid,
     execute: execute as Backend["execute"],
     async transaction(label, fn, opOptions) {
-      const tx = unwrap(
-        await client.request("txBegin", { label, ...(opOptions ? { options: opOptions } : {}) }),
-      );
-      const ops = opsProxy(async (id, input) =>
-        unwrap(await client.request("txExec", { tx, id, input })),
-      );
+      const scope = opOptions?.scope ?? "default";
+      const pendingStep = opOptions?.history === false ? null : pending.begin(scope, label);
       let value;
       try {
-        value = await fn(ops);
+        const tx = unwrap(
+          await client.request("txBegin", { label, ...(opOptions ? { options: opOptions } : {}) }),
+        );
+        const ops = opsProxy(async (id, input) =>
+          unwrap(await client.request("txExec", { tx, id, input })),
+        );
+        try {
+          value = await fn(ops);
+        } catch (error) {
+          await client.request("txEnd", { tx, ok: false });
+          throw error;
+        }
+        unwrap(await client.request("txEnd", { tx, ok: true }));
       } catch (error) {
-        await client.request("txEnd", { tx, ok: false });
+        pendingStep?.();
         throw error;
       }
-      unwrap(await client.request("txEnd", { tx, ok: true }));
+      if (pendingStep) {
+        void client
+          .request("historyState", { scope })
+          .then((state) => setHistory(scope, state))
+          .finally(() => pendingStep());
+      }
       return value;
     },
     live<N extends LiveQueryName>(name: N, params: LiveParams<N>) {

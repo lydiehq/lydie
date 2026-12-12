@@ -3,8 +3,16 @@
 // through the attachment's URL; any other src is used as is. `![[file.png]]` embeds by name are
 // EmbedBlock's.
 import { attachmentIdIn, loadAttachmentUrl } from "@lydie/plugin-api";
-import { Extension, Plugin, PluginKey } from "@lydie/plugin-api/editor";
+import {
+  Extension,
+  Plugin,
+  PluginKey,
+  splitImageAlt,
+  withImageWidth,
+} from "@lydie/plugin-api/editor";
 import type { ProseMirrorNode } from "@lydie/plugin-api/editor";
+
+import { imageResizeGrip } from "./image-resize.ts";
 
 type Resolve = (attachmentId: string) => Promise<string | null>;
 
@@ -14,13 +22,25 @@ export function imageSource(src: string): { url: string } | { attachmentId: stri
   return attachmentId ? { attachmentId } : { url: src };
 }
 
-export function imageNodeView(node: ProseMirrorNode, resolve: Resolve) {
+// `resize`: what the grip on the image's edge calls with the new width (null: its own size).
+// Without it (a read-only editor) there is no grip.
+export function imageNodeView(
+  node: ProseMirrorNode,
+  resolve: Resolve,
+  resize?: (width: number | null) => void,
+) {
+  const frame = document.createElement("div");
+  frame.dataset.imageFrame = "";
   const img = document.createElement("img");
+  frame.append(img);
+  const grip = resize ? imageResizeGrip(frame, () => img, resize) : null;
   let shown: string | null = null;
   let cancel = () => {};
   const show = (next: ProseMirrorNode) => {
     const attrs = next.attrs as { src: string | null; alt: string | null; title: string | null };
-    img.alt = attrs.alt ?? "";
+    const { alt, width } = splitImageAlt(attrs.alt);
+    img.alt = alt;
+    img.style.width = width === null ? "" : `${width}px`;
     if (attrs.title) img.title = attrs.title;
     else img.removeAttribute("title");
     const src = attrs.src ?? "";
@@ -40,12 +60,14 @@ export function imageNodeView(node: ProseMirrorNode, resolve: Resolve) {
   };
   show(node);
   return {
-    dom: img,
+    dom: frame,
     update(next: ProseMirrorNode) {
       if (next.type !== node.type) return false;
       show(next);
       return true;
     },
+    stopEvent: (event: Event) => grip !== null && grip.contains(event.target as Node | null),
+    ignoreMutation: () => true,
     destroy() {
       cancel();
     },
@@ -59,7 +81,29 @@ export function attachmentImages(resolve: Resolve) {
       return [
         new Plugin({
           key: new PluginKey("attachmentImages"),
-          props: { nodeViews: { image: (node) => imageNodeView(node, resolve) } },
+          props: {
+            nodeViews: {
+              image: (node, view, getPos) =>
+                imageNodeView(
+                  node,
+                  resolve,
+                  view.editable
+                    ? (width) => {
+                        const pos = getPos();
+                        const current = pos === undefined ? null : view.state.doc.nodeAt(pos);
+                        if (pos === undefined || current?.type.name !== "image") return;
+                        const alt = withImageWidth(current.attrs.alt as string | null, width);
+                        view.dispatch(
+                          view.state.tr.setNodeMarkup(pos, undefined, {
+                            ...current.attrs,
+                            alt: alt || null,
+                          }),
+                        );
+                      }
+                    : undefined,
+                ),
+            },
+          },
         }),
       ];
     },

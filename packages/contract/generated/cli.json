@@ -1328,6 +1328,80 @@
     },
     {
       "command": [
+        "favorite",
+        "add"
+      ],
+      "operation": "favorite.add",
+      "summary": "Add a document to favorites",
+      "description": "Adds a document to the caller's own favorites, after the ones already there. Adding one that is a favorite already changes nothing.",
+      "readOnly": false,
+      "destructive": false,
+      "args": [
+        {
+          "key": "documentId",
+          "name": "documentId",
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "description": "UUID (lowercase, with hyphens)."
+        }
+      ],
+      "flags": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "required": false,
+          "nullable": false,
+          "description": "Client-minted id; favorites are listed in id order. Generated when omitted."
+        }
+      ]
+    },
+    {
+      "command": [
+        "favorite",
+        "rm"
+      ],
+      "operation": "favorite.remove",
+      "summary": "Remove a document from favorites",
+      "readOnly": false,
+      "destructive": false,
+      "args": [
+        {
+          "key": "documentId",
+          "name": "documentId",
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "description": "UUID (lowercase, with hyphens)."
+        }
+      ],
+      "flags": []
+    },
+    {
+      "command": [
+        "favorite",
+        "ls"
+      ],
+      "operation": "favorite.list",
+      "summary": "List favorites",
+      "description": "The caller's favorites in a workspace, in the order they were added. Documents in the trash are included; they return to the sidebar when restored.",
+      "readOnly": true,
+      "destructive": false,
+      "args": [
+        {
+          "key": "workspaceId",
+          "name": "workspaceId",
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "description": "Workspace id."
+        }
+      ],
+      "flags": []
+    },
+    {
+      "command": [
         "history",
         "sessions"
       ],
@@ -3233,7 +3307,7 @@
       ],
       "operation": "inbox.capture",
       "summary": "Add to the inbox",
-      "description": "Adds to the workspace's inbox, a top-level page named Inbox that is created when missing. Without a title the text is appended to the inbox as a list item (prefixed with `time`, e.g. 09:41, when given). With a title it becomes a page inside the inbox, with the text as its body and `url` as its `source` property. Needs only the inbox:write scope, so a capture-only token (a web clipper, an automation) cannot read or change anything else. Returns ids only, never content.",
+      "description": "Adds to the workspace's inbox, a top-level page named Inbox that is created when missing. Without a title the text is appended to the inbox as a list item (prefixed with `time`, e.g. 09:41, when given). With a title it becomes a page inside the inbox, with the text as its body, `url` as its Link property, `type` as its Type and `properties` as its other properties; the first titled capture turns the inbox into a collection with Link, Type, Site and Captured properties (unless it was a collection once and was turned back into a page). `attachments` (titled captures only) become files of the new page, stored first (hosted: an upload URL from POST /workspaces/{workspaceId}/inbox/uploads). Needs only the inbox:write scope, so a capture-only token (a web clipper, an automation) cannot read or change anything else. Returns ids only, never content.",
       "readOnly": false,
       "destructive": false,
       "args": [
@@ -3267,6 +3341,30 @@
           "type": "string",
           "required": false,
           "nullable": false
+        },
+        {
+          "key": "type",
+          "name": "type",
+          "type": "string",
+          "required": false,
+          "nullable": false,
+          "description": "What a titled capture is (its Type property)."
+        },
+        {
+          "key": "properties",
+          "name": "properties",
+          "type": "json",
+          "required": false,
+          "nullable": false,
+          "description": "More properties of a titled capture, by frontmatter key (e.g. Site, Author, Published). Link and Type come from `url` and `type`."
+        },
+        {
+          "key": "attachments",
+          "name": "attachments",
+          "type": "json",
+          "required": false,
+          "nullable": false,
+          "description": "Files whose bytes are stored. The text shows one with `![[<filename>]]`."
         },
         {
           "key": "time",

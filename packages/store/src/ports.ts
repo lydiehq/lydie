@@ -20,6 +20,8 @@ import type {
   DocPatch,
   DocsRead,
   DocsWrite,
+  FavoritesRead,
+  FavoritesWrite,
   HistoryRead,
   HistoryWrite,
   LinksRead,
@@ -55,6 +57,7 @@ import {
   DATABASE_COLUMNS,
   DOCUMENT_COLUMNS,
   documentColumns,
+  FAVORITE_COLUMNS,
   HISTORY_COLUMNS,
   PROPERTY_COLUMNS,
   THREAD_COLUMNS,
@@ -64,6 +67,7 @@ import {
   toChildEntry,
   toDatabase,
   toDocument,
+  toFavorite,
   toHistoryRow,
   toHistorySession,
   toLinkRow,
@@ -734,6 +738,45 @@ function threads(tx: LockContext): ThreadsRead & ThreadsWrite {
   };
 }
 
+// The table holds one person's favorites: a hosted database is per user and its stream sends that
+// user's only; a local one has one person.
+function favorites(tx: LockContext): FavoritesRead & FavoritesWrite {
+  return {
+    async get(documentId) {
+      const row = await tx.getOptional<Row>(
+        `SELECT ${FAVORITE_COLUMNS} FROM favorites WHERE document_id = ? ORDER BY id LIMIT 1`,
+        [documentId],
+      );
+      return row ? toFavorite(row) : null;
+    },
+    async list(workspaceId) {
+      const rows = await tx.getAll<Row>(
+        `SELECT ${FAVORITE_COLUMNS} FROM favorites WHERE workspace_id = ? ORDER BY id`,
+        [workspaceId],
+      );
+      return rows.map(toFavorite);
+    },
+    async insert(f) {
+      await tx.execute(`INSERT INTO favorites (${FAVORITE_COLUMNS}) VALUES (?, ?, ?, ?)`, [
+        f.id,
+        f.workspaceId,
+        f.documentId,
+        f.createdAt,
+      ]);
+    },
+    async remove(documentId) {
+      await tx.execute("DELETE FROM favorites WHERE document_id = ?", [documentId]);
+    },
+    async purgeFor(documentIds) {
+      if (documentIds.length === 0) return;
+      await tx.execute(
+        "DELETE FROM favorites WHERE document_id IN (SELECT value FROM json_each(?))",
+        [json(documentIds)],
+      );
+    },
+  };
+}
+
 const DATABASE_PATCH: Record<keyof DatabasePatch, string> = {
   config: "config",
   updatedAt: "updated_at",
@@ -1108,6 +1151,7 @@ function readApi(tx: LockContext): DbRead {
     blocks: blocks(tx),
     attachments: attachments(tx),
     threads: threads(tx),
+    favorites: favorites(tx),
     history: history(tx),
     activity: activity(tx),
     databases: databases(tx),
@@ -1136,6 +1180,7 @@ export function createDbPort(db: CommonPowerSyncDatabase, options: DbPortOptions
           blocks: blocks(tx),
           attachments: attachments(tx),
           threads: threads(tx),
+          favorites: favorites(tx),
           history: history(tx),
           activity: activity(tx),
           databases: databases(tx),

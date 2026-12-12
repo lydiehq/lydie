@@ -278,6 +278,7 @@ export async function purgeDocuments(
     }
   }
   await ctx.tx.threads?.purgeFor(docIds);
+  await ctx.tx.favorites?.purgeFor(docIds);
   await ctx.tx.docs.purge(docIds);
   ctx.emit(
     "doc.purged",

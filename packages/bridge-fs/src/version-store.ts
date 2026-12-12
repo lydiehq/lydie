@@ -12,13 +12,10 @@
 // memory and written together every `delayMs` (and on `flush`, which closing the vault calls). A
 // crash loses at most those: the note itself is in the folder, and its next save records it as
 // `before_write`.
-import { readFile, rm } from "node:fs/promises";
-import { join } from "node:path";
-
 import { isUuid, ulidFromUuid, uuidsForUlids } from "@lydie/contract";
 import type { VersionRecord, VersionStore } from "@lydie/runtime";
 
-import { atomicWrite, isMissing } from "./node-files.ts";
+import type { VaultFiles } from "./files.ts";
 
 const SAFE_ID = /^[0-9A-Za-z_-]{1,64}$/;
 
@@ -31,15 +28,6 @@ function safe(id: string): string {
 // are read from there; whatever is written goes under the UUID.
 function older(id: string): string | null {
   return isUuid(id) ? ulidFromUuid(id) : null;
-}
-
-async function readText(path: string): Promise<string | null> {
-  try {
-    return await readFile(path, "utf8");
-  } catch (error) {
-    if (isMissing(error)) return null;
-    throw error;
-  }
 }
 
 export type FileVersionStore = VersionStore & {
@@ -64,10 +52,12 @@ function startTimer(run: () => void, ms: number): () => void {
 // What a document's files are to become: its list, and texts not written yet (by version id).
 type Unwritten = { records: readonly VersionRecord[]; contents: Map<string, string> };
 
+// `files`: the directory the snapshots live in (outside the folder), as a files port.
 export function createFileVersionStore(
-  dir: string,
+  files: VaultFiles,
   options: FileVersionStoreOptions = {},
 ): FileVersionStore {
+  const readText = (path: string) => files.readText(path);
   const delayMs = options.delayMs ?? 30_000;
   const onError = options.onError ?? ((error: unknown) => console.error("[versions]", error));
   const start = options.startTimer ?? startTimer;
@@ -88,14 +78,14 @@ export function createFileVersionStore(
     try {
       const was = older(documentId);
       const text =
-        (await readText(join(dir, `${safe(documentId)}.json`))) ??
-        (was ? await readText(join(dir, `${was}.json`)) : null);
+        (await readText(`${safe(documentId)}.json`)) ??
+        (was ? await readText(`${was}.json`) : null);
       const parsed: unknown = text === null ? null : JSON.parse(uuidsForUlids(text));
       const list = (parsed as { records?: unknown } | null)?.records;
       if (Array.isArray(list)) records = list as VersionRecord[];
     } catch (error) {
-      // No file: no versions yet. A damaged file: start over rather than fail every save.
-      if (!isMissing(error) && !(error instanceof SyntaxError)) throw error;
+      // A damaged file: start over rather than fail every save.
+      if (!(error instanceof SyntaxError)) throw error;
     }
     cache.set(documentId, records);
     if (!onDisk.has(documentId)) onDisk.set(documentId, new Set(records.map((r) => r.id)));
@@ -119,19 +109,19 @@ export function createFileVersionStore(
       const next = unwritten.get(documentId);
       if (!next) return;
       unwritten.delete(documentId);
-      const folder = join(dir, safe(documentId));
+      const folder = safe(documentId);
       const kept = new Set(next.records.map((r) => r.id));
       for (const [id, text] of next.contents) {
-        if (kept.has(id)) await atomicWrite(join(folder, `${safe(id)}.md`), text);
+        if (kept.has(id)) await files.write(`${folder}/${safe(id)}.md`, text);
       }
-      await atomicWrite(
-        join(dir, `${safe(documentId)}.json`),
+      await files.write(
+        `${safe(documentId)}.json`,
         `${JSON.stringify({ version: 1, records: next.records })}\n`,
       );
       const before = onDisk.get(documentId) ?? new Set<string>();
       onDisk.set(documentId, kept);
       for (const id of before) {
-        if (!kept.has(id)) await rm(join(folder, `${safe(id)}.md`), { force: true });
+        if (!kept.has(id)) await files.remove(`${folder}/${safe(id)}.md`);
       }
     });
   }
@@ -155,26 +145,26 @@ export function createFileVersionStore(
     async read(documentId, versionId) {
       const waiting = unwritten.get(documentId)?.contents.get(versionId);
       if (waiting !== undefined) return waiting;
-      const text = await readText(join(dir, safe(documentId), `${safe(versionId)}.md`));
+      const text = await readText(`${safe(documentId)}/${safe(versionId)}.md`);
       const was = [older(documentId), older(versionId)];
       if (text !== null || !was[0] || !was[1]) return text;
-      return readText(join(dir, was[0], `${was[1]}.md`));
+      return readText(`${was[0]}/${was[1]}.md`);
     },
 
     async save(documentId, records, contents) {
       await load(documentId);
-      const folder = join(dir, safe(documentId));
+      const folder = safe(documentId);
       if (records.length === 0) {
         timers.get(documentId)?.();
         timers.delete(documentId);
         unwritten.delete(documentId);
         await serial(documentId, async () => {
-          await rm(join(dir, `${safe(documentId)}.json`), { force: true });
-          await rm(folder, { recursive: true, force: true });
+          await files.remove(`${folder}.json`);
+          await files.remove(folder, { recursive: true });
           const was = older(documentId);
           if (was) {
-            await rm(join(dir, `${was}.json`), { force: true });
-            await rm(join(dir, was), { recursive: true, force: true });
+            await files.remove(`${was}.json`);
+            await files.remove(was, { recursive: true });
           }
         });
         cache.delete(documentId);

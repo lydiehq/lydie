@@ -45,7 +45,6 @@ export async function composeDesktop(
       platform: injected,
       backend,
       welcomeDocId: takeWelcome(info.scope.workspaceId),
-      local: null,
       services: {
         account,
         about,
@@ -75,7 +74,6 @@ export async function composeDesktop(
     backend,
     // The main process wrote it into a new, empty folder.
     welcomeDocId: backend.info.welcomeDocId ?? null,
-    local: null,
     services: {
       about,
       ...(vault ? { vault } : {}),

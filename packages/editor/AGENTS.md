@@ -111,6 +111,8 @@ Headless:
   `moveBlock("up" | "down")`, `activateBlock` (Notion's Mod-Enter), `insertColumns(count)` (2 to
   `MAX_COLUMNS` = 5 empty columns, in place of an empty paragraph or after the caret's top-level
   block; caret in the first).
+- `imageWidthOf(alias)`, `splitImageAlt(alt)`, `withImageWidth(alt, width)`: an image's width in
+  the file (`![[pic.png|300]]`, `![A cat|300](cat.png)`), from `@lydie/markdown/image-size`.
 - Columns (`columns.ts`, transforms on a Transaction, see "Columns" below): `dropBeside(tr, source,
 target)`, `moveBlocks(tr, source, insert)`, `canDropBeside(doc, source, target)`; the geometry
   (`column-layout.ts`, plain numbers): `sideHit(blocks, point)`, `columnShares(widths)` (from
@@ -191,8 +193,10 @@ React:
   `{ axis, actions: TableHandleAction[], onOpenChange }`; opening it selects the line and keeps
   the controls in place; plus "+" bars along the right and bottom edges, `.lydie-table-add`, that
   add a column or row at the end and put the caret in its first cell; positioned against the
-  editor's root, which is `relative`), `extensions`, `renderEmbed({ target, selected })`
-  (installs a React node view for `embed`; without it embeds show as source; a drag the browser
+  editor's root, which is `relative`), `extensions`, `renderEmbed({ target, selected, onTargetChange? })`
+  (installs a React node view for `embed`; without it embeds show as source; `onTargetChange(text)`
+  rewrites the text between the brackets, as resizing an image does with its `|300`, and is absent
+  when the editor is read-only; a drag the browser
   starts inside it, e.g. on an attachment's image, moves the embed as its block handle does:
   TipTap's node view keeps drag events from ProseMirror, so the browser's own drag used to drop
   a copy, an `image` with a `blob:` URL, beside it), `filterSlashItems(items,

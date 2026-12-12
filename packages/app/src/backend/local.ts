@@ -68,6 +68,9 @@ export type LocalBackend = Backend & {
   remoteAttachmentUrl(id: string): Promise<string | null>;
   // Called by the transport so remote subscribers see the same history state.
   readonly runtime: Runtime<Operations>;
+  // Resolves once every operation and layout save started so far has finished (the browser hands
+  // its workspace to another tab only then).
+  settled(): Promise<void>;
 };
 
 // Fans out the runtime's events port to listeners: pass `hub.port` as `createRuntime({ events })`.
@@ -173,6 +176,7 @@ const storeQueries: StoreBacked = {
       ...(p.includeDeleted ? { includeDeleted: true } : {}),
     }),
   "thread.list": (p) => queries.threads(p.documentId),
+  "favorite.list": (p) => queries.favorites(p.workspaceId),
   "database.list": (p) => queries.databases(p.workspaceId),
   "database.properties": (p) => queries.databaseProperties(p.databaseId),
   "database.templates": (p) => queries.databaseTemplates(p.databaseId),
@@ -361,26 +365,39 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
   const backend: LocalBackend = {
     info,
     runtime,
+    settled,
     ops: opsProxy(execute),
     newId: uuid,
     execute: execute as Backend["execute"],
     async transaction(label, fn, opOptions) {
-      const result = await runtime.transaction(
-        label,
-        (txOps) =>
-          fn(
-            opsProxy((id, input) => {
-              const [ns, method] = id.split(".") as [string, string];
-              const group = (txOps as unknown as Record<string, Record<string, unknown>>)[ns];
-              const call = group?.[method];
-              if (typeof call !== "function") {
-                throw new LydieError("unknown_operation", `Unknown operation: ${id}`);
-              }
-              return (call as (input: unknown) => Promise<unknown>)(input);
-            }),
-          ),
-        toExecuteOptions(opOptions),
-      );
+      const endPending =
+        opOptions?.history === false ? null : history.begin(opOptions?.scope ?? "default", label);
+      let settle!: () => void;
+      const running = new Promise<void>((resolve) => (settle = resolve));
+      inflight.add(running);
+      let result;
+      try {
+        result = await runtime.transaction(
+          label,
+          (txOps) =>
+            fn(
+              opsProxy((id, input) => {
+                const [ns, method] = id.split(".") as [string, string];
+                const group = (txOps as unknown as Record<string, Record<string, unknown>>)[ns];
+                const call = group?.[method];
+                if (typeof call !== "function") {
+                  throw new LydieError("unknown_operation", `Unknown operation: ${id}`);
+                }
+                return (call as (input: unknown) => Promise<unknown>)(input);
+              }),
+            ),
+          toExecuteOptions(opOptions),
+        );
+      } finally {
+        inflight.delete(running);
+        settle();
+        endPending?.();
+      }
       if (!options.events) signalChange();
       return result;
     },
@@ -504,7 +521,16 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
     },
     layouts: {
       load: (id) => store.layouts.load(id),
-      save: (id, layout) => store.layouts.save(id, layout),
+      save: (id, layout) => {
+        const saving = store.layouts.save(id, layout);
+        const done = saving.then(
+          () => {},
+          () => {},
+        );
+        inflight.add(done);
+        void done.then(() => inflight.delete(done));
+        return saving;
+      },
     },
     async close() {
       offEvents?.();

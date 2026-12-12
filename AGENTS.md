@@ -1,8 +1,8 @@
 # AGENTS.md - Lydie client (public repo)
 
 The open-source Lydie client: a writing app that works on a folder of Markdown files (local mode) or
-against a hosted workspace. Web and Electron from one React app. Licence: AGPL-3.0; the packages marked
-MIT below are MIT.
+against a hosted workspace. Web and Electron from one React app, and a phone app on the same core.
+Licence: AGPL-3.0; the packages marked MIT below are MIT.
 
 ## Packages
 
@@ -17,7 +17,7 @@ MIT below are MIT.
 | `@lydie/platform`                | Interface for fs, watch, dialogs, windows, menus, updater, secure storage. Types, small helpers.           | nothing internal                                                           |
 | `@lydie/plugin-api` (MIT)        | The public plugin surface.                                                                                 | contract, platform, ui, editor                                             |
 | `@lydie/app`                     | Plugin host: layout, routing, loader, command palette. No features of its own.                             | everything above                                                           |
-| `@lydie/bridge-fs`               | File bridge: folder ⇄ database. Node only.                                                                 | store, markdown, contract, runtime                                         |
+| `@lydie/bridge-fs`               | File bridge: folder ⇄ database. Node, and the browser (`/browser`).                                        | store, markdown, contract, runtime                                         |
 | `@lydie/sync`                    | Cloud sync peer.                                                                                           | contract, runtime, store, sdk                                              |
 | `@lydie/sdk` (MIT)               | Generated TypeScript client for the hosted API.                                                            | contract                                                                   |
 | `@lydie/connectors-sdk` (MIT)    | The `Connector` interface, the render kit (site Markdown, safe HTML) and the connector contract suite.     | contract, markdown                                                         |
@@ -27,6 +27,8 @@ MIT below are MIT.
 | `@lydie/mcp-local`, `@lydie/cli` | Local MCP server and CLI over the runtime.                                                                 | contract, runtime, store, bridge-fs (cli also mcp-local)                   |
 | `plugins/*`                      | Built-in features.                                                                                         | `@lydie/plugin-api` only                                                   |
 | `apps/web`, `apps/desktop`       | Thin shells implementing `@lydie/platform`.                                                                | every package above except cli (mcp-local: desktop only), plus `plugins/*` |
+| `apps/clipper`                   | Web clipper browser extension: saves a page to the hosted inbox (`inbox.capture`).                         | contract, markdown, editor, ui                                             |
+| `apps/mobile`                    | The phone app: native screens (Expo, React Native) over the shared core; the editor in a WebView.          | contract, runtime, store, markdown, sync, sdk, platform, editor            |
 
 The "May depend on" column is enforced by `scripts/check-boundaries.ts` (`bun run check:boundaries`),
 which is authoritative: change the table there first, then here.
@@ -80,7 +82,8 @@ version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
   are allowed by path in `.gitleaks.toml`.
 - Speed: the Linux jobs turn `fsync()` into a no-op (`eatmydata`; the runner is thrown away), the
   Windows jobs keep Defender's real-time scanning out of the workspace.
-- `web-e2e`: `apps/web` `test:e2e`, `test:e2e:links` and `test:e2e:try` in Chromium. The databases suites (performance
+- `web-e2e`: `apps/web` `test:e2e`, `test:e2e:links` and `test:e2e:try` in Chromium. `apps/clipper` `test:e2e` (the
+  extension loaded in Chromium). The databases suites (performance
   budgets) and `test:e2e:settings` (needs a hosted core) are not run.
 - `windows-tests`: the same tests as `checks` on Windows (`.gitattributes` gives every checkout
   LF, whatever `core.autocrlf` says).

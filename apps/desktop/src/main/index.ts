@@ -16,6 +16,7 @@ import { createAppLock } from "./app-lock-system.ts";
 import { registerDiagnosticsService } from "./diagnostics-service.ts";
 import { DownloadTracker } from "./downloads.ts";
 import { saveExportDialog } from "./export-dialog.ts";
+import { flatpakAppId } from "./flatpak.ts";
 import { registerHandlers } from "./handlers.ts";
 import { HostedManager } from "./hosted.ts";
 import { checkDownloadUrl, createOriginPolicy } from "./ipc-validation.ts";
@@ -72,8 +73,9 @@ if (process.platform === "win32") {
   app.setAppUserModelId(app.isPackaged ? "co.lydie.app" : "co.lydie.app.dev");
 }
 // Linux: the desktop file (electron-builder's `executableName` "lydie"), which the taskbar's icon
-// and `setAsDefaultProtocolClient` (xdg-settings) use.
-if (process.platform === "linux") app.setDesktopName("lydie.desktop");
+// and `setAsDefaultProtocolClient` (xdg-settings) use. Flatpak exports it under the app id.
+const flatpakId = process.platform === "linux" ? flatpakAppId() : null;
+if (process.platform === "linux") app.setDesktopName(`${flatpakId ?? "lydie"}.desktop`);
 
 registerAppScheme();
 
@@ -153,7 +155,8 @@ async function start() {
     if (openFolder) openFolder(path);
     else pendingFolders.push(path);
   });
-  if (app.isPackaged) {
+  // A Flatpak's exported desktop file declares the scheme; xdg-settings cannot reach the host.
+  if (app.isPackaged && !flatpakId) {
     // Windows starts `Lydie.exe -- "<link>"`: after `--` Chromium reads no switches, so a link
     // can never pass one.
     if (process.platform === "win32") {

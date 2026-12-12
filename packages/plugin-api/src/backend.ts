@@ -13,6 +13,7 @@ import type {
   DocumentAccess,
   DocumentBody,
   DocumentGrantRow,
+  Favorite,
   InputOf,
   OperationId,
   Operations,
@@ -131,6 +132,9 @@ export type LiveQueries = {
   // A document's threads and replies as stored (resolved ones included, deleted ones not), oldest
   // first: build `Thread`s with `assembleThreads`.
   "thread.list": { params: { documentId: string }; row: ThreadRow };
+  // The person's favorites, in the order added (trashed documents included). Synced in a hosted
+  // workspace; this device's elsewhere.
+  "favorite.list": { params: { workspaceId: string }; row: Favorite };
   // Zero or one row: the database's settings, live properties and views, in order (none when the
   // document is not a live database).
   "database.get": { params: { id: string }; row: DatabaseDefinition };

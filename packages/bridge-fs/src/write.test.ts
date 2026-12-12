@@ -167,6 +167,28 @@ describe("body and properties", () => {
 });
 
 describe("rename and move", () => {
+  test("a page moved after its first child was created takes the child's folder along", async () => {
+    const folder = fixtureVault({});
+    const vault = await openTestVault(folder);
+    const ops = vault.runtime.ops;
+    const ws = vault.workspaceId;
+    const projects = await ops.doc.create({ workspaceId: ws, title: "Projects" });
+    await ops.doc.create({
+      workspaceId: ws,
+      parentId: projects.id,
+      title: "Plan",
+      markdown: "p\n",
+    });
+    const ideas = await ops.doc.create({ workspaceId: ws, title: "Ideas", markdown: "i\n" });
+    await ops.doc.move({ id: projects.id, parentId: ideas.id });
+    await vault.bridge.idle();
+    expect(Object.keys(snapshot(folder)).sort()).toEqual([
+      "Ideas.md",
+      "Ideas/Projects.md",
+      "Ideas/Projects/Plan.md",
+    ]);
+  });
+
   test("rename rewrites only the link bytes in other files", async () => {
     const folder = fixtureVault({
       "Target.md": "t\n",

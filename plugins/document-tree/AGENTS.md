@@ -61,10 +61,13 @@ Favorites (`favorites.ts`, `Favorites.tsx`): "Add to favorites" / "Remove from f
 Home's, the page's •••), and the document-scoped command `document-tree.toggleFavorite` (same id,
 so the palette lists it once, titled by state through its `paletteTitle`). For a selection of
 several (its `many`) it is "Add N documents to favorites", or "Remove N documents from favorites"
-when every one is a favorite already; it changes them in one write (`setAll`) and says so in a
-toast. They are kept per device and
-workspace in `app.storage` (key `favorites:<workspaceId>`, in the order added), not
-synced, so there is no operation behind them. The "Favorites" sidebar section (order 9, above the
+when every one is a favorite already; it changes them as one undo step (`setAll`) and says so in a
+toast. They are the contract's
+`favorite.add` / `favorite.remove` (on the window's undo scope), read through the live query
+`favorite.list` (in the order added): synced per person in a hosted workspace, on this device
+elsewhere. `favoritesOf(app)` keeps that query running for the app's life, so menus read `has` at
+once. Favorites kept in `app.storage` before (`favorites:<workspaceId>`, also what a hand-off used
+to copy) are added once, after a hosted window's first sync, and the key removed. The "Favorites" sidebar section (order 9, above the
 documents; its title is the sidebar's) lists the ones that are live documents (a trashed one is left out and returns when
 restored) and renders nothing while there are none, which hides the title too. A row opens like a tree row, shows a star on
 hover that removes it, and has its own context menu. Tests: `favorites.test.ts`.

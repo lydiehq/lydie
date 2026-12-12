@@ -8,7 +8,7 @@ export {
 } from "./extensions";
 export type { LydieExtensionsOptions, LydieMarkName, LydieNodeName } from "./extensions";
 export { getLydieSchema } from "./schema";
-export { parseHtml } from "./html";
+export { htmlToMarkdown, parseHtml } from "./html";
 export { describeSchema } from "./schema-description";
 export type { NodeDescription } from "./schema-description";
 export { contentLineStart } from "./content-layout";
@@ -17,6 +17,7 @@ export { Callout, calloutLabel, parseFold } from "./extensions/callout";
 export { changedRanges, changedTextblocks } from "./extensions/changed-ranges";
 export type { CalloutAttrs, CalloutFold } from "./extensions/callout";
 export { columnShares, resizeColumns, sideHit } from "./extensions/column-layout";
+export { imageWidthOf, splitImageAlt, withImageWidth } from "@lydie/markdown/image-size";
 export type { Box, LayoutBlock, Side, SideHit } from "./extensions/column-layout";
 export { columnsStacked, setColumnsStacked, STACK_BELOW_REM } from "./extensions/column-resize";
 export {

@@ -66,11 +66,11 @@ import type {
   RefObject,
 } from "react";
 
-import { useAgentRows } from "../AgentRun.tsx";
 import { useViewContext } from "../context.tsx";
 import type { CreateRowOp } from "../context.tsx";
 import { useFilterUi } from "../filter-ui.tsx";
 import { scrollParent, shownOf } from "../flow-scroll.ts";
+import { scrolledBehind, scrollerOf, usePageScroll } from "../page-scroll.tsx";
 import { inTextField, isMenuKey, pointBelow, useRowMenu } from "../row-menu.tsx";
 import type { MenuRow } from "../row-menu.tsx";
 import { PLACEHOLDERS } from "../skeleton.tsx";
@@ -154,7 +154,10 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   const members = useMembers();
   const [store] = useState(createGridStore);
   const gridId = `g${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
-  const scroller = useRef<HTMLDivElement>(null);
+  // The grid: what takes focus, and what scrolls where the table scrolls inside itself.
+  const grid = useRef<HTMLDivElement>(null);
+  // On a collection's own page the table scrolls with the page instead.
+  const page = usePageScroll();
   // In a page (`flow`): what scrolls the table up and down.
   const outer = useRef<HTMLElement | null>(null);
   // A row drag's ghost and the pointer it follows.
@@ -266,7 +269,6 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     (a, b) => a.offset === b.offset && a.limit === b.limit,
   );
   const result = useDatabaseView({ ...params, window: win });
-  useAgentRows(result.rows);
   useLayoutEffect(() => {
     if (result.isLoading) return;
     setShape((s) =>
@@ -291,29 +293,47 @@ export function TableView({ flow = false }: { flow?: boolean }) {
 
   // ---- Viewport and geometry
 
+  const scrollEl = (): HTMLElement | null => (page ? scrollerOf(page) : grid.current);
+
+  // On the page, the table's viewport is what there is of it under the bar of views.
   const readScroll = (): Scroll => {
-    const el = scroller.current;
-    if (flow && el) {
-      return {
-        ...shownOf(el, outer.current),
-        left: el.scrollLeft,
-        width: viewportSize.current.width,
-      };
-    }
-    return {
-      top: el?.scrollTop ?? 0,
-      left: el?.scrollLeft ?? 0,
-      width: viewportSize.current.width,
-      height: viewportSize.current.height,
-    };
+    const el = scrollEl();
+    const { width, height } = viewportSize.current;
+    const left = el?.scrollLeft ?? 0;
+    if (page) return { ...scrolledBehind(page, content.current), left, width };
+    if (flow && el) return { ...shownOf(el, outer.current), left, width };
+    return { top: el?.scrollTop ?? 0, left, width, height };
+  };
+
+  // Where that viewport is in the window.
+  const viewportBox = (): DOMRect => {
+    const el = scrollEl()!;
+    const box = el.getBoundingClientRect();
+    if (!page || !content.current || !page.bar.current) return box;
+    const top = Math.max(
+      content.current.getBoundingClientRect().top,
+      page.bar.current.getBoundingClientRect().bottom,
+    );
+    return new DOMRect(box.left, top, el.clientWidth, box.top + el.clientHeight - top);
   };
 
   useLayoutEffect(() => {
     store.setGeometry(geometry, readScroll());
   });
 
+  // At most one window update per frame, in the frame's animation callbacks (rendering inside
+  // every scroll event measured slower: p95 frame 21 ms against 17 ms).
+  const scrollFrame = useRef(0);
+  const onScroll = () => {
+    if (scrollFrame.current) return;
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = 0;
+      store.scrolled(readScroll());
+    });
+  };
+
   useLayoutEffect(() => {
-    const el = scroller.current;
+    const el = scrollEl();
     if (!el) return;
     const measure = () => {
       viewportSize.current = { width: el.clientWidth, height: el.clientHeight };
@@ -324,9 +344,17 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     if (outer.current) observer.observe(outer.current);
-    return () => observer.disconnect();
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- readScroll reads refs only
-  }, [store, flow]);
+    // In a page the grid scrolls only sideways, the page around it up and down.
+    const scrolling = outer.current ? [el, outer.current] : [el];
+    for (const target of scrolling) target.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      observer.disconnect();
+      for (const target of scrolling) target.removeEventListener("scroll", onScroll);
+      cancelAnimationFrame(scrollFrame.current);
+      scrollFrame.current = 0;
+    };
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- these read refs only
+  }, [store, page, flow]);
 
   useLayoutEffect(() => {
     const el = insetProbe.current;
@@ -341,7 +369,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   // The grid keeps focus; assistive technology follows the active cell.
   useEffect(() => {
     const update = () => {
-      const el = scroller.current;
+      const el = grid.current;
       const s = store.getState();
       if (!el) return;
       if (s.selection)
@@ -355,33 +383,15 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     return store.subscribe(update);
   }, [store, gridId]);
 
-  // At most one window update per frame, in the frame's animation callbacks (rendering inside
-  // every scroll event measured slower: p95 frame 21 ms against 17 ms).
-  const scrollFrame = useRef(0);
-  const onScroll = () => {
-    if (scrollFrame.current) return;
-    scrollFrame.current = requestAnimationFrame(() => {
-      scrollFrame.current = 0;
-      store.scrolled(readScroll());
-    });
-  };
-  useEffect(() => () => cancelAnimationFrame(scrollFrame.current), []);
-  // The page's scrolling moves the window too.
-  useEffect(() => {
-    const el = outer.current;
-    if (!flow || !el) return;
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => el.removeEventListener("scroll", onScroll);
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- onScroll reads refs and the store only
-  }, [flow, store]);
-
   function reveal(cell: Cell) {
-    const el = scroller.current;
-    const from = readScroll();
-    const target = store.revealTarget(cell, from);
+    const el = scrollEl();
+    const scroll = readScroll();
+    // What the page's title leaves of the viewport.
+    if (page) scroll.height = viewportBox().height;
+    const target = store.revealTarget(cell, scroll);
     if (!el || !target) return;
-    if (flow) outer.current?.scrollBy({ top: target.top - from.top });
-    else el.scrollTop = target.top;
+    if (flow) outer.current?.scrollBy({ top: target.top - scroll.top });
+    else el.scrollTop += target.top - scroll.top;
     el.scrollLeft = target.left;
     // Render the new window now, not at the next scroll event.
     store.scrolled(readScroll());
@@ -807,7 +817,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     store.dispatch({ type: "endEdit" });
     rescueUntil.current = performance.now() + 250;
     // Back to the grid, also after the popover's own focus restore (it has no focusable trigger).
-    const refocus = () => scroller.current?.focus({ preventScroll: true });
+    const refocus = () => grid.current?.focus({ preventScroll: true });
     refocus();
     const check = () => {
       const active = document.activeElement;
@@ -827,14 +837,14 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     rescued = false,
   ) => {
     const state = store.getState();
-    if (state.mode.kind === "editing" || (!rescued && event.target !== scroller.current)) return;
+    if (state.mode.kind === "editing" || (!rescued && event.target !== grid.current)) return;
     if (isMenuKey(event)) {
       const focus = state.selection?.focus;
       const rows = focus ? menuRows(focus.row) : [];
       if (!focus || rows.length === 0) return;
       event.preventDefault();
       const cell = document.getElementById(cellId(gridId, focus.row, focus.col));
-      rowMenu.open(rows, pointBelow(cell ?? scroller.current!));
+      rowMenu.open(rows, pointBelow(cell ?? grid.current!));
       return;
     }
     const command = keyCommand(event, state, {
@@ -908,7 +918,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
       if (performance.now() > rescueUntil.current || event.defaultPrevented) return;
       const active = document.activeElement;
       if (active && active !== document.body) return;
-      scroller.current?.focus({ preventScroll: true });
+      grid.current?.focus({ preventScroll: true });
       rescueKey.current(event, true);
     };
     document.addEventListener("keydown", listener, true);
@@ -919,8 +929,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
 
   const onCopy = (event: ClipboardEvent<HTMLDivElement>, cut = false) => {
     const state = store.getState();
-    if (state.mode.kind === "editing" || !state.selection || event.target !== scroller.current)
-      return;
+    if (state.mode.kind === "editing" || !state.selection || event.target !== grid.current) return;
     event.preventDefault();
     const selection = state.selection;
     const rect = rectOf(selection);
@@ -951,7 +960,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     // A view without pages has no cell to select: a paste there starts at its first cell.
     const selection =
       state.selection ?? (!shape.pending && shape.total === 0 ? single({ row: 0, col: 0 }) : null);
-    if (state.mode.kind === "editing" || !selection || event.target !== scroller.current) return;
+    if (state.mode.kind === "editing" || !selection || event.target !== grid.current) return;
     event.preventDefault();
     const matrix = clipboardMatrix({
       html: event.clipboardData.getData("text/html"),
@@ -962,11 +971,11 @@ export function TableView({ flow = false }: { flow?: boolean }) {
 
   // ---- Pointer gestures (positions from the geometry, not from the cells)
 
-  // In a page the grid's box is the whole table and moves with the page: read where it is now,
-  // and nothing of it is scrolled away inside it.
+  // Embedded in a page (`flow`) the grid's box is the whole table and moves with the page: read
+  // where it is now, and nothing of it is scrolled away inside it.
   const hitAt = (clientX: number, clientY: number, box: DOMRect) => {
     if (!flow) return hitTest(geometry, clientX - box.left, clientY - box.top, readScroll());
-    const at = scroller.current?.getBoundingClientRect() ?? box;
+    const at = grid.current?.getBoundingClientRect() ?? box;
     return hitTest(geometry, clientX - at.left, clientY - at.top, { ...readScroll(), top: 0 });
   };
 
@@ -975,18 +984,21 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     onMove: (event: PointerEvent, box: DOMRect) => void,
     onUp: (event: PointerEvent) => void,
   ) {
-    const el = scroller.current;
+    const el = scrollEl();
     if (!el) return;
-    const box = el.getBoundingClientRect();
     const move = (event: PointerEvent) => {
+      // Read each time: the page may scroll its title away under the drag.
+      const box = viewportBox();
       if (flow) {
-        const page = outer.current;
-        const edge = page?.getBoundingClientRect();
-        if (page && edge && event.clientY < edge.top + EDGE) page.scrollTop -= rowHeight;
-        else if (page && edge && event.clientY > edge.bottom - EDGE) page.scrollTop += rowHeight;
-      } else if (event.clientY < box.top + HEADER) el.scrollTop -= rowHeight;
+        const around = outer.current;
+        const edge = around?.getBoundingClientRect();
+        if (around && edge && event.clientY < edge.top + EDGE) around.scrollTop -= rowHeight;
+        else if (around && edge && event.clientY > edge.bottom - EDGE)
+          around.scrollTop += rowHeight;
+      } else if (event.clientY < box.top + HEADER)
+        el.scrollTop -= Math.min(rowHeight, readScroll().top);
       else if (event.clientY > box.bottom - FOOTER) el.scrollTop += rowHeight;
-      onMove(event, flow ? el.getBoundingClientRect() : box);
+      onMove(event, box);
     };
     const up = (event: PointerEvent) => {
       window.removeEventListener("pointermove", move);
@@ -1019,12 +1031,12 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     if (event.button !== 0) return;
     const el = event.target as HTMLElement;
     if (el.closest("[role=columnheader], [data-fill-handle], [data-resize-handle]")) return;
-    const box = scroller.current!.getBoundingClientRect();
+    const box = viewportBox();
     const hit = hitAt(event.clientX, event.clientY, box);
     if (el.closest("[data-drag-handle]") && hit.row >= 0) {
       event.preventDefault();
       ghostAt.current = { x: event.clientX, y: event.clientY };
-      startRowDrag(hit.row, box);
+      startRowDrag(hit.row);
       return;
     }
     if (el.closest("[data-row-select]") && hit.row >= 0) {
@@ -1034,7 +1046,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     }
     if (el.closest("a,button,input") || hit.row < 0) return;
     event.preventDefault();
-    scroller.current?.focus({ preventScroll: true });
+    grid.current?.focus({ preventScroll: true });
     const state = store.getState();
     if (hit.col === -1) {
       // The gutter: whole rows.
@@ -1060,12 +1072,12 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     );
   };
 
-  function startRowDrag(row: number, box: DOMRect) {
+  function startRowDrag(row: number) {
     store.dispatch({ type: "startRowDrag", row });
     if (store.getState().mode.kind !== "rowDragging") return;
     const restoreCursor = grabCursor();
     track(
-      (move) => {
+      (move, box) => {
         ghostAt.current = { x: move.clientX, y: move.clientY };
         // Moved here, not through React: the ghost follows every pointer event.
         if (ghost.current) ghost.current.style.transform = ghostTransform(ghostAt.current);
@@ -1121,7 +1133,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
       // Whole columns; the property menu stays closed.
       event.preventDefault();
       event.stopPropagation();
-      scroller.current?.focus({ preventScroll: true });
+      grid.current?.focus({ preventScroll: true });
       const anchor = event.shiftKey && state.selection ? state.selection.anchor.col : col;
       store.dispatch({ type: "select", selection: columnsSelection(anchor, col, state.size) });
       return;
@@ -1245,7 +1257,11 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   // ---- Render
 
   if (result.error && result.rows.length === 0) {
-    return <ErrorState title="Could not load this view" error={result.error} />;
+    return (
+      <div className="w-[var(--page-width)]">
+        <ErrorState title="Could not load this view" error={result.error} />
+      </div>
+    );
   }
 
   const widths: Record<string, string> = {
@@ -1256,7 +1272,10 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   const spacerFor = (colStart: number) => spacerBefore(geometry, Math.max(colStart, FROZEN));
 
   return (
-    <div className="relative flex min-h-0 grow flex-col" data-testid="table-view">
+    <div
+      className={`relative flex grow flex-col ${page ? "" : "min-h-0"}`}
+      data-testid="table-view"
+    >
       <div
         ref={insetProbe}
         aria-hidden
@@ -1267,7 +1286,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
       <RowGhost store={store} rowAt={rowAt} at={ghostAt} ghost={ghost} />
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a grid takes focus to navigate its cells */}
       <div
-        ref={scroller}
+        ref={grid}
         role="grid"
         aria-label="Table"
         aria-rowcount={aria.count}
@@ -1275,14 +1294,13 @@ export function TableView({ flow = false }: { flow?: boolean }) {
         aria-multiselectable
         aria-busy={shape.pending}
         tabIndex={0}
-        onScroll={onScroll}
         // A popover that closes gives focus back to where it opened from: keep it on the grid.
         onFocus={(event) => {
           if (
-            event.target !== scroller.current &&
+            event.target !== grid.current &&
             (event.target as HTMLElement).hasAttribute("data-cell")
           )
-            scroller.current?.focus({ preventScroll: true });
+            grid.current?.focus({ preventScroll: true });
         }}
         onKeyDown={onKeyDown}
         onCopy={onCopy}
@@ -1291,7 +1309,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
         onPointerDown={onPointerDown}
         onClick={onClick}
         onContextMenu={onContextMenu}
-        className={`relative outline-none ${flow ? "overflow-x-auto overflow-y-hidden" : "min-h-0 grow overflow-auto"}`}
+        className={`relative outline-none ${flow ? "overflow-x-auto overflow-y-hidden" : page ? "grow" : "min-h-0 grow overflow-auto"}`}
       >
         <div
           ref={content}

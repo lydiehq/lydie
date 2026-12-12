@@ -77,7 +77,9 @@ LiveQueries: "doc.children" | "doc.tree" | "doc.get" | "doc.search" | "doc.backl
   "workspace.members" ({ workspaceId } → WorkspaceMemberRow, hosted only) |
   "database.properties" ({ databaseId } → DatabaseProperty; works without the database row: a shared row) |
   "database.templates" ({ databaseId } → Document: its page templates in order, live ones only) |
-  "doc.links" ({ id } → OutgoingLink: the document's links as written, `target` the live document or null)
+  "doc.links" ({ id } → OutgoingLink: the document's links as written, `target` the live document or null) |
+  "favorite.list" ({ workspaceId } → Favorite { id, workspaceId, documentId, createdAt }: the
+    person's favorites in the order added, trashed documents included; synced per person when hosted)
 LiveState<T> = { data: readonly T[]; isLoading; error }   // unchanged rows keep identity
 BackendStatus = { sync: "local-only" | "signed-out" | "auth-expired" | "offline" | "connecting" |
   "syncing" | "synced" | "error"; pendingOperations; pendingUploads; conflicts; lastSyncedAt; error;
@@ -140,21 +142,18 @@ DocumentMenuItemDef { id, label /* or (doc) => label, read when a menu opens: do
 //   follows "New document inside" in a list's menu),
 DocumentSelection { docs /* in the list's order */, top /* not inside another selected one */,
   scope? /* the list's tab's undo scope */, clear() }   // two or more documents selected in a list
-LinkRendererDef { id, kind: "link" | "embed" | "preview", match(target), component({ target, sourceId? }) },
+LinkRendererDef { id, kind: "link" | "embed" | "preview", match(target), component({ target, sourceId?, onTargetChange? }) },
 EditorContributions { extensions?, slashItems? (array or getter), overlay?({ editor, docId, tabId }) }
 DocumentSlotDef { id, slot: "actions" | "top" | "header" | "body", order?, component({ docId, tab, fallback }) }
 //   inside the doc view: actions at the right of the top bar, before the ••• menu (Share); top slots above the title, header slots under it (properties); body slots replace the
 //   editor and chain (return `fallback` for documents a slot does not handle, e.g. non-databases).
 //   The doc view renders them with <DocumentSlots slot docId tab? fallback? />.
-useDocumentHead() → DocumentHead { collapsed, setCollapsed(collapsed) } | null   // (src/document-head.tsx)
-//   the doc view's head (cover, icon, title, "top" and "header" slots), for a body slot to fold
-//   away so the body gets the tab. Provided by the doc view (`DocumentHeadProvider`) only where
-//   the page does not scroll and its body fills it (a collection's own page: the views scroll
-//   inside); null elsewhere, and the slot lays itself out as a page of text. The state is the
-//   view's (per tab, kept with the tab, unfolded for a page opened anew); the slot only asks.
-//   Whatever moves with the head (the body's own part of it, a title that takes its place) uses
-//   DOCUMENT_HEAD_TRANSITION (classes: 240 ms ease-out, none with reduced motion) /
-//   DOCUMENT_HEAD_TRANSITION_MS, so they move as one.
+useDocumentScroller() → RefObject<HTMLElement | null> | null   // (src/document-scroller.tsx)
+//   the doc view's scroll container, for a body slot whose content scrolls with the page in both
+//   directions instead of inside itself. Provided (`DocumentScrollerProvider`) only where the doc
+//   view is laid out for it (a collection's own page): the container is a size container
+//   (`100cqw`/`100cqh`: the room it shows) and its content as wide as its widest part, so a part
+//   that stays put sideways is DOCUMENT_PINNED_X. Null elsewhere: the slot scrolls inside itself.
 AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, side?, state?,
   after? /* a page being created: the open waits for it, dropped if it fails */,
   focus? /* split only; false: the pane it was opened from stays the focused one */ }),

@@ -7,16 +7,16 @@
 // The bridge keeps the invariant that every document whose id differs from what 2–3 give is listed
 // in the sidecar (a pristine note Lydie renamed, a copy that duplicated another note's `id:`).
 // Rebuilding the index from the folder therefore gives every document the same id again.
-import { createHash } from "node:crypto";
-
 import { hashSpelling, uuidFromBits } from "@lydie/contract";
+
+import { sha256Bytes } from "./hash.ts";
 
 // 128 bits from a hash of the key: three of the first byte, then the bytes after it (the layout
 // ids had as ULIDs, so a note keeps the id it was given then).
 export function deriveId(workspaceId: string, key: string, attempt = 0): string {
-  const digest = createHash("sha256")
-    .update(`${hashSpelling(workspaceId)}\u0000${key.normalize("NFC")}\u0000${attempt}`)
-    .digest();
+  const digest = sha256Bytes(
+    `${hashSpelling(workspaceId)}\u0000${key.normalize("NFC")}\u0000${attempt}`,
+  );
   let bits = BigInt(digest[0]! & 7);
   for (let i = 1; i <= 16; i++) bits = (bits << 8n) | BigInt(digest[i]!);
   return uuidFromBits(bits >> 3n);

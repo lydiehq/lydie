@@ -170,7 +170,8 @@ function Search({
           onSearch("");
           setOpen(false);
         }}
-        className={`w-full pl-7 transition-[opacity,visibility] duration-150 motion-reduce:transition-none ${expanded ? "" : "invisible opacity-0"}`}
+        // Visible at once when it opens: a field still fading in from `invisible` takes no focus.
+        className={`w-full pl-7 duration-150 motion-reduce:transition-none ${expanded ? "transition-opacity" : "invisible opacity-0 transition-[opacity,visibility]"}`}
       />
       {expanded ? (
         <Search2Regular

@@ -395,13 +395,15 @@ describe("spreadsheet gestures", () => {
   const gridCell = (rowIndex: number, col: number) =>
     grid().locator("[role=row][data-row-id]").nth(rowIndex).locator(`[data-cell][data-c="${col}"]`);
 
+  // A collection's table scrolls with its page.
   async function scrollGridTo(left: number) {
-    await grid().evaluate((el, left) => {
-      el.scrollTop = 0;
-      el.scrollLeft = left;
-    }, left);
+    await grid().evaluate((el, left) => el.closest("[data-scroll-root]")!.scrollTo(left, 0), left);
     await until(
-      () => grid().evaluate((el, left) => Math.abs(el.scrollLeft - left) < 1, left),
+      () =>
+        grid().evaluate(
+          (el, left) => Math.abs(el.closest("[data-scroll-root]")!.scrollLeft - left) < 1,
+          left,
+        ),
       3000,
       `scrolled to ${left}`,
     );
@@ -463,7 +465,7 @@ describe("spreadsheet gestures", () => {
     const before = await measure();
     await scrollGridTo(600);
     const after = await measure();
-    // The scroller spans the page; names line up with the title; scrolled, cells pass it.
+    // The table spans the page; names line up with the title; scrolled, cells pass it.
     // (A collection's page is full width: the title is 3rem in, the table's gutter before it.)
     expect(before.gridLeft).toBeLessThan(before.titleLeft - 40);
     expect(Math.abs(before.nameLeft - before.titleLeft)).toBeLessThan(5);
@@ -977,10 +979,12 @@ describe("one way in", () => {
       docId,
     );
     await page.waitForTimeout(600);
-    // Nothing in the page's menu turns it into a collection.
+    // Nothing in the page's menu turns it into a collection; it only makes a new one inside.
     await focused().getByRole("button", { name: "Page options" }).click();
     await page.getByRole("menu").waitFor();
-    expect(await page.getByRole("menuitem", { name: /collection/i }).count()).toBe(0);
+    expect(await texts(page.getByRole("menuitem", { name: /collection/i }))).toEqual([
+      "New collection inside",
+    ]);
     await page.keyboard.press("Escape");
 
     await api(
@@ -1009,9 +1013,9 @@ describe("one way in", () => {
 });
 
 describe("the collection page's head", () => {
-  // LYD-489: the page fills the tab; scrolling a view folds the title, decor and description
-  // away, and the collection's name in the bar of views (or a pull past the top) unfolds them.
-  test("folds as a view scrolls, unfolds from its name", async () => {
+  // The page scrolls as one: the title and description leave with the rows, the bar of views is
+  // pinned, and nothing is resized on the way (a resized scroller makes the scrollbar jump).
+  test("scrolls away with the rows; the bar of views stays, with the collection's name", async () => {
     const id = await api<string>(
       `async (host) => {
         const ops = host.backend.ops;
@@ -1020,6 +1024,7 @@ describe("the collection page's head", () => {
         const databaseId = d.database.id;
         const rows = Array.from({ length: 150 }, (_, i) => ({ title: "Item " + String(i + 1).padStart(3, "0") }));
         await ops.database.writeRows({ databaseId, rows });
+        await ops.database.createView({ databaseId, name: "Lines", type: "list" });
         await ops.doc.updateBody({ id: databaseId, markdown: "What the list is for." });
         host.app.openDoc(databaseId);
         return databaseId;
@@ -1027,42 +1032,66 @@ describe("the collection page's head", () => {
     );
     await rowNamed("Item 001").waitFor();
     const view = focused().locator(`[data-testid=doc-view][data-doc-id="${id}"]`);
-    const folded = focused().locator("[data-testid=doc-view][data-head-collapsed]");
-    const name = focused().getByTestId("folded-title").getByRole("button");
-    await focused()
-      .getByTestId("collection-description")
-      .getByText("What the list is for.")
-      .waitFor();
-    // The page itself does not scroll: the views fill it and scroll inside.
-    const before = (await grid().boundingBox())!;
-    const tab = (await view.boundingBox())!;
-    expect(Math.abs(before.y + before.height - (tab.y + tab.height))).toBeLessThan(48);
-    expect(await folded.count()).toBe(0);
+    const scroller = view.locator("[data-scroll-root]");
+    const bar = view.getByTestId("views-bar");
+    const name = view.locator("[data-testid=folded-title][data-pinned]").getByRole("button");
+    await view.getByTestId("collection-description").getByText("What the list is for.").waitFor();
+    const sizes = () =>
+      scroller.evaluate((el) => ({
+        top: el.scrollTop,
+        height: el.clientHeight,
+        content: el.scrollHeight,
+      }));
+    const page0 = (await scroller.boundingBox())!;
+    const bar0 = (await bar.boundingBox())!;
+    const row0 = (await rowNamed("Item 004").boundingBox())!;
+    const before = await sizes();
+    expect(await name.count()).toBe(0);
 
-    // A wheel down in the table folds the head; the table grows into the room.
-    await page.mouse.move(before.x + 200, before.y + 200);
-    await page.mouse.wheel(0, 300);
-    await folded.waitFor();
-    const head = focused().locator("[data-doc-head]");
-    await until(async () => (await head.boundingBox())!.height < 1, 3000, "title folded");
+    // A small wheel moves the title, the bar and the rows alike, by as much.
+    await page.mouse.move(page0.x + 300, page0.y + page0.height - 100);
+    await page.mouse.wheel(0, 30);
+    await until(async () => (await sizes()).top === 30, 3000, "scrolled");
+    expect((await bar.boundingBox())!.y).toBeCloseTo(bar0.y - 30, 0);
+    expect((await rowNamed("Item 004").boundingBox())!.y).toBeCloseTo(row0.y - 30, 0);
+
+    // Further down the bar is pinned under the page's, with the collection's name in it.
+    await page.mouse.wheel(0, 600);
     await name.filter({ hasText: "Long list" }).waitFor();
-    await page.waitForTimeout(400);
-    const after = (await grid().boundingBox())!;
-    expect(after.y).toBeLessThan(before.y - 40);
-    await page.screenshot({ path: "/tmp/lydie-databases-e2e-head-folded.png" });
+    expect((await bar.boundingBox())!.y).toBeCloseTo(page0.y, 0);
+    const after = await sizes();
+    expect({ ...after, top: 0 }).toEqual({ ...before, top: 0 });
 
     // The very last page can be scrolled to.
-    for (let i = 0; i < 30; i++) await page.mouse.wheel(0, 3000);
+    await page.mouse.wheel(0, 100000);
     await rowNamed("Item 150").waitFor();
     const last = (await rowNamed("Item 150").boundingBox())!;
-    expect(last.y + last.height).toBeLessThanOrEqual(after.y + after.height + 1);
+    expect(last.y + last.height).toBeLessThanOrEqual(page0.y + page0.height + 1);
 
-    // The name in the bar unfolds it, and the place in the table stays.
+    // Another view starts at its own top, and the bar stays where it is.
+    await view.getByRole("tab", { name: "Lines" }).click();
+    const line = view.getByRole("listitem").filter({ hasText: "Item 001" });
+    await line.waitFor();
+    expect((await bar.boundingBox())!.y).toBeCloseTo(page0.y, 0);
+    expect((await line.boundingBox())!.y).toBeGreaterThanOrEqual(page0.y + 30);
+    // So does a view with less in it than fits.
+    await view.getByRole("tab", { name: "Table" }).click();
+    await view.getByRole("button", { name: "Search this view" }).click();
+    await page.keyboard.type("Item 077");
+    await until(
+      async () => (await view.locator("[role=row][data-row-id]").count()) === 1,
+      3000,
+      "searched",
+    );
+    expect((await bar.boundingBox())!.y).toBeCloseTo(page0.y, 0);
+    await page.keyboard.press("Escape");
+    await page.screenshot({ path: "/tmp/lydie-databases-e2e-head-pinned.png" });
+
+    // The name in the bar goes back up to the title.
     await name.click();
-    await until(async () => (await folded.count()) === 0, 3000, "unfolded by the name");
-    await until(async () => (await head.boundingBox())!.height > 30, 3000, "title back");
-    await rowNamed("Item 150").waitFor();
-    await page.screenshot({ path: "/tmp/lydie-databases-e2e-head-unfolded.png" });
+    await until(async () => (await sizes()).top === 0, 3000, "back at the top");
+    expect((await bar.boundingBox())!.y).toBeCloseTo(bar0.y, 0);
+    await until(async () => (await name.count()) === 0, 3000, "the name has left the bar");
   });
 });
 

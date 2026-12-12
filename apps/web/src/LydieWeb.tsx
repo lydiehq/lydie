@@ -22,9 +22,13 @@ const StorageRecovery = lazy(() =>
   import("./StorageRecovery.tsx").then((m) => ({ default: m.StorageRecovery })),
 );
 
-// `instanceof` would import the driver for its class.
+// A database that cannot be opened, or one whose notes could not be moved into their folder
+// (`FolderMoveError`): both offer a copy of it. `instanceof` would import the driver for its class.
 function isStoreOpenError(error: unknown): error is WebStoreOpenError {
-  return error instanceof Error && error.name === "WebStoreOpenError";
+  return (
+    error instanceof Error &&
+    (error.name === "WebStoreOpenError" || error.name === "FolderMoveError")
+  );
 }
 
 type Boot =

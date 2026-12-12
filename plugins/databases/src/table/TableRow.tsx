@@ -18,9 +18,9 @@ import {
 import { memo, useState } from "react";
 import type { ReactNode } from "react";
 
-import { FRESH_ROW, useFreshRow, useFreshStyle } from "../AgentRun.tsx";
 import { useCoarsePointer } from "../coarse-pointer.ts";
 import { useViewContext } from "../context.tsx";
+import { FRESH_ROW, useFreshRow, useFreshStyle } from "../fresh-row.ts";
 import { barShare, barWidth } from "../skeleton.tsx";
 import type { Column } from "../view-model.ts";
 

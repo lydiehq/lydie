@@ -255,6 +255,12 @@ export const MIGRATIONS: readonly Migration[] = [
       );
     },
   },
+  {
+    version: 13,
+    // `favorites` is a PowerSync table (no SQL); bumped for the same reason as 10.
+    name: "favorites: a person's favorite documents",
+    async up() {},
+  },
 ];
 
 // Plain tables that name ids (the derived ones are rebuilt instead).

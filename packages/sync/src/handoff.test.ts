@@ -66,6 +66,50 @@ describe("hand-off", () => {
     return { store, blob, top, child, binned };
   }
 
+  test("favorites move too, in order, before anything is trashed", async () => {
+    const { store, blob, top, binned } = await source();
+    await store.ports.db.write(async (tx) => {
+      for (const [id, documentId] of [
+        ["0192b5a5-3234-7574-0000-000000000001", binned.id],
+        ["0192b5a5-3234-7574-0000-000000000002", top.id],
+      ] as const) {
+        await tx.favorites!.insert({
+          id,
+          workspaceId: "local-ws",
+          documentId,
+          createdAt: new Date().toISOString(),
+        });
+      }
+    });
+    const core = createFakeCore();
+    const api = createApiClient({
+      baseUrl: "http://core.test",
+      token: () => "token-1",
+      fetch: core.fetch,
+    });
+    const target = {
+      api,
+      userId: "user-1",
+      workspaceId: "hosted-ws",
+      teamspaceId: "ts-1",
+      version: "2026-11-12",
+    };
+    const plan = await planHandoff({ store, workspaceId: "local-ws", blob }, target, {
+      bodies: false,
+    });
+    expect(plan.favorites.map((f) => f.documentId)).toEqual([binned.id, top.id]);
+    expect((await runHandoff(plan)).ok).toBe(true);
+    const order = core.applied.map((e) => {
+      const input = e.input as { id?: string; documentId?: string };
+      return `${e.operation}:${e.operation === "favorite.add" ? input.documentId : input.id}`;
+    });
+    expect(order.slice(-3)).toEqual([
+      `favorite.add:${binned.id}`,
+      `favorite.add:${top.id}`,
+      `doc.delete:${binned.id}`,
+    ]);
+  });
+
   test("plans, uploads parents first with ids and trash state, and is idempotent", async () => {
     const { store, blob, top, child, binned } = await source();
     const core = createFakeCore();

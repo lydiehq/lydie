@@ -159,7 +159,8 @@ runHandoff(plan, { bodies?: { toYjs, collab? }, storage?, put?, onProgress?, sig
   // the target and the old id, so a resumed run sends the same), with their children, rows,
   // relation values and attachments following; skipping them left their children refused.
   // `result.renamed` lists the document ids that changed (source → target), for the app's
-  // per-device settings (LYD-349).
+  // per-device settings (LYD-349). Favorites (`plan.favorites`) are added in the trash step,
+  // before anything is trashed, with ids the server mints.
 deterministicUuid(key, time)
 
 // Desktop account service (main process ⇄ renderer; types + name + toWire)

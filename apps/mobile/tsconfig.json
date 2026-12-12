@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "jsx": "react-jsx",
+    "customConditions": ["react-native"],
+    "types": ["react-native", "node"],
+    "paths": {
+      "@/*": ["./src/*"]
+    }
+  },
+  "include": ["index.ts", "src", "env.d.ts", ".expo/types/**/*.ts"],
+  "exclude": ["src/**/*.test.ts"]
+}

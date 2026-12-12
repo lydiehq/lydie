@@ -15,7 +15,8 @@ Licence: AGPL-3.0-only.
 - The only package that writes SQL. Writes to PowerSync tables go through their views, never the
   `ps_data*` tables (only derived-table triggers and data migrations of synced tables touch those).
 - Driver-specific imports stay in their entry points: `@powersync/node` and `better-sqlite3` only in
-  `src/node.ts`, `@powersync/web` only in `src/web.ts`, React only in `src/react.tsx`.
+  `src/node.ts`, `@powersync/web` only in `src/web.ts`, `@powersync/react-native` and
+  `@op-engineering/op-sqlite` only in `src/react-native.ts`, React only in `src/react.tsx`.
 - Schema changes follow "Migrations" below. Derived tables (`search_fts`, `search_map`, `doc_keys`) must
   stay rebuildable from the rows; bump `DERIVED_VERSION` in `src/derived.ts` when changing them.
 - The SQLite ports and the memory ports in `@lydie/runtime/memory` must agree: `parity.test.ts` runs
@@ -41,6 +42,9 @@ openWebStore({ dbFilename, mode?, vfs?, attempts?, retryDelayMs? }): Promise<Sto
   // throws WebStoreOpenError { dbFilename, cause } after its attempts (StoreVersionError is not retried)
 readWebDatabaseFiles(dbFilename): Promise<{ database: File | null; journal: File | null }>  // read-only
 deleteWebDatabaseFiles(dbFilename): Promise<void>  // a database nothing has open; fails otherwise
+// "@lydie/store/react-native" — iOS and Android via op-sqlite, which the app must build with FTS5
+openNativeStore({ dbFilename, mode?, ...CreateStoreOptions }): Promise<Store>
+  // checks the file's schema version through a read-only connection before PowerSync opens it
 // "@lydie/store/vite" — build-time fix for PowerSync's SimpleOpfsVFS; bundlers of the web driver must use it
 powersyncOpfsFix()   // in `plugins` and `worker.plugins` (see "Web driver: OPFS" below)
 
@@ -124,7 +128,7 @@ the core's Postgres tables):
 - `workspaces(id, name, image, slug, created_by, created_at, updated_at)` (`image`, `slug`: the
   picture and `/w/<slug>` of a cloud workspace). Unlike the other shared tables it has a row in
   local mode too: the workspace's own, written by `Store.workspaces.put({ id, name })` (a folder
-  on every open, a browser workspace once) and renamed by `workspace.rename` (`workspaces` port)
+  on every open; the browser's folder when its index has none) and renamed by `workspace.rename` (`workspaces` port)
 - `workspace_members(id, workspace_id, user_id, role, user_name, user_email, user_image, created_at,
 updated_at)`
 - `teamspaces(id, workspace_id, name, description, icon, visibility, is_default, created_by, created_at,
@@ -142,6 +146,10 @@ deleted_at, created_by, updated_by, teamspace_id, private_owner_id, restricted, 
 created_by, updated_by)`, `database_properties(id, workspace_id, database_id, name, type, key, config
 JSON, sort_key, …authorship, deleted_at)`, `database_views(id, workspace_id, database_id, name, type,
 config JSON, sort_key, …authorship, deleted_at)` — see @lydie/contract's database entities.
+- `favorites(id, workspace_id, document_id, created_at)`: one person's favorites, read by id
+  (version 7: the order added). No user column: the core syncs each user only theirs and a
+  hosted database is per user. Migration 13 is an empty step for it. `queries.favorites(ws)`;
+  tests: `favorites.test.ts` (SQLite vs memory).
 - `links(id, workspace_id, source_id, source_block_id, target_id, target_ref, target_key,
 target_heading, target_block_id, kind, syntax)`
 - `attachments(id, workspace_id, document_id, filename, content_type, size, sha256, status, created_at,
@@ -376,9 +384,10 @@ property links, each in document order, with `target` resolved to a live documen
 
 - `store.versions` is a `VersionStore` (@lydie/runtime) over `document_versions`: one row per
   version, the `VersionRecord` as JSON (`meta`) and the body as plain text, as bridge-fs's files
-  keep them (no compression). The browser's own workspace passes
-  `createSnapshotVersions(store.versions)` to its runtime; folders keep files beside the folder,
-  hosted workspaces ask the server.
+  keep them (no compression). The phone app's local workspace passes
+  `createSnapshotVersions(store.versions)` to its runtime; folders (the browser's own workspace
+  too) keep files beside the folder, and bridge-fs reads these rows when a browser workspace from
+  before folders moves into one; hosted workspaces ask the server.
 - `save` writes only what changed (typing rewrites the newest version's row alone) and deletes the
   versions no longer listed (pruning is the provider's: newest 50, plus one a day for 30 days).
   Rows keep the order they were first saved in (`ord`); a reordered list renumbers them.

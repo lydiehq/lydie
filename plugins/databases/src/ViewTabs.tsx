@@ -24,13 +24,16 @@ const VIEW_HINTS: Record<ViewType, string> = {
 
 const VIEW_MIME = "application/x-lydie-db-view";
 
-// A tab's look, shared by the tabs and their invisible copies that are measured.
+// A tab's look, shared by the tabs and their invisible copies that are measured. What is in it lines
+// up with the page's column and its fill on hover reaches out past it: the row of tabs starts a
+// tab's padding to the left (`-ml-2`), and the open tab's line is as wide as what is in it.
+const TAB_GAP = 8;
 const tabClass =
-  "relative flex h-7 max-w-64 items-center gap-1.5 rounded-md px-3 text-sm font-medium outline-solid outline-0 outline-offset-2 outline-blue-600 focus-visible:outline-2";
+  "relative flex h-7 max-w-64 items-center gap-1.5 rounded-md px-2 text-sm font-medium outline-solid outline-0 outline-offset-2 outline-blue-600 focus-visible:outline-2";
 const moreClass = buttonStyles({
   variant: "ghost",
   size: "sm",
-  className: "h-7 shrink-0 px-3 text-sm font-medium text-gray-500",
+  className: "h-7 shrink-0 px-2 text-sm font-medium text-gray-500",
 });
 
 export function ViewTabs({
@@ -103,15 +106,14 @@ export function ViewTabs({
   const hidden = views.filter((v) => hiddenIds.includes(v.id));
 
   return (
-    // The padding (taken back by the margin) keeps the tabs' focus rings inside the bar.
     <div
       ref={rootRef}
-      className="relative -mb-px -ml-1 flex min-w-0 flex-1 items-center self-end pt-1 pb-2 pl-1"
+      className="relative -mb-px -ml-2 flex min-w-0 flex-1 items-center gap-2 self-end pt-1 pb-2"
     >
       <div
         role="tablist"
         aria-label="Views"
-        className="flex min-w-0 items-center"
+        className="flex min-w-0 items-center gap-2"
         onDragOver={(event) => {
           if (event.dataTransfer.types.includes(VIEW_MIME)) event.preventDefault();
         }}
@@ -134,7 +136,7 @@ export function ViewTabs({
               // one that gives way: its name truncates.
               className={`${tabClass} ${
                 current
-                  ? "min-w-0 text-gray-950 after:absolute after:inset-x-2.5 after:-bottom-2 after:h-0.5 after:rounded-full after:bg-gray-950"
+                  ? "min-w-0 text-gray-950 after:absolute after:inset-x-2 after:-bottom-2 after:h-0.5 after:rounded-full after:bg-gray-950"
                   : "shrink-0 text-gray-500 hover:bg-gray-950/5 hover:text-gray-950"
               } ${dropBefore === view.id ? "shadow-[inset_2px_0_0_var(--color-blue-500)]" : ""}`}
               onClick={(event) =>
@@ -357,7 +359,11 @@ function TabFace({ view, current }: { view: DatabaseView; current: boolean }) {
   const ViewIcon = VIEW_ICONS[view.type];
   return (
     <>
-      <ViewIcon aria-hidden className={`size-3.5 shrink-0 ${current ? "" : "opacity-70"}`} />
+      {/* The margin takes back the room an icon has around its drawing. */}
+      <ViewIcon
+        aria-hidden
+        className={`-ml-[1.5px] size-3.5 shrink-0 ${current ? "" : "opacity-70"}`}
+      />
       <span className="truncate">{view.name}</span>
     </>
   );
@@ -393,12 +399,12 @@ function useTabFit(views: readonly DatabaseView[], activeId: string) {
       root.clientWidth -
       parseFloat(style.paddingLeft) -
       parseFloat(style.paddingRight) -
-      (addRef.current?.offsetWidth ?? 0);
+      (addRef.current ? addRef.current.offsetWidth + TAB_GAP : 0);
     const next = fitTabs({
       widths: items.map((el) => el.getBoundingClientRect().width),
       available,
       moreWidth: more?.getBoundingClientRect().width ?? 0,
-      gap: 0,
+      gap: TAB_GAP,
       active: views.findIndex((v) => v.id === activeId),
     });
     const hidden = next.hidden.map((i) => views[i]!.id);

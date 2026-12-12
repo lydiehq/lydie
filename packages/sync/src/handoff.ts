@@ -119,6 +119,8 @@ export type HandoffPlan = {
   docs: SourceDoc[];
   databases: SourceDatabase[];
   attachments: SourceAttachment[];
+  // The person's favorites, in order.
+  favorites: { documentId: string; createdAt: string }[];
   // The source's Getting started page (`from`) and the id it takes in the target (`to`), unless
   // the target already has a Getting started page of its own (decided by the run, `claim`).
   gettingStarted: { from: string; to: string } | null;
@@ -164,7 +166,7 @@ export type HandoffResult = {
   attachments: { uploaded: number; missing: string[]; failed: string[] };
   // Source document ids that took another id in the target (the Getting started page, pages
   // another workspace already has), so the app can move what it keeps per document on this device
-  // (favorites, recent pages).
+  // (recent pages, expanded folders).
   renamed: Record<string, string>;
 };
 
@@ -203,6 +205,10 @@ export async function planHandoff(
     }))
     // Oldest first, so ids and order match the source.
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const inTree = new Set(docs.map((d) => d.id));
+  const favorites = (await source.store.query(queries.favorites(source.workspaceId)))
+    .filter((f) => inTree.has(f.documentId))
+    .map((f) => ({ documentId: f.documentId, createdAt: f.createdAt }));
 
   let bodies = 0;
   const databases: SourceDatabase[] = [];
@@ -322,7 +328,17 @@ export async function planHandoff(
     missingBytes,
     warnings,
   };
-  return { source, target, summary, docs, databases, attachments, gettingStarted, copies };
+  return {
+    source,
+    target,
+    summary,
+    docs,
+    databases,
+    attachments,
+    favorites,
+    gettingStarted,
+    copies,
+  };
 }
 
 // Rows per database.setValues of relation values.
@@ -795,10 +811,18 @@ export async function runHandoff(
     if (result.attachments.failed.length === 0) await finish("attachments");
   }
 
-  // 5. Trash state, last: trashed documents (their live descendants follow), databases turned back
-  //    into pages, trashed attachments.
+  // 5. Favorites, while every page is live (a trashed one is refused), then trash state, last:
+  //    trashed documents (their live descendants follow), databases turned back into pages,
+  //    trashed attachments. Favorites take ids the server mints: a source's ids may already be
+  //    used by an earlier move of the same workspace.
   if (!finished.has("trash")) {
     const deletes: AppliedOperation[] = [];
+    for (const favorite of plan.favorites) {
+      const id = idOf(favorite.documentId);
+      deletes.push(
+        await op(`${id}:favorite`, favorite.createdAt, "favorite.add", { documentId: id }),
+      );
+    }
     for (const doc of trashRoots(docs)) {
       const id = idOf(doc.id);
       deletes.push(await op(`${id}:delete`, doc.deletedAt!, "doc.delete", { id }));

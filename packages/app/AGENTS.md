@@ -27,6 +27,8 @@ is authoritative and runs in CI.
 ```ts
 // "@lydie/app/backend"
 createLocalBackend({ store, runtime, info, blob?, events?, status?, resolveRemoteUrl?, lingerMs? }): LocalBackend
+// LocalBackend: Backend + readAttachment, remoteAttachmentUrl, runtime, settled() (every operation
+// and layout save started so far has finished)
 createEventHub(next?) → { port /* runtime events port */, subscribe }
 backendService                       // defineService("lydie-backend")
 serveBackend(localBackend) → ServiceHandlers   // channel.register(backendService, serveBackend(b))
@@ -36,10 +38,6 @@ createRemoteBackend(channel, { documents? }): Promise<Backend> // renderer side
 createVaultDocuments(channel): BackendDocuments // `Backend.documents` over the vault service
 handledOperations()                  // contract ops that have runtime handlers (registry for createRuntime)
 markdownExtract                      // @lydie/markdown's extractor for createRuntime({ extract })
-MARKDOWN_EXTRACT_VERSION, reextractIfStale(store, runtime, workspaceId)
-                                     // bump the version when markdownExtract's output changes: a
-                                     // database without a folder re-extracts its bodies on the next
-                                     // open (store.meta "extract_version"; the web app runs it when idle)
 createLiveRegistry, liveKey, stabilize, encodeRows, applyLiveEvent   // transport internals
 // registry.get(key, source, { lingerMs? }): per-query linger (database.view windows: 1 s, VIEW_LINGER_MS;
 // doc.search: 0, every settled query text is a query of its own)
@@ -54,6 +52,7 @@ startApp({ backend, platform, plugins, storage?, poolSize?, holdMs?, layoutDebou
   // not activated unless `essential`; `optIn` ones only when turned on there (ENABLED_PLUGINS_KEY)
 <LydieApp host sidebarFooter? banner? framed? />
 syncUrl(host, { base, workspaceId?, history? }): () => void   // see "URLs"; browserHistory()
+syncBrowserTab(host): () => void     // see "Browser tab"
 appUrl(base, path, workspace?, search?, title?) → string, parseAppUrl(below, hash?) → { workspace, path },
 belowBase(base, pathname)   // also at `@lydie/app/url`, without the shell
 createHost(options), Host, ShellState, createDeviceStorage(), createMemoryStorage(),
@@ -138,7 +137,8 @@ useTitleBarInset(platform), titleBarInset
   (`visibility: hidden; content-visibility: hidden; inert`), so switching mounts nothing; evicted
   views remount and restore from the tab state bag (scroll, selection).
 - **Per-workspace device settings follow a hand-off** (`host/workspace-storage.ts`): plugins key
-  some settings by workspace id (favorites, Home's recent pages, expanded folders). The host wraps `services.account.handoff`: once a run succeeds, every `app.storage`
+  some settings by workspace id (Home's recent pages, expanded folders; favorites are data and
+  move with the hand-off itself). The host wraps `services.account.handoff`: once a run succeeds, every `app.storage`
   key with this workspace's id as a `:` segment is copied under the hosted workspace's id, with the
   ids the hand-off changed (`outcome.renamed`, the Getting started page) changed in the values.
   Keys the target already has on this device are kept. Test: `workspace-storage.test.ts`.
@@ -244,6 +244,13 @@ useTitleBarInset(platform), titleBarInset
   claims it; another workspace's URL is left to whoever chose the window's workspace (the web
   app's `compose.ts`). `UrlHistory` is the seam for
   tests (`url-sync.test.ts` runs against a history in memory).
+- **Browser tab** (`host/browser-tab.ts`, `host/favicon.ts`; the web shell starts `syncBrowserTab`,
+  not in the embed): the window's title is the focused page's, and its favicon is the Lydie icon
+  with the page's own icon in a cut-out at the bottom right (an emoji, a doodle, else a small page
+  or table), both live. A view that is no document has its `title` and the plain icon. The favicon
+  is an SVG data: URL in literal colours, since it sees neither the stylesheet nor the theme; it is
+  seen at 16 px, so look at it there when changing it. Its Lydie icon repeats
+  `apps/web/public/favicon.svg`: change both.
 
 - **Shell layout** (as in v1): the sidebar flush on the window background; per tab group a row of
   tabs on the background over a card (`tab-group-card`); the right panel as a card of its own

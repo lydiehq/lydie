@@ -12,6 +12,7 @@ import type {
   DatabaseView,
   Document,
   DocumentBody,
+  Favorite,
   LydieEvent,
   SearchHit,
   TreeEntry,
@@ -43,6 +44,8 @@ export type MemoryState = {
   attachments: Map<string, Attachment>;
   threads: Map<string, ThreadRow>;
   workspaces: Map<string, WorkspaceRecord>;
+  // By document id.
+  favorites: Map<string, Favorite>;
   databases: Map<string, Database>;
   properties: Map<string, DatabaseProperty>;
   views: Map<string, DatabaseView>;
@@ -85,6 +88,7 @@ function emptyState(): MemoryState {
     attachments: new Map(),
     threads: new Map(),
     workspaces: new Map(),
+    favorites: new Map(),
     databases: new Map(),
     properties: new Map(),
     views: new Map(),
@@ -390,6 +394,26 @@ export function createMemoryPorts(): MemoryPorts {
         const gone = new Set(documentIds);
         for (const [id, row] of state.threads)
           if (gone.has(row.documentId)) state.threads.delete(id);
+      },
+    },
+    favorites: {
+      async get(documentId) {
+        return clone(state.favorites.get(documentId) ?? null);
+      },
+      async list(workspaceId) {
+        return [...state.favorites.values()]
+          .filter((f) => f.workspaceId === workspaceId)
+          .sort((a, b) => binary(a.id, b.id))
+          .map(clone);
+      },
+      async insert(favorite) {
+        state.favorites.set(favorite.documentId, clone(favorite));
+      },
+      async remove(documentId) {
+        state.favorites.delete(documentId);
+      },
+      async purgeFor(documentIds) {
+        for (const id of documentIds) state.favorites.delete(id);
       },
     },
     history: {

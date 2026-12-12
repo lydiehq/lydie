@@ -274,6 +274,33 @@ describe("navigation", () => {
     expect(path()).toBe(beta);
   });
 
+  test("the browser tab has the page's title and icon", async () => {
+    const favicon = () => page.locator('link[rel="icon"]').getAttribute("href");
+    const titled = (title: string) =>
+      until(async () => (await page.title()) === title, 5000, `the tab says ${title}`);
+    await createDoc(page, "Alpha");
+    await titled("Alpha");
+    // Drawn by the browser under the app's CSP, not only set.
+    expect(await favicon()).toStartWith("data:image/svg+xml,");
+    const width = await page.evaluate(
+      async (src) => {
+        const image = new Image();
+        image.src = src!;
+        await image.decode();
+        return image.naturalWidth;
+      },
+      await favicon(),
+    );
+    expect(width).toBeGreaterThan(0);
+
+    await createDoc(page, "Beta");
+    await titled("Beta");
+    await treeItem(page, "Alpha").click();
+    await titled("Alpha");
+    await page.goBack();
+    await titled("Beta");
+  });
+
   test("full-text search finds body text", async () => {
     await createDoc(page, "Recipes", "Grandma's tomato soup with basil");
     await untilSaved(page, "Recipes", "basil");

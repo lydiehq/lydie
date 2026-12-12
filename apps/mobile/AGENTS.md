@@ -1,0 +1,59 @@
+# AGENTS.md - @lydie/mobile
+
+The phone app: Expo SDK 57, Expo Router, React Native 0.86 with the new architecture, Hermes.
+Commands and setup: `README.md`. Licence: AGPL-3.0-only.
+
+## May depend on
+
+`@lydie/contract`, `runtime`, `store`, `markdown`, `sync`, `sdk`, `platform`; `@lydie/editor` only from
+`editor-web/` (it is DOM code). `client/scripts/check-boundaries.ts` is authoritative and runs in CI, but
+does not tell `editor-web/` from the rest: keep the editor out of `src/` yourself.
+
+## Layout
+
+```
+index.ts                  entry: polyfills, then the database starts opening, then Expo Router
+src/app/                  routes: index (Home: tree and search), d/[id] (a page; the contract's docPath)
+src/components/           native views
+src/core/polyfills.ts     what Hermes and Expo lack of what the core uses
+src/core/core.ts          opens the workspace on this device (native store, runtime, tree, live cache)
+src/core/local-workspace.ts  the workspace over an opened store; free of React Native, tested in Bun
+src/core/page-tree.ts     the tree as flat rows, one live query per open level
+src/core/live-cache.ts    shared live queries that linger; a press starts the page's query
+src/core/pages.ts         what the screens do, each one contract operation
+src/editor/               the editor's native side: WebView, toolbar, protocol
+editor-web/               the editor's page (Vite, one HTML file), the only web code
+plugins/                  Expo config plugins
+```
+
+## Rules
+
+- Screens are native. The editor's body is the only WebView, and Home never waits for it.
+- The UI never writes SQL: it calls contract operations through the runtime and reads with
+  `@lydie/store` queries. Nothing from `@lydie/app`, `ui`, `plugin-api` or `plugins/*`: DOM code.
+- `src/core/polyfills.ts` is imported first. Add a polyfill there when the core uses something Hermes
+  lacks; do not change the core for it.
+- Anything that can be free of React Native is, so `bun test` covers it.
+- Follow the platform: system navigation bars, search, symbols, colour scheme and text size.
+- Two type-check programs: `tsconfig.json` (the app, no DOM) and `tsconfig.test.json` (tests, which use
+  the store's Node driver). `editor-web/` has its own.
+
+## Notes
+
+- Workspace: one database, `lydie-local.db`. The workspace id and whether the Getting started page was
+  made are in its `meta`, so they can never be apart from the notes.
+- FTS5: op-sqlite reads its settings (`"op-sqlite"`) from this package's `package.json` on Android, but on
+  iOS from the first `package.json` above `node_modules`. `plugins/with-sqlite-fts5.js` sets it for iOS.
+- Metro finds the install's `node_modules` by walking up (it can be above this repository) and watches
+  that and `packages/`. `lib0/webcrypto` is mapped to its plain build for Yjs.
+- Links and blocks are indexed with the runtime's own extractor, not `@lydie/markdown`'s
+  (`markdownExtract` is in `@lydie/app`), which also keeps the Markdown parser out of the start.
+- The splash screen stays until Home has its rows.
+- Editor: the WebView scrolls itself, so the title lies over it and follows its `onScroll`. Leaving a page
+  flushes the editor as the slide starts (`transitionStart`); a change is saved to the document it
+  names (`changedId`), which can be the previous one.
+
+## Not done yet
+
+Accounts and sync, attachments and images, collections' views (a collection lists its pages), moving
+and deleting pages, Lydie's own page icons (`doodle:`).
