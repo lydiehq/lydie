@@ -158,10 +158,10 @@ AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, si
   after? /* a page being created: the open waits for it, dropped if it fails */,
   focus? /* split only; false: the pane it was opened from stays the focused one */ }),
   navigateTab(tabId, path) /* shows another page in that tab, wherever it is */,
-  openDoc(id, opts), modeFor(gesture { meta, ctrl, shift, alt, button }, "read" | "edit"),
+  openDoc(id, opts), modeFor(gesture { meta, ctrl, shift, alt, button }),
   href(path, title?) /* a page's URL for a link: the address bar's on the web, else the path */,
   linkClicks: "browser" | "app" /* who handles modified clicks on links to pages */,
-  //   read: click replace, Mod tab; edit: Mod replace; both: Mod+Shift/middle tab, Mod+Alt split
+  //   click replace, Mod, Mod+Shift and middle tab, Mod+Alt split (the editor too)
   //   (open "split" reuses the pane beside when the window is split)
   tabs() /* every tab of the window, pane by pane; `isActive`: the one its pane shows */,
   activeTab() /* TabInfo; `opening`: the page the focused tab is going to while it is held

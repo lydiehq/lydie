@@ -150,7 +150,7 @@ function LinkPopovers({ editor, docId }: EditorOverlayProps) {
 
   useEffect(() => {
     setHandlers(store, {
-      follow: (hit, gesture) => followHit(hit, app.modeFor(gesture, "edit")),
+      follow: (hit, gesture) => followHit(hit, app.modeFor(gesture)),
     });
     return () => setHandlers(store, null);
   }, [store, app, followHit]);

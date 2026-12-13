@@ -69,10 +69,6 @@ export type OpenGesture = {
   button?: number;
 };
 
-// Where the gesture happened: "read" (lists, panels, previews: a plain click follows) or "edit"
-// (the editor: Mod-click follows in place, as in Obsidian).
-export type GestureContext = "read" | "edit";
-
 // ---- Commands and keybindings
 
 export type CommandSource = "palette" | "keybinding" | "menu" | "api";
@@ -474,9 +470,8 @@ export type AppApi = {
   // Shows a page by its path (`docPath(id)`, "/trash", `HOME_PATH`).
   open(path: TabPath, options?: OpenOptions): void;
   openDoc(id: string, options?: OpenOptions): void;
-  // Read contexts: plain click "replace", Mod-click "tab". In the editor ("edit"): Mod-click
-  // "replace". Everywhere: Mod+Shift-click and middle-click "tab", Mod+Alt-click "split".
-  modeFor(gesture: OpenGesture, context?: GestureContext): OpenOptions["mode"];
+  // Plain click "replace", Mod-click, Mod+Shift-click and middle-click "tab", Mod+Alt-click "split".
+  modeFor(gesture: OpenGesture): OpenOptions["mode"];
   // The URL of a page, for a link's href: on the web what the address bar shows for it (the
   // workspace, and a document's title when given); elsewhere the path itself. Links to pages are
   // built with `pageLinkProps` / `PageLink`, which read `linkClicks`.
