@@ -1,4 +1,4 @@
-import { columnShares, parse } from "@lydie/markdown";
+import { columnShares, imageWidthOf, parse, splitImageAlt } from "@lydie/markdown";
 import type { Mark, Node } from "prosemirror-model";
 
 // Markdown → HTML for read-only share pages and for connectors (render-kit.ts's `toHtml`). Built from the parsed document, never from raw
@@ -170,8 +170,9 @@ function render(node: Node, options: RenderOptions): string {
       return "<br>";
     case "image": {
       const src = assetUrl(str(a.src, ""), options, true);
-      if (!src) return escapeHtml(str(a.alt));
-      return `<img${attr("src", src)}${attr("alt", (a.alt as string | null) ?? "")}${attr("title", a.title as string | null)} loading="lazy">`;
+      const { alt, width } = splitImageAlt(a.alt as string | null);
+      if (!src) return escapeHtml(alt);
+      return `<img${attr("src", src)}${attr("alt", alt)}${attr("title", a.title as string | null)}${attr("width", width === null ? null : String(width))} loading="lazy">`;
     }
     case "table":
       // In the editor's wrapper (TipTap's), which editor-content.css scrolls across the page.
@@ -222,8 +223,9 @@ function render(node: Node, options: RenderOptions): string {
       if (asset !== undefined) {
         const src = asset === null ? null : safeUrl(asset, true);
         if (!src) return "";
+        const imageWidth = imageWidthOf(a.alias as string | null);
         return /\.(png|jpe?g|gif|webp|avif|svg|heic)$/i.test(target)
-          ? `<p><img${attr("src", src)}${attr("alt", target.replace(/\.[^.]+$/, ""))} loading="lazy"></p>`
+          ? `<p><img${attr("src", src)}${attr("alt", target.replace(/\.[^.]+$/, ""))}${attr("width", imageWidth === null ? null : String(imageWidth))} loading="lazy"></p>`
           : `<p><a${attr("href", src)}>${escapeHtml(target)}</a></p>`;
       }
       const href = options.resolveLink?.(target) ?? null;

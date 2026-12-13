@@ -118,6 +118,10 @@ export type Collab = {
   // Connects every document with unacknowledged local edits (from earlier sessions too) until the
   // server has them. Resolves with what was pushed and what is still pending.
   pushPending(timeoutMs?: number): Promise<{ pushed: string[]; pending: string[] }>;
+  // Forgets the stored copy of each document `readable` says this user may no longer read (sync
+  // removed it, or the access to it), unless it is open here or holds edits the server has not
+  // acknowledged (those find out when they connect). Resolves with the documents forgotten.
+  forgetUnreadable(readable: (docId: string) => Promise<boolean>): Promise<string[]>;
   close(): Promise<void>;
 };
 
@@ -682,6 +686,21 @@ export function createCollab(options: CollabOptions): Collab {
         }),
       );
       return { pushed, pending };
+    },
+    async forgetUnreadable(readable) {
+      const [stored, dirty] = await Promise.all([
+        options.persistence.stored(),
+        options.persistence.dirty(),
+      ]);
+      const keep = new Set(dirty);
+      const forgotten: string[] = [];
+      for (const id of stored) {
+        if (closed || keep.has(id) || entries.has(id) || (await readable(id))) continue;
+        if (entries.has(id)) continue;
+        await options.persistence.clear(id);
+        forgotten.push(id);
+      }
+      return forgotten;
     },
     async close() {
       closed = true;

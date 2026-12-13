@@ -11,6 +11,7 @@ import {
   linkKey,
   looksLikeUrl,
   openableUrl,
+  pageOfAppUrl,
   parsePreviewTarget,
   parseWikiTarget,
   sectionOf,
@@ -63,6 +64,26 @@ describe("Markdown hrefs", () => {
     expect(looksLikeUrl("Meeting notes")).toBeFalse();
     expect(isImageTarget("diagram.PNG")).toBeTrue();
     expect(linkKey("Folder/Ünïcode Note.md")).toBe("ünïcode note");
+  });
+
+  test("web app links name a page by the id at the end of the URL", () => {
+    const id = "01a26062-a101-7606-b936-81084d0632e8";
+    const page = (heading: string | null = null, blockId: string | null = null) => ({
+      id,
+      heading,
+      blockId,
+    });
+    const cases: [string, ReturnType<typeof page> | null][] = [
+      ["https://app.lydie.co/w/crumb/d/creator-crm-01a26062a1017606b93681084d0632e8", page()],
+      ["http://localhost:3000/app/w/acme/d/01A26062A1017606B93681084D0632E8/", page()],
+      [`https://app.lydie.co/w/${id}/d/${id}#Next%20steps`, page("Next steps")],
+      ["https://app.lydie.co/w/acme/d/x-01a26062a1017606b93681084d0632e8#^blk", page(null, "blk")],
+      ["https://app.lydie.co/w/acme/d/creator-crm", null],
+      ["https://app.lydie.co/w/acme/trash", null],
+      ["https://example.com/docs/01a26062a1017606b93681084d0632e8", null],
+      ["lydie://w/acme/d/01a26062a1017606b93681084d0632e8", null],
+    ];
+    for (const [href, expected] of cases) expect(pageOfAppUrl(href)).toEqual(expected);
   });
 
   test("preview targets", () => {

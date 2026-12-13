@@ -65,7 +65,7 @@ Loads the body with `useQuery("doc.get", { includeBody })`, converts with `app.e
   (`pageColumnClass`); page options stop there on purpose: text size and font are not per page.
   A collection's own page (`useIsDatabase`) gets `data-collection` on the view: `--page-pad:
 3rem` for the full-width padding, the title smaller and 12 px under the bar (page-decor puts
-  "Add icon" / "Add cover" on the title's line there; its head folds: below).
+  "Add icon" / "Add cover" on the title's line there; how it scrolls: below).
   A sheet's page (`useIsSheet`) has no head at all: under the bar only the body slot, in a
   `data-sheet` box (no title, "top" or "header" slots, no editor; the databases plugin shows the
   name in its bar of views). A sheet's row (`useIsSheet(parentId)`) is `RecordBody`: the title and
@@ -73,17 +73,14 @@ Loads the body with `useQuery("doc.get", { includeBody })`, converts with `app.e
   so nothing is typed into a body it does not have.
   Toggling glides (300 ms, ease-in-out): `useWidthTransition` sets `data-width-transition` on the
   view while it runs, only for a toggle on the same page, so opening another page snaps.
-- **A head that folds** (`useDocumentHead` in the plugin API, LYD-489): on a collection's own
-  page (not a sheet, not a sheet's row) the page does not scroll (`overflow-hidden` on the scroll
-  container): the body slot (the databases plugin) fills it, and the head, the "top" slot and
-  the title column with the "header" slot, is one block (`data-doc-head`) that the body may fold
-  away through `DocumentHeadProvider`. Folding closes a grid row (1fr → 0fr) while the head fades
-  and slides up 16 px (`DOCUMENT_HEAD_TRANSITION`: 240 ms ease-out, instant with reduced motion);
-  folded, it is `inert` and the view has `data-head-collapsed`. The state is tab state
-  `head:collapsed` (`HEAD_COLLAPSED_KEY`), so it returns with the tab; a page opened anew starts
-  unfolded. Folded, the bar does not lie over a cover (there is none on screen). The head's
-  wrappers are there on every page (`contents`, no box, where nothing folds), so a page that
-  becomes a collection keeps its tree and the editor is not remounted.
+- **A collection's own page scrolls in both directions** (`useDocumentScroller` in the plugin API):
+  its views are in the page's scroll container, which is then a size container
+  (`100cqw`/`100cqh`: the room it shows) around one box as wide as the widest part (`w-max`). The
+  head (`data-doc-head`: the "top" slot, the title column with the "header" slot) and the banners
+  are pinned to the left in it (`DOCUMENT_PINNED_X`); the databases plugin pins its bar of views
+  to the top. The wrappers are there on every page (`contents`, no box, elsewhere), so a page
+  that becomes a collection keeps its tree and the editor is not remounted. The scroll position is
+  not restored there (the views have not loaded yet).
 - **Breadcrumbs** (`Breadcrumbs.tsx`, as in v1): a bar above the page, parents › title, at the
   left, in the room the actions at the right leave. Each crumb has the
   ghost `xs` button look (`buttonStyles`), muted, so it hovers like Share and •••.

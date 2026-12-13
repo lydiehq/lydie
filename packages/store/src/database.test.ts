@@ -1136,9 +1136,11 @@ describe("Yjs persistence", () => {
     await y.append("d1", new Uint8Array([5]));
     expect((await y.load("d1")).map((u) => [...u])).toEqual([[9, 9], [5]]);
     expect(await y.dirty()).toEqual(["d1", "d2"]);
+    expect(await y.stored()).toEqual(["d1", "d2"]);
     await y.setDirty("d1", false);
     await y.clear("d2");
     expect(await y.dirty()).toEqual([]);
+    expect(await y.stored()).toEqual(["d1"]);
     expect(await y.load("d2")).toEqual([]);
     const big = new Uint8Array(200_000).map((_, i) => i % 251);
     await y.replace("d3", big);

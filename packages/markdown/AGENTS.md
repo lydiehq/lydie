@@ -43,6 +43,10 @@ normalizeForMarkdown(doc): Node                  // what the doc reads back as a
 plainText(node): string
 columnShares(widths): number[]                   // each column's share of its row (percent; null widths share the rest);
                                                  // also `@lydie/markdown/columns`, without the parser (the editor's import)
+imageWidthOf(alias): number | null               // an image's width in the file, as Obsidian writes it: the embed's
+splitImageAlt(alt): { alt, width }               // alias (`![[pic.png|300]]`) or the end of the alt text
+withImageWidth(alt, width | null): string        // (`![A cat|300](cat.png)`); `300x200` is read for its width.
+                                                 // Also `@lydie/markdown/image-size`, without the parser
 ```
 
 `doc` arguments accept a ProseMirror node from any schema with the Lydie names, or its JSON;

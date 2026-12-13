@@ -4,8 +4,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 
+import { fakeDirectoryHandle } from "./fake-handles.ts";
 import type { VaultChange, VaultFiles } from "./files.ts";
 import { readFileState } from "./files.ts";
+import { handleVaultFiles } from "./handle-files.ts";
 import { memoryVaultFiles } from "./memory-files.ts";
 import { nodeVaultFiles } from "./node-files.ts";
 import { cleanup, tempDir, waitFor } from "./test-utils.ts";
@@ -22,6 +24,9 @@ const implementations: [string, () => VaultFiles][] = [
     },
   ],
   ["memory", () => memoryVaultFiles()],
+  ["handles", () => handleVaultFiles(fakeDirectoryHandle())],
+  // Browsers whose handles cannot move (copy, then delete).
+  ["handles without move", () => handleVaultFiles(fakeDirectoryHandle({ move: false }))],
 ];
 
 describe.each(implementations)("%s files", (_name, make) => {
@@ -68,6 +73,10 @@ describe.each(implementations)("%s files", (_name, make) => {
     // Folders move with their contents.
     expect(await files.move("Sub", "Other/Sub")).toBe(true);
     expect(await files.readText("Other/Sub/A.md")).toBe("a");
+    // A case-only rename is not an overwrite.
+    expect(await files.move("Other/Sub", "Other/sub")).toBe(true);
+    expect((await files.list("Other"))?.map((e) => e.name)).toEqual(["sub"]);
+    expect(await files.readText("Other/sub/A.md")).toBe("a");
   });
 
   test("remove, removeIfEmpty and mkdir", async () => {

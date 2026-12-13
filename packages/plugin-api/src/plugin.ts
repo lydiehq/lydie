@@ -108,6 +108,11 @@ export type CommandDef = {
   // so it says what running it will do ("Remove from favorites"). Must be quick and synchronous.
   // `title` stays its name elsewhere (Settings → Keyboard shortcuts) and still finds it.
   paletteTitle?: (app: AppApi) => string;
+  // Other words people look for it by in the palette ("database" for "New collection"). Not shown.
+  keywords?: readonly string[];
+  // Makes something new: listed under this name ("Collection") in the menu on the sidebar's
+  // "New document" row.
+  newMenu?: string;
   group?: string;
   // Shown in the command palette, e.g. `<FileNewRegular />` (sized by the palette).
   icon?: ReactNode;
@@ -139,6 +144,8 @@ export type CommandInfo = {
   id: string;
   title: string;
   paletteTitle?: string;
+  keywords?: readonly string[];
+  newMenu?: string;
   group: string | null;
   icon?: ReactNode;
   keybindings: readonly string[];
@@ -319,7 +326,8 @@ export type DocumentMenuItemDef = {
   // Shown before the label in the page's ••• menu.
   icon?: ReactNode;
   order?: number;
-  // Items of one group sit together in the page's ••• menu, between separators.
+  // Items of one group sit together in the page's ••• menu, between separators. "new": makes
+  // something inside the document, so a list's menu puts it after "New document inside".
   group?: string;
   danger?: boolean;
   when?: (doc: DocumentRef) => boolean;
@@ -356,7 +364,13 @@ export type LinkRendererDef = {
   order?: number;
   match(target: string): boolean;
   // `sourceId`: the document the link is in, when there is one (relative targets).
-  component: ComponentType<{ target: string; sourceId?: string | null }>;
+  // `onTargetChange`: for an embed in an editor that can be edited, rewrites the text between
+  // the brackets (an image's `|300`).
+  component: ComponentType<{
+    target: string;
+    sourceId?: string | null;
+    onTargetChange?: (target: string) => void;
+  }>;
 };
 
 // A component mounted once per editor instance, beside it (link popovers, mention menus).

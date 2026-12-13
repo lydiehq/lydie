@@ -21,7 +21,14 @@ import type {
   WorkspaceScope,
 } from "@lydie/plugin-api/hosted";
 import { createApiCaller } from "@lydie/sdk";
-import { accountService, hostedDatabaseName } from "@lydie/sync";
+import {
+  accountService,
+  createSignedOutUsers,
+  deleteIndexedDbYjsPersistence,
+  forgetSignedOutUsers,
+  hostedDatabaseName,
+  indexedDbYjsDirty,
+} from "@lydie/sync";
 import type {
   AccountServiceContract,
   AccountWireState,
@@ -31,6 +38,7 @@ import type {
   Wire,
 } from "@lydie/sync";
 
+import { localKv } from "./hosted.ts";
 import { rememberWelcome } from "./welcome.ts";
 
 export type AccountClient = ServiceClient<AccountServiceContract>;
@@ -195,7 +203,9 @@ export async function desktopAccount(
     // The desktop app signs in without leaving the window.
     takeProviderReturn: () => null,
     async signOut() {
+      const before = state.get();
       await client.request("signOut", null);
+      if (before.status !== "signed-out") await createSignedOutUsers(localKv).add(before.user.id);
       if (hosted) await openScope({ kind: "local", workspaceId: null });
     },
     workspaces: async () => unwrap(await client.request("workspaces", null)),
@@ -283,6 +293,23 @@ function whenServerHas(backend: Backend, docId: string, signal: AbortSignal): Pr
   });
 }
 
+// Removes the page bodies windows keep for accounts signed out on this device, unless they hold
+// edits the server does not have (the main process removes the database). A copy another window
+// still has open waits for a later start.
+export async function forgetSignedOutBodies(client: AccountClient): Promise<void> {
+  const wire = await client.request("state", null);
+  const run = () =>
+    forgetSignedOutUsers({
+      kv: localKv,
+      currentUserId: wire.status === "signed-out" ? null : wire.user.id,
+      unsynced: async (userId) => (await indexedDbYjsDirty(hostedDatabaseName(userId))).length > 0,
+      remove: (userId) => deleteIndexedDbYjsPersistence(hostedDatabaseName(userId)),
+    });
+  await navigator.locks.request("lydie:forget-signed-out", { ifAvailable: true }, (lock) =>
+    lock ? run() : undefined,
+  );
+}
+
 // Collab in the renderer of a hosted window: tokens from main, bodies kept in this window's
 // IndexedDB until the server has them.
 export async function desktopCollab(
@@ -290,14 +317,24 @@ export async function desktopCollab(
   backend: Backend,
   user: { id: string; name: string },
 ): Promise<Collab> {
-  const { colourFor, createCollab, createIndexedDbYjsPersistence } =
+  const { colourFor, createCollab, createIndexedDbYjsPersistence, forgetUnreadableWhenSynced } =
     await import("./hosted-lazy.ts");
-  return createCollab({
+  const collab = createCollab({
     token: async () => unwrap(await client.request("collabToken", null)),
     persistence: createIndexedDbYjsPersistence(hostedDatabaseName(user.id)),
     user: { name: user.name, color: colourFor(user.id) },
     gate: (docId, signal) => whenServerHas(backend, docId, signal),
   });
+  forgetUnreadableWhenSynced(
+    collab,
+    {
+      get: () => backend.status.get().sync === "synced",
+      subscribe: (listener) =>
+        backend.status.subscribe(() => listener(backend.status.get().sync === "synced")),
+    },
+    async (docId) => Boolean((await backend.query("doc.access", { id: docId }))[0]?.level),
+  );
+  return collab;
 }
 
 // A desktop window with neither a folder nor a hosted workspace: the start screen picks one.

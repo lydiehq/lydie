@@ -274,6 +274,33 @@ describe("navigation", () => {
     expect(path()).toBe(beta);
   });
 
+  test("the browser tab has the page's title and icon", async () => {
+    const favicon = () => page.locator('link[rel="icon"]').getAttribute("href");
+    const titled = (title: string) =>
+      until(async () => (await page.title()) === title, 5000, `the tab says ${title}`);
+    await createDoc(page, "Alpha");
+    await titled("Alpha");
+    // Drawn by the browser under the app's CSP, not only set.
+    expect(await favicon()).toStartWith("data:image/svg+xml,");
+    const width = await page.evaluate(
+      async (src) => {
+        const image = new Image();
+        image.src = src!;
+        await image.decode();
+        return image.naturalWidth;
+      },
+      await favicon(),
+    );
+    expect(width).toBeGreaterThan(0);
+
+    await createDoc(page, "Beta");
+    await titled("Beta");
+    await treeItem(page, "Alpha").click();
+    await titled("Alpha");
+    await page.goBack();
+    await titled("Beta");
+  });
+
   test("full-text search finds body text", async () => {
     await createDoc(page, "Recipes", "Grandma's tomato soup with basil");
     await untilSaved(page, "Recipes", "basil");
@@ -290,6 +317,35 @@ describe("navigation", () => {
       async () => (await activeTitle(page).inputValue()) === "Recipes",
       5000,
       "opened result",
+    );
+  });
+
+  test("search results are picked with the arrow keys", async () => {
+    await createDoc(page, "Soup", "Tomato soup with basil");
+    await untilSaved(page, "Soup", "basil");
+    await createDoc(page, "Salad", "Mozzarella and basil");
+    await untilSaved(page, "Salad", "basil");
+    await blur();
+    await page.keyboard.press(`${MOD}+Shift+f`);
+    const field = page.getByRole("searchbox", { name: "Search documents" });
+    await field.waitFor();
+    await field.pressSequentially("basil");
+    const results = page.getByTestId("search-result");
+    await until(async () => (await results.count()) === 2, 5000, "two results");
+    await page.keyboard.press("ArrowDown");
+    const second = results.nth(1);
+    await until(
+      async () => (await second.getAttribute("data-focused")) !== null,
+      5000,
+      "second result highlighted",
+    );
+    expect(await field.evaluate((el) => el === document.activeElement)).toBe(true);
+    const title = (await second.locator("span").first().textContent()) ?? "";
+    await page.keyboard.press("Enter");
+    await until(
+      async () => (await activeTitle(page).inputValue()) === title,
+      5000,
+      "opened the highlighted result",
     );
   });
 

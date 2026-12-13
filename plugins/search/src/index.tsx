@@ -2,7 +2,8 @@ import {
   definePlugin,
   docPath,
   docPreviewTarget,
-  PageLink,
+  pageLinkProps,
+  useApp,
   useHoverPreview,
   useQuery,
   useTabState,
@@ -10,15 +11,18 @@ import {
 } from "@lydie/plugin-api";
 import type { SearchHit, ViewProps } from "@lydie/plugin-api";
 import {
+  Autocomplete,
+  AutocompleteItem,
   EmptyState,
   ErrorState,
-  focusRingInsetClass,
+  ListBox,
   NoResultsIllustration,
   Search2Regular,
   SearchField,
   SearchIllustration,
 } from "@lydie/plugin-api/ui";
 import { memo, useDeferredValue } from "react";
+import type { MouseEvent } from "react";
 
 // `<mark>` is the only markup in snippets; render it without innerHTML.
 function Snippet({ text }: { text: string }) {
@@ -38,24 +42,36 @@ function Snippet({ text }: { text: string }) {
   );
 }
 
+// A link row: Enter on the highlighted result clicks its link (React Aria), with the keys' modifiers.
 const Result = memo(function Result({ hit }: { hit: SearchHit }) {
+  const app = useApp();
   const { trigger, preview } = useHoverPreview(docPreviewTarget(hit.id));
+  const link = pageLinkProps(app, docPath(hit.id), { title: hit.title });
+  // The preview card is a portal inside the row: its clicks reach the row's handlers in React.
+  const own = (event: MouseEvent<HTMLElement>) =>
+    event.currentTarget.contains(event.target as Node);
   return (
-    <li>
+    <AutocompleteItem
+      id={hit.id}
+      href={link.href}
+      textValue={hit.title || "Untitled"}
+      onClickCapture={(event) => {
+        if (own(event)) link.onClick(event);
+      }}
+      onAuxClick={(event) => {
+        if (own(event)) link.onAuxClick(event);
+      }}
+      onPointerEnter={trigger.onPointerEnter}
+      onPointerLeave={trigger.onPointerLeave}
+      data-testid="search-result"
+      className="flex flex-col items-start gap-0.5 px-3 py-2"
+    >
       {preview}
-      <PageLink
-        path={docPath(hit.id)}
-        title={hit.title}
-        {...trigger}
-        data-testid="search-result"
-        className={`flex w-full flex-col items-start gap-0.5 rounded-lg px-3 py-2 text-left hover:bg-gray-950/3 ${focusRingInsetClass}`}
-      >
-        <span className="text-sm font-medium text-gray-900">{hit.title || "Untitled"}</span>
-        <span className="line-clamp-2 text-xs text-gray-500">
-          <Snippet text={hit.snippet} />
-        </span>
-      </PageLink>
-    </li>
+      <span className="text-sm font-medium text-gray-900">{hit.title || "Untitled"}</span>
+      <span className="line-clamp-2 text-xs text-gray-500">
+        <Snippet text={hit.snippet} />
+      </span>
+    </AutocompleteItem>
   );
 });
 
@@ -68,41 +84,39 @@ function SearchView({ tab }: ViewProps) {
     deferred ? { workspaceId: workspace.workspaceId, text: deferred, limit: 50 } : null,
   );
   return (
-    <div
-      className="mx-auto flex min-h-0 w-full max-w-[720px] grow flex-col gap-3 px-6 pt-10"
-      data-testid="search-view"
-    >
-      <SearchField
-        aria-label="Search documents"
-        placeholder="Search all documents"
-        value={query}
-        onChange={setQuery}
-        autoFocus={tab.isActive}
-      />
-      <div className="min-h-0 grow overflow-y-auto pb-8">
-        {error ? (
-          <ErrorState title="Search failed" error={error} />
-        ) : !deferred ? (
-          <EmptyState
-            illustration={<SearchIllustration />}
-            title="Search titles and text"
-            description="Results update as you type."
-          />
-        ) : data.length === 0 && !isLoading ? (
-          <EmptyState
-            illustration={<NoResultsIllustration />}
-            title="No results"
-            description={`Nothing matches “${deferred}”.`}
-          />
-        ) : (
-          <ul aria-label="Search results" className="flex flex-col">
-            {data.map((hit) => (
-              <Result key={hit.id} hit={hit} />
-            ))}
-          </ul>
-        )}
+    <Autocomplete inputValue={query} onInputChange={setQuery}>
+      <div
+        className="mx-auto flex min-h-0 w-full max-w-[720px] grow flex-col gap-3 px-6 pt-10"
+        data-testid="search-view"
+      >
+        <SearchField
+          aria-label="Search documents"
+          placeholder="Search all documents"
+          autoFocus={tab.isActive}
+        />
+        <div className="min-h-0 grow overflow-y-auto pb-8">
+          {error ? (
+            <ErrorState title="Search failed" error={error} />
+          ) : !deferred ? (
+            <EmptyState
+              illustration={<SearchIllustration />}
+              title="Search titles and text"
+              description="Results update as you type."
+            />
+          ) : data.length === 0 && !isLoading ? (
+            <EmptyState
+              illustration={<NoResultsIllustration />}
+              title="No results"
+              description={`Nothing matches “${deferred}”.`}
+            />
+          ) : (
+            <ListBox aria-label="Search results" items={data} className="p-0">
+              {(hit) => <Result hit={hit} />}
+            </ListBox>
+          )}
+        </div>
       </div>
-    </div>
+    </Autocomplete>
   );
 }
 

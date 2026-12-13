@@ -9,12 +9,23 @@ import { registerServiceWorker } from "./sw-register.ts";
 import "./index.css";
 
 rewriteStoredIds();
-if (routeOf(window.location.pathname) === "workspace") startEarly({ benchmark: SEED === "large" });
+// End-to-end builds: `?legacy` writes a workspace from before folders, then opens the app.
+const legacy =
+  import.meta.env.VITE_LYDIE_E2E === "1" &&
+  new URLSearchParams(window.location.search).has("legacy")
+    ? import("./e2e-legacy.ts").then(({ writeLegacyWorkspace }) => writeLegacyWorkspace())
+    : null;
+if (legacy) void legacy.then(() => window.location.replace(window.location.pathname));
+else if (routeOf(window.location.pathname) === "workspace") {
+  startEarly({ benchmark: SEED === "large" });
+}
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing #root element");
 
-void databaseStarted()
-  .then(() => import("./mount.tsx"))
-  .then(({ mount }) => mount(root));
+if (!legacy) {
+  void databaseStarted()
+    .then(() => import("./mount.tsx"))
+    .then(({ mount }) => mount(root));
+}
 registerServiceWorker();

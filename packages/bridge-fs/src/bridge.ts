@@ -52,11 +52,10 @@ import {
   obsidianTypes,
   sameDefinition,
 } from "./databases.ts";
-import { defaultExtractWorker, ExtractPool } from "./extract-pool.ts";
-import type { ExtractWorker } from "./extract-pool.ts";
+import type { StartExtractPool } from "./extract-pool.ts";
 import { exists, isDirectory, readFileState } from "./files.ts";
 import type { FileRead, VaultFiles } from "./files.ts";
-import { sha256 } from "./hash.ts";
+import { hashOf } from "./hash.ts";
 import { assignId, defaultId, deriveId } from "./ids.ts";
 import { VaultMeta } from "./meta.ts";
 import type { AttachmentRecord } from "./meta.ts";
@@ -169,8 +168,8 @@ export type BridgeOptions = {
   // The actor that editor saves run as.
   actor: Actor;
   onError?: (error: unknown) => void;
-  // Threads for the index's Markdown extraction: see `OpenVaultOptions.extractWorker`.
-  extractWorker?: ExtractWorker | null;
+  // Extracts many bodies off this thread while indexing (`extract-pool.ts`). Without it, here.
+  extractPool?: StartExtractPool;
 };
 
 // `base`: the last agreed text of an open document; `parsed`: its parse once known, the original
@@ -178,8 +177,8 @@ export type BridgeOptions = {
 type Session = { id: string; handle: DocumentHandle; base: string; parsed: ParseResult | null };
 
 // Operations whose files are written together (see handleEvents). `ids` has each operation's
-// documents, repeats included: one `pending` count each.
-type WriteBatch = { events: LydieEvent[]; ids: string[]; done: Promise<void> };
+// documents, repeats included: one `pending` count each (`bases`: its databases, `pendingBases`).
+type WriteBatch = { events: LydieEvent[]; ids: string[]; bases: string[]; done: Promise<void> };
 
 // A document and its body (null: none; undefined: not read).
 type Row = { document: Document; body?: DocumentBody | null };
@@ -252,6 +251,8 @@ export class Bridge {
   private types: Record<string, string> = {};
   // Documents with committed operations whose files are not written yet (count per document).
   private readonly pending = new Map<string, number>();
+  // The same for databases' .base files (`database.changed`).
+  private readonly pendingBases = new Map<string, number>();
   // Operations' writes waiting for the queue; later operations join them.
   private waiting: WriteBatch | null = null;
   private readonly unpersisted = new Set<Entry>();
@@ -777,9 +778,7 @@ export class Bridge {
     // Many bodies are extracted on other threads, a few chunks ahead of the one being written:
     // enough to keep the threads busy, few enough that the extracts are not all held at once.
     const texts = bodies.map(([, content]) => content.body);
-    const workers =
-      this.options.extractWorker === undefined ? defaultExtractWorker : this.options.extractWorker;
-    const pool = workers ? ExtractPool.start(workers, texts) : null;
+    const pool = this.options.extractPool?.(texts) ?? null;
     const extracts: (() => Promise<Extracted[]>)[] = [];
     const schedule = (i: number) => {
       if (i >= texts.length) return;
@@ -1444,12 +1443,18 @@ export class Bridge {
     if (!current) {
       const title = read.definition.properties.find((p) => p.type === "title");
       const view = read.definition.views[0];
-      await this.exec("database.create", {
-        workspaceId: this.workspaceId,
-        documentId: entry.id,
-        ...(title ? { titlePropertyId: title.id } : {}),
-        ...(view ? { viewId: view.id, viewType: view.type } : {}),
+      // Not a database because an operation just made it a page again (or trashed it) and the
+      // file is not moved yet: the file is stale.
+      const created = await this.unlessPending([entry.id], async (exec) => {
+        if (this.pendingBases.has(entry.id)) throw PENDING;
+        await exec("database.create", {
+          workspaceId: this.workspaceId,
+          documentId: entry.id,
+          ...(title ? { titlePropertyId: title.id } : {}),
+          ...(view ? { viewId: view.id, viewType: view.type } : {}),
+        });
       });
+      if (!created) return;
     }
     const now = current ?? (await this.databaseDef(entry.id));
     if (now && !sameDefinition(now, read.definition)) {
@@ -2351,15 +2356,23 @@ export class Bridge {
     }
     if (events.every(own)) return;
     const ids = idsOf(events);
+    const bases = events.flatMap((e) => (e.type === "database.changed" ? [e.data.id] : []));
     // Until their files are written, these documents are ahead of the folder: a watcher batch must
     // not overwrite them from disk (it would undo the operation).
     for (const id of ids) this.pending.set(id, (this.pending.get(id) ?? 0) + 1);
+    for (const id of bases) this.pendingBases.set(id, (this.pendingBases.get(id) ?? 0) + 1);
     let batch = this.waiting;
     if (batch) {
       batch.events.push(...events);
       batch.ids.push(...ids);
+      batch.bases.push(...bases);
     } else {
-      const next: WriteBatch = { events: [...events], ids: [...ids], done: Promise.resolve() };
+      const next: WriteBatch = {
+        events: [...events],
+        ids: [...ids],
+        bases: [...bases],
+        done: Promise.resolve(),
+      };
       this.waiting = batch = next;
       next.done = this.queue.run(
         async () => {
@@ -2368,10 +2381,15 @@ export class Bridge {
           try {
             await this.writeEvents(next.events, idsOf(next.events));
           } finally {
-            for (const id of next.ids) {
-              const n = (this.pending.get(id) ?? 1) - 1;
-              if (n > 0) this.pending.set(id, n);
-              else this.pending.delete(id);
+            for (const [ids, pending] of [
+              [next.ids, this.pending],
+              [next.bases, this.pendingBases],
+            ] as const) {
+              for (const id of ids) {
+                const n = (pending.get(id) ?? 1) - 1;
+                if (n > 0) pending.set(id, n);
+                else pending.delete(id);
+              }
             }
           }
         },
@@ -2512,6 +2530,11 @@ export class Bridge {
       if (!parent || parent.trashed)
         throw new Error(`Parent ${doc.parentId} of ${id} has no files`);
       folder = parent.key;
+      // Writing this document's file makes the folder; the parent's next move must take it along.
+      if (!parent.dir) {
+        parent.dir = true;
+        await this.persist([parent]);
+      }
     }
 
     if (entry?.trashed) {
@@ -2726,8 +2749,9 @@ export class Bridge {
     const external = state !== null && state.hash !== entry.hash;
     if (current !== final) {
       // The bytes written are the text's UTF-8, so its hash is theirs: no reading back.
+      const hash = await hashOf(final);
       const { mtime, size } = await this.files.write(path, final);
-      entry.hash = sha256(final);
+      entry.hash = hash;
       entry.mtime = mtime;
       entry.size = size;
     } else if (state) {

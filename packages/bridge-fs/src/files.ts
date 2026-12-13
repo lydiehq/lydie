@@ -5,7 +5,7 @@
 //
 // Paths are vault-relative and POSIX-separated ("Notes/Idea.md"); "" is the folder itself. They
 // never start with "/" and never escape the folder.
-import { sha256 } from "./hash.ts";
+import { hashOf } from "./hash.ts";
 
 export type VaultPath = string;
 
@@ -80,7 +80,7 @@ export async function readFileState(files: VaultFiles, path: VaultPath): Promise
   return {
     text: decodeUtf8(data.bytes),
     bytes: data.bytes,
-    hash: sha256(data.bytes),
+    hash: await hashOf(data.bytes),
     mtime: data.mtime,
     size: data.size,
   };

@@ -185,6 +185,45 @@ describe("link preview and menu", () => {
     await shot("split");
   });
 
+  test("the web app's link to a page of this workspace opens it here, not in the browser", async () => {
+    await note("Rho", "Rho body");
+    let hex: string | undefined;
+    await until(
+      async () => (hex = /-([0-9a-f]{32})$/.exec(new URL(page.url()).pathname)?.[1]) !== undefined,
+      3000,
+      "titled URL",
+    );
+    const here = `https://app.lydie.co/w/acme/d/rho-${hex}`;
+    const gone = "https://app.lydie.co/w/acme/d/gone-01a26062a1017606b93681084d0632e8";
+    await note("Sigma", "to here", "to gone");
+    const linkWord = async (back: number, href: string) => {
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(null))));
+      for (let i = 0; i < back; i++) await page.keyboard.press("Shift+ArrowLeft");
+      await page.evaluate((h) => navigator.clipboard.writeText(h), href);
+      await page.keyboard.press(`${MOD}+v`);
+      await activeEditor(page).locator(`a[href='${href}']`).waitFor();
+    };
+    await linkWord(4, gone);
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("End");
+    await linkWord(4, here);
+    const urlLink = (href: string) => activeEditor(page).locator(`a[href='${href}']`);
+
+    await urlLink(here).click();
+    await menu()
+      .getByRole("link", { name: /^Open$/ })
+      .waitFor();
+    expect(await menu().innerText()).not.toContain("Open in browser");
+    await away();
+    await urlLink(gone).click();
+    await menu().getByRole("button", { name: "Open in browser" }).waitFor();
+    await away();
+
+    await urlLink(here).click({ modifiers: [MOD] });
+    await until(async () => (await focusedTitle()) === "Rho", 3000, "opened here");
+    expect(await tabs(page).count()).toBe(1);
+  });
+
   test("keyboard: Mod+K beside or over a hovered link opens the palette; on a selected link, the menu", async () => {
     await note("Kappa", "Kappa body");
     await note("Lambda", "x [[Kappa]]", "see web");
@@ -415,6 +454,115 @@ describe("link preview and menu", () => {
     await until(async () => (await blocks()).indexOf("pic") === 2, 3000, "moved");
     expect(await blocks()).toEqual(["before", "after one", "pic", "after two"]);
     expect(await editor.locator("img").count()).toBe(1);
+  });
+
+  test("dragging the grip on an image's edge sets its width, in the file too", async () => {
+    const drawn = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 400;
+      canvas.height = 200;
+      const context = canvas.getContext("2d")!;
+      context.fillStyle = "#4f7cff";
+      context.fillRect(0, 0, 400, 200);
+      return canvas.toDataURL("image/png").split(",")[1]!;
+    });
+    await upload("Sized", [
+      { name: "wide.png", mimeType: "image/png", buffer: Buffer.from(drawn, "base64") },
+    ]);
+    const editor = activeEditor(page);
+    const picture = editor.locator("img[alt='wide.png']");
+    await picture.waitFor();
+    const width = async () => Math.round((await picture.boundingBox())!.width);
+    await until(async () => (await width()) === 400, 5000, "image loaded");
+    const markdown = () =>
+      page.evaluate(async () => {
+        const { host } = (window as any).__lydie;
+        const hits = await host.backend.query("doc.search", {
+          workspaceId: host.app.workspace.workspaceId,
+          text: "Sized",
+          limit: 5,
+        });
+        const id = hits.find((h: { title: string }) => h.title === "Sized").id;
+        const [doc] = await host.backend.query("doc.get", { id, includeBody: true });
+        return (doc?.body?.markdown ?? "") as string;
+      });
+    const grip = editor.getByRole("separator", { name: "Resize image" });
+    const drag = async (dx: number) => {
+      await picture.hover();
+      const box = (await grip.boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      for (let i = 1; i <= 5; i++) await page.mouse.move(x + (dx * i) / 5, y);
+      await page.mouse.up();
+    };
+
+    // Past the pause that ends an undo step, so undoing the width leaves the upload.
+    await page.waitForTimeout(1200);
+    await drag(-150);
+    expect(await width()).toBe(250);
+    await until(async () => (await markdown()).includes("![[wide.png|250]]"), 5000, "saved");
+    // The block stayed where it was: the drag resized it, it did not move or copy it.
+    expect(await editor.locator("img").count()).toBe(1);
+
+    await page.keyboard.press(`${MOD}+z`);
+    await until(async () => (await width()) === 400, 3000, "undone");
+
+    await drag(-100);
+    expect(await width()).toBe(300);
+    await picture.hover();
+    await grip.dblclick();
+    await until(async () => (await width()) === 400, 3000, "its own size again");
+    await until(async () => (await markdown()).includes("![[wide.png]]"), 5000, "saved without");
+  });
+
+  test("a Markdown image keeps its width at the end of its alt text", async () => {
+    await page.evaluate(async () => {
+      const { host } = (window as any).__lydie;
+      const canvas = document.createElement("canvas");
+      canvas.width = 400;
+      canvas.height = 200;
+      canvas.getContext("2d")!.fillRect(0, 0, 400, 200);
+      const doc = await host.backend.ops.doc.create({
+        workspaceId: host.app.workspace.workspaceId,
+        title: "Plain image",
+      });
+      await host.backend.ops.doc.updateBody({
+        id: doc.id,
+        markdown: `![A cat|200](${canvas.toDataURL("image/png")})\n`,
+      });
+      host.app.openDoc(doc.id);
+    });
+    const editor = activeEditor(page);
+    const picture = editor.locator("img[alt='A cat']");
+    await picture.waitFor();
+    const width = async () => Math.round((await picture.boundingBox())!.width);
+    await until(async () => (await width()) === 200, 5000, "the file's width");
+    await picture.hover();
+    const box = (await editor.getByRole("separator", { name: "Resize image" }).boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let i = 1; i <= 5; i++) await page.mouse.move(x + 20 * i, y);
+    await page.mouse.up();
+    expect(await width()).toBe(300);
+    await until(
+      async () =>
+        await page.evaluate(async () => {
+          const { host } = (window as any).__lydie;
+          const hits = await host.backend.query("doc.search", {
+            workspaceId: host.app.workspace.workspaceId,
+            text: "Plain image",
+            limit: 5,
+          });
+          const [doc] = await host.backend.query("doc.get", { id: hits[0].id, includeBody: true });
+          return ((doc?.body?.markdown ?? "") as string).startsWith("![A cat|300](data:image/png");
+        }),
+      5000,
+      "saved",
+    );
   });
 
   // Uploads files through the slash menu's "Image or file" into a new note.

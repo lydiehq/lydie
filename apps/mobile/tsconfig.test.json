@@ -1,0 +1,9 @@
+{
+  // The tests run in Bun, on the store's Node driver, whose types clash with React Native's.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM"],
+    "types": ["bun", "node"]
+  },
+  "include": ["src/**/*.test.ts"]
+}

@@ -14,6 +14,12 @@ import { extractBody } from "./content.ts";
 // Starts a thread running extract-worker.ts. A bundled app passes its own build of that entry.
 export type ExtractWorker = () => Worker;
 
+// What the bridge asks for when it has many bodies to extract: a pool, or null to extract them in
+// the calling thread.
+export type StartExtractPool = (
+  bodies: readonly string[],
+) => { extract(bodies: string[]): () => Promise<Extracted[]>; close(): Promise<void> } | null;
+
 // Works where the TypeScript sources run (Bun).
 export const defaultExtractWorker: ExtractWorker = () =>
   new Worker(new URL("./extract-worker.ts", import.meta.url));

@@ -24,8 +24,8 @@ import {
 import { memo, useState } from "react";
 import type { DragEvent } from "react";
 
-import { useAgentRows } from "../AgentRun.tsx";
 import { useViewContext } from "../context.tsx";
+import { usePageScroll } from "../page-scroll.tsx";
 import { rowMenuHandlers, useRowMenu } from "../row-menu.tsx";
 import { calendarColumns } from "../view-model.ts";
 import type { Column } from "../view-model.ts";
@@ -40,6 +40,7 @@ const MONTH_LIMIT = 4;
 export function CalendarView(_props: { maxHeight?: number | undefined }) {
   const ctx = useViewContext();
   const { definition, view, params, updateView } = ctx;
+  const page = usePageScroll();
   const ops = useOps();
   const app = useApp();
   const backend = useBackend();
@@ -70,7 +71,6 @@ export function CalendarView(_props: { maxHeight?: number | undefined }) {
         }
       : null,
   );
-  useAgentRows(result.rows);
   const rowMenu = useRowMenu();
   const columns = property ? calendarColumns(definition, view, property.id) : [];
 
@@ -164,7 +164,7 @@ export function CalendarView(_props: { maxHeight?: number | undefined }) {
 
   const today = todayIso();
   return (
-    <div className="flex min-h-0 grow flex-col" data-testid="calendar-view">
+    <div className={`flex grow flex-col ${page ? "" : "min-h-0"}`} data-testid="calendar-view">
       <div className="flex items-center gap-2 px-2 py-1.5">
         <h3 className="text-sm font-medium text-gray-900" aria-live="polite">
           {mode === "week" ? `Week of ${days[0]}` : monthLabel(anchor)}
@@ -209,7 +209,7 @@ export function CalendarView(_props: { maxHeight?: number | undefined }) {
       <div
         role="grid"
         aria-label="Calendar"
-        className="grid min-h-0 grow overflow-auto border-t border-l border-gray-100"
+        className={`grid grow ${page ? "" : "min-h-0 overflow-auto"} border-t border-l border-gray-100`}
         style={{ gridTemplateColumns: `repeat(${perWeek}, minmax(0, 1fr))` }}
         {...rowMenuHandlers(rowMenu.open)}
       >

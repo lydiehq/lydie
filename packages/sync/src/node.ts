@@ -1,5 +1,5 @@
 // Node entry (Electron main, CLI, tests): file-backed Yjs persistence.
-import { appendFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { YjsPersistence } from "./collab/persistence.ts";
@@ -82,6 +82,11 @@ export function createFileYjsPersistence(dir: string): YjsPersistence {
     },
     async dirty() {
       return [...(await readDirty())];
+    },
+    async stored() {
+      const files = await readdir(dir).catch(() => [] as string[]);
+      const ids = files.filter((f) => f.endsWith(".yupd")).map((f) => f.slice(0, -".yupd".length));
+      return [...new Set([...ids, ...(await readDirty())])];
     },
   };
 }

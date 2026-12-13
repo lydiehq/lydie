@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # The merge commit and its base, for the tests a pull request can reach.
@@ -37,11 +37,11 @@ jobs:
             { sudo apt-get update -q && sudo apt-get install -y --no-install-recommends eatmydata; }
           echo "LD_PRELOAD=$(dpkg -L libeatmydata1 | grep -m1 'libeatmydata.so$')" >> "$GITHUB_ENV"
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -64,13 +64,16 @@ jobs:
       - name: Package boundaries
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run check:boundaries
+      - name: Nothing private
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun run check:private
       - name: Generated files are up to date
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run check:generated
 
       # `bun lint` is only in Bun's canary builds, so the lint steps come last, on canary. Once
       # BUN_VERSION has it, they run with the rest and this setup step goes.
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         with:
           bun-version: canary
@@ -81,12 +84,48 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun test ./scripts/lint-plugin.test.ts
 
+  # The commits a push or pull request adds, with gitleaks' default rules (.gitleaks.toml). The
+  # binary is fetched by version and checksum rather than through its action, which needs a licence
+  # key for organisations.
+  secret-scan:
+    name: Secret scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl -fsSL -o "$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v$VERSION/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "$SHA256  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+
+      - name: Scan
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        # Without a known base (a run by hand, a new branch), the checked-out files instead.
+        run: |
+          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            "$RUNNER_TEMP/gitleaks" git --no-banner --redact --config .gitleaks.toml \
+              --log-opts="$BASE..$GITHUB_SHA" .
+          else
+            "$RUNNER_TEMP/gitleaks" dir --no-banner --redact --config .gitleaks.toml .
+          fi
+
   windows-tests:
     name: Unit tests (Windows)
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # The merge commit and its base, for the tests a pull request can reach.
@@ -97,11 +136,11 @@ jobs:
         shell: pwsh
         run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, "$env:USERPROFILE\.bun"
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -115,7 +154,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -127,11 +166,11 @@ jobs:
             { sudo apt-get update -q && sudo apt-get install -y --no-install-recommends eatmydata; }
           echo "LD_PRELOAD=$(dpkg -L libeatmydata1 | grep -m1 'libeatmydata.so$')" >> "$GITHUB_ENV"
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -141,7 +180,7 @@ jobs:
 
       # The browser build is tied to the Playwright version, which the lockfile pins.
       - id: playwright-cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -163,6 +202,10 @@ jobs:
         if: ${{ !cancelled() && steps.flows.conclusion != 'skipped' }}
         working-directory: apps/web
         run: bun run test:e2e:links
+      - name: Web clipper extension
+        if: ${{ !cancelled() && steps.flows.conclusion != 'skipped' }}
+        working-directory: apps/clipper
+        run: bun run test:e2e
       - name: Try-outs in another page
         if: ${{ !cancelled() && steps.flows.conclusion != 'skipped' }}
         working-directory: apps/web
@@ -170,7 +213,7 @@ jobs:
 
       - name: Upload screenshots
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-e2e-screenshots
           path: /tmp/lydie-web-*.png
@@ -188,7 +231,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -197,11 +240,11 @@ jobs:
         shell: pwsh
         run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, "$env:USERPROFILE\.bun"
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -235,7 +278,7 @@ jobs:
 
       - name: Upload screenshots
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-e2e-screenshots-${{ matrix.name }}
           path: ${{ runner.temp }}/lydie-desktop-*.png

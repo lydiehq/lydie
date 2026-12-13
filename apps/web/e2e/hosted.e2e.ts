@@ -102,7 +102,7 @@ async function openSignIn(page: Page) {
   const palette = page.getByRole("combobox", { name: "Command palette" });
   await palette.fill("Sign in");
   await page
-    .getByRole("option", { name: /^Sign in/ })
+    .getByRole("option", { name: /Sign in$/ })
     .first()
     .waitFor();
   await palette.press("Enter");
@@ -296,6 +296,53 @@ describe.skipIf(!up)("hosted mode", () => {
     await waitForHosted(b);
     await b.getByText("That workspace is not one of yours").waitFor({ timeout: 10_000 });
     await until(async () => new URL(b.url()).pathname.startsWith(workspace), 10_000, "back home");
+  });
+});
+
+describe.skipIf(!up)("switching workspace", () => {
+  test("the command palette lists the other workspaces by name and opens the chosen one", async () => {
+    const page = await newPage();
+    await signUpAndHandOff(page, uniqueEmail("switch"));
+    await createPage(page, "Only in the first");
+    await waitSynced(page);
+
+    const palette = page.getByRole("combobox", { name: "Command palette" });
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press(`${MOD}+k`);
+    await palette.fill("New cloud workspace");
+    await page
+      .getByRole("option", { name: /New cloud workspace/ })
+      .first()
+      .waitFor();
+    await palette.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "New cloud workspace" });
+    await dialog.getByLabel("Name").fill("Studio");
+    await dialog.getByRole("button", { name: "Create workspace" }).click();
+    await page.getByRole("button", { name: /^Workspace: Studio/ }).waitFor({ timeout: 30_000 });
+    await waitForHosted(page);
+
+    // The window's own workspace is not offered.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press(`${MOD}+k`);
+    await palette.fill("Switch workspace");
+    const targets = page.getByRole("option").filter({ hasText: "My notes" });
+    await targets.first().waitFor({ timeout: 15_000 });
+    expect(await page.getByRole("option").filter({ hasText: "Studio" }).count()).toBe(0);
+
+    await palette.fill("My notes");
+    const first = page.getByRole("option").first();
+    await until(
+      async () => /Switch workspace.*My notes/.test((await first.textContent()) ?? ""),
+      5000,
+      "the workspace leads the matches",
+    );
+    if (process.env.LYDIE_E2E_SHOTS) {
+      await page.screenshot({ path: `${process.env.LYDIE_E2E_SHOTS}/switch-workspace.png` });
+    }
+    await palette.press("Enter");
+    await page.getByRole("button", { name: /^Workspace: My notes/ }).waitFor({ timeout: 30_000 });
+    await waitForHosted(page);
+    await item(page, "Only in the first").first().waitFor({ timeout: 30_000 });
   });
 });
 

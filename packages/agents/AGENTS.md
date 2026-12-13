@@ -128,7 +128,8 @@ two in step.
 - Nothing here knows Electron, the database or the runtime: the host passes them in as `ChatHost`.
 - An API key is read when a process starts and goes into that process's environment only; it is
   never part of `AgentInfo` or `ChatState`.
-- Agents started with `npx` run the newest published version of their ACP adapter.
+- Agents started with `npx` run the exact ACP adapter version in `ADAPTER_VERSIONS` (`src/agents.ts`),
+  never the newest published one. Bump a version there on purpose, after reading what changed.
 
 ## Tests
 

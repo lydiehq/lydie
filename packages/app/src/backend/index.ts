@@ -9,5 +9,5 @@ export { backendService } from "./service.ts";
 export type { BackendContract, LiveEvent, Result, RowSegment, WireError } from "./service.ts";
 export { createLiveRegistry, liveKey, stabilize, frameScheduler } from "./live-registry.ts";
 export type { LiveRegistry, LiveSource } from "./live-registry.ts";
-export { MARKDOWN_EXTRACT_VERSION, markdownExtract, reextractIfStale } from "./extract.ts";
+export { markdownExtract } from "./extract.ts";
 export { handledOperations } from "./registry.ts";

@@ -1,0 +1,115 @@
+import type { Document } from "@lydie/contract";
+import * as Haptics from "expo-haptics";
+import { useNavigation } from "expo-router";
+import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { Alert, Animated, Linking, StyleSheet, View } from "react-native";
+import { KeyboardStickyView } from "react-native-keyboard-controller";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { useOpenPage } from "@/components/use-open-page";
+import { linkedPage, saveBody } from "@/core/pages";
+import { useCore } from "@/core/react";
+import { EDITOR_TOOLBAR_HEIGHT, EditorToolbar, EditorWebView, externalUrl } from "@/editor";
+import type { EditorFormatState, EditorLink, EditorWebViewRef } from "@/editor";
+import { useTheme } from "@/theme";
+
+type Props = {
+  page: Document;
+  markdown: string;
+  // The page's title, over the top of the text and scrolled with it: the page in the WebView
+  // scrolls itself and cannot be inside another scroll view.
+  head: ReactNode;
+  onScrolled: (offset: number) => void;
+};
+
+export function PageEditor({ page, markdown, head, onScrolled }: Props) {
+  const core = useCore();
+  const navigation = useNavigation();
+  const safe = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const { open } = useOpenPage();
+  const editor = useRef<EditorWebViewRef>(null);
+  const [format, setFormat] = useState<EditorFormatState | null>(null);
+  const [headHeight, setHeadHeight] = useState(0);
+  const [offset] = useState(() => new Animated.Value(0));
+  const editing = format?.focused ?? false;
+
+  // Leaving takes the WebView with it. The slide starts well before the screen is removed, so what
+  // was typed last is reported and saved meanwhile, without holding up the swipe back.
+  useEffect(() => {
+    const flush = () => void editor.current?.flush();
+    const subscriptions = (["transitionStart", "beforeRemove", "blur"] as const).map((event) =>
+      navigation.addListener(event as "blur", flush),
+    );
+    return () => {
+      for (const off of subscriptions) off();
+    };
+  }, [navigation]);
+
+  const save = (text: string, _revision: number, changedId: string) => {
+    saveBody(core, changedId, text).catch((error: unknown) =>
+      Alert.alert("Could not save", error instanceof Error ? error.message : String(error)),
+    );
+  };
+
+  const openLink = async (link: EditorLink, from: string) => {
+    const url = externalUrl(link);
+    if (url) {
+      await Linking.openURL(url);
+      return;
+    }
+    const written = link.kind === "href" ? link.href : link.target;
+    const id = linkedPage(await core.store.outgoingLinks(from), written);
+    if (id) open(id);
+    else void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+  };
+
+  return (
+    <View style={styles.page}>
+      {/* The text starts below the title, so its height comes first. */}
+      {headHeight > 0 ? (
+        <EditorWebView
+          ref={editor}
+          docId={page.id}
+          markdown={markdown}
+          insets={{
+            top: headHeight,
+            bottom: safe.bottom + (editing ? EDITOR_TOOLBAR_HEIGHT : 0),
+          }}
+          onChange={save}
+          onState={setFormat}
+          onOpenLink={(link, from) => {
+            openLink(link, from).catch((error: unknown) => console.error("Link", error));
+          }}
+          onError={(message) => console.error("Editor:", message)}
+          onScroll={({ nativeEvent }) => {
+            offset.setValue(-nativeEvent.contentOffset.y);
+            onScrolled(nativeEvent.contentOffset.y);
+          }}
+        />
+      ) : null}
+      <Animated.View
+        onLayout={({ nativeEvent }) => setHeadHeight(Math.ceil(nativeEvent.layout.height))}
+        pointerEvents="box-none"
+        style={[
+          styles.head,
+          { backgroundColor: colors.surface, transform: [{ translateY: offset }] },
+        ]}
+      >
+        {head}
+      </Animated.View>
+      {editing && format ? (
+        <KeyboardStickyView style={styles.toolbar}>
+          <EditorToolbar state={format} onCommand={(command) => editor.current?.command(command)} />
+        </KeyboardStickyView>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: { flex: 1, overflow: "hidden" },
+  head: { position: "absolute", top: 0, left: 0, right: 0 },
+  toolbar: { position: "absolute", bottom: 0, left: 0, right: 0 },
+});

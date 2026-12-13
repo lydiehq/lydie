@@ -36,6 +36,17 @@ describe("agents", () => {
     expect(mark?.getAttribute("fill")).toBe(AGENT_MARKS.claude.color);
     expect(container.querySelector("g")).toBeNull();
   });
+
+  it("draws a known app's mark in its colour on the paper instead of the sparkle", () => {
+    const { container } = render(<BotAvatar seed="agent:claude-code" mark="claude" size={20} />);
+    const [paper, mark] = container.querySelectorAll("path");
+    expect(container.querySelector("[data-agent-mark]")?.getAttribute("data-agent-mark")).toBe(
+      "claude",
+    );
+    expect(paper?.getAttribute("fill")).toBe(SCRIBBLE_PAPER);
+    expect(mark?.getAttribute("fill")).toBe(AGENT_MARKS.claude.color);
+    expect(container.querySelector("g")).toBeNull();
+  });
 });
 
 describe("workspace pictures", () => {

@@ -18,10 +18,10 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent } from "react";
 
-import { useAgentRows } from "../AgentRun.tsx";
 import { Card } from "../Card.tsx";
 import { useViewContext } from "../context.tsx";
 import { OBJECT_COVER_HEIGHT } from "../CoverObject.tsx";
+import { usePageScroll } from "../page-scroll.tsx";
 import { rowMenuHandlers, useRowMenu } from "../row-menu.tsx";
 import {
   BOARD_CARD,
@@ -47,6 +47,12 @@ const CARD_ESTIMATE = 72;
 // The list renders the cards within this much of its viewport, and its scroll position is kept
 // in steps of this much, so scrolling within one renders nothing.
 const BAND = 400;
+// On a collection's own page: a column's cards are at most as tall as the room under the bar of
+// views, less the column's own header, footer and padding and the board's padding; and they scroll
+// once the page has scrolled its title away (`data-page-moves`, page-scroll.tsx), so the wheel
+// moves one thing at a time. The gutter keeps the cards' width when a scrollbar comes (Windows).
+const COLUMN_FILLS = "max-h-[max(16rem,calc(100cqh-var(--view-top)-94px))]";
+const COLUMN_WAITS = "[scrollbar-gutter:stable] in-data-page-moves:overflow-y-hidden";
 
 // Heights of the cards measured since the last time (a card that left the list measures nothing).
 function measured(entries: readonly ResizeObserverEntry[], observer: ResizeObserver) {
@@ -80,6 +86,7 @@ type Pending = { row: ViewRow; key: GroupKey; sub: GroupKey; beforeId: string | 
 
 export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
   const { definition, view, params, updateView } = useViewContext();
+  const page = usePageScroll();
   const rowMenu = useRowMenu();
   const groupBy = view.config.groupBy;
   const shape = useDatabaseView(groupBy ? { ...params, window: { offset: 0, limit: 0 } } : null);
@@ -100,6 +107,7 @@ export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
     );
     return (
       <EmptyState
+        className="w-[var(--page-width)]"
         title="Choose how to group the board"
         illustration={<BoardIllustration />}
         description="Columns come from a select, status, person, relation or other property."
@@ -126,7 +134,12 @@ export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
       />
     );
   }
-  if (shape.isLoading) return <BoardSkeleton />;
+  if (shape.isLoading)
+    return (
+      <div className="flex min-h-0 w-[var(--page-width)] grow flex-col">
+        <BoardSkeleton />
+      </div>
+    );
 
   const lanes: GroupKey[] = [];
   const keys: GroupKey[] = [];
@@ -141,7 +154,7 @@ export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
 
   return (
     <div
-      className={`min-h-0 grow overflow-auto ${BOARD_SCROLL}`}
+      className={`grow ${page ? "" : "min-h-0 overflow-auto"} ${BOARD_SCROLL}`}
       style={maxHeight ? { maxHeight } : undefined}
       data-testid="board-view"
       {...rowMenuHandlers(rowMenu.open)}
@@ -214,6 +227,7 @@ function BoardColumn({
   onMoved: (rowId: string, pending: Pending | null) => void;
 }) {
   const ctx = useViewContext();
+  const page = usePageScroll();
   const { view, params } = ctx;
   const app = useApp();
   const [limit, setLimit] = useState(PAGE);
@@ -256,7 +270,6 @@ function BoardColumn({
       ...(subKey !== undefined ? { subGroup: subKey } : {}),
     },
   });
-  useAgentRows(win.rows);
   // Moved cards paint in their new column before the write lands.
   const rows = useMemo(() => {
     const out = win.rows.filter((r) => {
@@ -418,7 +431,7 @@ function BoardColumn({
       <div
         ref={list}
         data-testid="column-cards"
-        className={`${BOARD_LIST} relative max-h-[70vh] overflow-y-auto`}
+        className={`${BOARD_LIST} relative overflow-y-auto ${page && subKey === undefined ? COLUMN_FILLS : "max-h-[70vh]"} ${page ? COLUMN_WAITS : ""}`}
         onScroll={(event) => {
           const el = event.currentTarget;
           const band = Math.floor(el.scrollTop / BAND);

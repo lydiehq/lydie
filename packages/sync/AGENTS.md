@@ -54,6 +54,11 @@ readProviderReturn(url) → { token } | { error } | null; withoutProviderReturn(
 SessionState = signed-out | signed-in { user, token } | expired { user }
 WindowScope = { kind: "local", workspaceId | null } | { kind: "hosted", workspaceId }
 formatScope, parseScope, hostedDatabaseName(userId), createScopePreference(kv).{ get, set, choose }
+createSignedOutUsers(kv).{ list, add, remove }   // accounts signed out here whose copy is still to go
+forgetSignedOutUsers({ kv, currentUserId, unsynced(userId), remove(userId) }) → { removed, kept }
+  // run at start (web, desktop renderer for its IndexedDB bodies, desktop main for the database)
+  // and whenever no window has a copy open; a copy with unsynced changes is kept, not discarded
+hasUnsyncedChanges(store, bodies?)   // operation log, attachment uploads, dirty Yjs bodies
 
 // Composition
 createHostedBackendParts({ scope, baseUrl, version, secrets, openStore, createRuntime, blob?,
@@ -111,7 +116,10 @@ createCollab({ api | token, persistence, url?, user?, reconnect?, compactEvery?,
   // (the server has it); so pages created offline or a moment ago are never refused or lost
   // providers use Hocuspocus' sessionAwareness (each one its own session on the server), so a
   // document closed and opened again at once never reaches the closing connection
-  // { open(docId): CollabDocument, warm(docId, holdMs?), status, setUser(user), pushPending(timeoutMs?), close() }
+  // { open(docId): CollabDocument, warm(docId, holdMs?), status, setUser(user), pushPending(timeoutMs?),
+  //   forgetUnreadable(readable), close() }
+forgetUnreadableWhenSynced(collab, synced, readable)   // each time sync catches up, drops the stored
+  // bodies of documents the user can no longer read (not open, no unsent edits); hosted parts do it
   // warm: opens a document ahead of its being asked for and holds it `holdMs` (10 s), so an
   // `open` then finds it loaded. Returns nothing when its body is here (a copy stored on this
   // device, or the server's has arrived), else a promise for when it is; a document the server
@@ -121,7 +129,8 @@ CollabDocument { id, ydoc, awareness, state: Observable<CollabDocState>, loaded,
 CollabDocState { status: loading|offline|connecting|syncing|synced|unavailable|auth-expired, readOnly,
   level, unsyncedChanges, reason, lastSyncedAt }
 YjsPersistence { load, append, replace, clear, setDirty, dirty }
-createMemoryYjsPersistence(), createIndexedDbYjsPersistence(name); "@lydie/sync/node": createFileYjsPersistence(dir)
+createMemoryYjsPersistence(), createIndexedDbYjsPersistence(name), indexedDbYjsDirty(name),
+deleteIndexedDbYjsPersistence(name); "@lydie/sync/node": createFileYjsPersistence(dir)
 
 // Attachments
 createAttachmentSync({ api, store, blob, put?, fetch? }).{ progress, run(), downloadUrl(id), download(id) }
@@ -150,7 +159,8 @@ runHandoff(plan, { bodies?: { toYjs, collab? }, storage?, put?, onProgress?, sig
   // the target and the old id, so a resumed run sends the same), with their children, rows,
   // relation values and attachments following; skipping them left their children refused.
   // `result.renamed` lists the document ids that changed (source → target), for the app's
-  // per-device settings (LYD-349).
+  // per-device settings (LYD-349). Favorites (`plan.favorites`) are added in the trash step,
+  // before anything is trashed, with ids the server mints.
 deterministicUuid(key, time)
 
 // Desktop account service (main process ⇄ renderer; types + name + toWire)

@@ -230,7 +230,7 @@ describe("dropping from the block handle", () => {
     });
     view.posAtCoords = ({ top }) => {
       const hit = [...tops].reverse().find((t) => t.top <= top) ?? tops[0]!;
-      return { pos: hit.pos + 1, inside: hit.pos };
+      return { pos: hit.pos + 1, inside: hit.pos, affinity: 0 };
     };
   }
 

@@ -14,6 +14,8 @@ export type EmbedRenderProps = {
   // The raw text between `![[` and `]]` (may include `#heading` or `#^block`).
   target: string;
   selected: boolean;
+  // Rewrites the text between the brackets (an image's `|300`). Absent in a read-only editor.
+  onTargetChange?: (target: string) => void;
 };
 
 // A table handle's menu: what the grip on a row or column offers. `icon` names the glyph, so the

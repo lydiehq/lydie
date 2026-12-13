@@ -263,6 +263,23 @@ for (const [kind, open] of [
       expect((await backend.ops.doc.get({ id: doc.id })).document.title).toBe("Two");
     });
 
+    test("undo right after a transaction undoes that transaction", async () => {
+      const backend = await open();
+      const doc = await backend.ops.doc.create({ workspaceId: WS, title: "One" }, { scope: "qt" });
+      const renaming = backend.transaction(
+        "Rename twice",
+        async (tx) => {
+          await tx.doc.rename({ id: doc.id, title: "Two" });
+          await tx.doc.rename({ id: doc.id, title: "Three" });
+        },
+        { scope: "qt" },
+      );
+      expect(backend.history.state("qt").undoLabel).toBe("Rename twice");
+      await backend.history.undo("qt");
+      await renaming;
+      expect((await backend.ops.doc.get({ id: doc.id })).document.title).toBe("One");
+    });
+
     test("history: false keeps body saves off the undo stack", async () => {
       const backend = await open();
       const doc = await backend.ops.doc.create({ workspaceId: WS, title: "Doc" }, { scope: "s" });

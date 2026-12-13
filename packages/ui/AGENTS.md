@@ -44,8 +44,9 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
 
 ## Public API (`src/index.ts`)
 
-- **Components** (`src/components`, react-aria wrappers): AlertDialog, Autocomplete(+Item,
-  Section), Breadcrumbs/Breadcrumb, Button and LinkButton (one look,
+- **Components** (`src/components`, react-aria wrappers): AlertDialog, Autocomplete (React Aria's: a SearchField and a ListBox after it, focus
+  kept in the field while the arrow keys move a highlight through the list and Enter acts on it;
+  no `filter` for results from a query) and AutocompleteItem (a row of it, laid out by the caller), Breadcrumbs/Breadcrumb, Button and LinkButton (one look,
   `buttonStyles`, also for plain elements that must look like a button: variant
   primary|secondary|ghost|destructive (primary is flat dark gray, `bg-gray-800 text-surface`,
   no gradient or shadow, pure white in dark mode; destructive is ghost with red text); size xs..xl, icon-2xs..icon-xl, text
@@ -232,7 +233,8 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
   (TrashIllustration, SearchIllustration, NoResultsIllustration, NoDocumentIllustration,
   VersionsIllustration, NoHeadingsIllustration, BacklinksIllustration, SyncIllustration,
   BoardIllustration, NoAccessIllustration, NotFoundIllustration, FirstDocumentIllustration,
-  TemplatesIllustration; MarkIllustration, the mark's two pieces lying flat, one dropped after
+  TemplatesIllustration; FolderWorkspaceIllustration and CloudWorkspaceIllustration, the desktop
+  start screen's two ways (a folder and a page, a cloud behind a page); MarkIllustration, the mark's two pieces lying flat, one dropped after
   the other, not used yet). `views.tsx`: one per collection view type (TableViewIllustration,
   BoardViewIllustration, ListViewIllustration, CalendarViewIllustration, ChartViewIllustration), one or two plain objects each in the shape of the view, for the "New view" menu.
   `size` is `md` on a page, `sm` in a side panel, `xs` beside a label in a menu (36 px, its
@@ -287,7 +289,8 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
   Plus ~100 vendored MingCute icons (`src/icons/mingcute.tsx`,
   `AddRegular`, `FileRegular`, `Search2Regular`, `Heading1Regular`, …; types `Icon`, `IconProps`).
   Brand marks, filled in `currentColor` at 1em: `GitHubIcon` (connected folders), `NotionIcon`
-  and `MarkdownIcon` (the importers; paths from Simple Icons, CC0).
+  and `MarkdownIcon` (the importers; paths from Simple Icons, CC0). `GoogleIcon` keeps Google's
+  colours ("Continue with Google").
   The drag grip is `DotsVerticalRegular` turned 90°. `@lydie/editor`'s callout inlines MingCute's
   "information" and "right" paths (it cannot import this package).
 - **Motion** (`src/motion.ts`): motion is reduced when the system asks for it or the person does

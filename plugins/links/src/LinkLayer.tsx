@@ -39,7 +39,7 @@ import {
 import { LinkEditor } from "./LinkEditor.tsx";
 import { createNoteFor, follow, openExternal } from "./open.ts";
 import type { FollowTarget } from "./open.ts";
-import { headingMatches, hrefToTarget, isExternalHref, linkKey } from "./targets.ts";
+import { headingMatches, hrefToTarget, isExternalHref, linkKey, pageOfAppUrl } from "./targets.ts";
 
 const CLOSED: LinkUiState = { mode: "closed" };
 
@@ -47,6 +47,17 @@ export function followTargetOf(hit: LinkHit): FollowTarget {
   if (hit.kind === "wiki") return hit.attrs;
   if (isExternalHref(hit.href)) return { target: hit.href, heading: null, blockId: null };
   return hrefToTarget(hit.href);
+}
+
+// Where a link goes. The web app's link to a page of this workspace is a page like any other link;
+// other URLs, and a page this workspace does not have, are external.
+function useDestination(hit: LinkHit, docId: string) {
+  const link = followTargetOf(hit);
+  const url = hit.kind === "href" && isExternalHref(hit.href) ? hit.href : null;
+  const page = url ? pageOfAppUrl(url) : null;
+  const resolved = useResolved(page ? page.id : url ? null : link.target, docId);
+  const external = url !== null && (!page || resolved.state === "missing");
+  return { link: page ? { ...page, target: page.id } : link, external, resolved };
 }
 
 // Scrolls an editor to a heading or a `^block` of its own document.
@@ -298,9 +309,7 @@ function HoverPreview({
   hover: Hover;
 }) {
   const { hit } = state;
-  const link = followTargetOf(hit);
-  const external = hit.kind === "href" && isExternalHref(hit.href);
-  const resolved = useResolved(external ? null : link.target, docId);
+  const { link, external, resolved } = useDestination(hit, docId);
   const backend = useBackend();
   const collab = useApp().services?.collab ?? null;
   const targetId = resolved.state === "found" ? resolved.id : null;
@@ -358,11 +367,9 @@ function LinkMenu({
   const app = useApp();
   const ref = useRef<HTMLDivElement>(null);
   const { hit } = state;
-  const link = followTargetOf(hit);
-  const external = hit.kind === "href" && isExternalHref(hit.href);
+  const { link, external, resolved } = useDestination(hit, docId);
   // A person mention: nothing to open.
   const person = hit.kind === "href" && hit.href.startsWith("lydie:");
-  const resolved = useResolved(external ? null : link.target, docId);
   const editable = editor.isEditable;
 
   const anchor = useCallback(() => {

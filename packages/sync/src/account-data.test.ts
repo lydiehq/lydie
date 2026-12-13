@@ -1,0 +1,80 @@
+import { afterEach, describe, expect, test } from "bun:test";
+
+import { closeTestStores, createDoc, openTestStore } from "../test/store.ts";
+import { createSignedOutUsers, forgetSignedOutUsers, hasUnsyncedChanges } from "./account-data.ts";
+import { createMemoryYjsPersistence } from "./collab/persistence.ts";
+import type { KeyValueStorage } from "./types.ts";
+
+afterEach(() => closeTestStores());
+
+function memoryKv(): KeyValueStorage {
+  const values = new Map<string, string>();
+  return {
+    get: async (key) => values.get(key) ?? null,
+    set: async (key, value) => void values.set(key, value),
+    delete: async (key) => void values.delete(key),
+  };
+}
+
+describe("hasUnsyncedChanges", () => {
+  test("an operation not uploaded yet", async () => {
+    const { store } = await openTestStore();
+    expect(await hasUnsyncedChanges(store)).toBe(false);
+    await createDoc(store, { workspaceId: "ws-1", title: "Offline" });
+    expect(await hasUnsyncedChanges(store)).toBe(true);
+  });
+
+  test("attachment bytes not uploaded yet", async () => {
+    const { store } = await openTestStore();
+    await store.uploads.set("att-1", "failed", "offline");
+    expect(await hasUnsyncedChanges(store)).toBe(true);
+    await store.uploads.set("att-1", "uploaded");
+    expect(await hasUnsyncedChanges(store)).toBe(false);
+  });
+
+  test("a page body edited offline", async () => {
+    const { store } = await openTestStore();
+    const bodies = createMemoryYjsPersistence();
+    await bodies.setDirty("doc-1", true);
+    expect(await hasUnsyncedChanges(store, bodies)).toBe(true);
+  });
+});
+
+describe("forgetSignedOutUsers", () => {
+  test("removes a signed-out account's copy, keeps one with unsynced changes and the current one", async () => {
+    const kv = memoryKv();
+    const list = createSignedOutUsers(kv);
+    for (const id of ["synced", "unsynced", "current"]) await list.add(id);
+    const removedCopies: string[] = [];
+    const result = await forgetSignedOutUsers({
+      kv,
+      currentUserId: "current",
+      unsynced: async (id) => id === "unsynced",
+      remove: async (id) => void removedCopies.push(id),
+    });
+    expect(removedCopies).toEqual(["synced"]);
+    expect(result).toEqual({ removed: ["synced"], kept: ["unsynced"] });
+    expect(await list.list()).toEqual([]);
+  });
+
+  test("a copy open elsewhere is tried again next time", async () => {
+    const kv = memoryKv();
+    await createSignedOutUsers(kv).add("busy");
+    let open = true;
+    const removedCopies: string[] = [];
+    const options = {
+      kv,
+      currentUserId: null,
+      unsynced: async () => false,
+      remove: async (id: string) => {
+        if (open) throw new Error("open in another tab");
+        removedCopies.push(id);
+      },
+    };
+    expect(await forgetSignedOutUsers(options)).toEqual({ removed: [], kept: [] });
+    expect(await createSignedOutUsers(kv).list()).toEqual(["busy"]);
+    open = false;
+    expect(await forgetSignedOutUsers(options)).toEqual({ removed: ["busy"], kept: [] });
+    expect(removedCopies).toEqual(["busy"]);
+  });
+});

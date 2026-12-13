@@ -1,0 +1,16 @@
+{
+  "01938000-0000-7000-8000-000000000022": {
+    "path": "attachments/diagram.png",
+    "workspaceId": "01938000-0000-7000-8000-000000000001",
+    "documentId": "01938000-0000-7000-8000-000000000007",
+    "filename": "diagram.png",
+    "contentType": "image/png",
+    "size": 70,
+    "sha256": "c414cd0e204de974f73753c7e28d7638e7b3691bb8b1a2bab6b25bb7fed7ce77",
+    "createdAt": "2026-12-01T09:00:00.000Z",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "deletedAt": null,
+    "createdBy": "local",
+    "updatedBy": "local"
+  }
+}

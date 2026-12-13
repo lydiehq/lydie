@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import * as Y from "yjs";
+
 import { startTestCollabServer } from "../../test/collab-server.ts";
 import { waitFor } from "../../test/wait.ts";
 import { ApiError } from "../http.ts";
@@ -70,6 +72,26 @@ describe("collab provider", () => {
     const b = client(s, "bob").open("new-doc");
     await b.whenSynced();
     expect(text(b)).toBe("typed before the server knew");
+  });
+
+  test("forgets a stored body the user can no longer read, unless it is open or has unsent edits", async () => {
+    const persistence = createMemoryYjsPersistence();
+    for (const id of ["readable", "revoked", "revoked-edited", "revoked-open"]) {
+      await persistence.append(id, Y.encodeStateAsUpdate(new Y.Doc()));
+    }
+    await persistence.setDirty("revoked-edited", true);
+    const collab = createCollab({ token: () => new Promise(() => {}), persistence });
+    cleanups.push(() => collab.close());
+    const open = collab.open("revoked-open");
+    await open.loaded;
+    const forgotten = await collab.forgetUnreadable(async (id) => id === "readable");
+    expect(forgotten).toEqual(["revoked"]);
+    expect((await persistence.stored()).sort()).toEqual([
+      "readable",
+      "revoked-edited",
+      "revoked-open",
+    ]);
+    open.release();
   });
 
   test("stores a burst of updates as one merged write, and what is left when it closes", async () => {

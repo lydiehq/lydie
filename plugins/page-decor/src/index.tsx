@@ -475,10 +475,11 @@ function PageDecor({ docId }: DocumentSlotProps) {
         </div>
         {icon && (
           // On a cover the icon sits across its bottom edge, half on it (the edge through the
-          // middle of its 60 px box at the default text size).
+          // middle of its 60 px box at the default text size). The margin puts the picture on
+          // the title's edge; the button's fill on hover reaches out past it.
           <div
             ref={iconAnchor}
-            className={`relative w-fit ${cover ? "-mt-[calc(var(--doc-rem)*3.625)]" : ""}`}
+            className={`relative -ml-[calc(var(--doc-rem)*0.375)] w-fit ${cover ? "-mt-[calc(var(--doc-rem)*3.625)]" : ""}`}
           >
             <WithTooltip label="Change page icon">
               <button

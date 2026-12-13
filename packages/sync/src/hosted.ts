@@ -99,6 +99,29 @@ export function whenServerHas(store: Store, docId: string, signal: AbortSignal):
   });
 }
 
+// Each time sync catches up, forgets the stored bodies of documents this user can no longer read
+// (`Collab.forgetUnreadable`): a page whose access went while it was closed leaves no copy here.
+export function forgetUnreadableWhenSynced(
+  collab: Collab,
+  synced: Observable<boolean>,
+  readable: (docId: string) => Promise<boolean>,
+): () => void {
+  let was = false;
+  let running = false;
+  const check = (now: boolean) => {
+    if (now && !was && !running) {
+      running = true;
+      void collab
+        .forgetUnreadable(readable)
+        .catch(() => {})
+        .finally(() => (running = false));
+    }
+    was = now;
+  };
+  check(synced.get());
+  return synced.subscribe(check);
+}
+
 const COLOURS = ["#e5484d", "#f76b15", "#ffc53d", "#46a758", "#12a594", "#0090ff", "#8e4ec6"];
 
 // A stable caret colour per user.
@@ -163,6 +186,18 @@ export async function createHostedBackendParts<R>(
       })
     : null;
 
+  const isSynced = (status: SyncStatus) => status.state === "synced" && !status.awaitingFirstSync;
+  const offForget = collab
+    ? forgetUnreadableWhenSynced(
+        collab,
+        {
+          get: () => isSynced(sync.status.get()),
+          subscribe: (listener) => sync.status.subscribe((next) => listener(isSynced(next))),
+        },
+        async (docId) => Boolean((await store.query(queries.myAccess(docId)))[0]?.level),
+      )
+    : () => {};
+
   const needsReopen = createObservable(false);
   const offSession = session.state.subscribe((next) => {
     if (next.status === "signed-in" && next.user.id !== user.id) {
@@ -199,6 +234,7 @@ export async function createHostedBackendParts<R>(
     },
     async close() {
       offSession();
+      offForget();
       await collab?.close();
       await sync.stop();
       await store.close();

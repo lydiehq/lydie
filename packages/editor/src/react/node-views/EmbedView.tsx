@@ -7,6 +7,7 @@ import { useEffect, useRef } from "react";
 
 import { embedSource } from "../../extensions/embed";
 import type { EmbedAttrs } from "../../extensions/embed";
+import { parseWikiLink } from "../../extensions/wiki-link";
 import { useLydieEditorSlots } from "../context";
 import { startBlockDrag } from "../drag-preview";
 
@@ -61,9 +62,24 @@ export function EmbedView({ node, selected, editor, getPos }: NodeViewProps) {
     return () => element.removeEventListener("dragstart", onDragStart);
   }, [editor, getPos]);
 
+  const onTargetChange = (next: string) => {
+    const pos = getPos();
+    if (pos === undefined) return;
+    const { view } = editor;
+    view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, parseWikiLink(next.trim())));
+  };
+
   return (
     <NodeViewWrapper ref={ref} data-type="embed" data-target={target} contentEditable={false}>
-      {renderEmbed ? renderEmbed({ target, selected }) : <span>{`![[${target}]]`}</span>}
+      {renderEmbed ? (
+        renderEmbed({
+          target,
+          selected,
+          onTargetChange: editor.isEditable ? onTargetChange : undefined,
+        })
+      ) : (
+        <span>{`![[${target}]]`}</span>
+      )}
     </NodeViewWrapper>
   );
 }

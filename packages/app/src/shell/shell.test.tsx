@@ -468,6 +468,38 @@ describe("shell", () => {
     expect(first.textContent).toContain("Split");
   });
 
+  test("palette: a keyword finds a command; the sidebar's New menu lists what else can be made", async () => {
+    const runs: string[] = [];
+    const tracker = definePlugin({
+      id: "tracker",
+      name: "Tracker",
+      activate(ctx) {
+        ctx.commands.register({
+          id: "tracker.new",
+          title: "New collection",
+          group: "Collection",
+          keywords: ["database"],
+          newMenu: "Collection",
+          run: () => void runs.push("new"),
+        });
+      },
+    });
+    const { host } = await setup({ plugins: [tracker] });
+    render(<LydieApp host={host} />);
+    await act(async () => host.app.runCommand("core.palette"));
+    const box = await screen.findByRole("combobox", { name: "Command palette" });
+    await act(async () => fireEvent.change(box, { target: { value: "database" } }));
+    expect(screen.getAllByRole("option")[0]!.textContent).toContain("New collection");
+    await act(async () => fireEvent.keyDown(box, { key: "Escape" }));
+
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "New collection, sheet…" })),
+    );
+    expect(screen.getByRole("menuitem", { name: "Document" })).toBeTruthy();
+    await act(async () => fireEvent.click(screen.getByRole("menuitem", { name: "Collection" })));
+    expect(runs).toEqual(["new"]);
+  });
+
   test("palette: the open document is a pill whose actions lead; removing it leaves them out", async () => {
     menuRuns.length = 0;
     const { host, backend } = await setup();

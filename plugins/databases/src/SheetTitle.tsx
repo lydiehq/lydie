@@ -61,7 +61,7 @@ export function SheetTitle({ id }: { id: string }) {
         // The screen's own keys (F: filter) are not for a name being typed.
         event.stopPropagation();
       }}
-      className={`h-7 max-w-64 min-w-12 shrink-0 rounded-md bg-transparent px-1.5 text-sm font-semibold text-gray-950 [field-sizing:content] placeholder:text-gray-400 hover:bg-gray-950/5 ${focusRingInsetClass}`}
+      className={`-ml-1.5 h-7 max-w-64 min-w-12 shrink-0 rounded-md bg-transparent px-1.5 text-sm font-semibold text-gray-950 [field-sizing:content] placeholder:text-gray-400 hover:bg-gray-950/5 ${focusRingInsetClass}`}
     />
   );
 }

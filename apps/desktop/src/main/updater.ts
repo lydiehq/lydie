@@ -22,6 +22,7 @@ import type { UpdateState } from "@lydie/platform";
 import { app, net } from "electron";
 import type { AppUpdater } from "electron-updater";
 
+import { flatpakAppId } from "./flatpak.ts";
 import {
   oldBlockMapPath,
   parseAppUpdateConfig,
@@ -55,6 +56,7 @@ export function createUpdater(onState: (state: UpdateState) => void): UpdaterCon
     packageJson: readPackageJson(),
     packageType: readPackageType(),
     appImage: process.env.APPIMAGE,
+    flatpak: flatpakAppId() !== null,
   });
   const disabledReason = !app.isPackaged
     ? "Updates are disabled in development"

@@ -17,6 +17,7 @@ import type { ReactNode } from "react";
 import clsx from "./clsx.ts";
 import { errorMessage } from "./format.ts";
 import { toCloud } from "./sign-up.ts";
+import { folderHint, MAX_FOLDERS } from "./switch-workspace.tsx";
 
 function Row({
   children,
@@ -72,21 +73,6 @@ function Row({
 
 function sameScope(a: WorkspaceScope, b: WorkspaceScope) {
   return a.kind === b.kind && (a.kind === "local" || a.workspaceId === b.workspaceId);
-}
-
-// Recent folders beyond this many stay on the desktop start screen.
-const MAX_FOLDERS = 6;
-
-// Where a folder is, for telling folders of the same name apart: "~/Documents" for
-// "/Users/me/Documents/Notes", "…/Documents" when the parent is deeper.
-function folderHint(path: string | undefined) {
-  if (!path) return "Folder";
-  const parent = (path.replace(/[/\\][^/\\]*$/, "") || "/").replace(
-    /^(\/Users\/[^/]+|\/home\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)(?=$|[/\\])/,
-    "~",
-  );
-  const parts = parent.split(/[/\\]/);
-  return parts.length > 2 ? `…/${parts.at(-1)}` : parent;
 }
 
 // The workspace switcher's list: this device's workspaces (this browser's, or recent folders on

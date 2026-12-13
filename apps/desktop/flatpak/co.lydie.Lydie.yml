@@ -1,0 +1,90 @@
+id: co.lydie.Lydie
+runtime: org.freedesktop.Platform
+runtime-version: "26.08"
+sdk: org.freedesktop.Sdk
+base: org.electronjs.Electron2.BaseApp
+base-version: "26.08"
+command: lydie
+separate-locales: false
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # A workspace is a folder the app watches and writes; portal paths (/run/user/…/doc) get no
+  # file events, so folders are reached where they are.
+  - --filesystem=home
+  # safeStorage: GNOME Keyring or KWallet keep the sign-in and agents' API keys.
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.kwalletd5
+  - --talk-name=org.kde.kwalletd6
+  # The tray icon (Settings → General → Keep running).
+  - --talk-name=org.kde.StatusNotifierWatcher
+modules:
+  # Version history in a folder can be a git repository (@lydie/bridge-fs git-versions).
+  - name: git
+    make-args: &git-make-args
+      - NO_TCLTK=1
+      - NO_PERL=1
+      - NO_PYTHON=1
+      - NO_GETTEXT=1
+      # The SDK has no Cargo; Rust is optional until Git 3.0.
+      - NO_RUST=1
+      - INSTALL_SYMLINKS=1
+    make-install-args: *git-make-args
+    cleanup:
+      - /share/git-core/templates
+      - /share/man
+    sources:
+      - type: archive
+        url: https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.56.1.tar.xz
+        sha256: f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f
+        x-checker-data:
+          type: anitya
+          project-id: 5350
+          url-template: https://mirrors.edge.kernel.org/pub/software/scm/git/git-$version.tar.xz
+
+  - name: lydie
+    buildsystem: simple
+    build-commands:
+      - bsdtar -xOf lydie.deb data.tar.xz | bsdtar -xf -
+      - cp -a opt/Lydie /app/lydie
+      # zypak runs Chromium's sandbox through Flatpak's; the setuid helper cannot work here.
+      - rm /app/lydie/chrome-sandbox
+      - install -Dm755 lydie.sh /app/bin/lydie
+      - install -Dm644 co.lydie.Lydie.desktop -t /app/share/applications
+      - install -Dm644 co.lydie.Lydie.metainfo.xml -t /app/share/metainfo
+      - |
+        for size in 16 24 32 48 64 128 256 512; do
+          install -Dm644 usr/share/icons/hicolor/${size}x${size}/apps/lydie.png \
+            /app/share/icons/hicolor/${size}x${size}/apps/co.lydie.Lydie.png
+        done
+    sources:
+      - type: file
+        only-arches: [x86_64]
+        dest-filename: lydie.deb
+        url: https://github.com/lydiehq/lydie/releases/download/v2.0.0-alpha.8/Lydie-2.0.0-alpha.8-amd64.deb
+        sha256: 5bda71fefc38a6bc92fcceb21800634cc792bac2bc0ea6ad909f591558e2651f
+        x-checker-data:
+          type: json
+          url: https://api.github.com/repos/lydiehq/lydie/releases
+          version-query: '[.[] | select(.tag_name | startswith("v2."))] | first | .tag_name | sub("^v"; "")'
+          url-query: '[.[] | select(.tag_name | startswith("v2."))] | first | .assets[] | select(.name | endswith("-amd64.deb")) | .browser_download_url'
+          is-main-source: true
+      - type: file
+        only-arches: [aarch64]
+        dest-filename: lydie.deb
+        url: https://github.com/lydiehq/lydie/releases/download/v2.0.0-alpha.8/Lydie-2.0.0-alpha.8-arm64.deb
+        sha256: 700c3f7531d0ff7ae4da61d4a29efbe5d95db9f57b93799e94320f0fef693cc7
+        x-checker-data:
+          type: json
+          url: https://api.github.com/repos/lydiehq/lydie/releases
+          version-query: '[.[] | select(.tag_name | startswith("v2."))] | first | .tag_name | sub("^v"; "")'
+          url-query: '[.[] | select(.tag_name | startswith("v2."))] | first | .assets[] | select(.name | endswith("-arm64.deb")) | .browser_download_url'
+      - type: file
+        path: lydie.sh
+      - type: file
+        path: co.lydie.Lydie.desktop
+      - type: file
+        path: co.lydie.Lydie.metainfo.xml

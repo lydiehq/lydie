@@ -10,7 +10,13 @@ import type { InvokeChannel, InvokeOutput } from "../shared/ipc-contract.ts";
 import type { AppLock } from "./app-lock.ts";
 import { downloadName } from "./downloads.ts";
 import type { DownloadTracker } from "./downloads.ts";
-import { checkDownloadUrl, checkExternalUrl, checkSender, parseInput } from "./ipc-validation.ts";
+import {
+  checkDownloadUrl,
+  checkExternalUrl,
+  checkSender,
+  parseInput,
+  rendererSecrets,
+} from "./ipc-validation.ts";
 import type { OriginPolicy, ParsedInput } from "./ipc-validation.ts";
 import type { KeepRunning } from "./keep-running.ts";
 import { applyMenu, popupMenu } from "./menus.ts";
@@ -221,9 +227,10 @@ export function registerHandlers(deps: HandlerDeps) {
     ]),
   );
 
-  handle("secrets:get", ({ key }) => deps.secrets.get(key));
-  handle("secrets:set", ({ key, value }) => deps.secrets.set(key, value));
-  handle("secrets:delete", ({ key }) => deps.secrets.delete(key));
+  const secrets = rendererSecrets(deps.secrets);
+  handle("secrets:get", ({ key }) => secrets.get(key));
+  handle("secrets:set", ({ key, value }) => secrets.set(key, value));
+  handle("secrets:delete", ({ key }) => secrets.delete(key));
 
   handle("updater:check", () => deps.updater.check());
   handle("updater:download", () => deps.updater.download());

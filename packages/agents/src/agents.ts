@@ -15,12 +15,26 @@ export type AgentDef = {
   signIn: string;
 };
 
+// The exact ACP adapter versions `npx` starts. Without a version, the next chat would run whatever
+// was published last, with the person's privileges: bump one on purpose, after reading its changes.
+export const ADAPTER_VERSIONS = {
+  "@agentclientprotocol/claude-agent-acp": "0.114.0",
+  "@agentclientprotocol/codex-acp": "2.13.0",
+  "@google/gemini-cli": "0.72.0",
+} as const;
+
+const npx = (pkg: keyof typeof ADAPTER_VERSIONS, ...rest: string[]) => [
+  "-y",
+  `${pkg}@${ADAPTER_VERSIONS[pkg]}`,
+  ...rest,
+];
+
 export const BUILT_IN_AGENTS: readonly AgentDef[] = [
   {
     id: "claude-code",
     name: "Claude Code",
     command: "npx",
-    args: ["-y", "@agentclientprotocol/claude-agent-acp"],
+    args: npx("@agentclientprotocol/claude-agent-acp"),
     keyEnv: "ANTHROPIC_API_KEY",
     signIn: "Run `claude` in a terminal and sign in with your Claude account, or add an API key.",
   },
@@ -28,7 +42,7 @@ export const BUILT_IN_AGENTS: readonly AgentDef[] = [
     id: "codex",
     name: "Codex",
     command: "npx",
-    args: ["-y", "@agentclientprotocol/codex-acp"],
+    args: npx("@agentclientprotocol/codex-acp"),
     keyEnv: "OPENAI_API_KEY",
     signIn:
       "Run `codex login` in a terminal and sign in with your ChatGPT account, or add an API key.",
@@ -37,7 +51,7 @@ export const BUILT_IN_AGENTS: readonly AgentDef[] = [
     id: "gemini",
     name: "Gemini CLI",
     command: "npx",
-    args: ["-y", "@google/gemini-cli", "--acp"],
+    args: npx("@google/gemini-cli", "--acp"),
     keyEnv: "GEMINI_API_KEY",
     signIn: "Run `gemini` in a terminal and sign in with your Google account, or add an API key.",
   },

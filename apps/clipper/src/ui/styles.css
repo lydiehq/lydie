@@ -1,0 +1,3 @@
+/* The design system brings Tailwind, the theme and Inter. */
+@import "@lydie/ui/styles.css";
+@source "./";

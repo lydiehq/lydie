@@ -1,35 +1,52 @@
-// A browser window (and the desktop app's renderer only if it had no services, which it always
-// has): the database runs in the page, in PowerSync's worker. `early.ts` has usually started the
-// single-tab lock and the local database before this chunk loaded.
 import {
   createEventHub,
   createLocalBackend,
   handledOperations,
   markdownExtract,
-  reextractIfStale,
 } from "@lydie/app/backend";
 import { appUrl, belowBase } from "@lydie/app/url";
+// A browser window (and the desktop app's renderer only if it had no services, which it always
+// has): this browser's workspace is a folder in OPFS kept by the file bridge in the page
+// (`local-folder.ts`), a hosted one the synced database; both databases run in PowerSync's worker.
+// `early.ts` has usually started the single-tab lock and the database before this chunk loaded.
+import { writeFolderFrom } from "@lydie/bridge-fs/browser";
+import type { VaultFiles } from "@lydie/bridge-fs/browser";
 import { gettingStartedId, LYDIE_VERSION } from "@lydie/contract";
 import type { Operations } from "@lydie/contract";
 import type { Platform } from "@lydie/platform";
 import type { Backend, HostServices } from "@lydie/plugin-api";
 import type { LocalWorkspaceSummary, WorkspaceScope } from "@lydie/plugin-api/hosted";
-import { createGettingStarted, createRuntime, createSnapshotVersions, uuid } from "@lydie/runtime";
+import { createRuntime, uuid } from "@lydie/runtime";
 import type { Blob as BlobPort } from "@lydie/runtime";
 import { createMemoryPorts } from "@lydie/runtime/memory";
-import { queries } from "@lydie/store";
-import type { Store } from "@lydie/store";
-import { deleteWebDatabaseFiles, openWebStore } from "@lydie/store/web";
-import { createScopePreference, createSession } from "@lydie/sync";
+import {
+  deleteWebDatabaseFiles,
+  openWebStore,
+  readWebDatabaseFiles,
+  WASQLiteVFS,
+} from "@lydie/store/web";
+import type { WebStore } from "@lydie/store/web";
+import {
+  createScopePreference,
+  createSession,
+  forgetSignedOutUsers,
+  hasUnsyncedChanges,
+  hostedDatabaseName,
+} from "@lydie/sync";
 import type { Session } from "@lydie/sync";
 
 import { ABOUT } from "./compose.ts";
 import type { ComposeOptions, Composition } from "./compose.ts";
 import {
+  BENCH_WORKSPACE,
   DISCARDED_KEY,
   discardedDatabases,
   existingLocalWorkspace,
   FIRST_DB,
+  folderIndexName,
+  holdLocalLock,
+  onDatabaseLost,
+  onReleaseDatabase,
   takeEarly,
   WORKSPACE_KEY,
 } from "./early.ts";
@@ -48,33 +65,92 @@ import {
   webBase,
 } from "./hosted.ts";
 import type { ProviderReturn } from "./hosted.ts";
+import {
+  deleteFolder,
+  moveIntoFolder,
+  openMemoryFolder,
+  openOpfsFolder,
+  opfsRoot,
+} from "./local-folder.ts";
+import type { FolderOptions, LocalFolder } from "./local-folder.ts";
 import { createWebPlatform } from "./platform.ts";
 import { opensLastWorkspace } from "./routes.ts";
 import { decideScope, linkedScope } from "./scope.ts";
 import { warmBodies } from "./warm-bodies.ts";
 import { takeWelcome } from "./welcome.ts";
 
-// Forgets this browser's workspace: the next local window makes a new one, in a new database.
+// Folders of workspaces moved to the cloud (by workspace id), deleted at a later start.
+const DISCARDED_FOLDERS_KEY = "lydie:local-discarded-folders";
+
+function readList(key: string): string[] {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? "[]") as string[];
+  } catch {
+    return [];
+  }
+}
+
+function discardDatabase(name: string) {
+  localStorage.setItem(
+    DISCARDED_KEY,
+    JSON.stringify([...new Set([...discardedDatabases(), name])]),
+  );
+}
+
+// Forgets this browser's workspace: the next local window makes a new one, in a new folder.
 function discardLocalWorkspace() {
   const record = existingLocalWorkspace();
   if (!record) return;
-  localStorage.setItem(
-    DISCARDED_KEY,
-    JSON.stringify([...new Set([...discardedDatabases(), record.db ?? FIRST_DB])]),
-  );
+  if (record.folder) {
+    discardDatabase(folderIndexName(record.id));
+    localStorage.setItem(
+      DISCARDED_FOLDERS_KEY,
+      JSON.stringify([...new Set([...readList(DISCARDED_FOLDERS_KEY), record.id])]),
+    );
+  }
+  if (!record.folder || record.db) discardDatabase(record.db ?? FIRST_DB);
   localStorage.removeItem(WORKSPACE_KEY);
 }
 
 // Best effort: a database another tab still shows stays until a later start.
 async function deleteDiscardedDatabases(current: string): Promise<void> {
   const names = discardedDatabases().filter((name) => name !== current);
-  if (names.length === 0) return;
+  const folders = readList(DISCARDED_FOLDERS_KEY);
+  if (names.length === 0 && folders.length === 0) return;
   const left: string[] = [];
   for (const name of names) {
     await deleteWebDatabaseFiles(name).catch(() => left.push(name));
   }
   if (left.length > 0) localStorage.setItem(DISCARDED_KEY, JSON.stringify(left));
   else localStorage.removeItem(DISCARDED_KEY);
+  const root = folders.length ? await opfsRoot() : null;
+  if (root) for (const id of folders) await deleteFolder(root, id);
+  localStorage.removeItem(DISCARDED_FOLDERS_KEY);
+}
+
+// Removes the synced copy of accounts signed out in this browser, unless it holds changes the
+// server does not have. One tab at a time; a copy another tab still has open waits for a later start.
+async function forgetSignedOutAccounts(currentUserId: string | null): Promise<void> {
+  const run = () =>
+    forgetSignedOutUsers({
+      kv: localKv,
+      currentUserId,
+      async unsynced(userId) {
+        const name = hostedDatabaseName(userId);
+        if (!(await readWebDatabaseFiles(name)).database) return false;
+        const store = await openWebStore({ dbFilename: name, mode: "synced" });
+        try {
+          return await hasUnsyncedChanges(store, store.yjs);
+        } finally {
+          await store.close();
+        }
+      },
+      remove: (userId) => deleteWebDatabaseFiles(hostedDatabaseName(userId)),
+    });
+  if (!navigator.locks) return void (await run());
+  await navigator.locks.request("lydie:forget-signed-out", { ifAvailable: true }, (lock) =>
+    lock ? run() : undefined,
+  );
 }
 
 // This browser's workspace as the workspace menu lists it, read when asked: from a window of
@@ -82,13 +158,6 @@ async function deleteDiscardedDatabases(current: string): Promise<void> {
 function browserWorkspace(current: boolean): LocalWorkspaceSummary | null {
   const record = existingLocalWorkspace();
   return record ? { id: record.id, name: record.name, kind: "browser", current } : null;
-}
-
-// The workspace's row in its database is its name. A database from before the row existed gets
-// one with the name its record kept.
-async function ensureWorkspaceRow(store: Store, workspace: WorkspaceRecord): Promise<void> {
-  const [row] = await store.query(queries.workspace(workspace.id));
-  if (!row) await store.workspaces.put({ id: workspace.id, name: workspace.name });
 }
 
 // Keeps the record's name the row's, for `browserWorkspace` in other windows.
@@ -105,16 +174,93 @@ function mirrorWorkspaceName(backend: Backend): void {
 function localWorkspace(): WorkspaceRecord & { created: boolean } {
   const existing = existingLocalWorkspace();
   if (existing) return { ...existing, created: false };
-  const id = uuid();
-  // The first database's name is free unless a moved workspace still waits there to be deleted.
-  const db = discardedDatabases().includes(FIRST_DB)
-    ? `lydie-local-${id.slice(0, 8)}.db`
-    : FIRST_DB;
-  const record: WorkspaceRecord = { id, name: "My notes", ...(db === FIRST_DB ? {} : { db }) };
+  const record: WorkspaceRecord = { id: uuid(), name: "My notes", folder: true };
   localStorage.setItem(WORKSPACE_KEY, JSON.stringify(record));
   return { ...record, created: true };
 }
 
+function saveWorkspace(record: WorkspaceRecord) {
+  const { id, name, db, folder } = record;
+  localStorage.setItem(
+    WORKSPACE_KEY,
+    JSON.stringify({ id, name, ...(db ? { db } : {}), ...(folder ? { folder } : {}) }),
+  );
+}
+
+// The layout keys a database may hold for this browser's windows (`startApp`).
+const layoutsOf = (workspaceId: string) => [`window:${workspaceId}:main`];
+
+// This browser's workspace as a folder: in OPFS (moved there from its database first if it still
+// lived in one), or in memory where OPFS is missing.
+async function openBrowserFolder(
+  workspace: WorkspaceRecord,
+  options: FolderOptions & {
+    early: ReturnType<typeof takeEarly>["store"];
+    benchmark: boolean;
+    onProgress: (label: string) => void;
+  },
+): Promise<LocalFolder> {
+  const root = await opfsRoot();
+  if (!root) return openMemoryFolder({ ...options, gettingStarted: "browser" });
+  const early = (name: string) =>
+    options.early?.dbFilename === name ? options.early.opening : null;
+  if (!workspace.folder && !options.benchmark) {
+    const oldName = workspace.db ?? FIRST_DB;
+    const old = await (early(oldName) ?? openWebStore({ dbFilename: oldName }));
+    const blob = await createBrowserBlob();
+    options.onProgress("Moving your notes into a folder");
+    const t0 = performance.now();
+    let moved: LocalFolder;
+    try {
+      moved = await moveIntoFolder(root, {
+        ...options,
+        old,
+        oldName,
+        blob,
+        layouts: layoutsOf(workspace.id),
+      });
+    } catch (error) {
+      // Closed, so that the copy the app offers can read its files.
+      await old.close().catch(() => {});
+      throw error;
+    }
+    performance.measure("lydie:move-into-folder", { start: t0 });
+    // From here the folder is the workspace; the database is deleted at a later start.
+    saveWorkspace({ ...workspace, db: oldName, folder: true });
+    await old.close().catch(() => {});
+    return moved;
+  }
+  if (workspace.db) {
+    discardDatabase(workspace.db);
+    saveWorkspace({ ...workspace, db: undefined });
+  }
+  return openOpfsFolder(root, {
+    ...options,
+    store: early(folderIndexName(workspace.id)),
+    ...(options.benchmark ? { fill: seedBenchmark(workspace.id, options.onProgress) } : {}),
+  });
+}
+
+// `?seed=large`: the seeded workspace, written into the empty folder before it is indexed.
+function seedBenchmark(workspaceId: string, onProgress: (label: string) => void) {
+  return async (files: VaultFiles, versionFiles: VaultFiles) => {
+    onProgress("Seeding 15,000 documents");
+    const { seedWorkspace } = await import("../../../scripts/seed/seed.ts");
+    const seeded: WebStore = await openWebStore({
+      dbFilename: `lydie-seed-${uuid()}.db`,
+      vfs: WASQLiteVFS.InMemoryVfs,
+    });
+    await seedWorkspace(seeded, {
+      workspaceId,
+      notes: 10_000,
+      dbRows: 5_000,
+      blocks: 2_000,
+      bigFolder: 5_000,
+    });
+    await writeFolderFrom({ store: seeded, workspaceId }, files, versionFiles);
+    await seeded.close();
+  };
+}
 async function requestPersistentStorage(): Promise<void> {
   try {
     if (navigator.storage?.persist && !(await navigator.storage.persisted())) {
@@ -125,8 +271,9 @@ async function requestPersistentStorage(): Promise<void> {
   }
 }
 
-// Attachment bytes in OPFS (`attachments/<sha256>`), or in memory where OPFS is missing.
-async function createBrowserBlob(): Promise<BlobPort> {
+// Attachment bytes in OPFS (`attachments/<sha256>`), or in memory where OPFS is missing: hosted
+// workspaces', and those of a workspace from before folders.
+export async function createBrowserBlob(): Promise<BlobPort> {
   try {
     const root = await navigator.storage.getDirectory();
     const dir = await root.getDirectoryHandle("attachments", { create: true });
@@ -215,6 +362,13 @@ export async function composeBrowser(
   // The stored session, read without the network; the server's check follows in the background.
   const stored = session.load().catch(() => session.state.get());
   void stored.then(() => session.check()).catch(() => {});
+  if (!options.benchmark) {
+    void stored
+      .then((state) =>
+        forgetSignedOutAccounts(state.status === "signed-out" ? null : state.user.id),
+      )
+      .catch(() => {});
+  }
   const decision = await decideScope({
     linked,
     preferred,
@@ -260,67 +414,44 @@ export async function composeBrowser(
     }
   }
 
+  await holdLocalLock();
   const workspace: WorkspaceRecord & { created: boolean } = options.benchmark
-    ? { id: "bench", name: "Benchmark", created: false }
+    ? { id: BENCH_WORKSPACE, name: "Benchmark", folder: true, created: false }
     : localWorkspace();
-  const dbFilename = options.benchmark ? "lydie-bench.db" : (workspace.db ?? FIRST_DB);
   const t0 = performance.now();
-  const [store, blob] = await Promise.all([
-    early.store?.dbFilename === dbFilename ? early.store.opening : openWebStore({ dbFilename }),
-    createBrowserBlob(),
-  ]);
-  if (!options.benchmark) void deleteDiscardedDatabases(dbFilename);
+  const { vault, persistent } = await openBrowserFolder(workspace, {
+    workspaceId: workspace.id,
+    name: workspace.name,
+    gettingStarted: "browser",
+    exports: browserExports(),
+    early: early.store,
+    benchmark: options.benchmark ?? false,
+    onProgress: options.onProgress ?? (() => {}),
+  });
   performance.measure("lydie:open-store", { start: t0 });
+  if (!options.benchmark) void deleteDiscardedDatabases(folderIndexName(workspace.id));
   // Notes live only here: ask the browser not to evict them under storage pressure. Chromium decides
   // silently, Firefox may ask the user once.
-  if (store.persistent && !options.benchmark && !options.embed) void requestPersistentStorage();
-  await ensureWorkspaceRow(store, workspace);
-  const hub = createEventHub();
-  const runtime = createRuntime<Operations>({
-    ...store.ports,
-    registry: handledOperations(),
-    blob,
-    exports: browserExports(),
-    // Snapshots in the same database: there is no folder or server to keep them.
-    versions: createSnapshotVersions(store.versions),
-    events: hub.port,
-    extract: markdownExtract,
-    actor: { type: "user", id: "local" },
-  });
+  if (persistent && !options.benchmark && !options.embed) void requestPersistentStorage();
+  const { store, runtime, blob } = vault;
   const backend = createLocalBackend({
     store,
     runtime,
     blob,
-    events: hub,
-    info: { workspaceId: workspace.id, persistent: store.persistent },
+    events: { port: { publish() {} }, subscribe: (listener) => vault.subscribe(listener) },
+    info: { workspaceId: workspace.id, persistent, welcomeDocId: vault.gettingStartedId },
   });
   if (!options.benchmark) mirrorWorkspaceName(backend);
-
-  const t2 = performance.now();
-  let welcomeDocId: string | null = null;
-  // A database that only lives in memory starts empty every time: greet again.
-  const empty =
-    !store.persistent &&
-    (await backend.query("doc.children", { workspaceId: workspace.id, parentId: null })).length ===
-      0;
-  if (workspace.created || empty) {
-    const created = await runtime.transaction(
-      "Getting started",
-      (ops) => createGettingStarted(ops, { workspaceId: workspace.id, mode: "browser" }),
-      { history: false, activity: false },
-    );
-    welcomeDocId = created?.id ?? null;
-  }
-
-  performance.measure("lydie:first-run", { start: t2 });
-  // Bodies indexed by an older extractor get their links and blocks again, once, when the app is
-  // idle: it shares the one database connection with the first screen's queries.
-  if (!options.benchmark) {
-    const idle =
-      (globalThis as { requestIdleCallback?: (fn: () => void) => void }).requestIdleCallback ??
-      ((fn: () => void) => setTimeout(fn, 1000));
-    idle(() => void reextractIfStale(store, runtime, workspace.id).catch(console.error));
-  }
+  // Another tab takes over: what the editors hold is saved and every operation's files land
+  // first, and this tab writes nothing after.
+  onReleaseDatabase(async () => {
+    window.dispatchEvent(new Event("pagehide"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await backend.settled();
+    await backend.close();
+    await vault.close();
+  });
+  onDatabaseLost(() => void vault.close());
   const account = createAccount({
     session,
     scopes,
@@ -347,10 +478,10 @@ export async function composeBrowser(
         const recent = await backend.query("doc.recent", { workspaceId: workspace.id, limit: 500 });
         return recent.filter((doc) => doc.updatedAt > from).length;
       },
-      // Not in a database that lives in memory: there is nothing to forget, and it is not the
+      // Not in a workspace that lives in memory: there is nothing to forget, and it is not the
       // person's lasting copy.
       discard: async () => {
-        if (store.persistent && !options.benchmark) discardLocalWorkspace();
+        if (persistent && !options.benchmark) discardLocalWorkspace();
       },
     }),
     sync: null,
@@ -359,27 +490,11 @@ export async function composeBrowser(
   return {
     platform,
     backend,
-    welcomeDocId,
+    welcomeDocId: vault.gettingStartedId,
     ...(notice ? { notice } : {}),
-    services: { account, about },
-    local: {
-      async seedLarge(onProgress) {
-        // One SQL query; the doc.listChildren operation counts children one query at a time.
-        if (
-          (await backend.query("doc.children", { workspaceId: workspace.id, parentId: null }))
-            .length > 0
-        )
-          return;
-        const { seedWorkspace } = await import("../../../scripts/seed/seed.ts");
-        await seedWorkspace(store, {
-          workspaceId: workspace.id,
-          notes: 10_000,
-          dbRows: 5_000,
-          blocks: 2_000,
-          bigFolder: 5_000,
-          onProgress,
-        });
-      },
+    services: {
+      account,
+      about,
     },
   };
 }
@@ -472,7 +587,6 @@ async function composeHosted(options: {
     platform,
     backend,
     welcomeDocId: takeWelcome(scope.workspaceId),
-    local: null,
     services: {
       account,
       about: options.about,

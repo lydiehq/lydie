@@ -29,6 +29,7 @@ import {
 } from "./local-notice.ts";
 import { toCloud } from "./sign-up.ts";
 import type { SignInProps } from "./SignInDialog.tsx";
+import { switchWorkspaceCommands } from "./switch-workspace.tsx";
 import { AccountStatusItem } from "./SyncStatus.tsx";
 import { AccountSection, WorkspaceSection } from "./WorkspaceSection.tsx";
 
@@ -317,6 +318,11 @@ export const accountPlugin = definePlugin({
       when: () => api.state.get().status === "signed-in",
       run: () => app.overlays.open("account.createWorkspace"),
     });
+    // The list changes with the account, and from other windows and devices.
+    const switching = switchWorkspaceCommands(ctx, api);
+    void switching.refresh();
+    api.state.subscribe(() => void switching.refresh());
+    window.addEventListener("focus", () => void switching.refresh());
     // Back from signing in with Google (web): finish what the sign-in was for, or say why not.
     const returned = api.takeProviderReturn();
     if (returned) {

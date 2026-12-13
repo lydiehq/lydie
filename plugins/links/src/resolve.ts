@@ -16,6 +16,10 @@ async function getDoc(backend: Backend, id: string) {
   return doc && !doc.deletedAt ? doc : null;
 }
 
+export async function hasDoc(backend: Backend, id: string): Promise<boolean> {
+  return (await getDoc(backend, id)) !== null;
+}
+
 // Folder keys from the top level down, e.g. ["projects", "lydie"].
 async function folderOf(backend: Backend, parentId: string | null): Promise<string[]> {
   const out: string[] = [];

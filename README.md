@@ -3,6 +3,9 @@
 A writing app that works on a folder of Markdown files, or against a hosted workspace. Web and desktop
 (Electron) from one React app.
 
+The folder is plain Markdown that Obsidian also opens; its format is specified at
+[developers.lydie.co/folder-format](https://developers.lydie.co/folder-format).
+
 **Lydie v2 is a ground-up rebuild, in alpha.** Expect rough edges and keep backups of your notes. The
 old app (v1) is at the `v1` tag.
 

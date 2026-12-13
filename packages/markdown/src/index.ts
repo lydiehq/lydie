@@ -17,6 +17,7 @@ export { merge3 } from "./merge";
 export type { MergeResult, TextConflict } from "./merge";
 export { assignBlockId, extract, plainText, rewriteLinks } from "./extract";
 export { columnShares } from "./columns";
+export { imageWidthOf, splitImageAlt, withImageWidth } from "./image-size";
 export type { BlockIdRef, BlockInfo, Extracted, HeadingInfo, LinkKind, LinkRef } from "./extract";
 export { importDoc, normalizeForMarkdown } from "./normalize";
 export type { DocInput } from "./normalize";

@@ -41,6 +41,10 @@ dialog (`account.handoff`: choose a new or existing hosted workspace → dry-run
 in Settings and the command palette, except "Sign in to open your workspace" when the window was
 meant to open a cloud one; in a hosted one the sync state with a details popover: pending changes, last synced,
 retry time, Retry now, Sign in, refused changes with dismiss), the Account settings page,
+the palette's "Switch workspace" group (`switch-workspace.tsx`: a command per workspace of the
+menu's list other than this window's, titled with its name, so typing a name finds it as
+"Switch workspace › Name"; a name two of them share says where the local one is; registered again
+when the account's state changes and on window focus, not bindable),
 and `HostedBanner` (signed out / no longer a member: the workspace is missing from the
 account's list, checked on open, focus, every minute and when a change is refused; sync stuck
 behind another tab, `SyncDetails.stuck`, with "Reload Lydie tabs" where `sync.reloadTabs`

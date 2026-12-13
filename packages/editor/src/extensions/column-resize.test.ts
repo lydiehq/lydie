@@ -57,11 +57,13 @@ const widths = (target: Editor) => {
 };
 const bar = () => host!.querySelector<HTMLElement>(".lydie-column-resize");
 
+// Focus comes after the selection and through the DOM: `view.focus()` reads the selection back
+// from happy-dom, which has no range around a node and so makes it a text selection.
 function selectRow(target: Editor) {
-  target.view.focus();
   target.view.dispatch(
     target.state.tr.setSelection(NodeSelection.create(target.state.doc, rowPos(target))),
   );
+  target.view.dom.focus();
 }
 
 // A real keydown on `el`, through the DOM like a key press.
