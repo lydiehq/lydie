@@ -10,7 +10,14 @@ import {
   DocumentSlots,
   useApp,
 } from "@lydie/plugin-api";
-import type { AppApi, HostServices, PluginContext, PluginDef, ViewProps } from "@lydie/plugin-api";
+import type {
+  AppApi,
+  HostServices,
+  PluginContext,
+  PluginDef,
+  SettingsSectionDef,
+  ViewProps,
+} from "@lydie/plugin-api";
 import { createRuntime } from "@lydie/runtime";
 import { openNodeStore } from "@lydie/store/node";
 import { act, cleanup, render, screen } from "@testing-library/react";
@@ -217,6 +224,15 @@ describe("a plugin's own app", () => {
           component: () => null,
           preload: (_path, app) => void (got.preload = app),
         });
+        ctx.settings.register({
+          id: "owner",
+          title: "Owner",
+          sections: (app) => (
+            (got.sections = app),
+            [{ title: "Rows", when: (app) => ((got.section = app), true) }]
+          ),
+          component: () => null,
+        });
       },
     });
     const { host } = await setup([owner.plugin]);
@@ -226,6 +242,11 @@ describe("a plugin's own app", () => {
     const [item] = host.contributions.list("documentMenu");
     await item!.run({ id: "x", title: "X", parentId: null }, host.app);
     host.app.open("/owner");
+    const page = host.contributions.list("settings").find((p) => p.id === "owner");
+    const sections = page!.sections as (app: AppApi) => readonly SettingsSectionDef[];
+    sections(host.app)[0]!.when!(host.app);
+    expect(got.sections).toBe(mine);
+    expect(got.section).toBe(mine);
     expect(got.when).toBe(mine);
     expect(got.paletteTitle).toBe(mine);
     expect(got.run).toBe(mine);

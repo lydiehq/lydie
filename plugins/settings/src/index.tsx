@@ -246,6 +246,7 @@ export const settingsPlugin = definePlugin({
       title: "Plugins",
       order: 10,
       description: "Turn built-in features on or off on this device.",
+      sections: (app) => app.plugins?.list().map((plugin) => ({ title: plugin.name })) ?? [],
       component: PluginsPage,
     });
     ctx.settings.register({

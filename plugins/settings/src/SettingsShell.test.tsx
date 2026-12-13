@@ -140,6 +140,15 @@ function searchable() {
       ],
       component: () => <SettingsSection title="Privacy">Locks</SettingsSection>,
     },
+    {
+      id: "listed",
+      title: "Listed",
+      order: 3,
+      pluginId: "a",
+      // What the page lists from data, asked when the search runs.
+      sections: () => [{ title: "Templates" }],
+      component: () => <div data-settings-section="Templates">A row</div>,
+    },
   ];
   const host = {
     app,
@@ -201,6 +210,28 @@ test("a section found by the search opens its page and is scrolled to", async ()
     // Again, with its page open.
     fireEvent.click(screen.getByRole("button", { name: "Privacy" }));
     expect(scrolled).toEqual(["Privacy", "Privacy"]);
+  } finally {
+    scroll.mockRestore();
+  }
+});
+
+test("a page's sections can come from data, and their rows are scrolled to", async () => {
+  const { opened, view } = searchable();
+  const scrolled: (string | null)[] = [];
+  const scroll = spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (
+    this: Element,
+  ) {
+    scrolled.push(this.getAttribute("data-settings-section"));
+  });
+  try {
+    const { rerender } = render(view("one"));
+    const search = await screen.findByRole("searchbox", { name: "Search settings" });
+    fireEvent.change(search, { target: { value: "templates" } });
+    expect(screen.getByRole("list", { name: "Listed sections" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Templates" }));
+    expect(opened.at(-1)?.page).toBe("listed");
+    rerender(view("listed"));
+    expect(scrolled).toEqual(["Templates"]);
   } finally {
     scroll.mockRestore();
   }
