@@ -1,4 +1,4 @@
-// `/` menu entries beyond the editor's blocks: upload, link or embed a page, today's date, and the
+// `/` menu entries beyond the editor's blocks: a new sub-page, upload, link or embed a page, today's date, and the
 // registry's commands that act on the open document (the rest, such as "Collapse all documents",
 // belong to the palette). Ranking (fuzzy, recently used first) is the editor view's.
 import {
@@ -13,7 +13,13 @@ import {
 } from "@lydie/plugin-api";
 import type { AppApi, SlashCommandItem } from "@lydie/plugin-api";
 import type { Editor } from "@lydie/plugin-api/editor";
-import { AddRegular, Link2Regular, PickerDialog, PicRegular } from "@lydie/plugin-api/ui";
+import {
+  AddRegular,
+  FileRegular,
+  Link2Regular,
+  PickerDialog,
+  PicRegular,
+} from "@lydie/plugin-api/ui";
 import type { PickerItem } from "@lydie/plugin-api/ui";
 import { useEffect, useState } from "react";
 
@@ -81,6 +87,32 @@ function DocPicker({ close, props }: { close: () => void; props: unknown }) {
             : items
       }
       emptyText={query ? "No documents" : "Type to search"}
+      onClose={close}
+      onSelect={(item) => {
+        close();
+        onPick(item.title);
+      }}
+    />
+  );
+}
+
+// The title of a new sub-page ("Page"): asked first, as links find pages by title.
+function NewPagePrompt({ close, props }: { close: () => void; props: unknown }) {
+  const { onPick } = props as Pick<PickProps, "onPick">;
+  const [query, setQuery] = useState("");
+  const title = query.trim();
+  return (
+    <PickerDialog
+      label="New page"
+      placeholder="Page title"
+      query={query}
+      onQueryChange={setQuery}
+      items={
+        title
+          ? [{ id: "new", title, subtitle: "New page inside this one", icon: <AddRegular /> }]
+          : []
+      }
+      emptyText="Type a title"
       onClose={close}
       onSelect={(item) => {
         close();
@@ -179,6 +211,20 @@ function upload(app: AppApi, editor: Editor, files: readonly File[], at?: number
 function items(app: AppApi): SlashCommandItem[] {
   const base: SlashCommandItem[] = [
     {
+      id: "page",
+      title: "Page",
+      description: "A new page inside this one",
+      keywords: ["page", "subpage", "sub-page", "new page", "nest", "child"],
+      group: "Basic",
+      icon: <FileRegular />,
+      run: (editor) => {
+        if (!editor.can().insertSubPage("")) return;
+        app.overlays.open("slash-menu.new-page", {
+          onPick: (title: string) => editor.chain().focus().insertSubPage(title).run(),
+        } satisfies Pick<PickProps, "onPick">);
+      },
+    },
+    {
       id: "upload",
       title: "Image or file",
       description: "Upload and embed an attachment",
@@ -240,9 +286,11 @@ function items(app: AppApi): SlashCommandItem[] {
 export const slashMenuPlugin = definePlugin({
   id: "slash-menu",
   name: "Slash menu",
-  description: "Uploads, page links and embeds, the date and document commands in the / menu.",
+  description:
+    "New pages, uploads, page links and embeds, the date and document commands in the / menu.",
   activate(ctx) {
     ctx.overlays.register({ id: "slash-menu.pick", component: DocPicker });
+    ctx.overlays.register({ id: "slash-menu.new-page", component: NewPagePrompt });
     ctx.editor.register({
       slashItems: () => items(ctx.app),
       // Files pasted or dropped into a page: the same upload, where they land.

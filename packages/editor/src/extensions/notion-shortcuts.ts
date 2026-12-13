@@ -18,11 +18,11 @@ import type { EditorState, Selection } from "@tiptap/pm/state";
 import type { CalloutAttrs } from "./callout";
 import { isToggle } from "./turn-into";
 import type { WikiLinkAttrs } from "./wiki-link";
-import { linkContent, trackPosition } from "./wiki-link-suggestion";
+import { insertSubPageLink, linkContent, trackPosition } from "./wiki-link-suggestion";
 import type { CreateSubPage } from "./wiki-link-suggestion";
 
 export type NotionShortcutsOptions = {
-  // Mod-Alt-9 (turn the line into a page) and the `+` menu's "new page" need it.
+  // Mod-Alt-9 (turn the line into a page), the `+` menu's "new page" and `insertSubPage` need it.
   createSubPage: CreateSubPage | null;
   onOpenWikiLink: ((attrs: WikiLinkAttrs) => void) | null;
 };
@@ -40,6 +40,8 @@ declare module "@tiptap/core" {
       moveBlock: (direction: "up" | "down") => ReturnType;
       // Checks a task, folds a callout or follows a wiki link at the caret (Notion's Mod-Enter).
       activateBlock: () => ReturnType;
+      // Creates a sub-page titled `title` and links it at the caret (the `/` menu's "Page").
+      insertSubPage: (title: string) => ReturnType;
     };
   }
 }
@@ -265,6 +267,19 @@ export const NotionShortcuts = Extension.create<NotionShortcutsOptions>({
             return true;
           }
           return false;
+        },
+
+      insertSubPage:
+        (title) =>
+        ({ state, editor, dispatch }) => {
+          const createSubPage = this.options.createSubPage;
+          if (!createSubPage || !canTurnIntoPage(state)) return false;
+          if (dispatch) {
+            void insertSubPageLink(editor, createSubPage, title, state.selection.from).catch(
+              () => {},
+            );
+          }
+          return true;
         },
     };
   },
