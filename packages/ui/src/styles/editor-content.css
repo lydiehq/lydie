@@ -1330,13 +1330,14 @@ active. */
     border-radius: 8px;
   }
 
-  /* An image and the grip that resizes it. The frame is as wide as the image, so the grip sits on
-     the image's own edge. */
+  /* An image and the grips that resize it, centred in its column as Notion's. The frame is as
+     wide as the image, so the grips sit on the image's own edges. */
   [data-image-frame] {
     position: relative;
     display: block;
     width: fit-content;
     max-width: 100%;
+    margin-inline: auto;
     line-height: 0;
     border-radius: 8px;
 
@@ -1380,6 +1381,16 @@ active. */
       white-space: nowrap;
       color: white;
       background-color: rgb(15 15 15 / 0.7);
+    }
+
+    &[data-image-resize="left"] {
+      right: auto;
+      left: 0;
+
+      &::after {
+        right: auto;
+        left: calc(var(--spacing) * 2);
+      }
     }
   }
 
