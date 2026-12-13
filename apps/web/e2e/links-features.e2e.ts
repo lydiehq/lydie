@@ -211,10 +211,14 @@ describe("link preview and menu", () => {
     await menu()
       .getByRole("link", { name: /^Open$/ })
       .waitFor();
-    expect(await menu().innerText()).not.toContain("Open in browser");
+    expect(
+      await menu()
+        .getByRole("button", { name: /in browser$/ })
+        .count(),
+    ).toBe(0);
     await away();
     await urlLink(gone).click();
-    await menu().getByRole("button", { name: "Open in browser" }).waitFor();
+    await menu().getByRole("button", { name: "Open app.lydie.co in browser" }).waitFor();
     await away();
 
     await urlLink(here).click({ modifiers: [MOD] });

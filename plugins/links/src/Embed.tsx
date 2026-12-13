@@ -11,7 +11,7 @@ import {
 } from "@lydie/plugin-api";
 import type { OpenMode } from "@lydie/plugin-api";
 import { imageWidthOf } from "@lydie/plugin-api/editor";
-import { Button, buttonStyles, ExternalLinkRegular } from "@lydie/plugin-api/ui";
+import { Button, buttonStyles } from "@lydie/plugin-api/ui";
 import { useEffect, useRef } from "react";
 
 import { FileEmbed } from "./FileEmbed.tsx";
@@ -207,7 +207,6 @@ function EmbeddedDoc({
           onOpen={onOpen}
           className={buttonStyles({ size: "sm", variant: "ghost" })}
         >
-          <ExternalLinkRegular aria-hidden className="size-3.5" />
           Open
         </PageLink>
       </div>
