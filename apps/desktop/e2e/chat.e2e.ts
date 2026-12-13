@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { _electron as electron } from "playwright-core";
-import type { ElectronApplication, Page } from "playwright-core";
+import type { ElectronApplication, Locator, Page } from "playwright-core";
 
 import { closeDialogs } from "./dialogs.ts";
 import { launchEnv } from "./env.ts";
@@ -28,6 +28,16 @@ let page: Page;
 // The scripted agent waits after the first input of a "write" or "rewrite" call until the test
 // lets it go on, so the moment in between can be looked at.
 const release = (step: "write" | "rewrite") => writeFile(join(base, "hold", step), "");
+
+// Each key typed after "@" lists again. The list for "N" leads with "Trip to Lisbon"'s "Plan" and
+// has Note further down, so wait for Note to lead before Enter takes the first.
+const noteLeads = (view: Locator) =>
+  view
+    .getByRole("listbox", { name: "Mention a page" })
+    .getByRole("option")
+    .first()
+    .filter({ hasText: /^Note/ })
+    .waitFor({ timeout: 10_000 });
 
 // The app on the test's folder, offering the scripted agent.
 const launch = () =>
@@ -178,11 +188,7 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
     const message = view.getByRole("textbox", { name: "Message" });
     await message.pressSequentially("echo @No");
     // Pages found by what was typed after the @; Enter takes the first.
-    await view
-      .getByRole("listbox", { name: "Mention a page" })
-      .getByRole("option", { name: /Note/ })
-      .first()
-      .waitFor({ timeout: 10_000 });
+    await noteLeads(view);
     await message.press("Enter");
     expect(await message.inputValue()).toBe("echo @Note ");
     await message.press("Enter");
@@ -200,12 +206,9 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
     const view = page.locator("[data-testid=tab-view][data-focused]");
     const message = view.getByRole("textbox", { name: "Message" });
     await message.pressSequentially("rewrite @No");
-    await view
-      .getByRole("listbox", { name: "Mention a page" })
-      .getByRole("option", { name: /Note/ })
-      .first()
-      .waitFor({ timeout: 10_000 });
+    await noteLeads(view);
     await message.press("Enter");
+    expect(await message.inputValue()).toBe("rewrite @Note ");
     // Whether the old passage was seen dimmed over the new one, at any moment from here on.
     await page.evaluate(() => {
       const w = window as any;
