@@ -16,7 +16,7 @@ import { useEffect, useRef } from "react";
 
 import { FileEmbed } from "./FileEmbed.tsx";
 import { mayNameFile, surelyFile } from "./files.ts";
-import { imageResizeGrip } from "./image-resize.ts";
+import { imageResizeGrips } from "./image-resize.ts";
 import { useResolved } from "./LinkCard.tsx";
 import { MiniDoc } from "./MiniDoc.tsx";
 import { createNoteFor, follow } from "./open.ts";
@@ -61,12 +61,12 @@ function ImageEmbed({
   useEffect(() => {
     const element = frame.current;
     if (!element || !resizable) return;
-    const grip = imageResizeGrip(
+    const grips = imageResizeGrips(
       element,
       () => element.querySelector("img"),
       (next) => resize.current?.(next),
     );
-    return () => grip.remove();
+    return () => grips.remove();
   }, [resizable]);
   if (!src) {
     if (!local.missing && height) return <div aria-busy="true" style={{ height }} />;
@@ -81,8 +81,7 @@ function ImageEmbed({
       <img
         src={src}
         alt={target}
-        // A width from the file sets the height too; an image of its own size stops at 480px.
-        className={width === null ? "max-h-[480px] rounded-md" : "rounded-md"}
+        className="rounded-md"
         // Until it has loaded, the room it took last time.
         style={{ width: width ?? undefined, minHeight: height }}
         onLoad={(event) => {

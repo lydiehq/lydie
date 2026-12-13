@@ -1,12 +1,15 @@
-// The grip on an image's right edge: dragging it sets the image's width, a double click gives the
-// image its own size back. Native listeners, because ProseMirror's own (selecting and dragging the
+// The grips on an image's left and right edges: dragging one sets the image's width, a double
+// click gives the image its own size back. Native listeners, because ProseMirror's own (selecting and dragging the
 // block) sit between the image and React's.
 export const MIN_IMAGE_WIDTH = 48;
 
-export function draggedWidth(start: number, dx: number, max: number): number {
-  return Math.round(
-    Math.min(Math.max(start + dx, MIN_IMAGE_WIDTH), Math.max(max, MIN_IMAGE_WIDTH)),
-  );
+export type ImageEdge = "left" | "right";
+
+// An image is centred, so the edge under the pointer moves `dx` and the other one as far the
+// other way.
+export function draggedWidth(start: number, dx: number, max: number, edge: ImageEdge): number {
+  const grown = start + 2 * (edge === "left" ? -dx : dx);
+  return Math.round(Math.min(Math.max(grown, MIN_IMAGE_WIDTH), Math.max(max, MIN_IMAGE_WIDTH)));
 }
 
 // The width the frame's parent leaves for it.
@@ -21,17 +24,31 @@ function roomFor(frame: HTMLElement): number {
   );
 }
 
-// `frame` wraps the image; the grip goes inside it. `commit(null)` removes the width.
-export function imageResizeGrip(
+// `frame` wraps the image; the grips go inside it. `commit(null)` removes the width. Returns what
+// removes them.
+export function imageResizeGrips(
   frame: HTMLElement,
   image: () => HTMLElement | null,
   commit: (width: number | null) => void,
+): { contains(target: Node | null): boolean; remove(): void } {
+  const grips = (["left", "right"] as const).map((edge) => resizeGrip(frame, image, commit, edge));
+  return {
+    contains: (target) => grips.some((grip) => grip.contains(target)),
+    remove: () => grips.forEach((grip) => grip.remove()),
+  };
+}
+
+function resizeGrip(
+  frame: HTMLElement,
+  image: () => HTMLElement | null,
+  commit: (width: number | null) => void,
+  edge: ImageEdge,
 ): HTMLElement {
   const grip = document.createElement("span");
-  grip.dataset.imageResize = "";
+  grip.dataset.imageResize = edge;
   grip.setAttribute("role", "separator");
   grip.setAttribute("aria-orientation", "vertical");
-  grip.setAttribute("aria-label", "Resize image");
+  grip.setAttribute("aria-label", `Resize image from the ${edge}`);
   grip.contentEditable = "false";
 
   const swallow = (event: Event) => {
@@ -58,7 +75,7 @@ export function imageResizeGrip(
     frame.dataset.resizing = "";
 
     const move = (event: PointerEvent) => {
-      width = draggedWidth(start, event.clientX - down.clientX, max);
+      width = draggedWidth(start, event.clientX - down.clientX, max, edge);
       img.style.width = `${width}px`;
       grip.dataset.width = String(width);
     };

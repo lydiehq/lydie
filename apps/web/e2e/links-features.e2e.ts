@@ -486,7 +486,7 @@ describe("link preview and menu", () => {
         const [doc] = await host.backend.query("doc.get", { id, includeBody: true });
         return (doc?.body?.markdown ?? "") as string;
       });
-    const grip = editor.getByRole("separator", { name: "Resize image" });
+    const grip = editor.getByRole("separator", { name: "Resize image from the right" });
     const drag = async (dx: number) => {
       await picture.hover();
       const box = (await grip.boundingBox())!;
@@ -500,8 +500,12 @@ describe("link preview and menu", () => {
 
     // Past the pause that ends an undo step, so undoing the width leaves the upload.
     await page.waitForTimeout(1200);
-    await drag(-150);
+    // The image is centred, so both edges move: half the change under the pointer.
+    await drag(-75);
     expect(await width()).toBe(250);
+    const column = (await editor.locator("[data-type=embed]").boundingBox())!;
+    const shrunk = (await picture.boundingBox())!;
+    expect(Math.abs(shrunk.x + shrunk.width / 2 - (column.x + column.width / 2))).toBeLessThan(1);
     await until(async () => (await markdown()).includes("![[wide.png|250]]"), 5000, "saved");
     // The block stayed where it was: the drag resized it, it did not move or copy it.
     expect(await editor.locator("img").count()).toBe(1);
@@ -509,12 +513,33 @@ describe("link preview and menu", () => {
     await page.keyboard.press(`${MOD}+z`);
     await until(async () => (await width()) === 400, 3000, "undone");
 
-    await drag(-100);
+    await drag(-50);
     expect(await width()).toBe(300);
     await picture.hover();
     await grip.dblclick();
     await until(async () => (await width()) === 400, 3000, "its own size again");
     await until(async () => (await markdown()).includes("![[wide.png]]"), 5000, "saved without");
+  });
+
+  test("a tall image is as wide as its file makes it, however tall that is", async () => {
+    const drawn = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 300;
+      canvas.height = 1500;
+      canvas.getContext("2d")!.fillRect(0, 0, 300, 1500);
+      return canvas.toDataURL("image/png").split(",")[1]!;
+    });
+    await upload("Tall", [
+      { name: "tall.png", mimeType: "image/png", buffer: Buffer.from(drawn, "base64") },
+    ]);
+    const picture = activeEditor(page).locator("img[alt='tall.png']");
+    await picture.waitFor();
+    await until(
+      async () => Math.round((await picture.boundingBox())?.height ?? 0) === 1500,
+      5000,
+      "its own height",
+    );
+    expect(Math.round((await picture.boundingBox())!.width)).toBe(300);
   });
 
   test("a Markdown image keeps its width at the end of its alt text", async () => {
@@ -540,12 +565,14 @@ describe("link preview and menu", () => {
     const width = async () => Math.round((await picture.boundingBox())!.width);
     await until(async () => (await width()) === 200, 5000, "the file's width");
     await picture.hover();
-    const box = (await editor.getByRole("separator", { name: "Resize image" }).boundingBox())!;
+    const box = (await editor
+      .getByRole("separator", { name: "Resize image from the left" })
+      .boundingBox())!;
     const x = box.x + box.width / 2;
     const y = box.y + box.height / 2;
     await page.mouse.move(x, y);
     await page.mouse.down();
-    for (let i = 1; i <= 5; i++) await page.mouse.move(x + 20 * i, y);
+    for (let i = 1; i <= 5; i++) await page.mouse.move(x - 10 * i, y);
     await page.mouse.up();
     expect(await width()).toBe(300);
     await until(

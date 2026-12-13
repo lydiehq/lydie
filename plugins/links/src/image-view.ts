@@ -12,7 +12,7 @@ import {
 } from "@lydie/plugin-api/editor";
 import type { ProseMirrorNode } from "@lydie/plugin-api/editor";
 
-import { imageResizeGrip } from "./image-resize.ts";
+import { imageResizeGrips } from "./image-resize.ts";
 
 type Resolve = (attachmentId: string) => Promise<string | null>;
 
@@ -33,7 +33,7 @@ export function imageNodeView(
   frame.dataset.imageFrame = "";
   const img = document.createElement("img");
   frame.append(img);
-  const grip = resize ? imageResizeGrip(frame, () => img, resize) : null;
+  const grips = resize ? imageResizeGrips(frame, () => img, resize) : null;
   let shown: string | null = null;
   let cancel = () => {};
   const show = (next: ProseMirrorNode) => {
@@ -66,7 +66,7 @@ export function imageNodeView(
       show(next);
       return true;
     },
-    stopEvent: (event: Event) => grip !== null && grip.contains(event.target as Node | null),
+    stopEvent: (event: Event) => grips !== null && grips.contains(event.target as Node | null),
     ignoreMutation: () => true,
     destroy() {
       cancel();
