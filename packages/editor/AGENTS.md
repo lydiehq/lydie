@@ -285,6 +285,8 @@ Notion's shortcuts (`notion-shortcuts.ts`, priority 110, above TipTap's own bind
   once a letter follows, only in paragraphs and headings and not in inline code. Items: "new
   sub-page" (`create: true`, calls `createSubPage(query)` and inserts the link when it resolves,
   position mapped meanwhile), then `searchDocuments` hits.
+- `insertSubPage(title)` (command, with `createSubPage`): the same new sub-page and link at the
+  caret, for a host's `/` menu item; false outside paragraphs and headings.
 
 ## Columns
 
