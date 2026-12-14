@@ -84,6 +84,21 @@ Headless:
   not its padded border box; and `setDragSource(view, range | null)` decorates the dragged blocks
   with `.lydie-drag-source`; beside a block, where a drop makes columns, the line stands upright,
   `data-kind="column"`; looks in `@lydie/ui`'s editor-content.css).
+- Where dragged blocks land (`drop-target.ts`, Notion's rules, for drags from the block handle;
+  ProseMirror's own choice follows the text position under the pointer, so the left half of a
+  one-line block meant "above" and the right half "below"): `dropTargetAt(view, source, point)`
+  takes the innermost block on the pointer's row, wherever the pointer is along it, and the gap
+  above it over its upper half, below it over its lower half (between blocks, the nearer one);
+  nothing over the dragged blocks themselves. Where that gap is the edge of several containers
+  (below a list item's line: under the item or after it; at the end of a nested list: in it,
+  after the item around it, after the whole list), how far right the blocks are held picks the
+  level: the deepest whose left edge the blocks' own left edge has reached, as measured from
+  where they were grabbed (`setDragGrab`), so a drag straight down keeps its level and one to
+  the right nests. A target may `wrap` (list items outside a list of their kind go in a copy of
+  their own list, and join a list of that kind beside the gap) or `split` (a block that is no
+  item, between two items: the list is cut in two around it, an ordered one's numbering going
+  on). `gapLine(view, pos)` is the line for a gap, starting at a list's markers for an item. The
+  drop line and the drop (`blockDrops` in `columns.ts`, through `moveBlocks`) both ask it.
 - Toggles and "Turn into" (`turn-into.ts`, headless; `toggle.ts`, the extension): a Notion toggle
   is a callout of kind `toggle` (`TOGGLE_KIND`, `isToggle`) whose first block is its line, a
   paragraph or a heading (a toggle heading): `> [!toggle]-` and the line inside it in Markdown, no
@@ -120,7 +135,7 @@ Headless:
 - `imageWidthOf(alias)`, `splitImageAlt(alt)`, `withImageWidth(alt, width)`: an image's width in
   the file (`![[pic.png|300]]`, `![A cat|300](cat.png)`), from `@lydie/markdown/image-size`.
 - Columns (`columns.ts`, transforms on a Transaction, see "Columns" below): `dropBeside(tr, source,
-target)`, `moveBlocks(tr, source, insert)`, `canDropBeside(doc, source, target)`; the geometry
+target)`, `moveBlocks(tr, source, insert, how?)`, `canDropBeside(doc, source, target)`; the geometry
   (`column-layout.ts`, plain numbers): `sideHit(blocks, point)`, `columnShares(widths)` (from
   `@lydie/markdown/columns`, which share pages and embeds use too), `resizeColumns(shares, index,
 dx, total)`; stacking (`column-resize.ts`): `columnsStacked(state)`, `setColumnsStacked(view,
@@ -195,7 +210,7 @@ React:
   out), and a drop among the dragged blocks moves nothing; it never
   targets a table cell's content, the table moves as one block; blocks in a column have their own
   handles, a column and a row of columns none, as in Notion),
-  `addBlockButton` (Notion's `+` left of the grip: a click adds an empty block below the block,
+  `addBlockButton` (Notion's `+` left of the grip, 2 px apart: a click adds an empty block below the block,
   Option/Alt-click above, of the kind its parent takes (a new item in a list), with `/` typed in
   it so the `/` menu opens; an empty paragraph gets the `/` itself (`react/add-block.ts`); Alt
   held over the handle does not hide it, as other keys do), `renderHandleHint({ trigger, hints })`
@@ -323,8 +338,9 @@ dragging blocks with the handle beside another block:
   beside a block in a column, one more column in that row (widths reset to equal). List items are
   wrapped in a copy of their list. No target: beside the dragged blocks or around them, a row,
   a full row (`MAX_COLUMNS`), or a column's only content back where it is.
-- Leaving (`moveBlocks`, ProseMirror's own drop otherwise): a column whose blocks all moved goes,
-  a row down to one column becomes its blocks. A row is never dropped into a column (no line shows).
+- Leaving (`moveBlocks`, which every drop between blocks from the handle goes through): a column
+  whose blocks all moved goes, a row down to one column becomes its blocks, and a list or other
+  container left empty goes too. A row is never dropped into a column (no line shows).
 - Widths: `column.width` (percent, null = equal part of the rest) drawn as flex-grow by a
   decoration (`column-resize.ts`; renderHTML cannot see siblings). Hovering the gap between columns
   shows `.lydie-column-resize`; dragging it previews through plugin state and writes all widths
@@ -360,7 +376,8 @@ controlled content, editable, Yjs, the drag handle after a drop and which block 
 stubbed block boxes and `posAtCoords`, its `+`), `react/block-handle.test.ts` (headless: what the
 `+` adds where, which blocks a selection drags), `extensions/columns.test.ts` (insert, drop beside, move out,
 refusals, undo, HTML round trip, and `handleDrop` with stubbed block boxes since happy-dom has no
-layout), `extensions/column-layout.test.ts` (zones and widths), `extensions/column-resize.test.ts`
+layout), `extensions/drop-target.test.ts` (where a drop between blocks lands: halves, levels by how
+far right, lists split and items wrapped, also with stubbed boxes), `extensions/column-layout.test.ts` (zones and widths), `extensions/column-resize.test.ts`
 (the resize bar from the keyboard, with real keydown events on an editor mounted in the document;
 stacking in a narrow editor). Note: TipTap 3 runs input-rule handlers after the typed character
 is in the document; derive positions from `range`, not from "text not yet inserted".
