@@ -229,10 +229,14 @@ jobs:
         run: bun run build
 
       # The app first and the installers from it afterwards, so Lydie.exe can be signed before it
-      # goes into an installer: SignPath signs an installer but cannot open one.
+      # goes into an installer: SignPath signs an installer but cannot open one. This first run
+      # builds installers too because only then does electron-builder write app-update.yml into
+      # the app (`--dir` does not); they are rebuilt below.
       - name: Package the app
         working-directory: apps/desktop
-        run: bunx electron-builder --config electron-builder.config.ts --win --x64 --arm64 --dir --publish never
+        run: |
+          bunx electron-builder --config electron-builder.config.ts --win --x64 --arm64 --publish never
+          rm dist/Lydie-Setup-*
 
       - name: Upload Lydie.exe for signing
         id: unsigned-app

@@ -134,7 +134,8 @@ PC": **More info** → **Run anyway**), the names end in `-unsigned`, and the re
 
 How a signed build goes:
 
-1. electron-builder packages both arches' apps (`--dir`).
+1. electron-builder packages both arches as before (the installers it makes are discarded: only
+   that run writes `app-update.yml` into the app).
 2. Both `Lydie.exe` are uploaded as an artifact and sent to SignPath (artifact configuration
    `app`, `apps/desktop/build/signpath/app.xml`). The job waits until the request is approved in
    SignPath, then puts the signed files back.
