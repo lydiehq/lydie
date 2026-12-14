@@ -20,8 +20,9 @@ import {
   Modal,
   SpaceIcon,
   TextField,
+  useAsyncAction,
 } from "@lydie/ui";
-import { useEffect, useReducer, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Button as AriaButton } from "react-aria-components";
 
@@ -46,10 +47,14 @@ type StartModel = ReturnType<typeof useStart>;
 function useStart(start: NoWorkspaceError) {
   const { client, platform } = start;
   const [state, setState] = useState<AccountWireState | null>(null);
-  const [workspaces, setWorkspaces] = useState<HostedWorkspaceSummary[] | null>(null);
+  // The cloud workspaces of the account they were listed for: another account, or none, sees none.
+  const [cloud, setCloud] = useState<{
+    userId: string;
+    workspaces: HostedWorkspaceSummary[] | null;
+    error: string | null;
+  } | null>(null);
   const [folders, setFolders] = useState<RecentFolder[]>([]);
   const [folderError, setFolderError] = useState<string | null>(null);
-  const [cloudError, setCloudError] = useState<string | null>(null);
 
   useEffect(() => {
     void client.request("state", null).then(setState);
@@ -63,13 +68,26 @@ function useStart(start: NoWorkspaceError) {
       .catch(() => {});
   }, [platform]);
 
+  const userId = state?.status === "signed-in" ? state.user.id : null;
   useEffect(() => {
-    if (state?.status !== "signed-in") return;
-    client
-      .request("workspaces", null)
-      .then((wire) => setWorkspaces(unwrap(wire)))
-      .catch((e: unknown) => setCloudError(message(e)));
-  }, [client, state]);
+    if (!userId) return;
+    let current = true;
+    client.request("workspaces", null).then(
+      (wire) => {
+        if (!current) return;
+        try {
+          setCloud({ userId, workspaces: unwrap(wire), error: null });
+        } catch (e) {
+          setCloud({ userId, workspaces: null, error: message(e) });
+        }
+      },
+      (e: unknown) => current && setCloud({ userId, workspaces: null, error: message(e) }),
+    );
+    return () => {
+      current = false;
+    };
+  }, [client, userId]);
+  const listed = cloud && cloud.userId === userId ? cloud : null;
 
   const openFolder = async (folder: FolderRef) => {
     setFolderError(null);
@@ -85,10 +103,10 @@ function useStart(start: NoWorkspaceError) {
     start,
     state,
     user: state?.status === "signed-in" ? state.user : null,
-    workspaces: workspaces ?? [],
+    workspaces: listed?.workspaces ?? [],
     folders: folders.slice(0, MAX_RECENT),
     folderError,
-    cloudError,
+    cloudError: listed?.error ?? null,
     openFolder,
     pickFolder: async () => {
       const folder = await platform.folders.pick({ title: "Open a folder of notes" });
@@ -310,29 +328,32 @@ function Alert({ children }: { children: ReactNode }) {
 
 function NewWorkspace({ model }: { model: StartModel }) {
   const [name, setName] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    try {
+  // Made already: trying again only opens it.
+  const made = useRef<string | null>(null);
+  const create = useAsyncAction(async () => {
+    if (!made.current) {
       const created = unwrap(
         await model.start.client.request("createWorkspace", {
           name: name.trim(),
           gettingStarted: true,
         }),
       );
+      made.current = created.id;
       rememberWelcome(created.id);
-      await model.openCloud(created.id);
-    } catch (e) {
-      setError(message(e));
     }
+    await model.openCloud(made.current);
+  });
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void create.run();
   };
   return (
-    <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-2">
+    <form onSubmit={submit} className="flex flex-col gap-2">
       <TextField label="New cloud workspace" isRequired value={name} onChange={setName} />
-      <Button type="submit" isDisabled={!name.trim()}>
+      <Button type="submit" isPending={create.pending} isDisabled={!name.trim()}>
         Create workspace
       </Button>
-      {error && <Alert>{error}</Alert>}
+      {create.error !== undefined && <Alert>{message(create.error)}</Alert>}
     </form>
   );
 }
