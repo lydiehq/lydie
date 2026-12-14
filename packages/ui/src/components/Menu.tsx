@@ -106,12 +106,15 @@ export function MenuSeparator({ className, ...props }: SeparatorProps) {
 
 export interface MenuSectionProps<T> extends AriaMenuSectionProps<T> {
   title?: string;
+  // A muted line under the title, e.g. what the section is for while it is empty.
+  description?: string;
   items?: any;
 }
 
 // Without a title: a plain group, e.g. to give part of a menu its own selection mode.
 export function MenuSection<T extends object>({
   title,
+  description,
   items,
   children,
   className,
@@ -125,7 +128,12 @@ export function MenuSection<T extends object>({
         typeof className === "string" ? className : undefined,
       )}
     >
-      {title && <Header className={sectionHeaderClass}>{title}</Header>}
+      {title && (
+        <Header className={twMerge(sectionHeaderClass, description && "whitespace-normal")}>
+          {title}
+          {description && <p className="mt-0.5 font-normal text-gray-400">{description}</p>}
+        </Header>
+      )}
       <Collection items={items}>{children}</Collection>
     </AriaMenuSection>
   );

@@ -108,9 +108,9 @@ async function addProperty(name: string, type: string) {
   await grid().getByRole("columnheader").filter({ hasText: name }).waitFor();
 }
 
-// "New collection" and the slash item "Collection" ask what to start from.
+// "New collection from template…" asks which starter to make.
 async function pickStarter(name: string) {
-  const dialog = page.getByRole("dialog", { name: "New collection" });
+  const dialog = page.getByRole("dialog", { name: "New collection from template" });
   await dialog.getByRole("button", { name: new RegExp(`^${name}`) }).click();
   await dialog.waitFor({ state: "detached" });
 }
@@ -133,11 +133,10 @@ async function titleSelected(title: string) {
   );
 }
 
-// The palette's "New collection", blank, once it is open and done taking the focus (the page before
+// The palette's "New collection" (blank), once it is open and done taking the focus (the page before
 // it may show a collection of its own: Getting started does).
 async function newCollection(): Promise<string> {
   await api(`(host) => host.app.runCommand("databases.new")`);
-  await pickStarter("Blank");
   await titleSelected("Untitled collection");
   await database().waitFor();
   return (await database().getAttribute("data-database-id"))!;
@@ -181,8 +180,7 @@ async function addRow(title: string) {
 // A collection under a new page, shown there, then opened as a page.
 async function createDatabase(): Promise<string> {
   await newPage("Project home");
-  await slash(/^Collection/);
-  await pickStarter("Blank");
+  await slash(/^Collection(?! from)/);
   const inline = focused().getByTestId("inline-database");
   await inline.getByTestId("database").waitFor();
   await inline.getByRole("link", { name: /^Open as page/ }).click();
@@ -970,8 +968,7 @@ describe("one way in", () => {
 
     // "Collection" makes a new one under this page and shows it here.
     await newPage("Notes");
-    await slash(/^Collection/);
-    await pickStarter("Blank");
+    await slash(/^Collection(?! from)/);
     const inline = focused().getByTestId("inline-database");
     await inline.getByTestId("database").waitFor();
     const second = await inline.getByTestId("database").getAttribute("data-database-id");
@@ -1154,8 +1151,12 @@ describe("templates and starters", () => {
     const id = await createDatabase();
     const banner = () => sheet().getByTestId("template-banner");
 
-    // Without templates the menu only makes one; it opens with its title ready to name.
-    await (await newMenu()).getByRole("menuitem", { name: "New template" }).click();
+    // Without templates the menu says what they are and only makes one; it opens with its title
+    // ready to name.
+    const empty = await newMenu();
+    await empty.getByText("Create a reusable page template for this collection.").waitFor();
+    await shot("new-menu-empty");
+    await empty.getByRole("menuitem", { name: "New template" }).click();
     await banner().getByText("Template for Untitled collection").waitFor();
     const title = sheet().getByLabel("Title", { exact: true });
     await until(
@@ -1275,9 +1276,9 @@ describe("templates and starters", () => {
     ];
     const before = await collections();
     for (const [starter, opened, made, views] of cases) {
-      await api(`(host) => host.app.runCommand("databases.new")`);
+      await api(`(host) => host.app.runCommand("databases.newFromTemplate")`);
       if (starter === "Tasks") {
-        await page.getByRole("dialog", { name: "New collection" }).waitFor();
+        await page.getByRole("dialog", { name: "New collection from template" }).waitFor();
         await shot("starters");
       }
       await pickStarter(starter);
@@ -1314,8 +1315,7 @@ describe("templates and starters", () => {
 describe("inline collections and properties", () => {
   test("an inline collection lives in the page; undo inside it", async () => {
     await newPage("Notes with a table");
-    await slash(/^Collection/);
-    await pickStarter("Blank");
+    await slash(/^Collection(?! from)/);
     const inline = focused().getByTestId("inline-database");
     await inline.waitFor();
     await inline.getByRole("grid", { name: "Table" }).waitFor();
