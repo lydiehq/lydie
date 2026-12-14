@@ -95,7 +95,8 @@ Headless:
   kind beside it. `canTurnInto`, `canTurnRangeInto`, `turnIntoTypeOf(node, parent)`,
   `turnIntoTargets(state)` (the selection's blocks; the caret in a list item's, toggle's or
   quote's line stands for it). Commands `turnInto(type, range?)`, `setFold(pos, fold)`. Keys
-  (Notion's): Enter in a closed toggle's line starts the next toggle with the text after the
+  (Notion's): Enter at the start of a toggle's non-empty line moves the whole toggle down below an
+  empty paragraph, caret staying on the line; elsewhere in a closed toggle's line it starts the next toggle with the text after the
   caret (after a toggle heading, a paragraph), in an open one goes on inside it, in an empty
   toggle turns it into text; Backspace at the line's start unwraps the toggle; ArrowDown/Right at
   the end of a closed toggle's line skip its hidden blocks, and a caret that lands in them (arrowing
