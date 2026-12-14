@@ -188,6 +188,7 @@ export function toSiteMarkdown(
   );
   markdown = stackColumns(markdown, rewrites);
   if (options.callouts === "admonitions") markdown = admonitions(markdown, rewrites);
+  markdown = bareTables(markdown, rewrites);
   const splices: Array<{ from: number; to: number; text: string }> = [];
   for (const link of extract(markdown).links) {
     if (link.block < 0) continue;
@@ -213,7 +214,8 @@ export function toSiteMarkdown(
 // callout can sit in a column row, so a row is stacked before its callouts become admonitions.
 const COLUMN_ROW = /^:{4,}columns[ \t]*\r?\n/;
 const CALLOUT = /^> ?\[![A-Za-z-]+\]/;
-const CONTAINERS = [CALLOUT, COLUMN_ROW];
+const SIZED_TABLE = /^[ \t>]*:::table\{/;
+const CONTAINERS = [SIZED_TABLE, CALLOUT, COLUMN_ROW];
 
 // No static site generator knows `::::columns`: a row's columns become its blocks one after
 // another, and a pull of an unchanged row brings the layout back.
@@ -288,6 +290,23 @@ function rewriteLink(link: LinkRef, source: string, options: MarkdownOptions): s
   if (!link.target && link.heading) return `[${escapeLinkText(label)}](${anchor(link.heading)})`;
   if (!url) return escapeLinkText(label);
   return `[${escapeLinkText(label)}](${url}${anchor(link.heading)})`;
+}
+
+// A table's column widths (`:::table{widths="…"}` around it) mean nothing to a static site
+// generator: the table goes without them, and a pull of the unchanged table brings them back. By
+// line, with the lines' prefix, since the table may be in a callout or an admonition by now.
+function bareTables(text: string, rewrites: Array<[string, string]>): string {
+  if (!text.includes(":::table{")) return text;
+  const code = codeRanges(text);
+  return text.replace(
+    /^([ \t>]*):::table\{widths="[^"\r\n]*"\}[ \t]*\r?\n((?:\1(?!:::).*\r?\n)+?)\1:::[ \t]*(\r?\n|$)/gm,
+    (whole: string, _prefix: string, table: string, eol: string, offset: number) => {
+      if (inRanges(offset, code)) return whole;
+      const out = eol ? table : table.replace(/\r?\n$/, "");
+      rewrites.push([out, whole]);
+      return out;
+    },
+  );
 }
 
 // `> [!tip] Title` blockquotes → `:::tip[Title]` … `:::`.

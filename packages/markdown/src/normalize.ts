@@ -3,6 +3,7 @@ import { Fragment, Node } from "prosemirror-model";
 import type { Mark } from "prosemirror-model";
 
 import { schema } from "./schema";
+import { tableColumnWidths } from "./table-widths";
 
 // A ProseMirror node from any schema with the Lydie names (e.g. the TipTap editor's), or its JSON.
 export type DocInput = Node | { type: string; [key: string]: unknown };
@@ -137,7 +138,24 @@ function normalizeNode(node: Node, parent: Node | null): Node {
   if (!kept.length) kept = [schema.nodes.paragraph.create()];
   if (isItem && kept[0]!.type !== schema.nodes.paragraph)
     kept.unshift(schema.nodes.paragraph.create());
-  return node.type.create(node.attrs, Fragment.fromArray(kept), node.marks);
+  const normal = node.type.create(node.attrs, Fragment.fromArray(kept), node.marks);
+  return normal.type === schema.nodes.table ? withColumnWidths(normal) : normal;
+}
+
+// The file holds one width per column (`table-widths.ts`): every cell of a column gets it.
+function withColumnWidths(table: Node): Node {
+  const widths = tableColumnWidths(table);
+  const rows: Node[] = [];
+  table.forEach((row) => {
+    const cells: Node[] = [];
+    row.forEach((cell, _, c) => {
+      const width = widths[c] ?? null;
+      const attrs = { ...cell.attrs, colwidth: width === null ? null : [width] };
+      cells.push(cell.type.create(attrs, cell.content, cell.marks));
+    });
+    rows.push(row.type.create(row.attrs, cells, row.marks));
+  });
+  return table.type.create(table.attrs, rows, table.marks);
 }
 
 type Piece = { node: Node; marks: readonly Mark[] };

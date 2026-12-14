@@ -47,6 +47,9 @@ imageWidthOf(alias): number | null               // an image's width in the file
 splitImageAlt(alt): { alt, width }               // alias (`![[pic.png|300]]`) or the end of the alt text
 withImageWidth(alt, width | null): string        // (`![A cat|300](cat.png)`); `300x200` is read for its width.
                                                  // Also `@lydie/markdown/image-size`, without the parser
+tableColumnWidths(table): (number | null)[]      // a table's column widths (px) from its cells' `colwidth`, written
+MAX_TABLE_COLUMN_WIDTH                           // `:::table{widths="160 auto"}` around the table (SPEC.md).
+                                                 // Also `@lydie/markdown/table-widths`, without the parser
 ```
 
 `doc` arguments accept a ProseMirror node from any schema with the Lydie names, or its JSON;

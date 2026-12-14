@@ -130,7 +130,22 @@ stacked)`, `STACK_BELOW_REM` (40).
   insert before/after, move before/after, duplicate, clear, delete, align (columns: every cell's
   `align`, Markdown's `:-:`). Markdown pins the header: row 0 cannot be moved, deleted, duplicated
   or have a row inserted above it, and nothing moves into it. `selectTableLine` (a row/column
-  CellSelection), `tableSize`, `columnAlign`.
+  CellSelection), `tableSize`, `columnAlign`. A column inserted into a table with widths takes its
+  neighbour's (`setTableColumnWidths(tr, tablePos, widths)`, internal, sets every cell's
+  `colwidth`).
+- Table column widths (`table-resize.ts`, the `TableResize` extension; Notion's): hovering a column
+  border (5 px either side) shows `.lydie-table-resize` along it, which a drag moves: that column
+  grows or shrinks (`resizeTableColumn(widths, index, dx)`, whole pixels,
+  `MIN_TABLE_COLUMN_WIDTH` 48 to 9999) and the others keep theirs, so the table grows or shrinks
+  and scrolls in its wrapper when wider than the text column. The first drag fixes every column
+  at its width on screen. The drag only redraws the `<colgroup>`; release writes every cell's
+  `colwidth` (`[px]`, prosemirror-tables' shape) in one transaction: one undo step, one sync. A
+  double click on a border clears the whole table's widths (with only some columns sized, the
+  browser spreads the space over all of them, so clearing one would move the rest). Pointer only,
+  as in Notion; prosemirror-tables' own resizing stays off. Tables are drawn by `LydieTableView`
+  (TipTap's TableView, which draws the `<colgroup>`, plus `data-column-widths` on a table whose
+  every column has a width, laid out fixed by editor-content.css). In the file the widths are
+  `:::table{widths="160 auto 240"}` around the table (`@lydie/markdown`).
 - Helpers: `parseWikiLink`, `wikiLinkLabel`, `calloutLabel`, `parseFold`, `directiveLabel`,
   `filterSlashItems`, `suggestionToAttrs`, `blockTypeActions` (the "Turn into" kinds, then H4/H5),
   `markActions`, `getActiveBlockType` (the first selected block's kind, which Notion checks in its
