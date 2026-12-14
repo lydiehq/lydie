@@ -21,7 +21,9 @@ const USAGE_KEY = "usage";
 
 // Titles with their folder path, read once per opening of the switcher (one query, no watch).
 async function loadCandidates(app: AppApi): Promise<Candidate[]> {
-  const { entries } = await app.backend.ops.doc.listTree({
+  // The query, not the `doc.listTree` operation: that checks every row against its schema, which
+  // takes longer than reading them in a large workspace.
+  const entries = await app.backend.query("doc.tree", {
     workspaceId: app.workspace.workspaceId,
   });
   const titles = new Map(entries.map((e) => [e.id, e.title]));
