@@ -424,9 +424,30 @@ jobs:
     permissions:
       contents: read
 
+  # The hosted core must accept this build's sign-in before anyone installs it.
+  core:
+    name: Check the hosted core
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - run: bun install --frozen-lockfile
+
+      - run: bun run check:core
+        working-directory: apps/desktop
+
   release:
     name: Draft the GitHub release
-    needs: [version, mac, windows, linux, smoke-windows, smoke-linux, update-test]
+    needs: [version, core, mac, windows, linux, smoke-windows, smoke-linux, update-test]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 30

@@ -14,7 +14,9 @@ are not published yet.
    The tag must be `v` + the version, or the workflow stops.
 3. The workflow builds arm64 and x64 for each OS on its own runner, checks the files
    (`apps/desktop/scripts/check-release.ts`), smoke-tests them, tests an update in place (both
-   below) and creates a **draft** release with every platform's files. A version with a prerelease part (`-alpha.2`) becomes a
+   below), checks that the hosted API accepts this build's sign-in
+   (`apps/desktop/scripts/check-core.ts`: the core must be deployed with what the build sends
+   before it is released) and creates a **draft** release with every platform's files. A version with a prerelease part (`-alpha.2`) becomes a
    GitHub prerelease.
 4. Review the draft (notes, files) and publish it. Users see nothing until then: drafts are not in
    the update feed.
