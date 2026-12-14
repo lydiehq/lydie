@@ -13,7 +13,7 @@ import type {
   ImportWarning,
 } from "@lydie/plugin-api/import";
 import { Button, Dialog, DropZone, Heading, Modal, ProgressBar } from "@lydie/plugin-api/ui";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { describePlan, phaseLabel } from "./import-summary.ts";
 
@@ -69,6 +69,8 @@ export function ImportDialog({ importer, close }: { importer: ImporterDef; close
   const [step, setStep] = useState<Step>({ kind: "pick" });
   const [error, setError] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
+  // Nothing keeps writing once the dialog is gone.
+  useEffect(() => () => abort.current?.abort(), []);
   const busy = step.kind === "reading" || step.kind === "running";
   const synced = app.workspace.mode === "synced";
 
@@ -83,7 +85,13 @@ export function ImportDialog({ importer, close }: { importer: ImporterDef; close
       const plan = await importer.read(files, {
         app,
         signal: controller.signal,
-        onProgress: (progress) => setStep({ kind: "reading", progress }),
+        // Only while still reading: a late report does not bring the step back.
+        onProgress: (progress) =>
+          setStep((current) =>
+            current.kind === "reading" && abort.current === controller && !controller.signal.aborted
+              ? { kind: "reading", progress }
+              : current,
+          ),
       });
       if (!plan.pages.length) throw new Error("There is nothing to import in these files.");
       // Shortcuts, programs, OS junk and (in a cloud workspace) types the core refuses are left
@@ -106,7 +114,12 @@ export function ImportDialog({ importer, close }: { importer: ImporterDef; close
     try {
       const result = await runImport(app, plan, {
         signal: controller.signal,
-        onProgress: (progress) => setStep({ kind: "running", plan, progress }),
+        onProgress: (progress) =>
+          setStep((current) =>
+            current.kind === "running" && current.plan === plan && !controller.signal.aborted
+              ? { kind: "running", plan, progress }
+              : current,
+          ),
       });
       setStep({ kind: "done", result });
     } catch (e) {

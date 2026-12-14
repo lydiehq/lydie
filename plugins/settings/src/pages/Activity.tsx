@@ -38,7 +38,7 @@ import {
   VersionsIllustration,
 } from "@lydie/plugin-api/ui";
 import type { TimelineTimeFormat } from "@lydie/plugin-api/ui";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { describeActor } from "../activity/actors.ts";
@@ -85,14 +85,14 @@ function useActivityList(
   const key = JSON.stringify(query);
   const [state, setState] = useState<ListState>(() => initial(key));
   const [reloads, setReloads] = useState(0);
-  const latest = useRef(key);
-  useLayoutEffect(() => {
-    latest.current = key;
-  });
+  // Each load of the first page starts a generation; a later page applies only to its own (a reload
+  // of the same query while one was loading would otherwise append it to the fresh list).
+  const generation = useRef(0);
   const current = state.key === key ? state : initial(key);
 
   useEffect(() => {
     let stale = false;
+    generation.current += 1;
     setState((s) => (s.key === key && s.status === "loading" ? s : initial(key)));
     source.list(query).then(
       (page) => {
@@ -119,10 +119,11 @@ function useActivityList(
   const loadMore = () => {
     const cursor = current.nextCursor;
     if (!cursor || current.loadingMore) return;
+    const mine = generation.current;
     setState((s) => ({ ...s, loadingMore: true }));
     source.list({ ...query, cursor }).then(
       (page) => {
-        if (latest.current !== key) return;
+        if (generation.current !== mine) return;
         handlers.onItems(page.items);
         setState((s) => ({
           ...s,
@@ -132,7 +133,7 @@ function useActivityList(
         }));
       },
       (error: unknown) => {
-        if (latest.current !== key) return;
+        if (generation.current !== mine) return;
         setState((s) => ({ ...s, loadingMore: false }));
         handlers.onMoreFailed(error);
       },
