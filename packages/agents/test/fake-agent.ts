@@ -81,6 +81,27 @@ async function prompt(id: number, params: Record<string, unknown>) {
     cancel = () => done("cancelled");
     return;
   }
+  if (text.startsWith("late")) {
+    // Asks for a permission after it was told to cancel, as an agent with a call in flight can.
+    cancel = () => {
+      const askId = nextId++;
+      answers.set(askId, (result) => {
+        const outcome = (result as { outcome: { outcome: string } }).outcome.outcome;
+        say(`answer:${outcome}`);
+        done("cancelled");
+      });
+      send({
+        id: askId,
+        method: "session/request_permission",
+        params: {
+          sessionId: "s1",
+          toolCall: { toolCallId: "t8", title: "Delete a page" },
+          options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }],
+        },
+      });
+    };
+    return;
+  }
   if (text.startsWith("tool")) {
     say("Looking.");
     update({

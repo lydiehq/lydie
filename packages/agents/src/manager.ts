@@ -135,8 +135,29 @@ type Running = {
 
 type Ask = { permission: ChatPermission; answer: (optionId: string | null) => void };
 
+// One turn, from `send` until it ends. The work it starts holds on to it and checks `cancelled`
+// after every wait.
+type Turn = { cancelled: boolean };
+
+// `ChatState.status` is this phase's projection (an ended turn is "idle" or "error").
+type Phase =
+  | { kind: "idle" }
+  | { kind: "starting" | "working" | "waiting"; turn: Turn }
+  // Removed, or its workspace closed: nothing starts here again.
+  | { kind: "closed" };
+
+type ChatEvent =
+  | { type: "send"; turn: Turn; starting: boolean; patch: Partial<ChatState> }
+  | { type: "started"; turn: Turn }
+  | { type: "asked" }
+  | { type: "answered" }
+  | { type: "cancel" }
+  | { type: "ended"; turn: Turn; error: ChatState["error"] }
+  | { type: "close" };
+
 type Chat = {
   state: ChatState;
+  phase: Phase;
   // Its workspace, known from the first message on.
   host: ChatHost | null;
   listeners: Set<(state: ChatState) => void>;
@@ -145,7 +166,6 @@ type Chat = {
   asks: Ask[];
   // The pages this turn added to collections.
   rows: Set<string>;
-  cancelled: boolean;
   emitTimer: ReturnType<typeof setTimeout> | null;
   idleTimer: ReturnType<typeof setTimeout> | null;
 };
@@ -248,9 +268,9 @@ export function toolSubject(input: unknown): string | null {
 }
 
 const busy = (chat: Chat) =>
-  chat.state.status === "starting" ||
-  chat.state.status === "working" ||
-  chat.state.status === "waiting";
+  chat.phase.kind === "starting" || chat.phase.kind === "working" || chat.phase.kind === "waiting";
+
+const CANCELLED = { outcome: { outcome: "cancelled" } };
 
 function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -399,13 +419,13 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
     if (!chat) {
       chat = {
         state: idleChat(chatId),
+        phase: { kind: "idle" },
         host: null,
         listeners: new Set(),
         messageListeners: new Set(),
         run: null,
         asks: [],
         rows: new Set(),
-        cancelled: false,
         emitTimer: null,
         idleTimer: null,
       };
@@ -423,6 +443,62 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
   function update(chat: Chat, patch: Partial<ChatState>) {
     chat.state = { ...chat.state, ...patch };
     emit(chat);
+  }
+
+  // Every change of phase goes through here; an event the phase does not take is refused (false).
+  function move(chat: Chat, event: ChatEvent): boolean {
+    const phase = chat.phase;
+    switch (event.type) {
+      case "send":
+        if (phase.kind !== "idle") return false;
+        chat.phase = { kind: event.starting ? "starting" : "working", turn: event.turn };
+        update(chat, { ...event.patch, status: chat.phase.kind });
+        return true;
+      case "started":
+        if (phase.kind !== "starting" || phase.turn !== event.turn || phase.turn.cancelled) {
+          return false;
+        }
+        chat.phase = { kind: "working", turn: phase.turn };
+        update(chat, { status: "working" });
+        return true;
+      case "asked": {
+        const permission = chat.asks[0]?.permission;
+        if (phase.kind !== "working" || phase.turn.cancelled || !permission) return false;
+        chat.phase = { kind: "waiting", turn: phase.turn };
+        update(chat, { status: "waiting", permission });
+        return true;
+      }
+      case "answered": {
+        if (phase.kind !== "waiting") return false;
+        const next = chat.asks[0]?.permission ?? null;
+        chat.phase = { kind: next ? "waiting" : "working", turn: phase.turn };
+        update(chat, { status: chat.phase.kind, permission: next });
+        return true;
+      }
+      case "cancel":
+        if (!("turn" in phase) || phase.turn.cancelled) return false;
+        phase.turn.cancelled = true;
+        if (phase.kind === "waiting") {
+          chat.phase = { kind: "working", turn: phase.turn };
+          update(chat, { status: "working", permission: null });
+        }
+        return true;
+      case "ended":
+        if (!("turn" in phase) || phase.turn !== event.turn) return false;
+        chat.phase = { kind: "idle" };
+        update(chat, {
+          status: event.error ? "error" : "idle",
+          error: event.error,
+          permission: null,
+          turn: ended(chat),
+        });
+        return true;
+      case "close":
+        if (phase.kind === "closed") return false;
+        if ("turn" in phase) phase.turn.cancelled = true;
+        chat.phase = { kind: "closed" };
+        return true;
+    }
   }
 
   // For text as it streams: listeners hear of it at most every `STREAM_EVERY_MS`.
@@ -482,6 +558,8 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
   async function stop(chat: Chat) {
     if (chat.idleTimer) clearTimeout(chat.idleTimer);
     chat.idleTimer = null;
+    if (chat.emitTimer) clearTimeout(chat.emitTimer);
+    chat.emitTimer = null;
     const run = chat.run;
     if (!run) return;
     noteSessions(chat);
@@ -591,16 +669,18 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
       title: typeof call.title === "string" ? call.title : (known?.title ?? "Use a tool"),
       options,
     };
+    const phase = chat.phase;
+    // Asked after the turn was cancelled or had ended: ACP's answer to that is "cancelled".
+    if ((phase.kind !== "working" && phase.kind !== "waiting") || phase.turn.cancelled) {
+      return Promise.resolve(CANCELLED);
+    }
     return new Promise((resolve) => {
       chat.asks.push({
         permission,
         answer: (optionId) =>
-          resolve({
-            outcome:
-              optionId === null ? { outcome: "cancelled" } : { outcome: "selected", optionId },
-          }),
+          resolve(optionId === null ? CANCELLED : { outcome: { outcome: "selected", optionId } }),
       });
-      if (chat.asks.length === 1) update(chat, { status: "waiting", permission });
+      move(chat, { type: "asked" });
     });
   }
 
@@ -632,6 +712,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
       {
         async request(method, params) {
           if (method === "session/request_permission") {
+            if (!run || chat.run !== run) return CANCELLED;
             return ask(chat, (params ?? {}) as Record<string, unknown>);
           }
           // No file or terminal access is offered (see `initialize`): the workspace is MCP's.
@@ -743,28 +824,27 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
 
   async function turn(
     chat: Chat,
+    current: Turn,
     host: ChatHost,
     def: AgentDef,
     text: string,
     earlier: readonly ChatMessage[],
     mentions: readonly ChatMention[],
   ) {
+    let error: ChatState["error"] = null;
     try {
-      let fresh = false;
       if (chat.run && chat.run.agentId !== def.id) await stop(chat);
-      if (!chat.run) {
-        const run = await start(chat, host, def);
-        if (chat.cancelled) {
-          chat.run = run;
-          await stop(chat);
-          update(chat, { status: "idle" });
-          return;
-        }
-        chat.run = run;
-        fresh = true;
+      let fresh = false;
+      if (!chat.run && !current.cancelled) {
+        const started = await start(chat, host, def);
+        chat.run = started;
+        if (current.cancelled) await stop(chat);
+        else fresh = true;
       }
       const run = chat.run;
-      update(chat, { status: "working" });
+      // Cancelled (or its workspace closed) before the prompt went out: it never does.
+      if (current.cancelled || !run) return;
+      move(chat, { type: "started", turn: current });
       const intro = preamble({ workspace: host.workspace, earlier });
       const result = await run.conn.request<{ stopReason?: string }>("session/prompt", {
         sessionId: run.sessionId,
@@ -773,35 +853,24 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
           { type: "text", text: text + mentionsNote(mentions) },
         ],
       });
-      await flush(chat);
-      await keepWork(chat);
-      noteSessions(chat);
       const stopped =
         result.stopReason === "refusal"
           ? `${def.name} declined to continue.`
           : result.stopReason === "max_tokens" || result.stopReason === "max_turn_requests"
             ? `${def.name} stopped before it was finished: the turn got too long.`
             : null;
-      update(chat, {
-        status: stopped ? "error" : "idle",
-        error: stopped ? { kind: "failed", message: stopped } : null,
-        permission: null,
-        turn: ended(chat),
-      });
-    } catch (error) {
+      if (stopped) error = { kind: "failed", message: stopped };
+    } catch (failure) {
+      // Stopped on purpose while it worked (cancelled, a closing workspace) is no error.
+      const quiet = current.cancelled && !(failure instanceof ChatError);
+      if (!quiet) error = describe(failure, def);
+    } finally {
       await flush(chat);
       await keepWork(chat);
       answerAll(chat);
-      // Stopped on purpose while it worked (`cancel` before it had started, a closing workspace).
-      const quiet = chat.cancelled && !(error instanceof ChatError);
-      update(chat, {
-        status: quiet ? "idle" : "error",
-        error: quiet ? null : describe(error, def),
-        permission: null,
-        turn: ended(chat),
-      });
-    } finally {
-      if (chat.run) {
+      noteSessions(chat);
+      move(chat, { type: "ended", turn: current, error });
+      if (chat.run && chat.phase.kind !== "closed") {
         chat.idleTimer = setTimeout(() => void stop(chat), idleMs);
         chat.idleTimer.unref?.();
       }
@@ -894,7 +963,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
       await workspace.loaded;
       const chat = chats.get(chatId);
       if (chat) {
-        chat.cancelled = true;
+        move(chat, { type: "close" });
         chats.delete(chatId);
         await stop(chat);
       }
@@ -940,7 +1009,6 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
       const chat = chatFor(input.chatId);
       if (busy(chat)) throw new Error("The agent is still working on the last message");
       chat.host = host;
-      chat.cancelled = false;
       chat.rows.clear();
       if (chat.idleTimer) clearTimeout(chat.idleTimer);
       chat.idleTimer = null;
@@ -951,29 +1019,35 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
         record.title = chatTitle(text);
       }
       record.agentId = def.id;
-      update(chat, {
-        agentId: def.id,
-        status: chat.run?.agentId === def.id ? "working" : "starting",
-        text: "",
-        tools: [],
-        pages: [],
-        // What it reported of its context stays while the same process carries on.
-        usage: chat.run?.agentId === def.id ? chat.state.usage : null,
-        turn: { startedAt: Date.now(), endedAt: null },
-        permission: null,
-        error: null,
+      const current: Turn = { cancelled: false };
+      const same = chat.run?.agentId === def.id;
+      move(chat, {
+        type: "send",
+        turn: current,
+        starting: !same,
+        patch: {
+          agentId: def.id,
+          text: "",
+          tools: [],
+          pages: [],
+          // What it reported of its context stays while the same process carries on.
+          usage: same ? chat.state.usage : null,
+          turn: { startedAt: Date.now(), endedAt: null },
+          permission: null,
+          error: null,
+        },
       });
       const mentions = input.mentions ?? [];
       await say(chat, "user", text, mentions);
-      void turn(chat, host, def, text, earlier, mentions);
+      void turn(chat, current, host, def, text, earlier, mentions);
     },
 
     cancel(chatId) {
       const chat = chats.get(chatId);
-      if (!chat || !busy(chat)) return;
-      chat.cancelled = true;
+      if (!chat) return;
       // ACP: every open permission request is answered "cancelled" with the turn.
       answerAll(chat);
+      if (!move(chat, { type: "cancel" })) return;
       chat.run?.conn.notify("session/cancel", { sessionId: chat.run.sessionId });
     },
 
@@ -982,15 +1056,14 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
       const at = chat?.asks.findIndex((a) => a.permission.id === requestId) ?? -1;
       if (!chat || at < 0) return;
       const [asked] = chat.asks.splice(at, 1);
-      const next = chat.asks[0]?.permission ?? null;
-      update(chat, { status: next ? "waiting" : "working", permission: next });
+      move(chat, { type: "answered" });
       asked!.answer(optionId);
     },
 
     async closeWorkspace(key) {
       const closing = [...chats.values()].filter((chat) => chat.host?.key === key);
       for (const chat of closing) {
-        chat.cancelled = true;
+        move(chat, { type: "close" });
         chats.delete(chat.state.chatId);
       }
       workspaces.delete(key);
@@ -1001,7 +1074,7 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
       const closing = [...chats.values()];
       chats.clear();
       workspaces.clear();
-      for (const chat of closing) chat.cancelled = true;
+      for (const chat of closing) move(chat, { type: "close" });
       await Promise.all(closing.map((chat) => stop(chat)));
     },
   };
