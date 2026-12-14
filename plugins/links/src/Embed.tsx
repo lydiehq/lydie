@@ -127,7 +127,20 @@ export function EmbedBlock({
         }
       />
     );
-  if (file.attachment) return <FileEmbed attachment={file.attachment} fragment={link.heading} />;
+  if (file.attachment)
+    return (
+      <FileEmbed
+        attachment={file.attachment}
+        fragment={link.heading}
+        onFragmentChange={
+          onTargetChange &&
+          ((fragment) =>
+            onTargetChange(
+              `${formatWikiTarget({ target: link.target, heading: fragment, blockId: null })}${link.alias ? `|${link.alias}` : ""}`,
+            ))
+        }
+      />
+    );
   if (fileName && file.isLoading) return <div className="h-10" aria-busy="true" />;
   if (surely)
     return (

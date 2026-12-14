@@ -710,6 +710,83 @@ describe("link preview and menu", () => {
     expect(await box.evaluate((b) => b.scrollTop)).toBe(0);
   });
 
+  test("dragging the grip under a PDF sets its height, in the file too, after a reload", async () => {
+    await upload("Big read", [
+      { name: "big.pdf", mimeType: "application/pdf", buffer: pdfWithPages(6) },
+    ]);
+    await note("Big link", "![[big.pdf#page=2]]");
+    const viewer = () => activeEditor(page).getByTestId("pdf-viewer");
+    const box = () => viewer().locator("[data-pdf-scroller]");
+    const grip = () => activeEditor(page).getByRole("separator", { name: "Resize PDF" });
+    const height = async () => Math.round((await box().boundingBox())!.height);
+    const markdown = () =>
+      page.evaluate(async () => {
+        const { host } = (window as any).__lydie;
+        const hits = await host.backend.query("doc.search", {
+          workspaceId: host.app.workspace.workspaceId,
+          text: "Big link",
+          limit: 5,
+        });
+        const id = hits.find((h: { title: string }) => h.title === "Big link").id;
+        const [doc] = await host.backend.query("doc.get", { id, includeBody: true });
+        return ((doc?.body?.markdown ?? "") as string).trim();
+      });
+    const opened = () =>
+      until(async () => (await viewer().getAttribute("data-pages")) === "6", 15_000, "opened");
+    const drag = async (dy: number, escape = false) => {
+      await grip().evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await viewer().hover();
+      const b = (await grip().boundingBox())!;
+      const x = b.x + b.width / 2;
+      const y = b.y + b.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      for (let i = 1; i <= 5; i++) await page.mouse.move(x, y + (dy * i) / 5);
+      if (escape) await page.keyboard.press("Escape");
+      await page.mouse.up();
+    };
+
+    await opened();
+    expect(await height()).toBe(640);
+    await drag(-240);
+    expect(await height()).toBe(400);
+    await until(
+      async () => (await markdown()) === "![[big.pdf#page=2&height=400]]",
+      5000,
+      "saved with the page",
+    );
+    // Escape puts the height back and writes nothing.
+    await drag(200, true);
+    expect(await height()).toBe(400);
+
+    await page.reload();
+    await page.getByTestId("app-shell").waitFor({ timeout: 30_000 });
+    await treeItem(page, "Big link").first().click();
+    await opened();
+    await until(async () => (await height()) === 400, 5000, "the saved height");
+    expect(await markdown()).toBe("![[big.pdf#page=2&height=400]]");
+
+    await drag(300);
+    expect(await height()).toBe(700);
+    await until(
+      async () => (await markdown()) === "![[big.pdf#page=2&height=700]]",
+      5000,
+      "saved taller",
+    );
+    // Still a scrolling box of pages, drawn at the new height down to the last one.
+    expect(await box().evaluate((b) => b.scrollHeight > b.clientHeight)).toBe(true);
+    await box().evaluate((b) => (b.scrollTop = b.scrollHeight));
+    await viewer()
+      .locator("[data-testid=pdf-page][data-page='6'][data-drawn]")
+      .waitFor({ timeout: 15_000 });
+    await shot("pdf-resized");
+
+    await viewer().hover();
+    await grip().dblclick();
+    await until(async () => (await height()) === 640, 3000, "its own height again");
+    await until(async () => (await markdown()) === "![[big.pdf#page=2]]", 5000, "saved without");
+  });
+
   test("other files show a card or a player, and a missing file says so", async () => {
     await upload("Files", [
       { name: "notes.zip", mimeType: "application/zip", buffer: Buffer.alloc(2048, 1) },
