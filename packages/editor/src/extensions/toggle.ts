@@ -2,7 +2,8 @@
 // line (`> [!toggle]-` in Markdown; a heading there makes a toggle heading). This adds Notion's
 // keys around them and `turnInto`, and keeps the caret out of a closed toggle's hidden blocks.
 import { Extension } from "@tiptap/core";
-import type { Node as ProseMirrorNode, ResolvedPos } from "@tiptap/pm/model";
+import { Fragment } from "@tiptap/pm/model";
+import type { Node as ProseMirrorNode, ResolvedPos, Schema } from "@tiptap/pm/model";
 import { Plugin, PluginKey, Selection, TextSelection } from "@tiptap/pm/state";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 
@@ -58,10 +59,18 @@ function after(state: EditorState, toggle: { node: ProseMirrorNode; pos: number 
   return Selection.findFrom(state.doc.resolve(end), 1, true);
 }
 
+// What Enter leaves beside a toggle: another toggle, or a paragraph beside a toggle heading.
+function sibling(schema: Schema, line: ProseMirrorNode, content: Fragment): ProseMirrorNode {
+  const paragraph = schema.nodes.paragraph!.create(null, content);
+  return line.type.name === "heading"
+    ? paragraph
+    : schema.nodes.callout!.create({ kind: TOGGLE_KIND, title: null, fold: "closed" }, [paragraph]);
+}
+
 // Enter in a toggle's line, as Notion: an empty toggle becomes text; at the start of the line the
-// whole toggle moves down below an empty paragraph; otherwise a closed toggle starts the next
-// toggle (or, after a toggle heading, a paragraph) with the text after the caret, and an open one
-// carries on inside (the default split).
+// whole toggle moves down below an empty toggle (a toggle heading below an empty paragraph);
+// otherwise a closed toggle starts the next toggle (or, after a toggle heading, a paragraph) with
+// the text after the caret, and an open one carries on inside (the default split).
 function enter(state: EditorState): Transaction | null {
   const { selection, schema } = state;
   if (!selection.empty) return null;
@@ -79,7 +88,7 @@ function enter(state: EditorState): Transaction | null {
     return tr.setSelection(TextSelection.create(tr.doc, toggle.pos + 1)).scrollIntoView();
   }
   if (line.content.size > 0 && $from.parentOffset === 0) {
-    const empty = schema.nodes.paragraph!.create();
+    const empty = sibling(schema, line, Fragment.empty);
     const $toggle = state.doc.resolve(toggle.pos);
     const index = $toggle.index();
     if (!$toggle.parent.canReplaceWith(index, index, empty.type)) return null;
@@ -90,12 +99,7 @@ function enter(state: EditorState): Transaction | null {
   }
   if (!closed(toggle.node)) return null;
   const rest = line.content.cut($from.parentOffset);
-  const next =
-    line.type.name === "heading"
-      ? schema.nodes.paragraph!.create(null, rest)
-      : schema.nodes.callout!.create({ kind: TOGGLE_KIND, title: null, fold: "closed" }, [
-          schema.nodes.paragraph!.create(null, rest),
-        ]);
+  const next = sibling(schema, line, rest);
   const tr = state.tr.delete($from.pos, $from.end());
   const at = tr.mapping.map(toggle.pos + toggle.node.nodeSize);
   tr.insert(at, next);
