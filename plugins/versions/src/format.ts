@@ -1,8 +1,5 @@
-import { parseActorRef } from "@lydie/plugin-api";
-import type { DocumentVersion } from "@lydie/plugin-api";
-
-import { whoIs } from "./contributors.ts";
-import type { People } from "./contributors.ts";
+import { parseActorRef, whoIs } from "@lydie/plugin-api";
+import type { DocumentVersion, People } from "@lydie/plugin-api";
 
 // Who an actor ref is, in words, as the rest of the history names them.
 export function authorName(ref: string, people: People, me: string | null): string {
@@ -22,16 +19,4 @@ export function versionTitle(version: DocumentVersion, people: People, me: strin
     default:
       return by ? `Edited by ${by}` : "Edited";
   }
-}
-
-export function versionTime(iso: string, now = new Date()): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const sameDay = date.toDateString() === now.toDateString();
-  return new Intl.DateTimeFormat(undefined, {
-    ...(sameDay ? {} : { day: "numeric", month: "short" }),
-    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(date);
 }

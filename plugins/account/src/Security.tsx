@@ -1,4 +1,4 @@
-import { useApp } from "@lydie/plugin-api";
+import { formatRelativeTime, useApp } from "@lydie/plugin-api";
 import { useAccount, useHostedQuery } from "@lydie/plugin-api/hosted";
 import {
   Button,
@@ -12,7 +12,7 @@ import {
 import { useEffect, useState } from "react";
 
 import { ChangePasswordDialog } from "./ChangePasswordDialog.tsx";
-import { errorMessage, relativeTime } from "./format.ts";
+import { errorMessage } from "./format.ts";
 import { TwoFactorDialog } from "./TwoFactorDialog.tsx";
 import type { TwoFactorAction } from "./TwoFactorDialog.tsx";
 
@@ -138,7 +138,7 @@ function DevicesSection() {
               data-testid="signed-in-device"
               title={s.device}
               meta={[
-                s.current ? "This device" : `Active ${relativeTime(s.lastActiveAt)}`,
+                s.current ? "This device" : `Active ${formatRelativeTime(s.lastActiveAt)}`,
                 s.ipAddress,
                 `Signed in ${new Date(s.createdAt).toLocaleDateString()}`,
               ]}

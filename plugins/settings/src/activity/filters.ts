@@ -1,10 +1,10 @@
 import { actorRef, parseActorRef } from "@lydie/plugin-api";
-import type { Activity, Actor } from "@lydie/plugin-api";
+import type { Activity, Actor, Person } from "@lydie/plugin-api";
 
 type ActivityType = Activity["type"];
 
 import { describeActor } from "./actors.ts";
-import type { ActorInfo, Person } from "./actors.ts";
+import type { ActorInfo } from "./actors.ts";
 
 // The filters of the activity page and the `activity.list` input they make.
 
@@ -120,8 +120,7 @@ export type PersonOption = {
   key: string;
   label: string;
   kind: ActorInfo["kind"];
-  userId: string | null;
-  image: string | null;
+  avatar: ActorInfo["avatar"];
   refs: readonly string[];
 };
 
@@ -146,8 +145,7 @@ export function personOptions(
       key: info.key,
       label: info.name,
       kind: info.kind,
-      userId: info.userId,
-      image: info.image,
+      avatar: info.avatar,
       refs: [ref],
     });
   };

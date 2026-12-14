@@ -1,9 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
 import { ACTIVITY_TYPES, isWorkspaceActivityType } from "@lydie/plugin-api";
-import type { Actor } from "@lydie/plugin-api";
+import type { Actor, Person } from "@lydie/plugin-api";
 
-import type { Person } from "./actors.ts";
 import {
   addSeen,
   EVENT_GROUPS,

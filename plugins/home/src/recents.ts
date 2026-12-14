@@ -95,16 +95,3 @@ export function snippetParts(snippet: string): { text: string; mark: boolean }[]
   if (at < snippet.length) parts.push({ text: snippet.slice(at), mark: false });
   return parts;
 }
-
-// "just now", "5m ago", "3h ago", "yesterday", "4d ago", then the date.
-export function ago(iso: string, now: number): string {
-  const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days === 1) return "yesterday";
-  if (days < 7) return `${days}d ago`;
-  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}

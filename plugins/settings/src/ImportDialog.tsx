@@ -2,7 +2,7 @@
 // them, reading them into a plan (with a summary of what comes in), writing it with `runImport`,
 // and what did not carry over. Rendered by the settings page, not opened as an overlay, which
 // would close Settings.
-import { useApp } from "@lydie/plugin-api";
+import { plural, useApp } from "@lydie/plugin-api";
 import type { ImporterDef } from "@lydie/plugin-api";
 import { runImport, skipUnattachable } from "@lydie/plugin-api/import";
 import type {
@@ -15,7 +15,7 @@ import type {
 import { Button, Dialog, DropZone, Heading, Modal, ProgressBar } from "@lydie/plugin-api/ui";
 import { useRef, useState } from "react";
 
-import { describePlan, phaseLabel, plural } from "./import-summary.ts";
+import { describePlan, phaseLabel } from "./import-summary.ts";
 
 type Step =
   | { kind: "pick" }

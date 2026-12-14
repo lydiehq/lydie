@@ -13,7 +13,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@lydie/plugin-api/ui";
-import { useMemo, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 
 import { commentsOf } from "./comments.ts";
 import { ThreadsExtension } from "./extension.ts";
@@ -27,7 +27,7 @@ const RESOLVED = "resolved";
 // resolved ones, or hide them all.
 function CommentsButton({ docId, tab }: DocumentSlotProps) {
   const { data } = useQuery("thread.list", { documentId: docId });
-  const threads = useMemo(() => commentsOf(assembleThreads(data)), [data]);
+  const threads = commentsOf(assembleThreads(data));
   const open = threads.filter((t) => !t.resolvedAt).length;
   const resolved = threads.length - open;
   const tabId = tab?.id ?? null;

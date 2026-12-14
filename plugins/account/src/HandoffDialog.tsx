@@ -1,4 +1,4 @@
-import { useApp, useWorkspaceName } from "@lydie/plugin-api";
+import { formatBytes, plural, useApp, useWorkspaceName } from "@lydie/plugin-api";
 import { useAccount } from "@lydie/plugin-api/hosted";
 import type {
   HandoffOutcome,
@@ -21,7 +21,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import { NEVER_ASK_KEY } from "./after-sign-in.ts";
-import { bytes, errorMessage, failureOf, plural } from "./format.ts";
+import { errorMessage, failureOf } from "./format.ts";
 import { readCloud, readCopied, rememberCopied } from "./local-notice.ts";
 
 export type HandoffProps = {
@@ -442,7 +442,7 @@ function Summary({ plan, moves }: { plan: HandoffPlanHandle; moves: boolean }) {
         {s.trashed > 0 && <li>{plural(s.trashed, "page")} in the trash</li>}
         {s.attachments > 0 && (
           <li>
-            {plural(s.attachments, "file")} ({bytes(s.attachmentBytes)})
+            {plural(s.attachments, "file")} ({formatBytes(s.attachmentBytes)})
           </li>
         )}
       </ul>

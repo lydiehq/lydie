@@ -3,7 +3,7 @@
 // the text column (Google Docs' margin). Comments on the page as a whole, and ones whose passage
 // is gone, sit at the top. Where the page is too narrow for cards beside the text, each thread is
 // a small avatar marker that opens its card over the page.
-import { Portal } from "@lydie/plugin-api";
+import { ActorAvatar, Portal, usePeople } from "@lydie/plugin-api";
 import type { Thread } from "@lydie/plugin-api";
 import type { Editor } from "@lydie/plugin-api/editor";
 import { FloatingCard, WithTooltip } from "@lydie/plugin-api/ui";
@@ -15,7 +15,7 @@ import { CARD_WIDTH, marginGeometry, stack } from "./margin.ts";
 import type { MarginGeometry } from "./margin.ts";
 import { authorOf } from "./people.ts";
 import type { Range } from "./text.ts";
-import { AuthorAvatar, ThreadCard, useAuthors } from "./ThreadCard.tsx";
+import { ThreadCard } from "./ThreadCard.tsx";
 
 const GAP = 8;
 const MARKER_HEIGHT = 24;
@@ -61,7 +61,7 @@ function rectOf(editor: Editor, range: Range): DOMRect | null {
 }
 
 export function Margin({ editor, items, active, draft, open }: Props) {
-  const members = useAuthors();
+  const members = usePeople();
   const root = editor.view.dom.closest<HTMLElement>("[data-lydie-editor]");
   const page = editor.view.dom.closest<HTMLElement>("[data-scroll-root]");
   const [geometry, setGeometry] = useState<MarginGeometry | null>(null);
@@ -235,7 +235,7 @@ export function Margin({ editor, items, active, draft, open }: Props) {
                       onClick={() => open(thread.id === active ? null : thread.id)}
                       className={`flex size-6 items-center justify-center rounded-full hover:bg-gray-950/5 aria-expanded:bg-yellow-200 ${thread.resolvedAt ? "opacity-50" : ""}`}
                     >
-                      <AuthorAvatar author={author} size={18} />
+                      <ActorAvatar avatar={author.avatar} size={18} />
                     </button>
                   </WithTooltip>
                 </div>

@@ -263,6 +263,11 @@ parseActorRef(ref), type DocumentVersion   // the contract's: who an `authors` e
 //   of a body (doc.listVersions / getVersion / restoreVersion through `backend.execute` and `ops`)
 appName("claude-code") → "Claude Code"   // an agent's app as people know it (activity log, comments)
 appMark("claude-code") → "claude" | null   // the AgentMark BotAvatar draws for it (@lydie/ui)
+whoIs(actor, people, me) → { name, forName, avatar }   // who did something, as the activity log,
+//   comments and a page's history name and draw them (src/who.ts): "You" for `me` and
+//   LOCAL_USER_ID, a member by name or email, "A former member", agents by app; personName,
+//   systemName, FILE_BRIDGE_ID; types Person, People, Who, WhoAvatar. usePeople() → People (the
+//   live `workspace.members`); <ActorAvatar avatar size? behalf?> draws a WhoAvatar
 activityPathFor(refs) → "by/<ref>/…", actorsInActivityPath(path) → refs   // Settings → Activity
 //   filtered to these actors: the settings overlay's `path` for its "activity" page
 actorRef(actor), types Actor, ActorRef, Activity, HistorySession   // the contract's: an actor as
@@ -277,6 +282,9 @@ keySequence("G H") → ["G", "H"], keyCaps(binding, mac), isBareKey(binding)   /
 isBrowserShortcut(binding | keydown, mac)   // the browser's own shortcuts, which a browser tab
 //   leaves alone (per platform; content keys such as Mod+K, Mod+F, Mod+P are not on the list)
 formatDate(date, "YYYY-MM-DD"), parseDate(text, format), startOfDay, addDays   // Moment-style tokens
+formatRelativeTime(iso, { now?, style?: "long" | "narrow", dateAfter? }) → "just now", "5 minutes
+//   ago", "5m ago", "in 3 hours"; formatDateTime(iso) → "14:05" | "12 Nov, 14:05"; plural(n, one,
+//   many?) → "1,204 pages"; formatBytes(n) → "12 KB" (src/format.ts: the one way to say these)
 confirmMoveToTrash(app, ids, total?) → Promise<boolean>   // asks (app.confirm) only when one has
 //   content: hasContent(backend, id) = a non-blank body, documents inside, or a database. The
 //   palette's "Delete document" and the sidebar tree both use it
