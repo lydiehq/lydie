@@ -323,8 +323,10 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   is changed, and writing it merges both or recreates the file. Never decide this by comparing the
   database with a parse of the file: they differ in rightful ways (key order, relation ids and
   links), and a wrong answer brings back a note someone deleted. After reopening nothing is pending,
-  so the folder wins. A `.base` file that did not change since it was last read or written never
-  replaces a definition that did (`agreedBases`).
+  so the folder wins. A document whose file could not be written (the write failed) stays
+  pending (`unwritten`) and is written again with the next write batch. A `.base` file that did
+  not change since it was last read or written never replaces a definition that did
+  (`agreedBases`).
 - **Own writes** are recognised by hash (the index is updated before the watcher reports them).
 - **Writing over an external change** the bridge has not processed yet: three-way merge with the last
   agreed text (`merge3`); a true conflict keeps the disk version in the file, writes the other one to
@@ -350,6 +352,10 @@ goes to the conflict copy, `onConflict` fires and the steps bring the editor to 
 
 The session keeps the parse of the last agreed text (each `save`'s verification parse) as the
 next save's original, so a save parses only what it wrote.
+
+Several editors (windows) can have one document open: each has its own session, a save by one
+reaches the others as steps, and `close` ends only its own. Once the file is deleted or the
+document purged (`onClosed("deleted")`) a session's saves write nothing.
 
 Ordering over the vault service (LYD-254, `serve.ts`):
 

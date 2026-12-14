@@ -92,6 +92,48 @@ describe("open documents", () => {
     expect(editor.state.conflicts).toEqual([]);
   });
 
+  test("two editors on one note: a save by one reaches the other, and each closes its own", async () => {
+    const folder = fixtureVault({ "Note.md": "First.\n\nSecond.\n" });
+    const vault = await openTestVault(folder);
+    const id = await idOf(vault, "Note");
+    const a = editorFor(file(folder, "Note.md"));
+    const b = editorFor(file(folder, "Note.md"));
+    const openA = await vault.bridge.openDocument(id, a.handle);
+    const openB = await vault.bridge.openDocument(id, b.handle);
+
+    a.type(0, "First, from window A.");
+    await openA.save(a.state.doc);
+    await vault.bridge.idle();
+    expect(b.blocks()).toEqual(["First, from window A.", "Second."]);
+
+    // B saves against what A wrote, so A's edit stays.
+    b.type(1, "Second, from window B.");
+    await openB.save(b.state.doc);
+    expect(file(folder, "Note.md")).toBe("First, from window A.\n\nSecond, from window B.\n");
+
+    openA.close();
+    writeFileSync(join(folder, "Note.md"), "Changed elsewhere.\n");
+    await vault.bridge.rescan(["Note.md"]);
+    expect(b.blocks()).toEqual(["Changed elsewhere."]);
+    // A was told of B's save while open, and of nothing after its close.
+    expect(a.blocks()).toEqual(["First, from window A.", "Second, from window B."]);
+  });
+
+  test("a save after the note was deleted writes nothing", async () => {
+    const folder = fixtureVault({ "Note.md": "Text.\n" });
+    const vault = await openTestVault(folder);
+    const id = await idOf(vault, "Note");
+    const editor = editorFor(file(folder, "Note.md"));
+    const open = await vault.bridge.openDocument(id, editor.handle);
+    await vault.runtime.ops.doc.delete({ id });
+    await vault.runtime.ops.doc.purge({ id });
+    await vault.bridge.idle();
+    expect(editor.state.closed).toBe(true);
+    editor.type(0, "Typed after.");
+    expect(await open.save(editor.state.doc)).toEqual({ changed: false, verified: true });
+    expect(readdirSync(folder).filter((n) => n.endsWith(".md"))).toEqual([]);
+  });
+
   test("a conflicting edit keeps both versions and flags the document", async () => {
     const folder = fixtureVault({ "Note.md": "Shared line.\n\nOther.\n" });
     const vault = await openTestVault(folder);

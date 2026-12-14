@@ -557,6 +557,52 @@ describe("external changes", () => {
     expect(errors).toHaveLength(1);
   });
 
+  test("after a failed index, a rescan creates nothing from half of the folder", async () => {
+    const files = memoryVaultFiles({ "A.md": "a\n", "B.md": "b\n" });
+    nowhere = join(tempDir(), "not-on-disk");
+    const vault = await openTestVault(nowhere, {
+      files: {
+        ...files,
+        read: async (path) => {
+          if (path === "B.md") throw new Error("disk gone");
+          return files.read(path);
+        },
+      },
+      indexInBackground: true,
+      onError: () => {},
+    });
+    await vault.indexed.catch(() => {});
+    await vault.bridge.rescan();
+    expect(await titles(vault)).toEqual([]);
+  });
+
+  test("a close while a failing index runs ends closed", async () => {
+    const files = memoryVaultFiles({ "A.md": "a\n" });
+    const gate = Promise.withResolvers<void>();
+    const reached = Promise.withResolvers<void>();
+    nowhere = join(tempDir(), "not-on-disk");
+    const vault = await openTestVault(nowhere, {
+      files: {
+        ...files,
+        read: async (path) => {
+          if (path !== "A.md") return files.read(path);
+          reached.resolve();
+          await gate.promise;
+          throw new Error("disk gone");
+        },
+      },
+      indexInBackground: true,
+      onError: () => {},
+    });
+    await reached.promise;
+    const closed = vault.bridge.close();
+    gate.resolve();
+    await closed;
+    await vault.indexed.catch(() => {});
+    expect(vault.status().state).toBe("closed");
+    await vault.close();
+  });
+
   test("a folder that cannot be watched is indexed, then opening fails", async () => {
     const files = memoryVaultFiles({ "A.md": "a\n" });
     nowhere = join(tempDir(), "not-on-disk");
@@ -570,7 +616,11 @@ describe("external changes", () => {
       (error: unknown) => error,
     );
     expect(String(failure)).toContain("no watches left");
-    expect(vault.status()).toMatchObject({ state: "ready", watching: false });
+    expect(vault.status()).toMatchObject({
+      state: "ready",
+      watching: false,
+      error: "no watches left",
+    });
     expect(await titles(vault)).toEqual(["A"]);
   });
 
@@ -948,6 +998,36 @@ describe("external changes", () => {
     const row = await vault.store.getDoc(id);
     expect(row?.body?.markdown).toBe(body);
     expect(row?.document.properties).toEqual({ a: 2, b: 2 });
+  });
+
+  test("a file that could not be written is not overwritten from disk, and is written later", async () => {
+    const files = memoryVaultFiles({ "Note.md": "First.\n", "Other.md": "Other.\n" });
+    let failing = false;
+    const vault = await openMemoryVault({
+      ...files,
+      async write(path, data) {
+        if (failing && path === "Note.md") throw new Error("disk full");
+        return files.write(path, data);
+      },
+    } as MemoryVaultFiles);
+    const id = (await idOf(vault, "Note"))!;
+    const other = (await idOf(vault, "Other"))!;
+    failing = true;
+    await vault.runtime.ops.doc.updateBody({ id, markdown: "First.\n\nBy an agent.\n" });
+    expect(vault.status().error).toContain("disk full");
+    expect(await text(files, "Note.md")).toBe("First.\n");
+    // Another program touches the file: the agent's edit is not undone from disk.
+    await files.write("Note.md", "First, edited on disk.\n");
+    await vault.bridge.rescan(["Note.md"]);
+    expect((await vault.store.getDoc(id))?.body?.markdown).toBe("First.\n\nBy an agent.\n");
+    // The next write writes it too, merged with what the other program wrote.
+    failing = false;
+    await vault.runtime.ops.doc.updateBody({ id: other, markdown: "Other, changed.\n" });
+    expect(await text(files, "Note.md")).toBe("First, edited on disk.\n\nBy an agent.\n");
+    await vault.bridge.rescan(["Note.md"]);
+    expect((await vault.store.getDoc(id))?.body?.markdown).toBe(
+      "First, edited on disk.\n\nBy an agent.\n",
+    );
   });
 
   test("a conflicting edit keeps both versions and flags the document", async () => {

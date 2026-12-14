@@ -184,8 +184,15 @@ export type BridgeOptions = {
 };
 
 // `base`: the last agreed text of an open document; `parsed`: its parse once known, the original
-// of the next save (parsing a large note is most of a save's cost).
-type Session = { id: string; handle: DocumentHandle; base: string; parsed: ParseResult | null };
+// of the next save (parsing a large note is most of a save's cost). `ended`: closed, or its
+// document went away; it saves nothing more.
+type Session = {
+  id: string;
+  handle: DocumentHandle;
+  base: string;
+  parsed: ParseResult | null;
+  ended: boolean;
+};
 
 // Operations whose files are written together (see handleEvents). `ids` has each operation's
 // documents, repeats included: one `pending` count each (`bases`: its databases, `pendingBases`).
@@ -239,7 +246,8 @@ export class Bridge {
   private watcher: FolderWatcher | null = null;
   // What the watcher reported and the queue has not come to yet.
   private reported: WatchBatch | null = null;
-  private readonly sessions = new Map<string, Session>();
+  // Open documents by document id: several windows can have one open.
+  private readonly sessions = new Map<string, Set<Session>>();
   // Bytes no attachment uses any more, by SHA-256: their file in the vault and when they were
   // released. The blob collector deletes them (Blob.list/delete); a new attachment with the same
   // bytes takes the file back (placeAttachment). In memory only: after a restart such a file stays
@@ -269,6 +277,9 @@ export class Bridge {
   private readonly pending = new Map<string, number>();
   // The same for databases' .base files (`database.changed`).
   private readonly pendingBases = new Map<string, number>();
+  // Documents whose files could not be written (the write failed): still ahead of the folder, so
+  // disk never overwrites them, and written again with the next batch.
+  private readonly unwritten = new Set<string>();
   // Operations' writes waiting for the queue; later operations join them.
   private waiting: WriteBatch | null = null;
   // The `pending` counts of the batch being written: what goes beyond them committed after it.
@@ -547,7 +558,8 @@ export class Bridge {
       });
     } catch (error) {
       this.fail(error);
-      this.setStatus({ state: "error" });
+      // A close that came meanwhile has the last word.
+      if (!this.closed) this.setStatus({ state: "error" });
       await this.stopWatching().catch((e: unknown) => this.onError(e));
       throw error;
     }
@@ -559,7 +571,11 @@ export class Bridge {
       { db: this.store.ports.db, blob: this.blob },
       { onError: (error) => this.onError(error) },
     );
-    if (unwatched) throw unwatched.error;
+    if (unwatched) {
+      const { error } = unwatched;
+      this.setStatus({ error: error instanceof Error ? error.message : String(error) });
+      throw error;
+    }
     if (options.watch) this.setStatus({ watching: true });
     return report;
   }
@@ -586,8 +602,7 @@ export class Bridge {
     void this.queue
       .run(async () => {
         this.reported = null;
-        // Nothing to compare the folder with when indexing it failed.
-        if (this.indexed) await this.syncPaths(batch.rescan ? [""] : [...batch.paths]);
+        await this.syncPaths(batch.rescan ? [""] : [...batch.paths]);
       })
       .catch((error: unknown) => this.fail(error));
   }
@@ -610,8 +625,7 @@ export class Bridge {
     this.blobCollection = null;
     await this.stopWatching();
     await this.queue.idle();
-    for (const session of this.sessions.values()) session.handle.onClosed?.("deleted");
-    this.sessions.clear();
+    for (const id of [...this.sessions.keys()]) this.endSessions(id);
     this.setStatus({ state: "closed", watching: false });
   }
 
@@ -998,7 +1012,8 @@ export class Bridge {
     known: Entry[],
     observed: Map<string, DiskEntry>,
     taken: Set<string>,
-    progress: { n: number },
+    // The index's progress, reported in the status; null for a rescan.
+    progress: { n: number } | null,
     idFor?: (key: string) => string | null,
     // Files read for an earlier plan, by key: not read again while unchanged.
     reads?: Map<string, Read>,
@@ -1024,8 +1039,10 @@ export class Bridge {
         if (d.file) toRead.push(obs);
       }
     }
-    progress.n += toRead.length;
-    this.setStatus({ total: progress.n });
+    if (progress) {
+      progress.n += toRead.length;
+      this.setStatus({ total: progress.n });
+    }
     let done = 0;
     await mapLimit(toRead, 32, async (obs) => {
       const earlier = reads?.get(obs.key);
@@ -1047,7 +1064,7 @@ export class Bridge {
         };
         reads?.set(obs.key, obs.read);
       }
-      if (++done % 200 === 0) this.setStatus({ indexed: done });
+      if (progress && ++done % 200 === 0) this.setStatus({ indexed: done });
     });
 
     for (const p of same) {
@@ -1331,7 +1348,7 @@ export class Bridge {
       const placed: Placed[] = [];
       for (const id of ids) {
         const entry = this.entries.get(id);
-        if (!entry || entry.trashed || this.pending.has(id)) continue;
+        if (!entry || entry.trashed || this.isPending(id)) continue;
         placed.push({ entry, created: false, isDatabase: this.schemas.has(id) });
       }
       await this.writeContents(placed, new Set(placed.map((p) => p.entry.id)));
@@ -1915,7 +1932,9 @@ export class Bridge {
 
   // `gone`: documents whose files were already missing when this began (see `mayHaveMoved`).
   private async syncPaths(rawPaths: string[], gone = new Set<string>()): Promise<void> {
-    if (this.closed) return;
+    // Nothing to compare the folder with before it is indexed, or when indexing it failed: a
+    // comparison with half of it would create its other notes again.
+    if (this.closed || !this.indexed) return;
     this.rescans++;
     this.relationEdits.clear();
     // Paths to the keys whose subtree to rescan; the trash and .lydie are handled separately.
@@ -1962,7 +1981,7 @@ export class Bridge {
     }
     // A pending delete of `a` and create of `b` arrive as two roots: both are in `known`/`observed`.
     const taken = new Set(this.entries.keys());
-    const plan = await this.plan(known, observed, taken, { n: 0 });
+    const plan = await this.plan(known, observed, taken, null);
     // Only one of the two may have been reported or seen so far, and applying it alone would purge
     // the document or give its file a new id.
     if (await this.mayHaveMoved(plan, gone)) return this.syncPaths([...rawPaths, ""], gone);
@@ -2096,6 +2115,11 @@ export class Bridge {
     return this.runtime.execute(id, input as never, { actor: BRIDGE_ACTOR, history: false });
   }
 
+  // An operation changed the document and its file is not written yet (or its write failed).
+  private isPending(id: string): boolean {
+    return this.pending.has(id) || this.unwritten.has(id);
+  }
+
   // Runs operations in one transaction, unless an operation changed one of `ids`, or one given to
   // `check` on the way, and its file is not written yet: then nothing is changed. Returns whether
   // it ran. This cannot miss one: there is one writer at a time, and an operation is in `pending`
@@ -2109,7 +2133,8 @@ export class Bridge {
     written: ReadonlyMap<string, number> = new Map(),
   ): Promise<boolean> {
     const check = (changing: readonly string[]) => {
-      const ahead = (id: string) => (this.pending.get(id) ?? 0) > (written.get(id) ?? 0);
+      const ahead = (id: string) =>
+        (this.pending.get(id) ?? 0) + (this.unwritten.has(id) ? 1 : 0) > (written.get(id) ?? 0);
       if (changing.some(ahead)) throw PENDING;
     };
     try {
@@ -2149,7 +2174,7 @@ export class Bridge {
     for (const entry of removals) {
       if (this.entries.get(entry.id) !== entry) continue;
       // Changed by an operation whose file is not written yet: writing it recreates the file.
-      if (this.pending.has(entry.id)) continue;
+      if (this.isPending(entry.id)) continue;
       try {
         const doc = await this.store.getDoc(entry.id, { includeBody: false });
         if (doc) {
@@ -2164,7 +2189,7 @@ export class Bridge {
           });
           if (!removed) {
             // Kept for a document inside it; looked at again once that is written.
-            if (!this.pending.has(entry.id)) kept.add(entry.id);
+            if (!this.isPending(entry.id)) kept.add(entry.id);
             continue;
           }
         }
@@ -2174,8 +2199,7 @@ export class Bridge {
       const gone = this.subtree(entry.key);
       for (const e of gone) {
         this.dropEntry(e.id);
-        this.sessions.get(e.id)?.handle.onClosed?.("deleted");
-        this.sessions.delete(e.id);
+        this.endSessions(e.id);
         if (this.meta.files.ids[e.key] === e.id) delete this.meta.files.ids[e.key];
         changed.push(e.id);
         forgotten.push(e.id);
@@ -2203,7 +2227,7 @@ export class Bridge {
       const previous = item.entry.key;
       if (this.byKey.get(previous) === item.entry.id) this.byKey.delete(previous);
       item.entry.key = item.obs.key;
-      item.entry.trashed = false;
+      item.entry.trashed = isTrashKey(item.entry.key);
       this.keyed(item.entry);
       this.noteId(item.entry, previous);
     }
@@ -2294,7 +2318,7 @@ export class Bridge {
     obs: Observed,
     read?: DocWithBody | null,
   ): Promise<boolean> {
-    if (this.pending.has(id)) return false;
+    if (this.isPending(id)) return false;
     const doc = read !== undefined ? read : await this.store.getDoc(id, { includeBody: true });
     if (!doc) return true;
     const content = obs.read ? obs.read.content : readContent("");
@@ -2504,8 +2528,14 @@ export class Bridge {
           const counts = new Map<string, number>();
           for (const id of next.ids) counts.set(id, (counts.get(id) ?? 0) + 1);
           this.writing = counts;
+          const ids = idsOf(next.events);
+          const retried = [...this.unwritten].filter((id) => !ids.includes(id));
+          this.unwritten.clear();
           try {
-            await this.writeEvents(next.events, idsOf(next.events));
+            await this.writeEvents(next.events, [...ids, ...retried]);
+          } catch (error) {
+            for (const id of [...ids, ...retried]) this.unwritten.add(id);
+            throw error;
           } finally {
             this.writing = null;
             for (const [ids, pending] of [
@@ -2547,6 +2577,7 @@ export class Bridge {
           const p = await this.placeDoc(id, touchedFolders, new Set(), false, doc);
           if (p) placed.push(p);
         } catch (error) {
+          this.unwritten.add(id);
           this.fail(error);
         }
       }
@@ -2725,6 +2756,7 @@ export class Bridge {
       try {
         return await this.writeContent(p, row);
       } catch (error) {
+        this.unwritten.add(p.entry.id);
         this.fail(error);
         return null;
       }
@@ -3036,7 +3068,7 @@ export class Bridge {
       details: conflict,
       detectedAt: at,
     });
-    this.sessions.get(entry.id)?.handle.onConflict?.(conflict);
+    for (const session of this.sessions.get(entry.id) ?? []) session.handle.onConflict?.(conflict);
     for (const listener of this.conflictListeners) listener(conflict);
     return key;
   }
@@ -3137,8 +3169,7 @@ export class Bridge {
         deletedAt: d?.deletedAt ?? deletedAt,
         ...(e.id === doc.id ? { parentId: doc.parentId, sortKey: doc.sortKey } : {}),
       };
-      this.sessions.get(e.id)?.handle.onClosed?.("deleted");
-      this.sessions.delete(e.id);
+      this.endSessions(e.id);
     }
     await this.persist(moved);
     folders.add(parentKey(from));
@@ -3187,8 +3218,7 @@ export class Bridge {
     for (const e of affected) {
       delete this.meta.files.trash[e.id];
       this.dropEntry(e.id);
-      this.sessions.get(e.id)?.handle.onClosed?.("deleted");
-      this.sessions.delete(e.id);
+      this.endSessions(e.id);
     }
     await this.forget(affected.map((e) => e.id));
   }
@@ -3449,25 +3479,42 @@ export class Bridge {
         const state = await readFileState(this.files, filePath(entry.key));
         source = state?.text ?? entry.lca ?? "";
       }
-      const session: Session = { id, handle, base: source, parsed: null };
-      this.sessions.set(id, session);
-      const open: OpenDocument = {
+      const session: Session = { id, handle, base: source, parsed: null, ended: false };
+      let open = this.sessions.get(id);
+      if (!open) this.sessions.set(id, (open = new Set()));
+      open.add(session);
+      return {
         get source() {
           return session.base;
         },
         save: (doc) => this.saveDocument(session, doc),
-        close: () => {
-          if (this.sessions.get(id) === session) this.sessions.delete(id);
-        },
+        close: () => this.endSession(session),
       };
-      return open;
     });
+  }
+
+  private endSession(session: Session): void {
+    session.ended = true;
+    const open = this.sessions.get(session.id);
+    open?.delete(session);
+    if (open?.size === 0) this.sessions.delete(session.id);
+  }
+
+  // The document's file was deleted or the document purged: every editor on it is told so.
+  private endSessions(id: string): void {
+    const open = this.sessions.get(id);
+    this.sessions.delete(id);
+    for (const session of open ?? []) {
+      session.ended = true;
+      session.handle.onClosed?.("deleted");
+    }
   }
 
   private async saveDocument(
     session: Session,
     doc: DocInput,
   ): Promise<{ changed: boolean; verified: boolean }> {
+    if (session.ended) return { changed: false, verified: true };
     const result = save({ original: session.parsed ?? session.base, doc });
     // The verification's parse of what was saved: the next save starts from it.
     session.parsed = result.parse;
@@ -3485,8 +3532,14 @@ export class Bridge {
   // The file of an open document now holds `final`: bring the editor there, keeping its unsaved
   // edits when they merge, or saving them next to the file when they conflict.
   private async notifySession(id: string, final: string): Promise<void> {
-    const session = this.sessions.get(id);
-    if (!session || session.base === final) return;
+    for (const session of [...(this.sessions.get(id) ?? [])]) {
+      if (!session.ended) await this.notifyOne(session, final);
+    }
+  }
+
+  private async notifyOne(session: Session, final: string): Promise<void> {
+    const id = session.id;
+    if (session.base === final) return;
     let doc: DocInput;
     try {
       doc = await session.handle.getDoc();
