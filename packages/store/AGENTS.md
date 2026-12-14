@@ -87,7 +87,7 @@ StoreStatus = { sync: "local-only" | "offline" | "connecting" | "syncing" | "syn
 queries.listTree(ws, { rootId?, includeDeleted?, expanded? }) | children(ws, parentId) (+ childCount) |
   getDoc(id) | recent(ws, { limit? }) (live documents by updated_at, newest first; default 20) | backlinks(id) | blockBacklinks(id, blockId) | unresolvedLinks(ws) |
   pagesWithValue(ws, key, value) (live pages whose `key` is the value or holds it, rows of a collection
-  owning `key` left out; also the runtime port `docs.withPropertyValue`) |
+  owning `key` left out; read from `doc_props`; also the runtime port `docs.withPropertyValue`) |
   unlinkedMentions(ws, targetId, phrases) | search(ws, text) | attachments(ws, { documentId?, includeDeleted? }) |
   rows(ws, parentId, { filters?: PropertyFilter[], sorts?: PropertySort[], limit?, offset? }) |
   databases(ws) (DatabaseSummary) | database(id) | databaseProperties(id, { includeDeleted? }) |
@@ -337,7 +337,9 @@ property links, each in document order, with `target` resolved to a live documen
 - A live database view re-runs on a document change only if the derived `doc_parent_versions`
   counter of its database, or of a relation target database, moved. Edits elsewhere (typing in a
   note) no longer re-run every open view. Triggers on the internal documents table bump the
-  counter of the old and new parent.
+  counter of the old and new parent. A change to databases, properties or views resolves the
+  view's definition again and re-runs it only if that definition changed, so editing another
+  collection's schema or views leaves it alone (`database.test.ts`, "live views").
 - Bulk writes for indexing a folder: `docs.insertMany`, `bodies.putMany`, `links.replaceFromMany`,
   `links.resolveDanglingMany`, `blocks.replaceForMany`, `fileIndex.putMany`/`removeMany` (one or
   two statements each; `bulk.test.ts` checks them against the per-row versions).
