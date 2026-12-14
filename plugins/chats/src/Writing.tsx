@@ -3,8 +3,8 @@ import type { ViewProps } from "@lydie/plugin-api";
 import { WorkStatus } from "@lydie/plugin-api/ui";
 import { useEffect } from "react";
 
-import { useWriting } from "./Follow.tsx";
 import { forgetWriting, writingKeyOf } from "./follow.ts";
+import { useWriting } from "./Follow.tsx";
 
 const LINES = ["w-11/12", "w-full", "w-4/5", "w-full", "w-3/5", "w-10/12", "w-2/3"];
 
