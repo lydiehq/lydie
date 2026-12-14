@@ -15,6 +15,12 @@ export const ImageLoaderContext = createContext<ImageLoader | null>(null);
 // The `src` for an image from content, or null while it loads or when it cannot be shown.
 // Without a loader above (stand-alone UI) the address is used as is.
 export function useImageUrl(src: string | null | undefined): string | null {
+  return useImageUrlOrPending(src) ?? null;
+}
+
+// As `useImageUrl`, but undefined while the URL is on its way, so a placeholder can tell waiting
+// from nothing to show.
+export function useImageUrlOrPending(src: string | null | undefined): string | null | undefined {
   const loader = use(ImageLoaderContext);
   const [made, setMade] = useState<{ src: string; url: string | null } | null>(null);
   const known = src && loader ? loader.peek(src) : undefined;
@@ -25,5 +31,5 @@ export function useImageUrl(src: string | null | undefined): string | null {
   if (!src) return null;
   if (!loader) return src;
   if (known !== undefined) return known;
-  return made?.src === src ? made.url : null;
+  return made?.src === src ? made.url : undefined;
 }
