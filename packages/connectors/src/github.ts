@@ -809,14 +809,28 @@ export const githubConnector: Connector<Settings, Config> = {
       async propose(item, info) {
         const ref = `lydie/${slugify(item.rendered.key.replace(/\.[a-z]+$/, ""))}`;
         await git(["checkout", "-q", "-B", ref]);
+        const back = async () => {
+          if (head) {
+            await git(["checkout", "-q", "-f", branch]);
+            await git(["reset", "-q", "--hard", head]);
+            return;
+          }
+          // The branch has no commit yet, so there is nothing to check out: back to it unborn
+          // and empty.
+          await git(["symbolic-ref", "HEAD", `refs/heads/${branch}`]);
+          await git(["read-tree", "--empty"]);
+          await git(["clean", "-q", "-f", "-d"]);
+        };
         try {
           const paths = await writeFiles(item);
           await git(["add", "--sparse", "--", ...paths]);
           await commitAndPush(`${info.title}\n\n${info.body}`, ref, true);
-        } finally {
-          await git(["checkout", "-q", branch]);
-          if (head) await git(["reset", "-q", "--hard", head]);
+        } catch (error) {
+          // The proposal's failure is the one to report, not a failed way back.
+          await back().catch(() => {});
+          throw error;
         }
+        await back();
         if (!ctx.settings.repository) return { url: ref, ref };
         const [owner] = ctx.settings.repository.split("/");
         const open = await githubApi<Array<{ html_url: string }>>(

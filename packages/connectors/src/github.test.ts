@@ -160,6 +160,30 @@ describe("github connector", () => {
     expect(fake.pulls[0]).toMatchObject({ head: proposal.ref, base: "main" });
   });
 
+  test("a proposal to a repository with no commits leaves the session's branch as it was", async () => {
+    const config = githubConnector.configSchema.parse({ preset: "plain" });
+    const a = githubConnector.render(
+      sampleDoc({ id: "A", title: "A", properties: {} }),
+      config,
+      helpers,
+    );
+    const b = githubConnector.render(
+      sampleDoc({ id: "B", title: "B", properties: {} }),
+      config,
+      helpers,
+    );
+    const session = await githubConnector.open(ctx(), config);
+    const proposal = await session.propose!(
+      { documentId: "A", externalId: null, rendered: a, files: [] },
+      { title: "Add A", body: "first" },
+    );
+    expect(await fake.read("docs/a.md", proposal.ref)).toBe(a.content);
+    await session.publish([{ documentId: "B", externalId: null, rendered: b, files: [] }]);
+    await session.close();
+    expect(await fake.read("docs/b.md")).toBe(b.content);
+    expect(await fake.read("docs/a.md")).toBeNull();
+  });
+
   test("as a source: lists the content folder's files and turns each into a document that renders back to its path", async () => {
     await fake.edit(
       "docs/hand-written.md",
