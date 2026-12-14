@@ -75,9 +75,12 @@ composition root.
   same Web Lock. A second tab shows "Lydie is open in another tab" with "Use Lydie here"
   (`src/single-tab.ts`), which asks the holder over a BroadcastChannel to let go: the holder fires
   `pagehide` (editors and titles save what they hold), waits for the backend's operations and
-  layout saves (`LocalBackend.settled`), closes the backend and the vault, then releases the lock
-  and shows "Lydie was opened in another tab". A holder that does not answer within 5 s (frozen,
-  asleep) has the lock taken by force. A page coming back from a provider sign-in (`?login=`)
+  layout saves (`LocalBackend.settled`), closes the backend and the vault (a hosted window: its
+  synced copy and the sync), then releases the lock and shows "Lydie was opened in another tab".
+  A holder still opening waits for the open to finish and then closes it (`openUnderLock`). A
+  holder that does not answer within 5 s (frozen, asleep) has the lock taken by force. The lock's
+  states and their transitions are `TabLockState` / `transition` in `single-tab.ts`; a tab that
+  let go never holds it again without a reload. A page coming back from a provider sign-in (`?login=`)
   takes the lock over the same way: the tab that left may still hold it, and the token it brings
   lasts three minutes.
 - When OPFS is missing the folder and its index live in memory (`openMemoryFolder`): the sidebar
