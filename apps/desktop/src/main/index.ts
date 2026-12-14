@@ -5,7 +5,6 @@ import { Worker } from "node:worker_threads";
 // electron-vite's `?modulePath`: the built file's path, a default export oxlint cannot see.
 // oxlint-disable-next-line import/default
 import extractWorkerPath from "@lydie/bridge-fs/extract-worker?modulePath";
-import { createMcpControl } from "@lydie/mcp-local";
 import { DEFAULT_QUICK_CAPTURE, QUICK_CAPTURE_ACTION } from "@lydie/platform";
 import type { AppInfo, Capabilities, OperatingSystem, WorkspaceScope } from "@lydie/platform";
 import { app, BrowserWindow, dialog, globalShortcut, Menu, session, shell } from "electron";
@@ -277,7 +276,11 @@ async function start() {
   const vaults = new VaultManager({
     dataDir: app.getPath("userData"),
     onClose: (folder) => agents.closeWorkspace(folder),
-    mcp: (vault) => createMcpControl(vault, { dataDir: app.getPath("userData") }),
+    // The MCP SDK comes with `@lydie/mcp-local`: a chunk of its own, loaded with the first folder.
+    mcp: async (vault) =>
+      (await import("@lydie/mcp-local")).createMcpControl(vault, {
+        dataDir: app.getPath("userData"),
+      }),
     exports: (folder) => saveExportDialog(basename(folder)),
     extractWorker: () => new Worker(extractWorkerPath),
   });

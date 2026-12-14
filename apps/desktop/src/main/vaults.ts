@@ -33,7 +33,7 @@ export type VaultHost = {
   readonly mcp: (McpControl & { close(): Promise<void> }) | null;
 };
 
-export type McpFactory = (vault: Vault) => McpControl & { close(): Promise<void> };
+export type McpFactory = (vault: Vault) => Promise<McpControl & { close(): Promise<void> }>;
 
 export type VaultManagerOptions = {
   // userData: databases go to `<dataDir>/workspaces/<hash of the folder path>.sqlite`.
@@ -165,7 +165,7 @@ export class VaultManager {
         },
         events: { port: { publish() {} }, subscribe: (listener) => vault.subscribe(listener) },
       });
-      const mcp = this.options.mcp?.(vault) ?? null;
+      const mcp = (await this.options.mcp?.(vault)) ?? null;
       return {
         folder,
         vault,
