@@ -19,9 +19,28 @@ type JsonNode = {
 // editor's block ids) are dropped; missing ones take their defaults. Unknown node or mark types throw.
 export function importDoc(input: DocInput): Node {
   if (input instanceof Node && input.type.schema === schema) return input;
+  if (input instanceof Node && input.type.name === "doc" && input.marks.length === 0) {
+    const blocks: Node[] = [];
+    input.forEach((child) => {
+      let block = importedBlocks.get(child);
+      if (!block) {
+        block = importNode(child.toJSON() as JsonNode);
+        importedBlocks.set(child, block);
+      }
+      blocks.push(block);
+    });
+    return schema.nodes.doc.create(
+      pickAttrs(schema.nodes.doc.spec.attrs ?? {}, input.attrs),
+      Fragment.fromArray(blocks),
+    );
+  }
   const json = (input instanceof Node ? input.toJSON() : input) as JsonNode;
   return importNode(json);
 }
+
+// An editor's document shares the blocks an edit left alone with the one before it, so only the
+// changed ones are converted again.
+const importedBlocks = new WeakMap<Node, Node>();
 
 function pickAttrs(known: Record<string, unknown>, attrs: Record<string, unknown> | undefined) {
   const out: Record<string, unknown> = {};
@@ -67,8 +86,26 @@ const WS_MARKS = new Set(["bold", "italic", "strike", "highlight"]);
 // Markdown cannot hold (paragraph edges, around line breaks, inside emphasis edges) is removed,
 // empty paragraphs that would vanish are dropped, multi-paragraph table cells are joined.
 export function normalizeForMarkdown(doc: Node): Node {
-  return normalizeNode(doc, null);
+  if (doc.type !== schema.nodes.doc) return normalizeNode(doc, null);
+  const children: Node[] = [];
+  doc.forEach((child) => {
+    let block = normalizedBlocks.get(child);
+    if (!block) {
+      block = child.isInline
+        ? normalizeTextblock(asParagraph(child), doc)
+        : normalizeNode(child, doc);
+      normalizedBlocks.set(child, block);
+    }
+    if (block.type !== schema.nodes.paragraph || block.childCount > 0) children.push(block);
+  });
+  if (!children.length) children.push(schema.nodes.paragraph.create());
+  return doc.type.create(doc.attrs, Fragment.fromArray(children), doc.marks);
 }
+
+// A top-level block's normal form depends on the block alone. Documents share the blocks an edit
+// left alone (the editor's, and a save's parse with its original), so the next save normalises,
+// and fingerprints, only what changed.
+const normalizedBlocks = new WeakMap<Node, Node>();
 
 function normalizeNode(node: Node, parent: Node | null): Node {
   if (node.isTextblock) return normalizeTextblock(node, parent);

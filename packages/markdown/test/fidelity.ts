@@ -1,6 +1,5 @@
 // Fidelity checks shared by the unit tests, the corpus tests and scripts/fidelity-report.ts.
-import { Fragment } from "prosemirror-model";
-import type { Node } from "prosemirror-model";
+import { Fragment, Node, Schema } from "prosemirror-model";
 
 import { extract } from "../src/extract";
 import { fingerprint, normalizeForMarkdown } from "../src/normalize";
@@ -62,6 +61,8 @@ export function parseView(r: ParseResult) {
   };
 }
 
+const editorSchema = new Schema(schema.spec);
+
 // A save verified only where it changed must say what one verified in full says, and its parse
 // must be the output's.
 export function checkSave(
@@ -78,6 +79,11 @@ export function checkSave(
   // Read before the cache is cleared: from the links the save carried, where it did.
   const body = result.source.slice(result.parse.body.from);
   const carried = [extract(result.source), extract(body)];
+  // As the editor hands it over: a node of another schema, converted block by block.
+  const foreign = Node.fromJSON(editorSchema, doc.toJSON());
+  if (save({ original, doc: foreign }).source !== result.source) {
+    return { result, mismatch: "a save of the editor's node differs from one of its JSON" };
+  }
   clearParseCache();
   const fresh = parseView(parse(result.source));
   if (!Bun.deepEquals(parseView(result.parse), fresh)) {
