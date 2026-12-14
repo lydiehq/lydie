@@ -81,6 +81,15 @@ old one and runs `apps/desktop/scripts/update-test.ts`:
 background check is done. It cannot change where updates come from: that is fixed when the app is
 packaged.
 
+### Homebrew
+
+`brew install --cask lydiehq/tap/lydie` installs the Mac app from
+[lydiehq/homebrew-tap](https://github.com/lydiehq/homebrew-tap). A workflow there checks this
+repository's releases every hour and moves `Casks/lydie.rb` to the newest published release with
+signed dmgs, from the sha256 digests GitHub keeps for them; nothing here pushes to it. Installed
+copies update themselves (`auto_updates true`). `brew audit` rejects a GitHub prerelease in the official `homebrew/cask`
+(only a short allowlist is exempt), so Lydie goes there once a stable release is out.
+
 ## Signing and notarisation (macOS)
 
 Without secrets the app is ad-hoc signed, every file ends in `-unsigned` and the release's notes
