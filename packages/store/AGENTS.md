@@ -64,7 +64,9 @@ type Store = {
   oplog: { list({ limit? }), remove(ids), isEmpty() };   // the upload queue (AppliedOperation, oldest first)
   meta: { get(key), set(key, value) };              // small local values (lydie_meta, keys stored as
                                                     // `app:<key>`, apart from the store's own; never synced)
-  uploads: { get(id), list({ state? }), set(id, state, error?) };   // attachment byte upload state
+  uploads: { get(id), list({ state? }), set(id, state, error?), remove(id) };   // attachment byte
+    // upload state: local | uploading | uploaded | failed (retried) | rejected (never retried, not
+    // pending; stored as failed with a "rejected: " error until the table's CHECK allows it)
   conflicts: { list(ws), set({ id, workspaceId, kind, details? }), clear(id) };
   layouts: { load(id), save(id, json), remove(id) };   // device-only; see @lydie/runtime/layout
   workspaces: { put({ id, name, slug? }) };   // a local workspace's own row (see Schema)
