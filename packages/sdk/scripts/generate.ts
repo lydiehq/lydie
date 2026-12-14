@@ -13,6 +13,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { operations } from "@lydie/contract";
+
 type Schema = {
   $ref?: string;
   type?: string | string[];
@@ -47,7 +49,6 @@ const ROOT = join(import.meta.dir, "..");
 const SNAPSHOT = join(ROOT, "openapi.json");
 const SDK_OUT = join(ROOT, "src", "generated.ts");
 const PLUGIN_OUT = join(ROOT, "..", "plugin-api", "src", "hosted-operations.ts");
-const CONTRACT_OPENAPI = join(ROOT, "..", "contract", "generated", "openapi.json");
 
 const refName = (ref: string) => ref.replace("#/components/schemas/", "");
 const key = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));
@@ -246,11 +247,7 @@ if (import.meta.main) {
         throw new Error(`Could not fetch ${url} (is the hosted API running?): ${String(error)}`);
       });
   const doc = JSON.parse(text) as OpenApi;
-  const contract = JSON.parse(readFileSync(CONTRACT_OPENAPI, "utf8")) as OpenApi;
-  const contractIds = new Set(
-    Object.values(contract.paths).flatMap((m) => Object.values(m).map((op) => op.operationId)),
-  );
-  const { sdk, plugin } = generate(doc, contractIds);
+  const { sdk, plugin } = generate(doc, new Set(Object.keys(operations)));
   if (check) {
     const drift: string[] = [];
     for (const [source, committed] of [
