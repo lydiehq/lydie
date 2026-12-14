@@ -10,7 +10,8 @@ import { parseScope, readProviderReturn } from "@lydie/sync";
 
 import { listenForReloadAll } from "./reload-tabs.ts";
 import { urlNamesHosted } from "./routes.ts";
-import { holdSingleTabLock, multiTabSupported } from "./single-tab.ts";
+import { createTabLock, multiTabSupported, openUnder, whenLost } from "./single-tab.ts";
+import type { OpenUnderLock, TabLock } from "./single-tab.ts";
 import { databaseWorkerUrl, watchWorkerBuild } from "./worker-build.ts";
 
 // `folder`: the workspace is the folder `workspaces/<id>/` in OPFS (`local-folder.ts`). Without
@@ -65,35 +66,19 @@ type Early = {
   // Settles once this tab holds the single-tab lock (at once for a hosted window where tabs share
   // the database).
   lock: Promise<void>;
-  // The database of this browser's workspace, opening.
-  store: { dbFilename: string; opening: Promise<WebStore> } | null;
+  // The database of this browser's workspace, opening. Closed if another tab takes over before
+  // the composition takes it (`handOver`), which then closes it itself.
+  store: { dbFilename: string; opening: Promise<WebStore>; handOver: () => void } | null;
   // Resolves once the database has started opening (or will not be opened here).
   started: Promise<void>;
 };
 
 let early: Early | null = null;
-const lost = new Set<() => void>();
-const releasing = new Set<() => Promise<void>>();
-
-// Runs before this tab lets another one take the workspace over (closing it lands its last writes).
-export function onReleaseDatabase(close: () => Promise<void>): () => void {
-  releasing.add(close);
-  return () => releasing.delete(close);
-}
-
-let localLock: Promise<void> | null = null;
+let lock_: TabLock | null = null;
+const tabLock = () => (lock_ ??= createTabLock());
 
 function takeLock(steal: boolean): Promise<void> {
-  localLock ??= holdSingleTabLock({
-    steal,
-    release: async () => {
-      for (const close of releasing) await close();
-    },
-    onLost: () => {
-      for (const listener of lost) listener();
-    },
-  });
-  return localLock;
+  return tabLock().hold({ steal });
 }
 
 // The single-tab lock, for a window that turned out to open this browser's workspace after
@@ -102,10 +87,13 @@ export function holdLocalLock(): Promise<void> {
   return takeLock(false);
 }
 
-// Another tab took the database over (single-tab browsers).
+// Another tab took the database over (single-tab browsers). Runs at once if that already happened.
 export function onDatabaseLost(listener: () => void): () => void {
-  lost.add(listener);
-  return () => lost.delete(listener);
+  return whenLost(tabLock(), listener);
+}
+
+export function openUnderLock<T>(options: OpenUnderLock<T>): Promise<T> {
+  return openUnder(tabLock(), options);
 }
 
 // The database a window that opens this browser's workspace uses, when nothing is left to decide:
@@ -149,17 +137,22 @@ export function startEarly(options: { benchmark: boolean }): void {
   const dbFilename = expectedLocalDatabase(options);
   let started = () => {};
   const starting = new Promise<void>((resolve) => (started = resolve));
-  const store = dbFilename
-    ? {
-        dbFilename,
-        opening: lock.then(async () => {
-          const { openWebStore } = await import("@lydie/store/web");
-          const opening = openWebStore({ dbFilename });
-          started();
-          return opening;
-        }),
-      }
-    : null;
+  let store: Early["store"] = null;
+  if (dbFilename) {
+    const opening = lock.then(async () => {
+      const { openWebStore } = await import("@lydie/store/web");
+      const opening = openWebStore({ dbFilename });
+      started();
+      return opening;
+    });
+    const handOver = tabLock().onRelease(() =>
+      opening.then(
+        (opened) => opened.close(),
+        () => {},
+      ),
+    );
+    store = { dbFilename, opening, handOver: () => void handOver() };
+  }
   // Whoever takes it reports a failure (`compose-browser.ts`).
   store?.opening.catch(started);
   if (!store) started();

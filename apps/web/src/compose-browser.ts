@@ -4,6 +4,7 @@ import {
   handledOperations,
   markdownExtract,
 } from "@lydie/app/backend";
+import type { LocalBackend } from "@lydie/app/backend";
 import { appUrl, belowBase } from "@lydie/app/url";
 // A browser window (and the desktop app's renderer only if it had no services, which it always
 // has): this browser's workspace is a folder in OPFS kept by the file bridge in the page
@@ -45,8 +46,7 @@ import {
   FIRST_DB,
   folderIndexName,
   holdLocalLock,
-  onDatabaseLost,
-  onReleaseDatabase,
+  openUnderLock,
   takeEarly,
   WORKSPACE_KEY,
 } from "./early.ts";
@@ -112,6 +112,14 @@ function discardLocalWorkspace() {
   }
   if (!record.folder || record.db) discardDatabase(record.db ?? FIRST_DB);
   localStorage.removeItem(WORKSPACE_KEY);
+}
+
+// What the editors hold is saved (`pagehide`) and every operation and layout save has landed.
+async function savePage(backend: LocalBackend) {
+  window.dispatchEvent(new Event("pagehide"));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await backend.settled();
+  await backend.close();
 }
 
 // Best effort: a database another tab still shows stays until a later start.
@@ -421,40 +429,51 @@ export async function composeBrowser(
   const workspace: WorkspaceRecord & { created: boolean } = options.benchmark
     ? { id: BENCH_WORKSPACE, name: "Benchmark", folder: true, created: false }
     : localWorkspace();
-  const t0 = performance.now();
-  const { vault, persistent } = await openBrowserFolder(workspace, {
-    workspaceId: workspace.id,
-    name: workspace.name,
-    gettingStarted: "browser",
-    exports: browserExports(),
-    early: early.store,
-    benchmark: options.benchmark ?? false,
-    onProgress: options.onProgress ?? (() => {}),
+  // Another tab takes over: what the editors hold is saved and every operation's files land
+  // first, and this tab writes nothing after.
+  const { vault, persistent, backend } = await openUnderLock({
+    async open() {
+      early.store?.handOver();
+      const t0 = performance.now();
+      const folder = await openBrowserFolder(workspace, {
+        workspaceId: workspace.id,
+        name: workspace.name,
+        gettingStarted: "browser",
+        exports: browserExports(),
+        early: early.store,
+        benchmark: options.benchmark ?? false,
+        onProgress: options.onProgress ?? (() => {}),
+      });
+      performance.measure("lydie:open-store", { start: t0 });
+      const { store, runtime, blob } = folder.vault;
+      const backend = createLocalBackend({
+        store,
+        runtime,
+        blob,
+        events: {
+          port: { publish() {} },
+          subscribe: (listener) => folder.vault.subscribe(listener),
+        },
+        info: {
+          workspaceId: workspace.id,
+          persistent: folder.persistent,
+          welcomeDocId: folder.vault.gettingStartedId,
+        },
+      });
+      return { ...folder, backend };
+    },
+    async release({ vault, backend }) {
+      await savePage(backend);
+      await vault.close();
+    },
+    abandon: ({ vault }) => vault.close(),
   });
-  performance.measure("lydie:open-store", { start: t0 });
   if (!options.benchmark) void deleteDiscardedDatabases(folderIndexName(workspace.id));
   // Notes live only here: ask the browser not to evict them under storage pressure. Chromium decides
   // silently, Firefox may ask the user once.
   if (persistent && !options.benchmark && !options.embed) void requestPersistentStorage();
-  const { store, runtime, blob } = vault;
-  const backend = createLocalBackend({
-    store,
-    runtime,
-    blob,
-    events: { port: { publish() {} }, subscribe: (listener) => vault.subscribe(listener) },
-    info: { workspaceId: workspace.id, persistent, welcomeDocId: vault.gettingStartedId },
-  });
+  const { store, blob } = vault;
   if (!options.benchmark) mirrorWorkspaceName(backend);
-  // Another tab takes over: what the editors hold is saved and every operation's files land
-  // first, and this tab writes nothing after.
-  onReleaseDatabase(async () => {
-    window.dispatchEvent(new Event("pagehide"));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await backend.settled();
-    await backend.close();
-    await vault.close();
-  });
-  onDatabaseLost(() => void vault.close());
   const account = createAccount({
     session,
     scopes,
@@ -518,53 +537,65 @@ async function composeHosted(options: {
     createBrowserBlob(),
   ]);
   const hub = createEventHub();
-  const t0 = performance.now();
-  const parts = await createHostedBackendParts({
-    scope,
-    baseUrl: session.baseUrl,
-    version: LYDIE_VERSION,
-    secrets: platform.secrets,
-    session,
-    openStore: ({ dbFilename, mode }) => openWebStore({ dbFilename, mode }),
-    createRuntime: ({ store, actor, versions }) =>
-      createRuntime<Operations>({
-        ...store.ports,
-        registry: handledOperations(),
+  // Where tabs cannot share the database, another tab may take it over: the synced copy and the
+  // sync stop here first.
+  const { parts, backend } = await openUnderLock({
+    async open() {
+      const t0 = performance.now();
+      const parts = await createHostedBackendParts({
+        scope,
+        baseUrl: session.baseUrl,
+        version: LYDIE_VERSION,
+        secrets: platform.secrets,
+        session,
+        openStore: ({ dbFilename, mode }) => openWebStore({ dbFilename, mode }),
+        createRuntime: ({ store, actor, versions }) =>
+          createRuntime<Operations>({
+            ...store.ports,
+            registry: handledOperations(),
+            blob,
+            // Version history is the server's.
+            versions,
+            events: hub.port,
+            extract: markdownExtract,
+            actor,
+          }),
         blob,
-        // Version history is the server's.
-        versions,
-        events: hub.port,
-        extract: markdownExtract,
-        actor,
-      }),
-    blob,
-    // Offline edits to bodies live in the same database as everything else.
-    yjs: (_user, store) => store.yjs,
-  });
-  performance.measure("lydie:open-hosted", { start: t0 });
-  const backend = createLocalBackend({
-    store: parts.store,
-    runtime: parts.runtime,
-    blob,
-    events: hub,
-    info: {
-      mode: "synced",
-      workspaceId: scope.workspaceId,
-      persistent: (parts.store as { persistent?: boolean }).persistent ?? true,
+        // Offline edits to bodies live in the same database as everything else.
+        yjs: (_user, store) => store.yjs,
+      });
+      performance.measure("lydie:open-hosted", { start: t0 });
+      const backend = createLocalBackend({
+        store: parts.store,
+        runtime: parts.runtime,
+        blob,
+        events: hub,
+        info: {
+          mode: "synced",
+          workspaceId: scope.workspaceId,
+          persistent: (parts.store as { persistent?: boolean }).persistent ?? true,
+        },
+        status: {
+          get: () => parts.backendStatus.get(),
+          subscribe: (listener) => parts.backendStatus.subscribe(listener),
+          dismissRejected: (ids) => parts.sync.dismissRejected(ids),
+        },
+        remoteSearch: parts.search,
+        resolveRemoteImage: parts.images,
+        ...(parts.sync.attachments
+          ? {
+              resolveRemoteUrl: (id: string) =>
+                parts.sync.attachments!.downloadUrl(id).catch(() => null),
+            }
+          : {}),
+      });
+      return { parts, backend };
     },
-    status: {
-      get: () => parts.backendStatus.get(),
-      subscribe: (listener) => parts.backendStatus.subscribe(listener),
-      dismissRejected: (ids) => parts.sync.dismissRejected(ids),
+    async release({ parts, backend }) {
+      await savePage(backend);
+      await parts.close();
     },
-    remoteSearch: parts.search,
-    resolveRemoteImage: parts.images,
-    ...(parts.sync.attachments
-      ? {
-          resolveRemoteUrl: (id: string) =>
-            parts.sync.attachments!.downloadUrl(id).catch(() => null),
-        }
-      : {}),
+    abandon: ({ parts }) => parts.close(),
   });
   // Connecting must not hold up the first paint: everything reads the local database.
   void parts.start().catch((error: unknown) => console.warn("Sync did not start", error));
