@@ -143,6 +143,14 @@ describe("number editor", () => {
     fireEvent.keyDown(field, { key: "Enter" });
     expect(onChange).toHaveBeenCalledWith(1250);
   });
+
+  test("reads a decimal comma as a paste into the cell does", () => {
+    const { getByLabelText, onChange } = setup(number, 1);
+    const field = getByLabelText("Points");
+    fireEvent.change(field, { target: { value: "3,5" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(onChange).toHaveBeenCalledWith(3.5);
+  });
 });
 
 describe("option editors", () => {
