@@ -9,7 +9,7 @@
       "plugins/*"
     ],
     "catalog": {
-      "@babel/core": "^7.29.16",
+      "@babel/core": "^7.29.19",
       "@rolldown/plugin-babel": "^0.3.2",
       "@tailwindcss/vite": "^4.3.5",
       "@testing-library/react": "^16.3.3",
@@ -18,7 +18,7 @@
       "@tiptap/react": "^3.35.2",
       "@tiptap/starter-kit": "^3.35.2",
       "@types/bun": "^1.4.5",
-      "@types/node": "^26.6.11",
+      "@types/node": "^26.6.12",
       "@types/react": "^19.3.3",
       "@types/react-dom": "^19.3.0",
       "@vitejs/plugin-react": "^6.3.0",
