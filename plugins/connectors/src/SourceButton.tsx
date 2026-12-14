@@ -70,7 +70,6 @@ export function SourceButton({ docId }: DocumentSlotProps) {
 
   const fill = async (lookup: SourceDef) => {
     const result = await fillIn(app, docId, lookup, settings);
-    if (!result) return;
     app.notify(
       result.total === 0
         ? { title: "Every page is filled in", description: "Pages with a Link are skipped." }
@@ -166,13 +165,19 @@ export function SourceButton({ docId }: DocumentSlotProps) {
           ) : null}
         </MenuSection>
         <MenuSeparator />
-        <MenuItem id="settings" icon={<LinkRegular />} onAction={openConnect}>
+        <MenuItem
+          id="settings"
+          icon={<LinkRegular />}
+          isDisabled={busy !== null}
+          onAction={openConnect}
+        >
           Change connection…
         </MenuItem>
         <MenuItem
           id="disconnect"
           icon={<UnlinkRegular />}
           danger
+          isDisabled={busy !== null}
           onAction={() => run(() => disconnect(app, docId, source))}
         >
           Disconnect
