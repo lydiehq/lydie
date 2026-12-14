@@ -259,7 +259,12 @@ query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
 
 - `collaboration` needs `loadCollaboration()` first (the Yjs binding is its own chunk);
   `<LydieEditor>` with a Y.Doc waits for it (an `aria-busy` placeholder), so local windows never
-  load Yjs. TipTap's drag handle imports y-tiptap too: it is `lazy` (preloaded at idle).
+  load Yjs. TipTap's drag handle imports y-tiptap too: it is lazy (preloaded at idle).
+- Every lazily loaded chunk (the Yjs binding, the drag handle, KaTeX, the code grammars) is a
+  `lazyChunk(load)` (`lazy-chunk.ts`: idle, loading, ready or failed, with `subscribe`): a failed
+  load is never cached, the next `load()` tries again. The Yjs binding failing shows "Try again"
+  in place of the placeholder; the drag handle is left out and retried by the next editor; math
+  keeps its source and retries on the next change; grammars retry when the next editor opens.
 - The view is created empty; the content goes in after `EditorContent` has installed the node views
   (a layout effect, before the host's `onCreate`), with `addToHistory: false` and `preventUpdate`:
   TipTap re-sets node views on mount and ProseMirror redraws everything when they change.
