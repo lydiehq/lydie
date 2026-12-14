@@ -78,6 +78,9 @@ export function createDocumentSession(
   post: (message: ToNativeMessage) => void,
 ): DocumentSession {
   let current: Open | null = null;
+  // Documents left with edits that could not be saved: reopening one brings them back, still
+  // unsaved, instead of the body the app has.
+  const unsaved = new Map<string, Open & { content: JSONContent }>();
   let revision = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -113,14 +116,23 @@ export function createDocumentSession(
     flush,
     open(docId, markdown) {
       flush();
-      const parsed = parse(markdown);
+      if (current?.dirty) unsaved.set(current.docId, { ...current, content: editor.getJSON() });
+      const kept = unsaved.get(docId);
+      unsaved.delete(docId);
+      const parsed = kept?.parsed ?? parse(markdown);
       // A new state rather than a transaction: undo must not bring the previous document back.
       const state = EditorState.create({
-        doc: editorDoc(editor, parsed),
+        doc: kept ? editor.schema.nodeFromJSON(kept.content) : editorDoc(editor, parsed),
         plugins: editor.state.plugins,
       });
-      current = { docId, parsed, ours: [markdown], dirty: false };
+      current = kept
+        ? { docId, parsed, ours: kept.ours, dirty: true }
+        : { docId, parsed, ours: [markdown], dirty: false };
       editor.view.updateState(state);
+      if (kept) {
+        clearTimeout(timer);
+        timer = setTimeout(flush, SAVE_DELAY);
+      }
     },
     setContent(docId, markdown) {
       if (current?.docId !== docId || current.dirty || editor.view.composing) return;

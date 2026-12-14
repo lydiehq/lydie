@@ -52,6 +52,10 @@ plugins/                  Expo config plugins
 - Editor: the WebView scrolls itself, so the title lies over it and follows its `onScroll`. Leaving a page
   flushes the editor as the slide starts (`transitionStart`); a change is saved to the document it
   names (`changedId`), which can be the previous one.
+- The editor's page is loading or ready (one generation per start: a restarted page is a new one, and
+  flushes to a dead page resolve at once). A document the page has not said it rendered is shown
+  after 5 s anyway. Edits whose save failed stay in the page (`document-session.ts`) and come back,
+  still unsaved, when their document is opened again.
 
 ## Not done yet
 

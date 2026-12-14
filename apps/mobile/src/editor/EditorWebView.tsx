@@ -48,6 +48,8 @@ type Props = {
 
 // How long `flush` waits for a page that does not answer.
 const FLUSH_TIMEOUT = 1000;
+// How long the editor stays invisible waiting for the page to render a document.
+const RENDER_TIMEOUT = 5000;
 
 // One file, built by `bun run build:editor`.
 let page: Promise<string> | undefined;
@@ -84,9 +86,14 @@ export function EditorWebView({
 }: Props) {
   const webView = useRef<WebView>(null);
   const [uri, setUri] = useState<string | null>(null);
-  // Counts the page's starts (it starts again when the system has ended its process); 0 while there
-  // is no page to talk to.
-  const [started, setStarted] = useState(0);
+  // The page answers once it has started (again, when the system had ended its process); each start
+  // is a generation of its own.
+  const [page, setPage] = useState<{ kind: "loading" } | { kind: "ready"; gen: number }>({
+    kind: "loading",
+  });
+  const generations = useRef(0);
+  // 0 while there is no page to talk to.
+  const started = page.kind === "ready" ? page.gen : 0;
   const [restarts, setRestarts] = useState(0);
   const [renderedId, setRenderedId] = useState<string | null>(null);
 
@@ -197,7 +204,7 @@ export function EditorWebView({
     switch (message.type) {
       case "ready":
         revision.current = 0;
-        setStarted((count) => count + 1);
+        setPage({ kind: "ready", gen: ++generations.current });
         return;
       case "rendered":
         setRenderedId(message.docId);
@@ -226,9 +233,26 @@ export function EditorWebView({
   // The system ended the page's process, usually for memory. A new view (Android's is of no more
   // use), whose `ready` brings the document back.
   const restart = () => {
+    setPage({ kind: "loading" });
     setRenderedId(null);
+    // The dead page will not answer: what it held is gone either way.
+    for (const done of [...flushes.current.values()]) done();
     setRestarts((count) => count + 1);
   };
+
+  // A page that never says it rendered the document is shown anyway rather than kept invisible.
+  const rendered = useRef(onRendered);
+  useEffect(() => {
+    rendered.current = onRendered;
+  }, [onRendered]);
+  useEffect(() => {
+    if (!started || renderedId === docId) return;
+    const timer = setTimeout(() => {
+      setRenderedId(docId);
+      rendered.current?.(docId);
+    }, RENDER_TIMEOUT);
+    return () => clearTimeout(timer);
+  }, [started, docId, renderedId]);
 
   if (!uri) return null;
   return (
