@@ -379,4 +379,83 @@ describe("collab provider", () => {
     bob.ydoc.getText("body").insert(5, " again");
     await waitFor(() => text(two) === "hello again", { what: "a later edit" });
   });
+
+  test("closing while the token is on its way opens no socket", async () => {
+    const s = await server();
+    let give!: () => void;
+    const asked = new Promise<void>((resolve) => (give = resolve));
+    let called = false;
+    const collab = createCollab({
+      token: async () => {
+        called = true;
+        await asked;
+        return {
+          url: s.url,
+          token: "alice#1",
+          expiresAt: new Date(Date.now() + 900_000).toISOString(),
+        };
+      },
+      persistence: createMemoryYjsPersistence(),
+      idleDisconnectMs: 0,
+    });
+    collab.open("doc-closed");
+    await waitFor(() => called, { what: "token asked for" });
+    await collab.close();
+    give();
+    // Proves nothing connects after the close.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(s.sockets()).toBe(0);
+    expect(collab.status.get().connection).toBe("idle");
+  });
+
+  test("without signedIn, a refused token is retried and the document connects once one comes", async () => {
+    const s = await server();
+    let refusals = 2;
+    const collab = createCollab({
+      token: async () => {
+        if (refusals-- > 0) throw new ApiError("auth", "GET /v1/collab/token -> 401", 401);
+        return {
+          url: s.url,
+          token: "alice#1",
+          expiresAt: new Date(Date.now() + 900_000).toISOString(),
+        };
+      },
+      persistence: createMemoryYjsPersistence(),
+      reconnect: { delayMs: 20, maxDelayMs: 50 },
+      idleDisconnectMs: 0,
+    });
+    cleanups.push(() => collab.close());
+    const doc = collab.open("doc-retried");
+    await doc.whenSynced(5000);
+    expect(collab.status.get().connection).toBe("connected");
+  });
+
+  test("the idle disconnect is idle, not offline", async () => {
+    const s = await server();
+    const collab = client(s, "alice");
+    const doc = collab.open("doc-idle");
+    await doc.whenSynced();
+    doc.release();
+    await waitFor(() => collab.status.get().connection === "idle", { what: "idle" });
+  });
+
+  test("a local copy that cannot be read leaves loading, read-only and unconnected", async () => {
+    const s = await server();
+    const persistence: YjsPersistence = {
+      ...createMemoryYjsPersistence(),
+      load: async () => {
+        throw new Error("disk is gone");
+      },
+    };
+    const doc = client(s, "alice", persistence).open("doc-unreadable");
+    let failed: unknown = null;
+    await doc.loaded.catch((error: unknown) => (failed = error));
+    expect(failed).toBeInstanceOf(Error);
+    expect(doc.state.get()).toMatchObject({
+      status: "offline",
+      readOnly: true,
+      reason: "disk is gone",
+    });
+    expect(s.sockets()).toBe(0);
+  });
 });
