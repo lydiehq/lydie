@@ -78,22 +78,23 @@ function toWindow(state: LiveState<DatabaseViewItem>): ViewWindowState {
 }
 
 // The snapshot `useDatabaseView` returns for a handle's state: the same object while the state is,
-// and while a new query loads the last result that had data.
-function createWindowCache() {
+// and while a new query of the same database loads the last result that had data.
+export function createWindowCache() {
   let key = "";
   let state: LiveState<DatabaseViewItem> | null = null;
   let result = EMPTY;
-  let ready: ViewWindowState | null = null;
-  return (handle: LiveHandle<DatabaseViewItem>): ViewWindowState => {
+  let ready: { databaseId: string | null; window: ViewWindowState } | null = null;
+  return (handle: LiveHandle<DatabaseViewItem>, databaseId: string | null): ViewWindowState => {
     const next = handle.getSnapshot();
     if (key === handle.key && state === next) return result;
     key = handle.key;
     state = next;
+    if (ready && ready.databaseId !== databaseId) ready = null;
     if (next.isLoading && ready) {
-      result = ready;
+      result = ready.window;
     } else {
       result = toWindow(next);
-      if (!next.isLoading && !next.error) ready = result;
+      if (!next.isLoading && !next.error) ready = { databaseId, window: result };
     }
     return result;
   };
@@ -106,7 +107,7 @@ export function useDatabaseView(params: DatabaseViewParams | null): ViewWindowSt
   const backend = useBackend();
   const handle = params ? backend.live("database.view", params) : IDLE_HANDLE;
   const [snapshotOf] = useState(createWindowCache);
-  const getSnapshot = () => snapshotOf(handle);
+  const getSnapshot = () => snapshotOf(handle, params?.databaseId ?? null);
   return useSyncExternalStore(handle.subscribe, getSnapshot, getSnapshot);
 }
 
