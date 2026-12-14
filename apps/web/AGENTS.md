@@ -333,8 +333,13 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   sign-up rule, `src/password.ts`, unit-tested), then the inline sign-in, then "Open Lydie" (the
   cloud workspace used last, or the account's first). A missing, used or expired link says so and
   asks for a new one. The inline sign-in asks for the two-step code where the account has it, and
-  has "Forgot password?" (`ForgotPasswordForm`, shared with the desktop start screen): the same
-  answer whether or not there is an account for the address.
+  has "Forgot password?" (`ForgotPasswordForm`): the same answer whether or not there is an
+  account for the address. Its steps (`auth-form.ts`, `SecondFactorForm`, `ForgotPasswordForm`)
+  are shared with the desktop start screen.
+- Provider sign-ins (`provider-sign-in.ts`, for the app and the pages outside it): what the page
+  meant to do next is kept in localStorage under the sign-in's nonce, so a return in another tab
+  has it (a framed app continues the sign-in in a new tab, which shares no sessionStorage; its
+  dialog waits until Cancel).
 - "Sign in" (command palette, Settings → Account) is the account plugin's dialog
   (`plugins/account`, `SignInDialog.tsx`); hosted sync wiring: `packages/sync/INTEGRATION.md`.
 

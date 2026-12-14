@@ -203,7 +203,8 @@ export type AccountApi = {
   // signed in (see `takeProviderReturn`); the desktop app opens the system browser and resolves
   // once signed in. A new email gets an account.
   signInWith(provider: AuthProvider, options?: { then?: SignInFollowUp }): Promise<AccountUser>;
-  // Stops waiting for a provider sign-in started from this window (desktop; a no-op elsewhere).
+  // Stops waiting for a provider sign-in started from this window (desktop, and a framed web app
+  // whose sign-in went on in a new tab; a no-op elsewhere).
   cancelSignInWith(): void;
   // After coming back from a provider sign-in: its follow-up and error (a code, e.g.
   // "access_denied"), once. Null otherwise.

@@ -18,13 +18,7 @@ import type {
 } from "@lydie/plugin-api/hosted";
 import { createApiCaller } from "@lydie/sdk";
 import type { Store } from "@lydie/store";
-import {
-  acceptProviderReturn,
-  beginProviderSignIn,
-  createSignedOutUsers,
-  isApiError,
-  withoutProviderReturn,
-} from "@lydie/sync";
+import { createSignedOutUsers, isApiError } from "@lydie/sync";
 import type {
   Collab,
   HandoffPlan,
@@ -36,6 +30,7 @@ import type {
 } from "@lydie/sync";
 
 import { version } from "../package.json";
+import { beginSignIn, finishSignIn, forgetSignIn } from "./provider-sign-in.ts";
 import { reloadAllTabs } from "./reload-tabs.ts";
 import { rememberWelcome } from "./welcome.ts";
 
@@ -196,7 +191,6 @@ export function syncDetails(sync: HostedSync): Observable<SyncDetails> {
 
 // ---- Sign in with a provider: the page leaves for the provider and comes back with a token.
 
-const INTENT_KEY = "lydie:sign-in-intent";
 type Intent = {
   then?: SignInFollowUp;
   wanted?: WorkspaceScope | null;
@@ -212,36 +206,15 @@ export async function completeProviderReturn(
   session: Session,
   scopes: { set(scope: WorkspaceScope): Promise<void> },
 ): Promise<ProviderReturn | null> {
-  const here = new URL(window.location.href);
-  if (!here.searchParams.has("login") && !here.searchParams.has("login_error")) return null;
-  // A return never replaces a signed-in session; the stored one is read without the network.
-  const current = await session.load().catch(() => session.state.get());
-  const result = acceptProviderReturn(here, localStorage, {
-    signedIn: current.status === "signed-in",
-  });
-  if (!result) return null;
-  // The token is single-use; keep it out of the history and of reloads.
-  window.history.replaceState(window.history.state, "", withoutProviderReturn(here).toString());
-  // Not a sign-in this browser started (a link someone sent), or already signed in: drop it.
-  if ("ignored" in result) return null;
-  let intent: Intent = {};
-  try {
-    intent = JSON.parse(sessionStorage.getItem(INTENT_KEY) ?? "{}") as Intent;
-  } catch {
-    // no intent
-  }
-  sessionStorage.removeItem(INTENT_KEY);
+  const finished = await finishSignIn<Intent>(session);
+  if (!finished) return null;
+  const intent = finished.intent ?? {};
   // Back where the page was (a link to a workspace that asked for the sign-in).
   if (intent.returnTo?.startsWith(webBase())) {
     window.history.replaceState(window.history.state, "", intent.returnTo);
   }
   const then = intent.then ?? null;
-  if ("error" in result) return { then, error: result.error };
-  try {
-    await session.signInWithToken(result.token);
-  } catch (error) {
-    return { then, error: toHostedError(error).code ?? "failed" };
-  }
+  if (finished.error) return { then, error: finished.error };
   if (intent.wanted?.kind === "hosted") {
     await scopes.set(intent.wanted);
     return { then: null, error: null };
@@ -271,6 +244,15 @@ export function createAccount(options: AccountOptions): AccountApi {
   };
   const { session } = options;
   let providerReturn = options.providerReturn ?? null;
+  // A sign-in this frame continued in another tab.
+  let framed: { nonce: string; reject: (error: Error) => void } | null = null;
+  const cancelFramed = (code: string) => {
+    if (!framed) return;
+    const { nonce, reject } = framed;
+    framed = null;
+    forgetSignIn(nonce);
+    reject(Object.assign(new Error("Sign-in was not completed."), { code }));
+  };
   const caller = createApiCaller(async (request) => {
     try {
       const { data } = await session.api.send(request.method, request.path, {
@@ -335,18 +317,24 @@ export function createAccount(options: AccountOptions): AccountApi {
         wanted: options.wanted,
         returnTo: pathname + search + hash,
       };
-      sessionStorage.setItem(INTENT_KEY, JSON.stringify(intent));
-      const url = session.socialUrl(
-        provider,
-        beginProviderSignIn(localStorage, new URL(webBase(), window.location.origin).toString()),
-      );
-      // Identity providers refuse to run in a frame (the site's embed): continue in a tab.
-      if (window.top !== window.self) window.open(url, "_blank", "noopener");
-      else window.location.assign(url);
+      const started = beginSignIn(session, provider, {
+        returnTo: new URL(webBase(), window.location.origin).toString(),
+        intent,
+      });
+      cancelFramed("superseded");
+      // Identity providers refuse to run in a frame (the site's embed): continue in a tab, and
+      // wait here until it is cancelled.
+      if (window.top !== window.self) {
+        window.open(started.url, "_blank", "noopener");
+        return new Promise<never>((_, reject) => {
+          framed = { nonce: started.nonce, reject };
+        });
+      }
+      window.location.assign(started.url);
       // The page is leaving; it signs in when it comes back.
       return new Promise<never>(() => {});
     },
-    cancelSignInWith() {},
+    cancelSignInWith: () => cancelFramed("cancelled"),
     takeProviderReturn() {
       const taken = providerReturn;
       providerReturn = null;
