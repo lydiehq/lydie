@@ -37,7 +37,7 @@ function drawingFiles(): string[] {
   const found: string[] = [];
   for (const dir of SOURCES) {
     for (const file of glob.scanSync({ cwd: join(ROOT, dir) })) {
-      const path = `${dir}/${file}`;
+      const path = `${dir}/${file.replaceAll("\\", "/")}`;
       if (/(?:\.test\.|\/e2e\/|\/test\/|\/playground\/|node_modules)/.test(path)) continue;
       if (DRAWS_IMAGE.test(readFileSync(join(ROOT, path), "utf8"))) found.push(path);
     }
