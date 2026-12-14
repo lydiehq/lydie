@@ -26,8 +26,6 @@ export type ViewWindowState = {
   viewType: ViewType | null;
   // Nothing to show yet (first load).
   isLoading: boolean;
-  // A new window or query is loading; the previous result is still shown.
-  isFetching: boolean;
   error: Error | undefined;
 };
 
@@ -38,7 +36,6 @@ const EMPTY: ViewWindowState = Object.freeze({
   groups: Object.freeze([]) as readonly ViewGroup[],
   viewType: null,
   isLoading: true,
-  isFetching: false,
   error: undefined,
 });
 
@@ -76,7 +73,6 @@ function toWindow(state: LiveState<DatabaseViewItem>): ViewWindowState {
     groups,
     viewType,
     isLoading: state.isLoading,
-    isFetching: false,
     error: state.error,
   };
 }
@@ -94,7 +90,7 @@ function createWindowCache() {
     key = handle.key;
     state = next;
     if (next.isLoading && ready) {
-      result = { ...ready, isFetching: true };
+      result = ready;
     } else {
       result = toWindow(next);
       if (!next.isLoading && !next.error) ready = result;
@@ -137,7 +133,87 @@ export function pageRowViewParams(
   };
 }
 
-// The ids a window shows, for "Select all" and bulk actions.
-export function rowIdsOf(window: ViewWindowState): string[] {
-  return window.rows.map((r) => r.id);
+const WINDOW = 1000;
+
+export type ViewRowsState = {
+  // Every row of the view, in order (a row in several groups once per group).
+  rows: readonly ViewRow[];
+  total: number;
+  groups: readonly ViewGroup[];
+  // Nothing to show yet (first load); afterwards the last complete result stays while a new
+  // query loads.
+  isLoading: boolean;
+  error: Error | undefined;
+};
+
+const LOADING_ROWS: ViewRowsState = Object.freeze({
+  rows: Object.freeze([]) as readonly ViewRow[],
+  total: 0,
+  groups: Object.freeze([]) as readonly ViewGroup[],
+  isLoading: true,
+  error: undefined,
+});
+
+function createRowsCache() {
+  let shape: ViewWindowState | null = null;
+  let states: readonly LiveState<DatabaseViewItem>[] = [];
+  let result = LOADING_ROWS;
+  let ready: ViewRowsState | null = null;
+  return (
+    nextShape: ViewWindowState,
+    handles: readonly LiveHandle<DatabaseViewItem>[],
+  ): ViewRowsState => {
+    const next = handles.map((h) => h.getSnapshot());
+    if (
+      nextShape === shape &&
+      next.length === states.length &&
+      next.every((state, i) => state === states[i])
+    )
+      return result;
+    shape = nextShape;
+    states = next;
+    const error = nextShape.error ?? next.find((state) => state.error)?.error;
+    if (!error && (nextShape.isLoading || next.some((state) => state.isLoading))) {
+      result = ready ?? LOADING_ROWS;
+      return result;
+    }
+    const windows = next.map(toWindow);
+    result = {
+      rows: windows.flatMap((w) => w.rows),
+      total: nextShape.total,
+      groups: windows[0]?.groups ?? nextShape.groups,
+      isLoading: false,
+      error,
+    };
+    if (!error) ready = result;
+    return result;
+  };
+}
+
+// Every row of a view, live: read in windows of 1,000 (the most one query returns), each a live
+// query of its own, so an edit to any row arrives. For what needs them all at once: a column's
+// summary, a chart's sums. A `window` in `params` gives its group or range; the hook sets the
+// offset and limit.
+export function useViewRows(params: DatabaseViewParams | null): ViewRowsState {
+  const backend = useBackend();
+  const scope = params?.window;
+  const shape = useDatabaseView(
+    params ? { ...params, window: { ...scope, offset: 0, limit: 0 } } : null,
+  );
+  const count = params && !shape.isLoading ? Math.ceil(shape.total / WINDOW) : 0;
+  const handles = Array.from({ length: count }, (_, i) =>
+    backend.live("database.view", {
+      ...params!,
+      window: { ...scope, offset: i * WINDOW, limit: WINDOW },
+    }),
+  );
+  const [snapshotOf] = useState(createRowsCache);
+  const subscribe = (listener: () => void) => {
+    const offs = handles.map((h) => h.subscribe(listener));
+    return () => {
+      for (const off of offs) off();
+    };
+  };
+  const getSnapshot = () => (params ? snapshotOf(shape, handles) : LOADING_ROWS);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }

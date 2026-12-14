@@ -1789,3 +1789,61 @@ describe("automations and buttons", () => {
     expect(await value(id, "Beta", "Completed")).toBeNull();
   });
 });
+
+describe("summaries", () => {
+  test("a column's summary follows an edit to any page, not only the first", async () => {
+    const id = await newCollection();
+    const points = await api<string>(
+      `async (host, { id }) => {
+        const ops = host.backend.ops.database;
+        const p = await ops.addProperty({ databaseId: id, name: "Points", type: "number" });
+        for (const [title, n] of [["A", 1], ["B", 2], ["C", 3]])
+          await ops.createRow({ databaseId: id, title, values: { [p.id]: n } });
+        const view = (await host.backend.query("database.get", { id }))[0].views[0];
+        await ops.updateView({ id: view.id, config: { summaries: { [p.id]: "Sum" } } });
+        return p.id;
+      }`,
+      { id },
+    );
+    const sum = grid().getByTestId("summary-Points");
+    await until(async () => (await sum.textContent()) === "6", 5000, "the sum of 1, 2 and 3");
+    await api(
+      `async (host, { id, points }) => {
+        const items = await host.backend.query("database.view", { databaseId: id, window: { limit: 10 } });
+        const b = items.find((i) => i.kind === "row" && i.row.title === "B").row;
+        await host.backend.ops.database.setValues({ databaseId: id, rowIds: [b.id], set: { [points]: 20 } });
+      }`,
+      { id, points },
+    );
+    await until(async () => (await sum.textContent()) === "24", 5000, "the sum after B is 20");
+  });
+
+  test("a chart's sum counts every page, past the first thousand", async () => {
+    const id = await newCollection();
+    await api(
+      `async (host, { id }) => {
+        const ops = host.backend.ops.database;
+        const p = await ops.addProperty({ databaseId: id, name: "Points", type: "number" });
+        for (let n = 0; n < 1200; n += 600)
+          await ops.writeRows({
+            databaseId: id,
+            rows: Array.from({ length: 600 }, (_, i) => ({ title: "P" + (n + i), values: { [p.id]: 1 } })),
+          });
+        await ops.createView({
+          databaseId: id,
+          name: "Total",
+          type: "chart",
+          config: { layout: { chart: { kind: "number", measure: "sum", measurePropertyId: p.id } } },
+        });
+      }`,
+      { id },
+    );
+    await database().getByRole("tab", { name: /Total/ }).click();
+    const chart = database().getByTestId("chart-view");
+    await until(
+      async () => ((await chart.textContent()) ?? "").includes("1,200"),
+      10_000,
+      "a sum of 1,200",
+    );
+  });
+});
