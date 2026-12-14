@@ -139,6 +139,7 @@ test("every listed tool runs with a minimal valid input and returns a well-forme
     restore_doc_version: () => ({ id: existingId, versionId: versionList[0]!.id }),
     create_attachment: () => ({ filename: "a.txt", contentType: "text/plain", size: 5, sha256 }),
     get_attachment: () => ({ id: attachment.id }),
+    get_attachment_text: () => ({ id: attachment.id }),
     list_attachments: () => ({}),
     delete_attachment: () => ({ id: attachment.id }),
     create_thread: () => ({ documentId: doc.id, body: "Another." }),

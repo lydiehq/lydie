@@ -92,4 +92,29 @@ export const attachmentHandlers: Handlers<Operations> = {
     });
     return { attachments };
   },
+
+  async "attachment.getText"(ctx, input) {
+    const attachment = await requireAttachment(ctx.tx, input.id);
+    const texts = ctx.tx.attachmentTexts ?? unsupported("Attachment text");
+    const record = await texts.get(attachment.sha256);
+    if (!record) {
+      return {
+        attachmentId: attachment.id,
+        status: "pending",
+        source: null,
+        pageCount: 0,
+        pages: [],
+      };
+    }
+    const to = input.toPage ?? Number.POSITIVE_INFINITY;
+    return {
+      attachmentId: attachment.id,
+      status: record.status,
+      source: record.source,
+      pageCount: record.pages.length,
+      pages: record.pages
+        .filter((p) => p.page >= input.fromPage && p.page <= to)
+        .map((p) => ({ page: p.page, text: p.text })),
+    };
+  },
 };

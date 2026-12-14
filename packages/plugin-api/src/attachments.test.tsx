@@ -4,8 +4,10 @@ import type { Attachment } from "@lydie/contract";
 import { renderToString } from "react-dom/server";
 
 import {
+  filePath,
   loadAttachmentBytes,
   loadAttachmentUrl,
+  parseFilePath,
   useAttachmentNamed,
   useAttachmentUrl,
 } from "./attachments.ts";
@@ -162,4 +164,15 @@ test("attachment bytes behind an object URL are not fetched (a page's CSP forbid
   } finally {
     revoke.mockRestore();
   }
+});
+
+test("a file's path names it, and a page of it past the first", () => {
+  const id = "01a252a2-4d05-73e6-8987-74986bfbef12";
+  expect(filePath(id)).toBe(`/file/${id}`);
+  expect(filePath(id, 1)).toBe(`/file/${id}`);
+  expect(filePath(id, 12)).toBe(`/file/${id}/12`);
+  expect(parseFilePath(`/file/${id}`)).toEqual({ id, page: null });
+  expect(parseFilePath(`/file/${id}/12`)).toEqual({ id, page: 12 });
+  expect(parseFilePath(`/file/${id}/x`)).toBeNull();
+  expect(parseFilePath(`/d/${id}`)).toBeNull();
 });

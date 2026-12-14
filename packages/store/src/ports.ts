@@ -1,5 +1,5 @@
 import { actorRef } from "@lydie/contract";
-import type { Activity, Document } from "@lydie/contract";
+import type { Activity, AttachmentTextLine, Document } from "@lydie/contract";
 import { linkKey } from "@lydie/runtime";
 import type {
   ActivityRead,
@@ -7,6 +7,8 @@ import type {
   AttachmentPatch,
   AttachmentsRead,
   AttachmentsWrite,
+  AttachmentTextsRead,
+  AttachmentTextsWrite,
   BlocksRead,
   BlocksWrite,
   BodiesRead,
@@ -630,8 +632,98 @@ function attachments(tx: LockContext): AttachmentsRead & AttachmentsWrite {
       ]);
     },
     async purge(id) {
+      const row = await tx.getOptional<{ sha256: string }>(
+        "SELECT sha256 FROM attachments WHERE id = ?",
+        [id],
+      );
       await tx.execute("DELETE FROM attachments WHERE id = ?", [id]);
       await tx.execute("DELETE FROM attachment_uploads WHERE id = ?", [id]);
+      // The text read from its bytes goes with the last attachment that has them.
+      if (row) {
+        for (const table of ["attachment_text_pages", "attachment_texts"]) {
+          await tx.execute(
+            `DELETE FROM ${table} WHERE sha256 = ?
+               AND NOT EXISTS (SELECT 1 FROM attachments WHERE sha256 = ?)`,
+            [row.sha256, row.sha256],
+          );
+        }
+      }
+    },
+  };
+}
+
+function attachmentTexts(tx: LockContext): AttachmentTextsRead & AttachmentTextsWrite {
+  return {
+    async get(sha256) {
+      const row = await tx.getOptional<Row>(
+        `SELECT sha256, status, source, engine, engine_version, error, updated_at
+         FROM attachment_texts WHERE sha256 = ?`,
+        [sha256],
+      );
+      if (!row) return null;
+      const pages = await tx.getAll<Row>(
+        "SELECT page, text, lines FROM attachment_text_pages WHERE sha256 = ? ORDER BY page",
+        [sha256],
+      );
+      return {
+        sha256: String(row.sha256),
+        status: row.status === "ready" ? "ready" : "none",
+        source: row.source === "text-layer" || row.source === "ocr" ? row.source : null,
+        engine: String(row.engine),
+        engineVersion: String(row.engine_version),
+        pages: pages.map((p) => ({
+          page: Number(p.page),
+          text: String(p.text),
+          ...(typeof p.lines === "string"
+            ? { lines: JSON.parse(p.lines) as AttachmentTextLine[] }
+            : {}),
+        })),
+        error: typeof row.error === "string" ? row.error : null,
+        updatedAt: String(row.updated_at),
+      };
+    },
+    async pending(workspaceId, { after, limit, supersedes }) {
+      const engines = supersedes ?? [];
+      // The bare columns come from the row of min(id).
+      const rows = await tx.getAll<Row>(
+        `SELECT a.sha256 AS sha256, a.content_type AS content_type, a.filename AS filename,
+                min(a.id) AS first
+         FROM attachments a
+         WHERE a.workspace_id = ? AND a.deleted_at IS NULL AND (? IS NULL OR a.sha256 > ?)
+           AND NOT EXISTS (
+             SELECT 1 FROM attachment_texts t WHERE t.sha256 = a.sha256
+               AND t.engine NOT IN (${engines.map(() => "?").join(", ")}))
+         GROUP BY a.sha256 ORDER BY a.sha256 LIMIT ?`,
+        [workspaceId, after ?? null, after ?? null, ...engines, limit],
+      );
+      return rows.map((r) => ({
+        sha256: String(r.sha256),
+        contentType: String(r.content_type),
+        filename: String(r.filename),
+      }));
+    },
+    async put(record) {
+      await tx.execute(
+        `INSERT OR REPLACE INTO attachment_texts
+           (sha256, status, source, engine, engine_version, error, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          record.sha256,
+          record.status,
+          record.source,
+          record.engine,
+          record.engineVersion,
+          record.error,
+          record.updatedAt,
+        ],
+      );
+      await tx.execute("DELETE FROM attachment_text_pages WHERE sha256 = ?", [record.sha256]);
+      for (const page of record.pages) {
+        await tx.execute(
+          "INSERT INTO attachment_text_pages (sha256, page, text, lines) VALUES (?, ?, ?, ?)",
+          [record.sha256, page.page, page.text, page.lines ? JSON.stringify(page.lines) : null],
+        );
+      }
     },
   };
 }
@@ -1150,6 +1242,7 @@ function readApi(tx: LockContext): DbRead {
     links: linksRead(tx),
     blocks: blocks(tx),
     attachments: attachments(tx),
+    attachmentTexts: attachmentTexts(tx),
     threads: threads(tx),
     favorites: favorites(tx),
     history: history(tx),
@@ -1179,6 +1272,7 @@ export function createDbPort(db: CommonPowerSyncDatabase, options: DbPortOptions
           links: { ...linksRead(tx), ...linksWrite(tx) },
           blocks: blocks(tx),
           attachments: attachments(tx),
+          attachmentTexts: attachmentTexts(tx),
           threads: threads(tx),
           favorites: favorites(tx),
           history: history(tx),
@@ -1211,7 +1305,8 @@ export function createSearchPort(db: Pick<CommonPowerSyncDatabase, "getAll">): S
   const run = async <T>(q: { sql: string; parameters: readonly unknown[]; map: (r: Row) => T }) =>
     (await db.getAll<Row>(q.sql, [...q.parameters])).map(q.map);
   return {
-    query: ({ workspaceId, query, limit }) => run(searchQuery(workspaceId, query, { limit })),
+    query: ({ workspaceId, query, limit, files }) =>
+      run(searchQuery(workspaceId, query, { limit, ...(files ? { files: true } : {}) })),
     mentions: ({ workspaceId, targetId, phrases, limit }) =>
       run(unlinkedMentions(workspaceId, targetId, phrases, { limit })),
   };

@@ -1,3 +1,4 @@
+import type { AttachmentTextRecord, PendingAttachmentText } from "@lydie/contract";
 import { defineService } from "@lydie/platform";
 import type {
   AddAttachmentInput,
@@ -54,6 +55,12 @@ export type BackendContract = {
       output: Result<{ data: Uint8Array; contentType: string } | null>;
     };
     attachmentRemoteUrl: { input: { id: string }; output: Result<string | null> };
+    attachmentTextPending: {
+      input: { after?: string; limit: number };
+      output: Result<PendingAttachmentText[]>;
+    };
+    attachmentTextBytes: { input: { sha256: string }; output: Result<Uint8Array | null> };
+    attachmentTextPut: { input: { record: AttachmentTextRecord }; output: Result<null> };
     dismissRejected: { input: { operationIds?: readonly string[] }; output: null };
     layoutLoad: { input: { id: string }; output: Result<unknown> };
     layoutSave: { input: { id: string; layout: unknown }; output: Result<null> };

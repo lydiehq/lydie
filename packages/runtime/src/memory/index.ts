@@ -5,6 +5,7 @@ import type {
   Activity,
   AppliedOperation,
   Attachment,
+  AttachmentTextRecord,
   Backlink,
   Block,
   Database,
@@ -14,6 +15,7 @@ import type {
   DocumentBody,
   Favorite,
   LydieEvent,
+  PendingAttachmentText,
   SearchHit,
   TreeEntry,
   UnlinkedMention,
@@ -42,6 +44,7 @@ export type MemoryState = {
   links: Map<string, LinkRow>;
   blocks: Map<string, Block[]>;
   attachments: Map<string, Attachment>;
+  attachmentTexts: Map<string, AttachmentTextRecord>;
   threads: Map<string, ThreadRow>;
   workspaces: Map<string, WorkspaceRecord>;
   // By document id.
@@ -86,6 +89,7 @@ function emptyState(): MemoryState {
     links: new Map(),
     blocks: new Map(),
     attachments: new Map(),
+    attachmentTexts: new Map(),
     threads: new Map(),
     workspaces: new Map(),
     favorites: new Map(),
@@ -364,6 +368,29 @@ export function createMemoryPorts(): MemoryPorts {
         state.attachments.delete(id);
       },
     },
+    attachmentTexts: {
+      async get(sha256) {
+        return clone(state.attachmentTexts.get(sha256) ?? null);
+      },
+      async pending(workspaceId, { after, limit, supersedes }) {
+        const found = new Map<string, PendingAttachmentText>();
+        for (const a of state.attachments.values()) {
+          if (a.workspaceId !== workspaceId || a.deletedAt) continue;
+          const record = state.attachmentTexts.get(a.sha256);
+          if (found.has(a.sha256) || (record && !supersedes?.includes(record.engine))) continue;
+          if (after !== undefined && a.sha256 <= after) continue;
+          found.set(a.sha256, {
+            sha256: a.sha256,
+            contentType: a.contentType,
+            filename: a.filename,
+          });
+        }
+        return [...found.values()].sort((a, b) => binary(a.sha256, b.sha256)).slice(0, limit);
+      },
+      async put(record) {
+        state.attachmentTexts.set(record.sha256, clone(record));
+      },
+    },
     workspaces: {
       async get(id) {
         return clone(state.workspaces.get(id) ?? null);
@@ -600,7 +627,7 @@ export function createMemoryPorts(): MemoryPorts {
 
   const textOf = (doc: Document) => state.bodies.get(doc.id)?.markdown ?? "";
   const search: Search = {
-    async query({ workspaceId, query, limit }) {
+    async query({ workspaceId, query, limit, files }) {
       const terms = tokens(query);
       if (terms.length === 0) return [];
       const hits: SearchHit[] = [];
@@ -642,10 +669,38 @@ export function createMemoryPorts(): MemoryPorts {
           }
         }
       }
-      if (hits.length > 0) return hits.sort((a, b) => a.score - b.score).slice(0, limit);
+      // Text inside files: one hit per attachment of a live document, from its best page.
+      const fileHits: SearchHit[] = [];
+      for (const a of files ? state.attachments.values() : []) {
+        if (a.workspaceId !== workspaceId || a.deletedAt || !a.documentId) continue;
+        const doc = state.docs.get(a.documentId);
+        if (!doc || doc.deletedAt) continue;
+        let best: { page: number; text: string; score: number } | null = null;
+        for (const p of state.attachmentTexts.get(a.sha256)?.pages ?? []) {
+          const words = tokens(p.text);
+          const counts = terms.map((t) => words.filter((w) => w.startsWith(t)).length);
+          if (counts.some((n) => n === 0)) continue;
+          const score = -counts.reduce((sum, n) => sum + n, 0);
+          if (!best || score < best.score) best = { page: p.page, text: p.text, score };
+        }
+        if (!best) continue;
+        fileHits.push({
+          id: doc.id,
+          title: doc.title,
+          snippet: snippet(best.text, terms),
+          score: best.score,
+          attachment: { id: a.id, filename: a.filename, page: best.page },
+        });
+      }
+      if (hits.length > 0) {
+        return [...hits, ...fileHits].sort((a, b) => a.score - b.score).slice(0, limit);
+      }
       // Nothing matched: titles close to the query, scored after any real match would be.
       const grams = queryTrigrams(query);
-      const similar: Array<{ hit: SearchHit; length: number }> = [];
+      const similar: Array<{ hit: SearchHit; length: number }> = fileHits.map((hit) => ({
+        hit,
+        length: 0,
+      }));
       for (const doc of state.docs.values()) {
         if (doc.workspaceId !== workspaceId || doc.deletedAt) continue;
         const similarity = titleSimilarity(grams, doc.title);

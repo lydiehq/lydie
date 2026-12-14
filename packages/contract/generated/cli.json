@@ -548,7 +548,7 @@
       ],
       "operation": "doc.search",
       "summary": "Search documents",
-      "description": "Full-text search over titles and bodies. Words are matched as prefixes; all words must match. A title equal to the query comes first. When nothing matches, titles similar to the query (sharing most of its letter trigrams, so typos still find them) are returned instead, without <mark> highlights.",
+      "description": "Full-text search over titles, bodies and the text inside attached PDFs. Words are matched as prefixes; all words must match. A title equal to the query comes first. When nothing matches, titles similar to the query (sharing most of its letter trigrams, so typos still find them) are returned instead, without <mark> highlights.",
       "readOnly": true,
       "destructive": false,
       "args": [
@@ -576,6 +576,15 @@
           "required": false,
           "nullable": false,
           "default": 20
+        },
+        {
+          "key": "files",
+          "name": "files",
+          "type": "boolean",
+          "required": false,
+          "nullable": false,
+          "description": "Also search the text inside attached files.",
+          "default": true
         }
       ]
     },
@@ -999,6 +1008,45 @@
         }
       ],
       "flags": []
+    },
+    {
+      "command": [
+        "attachment",
+        "text"
+      ],
+      "operation": "attachment.getText",
+      "summary": "Read the text in an attachment",
+      "description": "The text inside a file, page by page: what a PDF carries, and what was recognised in pictures and scans where the app can.",
+      "readOnly": true,
+      "destructive": false,
+      "args": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "description": "UUID (lowercase, with hyphens)."
+        }
+      ],
+      "flags": [
+        {
+          "key": "fromPage",
+          "name": "from-page",
+          "type": "integer",
+          "required": false,
+          "nullable": false,
+          "default": 1
+        },
+        {
+          "key": "toPage",
+          "name": "to-page",
+          "type": "integer",
+          "required": false,
+          "nullable": false,
+          "description": "Inclusive. Default: the last page."
+        }
+      ]
     },
     {
       "command": [

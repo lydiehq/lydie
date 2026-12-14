@@ -38,6 +38,7 @@ import { ServiceRegistry } from "./services.ts";
 import { ShortcutRegistry } from "./shortcuts.ts";
 import { spellCheckerLanguages } from "./spellcheck.ts";
 import { StateStore } from "./state-store.ts";
+import { findRecognizer } from "./text-recognition.ts";
 import { loadTrackpad } from "./trackpad.ts";
 import { createTray } from "./tray.ts";
 import { createUpdater } from "./updater.ts";
@@ -237,8 +238,12 @@ async function start() {
   const store = new StateStore(join(app.getPath("userData"), "state.json"));
   const secrets = new SecretStore(join(app.getPath("userData"), "secrets.json"));
   const services = new ServiceRegistry();
+  // LYDIE_TEXT_RECOGNITION=off: no recognition in the main process (windows read PDFs' own text).
+  const recognizer =
+    process.env.LYDIE_TEXT_RECOGNITION === "off" ? async () => null : findRecognizer(mainDir);
   // Hosted workspaces: the session (token in the keychain) and their synced databases.
   const hosted = new HostedManager({
+    recognizer,
     dataDir: app.getPath("userData"),
     apiUrl,
     secrets,
@@ -266,6 +271,7 @@ async function start() {
     mcp: (vault) => createMcpControl(vault, { dataDir: app.getPath("userData") }),
     exports: (folder) => saveExportDialog(basename(folder)),
     extractWorker: () => new Worker(extractWorkerPath),
+    recognizer,
   });
 
   const updater = createUpdater((state) => windows?.broadcast("updater:state", state));

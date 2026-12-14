@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { defineOperation, defineQuery } from "../define.ts";
-import { Attachment, Uuid, WorkspaceId } from "../entities.ts";
+import { Attachment, AttachmentText, Uuid, WorkspaceId } from "../entities.ts";
 
 export const attachmentCreate = defineOperation({
   id: "attachment.create",
@@ -91,6 +91,23 @@ export const attachmentGet = defineQuery({
   rest: { method: "GET", path: "/attachments/{id}" },
   mcp: { name: "get_attachment", title: "Get attachment" },
   cli: { command: ["attachment", "get"], args: ["id"] },
+});
+
+export const attachmentGetText = defineQuery({
+  id: "attachment.getText",
+  summary: "Read the text in an attachment",
+  description:
+    "The text inside a file, page by page: what a PDF carries, and what was recognised in pictures and scans where the app can.",
+  input: z.object({
+    id: Uuid,
+    fromPage: z.number().int().min(1).default(1),
+    toPage: z.number().int().min(1).optional().describe("Inclusive. Default: the last page."),
+  }),
+  output: AttachmentText,
+  scopes: ["docs:read"],
+  rest: { method: "GET", path: "/attachments/{id}/text" },
+  mcp: { name: "get_attachment_text", title: "Read attachment text" },
+  cli: { command: ["attachment", "text"], args: ["id"] },
 });
 
 export const attachmentList = defineQuery({

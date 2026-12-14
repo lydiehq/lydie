@@ -39,6 +39,24 @@ export type { PropertyLink } from "./property-links.ts";
 export { placeKey } from "./position.ts";
 export type { Placement } from "./position.ts";
 export { addAttachment, sha256Hex } from "./attachments.ts";
+export {
+  attachmentTextSource,
+  createPdfTextRecognizer,
+  indexAttachmentTexts,
+  isPdf,
+  keepAttachmentTexts,
+  pdfPageText,
+} from "./attachment-text.ts";
+export type {
+  AttachmentTextSource,
+  IndexAttachmentTextsOptions,
+  IndexAttachmentTextsResult,
+  KeepAttachmentTextsOptions,
+  OpenPdf,
+  PdfTextDocument,
+  RecognizedText,
+  TextRecognizer,
+} from "./attachment-text.ts";
 export { BLOB_GRACE_MS, collectBlobs, scheduleBlobCollection } from "./blob-gc.ts";
 export type { CollectBlobsOptions, CollectBlobsResult } from "./blob-gc.ts";
 export { createGettingStarted } from "./getting-started.ts";

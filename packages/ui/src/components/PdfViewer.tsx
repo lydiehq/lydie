@@ -17,6 +17,8 @@ export type PdfViewerProps = {
   label: string;
   // The page to show first (1-based).
   initialPage?: number | null;
+  // Take the height of the box it is in (a flex column) instead of at most 640 px.
+  fill?: boolean;
   className?: string;
 };
 
@@ -25,7 +27,7 @@ type Loaded = { doc: PDFDocumentProxy; ratio: number };
 // Room around the viewport in which pages are drawn ahead of scrolling to them.
 const AHEAD = "600px 0px";
 
-export function PdfViewer({ data, label, initialPage, className }: PdfViewerProps) {
+export function PdfViewer({ data, label, initialPage, fill, className }: PdfViewerProps) {
   const [state, setState] = useState<Loaded | { error: string } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const pages = useRef<(HTMLDivElement | null)[]>([]);
@@ -92,12 +94,15 @@ export function PdfViewer({ data, label, initialPage, className }: PdfViewerProp
       aria-label={label}
       data-testid="pdf-viewer"
       data-pages={loaded?.doc.numPages}
-      className={twMerge("relative", className)}
+      className={twMerge("relative", fill && "flex min-h-0 grow flex-col", className)}
     >
       <div
         ref={scroller}
         onScroll={onScroll}
-        className="flex max-h-[640px] min-h-40 flex-col items-center gap-3 overflow-y-auto bg-gray-950/4 p-3"
+        className={twMerge(
+          "flex min-h-40 flex-col items-center gap-3 overflow-y-auto bg-gray-950/4 p-3",
+          fill ? "min-h-0 grow" : "max-h-[640px]",
+        )}
       >
         {state && "error" in state ? (
           <p className="self-stretch py-6 text-center text-sm text-gray-500">

@@ -291,6 +291,14 @@ export async function createRemoteBackend(
       async read(id) {
         return unwrap(await client.request("attachmentRead", { id }))?.data ?? null;
       },
+      texts: {
+        pending: async (pendingOptions) =>
+          unwrap(await client.request("attachmentTextPending", pendingOptions)),
+        bytes: async (sha256) => unwrap(await client.request("attachmentTextBytes", { sha256 })),
+        put: async (record) => {
+          unwrap(await client.request("attachmentTextPut", { record }));
+        },
+      },
     },
     layouts: {
       load: async (id) => unwrap(await client.request("layoutLoad", { id })),

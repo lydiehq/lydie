@@ -40,6 +40,22 @@ export const ABOUT = {
 };
 
 export async function compose(options: ComposeOptions = {}): Promise<Composition> {
+  const composition = await composeShell(options);
+  // Its own chunk, loaded once the first screen has had its turn.
+  if (!options.benchmark) {
+    const idle =
+      (globalThis as { requestIdleCallback?: (fn: () => void) => void }).requestIdleCallback ??
+      ((fn: () => void) => setTimeout(fn, 1000));
+    idle(() => {
+      void import("./attachment-texts.ts")
+        .then(({ indexAttachmentTexts }) => indexAttachmentTexts(composition.backend))
+        .catch(console.error);
+    });
+  }
+  return composition;
+}
+
+async function composeShell(options: ComposeOptions): Promise<Composition> {
   const injected = getInjectedPlatform();
   if (injected?.services) {
     const { composeDesktop } = await import("./compose-desktop.ts");

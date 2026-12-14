@@ -259,6 +259,15 @@ export function toSearchHit(row: Row): SearchHit {
     title: String(row.title),
     snippet: typeof row.snippet === "string" ? row.snippet : "",
     score: Number(row.score),
+    ...(typeof row.attachment_id === "string"
+      ? {
+          attachment: {
+            id: row.attachment_id,
+            filename: String(row.attachment_filename),
+            page: Number(row.attachment_page),
+          },
+        }
+      : {}),
   };
 }
 

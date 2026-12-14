@@ -617,3 +617,34 @@ hosted core (which runs these handlers).
 - Undo: every mutation is `"inverse"`; aspects `body`, `anchor`, `resolved` (`history.ts`).
 - Edit threads (`kind: "edit"`) are left over from earlier versions, which marked what an agent
   wrote. Nothing records them any more; `openThreads` and `thread.list` leave them out.
+
+## Attachment text (`attachment-text.ts`, LYD-587)
+
+Search finds the text inside files, and `attachment.getText` returns it by page. The text is a
+record per SHA-256 (`AttachmentTextRecord` in the contract: status, source, the engine that read
+it, pages), so files that share bytes share it and it never goes stale. It is derived: nothing
+about it is journaled, queued for upload or published.
+
+- Ports: `attachmentTexts?` on `DbRead`/`DbTx`: `get(sha256)`, `pending(workspaceId, { after?,
+limit })` (bytes of live attachments with no record, by SHA-256), `put(record)`. Without it
+  `attachment.getText` is "not supported by this backend" (the hosted core, until it reads files).
+- `Search.query({ files: true })` adds hits with `attachment: { id, filename, page }`: one per
+  attachment of a live document, from its best page, `id` and `title` being that document's. Off
+  by default at the port; `doc.search` asks for it unless `files: false`.
+- `indexAttachmentTexts(source, recognizer, { signal?, batchSize?, maxBytes? })` reads every
+  pending file a `TextRecognizer` accepts, one at a time. A file that cannot be read gets a
+  `status: "none"` record with the error, so it is not tried on every run; bytes that are not on
+  the device are skipped and tried next time. `attachmentTextSource({ db, blob }, workspaceId)`
+  is the source over ports; a window's backend is another (`Backend.attachments.texts`).
+- `createPdfTextRecognizer(openPdf, version)` reads a PDF's own text through the parts of pdf.js
+  it is handed (`PdfTextDocument`); the runtime does not depend on pdf.js. Scanned pages come
+  back empty. An OCR engine is another `TextRecognizer` (the desktop's Vision helper, LYD-588).
+- A recognizer may name engines it `supersedes` (it reads what they read and more): `pending`
+  then also returns files those engines recorded, once. When it finds nothing or fails on such
+  a file, the earlier text is kept under its name (`source.get`). Recognised pages carry
+  `lines` (text, box as fractions of the page from the top left, confidence), stored for
+  marking matches later.
+- `keepAttachmentTexts(source, recognizer, { onFilesChanged, settleMs?, onError? })` runs the
+  index now and after each change to the files, one run at a time.
+- Also exported as `@lydie/runtime/attachment-text`, for a window that must not load the rest.
+- Tests: `attachment-text.test.ts`.

@@ -52,7 +52,8 @@ beforeAll(async () => {
   app = await electron.launch({
     executablePath: electronBinary,
     args: [mainScript, "--diagnostics", `--open-folder=${folder}`],
-    env: launchEnv({ LYDIE_USER_DATA: join(base, "user-data") }),
+    // Off: this suite hands the main process text the way a window does.
+    env: launchEnv({ LYDIE_USER_DATA: join(base, "user-data"), LYDIE_TEXT_RECOGNITION: "off" }),
   });
   page = await app.firstWindow();
   await page.getByTestId("files").waitFor();
@@ -104,6 +105,92 @@ describe("vault in the main process", () => {
     expect(await readFile(join(folder, "Projects/Plan.md"), "utf8")).toBe(
       "---\nstatus: done\n---\nThe plan.\n",
     );
+  });
+
+  it("takes the text a window read from a file, and search finds it", async () => {
+    const request = async <T>(method: string, input: unknown): Promise<T> => {
+      const result = (await page.evaluate(
+        ([method, input]) =>
+          window.lydiePlatform.services!.request("lydie-backend", method as never, input as never),
+        [method, input] as const,
+      )) as Result<T>;
+      if (!result.ok) throw new Error(`${method}: ${result.error.message}`);
+      return result.value;
+    };
+    const home = (
+      await execute<{ entries: { id: string; title: string }[] }>("doc.listTree", { workspaceId })
+    ).entries.find((e) => e.title === "Home")!;
+    // The bytes are made in the page: they cross to the main process as a Uint8Array.
+    const added = (await page.evaluate(
+      ([workspaceId, documentId]) =>
+        window.lydiePlatform.services!.request("lydie-backend", "attachmentAdd", {
+          input: {
+            workspaceId,
+            documentId,
+            filename: "manual.pdf",
+            contentType: "application/pdf",
+            data: new TextEncoder().encode("not really a PDF"),
+          },
+        }),
+      [workspaceId, home.id] as const,
+    )) as Result<{ id: string; sha256: string }>;
+    if (!added.ok) throw new Error(added.error.message);
+    const file = added.value;
+
+    const pending = await request<{ sha256: string; contentType: string; filename: string }[]>(
+      "attachmentTextPending",
+      {
+        limit: 10,
+      },
+    );
+    expect(pending).toEqual([
+      { sha256: file.sha256, contentType: "application/pdf", filename: "manual.pdf" },
+    ]);
+    const length = await page.evaluate(async (sha256) => {
+      const result = (await window.lydiePlatform.services!.request(
+        "lydie-backend",
+        "attachmentTextBytes",
+        { sha256 },
+      )) as { ok: boolean; value: Uint8Array | null };
+      return result.ok && result.value instanceof Uint8Array ? result.value.byteLength : -1;
+    }, file.sha256);
+    expect(length).toBe(16);
+
+    await request("attachmentTextPut", {
+      record: {
+        sha256: file.sha256,
+        status: "ready",
+        source: "text-layer",
+        engine: "test",
+        engineVersion: "1",
+        pages: [
+          { page: 1, text: "Mounting the radiator" },
+          { page: 2, text: "Bleeding the valve" },
+        ],
+        error: null,
+        updatedAt: new Date().toISOString(),
+      },
+    });
+    expect(await request("attachmentTextPending", { limit: 10 })).toEqual([]);
+
+    const { hits } = await execute<{
+      hits: { id: string; title: string; attachment?: { filename: string; page: number } }[];
+    }>("doc.search", { workspaceId, query: "bleeding" });
+    expect(hits).toEqual([
+      expect.objectContaining({
+        id: home.id,
+        title: "Home",
+        attachment: { id: file.id, filename: "manual.pdf", page: 2 },
+      }),
+    ]);
+    const text = await execute<{ status: string; pages: { page: number; text: string }[] }>(
+      "attachment.getText",
+      { id: file.id, fromPage: 2 },
+    );
+    expect(text).toMatchObject({
+      status: "ready",
+      pages: [{ page: 2, text: "Bleeding the valve" }],
+    });
   });
 
   it("keeps the id when a file is renamed on disk", async () => {

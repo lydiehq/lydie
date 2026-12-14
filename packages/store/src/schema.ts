@@ -344,4 +344,6 @@ export const PLAIN_TABLES = [
   "doc_conflicts",
   "device_layouts",
   "document_versions",
+  "attachment_texts",
+  "attachment_text_pages",
 ] as const;

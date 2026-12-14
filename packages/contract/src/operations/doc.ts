@@ -380,7 +380,8 @@ export const docSearch = defineQuery({
   id: "doc.search",
   summary: "Search documents",
   description:
-    "Full-text search over titles and bodies. Words are matched as prefixes; all words must match. " +
+    "Full-text search over titles, bodies and the text inside attached PDFs. Words are matched " +
+    "as prefixes; all words must match. " +
     "A title equal to the query comes first. When nothing matches, titles similar to the query " +
     "(sharing most of its letter trigrams, so typos still find them) are returned instead, " +
     "without <mark> highlights.",
@@ -388,6 +389,7 @@ export const docSearch = defineQuery({
     workspaceId: WorkspaceId,
     query: z.string().trim().min(1).max(500),
     limit: z.number().int().min(1).max(50).default(20),
+    files: z.boolean().default(true).describe("Also search the text inside attached files."),
   }),
   output: z.object({ hits: z.array(SearchHit) }),
   scopes: ["docs:read"],

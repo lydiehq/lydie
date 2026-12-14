@@ -234,6 +234,14 @@ export const SearchHit = z
     title: z.string(),
     snippet: z.string().describe("Matching excerpt; matches are wrapped in <mark></mark>."),
     score: z.number().describe("Lower is better (bm25)."),
+    attachment: z
+      .object({
+        id: Uuid,
+        filename: z.string(),
+        page: z.number().int().min(1),
+      })
+      .optional()
+      .describe("The match is inside this file of the document, on this page."),
   })
   .meta({ id: "SearchHit" });
 export type SearchHit = z.infer<typeof SearchHit>;
@@ -292,6 +300,8 @@ export const DocumentVersion = z
   .meta({ id: "DocumentVersion" });
 export type DocumentVersion = z.infer<typeof DocumentVersion>;
 
+const Sha256 = z.string().regex(/^[0-9a-f]{64}$/, "Expected a lowercase hex SHA-256");
+
 // Bytes live in the Blob port under `sha256`; this is the metadata row. Mirrors the core's
 // `attachments` table (filename, content_type, size, sha256).
 export const Attachment = z
@@ -302,7 +312,7 @@ export const Attachment = z
     filename: z.string().trim().min(1).max(255),
     contentType: z.string().min(1).max(255),
     size: z.number().int().min(0),
-    sha256: z.string().regex(/^[0-9a-f]{64}$/, "Expected a lowercase hex SHA-256"),
+    sha256: Sha256,
     createdAt: Timestamp,
     updatedAt: Timestamp,
     deletedAt: Timestamp.nullable(),
@@ -310,6 +320,62 @@ export const Attachment = z
   })
   .meta({ id: "Attachment" });
 export type Attachment = z.infer<typeof Attachment>;
+
+// The text read from an attachment's bytes (a PDF's text layer; recognised text later), kept
+// per SHA-256: attachments that share bytes share it.
+export const AttachmentText = z
+  .object({
+    attachmentId: Uuid,
+    status: z
+      .enum(["ready", "pending", "none"])
+      .describe("pending: not read yet. none: the file has no text that can be read."),
+    source: z
+      .enum(["text-layer", "ocr"])
+      .nullable()
+      .describe("text-layer: text the file carries. ocr: recognised from its pixels."),
+    pageCount: z.number().int().min(0).describe("Pages with text, whatever range was asked for."),
+    pages: z.array(
+      z.object({
+        page: z.number().int().min(1),
+        text: z.string(),
+      }),
+    ),
+  })
+  .meta({ id: "AttachmentText" });
+export type AttachmentText = z.infer<typeof AttachmentText>;
+
+export const AttachmentTextLine = z.object({
+  text: z.string(),
+  box: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+  confidence: z.number().min(0).max(1).optional(),
+});
+export type AttachmentTextLine = z.infer<typeof AttachmentTextLine>;
+
+// What a store keeps per SHA-256, and what a reader hands it. Derived from the bytes: whoever
+// fills it can read it again.
+export const AttachmentTextRecord = z.object({
+  sha256: Sha256,
+  // none: looked at, and there is nothing to read (or reading failed: `error`).
+  status: z.enum(["ready", "none"]),
+  source: z.enum(["text-layer", "ocr"]).nullable(),
+  // What read it, so a better reader can tell which records to read again.
+  engine: z.string().min(1).max(100),
+  engineVersion: z.string().max(100),
+  pages: z.array(
+    z.object({
+      page: z.number().int().min(1),
+      text: z.string(),
+      // Where recognised text is on the page, for marking a match: each line's box as fractions
+      // of the page, [x, y, width, height] from the top left. Text a file carries has none.
+      lines: z.array(AttachmentTextLine).optional(),
+    }),
+  ),
+  error: z.string().nullable(),
+  updatedAt: Timestamp,
+});
+export type AttachmentTextRecord = z.infer<typeof AttachmentTextRecord>;
+
+export type PendingAttachmentText = { sha256: string; contentType: string; filename: string };
 
 export const TrashItem = z
   .object({

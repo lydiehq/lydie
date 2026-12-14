@@ -22,6 +22,7 @@ export * from "./components/Menu";
 export * from "./components/Modal";
 export * from "./components/NumberField";
 export * from "./components/PdfViewer";
+export { loadPdfJs } from "./components/pdf/load-pdf";
 export * from "./components/PickerDialog";
 export * from "./components/PickerTab";
 export * from "./components/Popover";

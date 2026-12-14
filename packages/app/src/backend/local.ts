@@ -19,7 +19,13 @@ import type {
   LiveState,
   OperationOptions,
 } from "@lydie/plugin-api";
-import { addAttachment, BLOB_GRACE_MS, scheduleBlobCollection, uuid } from "@lydie/runtime";
+import {
+  addAttachment,
+  attachmentTextSource,
+  BLOB_GRACE_MS,
+  scheduleBlobCollection,
+  uuid,
+} from "@lydie/runtime";
 import type { Blob as BlobPort, Events, Runtime } from "@lydie/runtime";
 import { queries } from "@lydie/store";
 import type { LiveQuery, Store, StoreQuery } from "@lydie/store";
@@ -59,6 +65,9 @@ export type LocalBackendOptions = {
   };
   // Hosted mode: a URL for attachment bytes that are not on this device yet.
   resolveRemoteUrl?: (attachmentId: string) => Promise<string | null>;
+  // false: the host reads the text inside files itself (the desktop's text recognition), so its
+  // windows are not asked to (`attachments.texts` is left out).
+  windowsReadText?: boolean;
 };
 
 // The in-process backend has two extras the transport needs.
@@ -156,7 +165,10 @@ const storeQueries: StoreBacked = {
   "doc.recent": (p) =>
     queries.recent(p.workspaceId, p.limit === undefined ? {} : { limit: p.limit }),
   "doc.search": (p) =>
-    queries.search(p.workspaceId, p.text, p.limit === undefined ? {} : { limit: p.limit }),
+    queries.search(p.workspaceId, p.text, {
+      ...(p.limit === undefined ? {} : { limit: p.limit }),
+      ...(p.files ? { files: true } : {}),
+    }),
   "doc.withValue": (p) => queries.pagesWithValue(p.workspaceId, p.key, p.value),
   "doc.backlinks": (p) => queries.backlinks(p.id),
   // With the targets' page icons, which editors draw on wiki links (`target.icon`).
@@ -504,6 +516,14 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
       async read(id) {
         return (await backend.readAttachment(id))?.data ?? null;
       },
+      ...(options.blob && options.windowsReadText !== false
+        ? {
+            texts: attachmentTextSource(
+              { db: store.ports.db, blob: options.blob },
+              info.workspaceId,
+            ),
+          }
+        : {}),
     },
     remoteAttachmentUrl: async (id) =>
       options.resolveRemoteUrl ? options.resolveRemoteUrl(id) : null,

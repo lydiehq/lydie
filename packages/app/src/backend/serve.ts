@@ -142,6 +142,15 @@ export function serveBackend(
         result(() => backend.attachments.add(input, opOptions)),
       attachmentRead: ({ id }) => result(() => backend.readAttachment(id)),
       attachmentRemoteUrl: ({ id }) => result(() => backend.remoteAttachmentUrl(id)),
+      attachmentTextPending: (options) =>
+        result(async () => (await backend.attachments.texts?.pending(options)) ?? []),
+      attachmentTextBytes: ({ sha256 }) =>
+        result(async () => (await backend.attachments.texts?.bytes(sha256)) ?? null),
+      attachmentTextPut: ({ record }) =>
+        result(async () => {
+          await backend.attachments.texts?.put(record);
+          return null;
+        }),
       dismissRejected: ({ operationIds }) => {
         backend.status.dismissRejected?.(operationIds);
         return null;

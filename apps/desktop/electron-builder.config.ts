@@ -104,6 +104,8 @@ const config: Configuration = {
     "out/preload/**",
     // The trackpad addon (scripts/build-native.ts; macOS, universal). Unpacked as a *.node.
     "native/build/trackpad.node",
+    // The text recognition helper (native/ocr.swift; macOS). Unpacked: it is run, not loaded.
+    "native/build/lydie-ocr",
     "!**/*.map",
     // Build inputs of better-sqlite3 (it ships prebuilds): sources and node-addon-api.
     "!node_modules/better-sqlite3/{deps,src,docs,node_modules}/**",
@@ -142,6 +144,7 @@ const config: Configuration = {
     "node_modules/better-sqlite3/**",
     "node_modules/@parcel/watcher*/**",
     "**/*.node",
+    "native/build/lydie-ocr",
   ],
   // @parcel/watcher ships N-API prebuilds that work in Electron without a rebuild.
   npmRebuild: false,

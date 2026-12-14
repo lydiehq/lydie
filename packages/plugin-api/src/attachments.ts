@@ -24,6 +24,41 @@ function attachmentsByName(list: readonly Attachment[]): ReadonlyMap<string, Att
 
 const LOADING = Symbol("loading");
 
+// A file's own page: "/file/<attachment id>", and "/file/<id>/<page>" for a page of a PDF.
+export function filePath(attachmentId: string, page?: number | null): string {
+  return page && page > 1 ? `/file/${attachmentId}/${page}` : `/file/${attachmentId}`;
+}
+
+export function parseFilePath(path: string): { id: string; page: number | null } | null {
+  const match = /^\/file\/([0-9a-f-]{36})(?:\/(\d{1,6}))?$/.exec(path);
+  if (!match) return null;
+  return { id: match[1]!, page: match[2] ? Number(match[2]) : null };
+}
+
+const byId = new WeakMap<readonly Attachment[], ReadonlyMap<string, Attachment>>();
+
+// The live attachment with an id (null: none, or in the trash). Renders only when it changes.
+export function useAttachment(id: string | null): {
+  attachment: Attachment | null;
+  isLoading: boolean;
+} {
+  const workspace = useWorkspace();
+  const found = useQuerySelect(
+    "attachment.list",
+    id ? { workspaceId: workspace.workspaceId } : null,
+    (state) => {
+      if (state.isLoading) return LOADING;
+      if (!id) return null;
+      let map = byId.get(state.data);
+      if (!map) byId.set(state.data, (map = new Map(state.data.map((a) => [a.id, a]))));
+      return map.get(id) ?? null;
+    },
+  );
+  return found === LOADING
+    ? { attachment: null, isLoading: true }
+    : { attachment: found, isLoading: false };
+}
+
 // The attachment a file name (or a path ending in one) refers to, matched case-insensitively.
 // Renders only when that attachment changes, not on every upload. `filename` null: none asked.
 export function useAttachmentNamed(filename: string | null): {
