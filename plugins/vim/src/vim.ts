@@ -52,6 +52,9 @@ export type VimState = {
   pending: string;
   // What the last `:` command had to say.
   message: string;
+  // How many times the cursor moved without Vim (a click, an arrow key): a command half typed
+  // before such a move is dropped.
+  moves: number;
 };
 
 export const vimKey = new PluginKey<VimState>("vim");
@@ -62,6 +65,7 @@ export const INITIAL: VimState = {
   insertStart: null,
   pending: "",
   message: "",
+  moves: 0,
 };
 
 export function applyVim(tr: Transaction, value: VimState, next: EditorState): VimState {
@@ -78,11 +82,25 @@ export function applyVim(tr: Transaction, value: VimState, next: EditorState): V
   }
   const patch = tr.getMeta(vimKey) as Partial<VimState> | undefined;
   if (patch) return { ...state, ...patch };
-  // The selection changed some other way (a click, Shift+Arrow): a visual mode follows it.
+  if (tr.selectionSet && !tr.docChanged) {
+    state = { ...state, moves: state.moves + 1, pending: "" };
+    // What `.` types again is what was typed after the cursor last moved.
+    if (state.mode === "insert") return { ...state, insertStart: next.selection.head };
+  }
+  // The selection changed some other way (a click, Shift+Arrow, a paste over it): a visual mode
+  // follows it.
+  if (state.mode === "normal") {
+    if (tr.selectionSet && !next.selection.empty && selectsText(next)) {
+      return { ...state, mode: "visual" };
+    }
+    return state;
+  }
   const visual = state.mode === "visual" || state.mode === "visual-line";
-  if (visual && tr.selectionSet && !tr.docChanged) {
+  if (visual && (tr.selectionSet || tr.docChanged)) {
     if (next.selection.empty) return { ...state, mode: "normal", lines: null };
-    if (state.mode === "visual-line") return { ...state, mode: "visual", lines: null };
+    if (state.mode === "visual-line" && tr.selectionSet && !tr.docChanged) {
+      return { ...state, mode: "visual", lines: null };
+    }
   }
   return state;
 }
@@ -95,12 +113,8 @@ const selectsText = (state: EditorState) => {
   );
 };
 
-// The mode keys are read in: text selected with the mouse in normal mode is a visual selection.
 export function modeOf(state: EditorState): Mode {
-  const value = vimKey.getState(state);
-  if (!value) return "insert";
-  if (value.mode === "normal" && !state.selection.empty && selectsText(state)) return "visual";
-  return value.mode;
+  return vimKey.getState(state)?.mode ?? "insert";
 }
 
 // Where the block cursor is drawn in normal mode: the cell under it, or an empty line's start.
@@ -166,14 +180,46 @@ type Operator = "d" | "c" | "y" | ">" | "<";
 
 type Range = { from: number; to: number; linewise: boolean };
 
+// A key that waits for the next one.
+type Wait =
+  | { kind: "find"; find: CharFind["kind"] }
+  | { kind: "replace" }
+  | { kind: "object"; around: boolean }
+  | { kind: "g" }
+  | { kind: "z" }
+  // The `:` line being typed, without the colon.
+  | { kind: "command"; text: string };
+
+const waitKeys = (wait: Wait | null): string => {
+  if (!wait) return "";
+  switch (wait.kind) {
+    case "find":
+      return wait.find;
+    case "replace":
+      return "r";
+    case "object":
+      return wait.around ? "a" : "i";
+    case "command":
+      return `:${wait.text}`;
+    default:
+      return wait.kind;
+  }
+};
+
+const waitFor = (key: string): Wait | null => {
+  if (key === "g" || key === "z") return { kind: key };
+  if (key === "f" || key === "F" || key === "t" || key === "T") return { kind: "find", find: key };
+  if (key === "i" || key === "a") return { kind: "object", around: key === "a" };
+  return null;
+};
+
 const MOTIONS = new Set(["Backspace", "Enter", "gg"].concat("hl 0^$wWbBeE%jk+-G{}".split("")));
 const OPERATORS = "dcy<>";
 
 export class Vim {
   private count = "";
   private op: { key: Operator; count: number | null } | null = null;
-  // A key that waits for another: g, z, f/F/t/T and r (a character), i/a (a text object).
-  private prefix = "";
+  private wait: Wait | null = null;
   private keys: KeyPress[] = [];
   // The column vertical moves keep to: a screen x with layout, a cell index without.
   private goal: number | null = null;
@@ -182,13 +228,13 @@ export class Vim {
   private awaitInsert = false;
   // Commands on a visual selection are not what `.` repeats.
   private inVisual = false;
-  // The `:` line being typed, without the colon.
-  private command = "";
   private message = "";
   // The keys so far of a mapping that needs more, and when the last one came.
   private held: KeyPress[] = [];
   private heldAt = 0;
   private depth = 0;
+  // `VimState.moves` when the last key was done.
+  private moves = 0;
 
   constructor(
     private host: VimHost,
@@ -201,6 +247,27 @@ export class Vim {
 
   // True when the key was Vim's: the editor must not act on it as well.
   key(press: KeyPress): boolean {
+    this.catchUp();
+    try {
+      return this.take(press);
+    } finally {
+      this.seen();
+    }
+  }
+
+  // The cursor moved without Vim since the last key: what was half typed, and the column j and
+  // k kept to, are from before.
+  private catchUp() {
+    if ((vimKey.getState(this.host.state())?.moves ?? 0) === this.moves) return;
+    this.held = [];
+    this.reset();
+  }
+
+  private seen() {
+    this.moves = vimKey.getState(this.host.state())?.moves ?? 0;
+  }
+
+  private take(press: KeyPress): boolean {
     const config = this.host.config();
     const now = this.host.now();
     if (now - this.heldAt > config.timeoutlen) this.settle();
@@ -227,7 +294,7 @@ export class Vim {
     }
     if (this.held.length === 0) return this.raw(press);
     this.settle();
-    return this.key(press);
+    return this.take(press);
   }
 
   // The held keys turned out not to start a longer mapping: they are a shorter one, or themselves.
@@ -243,14 +310,14 @@ export class Vim {
     }
     if (exact) return this.run(exact);
     this.raw(held[0]!);
-    for (const press of held.slice(1)) this.key(press);
+    for (const press of held.slice(1)) this.take(press);
   }
 
   private mapMode(): MapMode | null {
     const mode = this.mode();
     if (mode === "insert") return "i";
     // A key that waits for a character (f, r, the : line) takes it as typed.
-    if (this.prefix !== "") return null;
+    if (this.wait) return null;
     if (mode !== "normal") return "v";
     return this.op ? "o" : "n";
   }
@@ -273,7 +340,7 @@ export class Vim {
     this.depth++;
     try {
       for (const press of map.rhs) {
-        if (map.remap) this.key(press);
+        if (map.remap) this.take(press);
         else this.feed(press);
       }
     } finally {
@@ -283,7 +350,7 @@ export class Vim {
 
   // A key from a mapping, which the editor never sees: insert mode's text is typed here.
   private feed(press: KeyPress) {
-    if (press.key === "Escape") return void this.escape();
+    if (press.key === "Escape") return void this.leave();
     if (this.raw(press) || press.ctrl || !isChar(press.key)) return;
     const state = this.host.state();
     if (modeOf(state) === "insert") this.host.dispatch(state.tr.insertText(press.key));
@@ -294,11 +361,11 @@ export class Vim {
     const escape =
       press.key === "Escape" ||
       (press.ctrl === true && (press.key === "[" || (this.host.mac && press.key === "c")));
-    if (mode === "insert") return escape && press.key !== "Escape" ? this.escape() : false;
+    if (mode === "insert") return escape && press.key !== "Escape" ? this.leave() : false;
     this.message = "";
-    if (escape) return this.escape();
-    if (this.prefix === ":") {
-      this.commandKey(press);
+    if (escape) return this.leave();
+    if (this.wait?.kind === "command") {
+      this.commandKey(this.wait, press);
       this.showPending();
       return true;
     }
@@ -318,10 +385,19 @@ export class Vim {
   // Escape. Insert mode ends; a half-typed command or a selection is dropped. False when there
   // was nothing to leave.
   escape(): boolean {
+    this.catchUp();
+    try {
+      return this.leave();
+    } finally {
+      this.seen();
+    }
+  }
+
+  private leave(): boolean {
     const mode = this.mode();
     if (mode === "insert") return this.leaveInsert();
     const pending =
-      this.count !== "" || this.op !== null || this.prefix !== "" || this.held.length > 0;
+      this.count !== "" || this.op !== null || this.wait !== null || this.held.length > 0;
     this.held = [];
     this.reset();
     if (mode === "normal") {
@@ -334,18 +410,17 @@ export class Vim {
     return true;
   }
 
-  private commandKey(press: KeyPress) {
+  private commandKey(wait: Wait & { kind: "command" }, press: KeyPress) {
     if (press.key === "Enter") {
-      const command = this.command.trim();
       this.done();
-      return this.ex(command);
+      return this.ex(wait.text.trim());
     }
     if (press.key === "Backspace") {
-      if (this.command === "") return this.done();
-      this.command = this.command.slice(0, -1);
+      if (wait.text === "") return this.done();
+      wait.text = wait.text.slice(0, -1);
       return;
     }
-    if (!press.ctrl && isChar(press.key)) this.command += press.key;
+    if (!press.ctrl && isChar(press.key)) wait.text += press.key;
   }
 
   private ex(command: string) {
@@ -377,10 +452,9 @@ export class Vim {
   }
 
   private reset() {
-    this.command = "";
     this.count = "";
     this.op = null;
-    this.prefix = "";
+    this.wait = null;
     this.keys = [];
     if (!this.keepGoal) this.goal = null;
     this.keepGoal = false;
@@ -397,7 +471,7 @@ export class Vim {
 
   private showPending() {
     const state = this.host.state();
-    const pending = `${this.op ? `${this.op.count ?? ""}${this.op.key}` : ""}${this.count}${this.prefix}${this.command}${this.held.map((press) => press.key).join("")}`;
+    const pending = `${this.op ? `${this.op.count ?? ""}${this.op.key}` : ""}${this.count}${waitKeys(this.wait)}${this.held.map((press) => press.key).join("")}`;
     const shown = vimKey.getState(state);
     if (shown?.pending === pending && shown.message === this.message) return;
     this.host.dispatch(state.tr.setMeta(vimKey, { pending, message: this.message }));
@@ -524,49 +598,40 @@ export class Vim {
     const line = lineAt(doc, cursor)!;
     const i = cursorIndex(line, cursor);
 
-    if ("fFtT".includes(this.prefix) && this.prefix) {
-      const find = { kind: this.prefix as CharFind["kind"], ch: key };
-      this.prefix = "";
-      if (!isChar(key)) return this.done();
-      this.shared.lastFind = find;
-      const op = this.op !== null;
-      return this.go(findChar({ doc, pos: cursor, count: this.takeCount(), op }, find), cursor);
-    }
-    if (this.prefix === "r") {
-      const count = this.takeCount() ?? 1;
-      const cells = line.cells.slice(i, i + count);
-      const fits = isChar(key) && cells.length === count;
-      if (!fits || cells.some((cell) => cell.ch === OBJECT)) return this.done();
-      const tr = state.tr;
-      for (const cell of cells.toReversed()) tr.insertText(key, cell.pos, cell.pos + cell.size);
-      this.change(this.normalAt(tr, tr.mapping.map(cells[cells.length - 1]!.pos, -1)));
-      return this.done(true);
-    }
-    if (this.prefix === "i" || this.prefix === "a") {
-      const span = textObject(doc, cursor, this.prefix === "a", key);
-      const op = this.op;
-      if (!span || !op) return this.done();
-      return this.operate(op.key, { ...span, linewise: false }, cursor);
-    }
-    if (this.prefix === "g") {
-      this.prefix = "";
-      if (key === "g") return this.go(this.target("gg", cursor, this.op !== null) ?? null, cursor);
-      if (key === "j" || key === "k")
-        return this.go(this.target(key, cursor, false) ?? null, cursor);
-      return this.done();
-    }
-    if (this.prefix === "z") {
-      const where = ({ z: "center", t: "top", b: "bottom" } as const)[key];
-      if (where) this.host.layout?.reveal(cursor, where);
-      return this.done();
+    const wait = this.wait;
+    if (wait) {
+      this.wait = null;
+      if (wait.kind === "replace") {
+        const count = this.takeCount() ?? 1;
+        const cells = line.cells.slice(i, i + count);
+        const fits = isChar(key) && cells.length === count;
+        if (!fits || cells.some((cell) => cell.ch === OBJECT)) return this.done();
+        const tr = state.tr;
+        for (const cell of cells.toReversed()) tr.insertText(key, cell.pos, cell.pos + cell.size);
+        this.change(this.normalAt(tr, tr.mapping.map(cells[cells.length - 1]!.pos, -1)));
+        return this.done(true);
+      }
+      if (wait.kind === "object") {
+        const span = textObject(doc, cursor, wait.around, key);
+        const op = this.op;
+        if (!span || !op) return this.done();
+        return this.operate(op.key, { ...span, linewise: false }, cursor);
+      }
+      return this.go(this.waited(wait, key, cursor, this.op !== null), cursor);
     }
 
     if (/^[1-9]$/.test(key) || (key === "0" && this.count !== "")) {
       this.count += key;
       return;
     }
-    if (key === "g" || key === "z" || "fFtT".includes(key) || (key === ":" && !this.op)) {
-      this.prefix = key;
+    if (key === ":" && !this.op) {
+      this.wait = { kind: "command", text: "" };
+      return;
+    }
+    const starts = waitFor(key);
+    // `i` and `a` wait for a text object only after an operator.
+    if (starts && (starts.kind !== "object" || this.op)) {
+      this.wait = starts;
       return;
     }
     if (OPERATORS.includes(key)) {
@@ -579,11 +644,6 @@ export class Vim {
       const last = lineSteps(doc, line, 1, (this.takeCount() ?? 1) - 1) ?? line;
       return this.operate(this.op.key, { from: cursor, to: last.from, linewise: true }, cursor);
     }
-    if (this.op && (key === "i" || key === "a")) {
-      this.prefix = key;
-      return;
-    }
-
     if (this.op?.key === "c" && (key === "w" || key === "W") && this.count === "") {
       // `cw` on a word changes to its end, not up to the next word.
       const cell = line.cells[i];
@@ -658,7 +718,7 @@ export class Vim {
       case "J":
         return this.join(line, cursor);
       case "r":
-        this.prefix = "r";
+        this.wait = { kind: "replace" };
         this.count = count === null ? "" : String(count);
         return;
       case "~": {
@@ -695,6 +755,29 @@ export class Vim {
         return this.page(key === "<C-d>" ? 1 : -1, cursor);
       default:
         return this.done();
+    }
+  }
+
+  // Where the key a find, `g` or `z` waited for goes; null for nowhere.
+  private waited(wait: Wait, key: string, pos: number, op: boolean): Target | null {
+    const { doc } = this.host.state();
+    switch (wait.kind) {
+      case "find": {
+        if (!isChar(key)) return null;
+        const find = { kind: wait.find, ch: key };
+        this.shared.lastFind = find;
+        return findChar({ doc, pos, count: this.takeCount(), op }, find);
+      }
+      case "g":
+        if (key === "g") return this.target("gg", pos, op) ?? null;
+        return key === "j" || key === "k" ? (this.target(key, pos, false) ?? null) : null;
+      case "z": {
+        const where = ({ z: "center", t: "top", b: "bottom" } as const)[key];
+        if (where) this.host.layout?.reveal(pos, where);
+        return null;
+      }
+      default:
+        return null;
     }
   }
 
@@ -971,37 +1054,25 @@ export class Vim {
       return this.done();
     };
 
-    if ("fFtT".includes(this.prefix) && this.prefix) {
-      const find = { kind: this.prefix as CharFind["kind"], ch: key };
-      this.prefix = "";
-      if (!isChar(key)) return this.done();
-      this.shared.lastFind = find;
-      return extend(findChar({ doc, pos: head, count: this.takeCount(), op: false }, find));
-    }
-    if (this.prefix === "i" || this.prefix === "a") {
-      const span = textObject(doc, head, this.prefix === "a", key);
-      if (span && span.to > span.from) {
-        this.select(state.tr, span.from, cellBefore(doc, span.to), false);
+    const wait = this.wait;
+    if (wait) {
+      this.wait = null;
+      if (wait.kind === "object") {
+        const span = textObject(doc, head, wait.around, key);
+        if (span && span.to > span.from) {
+          this.select(state.tr, span.from, cellBefore(doc, span.to), false);
+        }
+        return this.done();
       }
-      return this.done();
-    }
-    if (this.prefix === "g") {
-      this.prefix = "";
-      if (key === "g") return extend(this.target("gg", head, false) ?? null);
-      if (key === "j" || key === "k") return extend(this.target(key, head, false) ?? null);
-      return this.done();
-    }
-    if (this.prefix === "z") {
-      const where = ({ z: "center", t: "top", b: "bottom" } as const)[key];
-      if (where) this.host.layout?.reveal(head, where);
-      return this.done();
+      return extend(this.waited(wait, key, head, false));
     }
     if (/^[1-9]$/.test(key) || (key === "0" && this.count !== "")) {
       this.count += key;
       return;
     }
-    if ("gzfFtTia".includes(key)) {
-      this.prefix = key;
+    const starts = waitFor(key);
+    if (starts) {
+      this.wait = starts;
       return;
     }
     // Whole lines are picked a line at a time, not a screen line at a time.

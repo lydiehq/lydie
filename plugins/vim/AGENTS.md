@@ -47,7 +47,9 @@ normal mode draws a block cursor (a decoration) in place of the caret.
   blocks beside the innermost thing around the cursor that takes them.
 - `o` in a list is a new item, in a code block a new line at the same indentation, after a
   heading a paragraph.
-- Text selected with the mouse or Shift+Arrow is a visual selection; a click ends one. With an
+- Text selected with the mouse or Shift+Arrow is a visual selection; a click ends one. A click
+  or an arrow key also drops a half-typed command, and in insert mode starts what `.` types
+  again. With an
   image, an embed or table cells selected there is no cursor: `j k` leave it, `d y` take it,
   `o O` open a line beside it.
 - `:` takes a command line, shown in the indicator: `:w` (nothing to do, pages save as they are
