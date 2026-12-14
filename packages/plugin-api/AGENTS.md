@@ -628,7 +628,10 @@ runImport(app, plan, { onProgress?({ phase, done, total }), signal? }) → Impor
 //   the top level with a number if its title is taken; attachment names get one too. Links are the
 //   page's path from the top ("Notion/Projects/Plan") or its id when the path is not unique or has
 //   [ ] | # ^ / (a collection: `![[<id>.base]]`).
-importTitle, uniqueName, uniqueFileName, linkTargets, resolvePlaceholders   // its pure parts
+//   Titles are cut to 255 characters, property names (the title's too) to 200: an export's are
+//   free text, and a name the collection refuses would stop the import.
+importTitle, importName, uniqueName, uniqueFileName, linkTargets, resolvePlaceholders   // its pure
+//   parts; importName is also for an importer's option names, so values still name their option
 
 importEntries(files, { stripRoot?, keep? }) → ImportEntry[] { path, size, read(), text() }
 //   picked files flattened: zips opened (and zips at their top), hidden paths left out (but
