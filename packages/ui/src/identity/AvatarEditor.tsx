@@ -53,6 +53,7 @@ export function AvatarEditor({
 
   const picked = { scribble, pen, seed };
   const save = async (next: string) => {
+    if (saving) return;
     setSaving(true);
     // The caller says why it failed; then what was picked or drawn stays. (Not `try`: the React
     // Compiler skips a component with a condition inside one.)
@@ -141,9 +142,11 @@ export function AvatarEditor({
                   </Button>
                 </>
               )}
+              {/* Not while saving: a failure then has the picture to stay with. */}
               <Button
                 size="sm"
                 variant="ghost"
+                isDisabled={saving}
                 onPress={() => {
                   setMode("view");
                   setStrokes([]);

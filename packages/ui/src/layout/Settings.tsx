@@ -323,23 +323,31 @@ export function useSettingsSave(): SettingsSaveState {
   const [state, setState] = useState<{ status: SettingsSaveState["status"]; error: string | null }>(
     { status: "idle", error: null },
   );
+  // The latest save (or clear): an earlier save that finishes later does not report over it.
+  const latest = useRef(0);
   return {
     ...state,
     async save(run) {
+      const mine = ++latest.current;
       setState({ status: "saving", error: null });
       try {
         await run();
-        setState({ status: "saved", error: null });
+        if (mine === latest.current) setState({ status: "saved", error: null });
         return true;
       } catch (error) {
-        setState({
-          status: "error",
-          error: error instanceof Error ? error.message : String(error),
-        });
+        if (mine === latest.current) {
+          setState({
+            status: "error",
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
         return false;
       }
     },
-    clear: () => setState({ status: "idle", error: null }),
+    clear: () => {
+      latest.current += 1;
+      setState({ status: "idle", error: null });
+    },
   };
 }
 
@@ -400,6 +408,8 @@ export function SettingsTextInput({
   const [draft, setDraft] = useState(value);
   const [invalid, setInvalid] = useState("");
   const accepted = useRef(value);
+  // The value being saved: Enter then blur saves it once.
+  const saving = useRef<string | null>(null);
   const editing = useRef(false);
 
   useEffect(() => {
@@ -413,8 +423,10 @@ export function SettingsTextInput({
     const next = draft.trim();
     const problem = !next && required ? "Required" : next ? (validate?.(next) ?? "") : "";
     setInvalid(problem);
-    if (problem || next === accepted.current) return;
+    if (problem || next === accepted.current || next === saving.current) return;
+    saving.current = next;
     const ok = await state.save(() => onSave(next));
+    if (saving.current === next) saving.current = null;
     if (ok) accepted.current = next;
   };
 
