@@ -48,19 +48,26 @@ function folderFiles(page: Page): Promise<Record<string, string>> {
     if (!record) return {};
     const root = await navigator.storage.getDirectory();
     const workspaces = await root.getDirectoryHandle("workspaces");
-    const out: Record<string, string> = {};
     type Dir = FileSystemDirectoryHandle & {
       entries(): AsyncIterable<[string, FileSystemHandle]>;
     };
-    const walk = async (dir: Dir, prefix: string) => {
+    const walk = async (dir: Dir, prefix: string, out: Record<string, string>) => {
       for await (const [name, handle] of dir.entries()) {
         const path = prefix ? `${prefix}/${name}` : name;
-        if (handle.kind === "directory") await walk(handle as Dir, path);
+        if (handle.kind === "directory") await walk(handle as Dir, path, out);
         else out[path] = await (await (handle as FileSystemFileHandle).getFile()).text();
       }
     };
-    await walk((await workspaces.getDirectoryHandle(record.id)) as Dir, "");
-    return out;
+    // The app replaces files while it saves, so one just listed can be gone when it is read.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const out: Record<string, string> = {};
+        await walk((await workspaces.getDirectoryHandle(record.id)) as Dir, "", out);
+        return out;
+      } catch (error) {
+        if (attempt >= 20 || (error as DOMException).name !== "NotFoundError") throw error;
+      }
+    }
   });
 }
 
