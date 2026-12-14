@@ -40,7 +40,6 @@ export { DropZone } from "react-aria-components";
 export * from "./components/utils";
 export * from "./components/WorkStatus";
 export * from "./emoji/emoji";
-export * from "./autosize";
 export * from "./motion";
 export * from "./state";
 export * from "./layout/ElasticHandle";

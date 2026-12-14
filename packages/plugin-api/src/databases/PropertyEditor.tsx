@@ -27,7 +27,6 @@ import {
   RangeCalendar,
   Switch,
   TextArea,
-  useAutosize,
 } from "@lydie/ui";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
@@ -154,7 +153,6 @@ function TextEditor({ property, value, initialText, onChange, onClose }: Propert
     const end = el.value.length;
     el.setSelectionRange(end, end);
   }, []);
-  useAutosize(ref, text, 240);
   const commit = () => {
     if (done.current) return;
     const next = property.type === "title" ? text.replace(/\s+/g, " ").trim() : text;
@@ -184,7 +182,7 @@ function TextEditor({ property, value, initialText, onChange, onClose }: Propert
           closeKeys(event, commit, onClose, multiline);
         }}
         onBlur={commit}
-        className={`${inputClass} resize-none`}
+        className={`${inputClass} max-h-60 resize-none overflow-y-auto [field-sizing:content]`}
       />
       {(property.type === "url" || property.type === "email") && text.trim() !== "" && (
         <LinkButton
