@@ -298,12 +298,16 @@ function paletteItems(
   ];
 }
 
+// What a removed pill was: that selection, or that document. Another one is a context again.
+const contextKey = (context: PaletteContext): unknown =>
+  context.kind === "selection" ? context.selection : context.doc.id;
+
 // The palette's context: the selected documents first, then the open document. Removing the pill
 // moves on to the next, then to none.
 function usePaletteContext() {
   const { app } = useHostInternal();
   const tab = useActiveTab();
-  const [removed, setRemoved] = useState<readonly PaletteContext["kind"][]>([]);
+  const [removed, setRemoved] = useState<readonly unknown[]>([]);
   const selection = useSyncExternalStore(
     app.documentSelection.subscribe,
     app.documentSelection.get,
@@ -331,8 +335,8 @@ function usePaletteContext() {
         .sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
     });
   }
-  const context = contexts.find((c) => !removed.includes(c.kind)) ?? null;
-  return { context, remove: () => context && setRemoved([...removed, context.kind]) };
+  const context = contexts.find((c) => !removed.includes(contextKey(c))) ?? null;
+  return { context, remove: () => context && setRemoved([...removed, contextKey(context)]) };
 }
 
 const contextPill = (context: PaletteContext) =>

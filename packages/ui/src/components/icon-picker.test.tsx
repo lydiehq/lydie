@@ -7,7 +7,8 @@ import { loadIconSet, loadSetIcon } from "../icon-sets/icon-sets";
 import { DOODLE_COLORS } from "../identity/doodles";
 import { IconPicker } from "../index";
 
-// happy-dom lays nothing out: without a size the virtualized list would render no cells.
+// happy-dom lays nothing out: without a size the virtualized list would render no cells. Every cell
+// in view renders, so the list gets its height in the picker, not more.
 const sized = ["clientWidth", "clientHeight"] as const;
 const before = sized.map((key) => Object.getOwnPropertyDescriptor(HTMLElement.prototype, key));
 beforeAll(async () => {
@@ -25,7 +26,7 @@ beforeAll(async () => {
   });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", {
     configurable: true,
-    get: () => 600,
+    get: () => 300,
   });
 });
 afterAll(() => {
@@ -51,14 +52,19 @@ function type(input: HTMLElement, text: string) {
 const settle = () => act(async () => {});
 
 describe("IconPicker", () => {
-  it("opens on the set's icons, suggested then by category, picked in the chosen colour", async () => {
-    const onPick = mock();
-    render(<IconPicker onPick={onPick} suggestedIcons={["rocket", "no-such-icon"]} />);
+  it("opens on the set's icons, suggested then by category", async () => {
+    render(<IconPicker onPick={mock()} suggestedIcons={["rocket", "no-such-icon"]} />);
     await settle();
     expect(screen.getByRole("tab", { name: "Icons" }).getAttribute("aria-selected")).toBe("true");
     const headers = screen.getAllByRole("presentation").map((el) => el.textContent);
     expect(headers.indexOf("Suggested")).toBeLessThan(headers.indexOf("Files"));
     expect(screen.getAllByRole("option")[0]?.getAttribute("aria-label")).toBe("Rocket");
+  });
+
+  it("picks a set's icon in the chosen colour", async () => {
+    const onPick = mock();
+    render(<IconPicker onPick={onPick} />);
+    await settle();
     fireEvent.click(screen.getByRole("option", { name: "Archive" }));
     expect(onPick).toHaveBeenLastCalledWith("mingcute:archive");
     fireEvent.click(screen.getByRole("radio", { name: "Colour blue" }));
@@ -83,12 +89,14 @@ describe("IconPicker", () => {
     expect(onPick).toHaveBeenLastCalledWith("doodle:star:blue");
   });
 
-  it("opens on the icon's kind, and recolours the icon or doodle that is the icon", async () => {
-    const onRecolor = mock();
-    const { unmount } = render(<IconPicker value="🚀" onPick={mock()} />);
+  it("opens on the emoji tab when the icon is an emoji", async () => {
+    render(<IconPicker value="🚀" onPick={mock()} />);
     await settle();
     expect(screen.getByRole("tab", { name: "Emoji" }).getAttribute("aria-selected")).toBe("true");
-    unmount();
+  });
+
+  it("opens on the doodle that is the icon, in its colour, and recolours it", async () => {
+    const onRecolor = mock();
     render(<IconPicker value="doodle:star:blue" onPick={mock()} onRecolor={onRecolor} />);
     await settle();
     expect((screen.getByRole("radio", { name: "Colour blue" }) as HTMLInputElement).checked).toBe(
@@ -97,7 +105,10 @@ describe("IconPicker", () => {
     expect(screen.getByRole("option", { name: "Star" }).getAttribute("aria-selected")).toBe("true");
     fireEvent.click(screen.getByRole("radio", { name: "Colour red" }));
     expect(onRecolor).toHaveBeenCalledWith("doodle:star:red");
-    cleanup();
+  });
+
+  it("opens on the set's icon that is the icon and recolours it", async () => {
+    const onRecolor = mock();
     render(<IconPicker value="mingcute:archive:green" onPick={mock()} onRecolor={onRecolor} />);
     await settle();
     expect(screen.getByRole("tab", { name: "Icons" }).getAttribute("aria-selected")).toBe("true");

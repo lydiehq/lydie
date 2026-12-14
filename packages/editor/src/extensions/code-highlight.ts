@@ -10,6 +10,7 @@ import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { createLowlight } from "lowlight";
 
+import { lazyChunk } from "../lazy-chunk";
 import { changedTextblocks } from "./changed-ranges";
 
 // v1 loaded every highlight.js grammar (`all`, ~190 languages); `common` (~37) covers what people
@@ -18,27 +19,20 @@ import { changedTextblocks } from "./changed-ranges";
 // idle; code blocks painted before they arrive are highlighted again then.
 export const lowlight = createLowlight();
 
-let grammarsLoaded = false;
-let grammarsLoading: Promise<void> | undefined;
-const grammarListeners = new Set<() => void>();
+const grammarsChunk = lazyChunk(() =>
+  import("./grammars").then(({ grammars }) => {
+    lowlight.register(grammars);
+  }),
+);
+const grammarsReady = () => grammarsChunk.get().status === "ready";
 
-export function loadGrammars(): Promise<void> {
-  grammarsLoading ??= import("./grammars")
-    .then(({ grammars }) => {
-      lowlight.register(grammars);
-      grammarsLoaded = true;
-      for (const listener of [...grammarListeners]) listener();
-    })
-    .catch(() => {});
-  return grammarsLoading;
-}
+// Rejects when the chunk could not be fetched; the next call tries again.
+export const loadGrammars = () => grammarsChunk.load();
+const startGrammars = () => void grammarsChunk.load().catch(() => {});
 
 // For useSyncExternalStore: the language list changes once, when the grammars load.
-export function subscribeGrammars(listener: () => void) {
-  grammarListeners.add(listener);
-  return () => grammarListeners.delete(listener);
-}
-export const grammarsVersion = () => grammarsLoaded;
+export const subscribeGrammars = grammarsChunk.subscribe;
+export const grammarsVersion = grammarsReady;
 
 // [start, end, class names] of each highlighted run, as offsets into the block's text.
 type Token = readonly [number, number, string];
@@ -90,7 +84,7 @@ function cached(key: string, compute: () => Highlight): Highlight {
 const PLAIN: Highlight = { language: undefined, tokens: [] };
 
 function highlight(language: string, text: string): Highlight {
-  if (!grammarsLoaded || !lowlight.registered(language)) return PLAIN;
+  if (!grammarsReady() || !lowlight.registered(language)) return PLAIN;
   return cached(`${language}\n${text}`, () => ({
     language,
     tokens: tokensOf(lowlight.highlight(language, text)),
@@ -100,7 +94,7 @@ function highlight(language: string, text: string): Highlight {
 // highlightAuto tries every grammar: run per block when it is first seen and when typing pauses,
 // never per key.
 function detect(text: string): Highlight {
-  if (!grammarsLoaded) return PLAIN;
+  if (!grammarsReady()) return PLAIN;
   return cached(`\n${text}`, () => {
     const root = lowlight.highlightAuto(text);
     return { language: root.data?.language, tokens: tokensOf(root) };
@@ -254,23 +248,26 @@ export function codeHighlightPlugin(name: string) {
     props: { decorations: (state) => codeHighlightKey.getState(state)?.decorations },
     view(view) {
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const off = grammarsLoaded
-        ? undefined
-        : subscribeGrammars(() => {
-            if (!view.isDestroyed)
-              view.dispatch(view.state.tr.setMeta(codeHighlightKey, "grammars"));
-          });
+      let off: (() => void) | undefined;
+      if (!grammarsReady())
+        off = subscribeGrammars(() => {
+          if (!grammarsReady()) return;
+          off?.();
+          off = undefined;
+          if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(codeHighlightKey, "grammars"));
+        });
       const hasCode = (state: EditorState) =>
         codeHighlightKey.getState(state)!.blocks.find().length > 0;
-      if (!grammarsLoaded) {
-        if (hasCode(view.state)) void loadGrammars();
-        else idle(() => void loadGrammars());
+      // A load that failed before is tried again when the next editor opens, not on every edit.
+      if (!grammarsReady()) {
+        if (hasCode(view.state)) startGrammars();
+        else idle(startGrammars);
       }
       return {
         update(view, prevState) {
           const value = codeHighlightKey.getState(view.state)!;
           if (value === codeHighlightKey.getState(prevState)) return;
-          if (!grammarsLoaded && hasCode(view.state)) void loadGrammars();
+          if (grammarsChunk.get().status === "idle" && hasCode(view.state)) startGrammars();
           if (!value.stale) return;
           clearTimeout(timer);
           timer = setTimeout(() => {

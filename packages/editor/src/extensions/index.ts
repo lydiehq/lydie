@@ -6,6 +6,7 @@ import { Placeholder, Selection } from "@tiptap/extensions";
 import { StarterKit } from "@tiptap/starter-kit";
 import type { Doc as YDoc } from "yjs";
 
+import { lazyChunk } from "../lazy-chunk";
 import { BlockSelect } from "./block-selection";
 import { Callout } from "./callout";
 import { Column, ColumnList } from "./columns";
@@ -107,16 +108,10 @@ export type LydieExtensionsOptions = {
   extensions?: AnyExtension[];
 };
 
-type CollaborationModule = typeof import("./collaboration");
-let collaborationModule: CollaborationModule | null = null;
-let collaborationLoading: Promise<CollaborationModule> | null = null;
-
-// Loads the Yjs binding (once). `createLydieExtensions` with `collaboration` needs it loaded.
-export function loadCollaboration(): Promise<CollaborationModule> {
-  collaborationLoading ??= import("./collaboration").then((m) => (collaborationModule = m));
-  return collaborationLoading;
-}
-export const collaborationLoaded = () => collaborationModule !== null;
+// The Yjs binding. `createLydieExtensions` with `collaboration` needs it loaded.
+export const collaborationChunk = lazyChunk(() => import("./collaboration"));
+export const loadCollaboration = () => collaborationChunk.load();
+export const collaborationLoaded = () => collaborationChunk.get().status === "ready";
 
 export function createLydieExtensions(options: LydieExtensionsOptions = {}): AnyExtension[] {
   const slashItems = options.slashItems;
@@ -205,6 +200,7 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
     );
   }
   if (options.collaboration) {
+    const collaborationModule = collaborationChunk.value();
     if (!collaborationModule)
       throw new Error("Call loadCollaboration() before a collaborative editor");
     const { Collaboration, CollaborationCaret } = collaborationModule;
