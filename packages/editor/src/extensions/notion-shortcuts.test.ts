@@ -150,6 +150,43 @@ describe("block type shortcuts", () => {
     expect(blocks(target)[0]).toEqual(p("Before"));
   });
 
+  it("Mod-Alt-9 pressed twice creates one page and keeps text typed meanwhile", async () => {
+    let resolve!: (value: WikiLinkSuggestion) => void;
+    const createSubPage = mock(
+      (_title: string) => new Promise<WikiLinkSuggestion>((res) => (resolve = res)),
+    );
+    const target = createEditor(doc(p("Plans")), { createSubPage });
+    press(target, "Mod-Alt-9");
+    press(target, "Mod-Alt-9");
+    expect(createSubPage).toHaveBeenCalledTimes(1);
+    type(target, " soon");
+    resolve({ target: "Plans", title: "Plans" });
+    await waitFor(() =>
+      expect(blocks(target)[0]).toEqual({
+        type: "paragraph",
+        content: [
+          {
+            type: "wikiLink",
+            attrs: { target: "Plans", heading: null, blockId: null, alias: null },
+          },
+          text(" soon"),
+        ],
+      }),
+    );
+    // Once the page is in, the line can become a page again.
+    press(target, "Mod-Alt-9");
+    expect(createSubPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("Mod-Alt-9 leaves the line as it is when no page was created", async () => {
+    const createSubPage = mock(async () => null);
+    const target = createEditor(doc(p("Plans")), { createSubPage });
+    press(target, "Mod-Alt-9");
+    await waitFor(() => expect(createSubPage).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    expect(blocks(target)[0]).toEqual(p("Plans"));
+  });
+
   it("Mod-Alt-9 does nothing without a host that creates pages", () => {
     const target = createEditor(doc(p("Plans")));
     expect(press(target, "Mod-Alt-9")).toBe(false);

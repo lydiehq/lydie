@@ -17,7 +17,9 @@ type Props<T> = {
 export function SuggestionPopup<T>({ editor, store, children }: Props<T>) {
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const ref = useRef<HTMLDivElement>(null);
-  const { open, clientRect } = state;
+  // Nothing to show until the first results arrive: an empty list would say "No results".
+  const open = state.kind === "open" && (state.phase === "ready" || state.items.length > 0);
+  const clientRect = state.kind === "open" ? state.clientRect : null;
 
   useLayoutEffect(() => {
     const floating = ref.current;
@@ -38,7 +40,7 @@ export function SuggestionPopup<T>({ editor, store, children }: Props<T>) {
     });
   }, [open, clientRect, editor]);
 
-  if (!open) return null;
+  if (!open || state.kind !== "open") return null;
 
   return createPortal(
     <div
@@ -53,6 +55,7 @@ export function SuggestionPopup<T>({ editor, store, children }: Props<T>) {
       {children({
         items: state.items,
         query: state.query,
+        loading: state.phase === "loading",
         selectedIndex: state.selectedIndex,
         onSelect: store.select,
         onHighlight: store.highlight,
