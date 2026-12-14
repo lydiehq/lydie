@@ -30,6 +30,7 @@ export type FileHandle = {
     arrayBuffer(): Promise<ArrayBuffer>;
   }>;
   createWritable(): Promise<WritableFile>;
+  isSameEntry(other: FileHandle | DirectoryHandle): Promise<boolean>;
   move?(parent: DirectoryHandle, name: string): Promise<void>;
 };
 
@@ -40,6 +41,7 @@ export type DirectoryHandle = {
   getFileHandle(name: string, options?: { create?: boolean }): Promise<FileHandle>;
   removeEntry(name: string, options?: { recursive?: boolean }): Promise<void>;
   entries(): AsyncIterable<[string, FileHandle | DirectoryHandle]>;
+  isSameEntry(other: FileHandle | DirectoryHandle): Promise<boolean>;
   move?(parent: DirectoryHandle, name: string): Promise<void>;
 };
 
@@ -219,7 +221,10 @@ export function handleVaultFiles(root: DirectoryHandle): VaultFiles {
       if (!b.length || toPath.startsWith(`${fromPath}/`)) {
         throw fsError("EINVAL", `cannot move ${fromPath} into itself`);
       }
-      if (fromPath.toLowerCase() !== toPath.toLowerCase() && (await entryAt(b))) {
+      // Where names ignore case, a case-only rename finds `from` itself at `to`. OPFS is
+      // case-sensitive: there it can be another file.
+      const existing = await entryAt(b);
+      if (existing && !(await existing.handle.isSameEntry(entry.handle))) {
         throw new Error(`Refusing to overwrite ${toPath}`);
       }
       const target = await mkdirs(b.slice(0, -1));
