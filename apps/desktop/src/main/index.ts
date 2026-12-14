@@ -23,6 +23,7 @@ import { checkDownloadUrl, createOriginPolicy } from "./ipc-validation.ts";
 import { KeepRunning } from "./keep-running.ts";
 import { parseLaunchArgs } from "./launch-args.ts";
 import type { LaunchArgs } from "./launch-args.ts";
+import { registerAppImageScheme } from "./linux-scheme.ts";
 import { reportMeasurements } from "./measure.ts";
 import {
   applyMenu,
@@ -36,6 +37,7 @@ import { SecretStore, secureStorageExpected } from "./secrets.ts";
 import { hardenSessions } from "./security.ts";
 import { ServiceRegistry } from "./services.ts";
 import { ShortcutRegistry } from "./shortcuts.ts";
+import { listenForReturn } from "./sign-in-return.ts";
 import { spellCheckerLanguages } from "./spellcheck.ts";
 import { StateStore } from "./state-store.ts";
 import { loadTrackpad } from "./trackpad.ts";
@@ -161,6 +163,13 @@ async function start() {
     // can never pass one.
     if (process.platform === "win32") {
       app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME, process.execPath, ["--"]);
+    } else if (process.platform === "linux" && process.env.APPIMAGE) {
+      void registerAppImageScheme({
+        appImage: process.env.APPIMAGE,
+        scheme: DEEP_LINK_SCHEME,
+      }).catch((error: unknown) =>
+        console.warn(`[lydie] could not register ${DEEP_LINK_SCHEME}:// links`, error),
+      );
     } else {
       app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
     }
@@ -244,8 +253,13 @@ async function start() {
     secrets,
     packaged: app.isPackaged,
     openExternal: (url) => shell.openExternal(url),
-    // Only a packaged app has the lydie:// scheme registered, so only it can receive the return.
+    listenForReturn,
+    // Only a packaged app has the lydie:// scheme registered, so only it can fall back to it.
     signInReturn: app.isPackaged ? `${DEEP_LINK_SCHEME}://auth/callback` : null,
+    onSignedInFromBrowser: () => {
+      const target = windows?.focused() ?? windows?.all()[0];
+      if (target && !background) bringToFront(target.win);
+    },
   });
   takeSignInLink = (url) => hosted.takeSignInLink(url);
   registerDiagnosticsService(services);
