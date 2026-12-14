@@ -146,6 +146,8 @@ deleteIndexedDbYjsPersistence(name)
 
 // Attachments
 createAttachmentSync({ api, store, blob, put?, fetch? }).{ progress, run(), downloadUrl(id), download(id) }
+  // run() → { uploaded, waiting, failed, rejected }: bytes the server refuses, or of a page it never
+  // got once nothing is left to send, are "rejected" (not pending, not retried)
 
 // Hand-off
 planHandoff(source { store, workspaceId, blob? }, target { api, userId, workspaceId, teamspaceId, version },

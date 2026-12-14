@@ -55,7 +55,10 @@ export async function hasUnsyncedChanges(
   bodies?: Pick<YjsPersistence, "dirty"> | null,
 ): Promise<boolean> {
   if (!(await store.oplog.isEmpty())) return true;
-  if ((await store.uploads.list()).some((upload) => upload.state !== "uploaded")) return true;
+  const uploads = await store.uploads.list();
+  if (uploads.some((upload) => upload.state !== "uploaded" && upload.state !== "rejected")) {
+    return true;
+  }
   return bodies ? (await bodies.dirty()).length > 0 : false;
 }
 

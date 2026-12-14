@@ -67,6 +67,22 @@ describe("status", () => {
       (n) => n > 0,
     );
     expect(store.status.get()).toMatchObject({ pendingOperations: 2, pendingUploads: 1 });
+
+    // Bytes the server will never take are not pending.
+    const [upload] = await store.uploads.list();
+    await store.uploads.set(upload!.id, "rejected", "too large");
+    await waitFor(
+      () => store.status.get().pendingUploads,
+      (n) => n === 0,
+    );
+    expect(await store.uploads.get(upload!.id)).toMatchObject({
+      state: "rejected",
+      error: "too large",
+    });
+    expect(await store.uploads.list({ state: "failed" })).toEqual([]);
+    expect(await store.uploads.list({ state: "rejected" })).toHaveLength(1);
+    await store.uploads.remove(upload!.id);
+    expect(await store.uploads.get(upload!.id)).toBeNull();
     off();
   });
 
