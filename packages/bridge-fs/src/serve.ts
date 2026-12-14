@@ -56,6 +56,7 @@ export function serveVault(
   options: { mcp?: McpControl } = {},
 ): VaultHandlers & { close(): void } {
   const sessions = new Map<string, Session>();
+  let closed = false;
   const emitTo = (session: Session, event: DocumentEvent) => {
     if (session.listeners.size === 0) session.backlog.push(event);
     for (const listener of session.listeners) listener(event);
@@ -89,7 +90,6 @@ export function serveVault(
           listeners: new Set(),
           backlog: [],
         };
-        sessions.set(key, session);
         const open = await vault.bridge.openDocument(id, {
           getDoc: () => session.doc,
           applySteps(steps: ReplaceStepJSON[], info: { source: string }) {
@@ -107,8 +107,13 @@ export function serveVault(
           onConflict: (conflict) => emitTo(session, { type: "conflict", conflict }),
           onClosed: (reason) => emitTo(session, { type: "closed", reason }),
         });
+        if (closed) {
+          open.close();
+          throw new Error("The vault is closed");
+        }
         session.open = open;
         session.doc = parse(open.source).doc;
+        sessions.set(key, session);
         return { session: key, source: open.source };
       },
       updateDocument: ({ session, doc, seq, version }) => {
@@ -198,6 +203,7 @@ export function serveVault(
       },
     },
     close() {
+      closed = true;
       for (const s of sessions.values()) s.open?.close();
       sessions.clear();
     },
