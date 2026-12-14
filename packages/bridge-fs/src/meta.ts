@@ -7,7 +7,6 @@
 //                     the default name order ("" is the top level)
 //   trash.json        { "<id>": TrashRecord } documents Lydie moved to `.trash/`
 //   attachments.json  { "<id>": AttachmentRecord } attachments added through Lydie
-import { uuidsForUlids } from "@lydie/contract";
 
 import type { VaultFiles } from "./files.ts";
 import { isPlainRelativePath, isTrashKey, joinKey, META_DIR, TRASH_DIR } from "./paths.ts";
@@ -70,8 +69,7 @@ async function readJson<T>(files: VaultFiles, path: string): Promise<T | null> {
   try {
     const text = await files.readText(path);
     if (text === null) return null;
-    // Files written before ids were UUIDs name them as ULIDs: read as the same ids.
-    return JSON.parse(uuidsForUlids(text)) as T;
+    return JSON.parse(text) as T;
   } catch (error) {
     // A broken file (a sync conflict, a bad hand edit) is treated as absent rather than fatal; it
     // is only overwritten when Lydie next needs to change it.

@@ -1,4 +1,3 @@
-import { uuidsForUlids } from "@lydie/contract";
 import type { CommonPowerSyncDatabase, LockContext } from "@powersync/common";
 
 import { ensureDerivedIn, internalNames, readMeta } from "./derived.ts";
@@ -105,18 +104,10 @@ export const MIGRATIONS: readonly Migration[] = [
       )`);
     },
   },
-  {
-    version: 3,
-    name: "links: split kind into kind (link|embed) and syntax (wikilink|markdown)",
-    async up(tx, ctx) {
-      const links = ctx.internal("links");
-      await tx.execute(`UPDATE ${links} SET data = json_set(data,
-          '$.kind', CASE json_extract(data, '$.kind') WHEN 'embed' THEN 'embed' ELSE 'link' END,
-          '$.syntax', CASE json_extract(data, '$.kind') WHEN 'markdown' THEN 'markdown' ELSE 'wikilink' END)
-        WHERE json_extract(data, '$.kind') IN ('wikilink', 'markdown')
-           OR (json_extract(data, '$.kind') = 'embed' AND json_extract(data, '$.syntax') IS NULL)`);
-    },
-  },
+  // 3, 5, 7 and 8 reshaped data from before the first release (2.0.0-alpha.1, at version 10):
+  // links' kind and syntax, a notifications inbox added and removed again, ULIDs rewritten as
+  // UUIDs. No released database needs them, so they are empty steps.
+  { version: 3, name: "links: split kind into kind (link|embed) and syntax", async up() {} },
   {
     version: 4,
     // The new tables are PowerSync tables (no SQL needed) and doc_props is derived (rebuilt by
@@ -125,21 +116,7 @@ export const MIGRATIONS: readonly Migration[] = [
     name: "databases and team tables; doc_props for database views",
     async up() {},
   },
-  {
-    version: 5,
-    // `notifications` is a PowerSync table (no SQL). Its marks are device-only: what this device
-    // asked the hosted workspace to change, shown until the synced row agrees. Removed by version 7.
-    name: "notifications inbox and its pending marks",
-    async up(tx) {
-      await tx.execute(`CREATE TABLE IF NOT EXISTS notification_marks (
-        id TEXT PRIMARY KEY,
-        workspace_id TEXT NOT NULL,
-        read INTEGER,
-        archived INTEGER,
-        marked_at TEXT NOT NULL
-      )`);
-    },
-  },
+  { version: 5, name: "notifications inbox and its pending marks", async up() {} },
   {
     version: 6,
     // Added for a `comments` table that was removed again. Kept: databases that opened at version 6
@@ -147,54 +124,8 @@ export const MIGRATIONS: readonly Migration[] = [
     name: "comments",
     async up() {},
   },
-  {
-    version: 7,
-    // The notifications inbox was removed. PowerSync handles the `notifications` table leaving the
-    // schema (its internal table and the triggers on it); the device-only marks are ours to drop.
-    name: "remove the notifications inbox",
-    async up(tx) {
-      await tx.execute("DROP TRIGGER IF EXISTS lydie_notification_marks_insert");
-      await tx.execute("DROP TRIGGER IF EXISTS lydie_notification_marks_update");
-      await tx.execute("DROP TABLE IF EXISTS notification_marks");
-    },
-  },
-  {
-    version: 8,
-    // Ids were ULIDs; they are the same 128 bits spelt as UUIDs now (`@lydie/contract` ids.ts).
-    // Every row that names one is rewritten here, in JavaScript: SQLite cannot turn base32 into
-    // hex. Bodies are left alone (text people wrote; links by id read both spellings), and the
-    // derived tables are rebuilt from the rewritten rows.
-    name: "ids: ULIDs rewritten as UUIDs",
-    async up(tx, ctx) {
-      const bodies = ctx.internal("document_bodies");
-      const tables = await tx.getAll<{ name: string }>(
-        `SELECT name FROM sqlite_master WHERE type = 'table'
-           AND (name LIKE 'ps\\_data\\_%' ESCAPE '\\' OR name IN (${REWRITTEN_PLAIN.map(() => "?").join(", ")}))`,
-        [...REWRITTEN_PLAIN],
-      );
-      for (const { name } of tables) {
-        const info = await tx.getAll<{ name: string; pk: number }>(`PRAGMA table_info("${name}")`);
-        const key = info.filter((c) => c.pk > 0).map((c) => c.name);
-        if (key.length === 0) continue;
-        const columns = info.map((c) => c.name).filter((c) => !(name === bodies && c === "data"));
-        const rows = await tx.getAll<Record<string, unknown>>(
-          `SELECT ${columns.map((c) => `"${c}"`).join(", ")} FROM "${name}"`,
-        );
-        for (const row of rows) {
-          const changed = columns.filter(
-            (c) => typeof row[c] === "string" && uuidsForUlids(row[c]) !== row[c],
-          );
-          if (changed.length === 0) continue;
-          await tx.execute(
-            `UPDATE "${name}" SET ${changed.map((c) => `"${c}" = ?`).join(", ")}
-               WHERE ${key.map((c) => `"${c}" IS ?`).join(" AND ")}`,
-            [...changed.map((c) => uuidsForUlids(row[c] as string)), ...key.map((c) => row[c])],
-          );
-        }
-      }
-      await tx.execute("DELETE FROM lydie_meta WHERE key = 'derived_version'");
-    },
-  },
+  { version: 7, name: "remove the notifications inbox", async up() {} },
+  { version: 8, name: "ids: ULIDs rewritten as UUIDs", async up() {} },
   {
     version: 9,
     // The workspace activity log (@lydie/runtime activity.ts): coalesced rows people read, unlike
@@ -263,15 +194,6 @@ export const MIGRATIONS: readonly Migration[] = [
   },
 ];
 
-// Plain tables that name ids (the derived ones are rebuilt instead).
-const REWRITTEN_PLAIN = [
-  "op_history",
-  "blocks",
-  "attachment_uploads",
-  "doc_conflicts",
-  "device_layouts",
-];
-
 export const SCHEMA_VERSION = MIGRATIONS.at(-1)!.version;
 
 export async function storedVersion(tx: LockContext): Promise<number> {
@@ -279,10 +201,7 @@ export async function storedVersion(tx: LockContext): Promise<number> {
 }
 
 function versionOf(meta: StoreMeta): number {
-  const { values } = meta;
-  if (values.schema_version !== undefined) return Number(values.schema_version);
-  // Databases from before versioning have only the derived search tables: that is version 1.
-  return values.derived_version !== undefined ? 1 : 0;
+  return Number(meta.values.schema_version ?? 0);
 }
 
 export function assertOpenable(found: number, supported = SCHEMA_VERSION): void {
@@ -325,7 +244,7 @@ export async function migrate(
         [String(latest)],
       );
     }
-    // Migrations may have changed what `meta` says (migration 8 drops derived_version).
+    // Migrations may have changed what `meta` says.
     await ensureDerivedIn(tx, names, pending.length === 0 ? meta : undefined);
     return { from, to: latest };
   });

@@ -3228,7 +3228,7 @@ export class Bridge {
       );
       const targets = new Map<string, string>();
       for (const l of links)
-        if (l.targetId) targets.set(`${l.syntax ?? ""}\u0000${l.targetRef}`, l.targetId);
+        if (l.targetId) targets.set(`${l.syntax}\u0000${l.targetRef}`, l.targetId);
       const state = await readFileState(this.files, filePath(entry.key));
       if (!state?.text) continue;
       const sourceMoved = moved.has(sourceId);
@@ -3270,7 +3270,7 @@ export class Bridge {
     if (!rewritten.size) return;
     const target = (l: LinkRow) =>
       l.targetId === null && !l.sourceProperty
-        ? rewritten.get(`${l.syntax ?? ""}\u0000${l.targetRef}`)
+        ? rewritten.get(`${l.syntax}\u0000${l.targetRef}`)
         : undefined;
     const links = await this.store.ports.db.read(
       async (tx) => (await tx.links.from?.(sourceId)) ?? [],

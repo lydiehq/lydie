@@ -133,11 +133,11 @@ function linkTuple(l: LinkRow): string {
     l.targetId ?? null,
     l.targetRef,
     l.targetKey,
-    l.targetHeading ?? null,
-    l.targetBlockId ?? null,
-    l.sourceBlockId ?? null,
+    l.targetHeading,
+    l.targetBlockId,
+    l.sourceBlockId,
     l.kind,
-    l.syntax ?? null,
+    l.syntax,
     l.sourceProperty ?? null,
   ]);
 }
@@ -742,11 +742,11 @@ export const docHandlers: Handlers<Operations> = {
         return {
           id: r.id,
           kind: r.kind,
-          syntax: r.syntax ?? "wikilink",
+          syntax: r.syntax,
           targetRef: r.targetRef,
-          targetHeading: r.targetHeading ?? null,
-          targetBlockId: r.targetBlockId ?? null,
-          sourceBlockId: r.sourceBlockId ?? null,
+          targetHeading: r.targetHeading,
+          targetBlockId: r.targetBlockId,
+          sourceBlockId: r.sourceBlockId,
           sourceProperty: r.sourceProperty ?? null,
           target:
             t && !t.deletedAt
