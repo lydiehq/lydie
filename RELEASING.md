@@ -29,7 +29,7 @@ attaches the files to the run as artifacts (one per OS), without creating a rele
 
 | OS      | Files (per arch)                                                     | Channel file (alpha)                             |
 | ------- | -------------------------------------------------------------------- | ------------------------------------------------ |
-| macOS   | `Lydie-<v>-<arch>.dmg`, `Lydie-<v>-<arch>-mac.zip`, their blockmaps  | `alpha-mac.yml`: both zips                       |
+| macOS   | `Lydie-<v>-<arch>.dmg`, `Lydie-<v>-<arch>-mac.zip` and its blockmap  | `alpha-mac.yml`: both zips                       |
 | Windows | `Lydie-Setup-<v>-<arch>.exe` (NSIS) and its blockmap                 | `alpha.yml`: both installers                     |
 | Linux   | `Lydie-<v>-<x86_64\|arm64>.AppImage`, `Lydie-<v>-<amd64\|arm64>.deb` | `alpha-linux.yml` (x64), `alpha-linux-arm64.yml` |
 
