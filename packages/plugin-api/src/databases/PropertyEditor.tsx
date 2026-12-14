@@ -43,7 +43,7 @@ import {
   joinDate,
   optionsOf,
   parseDateValue,
-  parseValueText,
+  parseNumberInput,
   todayIso,
   TYPE_LABELS,
 } from "./values.ts";
@@ -214,7 +214,7 @@ function NumberEditor({ property, value, initialText, onChange, onClose }: Prope
   const original = typeof value === "number" ? String(value) : "";
   const [text, setText] = useState(initialText ?? original);
   const done = useRef(false);
-  const parsed = text.trim() === "" ? null : parseValueText(property, text);
+  const parsed = text.trim() === "" ? null : parseNumberInput(text);
   const invalid = text.trim() !== "" && parsed === null;
   const commit = () => {
     if (done.current || invalid || text === original) return;

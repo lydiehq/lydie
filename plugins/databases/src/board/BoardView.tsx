@@ -54,6 +54,7 @@ const COLUMN_LINE_AFTER = "shadow-[inset_-2px_0_0_var(--color-blue-500)]";
 const HOVER_ONLY =
   "opacity-0 group-hover/column:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100";
 const PAGE = 50;
+const SETTLE_MS = 1000;
 // A card's height until it has been measured (a title and a line or two), without its cover.
 const CARD_ESTIMATE = 72;
 // The list renders the cards within this much of its viewport, and its scroll position is kept
@@ -244,11 +245,12 @@ export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
                   pending={pending}
                   menuOpenId={rowMenu.openId}
                   arrange={arrangeAt(i)}
-                  onMoved={(rowId, p) =>
+                  onMoved={(rowId, p) => setPending((m) => new Map(m).set(rowId, p))}
+                  onSettled={(rowId, p) =>
                     setPending((m) => {
+                      if (m.get(rowId) !== p) return m;
                       const next = new Map(m);
-                      if (p) next.set(rowId, p);
-                      else next.delete(rowId);
+                      next.delete(rowId);
                       return next;
                     })
                   }
@@ -272,6 +274,7 @@ function BoardColumn({
   pending,
   menuOpenId,
   onMoved,
+  onSettled,
   arrange,
 }: {
   groupKey: GroupKey;
@@ -281,7 +284,10 @@ function BoardColumn({
   columns: ReturnType<typeof visibleColumns>;
   pending: ReadonlyMap<string, Pending>;
   menuOpenId: string | null;
-  onMoved: (rowId: string, pending: Pending | null) => void;
+  onMoved: (rowId: string, pending: Pending) => void;
+  // The move's write is done and the views have had time to show it (a later move of the same
+  // card keeps its own).
+  onSettled: (rowId: string, pending: Pending) => void;
   // Absent until the board knows every group (the order a move or hide starts from).
   arrange: ColumnArrange | undefined;
 }) {
@@ -389,12 +395,13 @@ function BoardColumn({
     const after = at > 0 ? (others[at - 1] ?? null) : null;
     const sameGroup = moving.key === groupKey && (subKey === undefined || moving.sub === subKey);
     if (sameGroup && !manual) return;
-    onMoved(moving.row.id, {
+    const placed: Pending = {
       row: moving.row,
       key: groupKey,
       sub: subKey ?? null,
       beforeId: before?.id ?? null,
-    });
+    };
+    onMoved(moving.row.id, placed);
     // Through the view context: a personal grouping sets the value of the grouping shown.
     void ctx
       .moveRow(
@@ -412,15 +419,18 @@ function BoardColumn({
         },
         { label: "Move card" },
       )
-      .catch((error: unknown) =>
-        app.notify({
-          title: "Could not move the card",
-          description: error instanceof Error ? error.message : String(error),
-          kind: "error",
-        }),
-      )
-      .finally(() =>
-        requestAnimationFrame(() => requestAnimationFrame(() => onMoved(moving.row.id, null))),
+      // Each column's query runs again after the write lands, in no set order: until both the
+      // column it left and the one it joined have, the card stays painted where it was dropped.
+      .then(
+        () => setTimeout(() => onSettled(moving.row.id, placed), SETTLE_MS),
+        (error: unknown) => {
+          onSettled(moving.row.id, placed);
+          app.notify({
+            title: "Could not move the card",
+            description: error instanceof Error ? error.message : String(error),
+            kind: "error",
+          });
+        },
       );
   };
 

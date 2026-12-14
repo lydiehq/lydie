@@ -1,12 +1,6 @@
 // Reading, formatting and parsing property values for display and editing. Pure functions shared
 // by the properties panel and the database views.
-import {
-  convertValue,
-  formatsNumbers,
-  formatUniqueId,
-  isStoredType,
-  parseUniqueId,
-} from "@lydie/contract";
+import { convertValue, formatsNumbers, formatUniqueId, isStoredType } from "@lydie/contract";
 import type {
   Color,
   PropertyConfig,
@@ -16,6 +10,8 @@ import type {
   SelectOption,
   ViewRow,
 } from "@lydie/contract";
+
+import { parseNumberText } from "../grid/parse.ts";
 
 // What the editors need of a property: a database property, or one inferred from a page's values.
 export type PropertyLike = {
@@ -286,30 +282,13 @@ export function valueText(
   }
 }
 
-// The stored value for text typed or pasted into a cell (TSV paste, type-to-edit). Relations take
-// ids; titles are resolved by the caller.
-export function parseValueText(property: PropertyLike, text: string): PropertyValue {
-  const trimmed = text.trim();
-  if (trimmed === "") return null;
-  if (property.type === "checkbox") {
-    return /^(true|yes|y|1|x|checked|done|on|✓)$/i.test(trimmed);
-  }
-  if (property.type === "date") {
-    const parsed = Date.parse(trimmed);
-    if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) return convertValue(trimmed, "text", "date");
-    if (!Number.isNaN(parsed)) {
-      const d = new Date(parsed);
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    }
-    return null;
-  }
-  if (property.type === "number") {
-    const n = Number(trimmed.replace(/[,\s$€£%]/g, ""));
-    if (Number.isFinite(n)) return trimmed.endsWith("%") ? n / 100 : n;
-    return convertValue(trimmed, "text", "number");
-  }
-  if (property.type === "uniqueId") return parseUniqueId(trimmed, property.config.prefix);
-  return convertValue(text, "text", property.type);
+// A number typed into a cell: as a pasted one reads ("1,5", "(12)", "€3"), else the first number
+// in the text ("12 pages").
+export function parseNumberInput(text: string): number | null {
+  const n = parseNumberText(text);
+  if (n !== null) return n;
+  const converted = convertValue(text.trim(), "text", "number");
+  return typeof converted === "number" ? converted : null;
 }
 
 export function todayIso(): string {
