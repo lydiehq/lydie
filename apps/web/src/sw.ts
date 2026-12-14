@@ -77,10 +77,12 @@ async function page(request: Request): Promise<Response> {
   return cached ?? fetch(request);
 }
 
-// A file: from any build's cache (an open page of the previous build), else the network, keeping
-// a hashed one for next time.
+// A file: from this build's cache, else any build's (an open page of the previous build), else the
+// network, keeping a hashed one for next time. Not `caches.match` alone: it searches the oldest
+// cache first, so it would serve the previous build's unhashed files (theme.js, boot-shell.js).
 async function file(request: Request, url: URL): Promise<Response> {
-  const cached = await caches.match(request);
+  const cached =
+    (await (await caches.open(current)).match(request)) ?? (await caches.match(request));
   if (cached) return cached;
   const response = await fetch(request);
   if (response.ok && isAsset(url, manifest.base)) {
