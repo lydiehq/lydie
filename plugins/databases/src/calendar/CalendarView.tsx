@@ -25,6 +25,7 @@ import { memo, useState } from "react";
 import type { DragEvent } from "react";
 
 import { useViewContext } from "../context.tsx";
+import { notifyError } from "../notify.ts";
 import { usePageScroll } from "../page-scroll.tsx";
 import { rowMenuHandlers, useRowMenu } from "../row-menu.tsx";
 import { calendarColumns } from "../view-model.ts";
@@ -37,7 +38,7 @@ const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 // Events shown per day in the month grid; the rest are behind "+N more" (the week).
 const MONTH_LIMIT = 4;
 
-export function CalendarView(_props: { maxHeight?: number | undefined }) {
+export function CalendarView() {
   const ctx = useViewContext();
   const { definition, view, params, updateView } = ctx;
   const page = usePageScroll();
@@ -130,13 +131,7 @@ export function CalendarView(_props: { maxHeight?: number | undefined }) {
         : ops.database.setValues(set, {
             label: drag.mode === "move" ? "Move date" : "Change date range",
           });
-    void write.catch((error: unknown) =>
-      app.notify({
-        title: "Could not change the date",
-        description: error instanceof Error ? error.message : String(error),
-        kind: "error",
-      }),
-    );
+    void write.catch(notifyError(app, "Could not change the date"));
   };
 
   const startDrag = (

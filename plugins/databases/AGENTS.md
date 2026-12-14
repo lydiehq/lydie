@@ -286,7 +286,8 @@ Obsidian and read by the file bridge) set nothing off.
   does not show (a stacked panel moves at once). The three sit at the right of the page's bar,
   where a page has its •••; the panel's tab state has `bare: true`, so the bar shows no
   breadcrumbs, Comments, Share or ••• there. Swapping pages cross-fades the two in place (opacity only, 180 ms; the page before stays mounted
-  meanwhile). `ctx.peekedId` is the open page: the table rings its row like the active cell
+  meanwhile). `usePeek().docId` is the open page (only what shows it reads it; `ctx.peekRow` and
+  `ctx.closePeek` come from `usePeekActions`, so opening a page re-renders no more): the table rings its row like the active cell
   (`Overlay.tsx`; the ring glides between rows by transform)
   and keeps its button showing, reading "Close" (`ctx.closePeek`, which slides the panel out like
   its ×).
@@ -378,8 +379,8 @@ Obsidian and read by the file bridge) set nothing off.
   where there is no hover, it is on every row, and the row checkboxes and the summary row's
   "Summary" show without hover too (`pointer-coarse:`). Use `pointer-coarse:` for any new
   hover-only control a touch screen needs.
-  Pointer: a plain click edits the cell (the editor opens over the cell, `AnchoredPopover`
-  `cover`: non-modal and without animation, so the view still scrolls and takes hover, a click on
+  Pointer: a plain click edits the cell (the editor opens over the cell, `EditorPopover`
+  `nonModal`: non-modal and without animation, so the view still scrolls and takes hover, a click on
   another cell moves the editor there, and scrolling commits and closes it; a checkbox flips; computed cells are only selected), Cmd/Ctrl+click selects without
   editing, drag or Shift+click selects a range. Picked pages get a floating dark bar at the bottom
   of the tab (`BulkBar.tsx`, a portal on the tab's panel, so it stays put while the page or an

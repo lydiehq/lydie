@@ -12,6 +12,7 @@ import {
 import type { DocumentSlotProps } from "@lydie/plugin-api";
 import { Button, CheckRegular } from "@lydie/plugin-api/ui";
 
+import { notifyError } from "./notify.ts";
 import { usePeek } from "./peek.ts";
 import { templateName } from "./templates-model.ts";
 import { setDefaultTemplate } from "./templates.ts";
@@ -56,13 +57,7 @@ export function TemplateBanner({ docId }: DocumentSlotProps) {
           onPress={() => {
             void setDefaultTemplate(backend, collection.id, isDefault ? null : docId, {
               scope: tabId && !inPanel ? tabId : app.historyScope(),
-            }).catch((error: unknown) =>
-              app.notify({
-                title: "Could not change the default template",
-                description: error instanceof Error ? error.message : String(error),
-                kind: "error",
-              }),
-            );
+            }).catch(notifyError(app, "Could not change the default template"));
           }}
         >
           {isDefault && <CheckRegular aria-hidden data-icon="inline-start" />}

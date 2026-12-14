@@ -20,6 +20,7 @@ import {
 import { useRef, useState } from "react";
 
 import { useViewContext } from "./context.tsx";
+import { notifyError } from "./notify.ts";
 import { newMenuItems, templateName } from "./templates-model.ts";
 import type { TemplateRef } from "./templates-model.ts";
 import { createTemplate, deleteTemplate, renameTemplate, setDefaultTemplate } from "./templates.ts";
@@ -124,13 +125,7 @@ function useTemplateActions() {
   const { databaseId, templates, peekRow } = useViewContext();
   const options = () => ({ scope: tabId ?? app.historyScope() });
   const run = (title: string, work: Promise<void>) => {
-    void work.catch((error: unknown) =>
-      app.notify({
-        title,
-        description: error instanceof Error ? error.message : String(error),
-        kind: "error",
-      }),
-    );
+    void work.catch(notifyError(app, title));
   };
   return {
     open: peekRow,

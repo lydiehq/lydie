@@ -3,7 +3,14 @@
 // its own frontmatter keys the collection does not list. A page outside a collection keeps showing
 // and editing the frontmatter it has (types read from the values, doc.setProperties by key), and
 // "Add property" adds a key to that page alone, or moves the page into a collection.
-import { useApp, useConnectedPage, useOps, useQuery, userPropertyEntries } from "@lydie/plugin-api";
+import {
+  useApp,
+  useConnectedPage,
+  useDeviceSetting,
+  useOps,
+  useQuery,
+  userPropertyEntries,
+} from "@lydie/plugin-api";
 import type { Document, DocumentSlotProps } from "@lydie/plugin-api";
 import {
   ADDABLE_TYPES,
@@ -68,7 +75,6 @@ const COLLAPSED_KEY = "collapsed";
 const MAX_RELATED = 3;
 
 export function PropertiesPanel({ docId }: DocumentSlotProps) {
-  const app = useApp();
   const { data } = useQuery("doc.get", { id: docId });
   const doc = data[0]?.document;
   const self = useDatabase(docId);
@@ -81,9 +87,7 @@ export function PropertiesPanel({ docId }: DocumentSlotProps) {
   // Only a title definition is nothing to show (and is what stays behind when turning a page
   // into a collection is undone): the page's own keys show instead.
   const isShared = shared.data.some((p) => p.type !== "title");
-  const [collapsed, setCollapsed] = useState(
-    () => app.storage.get<boolean>(COLLAPSED_KEY) ?? false,
-  );
+  const [collapsed, setCollapsed] = useDeviceSetting(COLLAPSED_KEY, false);
   // A collection page shows its views, not properties.
   if (!doc || self.definition || (doc.parentId && parent.isLoading && !parent.definition))
     return null;
@@ -91,10 +95,7 @@ export function PropertiesPanel({ docId }: DocumentSlotProps) {
   // nothing to show ("Add property" is in the page's menu).
   if (!parent.definition && !isShared && userPropertyEntries(doc.properties).length === 0)
     return null;
-  const toggle = () => {
-    app.storage.set(COLLAPSED_KEY, !collapsed);
-    setCollapsed(!collapsed);
-  };
+  const toggle = () => setCollapsed(!collapsed);
   return (
     // Bleeds into the margin so names and values line up with the title while hover backgrounds
     // reach past them, as in the sidebar.
@@ -338,49 +339,30 @@ function StrayProperties({
     >
       <h3 className={`flex h-6 items-center px-2 ${sidebarSectionTitleClass}`}>Not in {title}</h3>
       <dl className="flex flex-col gap-0.5">
-        {entries.map(([key, value]) => {
-          const property = pageProperty(key, value, chosen[key] ?? null);
-          return (
-            <PropertyRow
-              key={key}
-              property={property}
-              value={value}
-              onChange={(next) => set({ [key]: next })}
-              menu={(close) => (
-                <PagePropertyMenu
-                  property={property}
-                  keys={keys}
-                  close={close}
-                  onRename={(name) =>
-                    set({ [name]: value as PropertyValue }, [key], "Rename property")
-                  }
-                  onType={(type) => {
-                    remember(key, type);
-                    set(
-                      { [key]: retype(value as PropertyValue, property.type, type) },
-                      [],
-                      "Change property type",
-                    );
-                  }}
-                  onRemove={() => set({}, [key], "Remove property")}
-                />
-              )}
-              action={
-                canAdopt(key, definition.properties) ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    aria-label={`Add ${key} to collection`}
-                    onPress={() => onAdd(key, value, chosen[key] ?? null)}
-                    className="text-gray-950/45"
-                  >
-                    Add to collection
-                  </Button>
-                ) : null
-              }
-            />
-          );
-        })}
+        {entries.map(([key, value]) => (
+          <PageKeyRow
+            key={key}
+            name={key}
+            value={value}
+            keys={keys}
+            chosen={chosen[key] ?? null}
+            onRemember={(type) => remember(key, type)}
+            set={set}
+            action={
+              canAdopt(key, definition.properties) ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Add ${key} to collection`}
+                  onPress={() => onAdd(key, value, chosen[key] ?? null)}
+                  className="text-gray-950/45"
+                >
+                  Add to collection
+                </Button>
+              ) : null
+            }
+          />
+        ))}
       </dl>
     </section>
   );
@@ -388,16 +370,56 @@ function StrayProperties({
 
 // The type last chosen for a key on this device: the tie-breaker when a value does not say.
 function useChosenTypes() {
-  const app = useApp();
-  const [chosen, setChosen] = useState<Record<string, PropertyType>>(
-    () => app.storage.get<Record<string, PropertyType>>(TYPES_KEY) ?? {},
-  );
-  const remember = (key: string, type: PropertyType) => {
-    const next = { ...chosen, [key]: type };
-    setChosen(next);
-    app.storage.set(TYPES_KEY, next);
-  };
+  const [chosen, setChosen] = useDeviceSetting<Record<string, PropertyType>>(TYPES_KEY, {});
+  const remember = (key: string, type: PropertyType) => setChosen({ ...chosen, [key]: type });
   return { chosen, remember };
+}
+
+// One frontmatter key of the page: edited, renamed, retyped and removed by key.
+function PageKeyRow({
+  name,
+  value,
+  keys,
+  chosen,
+  onRemember,
+  set,
+  action,
+}: {
+  name: string;
+  value: unknown;
+  // Every key the page has, which a rename may not take.
+  keys: readonly string[];
+  chosen: PropertyType | null;
+  onRemember: (type: PropertyType) => void;
+  set: ReturnType<typeof useSetPageProperties>;
+  action?: ReactNode;
+}) {
+  const property = pageProperty(name, value, chosen);
+  return (
+    <PropertyRow
+      property={property}
+      value={value}
+      onChange={(next) => set({ [name]: next })}
+      menu={(close) => (
+        <PagePropertyMenu
+          property={property}
+          keys={keys}
+          close={close}
+          onRename={(next) => set({ [next]: value as PropertyValue }, [name], "Rename property")}
+          onType={(type) => {
+            onRemember(type);
+            set(
+              { [name]: retype(value as PropertyValue, property.type, type) },
+              [],
+              "Change property type",
+            );
+          }}
+          onRemove={() => set({}, [name], "Remove property")}
+        />
+      )}
+      action={action}
+    />
+  );
 }
 
 // Frontmatter by key: set and unset in one operation (a rename is both).
@@ -572,36 +594,17 @@ function PageProperties({
       {!collapsed && (
         <>
           <dl className="flex flex-col gap-0.5">
-            {entries.map(([key, value]) => {
-              const property = pageProperty(key, value, chosen[key] ?? null);
-              return (
-                <PropertyRow
-                  key={key}
-                  property={property}
-                  value={value}
-                  onChange={(next) => set({ [key]: next })}
-                  menu={(close) => (
-                    <PagePropertyMenu
-                      property={property}
-                      keys={keys}
-                      close={close}
-                      onRename={(name) =>
-                        set({ [name]: value as PropertyValue }, [key], "Rename property")
-                      }
-                      onType={(type) => {
-                        remember(key, type);
-                        set(
-                          { [key]: retype(value as PropertyValue, property.type, type) },
-                          [],
-                          "Change property type",
-                        );
-                      }}
-                      onRemove={() => set({}, [key], "Remove property")}
-                    />
-                  )}
-                />
-              );
-            })}
+            {entries.map(([key, value]) => (
+              <PageKeyRow
+                key={key}
+                name={key}
+                value={value}
+                keys={keys}
+                chosen={chosen[key] ?? null}
+                onRemember={(type) => remember(key, type)}
+                set={set}
+              />
+            ))}
           </dl>
           <AddPropertyTrigger>
             {(close) => (

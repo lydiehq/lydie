@@ -50,6 +50,7 @@ import {
   searchReference,
 } from "./formula-reference.ts";
 import type { ReferenceItem } from "./formula-reference.ts";
+import { notifyError } from "./notify.ts";
 import { MenuButtonItem, PanelSection, PopoverButton } from "./ui.tsx";
 import { allColumns, withColumn } from "./view-model.ts";
 
@@ -137,12 +138,7 @@ export function PropertyMenu({
   const { definition, view, updateView } = useViewContext();
   const [name, setName] = useState(property.name);
   const isTitle = property.type === "title";
-  const fail = (title: string) => (error: unknown) =>
-    app.notify({
-      title,
-      description: error instanceof Error ? error.message : String(error),
-      kind: "error",
-    });
+  const fail = (title: string) => notifyError(app, title);
   const rename = () => {
     const next = name.trim();
     if (next && next !== property.name)
@@ -295,12 +291,7 @@ export function PropertyMenu({
 function TypeSettings({ property, close }: { property: DatabaseProperty; close: () => void }) {
   const ops = useOps();
   const app = useApp();
-  const fail = (error: unknown) =>
-    app.notify({
-      title: "Could not change the property",
-      description: error instanceof Error ? error.message : String(error),
-      kind: "error",
-    });
+  const fail = notifyError(app, "Could not change the property");
   const changeType = (type: PropertyType, config?: PropertyConfig) =>
     void ops.database
       .changePropertyType({ id: property.id, type, ...(config ? { config } : {}) })
@@ -468,12 +459,7 @@ function RelationSettings({
   const relation = property.config.relation;
   const other =
     databases.find((d) => d.id === relation?.databaseId)?.title ?? "the other collection";
-  const fail = (error: unknown) =>
-    app.notify({
-      title: "Could not change the property",
-      description: error instanceof Error ? error.message : String(error),
-      kind: "error",
-    });
+  const fail = notifyError(app, "Could not change the property");
   // Showing the link on the other side too (the default for a new relation) creates the reverse
   // property there; turning that off is done by deleting the reverse property.
   const showOnOther = (config: PropertyConfig) =>
@@ -892,13 +878,7 @@ export function AddPropertyForm({ close }: { close: () => void }) {
           app.overlays.open("databases.automations", { databaseId, buttonId: p.id });
         }
       })
-      .catch((error: unknown) =>
-        app.notify({
-          title: "Could not add the property",
-          description: error instanceof Error ? error.message : String(error),
-          kind: "error",
-        }),
-      );
+      .catch(notifyError(app, "Could not add the property"));
   };
   return (
     <form

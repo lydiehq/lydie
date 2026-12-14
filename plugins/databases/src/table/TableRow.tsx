@@ -314,11 +314,11 @@ function OpenButton({ id, name, peeked }: { id: string; name: string; peeked: bo
       variant="secondary"
       size="xs"
       excludeFromTabOrder
-      aria-label={peeked ? `Close ${name}` : `Open ${name} to the side`}
-      onPress={() => (peeked ? closePeek() : peekRow(id))}
+      aria-label={`Close ${name}`}
+      onPress={closePeek}
     >
-      {peeked && <LayoutRightRegular aria-hidden />}
-      {peeked ? "Close" : "Open"}
+      <LayoutRightRegular aria-hidden />
+      Close
     </Button>
   );
 }

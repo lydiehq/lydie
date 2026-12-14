@@ -1,6 +1,5 @@
 // Small building blocks over @lydie/ui: a button that opens a popover, and a popover anchored to
-// an element (cell editors).
-import { EditorPopover } from "@lydie/plugin-api/databases";
+// an element.
 import {
   AriaDialog,
   Button,
@@ -59,36 +58,13 @@ export function AnchoredPopover({
   onClose,
   children,
   placement = "bottom start",
-  cover,
-  strong = false,
 }: {
   anchor: RefObject<Element | null>;
   label: string;
   onClose: () => void;
   children: ReactNode;
   placement?: Placement;
-  // The anchor's height: the popover then opens over the anchor (the shared EditorPopover: a
-  // cell's editor takes the cell's place, a little larger) instead of next to it.
-  // It appears at once and does not lock the page: the view behind still scrolls and takes
-  // hover, and a click elsewhere (focus leaving) closes it.
-  cover?: number;
-  // The field reads like the cell it covers: the title column is set in medium weight.
-  strong?: boolean;
 }) {
-  if (cover !== undefined) {
-    return (
-      <EditorPopover
-        anchor={anchor}
-        label={label}
-        cover={cover}
-        onClose={onClose}
-        strong={strong}
-        nonModal
-      >
-        {children}
-      </EditorPopover>
-    );
-  }
   return (
     <Popover
       triggerRef={anchor}
