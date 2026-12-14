@@ -400,6 +400,11 @@
     white-space: nowrap;
     cursor: pointer;
 
+    /* The decoration is a span inside the link. */
+    &:has([data-due="true"]) {
+      color: var(--color-red-600);
+    }
+
     &::before {
       content: "";
       display: inline-block;
