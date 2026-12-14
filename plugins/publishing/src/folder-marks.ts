@@ -50,14 +50,17 @@ export function watchFolderMarks(app: AppApi): () => void {
   const account = app.services?.account;
   if (!account || account.scope.kind !== "hosted") return () => {};
   let stopped = false;
+  // Refreshes overlap (focus, the minute, the panel): only the latest one may set the marks.
+  let latest = 0;
   refresh = async () => {
     // Session ended or signed out: the marks stay as they were until the next sign-in.
     if (account.state.get().status !== "signed-in") return;
+    const request = ++latest;
     try {
       const { publications } = await account.call("publication.list", {
         workspaceId: app.workspace.workspaceId,
       });
-      if (stopped) return;
+      if (stopped || request !== latest) return;
       setDocumentMarks(OWNER, folderMarks(publications));
       setConnectedPages(OWNER, pageMarks(publications));
     } catch {
