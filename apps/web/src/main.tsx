@@ -3,12 +3,10 @@
 // preloads (see vite-startup.ts).
 import { databaseStarted, SEED, startEarly } from "./early.ts";
 import { routeOf } from "./routes.ts";
-import { rewriteStoredIds } from "./stored-ids.ts";
 import { registerServiceWorker } from "./sw-register.ts";
 
 import "./index.css";
 
-rewriteStoredIds();
 // End-to-end builds: `?legacy` writes a workspace from before folders, then opens the app.
 const legacy =
   import.meta.env.VITE_LYDIE_E2E === "1" &&
