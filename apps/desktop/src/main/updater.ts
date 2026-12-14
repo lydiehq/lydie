@@ -30,6 +30,8 @@ import {
   updateMethod,
 } from "./update-feed.ts";
 import type { AppUpdateConfig, ResolvedFeed } from "./update-feed.ts";
+import { nextUpdateState } from "./update-state.ts";
+import type { UpdateEvent } from "./update-state.ts";
 
 export type UpdaterController = {
   state(): UpdateState;
@@ -45,9 +47,13 @@ const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
 
 export function createUpdater(onState: (state: UpdateState) => void): UpdaterController {
   let state: UpdateState = { status: "idle" };
-  const set = (next: UpdateState) => {
+  // False when the event does not apply now (see nextUpdateState).
+  const apply = (event: UpdateEvent): boolean => {
+    const next = nextUpdateState(state, event);
+    if (next === state) return false;
     state = next;
     onState(next);
+    return true;
   };
 
   const configPath = join(process.resourcesPath, "app-update.yml");
@@ -93,14 +99,14 @@ export function createUpdater(onState: (state: UpdateState) => void): UpdaterCon
     const { autoUpdater } = (await import("electron-updater")).default;
     autoUpdater.autoDownload = false;
     autoUpdater.autoInstallOnAppQuit = installable;
-    autoUpdater.on("checking-for-update", () => set({ status: "checking" }));
+    autoUpdater.on("checking-for-update", () => apply({ type: "check" }));
     autoUpdater.on("update-available", (info) =>
-      set({ status: "available", version: info.version, releaseUrl, installable }),
+      apply({ type: "available", version: info.version, releaseUrl, installable }),
     );
-    autoUpdater.on("update-not-available", () => set({ status: "not-available" }));
+    autoUpdater.on("update-not-available", () => apply({ type: "not-available" }));
     autoUpdater.on("download-progress", (progress) =>
-      set({
-        status: "downloading",
+      apply({
+        type: "progress",
         percent: progress.percent,
         transferred: progress.transferred,
         total: progress.total,
@@ -108,9 +114,13 @@ export function createUpdater(onState: (state: UpdateState) => void): UpdaterCon
       }),
     );
     autoUpdater.on("update-downloaded", (info) =>
-      set({ status: "downloaded", version: info.version }),
+      apply({ type: "downloaded", version: info.version }),
     );
-    autoUpdater.on("error", (error) => set({ status: "error", message: error.message }));
+    autoUpdater.on("error", (error) => {
+      if (!apply({ type: "error", message: error.message })) {
+        console.warn("[lydie] updater:", error.message);
+      }
+    });
     updater = autoUpdater;
     return autoUpdater;
   };
@@ -121,16 +131,15 @@ export function createUpdater(onState: (state: UpdateState) => void): UpdaterCon
       updater.setFeedURL({ ...config, provider: "custom", updateProvider: await feedProvider() });
       return true;
     }
-    set({ status: "checking" });
     let feed: ResolvedFeed | null;
     try {
       feed = await resolveGithubFeed(config, app.getVersion(), process, fetchText);
     } catch (error) {
-      set({ status: "error", message: error instanceof Error ? error.message : String(error) });
+      apply({ type: "error", message: error instanceof Error ? error.message : String(error) });
       return false;
     }
     if (!feed) {
-      set({ status: "not-available" });
+      apply({ type: "not-available" });
       return false;
     }
     releaseUrl = feed.releaseUrl;
@@ -143,18 +152,30 @@ export function createUpdater(onState: (state: UpdateState) => void): UpdaterCon
     return true;
   };
 
+  // Nothing while a check or a download runs, or once downloaded: checking again would report the
+  // downloaded version as "available", and `restart` installs only from "downloaded".
   const check = async () => {
-    // Checking again would report the downloaded version as "available", and `restart` installs
-    // only from "downloaded".
-    if (state.status === "downloaded") return;
-    const updater = await load();
-    if (await pointAtRelease(updater)) await updater.checkForUpdates();
+    if (!apply({ type: "check" })) return;
+    try {
+      const updater = await load();
+      if (await pointAtRelease(updater)) await updater.checkForUpdates();
+    } catch (error) {
+      apply({ type: "error", message: error instanceof Error ? error.message : String(error) });
+      throw error;
+    }
   };
+  // Only from "available": one download at a time.
   const download = async () => {
     if (!installable) {
       throw new Error("This build cannot install updates; download the release instead");
     }
-    await (await load()).downloadUpdate();
+    if (!apply({ type: "download" })) return;
+    try {
+      await (await load()).downloadUpdate();
+    } catch (error) {
+      apply({ type: "error", message: error instanceof Error ? error.message : String(error) });
+      throw error;
+    }
   };
 
   // macOS installs through Squirrel.Mac, which quits the app itself. Elsewhere `quitAndInstall`
