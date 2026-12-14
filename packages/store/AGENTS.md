@@ -340,7 +340,7 @@ property links, each in document order, with `target` resolved to a live documen
   keys (and `<key>.md`) in one statement through `doc_keys`; every other key through `search_fts`
   (`title : (...)` with the key's words, which unicode61 folds), a key with no words by scanning
   the workspace. Every candidate is then checked exactly (`linkKey(title)`), since SQLite's
-  `lower()` folds ASCII only. `findAllByLinkKey` and `findByLinkKey` go through it.
+  `lower()` folds ASCII only.
 - `docs.trashed(ws, { limit? })`: the trash's top level (newest deletion first, limited) and each
   root's descendant count, in one statement.
 - `activity.latest` forces `INDEXED BY activity_key`: without statistics SQLite picks

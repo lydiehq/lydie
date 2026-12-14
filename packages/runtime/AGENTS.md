@@ -157,11 +157,10 @@ reconcileTwoWay({ forward, reverse }, rows, changed?) → Map<rowId, { key: ids 
 //   Db { read, write }, DbRead { docs, bodies, links, blocks?, attachments?,
 //   history?, activity?, databases? }, DatabasesRead { get, list, properties, property, views, view, query? },
 //   DatabasesWrite { insert, update, insertProperty, updateProperty, insertView, updateView },
-//   DatabasePatch, PropertyPatch, ViewPatch, ViewQuery; docs.getMany? / docs.updateMany? (bulk)
-// DbTx (+ writes, oplog, savepoint?). Optional capabilities: docs.childEntries/ancestors/
-// findAllByLinkKey/findAllByLinkKeys/slotKeys/trashed/purge/withPropertyValue (doc.deletePropertyValue;
-// without it the handler reads the tree), links.blockBacklinks/from/unresolved,
-// activity.latestMany/insertMany/updateMany, Search.mentions, Blob.has. Plus LinkRow, BlockRow,
+//   DatabasePatch, PropertyPatch, ViewPatch, ViewQuery; docs.getMany / docs.updateMany (bulk)
+// DbTx (+ writes, oplog, savepoint?). Optional capabilities: docs.slotKeys/withPropertyValue
+// (doc.deletePropertyValue; without it the handler reads the tree), links.blockBacklinks/from/
+// outgoing, activity.insertMany/updateMany, Blob.has, the bulk index writes. Plus LinkRow, BlockRow,
 // HistoryRow, SlotAnchor, SlotKeys, AttachmentPatch, MentionsQuery. `workspaces?` (WorkspacesRead
 // { get } / WorkspacesWrite { update(id, WorkspacePatch) }, WorkspaceRecord): the workspace's own
 // row, which `workspace.rename` writes (role "owner" in its output: a workspace on a device is
@@ -459,8 +458,6 @@ hosted core (which runs these handlers).
   child someone else added later blocks undoing the create.
 - Queries search through `ctx.tx.search` when the port provides it. A search outside the read
   transaction hangs where reads share one connection (the browser).
-- `doc.listChildren` on ports without `docs.childEntries` does two reads, `children` and then `tree`
-  under the parent. That reads the whole subtree, so ports should implement `childEntries`.
 
 - `doc.outgoingLinks` uses `links.outgoing` when the port has it. Otherwise it builds the result from
   `links.from` plus one `docs.get` per distinct target.

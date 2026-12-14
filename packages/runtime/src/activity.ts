@@ -205,12 +205,8 @@ export async function writeActivity(
   const keyed = drafts.map((draft) => ({ draft, key: activityKeyOf(draft) }));
   const distinct = new Map(keyed.map((k) => [keyString(k.key), k.key]));
   const current = new Map<string, Activity | null>();
-  if (port.latestMany && distinct.size > 1) {
-    for (const row of await port.latestMany([...distinct.values()])) {
-      current.set(keyString({ ...row, actor: actorRef(row.actor) }), row);
-    }
-  } else {
-    for (const [k, key] of distinct) current.set(k, await port.latest(key));
+  for (const row of await port.latestMany([...distinct.values()])) {
+    current.set(keyString({ ...row, actor: actorRef(row.actor) }), row);
   }
   const inserts = new Map<string, Activity>();
   const updates = new Map<string, ActivityPatch>();

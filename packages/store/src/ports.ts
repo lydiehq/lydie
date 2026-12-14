@@ -172,12 +172,6 @@ function docsRead(tx: LockContext): DocsRead {
       const rows = await tx.getAll<Row>(treeSql(), treeParameters(workspaceId, options));
       return rows.map(toTreeEntry);
     },
-    async findByLinkKey(workspaceId, key) {
-      return (await docs.findAllByLinkKey!(workspaceId, key))[0] ?? null;
-    },
-    async findAllByLinkKey(workspaceId, key) {
-      return (await docs.findAllByLinkKeys!(workspaceId, [key])).get(key) ?? [];
-    },
     async findAllByLinkKeys(workspaceId, keys) {
       // doc_keys holds lower(trim(title)), indexed. SQLite's lower() only folds ASCII, so the
       // index finds ASCII keys (and titles ending in ".md"); every candidate is checked in JS.

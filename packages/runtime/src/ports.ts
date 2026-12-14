@@ -66,7 +66,7 @@ export type DocsRead = {
     options?: { includeDeleted?: boolean },
   ): Promise<Document[]>;
   // Like `children`, with each child's number of live children.
-  childEntries?(
+  childEntries(
     workspaceId: string,
     parentId: string | null,
     options?: { includeDeleted?: boolean },
@@ -74,22 +74,15 @@ export type DocsRead = {
   // Every descendant at any depth, deleted ones included. Order is unspecified.
   descendants(id: string): Promise<Document[]>;
   // Parent first, then its parent, up to the top level. Deleted ones included.
-  ancestors?(id: string): Promise<Document[]>;
+  ancestors(id: string): Promise<Document[]>;
   // Depth-first tree order. With `rootId`, only that document's descendants (depth 0 = its children).
   tree(
     workspaceId: string,
     options: { rootId?: string; includeDeleted: boolean },
   ): Promise<TreeEntry[]>;
-  // A live document whose title matches a link key case-insensitively.
-  findByLinkKey(workspaceId: string, key: string): Promise<Document | null>;
-  // Every live document whose title matches a link key, ordered by (sortKey, id).
-  findAllByLinkKey?(workspaceId: string, key: string): Promise<Document[]>;
-  // findAllByLinkKey for several keys in one round trip: each key's matches (keys with none may be
-  // left out), each list ordered by (sortKey, id).
-  findAllByLinkKeys?(
-    workspaceId: string,
-    keys: readonly string[],
-  ): Promise<Map<string, Document[]>>;
+  // Every live document whose title matches one of the link keys (case-insensitively), by key
+  // (keys with none may be left out), each list ordered by (sortKey, id).
+  findAllByLinkKeys(workspaceId: string, keys: readonly string[]): Promise<Map<string, Document[]>>;
   // The keys around a slot among the live children of `parentId`, ignoring `excludeId`.
   // null when the anchor is not such a sibling.
   slotKeys?(
@@ -100,12 +93,12 @@ export type DocsRead = {
   ): Promise<SlotKeys | null>;
   // Deleted documents whose parent was not deleted together with them (the trash's top level),
   // newest deletion first. `limit`: only the first that many are needed (a backend may return all).
-  trashed?(
+  trashed(
     workspaceId: string,
     options?: { limit?: number },
   ): Promise<(Document & { descendantCount: number })[]>;
   // Several documents by id (missing ones left out). Order is unspecified.
-  getMany?(ids: readonly string[]): Promise<Document[]>;
+  getMany(ids: readonly string[]): Promise<Document[]>;
   // Live documents whose `properties[key]` is `value` or a list holding it. May include more
   // (the caller checks); order is unspecified.
   withPropertyValue?(workspaceId: string, key: string, value: string): Promise<Document[]>;
@@ -116,9 +109,9 @@ export type DocsWrite = {
   update(id: string, patch: DocPatch): Promise<void>;
   // Hard delete of documents with their bodies, blocks and outgoing links. Links pointing at them
   // become unresolved.
-  purge?(ids: readonly string[]): Promise<void>;
+  purge(ids: readonly string[]): Promise<void>;
   // Several updates in one round trip (bulk property changes).
-  updateMany?(updates: readonly { id: string; patch: DocPatch }[]): Promise<void>;
+  updateMany(updates: readonly { id: string; patch: DocPatch }[]): Promise<void>;
   // Several new documents in one round trip (indexing a folder).
   insertMany?(docs: readonly Document[]): Promise<void>;
 };
@@ -155,7 +148,7 @@ export type LinksRead = {
   // The same with each target resolved to a live document, in one read (doc.outgoingLinks).
   outgoing?(sourceId: string): Promise<OutgoingLink[]>;
   // Links from live documents that resolve to nothing or to a trashed document.
-  unresolved?(workspaceId: string): Promise<UnresolvedLink[]>;
+  unresolved(workspaceId: string): Promise<UnresolvedLink[]>;
 };
 
 export type LinksWrite = {
@@ -322,7 +315,7 @@ export type ActivityWrite = {
   // The same for several keys or rows in one round trip (an operation's events are written
   // together when its transaction ends). `latestMany` returns the newest row of each key that has
   // one, in any order.
-  latestMany?(keys: readonly ActivityKey[]): Promise<Activity[]>;
+  latestMany(keys: readonly ActivityKey[]): Promise<Activity[]>;
   insertMany?(rows: readonly Activity[]): Promise<void>;
   updateMany?(updates: readonly { id: string; patch: ActivityPatch }[]): Promise<void>;
 };
@@ -399,9 +392,8 @@ export type DatabasesWrite = {
   updateView(id: string, patch: ViewPatch): Promise<void>;
   // The next number of a uniqueId property: 1 + the largest whole number under `key` in any row
   // of the database, trashed rows and rows hidden from the caller included. Backends with
-  // concurrent writers serialise callers per database until the transaction ends. Without it, the
-  // runtime scans the rows it can read.
-  nextUniqueId?(databaseId: string, key: string): Promise<number>;
+  // concurrent writers serialise callers per database until the transaction ends.
+  nextUniqueId(databaseId: string, key: string): Promise<number>;
 };
 
 export type DbRead = {
@@ -459,7 +451,7 @@ export type MentionsQuery = {
 
 export type Search = {
   query(input: SearchQuery): Promise<SearchHit[]>;
-  mentions?(input: MentionsQuery): Promise<UnlinkedMention[]>;
+  mentions(input: MentionsQuery): Promise<UnlinkedMention[]>;
 };
 
 // Content-addressed bytes: the key of attachment bytes is their lowercase hex SHA-256.

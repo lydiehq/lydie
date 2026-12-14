@@ -778,11 +778,10 @@ export class Bridge {
     const retitled: Document[] = [];
     await this.store.ports.db.write(async (tx) => {
       const purge = [...dbDocs.keys()].filter((id) => !desired.has(id));
-      if (purge.length && tx.docs.purge) await tx.docs.purge(purge);
+      if (purge.length) await tx.docs.purge(purge);
       // New documents in one statement where the store can (a first open inserts them all).
       const fresh = [...desired.values()].filter((doc) => !dbDocs.has(doc.id));
-      if (tx.docs.insertMany) await tx.docs.insertMany(fresh);
-      else for (const doc of fresh) await tx.docs.insert(doc);
+      await tx.docs.insertMany!(fresh);
       created += fresh.length;
       retitled.push(...fresh);
       for (const doc of desired.values()) {
@@ -871,34 +870,22 @@ export class Bridge {
             order: b.order,
           }));
         await this.store.ports.db.write(async (tx) => {
-          // A chunk in a few statements where the store can: per-row statements are round trips to
-          // the database worker, which dominated a first open.
-          const { bodies: b, links: l, blocks: k } = tx;
-          if (b.putMany && l.replaceFromMany && k?.replaceForMany) {
-            await b.putMany(
-              prepared.map(({ id, content, doc }) => ({
-                id,
-                workspaceId: ws,
-                body: { markdown: content.body, version: bodyVersion(content.body) },
-                updatedAt: doc.updatedAt,
-              })),
-            );
-            await l.replaceFromMany(prepared.map(({ id, links }) => ({ sourceId: id, links })));
-            await k.replaceForMany(
-              prepared.map(({ id, x }) => ({
-                docId: id,
-                workspaceId: ws,
-                blocks: blocksOf(id, x),
-              })),
-            );
-            return;
-          }
-          for (const { id, content, x, links, doc } of prepared) {
-            const markdown = content.body;
-            await b.put(id, ws, { markdown, version: bodyVersion(markdown) }, doc.updatedAt);
-            await l.replaceFrom(id, links);
-            await k?.replaceFor(id, ws, blocksOf(id, x));
-          }
+          // A chunk in a few statements: per-row statements are round trips to the database
+          // worker, which dominated a first open.
+          await tx.bodies.putMany!(
+            prepared.map(({ id, content, doc }) => ({
+              id,
+              workspaceId: ws,
+              body: { markdown: content.body, version: bodyVersion(content.body) },
+              updatedAt: doc.updatedAt,
+            })),
+          );
+          await tx.links.replaceFromMany!(
+            prepared.map(({ id, links }) => ({ sourceId: id, links })),
+          );
+          await tx.blocks!.replaceForMany!(
+            prepared.map(({ id, x }) => ({ docId: id, workspaceId: ws, blocks: blocksOf(id, x) })),
+          );
         });
         this.setStatus({ indexed: Math.min(i + chunk, bodies.length) });
       }
@@ -911,10 +898,7 @@ export class Bridge {
       const targets = retitled
         .filter((d) => !d.deletedAt)
         .map((d) => ({ key: linkKey(d.title), targetId: d.id }));
-      await this.store.ports.db.write(async (tx) => {
-        if (tx.links.resolveDanglingMany) await tx.links.resolveDanglingMany(ws, targets);
-        else for (const t of targets) await tx.links.resolveDangling(ws, t.key, t.targetId);
-      });
+      await this.store.ports.db.write((tx) => tx.links.resolveDanglingMany!(ws, targets));
     }
 
     await this.indexAttachments();
@@ -3676,7 +3660,10 @@ function memoryDocs(docs: Map<string, Document>): DbRead {
   return {
     docs: {
       get: async (id) => docs.get(id) ?? null,
+      getMany: async (ids) => ids.flatMap((id) => docs.get(id) ?? []),
       children: unsupported,
+      childEntries: unsupported,
+      trashed: unsupported,
       descendants: unsupported,
       tree: unsupported,
       ancestors: async (id) => {
@@ -3688,11 +3675,11 @@ function memoryDocs(docs: Map<string, Document>): DbRead {
         }
         return out;
       },
-      findByLinkKey: async (_ws, key) => byKey.get(key)?.[0] ?? null,
-      findAllByLinkKey: async (_ws, key) => byKey.get(key) ?? [],
+      findAllByLinkKeys: async (_ws, keys) =>
+        new Map(keys.flatMap((key) => (byKey.has(key) ? [[key, byKey.get(key)!]] : []))),
     },
     bodies: { get: unsupported },
-    links: { backlinks: unsupported },
+    links: { backlinks: unsupported, unresolved: unsupported },
   };
 }
 

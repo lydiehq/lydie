@@ -182,20 +182,14 @@ export function createMemoryPorts(): MemoryPorts {
         await visit(rootId ?? null, 0);
         return out;
       },
-      async findByLinkKey(workspaceId, key) {
-        return (await tx.docs.findAllByLinkKey!(workspaceId, key))[0] ?? null;
-      },
-      async findAllByLinkKey(workspaceId, key) {
-        return [...state.docs.values()]
-          .filter((d) => d.workspaceId === workspaceId && !d.deletedAt && linkKey(d.title) === key)
-          .sort(bySortKey)
-          .map(clone);
-      },
       async findAllByLinkKeys(workspaceId, keys) {
+        const wanted = new Set(keys);
         const out = new Map<string, Document[]>();
-        for (const key of new Set(keys)) {
-          const found = await tx.docs.findAllByLinkKey!(workspaceId, key);
-          if (found.length > 0) out.set(key, found);
+        for (const d of [...state.docs.values()].sort(bySortKey)) {
+          if (d.workspaceId !== workspaceId || d.deletedAt) continue;
+          const key = linkKey(d.title);
+          if (!wanted.has(key)) continue;
+          out.set(key, [...(out.get(key) ?? []), clone(d)]);
         }
         return out;
       },
