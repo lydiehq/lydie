@@ -2,7 +2,8 @@
 // folder of Markdown files on this computer and Lydie Cloud.
 import { toPlatformError } from "@lydie/platform";
 import type { FolderRef, RecentFolder } from "@lydie/platform";
-import type { HostedWorkspaceSummary } from "@lydie/plugin-api/hosted";
+import type { HostedApiError, HostedWorkspaceSummary } from "@lydie/plugin-api/hosted";
+import { TWO_FACTOR_REQUIRED } from "@lydie/sync";
 import type { AccountWireState } from "@lydie/sync";
 import {
   ArrowRightRegular,
@@ -20,13 +21,15 @@ import {
   SpaceIcon,
   TextField,
 } from "@lydie/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useReducer, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Button as AriaButton } from "react-aria-components";
 
+import { authReducer, initialAuth, secondFactorFailure } from "./auth-form.ts";
 import { unwrap } from "./desktop.ts";
 import type { NoWorkspaceError } from "./desktop.ts";
 import { ForgotPasswordForm } from "./ForgotPassword.tsx";
+import { SecondFactorForm } from "./SecondFactorForm.tsx";
 import { rememberWelcome } from "./welcome.ts";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -349,40 +352,60 @@ function googleMessage(error: unknown): string | null {
 
 function SignIn({ model }: { model: StartModel }) {
   const { start } = model;
-  const [mode, setMode] = useState<"sign-in" | "sign-up" | "forgot">("sign-in");
+  const [state, send] = useReducer(authReducer, "sign-in", initialAuth);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  // The browser is open on Google and this screen waits for the app's deep link.
-  const [waiting, setWaiting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  // A window that was meant to open a workspace opens it once signed in.
+  const signedIn = () => {
+    send({ type: "done" });
+    if (start.info.wanted) window.location.reload();
+  };
   const google = async () => {
-    setError(null);
-    setWaiting(true);
+    if (state.step !== "credentials" || state.pending) return;
+    send({ type: "provider" });
     const failed = await start.client.request("signInWith", { provider: "google" }).then(
       (wire) => void unwrap(wire),
       (e: unknown) => ({ error: e }),
     );
-    setWaiting(false);
-    if (failed) setError(googleMessage(failed.error));
-    else if (start.info.wanted) window.location.reload();
+    if (failed) send({ type: "failed", error: googleMessage(failed.error) });
+    else signedIn();
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
-    setError(null);
+    if (state.step !== "credentials" || state.pending) return;
+    send({ type: "submit" });
     const input = { email: email.trim(), password };
     // Not `try`: the React Compiler skips a component with a condition inside one.
-    const failed = await start.client.request(mode === "sign-up" ? "signUp" : "signIn", input).then(
-      (wire) => void unwrap(wire),
-      (e: unknown) => ({ error: e }),
-    );
-    if (failed) setError(message(failed.error));
-    // A window that was meant to open a workspace opens it now.
-    else if (start.info.wanted) window.location.reload();
-    setBusy(false);
+    const failed = await start.client
+      .request(state.mode === "sign-up" ? "signUp" : "signIn", input)
+      .then(
+        (wire) => void unwrap(wire),
+        (e: unknown) => ({ error: e as HostedApiError }),
+      );
+    if (!failed) return signedIn();
+    if (failed.error.code === TWO_FACTOR_REQUIRED) {
+      setPassword("");
+      setCode("");
+      return send({ type: "two-factor" });
+    }
+    send({ type: "failed", error: message(failed.error) });
   };
-  if (mode === "forgot") {
+  const verify = async () => {
+    if (state.step !== "second-factor" || state.pending) return;
+    send({ type: "submit" });
+    const failed = await start.client
+      .request("verifySignIn", { code: code.trim(), method: state.method })
+      .then(
+        (wire) => void unwrap(wire),
+        (e: unknown) => ({ error: e as HostedApiError }),
+      );
+    if (!failed) return signedIn();
+    const next = secondFactorFailure(failed.error);
+    if (next.type === "expired") setCode("");
+    send(next);
+  };
+  if (state.step === "forgot") {
     return (
       <ForgotPasswordForm
         email={email}
@@ -390,11 +413,30 @@ function SignIn({ model }: { model: StartModel }) {
         request={async (address) =>
           void unwrap(await start.client.request("requestPasswordReset", { email: address }))
         }
-        onBack={() => setMode("sign-in")}
+        onBack={() => send({ type: "back" })}
         autoFocus
       />
     );
   }
+  if (state.step === "second-factor") {
+    return (
+      <SecondFactorForm
+        method={state.method}
+        code={code}
+        onCodeChange={setCode}
+        pending={state.pending}
+        error={state.error}
+        onSubmit={() => void verify()}
+        onSwitchMethod={() => {
+          setCode("");
+          send({ type: "method" });
+        }}
+      />
+    );
+  }
+  const { mode, error } = state;
+  const waiting = state.pending === "provider";
+  const busy = state.pending === "password";
   const signUp = mode === "sign-up";
   return (
     <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-3">
@@ -413,7 +455,12 @@ function SignIn({ model }: { model: StartModel }) {
           </Button>
         </div>
       ) : (
-        <Button variant="secondary" className="gap-2" onPress={() => void google()}>
+        <Button
+          variant="secondary"
+          className="gap-2"
+          isDisabled={busy}
+          onPress={() => void google()}
+        >
           <GoogleIcon className="size-4 shrink-0" />
           Continue with Google
         </Button>
@@ -446,10 +493,8 @@ function SignIn({ model }: { model: StartModel }) {
           variant="ghost"
           size="xs"
           className="-mt-1.5 self-end"
-          onPress={() => {
-            setMode("forgot");
-            setError(null);
-          }}
+          isDisabled={state.pending !== null}
+          onPress={() => send({ type: "forgot" })}
         >
           Forgot password?
         </Button>
@@ -458,14 +503,12 @@ function SignIn({ model }: { model: StartModel }) {
       <div className="flex items-center gap-2">
         <Button
           variant="ghost"
-          onPress={() => {
-            setMode(signUp ? "sign-in" : "sign-up");
-            setError(null);
-          }}
+          isDisabled={state.pending !== null}
+          onPress={() => send({ type: "mode", mode: signUp ? "sign-in" : "sign-up" })}
         >
           {signUp ? "I have an account" : "Create an account"}
         </Button>
-        <Button type="submit" className="flex-1" isPending={busy}>
+        <Button type="submit" className="flex-1" isPending={busy} isDisabled={waiting}>
           {signUp ? "Create account" : "Sign in"}
         </Button>
       </div>
