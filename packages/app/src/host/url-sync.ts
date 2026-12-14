@@ -1,5 +1,6 @@
 import { docIdOf, HOME_PATH } from "@lydie/contract";
 import type { Tab, TabPath } from "@lydie/contract";
+import type { OpenOptions } from "@lydie/plugin-api";
 import { groupsOf } from "@lydie/runtime/layout";
 
 import type { Host, OverlayState } from "./host.ts";
@@ -65,6 +66,13 @@ type Entry = {
   under: boolean;
 };
 
+type Phase =
+  | { kind: "booting" }
+  | { kind: "pending" }
+  | { kind: "idle" }
+  | { kind: "applying" }
+  | { kind: "leaving"; timer: ReturnType<typeof setTimeout> };
+
 type Shown = { tab: Tab | null; open: OverlayState; overlay: boolean; url: string };
 
 function readEntry(state: unknown): Entry | null {
@@ -98,15 +106,15 @@ export function syncUrl(host: Host, options: UrlSyncOptions): () => void {
     if (current) names.add(current);
   };
   remember();
-  // Set while the layout is being moved to what an entry says.
-  let applying = false;
-  // A `history.go` of ours (closing an overlay) is on its way.
-  let leaving = false;
-  // The page was loaded with a path nothing shows yet (a lazy plugin's overlay): it stays until
-  // something claims it or the app navigates.
-  let pending = false;
-  // The page's own URL has been dealt with.
-  let started = false;
+  // booting: the page's own URL is not dealt with yet. pending: the page was loaded with a path
+  // nothing shows yet (a lazy plugin's overlay); it stays until something claims it or the app
+  // navigates. applying: the layout is being moved to what an entry says, until the page it
+  // opened lands or is dropped. leaving: a `history.go` of ours (closing an overlay) is on its way.
+  let phase: Phase = { kind: "booting" };
+  const enter = (next: Phase) => {
+    if (phase.kind === "leaving") clearTimeout(phase.timer);
+    phase = next;
+  };
 
   const tabsOfWindow = (): Tab[] => {
     const layout = host.getLayout();
@@ -183,11 +191,11 @@ export function syncUrl(host: Host, options: UrlSyncOptions): () => void {
     return titled?.title() ?? null;
   }
   function onTitle() {
-    if (started && !applying && !leaving && !pending && !last.overlay) settle();
+    if (phase.kind === "idle" && !last.overlay) settle();
   }
   function onDetails() {
     remember();
-    if (started && !applying && !leaving && !pending) settle();
+    if (phase.kind === "idle") settle();
   }
 
   let last = shown();
@@ -216,8 +224,18 @@ export function syncUrl(host: Host, options: UrlSyncOptions): () => void {
     }
   };
 
+  // A `history.go` that never reports back (no popstate) must not leave the URL behind for good.
+  const LEAVE_TIMEOUT_MS = 500;
+  const left = () => {
+    if (phase.kind !== "leaving") return;
+    enter({ kind: "idle" });
+    // What changed meanwhile was not followed: catch up.
+    onChange();
+    settle();
+  };
+
   const onChange = () => {
-    if (applying || leaving) return;
+    if (phase.kind === "applying" || phase.kind === "leaving") return;
     const tab = focusedTab();
     const open = host.overlay.get();
     // Scroll positions and other tabs change far more often than the page.
@@ -228,11 +246,11 @@ export function syncUrl(host: Host, options: UrlSyncOptions): () => void {
     const prev = last;
     last = shown();
     if (last.url === prev.url && last.tab?.id === prev.tab?.id) return;
-    pending = false;
+    if (phase.kind === "pending") enter({ kind: "idle" });
     if (last.overlay && !prev.overlay) {
       history.push(entry(true), last.url);
     } else if (prev.overlay && !last.overlay && readEntry(history.state())?.under) {
-      leaving = true;
+      enter({ kind: "leaving", timer: setTimeout(left, LEAVE_TIMEOUT_MS) });
       history.go(-1);
     } else if (!last.overlay && !prev.overlay && navigated(prev.tab, last.tab)) {
       history.push(entry(false), last.url);
@@ -250,8 +268,34 @@ export function syncUrl(host: Host, options: UrlSyncOptions): () => void {
     else host.dispatch({ type: "navigate", tabId: tab.id, path });
   };
 
+  // Runs `move` as the layout following the address bar: what it changes adds no entry, also when
+  // the page it opens lands later. Then the current entry says what shows.
+  const apply = (move: (open: (path: TabPath, options?: OpenOptions) => void) => void) => {
+    const mine: Phase = { kind: "applying" };
+    enter(mine);
+    let waiting = 0;
+    let moving = true;
+    const done = () => {
+      if (phase !== mine || moving || waiting > 0) return;
+      enter({ kind: "idle" });
+      settle();
+    };
+    try {
+      move((path, openOptions) => {
+        waiting += 1;
+        host.open(path, openOptions, () => {
+          waiting -= 1;
+          done();
+        });
+      });
+    } finally {
+      moving = false;
+    }
+    done();
+  };
+
   // Moves the layout to what the address bar says, in the entry's tab when it still exists.
-  const show = (tabId: string | null) => {
+  const show = (tabId: string | null, openPage: (path: TabPath) => void) => {
     const at = named();
     if (at?.overlay) {
       host.overlay.set(at.overlay);
@@ -263,7 +307,7 @@ export function syncUrl(host: Host, options: UrlSyncOptions): () => void {
     const tab = tabId ? tabsOfWindow().find((t) => t.id === tabId) : undefined;
     if (!tab) {
       // The entry's tab is gone: its page opens in the focused one (the base asks for nothing).
-      if (at.path && at.path !== HOME_PATH) host.app.open(at.path);
+      if (at.path && at.path !== HOME_PATH) openPage(at.path);
       return;
     }
     if (at.path) moveTab(tab, at.path);
@@ -271,23 +315,12 @@ export function syncUrl(host: Host, options: UrlSyncOptions): () => void {
   };
 
   const onPop = (state: unknown) => {
-    if (leaving) {
-      leaving = false;
-      settle();
-      return;
-    }
-    pending = false;
-    applying = true;
-    try {
-      show(readEntry(state)?.tab ?? null);
-    } finally {
-      applying = false;
-    }
-    settle();
+    if (phase.kind === "leaving") return left();
+    apply((open) => show(readEntry(state)?.tab ?? null, open));
   };
 
   // The URL the page was loaded with.
-  const land = () => {
+  const land = (open: (path: TabPath, options?: OpenOptions) => void) => {
     // Another workspace's URL: whoever chose this window's workspace says why it is not open.
     const at = named();
     if (!at) return;
@@ -296,10 +329,7 @@ export function syncUrl(host: Host, options: UrlSyncOptions): () => void {
       return;
     }
     const target = at.path;
-    if (!target) {
-      pending = true;
-      return;
-    }
+    if (!target) return;
     // The workspace's base: what the layout restored stays.
     if (target === HOME_PATH) return;
     const tabs = tabsOfWindow();
@@ -307,30 +337,23 @@ export function syncUrl(host: Host, options: UrlSyncOptions): () => void {
     // A reload: the entry's own tab, also when the layout was saved a moment before it got here.
     const entryTab = readEntry(history.state())?.tab;
     const reloaded = tabs.find((t) => t.id === entryTab);
-    if (reloaded) return moveTab(reloaded, target);
-    const showing = focused?.path === target ? focused : tabs.find((t) => t.path === target);
-    if (showing) host.dispatch({ type: "activate", tabId: showing.id });
-    else
-      host.app.open(target, { mode: !focused || focused.path === HOME_PATH ? "replace" : "tab" });
+    if (reloaded) moveTab(reloaded, target);
+    else {
+      const showing = focused?.path === target ? focused : tabs.find((t) => t.path === target);
+      if (showing) host.dispatch({ type: "activate", tabId: showing.id });
+      else open(target, { mode: !focused || focused.path === HOME_PATH ? "replace" : "tab" });
+    }
   };
 
-  land();
-  if (pending) last = shown();
-  else settle();
-  started = true;
+  const loaded = named();
+  if (loaded && !loaded.overlay && !loaded.path) enter({ kind: "pending" });
+  else apply(land);
 
   // A plugin that loads later may be the one the pending path belongs to.
   const onOverlays = () => {
-    const overlay = pending ? named()?.overlay : null;
+    const overlay = phase.kind === "pending" ? named()?.overlay : null;
     if (!overlay) return;
-    pending = false;
-    applying = true;
-    try {
-      host.overlay.set(overlay);
-    } finally {
-      applying = false;
-    }
-    settle();
+    apply(() => host.overlay.set(overlay));
   };
 
   const disposers = [
@@ -344,6 +367,7 @@ export function syncUrl(host: Host, options: UrlSyncOptions): () => void {
     host.attachWindowHistory({ go: (delta) => history.go(delta) }),
   ];
   return () => {
+    enter({ kind: "idle" });
     offLinks();
     for (const off of disposers) off();
   };
