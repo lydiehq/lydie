@@ -120,7 +120,9 @@ createCollab({ api | token, persistence, url?, user?, reconnect?, compactEvery?,
   idleDisconnectMs?, gate?: (docId, signal) => Promise<void>, signedIn?: Observable<boolean>,
   WebSocketPolyfill? }): Collab
   // signedIn: a refused session stops the token retries ("auth-expired") until it is true again,
-  // then every document reconnects (createHostedBackendParts passes the session's)
+  // then every document reconnects (createHostedBackendParts passes the session's); without it a refused
+  // token is retried with backoff and the next one that comes ends "auth-expired". The pool's
+  // connection is "idle" with nothing open (after the idle disconnect); close() is idempotent
   // updates are stored merged (Y.mergeUpdates), one append per document at most every flushMs,
   // and at once when the document is released, before whenSynced resolves, on close, and on
   // pagehide or when the page is hidden; compactEvery counts those appends
@@ -140,6 +142,8 @@ forgetUnreadableWhenSynced(collab, synced, readable)   // each time sync catches
 CollabDocument { id, ydoc, awareness, state: Observable<CollabDocState>, loaded, whenSynced(ms?), release() }
 CollabDocState { status: loading|offline|connecting|syncing|synced|unavailable|auth-expired, readOnly,
   level, unsyncedChanges, reason, lastSyncedAt }
+  // a local copy that cannot be read is "offline", readOnly, with the error as reason, and never
+  // connects (`loaded` rejects); opening it again after the last release tries again
 YjsPersistence { load, append, replace, clear, setDirty, dirty }
 createMemoryYjsPersistence(), createIndexedDbYjsPersistence(name), indexedDbYjsDirty(name),
 deleteIndexedDbYjsPersistence(name)

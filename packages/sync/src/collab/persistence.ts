@@ -67,6 +67,10 @@ export function createIndexedDbYjsPersistence(name: string): YjsPersistence {
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
+    }).catch((error: unknown) => {
+      // The next call tries again instead of failing for good.
+      opened = null;
+      throw error;
     }));
 
   const done = (tx: IDBTransaction) =>
