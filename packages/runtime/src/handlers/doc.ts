@@ -146,7 +146,7 @@ function linkTuple(l: LinkRow): string {
 }
 
 // The same links (ids aside), as multisets.
-function sameLinks(a: readonly LinkRow[], b: readonly LinkRow[]): boolean {
+export function sameLinks(a: readonly LinkRow[], b: readonly LinkRow[]): boolean {
   if (a.length !== b.length) return false;
   const left = a.map(linkTuple).sort();
   const right = b.map(linkTuple).sort();

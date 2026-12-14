@@ -264,6 +264,16 @@ describe("a relation's choices", () => {
 });
 
 describe("options and types", () => {
+  it("keys a property named at the length limit within a key's", async () => {
+    const { ops } = setup();
+    const { database } = await ops.database.create({ workspaceId: WS, title: "Books" });
+    const name = "x".repeat(200);
+    const first = await ops.database.addProperty({ databaseId: database.id, name, type: "text" });
+    const second = await ops.database.addProperty({ databaseId: database.id, name, type: "text" });
+    expect([first.key, second.key]).toEqual(["x".repeat(120), `${"x".repeat(120)} 2`]);
+    expect(second.name).toBe(name);
+  });
+
   it("renames an option in every row, adds unknown ones, converts on type change", async () => {
     const f = await fixture();
     const writing = (await f.ops.database.get({ id: f.db })).properties

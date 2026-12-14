@@ -4,6 +4,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { Selection } from "@tiptap/pm/state";
 
 import { setDragSource } from "../extensions/drag-feedback";
+import { gapLine, setDragGrab } from "../extensions/drop-target";
 
 // The sibling blocks `selection` covers when it covers more than one and the block at `pos` is
 // among them (or inside one): as in Notion, a handle in a selection drags all of it. A selection
@@ -80,9 +81,12 @@ export function startBlockDrag(editor: Editor, event: DragEvent) {
     event.clientY - box.top + SHADOW_ROOM,
   );
   setDragSource(view, { from, to });
+  setDragGrab(view, event.clientX - (gapLine(view, to)?.left ?? box.left));
 
   const end = () => {
     outer.remove();
+    // After the drop itself, which this listener runs ahead of and which still reads it.
+    setTimeout(() => setDragGrab(view, null));
     if (!editor.isDestroyed) setDragSource(view, null);
     document.removeEventListener("dragend", end, true);
     document.removeEventListener("drop", end, true);

@@ -1,4 +1,4 @@
-import { ApiError, createApiClient } from "./http.ts";
+import { ApiError, createApiClient, isApiError } from "./http.ts";
 import type { ApiClient } from "./http.ts";
 import { createObservable, jsonEqual } from "./types.ts";
 import type { FetchLike, KeyValueStorage, Observable, SecretStorage } from "./types.ts";
@@ -183,12 +183,16 @@ export type SessionOptions = {
   secrets: SecretStorage;
   fetch?: FetchLike;
   version?: string;
+  // This app and its version, e.g. "desktop/2.0.0-alpha.12" (`Lydie-Client`).
+  client?: string;
   // How long `check` waits for the server. Default CHECK_TIMEOUT_MS.
   checkTimeoutMs?: number;
 };
 
 export type Session = {
   readonly state: Observable<SessionState>;
+  // The core refuses this build as too old: nothing syncs until the app is updated.
+  readonly outdated: Observable<boolean>;
   readonly baseUrl: string;
   // Authenticated client for the core's API (`/v1/...`). A 401 marks the session expired, and
   // while it is expired authenticated requests fail at once (an "auth" ApiError) without the
@@ -230,6 +234,11 @@ export type Session = {
     newPassword: string;
     signOutOthers?: boolean;
   }): Promise<SessionUser>;
+  // Deletes the signed-in account on the server (`account.delete`), then forgets the session.
+  // A refusal rejects with an ApiError coded with the reason: password_required,
+  // invalid_password, code_required, invalid_code, reauthenticate (sign in again first), or
+  // conflict (it owns a workspace with other members).
+  deleteAccount(input: { password?: string; code?: string }): Promise<void>;
   // Called when any request with this session's token gets a 401.
   markExpired(): void;
   // Two-step verification of the signed-in account. Turning it on or off replaces the session on
@@ -269,6 +278,7 @@ export function createSession(options: SessionOptions): Session {
   const baseUrl = options.baseUrl.replace(/\/+$/, "");
   const key = storageKey(baseUrl);
   const state = createObservable<SessionState>({ status: "signed-out" }, jsonEqual);
+  const outdated = createObservable(false);
 
   const token = () => {
     const current = state.get();
@@ -284,6 +294,8 @@ export function createSession(options: SessionOptions): Session {
     token,
     ...(options.fetch ? { fetch: options.fetch } : {}),
     ...(options.version ? { version: options.version } : {}),
+    ...(options.client ? { client: options.client } : {}),
+    onOutdated: (value) => outdated.set(value),
     onUnauthorized: () => markExpired(),
     // Refused once: nothing more goes to the server with it until the next sign-in.
     ended: () => state.get().status === "expired",
@@ -373,6 +385,7 @@ export function createSession(options: SessionOptions): Session {
 
   return {
     state,
+    outdated,
     baseUrl,
     api,
     token,
@@ -458,6 +471,22 @@ export function createSession(options: SessionOptions): Session {
     async signOut() {
       if (token()) {
         await api.post("/auth/sign-out").catch(() => {});
+      }
+      await persist(null);
+      state.set({ status: "signed-out" });
+    },
+
+    async deleteAccount(input) {
+      if (state.get().status !== "signed-in") throw new ApiError("auth", "Not signed in", 401);
+      try {
+        await api.send("POST", "/v1/account/delete", { body: input, keepSessionOn401: true });
+      } catch (error) {
+        const reason = isApiError(error) ? reasonOf(error.body?.details) : null;
+        if (!reason || !isApiError(error)) throw error;
+        throw new ApiError(error.kind, error.message, error.status, {
+          ...error.body!,
+          code: reason,
+        });
       }
       await persist(null);
       state.set({ status: "signed-out" });
@@ -622,4 +651,9 @@ export function createScopePreference(storage: KeyValueStorage) {
       return { scope: wanted, reason: "preferred" };
     },
   };
+}
+
+function reasonOf(details: unknown): string | null {
+  const reason = (details as { reason?: unknown } | null | undefined)?.reason;
+  return typeof reason === "string" ? reason : null;
 }

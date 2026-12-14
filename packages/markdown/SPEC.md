@@ -45,6 +45,7 @@ verbatim (see "Raw fallbacks").
 | `[^x]: …`                            | `footnoteDefinition(label)`                                                                                                                                              |
 | `:::name{…}`                         | `directive(name, attrs)` with the attributes as a string map                                                                                                             |
 | `::::columns` of `:::column` only    | `columnList` of `column(width)`; `width` from `{width="40%"}` (a number, percent), null without it. Any other attribute, a label or another child keeps it a `directive` |
+| `:::table{widths="…"}` + table       | `table`, each cell with its column's width in `colwidth` (`[px]`); see "Table column widths"                                                                             |
 | embed-only paragraph                 | one `embed(target, heading, blockId, alias)` per embed                                                                                                                   |
 | `**x**` / `__x__`                    | mark `bold`                                                                                                                                                              |
 | `*x*` / `_x_`                        | mark `italic`                                                                                                                                                            |
@@ -76,6 +77,29 @@ the exact source. They are written back unchanged.
 | Checkbox of an item in a list that is not entirely a task list                                   | `rawInline` (`"[ ] "`) at the start of the item |
 | A list item whose first child is not a paragraph (`- # heading`, `- ```code`)                    | the whole top-level block becomes `rawBlock`    |
 | A multi-line raw construct nested inside a container, whose slice would carry container prefixes | the whole top-level block becomes `rawBlock`    |
+
+### Table column widths
+
+GFM has no syntax for column widths. Like a column layout, they are a container directive around
+the block, which leaves the table a plain GFM table for any other reader (one that does not know
+directives shows the two fence lines as text):
+
+```md
+:::table{widths="160 auto 240"}
+
+| Name | Role | Notes |
+| ---- | ---- | ----- |
+| :::  |
+```
+
+`widths` holds one entry per column, separated by single spaces: a whole number of CSS pixels
+(1 to 9999) or `auto` for a column without a width. In the document every cell of a column gets
+`colwidth: [px]` (null for `auto`); `normalizeForMarkdown` gives every cell its column's width (the
+first cell in the column that has one). A table without widths is written bare, exactly as before,
+and setting or clearing widths adds or removes only the two fence lines. Anything else (another
+attribute, a label, another child, a count that does not match the columns, no number at all,
+other spacing) stays a `directive`. A directive around a table with widths gets a longer fence
+(`::::column`) so the table's `:::` does not close it.
 
 ## Serialisation
 
@@ -159,8 +183,8 @@ inline images and one-paragraph cells: LYD-156):
   which for images is the size (`300`, `100x200`). An editor that keeps only `target` drops the rest
   on the next save of that block.
 - `tableHeader`/`tableCell` contain exactly one `paragraph` and carry `align` (`null`, `left`,
-  `center`, `right`); `colspan`, `rowspan`, `colwidth` exist for prosemirror-tables and are not
-  written to Markdown.
+  `center`, `right`) and `colwidth` (`null` or `[px]`, see "Table column widths"); `colspan` and
+  `rowspan` exist for prosemirror-tables and are not written to Markdown.
 - `callout.title` and `callout.fold` are `null` when absent; `fold` is `"+"` or `"-"`.
 - `mathInline` and `mathBlock` hold the LaTeX as text content (no `latex` attribute).
 - `rawBlock`/`rawInline` have only `source`.

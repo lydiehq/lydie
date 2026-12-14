@@ -21,6 +21,7 @@ import { PasteIntoLine } from "./paste-into-line";
 import { RawBlock, RawInline } from "./raw";
 import { SlashCommands } from "./slash-commands";
 import type { SlashCommandItem, SuggestionRender } from "./slash-commands";
+import { LydieTableView, MIN_TABLE_COLUMN_WIDTH, TableResize } from "./table-resize";
 import { TaskItem } from "./task-item";
 import { Toggle } from "./toggle";
 import { isToggle } from "./turn-into";
@@ -136,7 +137,10 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
     OrderedList,
     TaskList,
     TaskItem.configure({ nested: true }),
-    TableKit.configure({ table: { resizable: false } }),
+    // Column widths are TableResize's, not prosemirror-tables' resizing.
+    TableKit.configure({
+      table: { resizable: false, cellMinWidth: MIN_TABLE_COLUMN_WIDTH, View: LydieTableView },
+    }),
     Image,
     Link.configure({ openOnClick: false, autolink: true, defaultProtocol: "https" }),
     Highlight,
@@ -171,6 +175,7 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
     PasteIntoLine,
     EscapeSelectsBlock,
     DragFeedback,
+    TableResize,
     SlashCommands.configure({
       items: getSlashItems,
       render: options.slashRender ?? null,

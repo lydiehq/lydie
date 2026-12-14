@@ -77,4 +77,20 @@ describe("forgetSignedOutUsers", () => {
     expect(await forgetSignedOutUsers(options)).toEqual({ removed: ["busy"], kept: [] });
     expect(removedCopies).toEqual(["busy"]);
   });
+
+  test("a deleted account's copy goes even with unsynced changes", async () => {
+    const kv = memoryKv();
+    const list = createSignedOutUsers(kv);
+    await list.add("deleted", { deleted: true });
+    await list.add("signed-out");
+    const result = await forgetSignedOutUsers({
+      kv,
+      currentUserId: null,
+      unsynced: async () => true,
+      remove: async () => {},
+    });
+    expect(result).toEqual({ removed: ["deleted"], kept: ["signed-out"] });
+    expect(await list.list()).toEqual([]);
+    expect(await list.deleted()).toEqual([]);
+  });
 });

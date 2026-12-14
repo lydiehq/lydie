@@ -105,6 +105,7 @@ function toDetails(wire: SyncWire): SyncDetails {
     lastSyncedAt: wire.lastSyncedAt,
     error: wire.error,
     retryAt: wire.retryAt,
+    outdated: wire.outdated,
   };
 }
 
@@ -151,7 +152,7 @@ export async function desktopAccount(
 ): Promise<AccountApi> {
   const folder = platform.scope.kind === "local" ? platform.scope.folder : null;
   const hosted = info.scope?.kind === "hosted";
-  const [folders, state, details] = await Promise.all([
+  const [recent, state, details] = await Promise.all([
     recentFolders(platform),
     followed(client.request("state", null).then(toState), (set) =>
       client.subscribe("state", null, (next) => set(toState(next))),
@@ -163,6 +164,7 @@ export async function desktopAccount(
         )
       : null,
   ]);
+  let folders = recent;
   const caller = createApiCaller(async (request) =>
     unwrap(await client.request("request", request)),
   );
@@ -208,6 +210,14 @@ export async function desktopAccount(
       if (before.status !== "signed-out") await createSignedOutUsers(localKv).add(before.user.id);
       if (hosted) await openScope({ kind: "local", workspaceId: null });
     },
+    async deleteAccount(input) {
+      const before = state.get();
+      unwrap(await client.request("deleteAccount", input));
+      if (before.status !== "signed-out") {
+        await createSignedOutUsers(localKv).add(before.user.id, { deleted: true });
+      }
+      if (hosted) await openScope({ kind: "local", workspaceId: null });
+    },
     workspaces: async () => unwrap(await client.request("workspaces", null)),
     async createWorkspace(input) {
       const created = unwrap(await client.request("createWorkspace", input));
@@ -223,6 +233,14 @@ export async function desktopAccount(
         name: target.name,
         ...(target.path ? { path: target.path } : {}),
       });
+    },
+    // The open folder stays: this window would have nothing to show.
+    async forgetLocalWorkspace(id) {
+      if (folders.find((f) => f.id === id)?.current) {
+        throw new Error("This folder is open in this window");
+      }
+      await platform.folders.forget(id);
+      folders = folders.filter((f) => f.id !== id);
     },
     openFolder: async () => {
       const picked = await platform.folders.pick({ title: "Open a folder of notes" });

@@ -29,7 +29,7 @@ attaches the files to the run as artifacts (one per OS), without creating a rele
 
 | OS      | Files (per arch)                                                     | Channel file (alpha)                             |
 | ------- | -------------------------------------------------------------------- | ------------------------------------------------ |
-| macOS   | `Lydie-<v>-<arch>.dmg`, `Lydie-<v>-<arch>-mac.zip`, their blockmaps  | `alpha-mac.yml`: both zips                       |
+| macOS   | `Lydie-<v>-<arch>.dmg`, `Lydie-<v>-<arch>-mac.zip` and its blockmap  | `alpha-mac.yml`: both zips                       |
 | Windows | `Lydie-Setup-<v>-<arch>.exe` (NSIS) and its blockmap                 | `alpha.yml`: both installers                     |
 | Linux   | `Lydie-<v>-<x86_64\|arm64>.AppImage`, `Lydie-<v>-<amd64\|arm64>.deb` | `alpha-linux.yml` (x64), `alpha-linux-arm64.yml` |
 
@@ -80,6 +80,15 @@ old one and runs `apps/desktop/scripts/update-test.ts`:
 `LYDIE_MEASURE_UPDATE=quit` (or `restart`) makes the app quit (or restart into the update) when its
 background check is done. It cannot change where updates come from: that is fixed when the app is
 packaged.
+
+### Homebrew
+
+`brew install --cask lydiehq/tap/lydie` installs the Mac app from
+[lydiehq/homebrew-tap](https://github.com/lydiehq/homebrew-tap). A workflow there checks this
+repository's releases every hour and moves `Casks/lydie.rb` to the newest published release with
+signed dmgs, from the sha256 digests GitHub keeps for them; nothing here pushes to it. Installed
+copies update themselves (`auto_updates true`). `brew audit` rejects a GitHub prerelease in the official `homebrew/cask`
+(only a short allowlist is exempt), so Lydie goes there once a stable release is out.
 
 ## Signing and notarisation (macOS)
 

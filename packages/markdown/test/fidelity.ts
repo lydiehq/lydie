@@ -1,10 +1,11 @@
 // Fidelity checks shared by the unit tests, the corpus tests and scripts/fidelity-report.ts.
-import { Fragment } from "prosemirror-model";
-import type { Node } from "prosemirror-model";
+import { Fragment, Node, Schema } from "prosemirror-model";
 
+import { extract } from "../src/extract";
 import { fingerprint, normalizeForMarkdown } from "../src/normalize";
 import { clearParseCache, parse } from "../src/parse";
 import type { ParseResult } from "../src/parse";
+import { reparse } from "../src/reparse";
 import { save, saveVerifiedInFull } from "../src/save";
 import { schema } from "../src/schema";
 import { serializeBody } from "../src/serialize";
@@ -61,6 +62,8 @@ export function parseView(r: ParseResult) {
   };
 }
 
+const editorSchema = new Schema(schema.spec);
+
 // A save verified only where it changed must say what one verified in full says, and its parse
 // must be the output's.
 export function checkSave(
@@ -72,10 +75,31 @@ export function checkSave(
   if (result.source !== full.source || result.verified !== full.verified) {
     return { result, mismatch: "region verification disagrees with the full one" };
   }
+  // Read before the cache is cleared: from the save's parse.
+  const body = result.source.slice(result.parse.body.from);
+  const carried = [extract(result.source), extract(body)];
+  // As the editor hands it over: a node of another schema, converted block by block.
+  const foreign = Node.fromJSON(editorSchema, doc.toJSON());
+  if (save({ original, doc: foreign }).source !== result.source) {
+    return { result, mismatch: "a save of the editor's node differs from one of its JSON" };
+  }
   clearParseCache();
   const fresh = parseView(parse(result.source));
   if (!Bun.deepEquals(parseView(result.parse), fresh)) {
     return { result, mismatch: "the save's parse is not the output's" };
+  }
+  clearParseCache();
+  const extracted = [extract(result.source)];
+  clearParseCache();
+  extracted.push(extract(body));
+  if (!Bun.deepEquals(carried, extracted)) {
+    return { result, mismatch: "the save's extract is not the output's" };
+  }
+  // From the original alone, as a text edited outside the editor is read.
+  clearParseCache();
+  const again = reparse(original, result.source);
+  if (!Bun.deepEquals([parseView(again), extract(result.source)], [fresh, extracted[0]])) {
+    return { result, mismatch: "the text parsed from its original is not the output's parse" };
   }
   return { result, mismatch: null };
 }

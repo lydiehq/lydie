@@ -136,6 +136,9 @@ export type SyncDetails = {
   // Sync cannot start: another window of this app in the same browser has probably stopped
   // responding and holds what sync needs. `sync.reloadTabs` frees it where there is one.
   stuck?: boolean;
+  // Lydie Cloud no longer takes this version of the app: changes stay on this device until it is
+  // updated (on the web, reloaded).
+  outdated?: boolean;
 };
 
 export type HostedApiError = Error & {
@@ -207,6 +210,11 @@ export type AccountApi = {
   takeProviderReturn(): { then: SignInFollowUp; error: string | null } | null;
   // In a hosted window this reopens the window in local scope.
   signOut(): Promise<void>;
+  // Deletes the signed-in account (`account.delete`), then signs out as `signOut` does and
+  // removes the account's copy from this device. Rejects with a code: password_required,
+  // invalid_password, code_required, invalid_code, reauthenticate (sign in again first) or
+  // conflict (it owns a workspace with other members; the message names them).
+  deleteAccount?(input: { password?: string; code?: string }): Promise<void>;
   workspaces(): Promise<HostedWorkspaceSummary[]>;
   // gettingStarted: a new workspace for someone to start in (not a hand-off target) gets the
   // Getting started page, which the window opens once it has synced.
@@ -220,6 +228,9 @@ export type AccountApi = {
   // Shows one of `localWorkspaces()` in place of this window. Rejects when it cannot be opened (a
   // folder that was moved or deleted).
   openLocalWorkspace(id: string): Promise<void>;
+  // Takes a folder off `localWorkspaces()`; the folder and its files stay where they are. Absent
+  // where folders cannot be opened (the browser).
+  forgetLocalWorkspace?(id: string): Promise<void>;
   // Picks a folder of Markdown files and shows it in place of this window; null where folders cannot
   // be opened (the browser).
   readonly openFolder: (() => Promise<void>) | null;

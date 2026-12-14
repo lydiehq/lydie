@@ -1,5 +1,7 @@
 // @lydie/sync: the client's cloud sync peer. Node-only helpers are in "@lydie/sync/node".
 export { createAttachmentSync, sha256Hex } from "./attachments.ts";
+export { createImageProxy } from "./images.ts";
+export type { ImageProxy } from "./images.ts";
 export type {
   AttachmentProgress,
   AttachmentSync,

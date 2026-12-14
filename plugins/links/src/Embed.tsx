@@ -7,6 +7,7 @@ import {
   useApp,
   useAttachmentNamed,
   useAttachmentUrl,
+  useImageUrl,
   useQuery,
 } from "@lydie/plugin-api";
 import type { OpenMode } from "@lydie/plugin-api";
@@ -50,7 +51,9 @@ function ImageEmbed({
 }) {
   const external = isExternalHref(target);
   const local = useAttachmentNamedUrl(external ? "" : target);
-  const src = external ? target : local.url;
+  const remote = useImageUrl(external ? target : null);
+  const src = external ? remote : local.url;
+  const missing = !external && local.missing;
   const height = width === null ? imageHeights.get(target) : undefined;
   const frame = useRef<HTMLSpanElement>(null);
   const resize = useRef(onResize);
@@ -69,10 +72,10 @@ function ImageEmbed({
     return () => grips.remove();
   }, [resizable]);
   if (!src) {
-    if (!local.missing && height) return <div aria-busy="true" style={{ height }} />;
+    if (!missing && height) return <div aria-busy="true" style={{ height }} />;
     return (
       <div className="rounded-md bg-gray-50 px-3 py-2 text-xs text-gray-500">
-        {local.missing ? `Attachment not found: ${target}` : "Loading image…"}
+        {missing ? `Attachment not found: ${target}` : "Loading image…"}
       </div>
     );
   }
@@ -127,7 +130,20 @@ export function EmbedBlock({
         }
       />
     );
-  if (file.attachment) return <FileEmbed attachment={file.attachment} fragment={link.heading} />;
+  if (file.attachment)
+    return (
+      <FileEmbed
+        attachment={file.attachment}
+        fragment={link.heading}
+        onFragmentChange={
+          onTargetChange &&
+          ((fragment) =>
+            onTargetChange(
+              `${formatWikiTarget({ target: link.target, heading: fragment, blockId: null })}${link.alias ? `|${link.alias}` : ""}`,
+            ))
+        }
+      />
+    );
   if (fileName && file.isLoading) return <div className="h-10" aria-busy="true" />;
   if (surely)
     return (

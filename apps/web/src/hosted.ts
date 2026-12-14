@@ -35,8 +35,12 @@ import type {
   SyncStatus,
 } from "@lydie/sync";
 
+import { version } from "../package.json";
 import { reloadAllTabs } from "./reload-tabs.ts";
 import { rememberWelcome } from "./welcome.ts";
+
+// Sent as `Lydie-Client`, so the core can refuse a web build too old for it.
+export const WEB_CLIENT = `web/${version}`;
 
 // Where the hosted API is. A relative value (e.g. "/__core") is resolved against the page, so a
 // same-origin proxy works.
@@ -172,6 +176,7 @@ export function syncDetails(sync: HostedSync): Observable<SyncDetails> {
       error: status.error,
       retryAt: status.retryAt,
       stuck: status.stalled,
+      outdated: status.outdated,
     };
     last = { status, rejected, value };
     return value;
@@ -256,6 +261,14 @@ export type AccountOptions = {
 };
 
 export function createAccount(options: AccountOptions): AccountApi {
+  const leave = async () => {
+    if (options.scope.kind === "hosted") {
+      await options.scopes.set({ kind: "local", workspaceId: null });
+      reloadAllTabs({ reload: () => window.location.assign(webBase()) });
+    } else {
+      reloadAllTabs();
+    }
+  };
   const { session } = options;
   let providerReturn = options.providerReturn ?? null;
   const caller = createApiCaller(async (request) => {
@@ -345,12 +358,17 @@ export function createAccount(options: AccountOptions): AccountApi {
       const user = session.user();
       await session.signOut();
       if (user) await createSignedOutUsers(localKv).add(user.id);
-      if (options.scope.kind === "hosted") {
-        await options.scopes.set({ kind: "local", workspaceId: null });
-        reloadAllTabs({ reload: () => window.location.assign(webBase()) });
-      } else {
-        reloadAllTabs();
+      await leave();
+    },
+    async deleteAccount(input) {
+      const user = session.user();
+      try {
+        await session.deleteAccount(input);
+      } catch (error) {
+        throw toHostedError(error);
       }
+      if (user) await createSignedOutUsers(localKv).add(user.id, { deleted: true });
+      await leave();
     },
     async workspaces() {
       try {

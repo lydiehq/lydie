@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { pageAt, pageFromFragment, renderScale } from "./layout";
+import { heightFromFragment, pageAt, pageFromFragment, renderScale, withPdfHeight } from "./layout";
 
 describe("pageAt", () => {
   const tops = [0, 800, 1600, 2400];
@@ -34,5 +34,41 @@ describe("pageFromFragment", () => {
   test("is null for anything else", () => {
     expect(pageFromFragment(null)).toBeNull();
     expect(pageFromFragment("Intro")).toBeNull();
+    expect(pageFromFragment("page=3x")).toBeNull();
+  });
+  test("reads the page beside a height, in either order", () => {
+    expect(pageFromFragment("page=3&height=400")).toBe(3);
+    expect(pageFromFragment("height=400&page=5")).toBe(5);
+  });
+});
+
+describe("heightFromFragment", () => {
+  test("reads #height=N alone or beside a page", () => {
+    expect(heightFromFragment("height=400")).toBe(400);
+    expect(heightFromFragment("page=3&height=400")).toBe(400);
+    expect(heightFromFragment("Height = 250")).toBe(250);
+  });
+  test("is null without a height in pixels", () => {
+    expect(heightFromFragment(null)).toBeNull();
+    expect(heightFromFragment("page=3")).toBeNull();
+    expect(heightFromFragment("height=0")).toBeNull();
+    expect(heightFromFragment("height=40em")).toBeNull();
+  });
+});
+
+describe("withPdfHeight", () => {
+  test("adds a height after the page, as Obsidian joins them", () => {
+    expect(withPdfHeight(null, 400)).toBe("height=400");
+    expect(withPdfHeight("page=3", 400.4)).toBe("page=3&height=400");
+  });
+  test("replaces a height where it stands", () => {
+    expect(withPdfHeight("height=400&page=3", 520)).toBe("height=520&page=3");
+    expect(withPdfHeight("page=3&height=400", 520)).toBe("page=3&height=520");
+  });
+  test("removing it leaves the rest as it was written", () => {
+    expect(withPdfHeight("height=400", null)).toBeNull();
+    expect(withPdfHeight("page=3&height=400", null)).toBe("page=3");
+    expect(withPdfHeight("page=3", null)).toBe("page=3");
+    expect(withPdfHeight(null, null)).toBeNull();
   });
 });

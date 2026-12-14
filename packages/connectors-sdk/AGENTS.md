@@ -41,12 +41,13 @@ parseRetryAfter(value): number | undefined
 slugify, frontmatter, splitFrontmatter
 prop, stringProp, listProp, boolProp             // document properties by any of several names
 attachmentIdIn, looksLikeFile, assetRefs         // attachments in a body
-toSiteMarkdown(source, options): { text, rewrites }   // links, embeds, callouts, columns
+toSiteMarkdown(source, options): { text, rewrites }   // links, embeds, callouts, columns, table widths
 fromSiteMarkdown(text, rewrites): string          // undoes the rewrites that are still intact
 toHtml(markdown, options): string
 
 // html.ts
-renderMarkdown(markdown, options?): string       // safe HTML, RenderOptions
+renderMarkdown(markdown, options?): string       // safe HTML, RenderOptions (`imageSrc`: where
+  // images load from, for share pages; connectors leave it out so destinations get the originals)
 escapeHtml(text), safeUrl(url, image?)
 
 // content-disposition.ts

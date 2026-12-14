@@ -5,10 +5,14 @@ import type * as M from "mdast";
 import type { ContainerDirective } from "mdast-util-directive";
 import type { Mark, Node } from "prosemirror-model";
 
+import { bodyLinks } from "./extract";
+import type { LinkRef } from "./extract";
 import { splitFrontmatter } from "./frontmatter";
 import type { Frontmatter, Properties } from "./frontmatter";
+import { reparseFromRecent } from "./reparse";
 import { schema } from "./schema";
 import { parseMdast } from "./syntax";
+import { parseTableWidths } from "./table-widths";
 
 // Markdown trivia of the original block, used when an edited block is re-serialised so that it
 // keeps the author's style (bullet character, fence, emphasis marker, ...).
@@ -78,16 +82,13 @@ export function detectEol(source: string): "\n" | "\r\n" | "\r" {
   return "\n";
 }
 
-// Results are shared (see `parseWithTree`): never mutate one.
+// Results are shared with later parses of the same text: never mutate one.
 export function parse(source: string): ParseResult {
   const hit = cached(source);
-  return hit ? hit.result : parseWithTree(source).result;
+  if (hit) return hit;
+  const near = source.length >= CACHE_MIN_LENGTH ? reparseFromRecent(source) : null;
+  return near ?? parseAll(source);
 }
-
-type Parsed = { result: ParseResult; tree: M.Root; bodyStart: number };
-// A save's output is verified block by block and its parse built from the original's, so it
-// comes without an mdast tree; `parseWithTree` parses such a text again when it needs one.
-type Entry = Omit<Parsed, "tree"> & { tree: M.Root | null };
 
 // Recent parses by text. A save parses its output to verify it, and that text is parsed again
 // right after: the index's `extract`, the next save's `original`, the file bridge's last agreed
@@ -95,26 +96,50 @@ type Entry = Omit<Parsed, "tree"> & { tree: M.Root | null };
 // and the index extracts. Small texts parse in well under a millisecond and are not kept.
 const CACHE_MIN_LENGTH = 1024;
 const CACHE_SIZE = 6;
-// A body is converted from the file's tree only when it is asked for.
-const recent = new Map<string, Entry | (() => Parsed)>();
+// A body is made from the file's parse only when it is asked for.
+const recent = new Map<string, ParseResult | (() => ParseResult)>();
+
+// The links in a parse's body, in order, which is all `extract` and `rewriteLinks` need of the
+// syntax tree. A parse put together from another (`assemble`) has none when that one's cannot be
+// told apart by block.
+export const bodyLinksOf = new WeakMap<ParseResult, LinkRef[]>();
 
 // For benchmarks, which time parsing itself.
 export function clearParseCache(): void {
   recent.clear();
 }
 
-// The parse plus the mdast tree of the body (positions relative to `bodyStart`), for helpers that
-// need inline source positions.
-export function parseWithTree(source: string): Parsed {
-  const hit = cached(source);
-  if (hit?.tree) return hit as Parsed;
+export function recentTexts(): Iterable<string> {
+  return recent.keys();
+}
+
+// Parses the whole text, whatever is known of it.
+export function parseAll(source: string): ParseResult {
   const frontmatter = splitFrontmatter(source);
   const bodyStart = frontmatter ? frontmatter.to : source.startsWith("\uFEFF") ? 1 : 0;
+  const result = fromTree(source, frontmatter, bodyStart, parseMdast(source.slice(bodyStart)));
+  recent.delete(source);
+  rememberParse(result);
+  return result;
+}
+
+// A cache entry, made the most recent.
+export function cached(source: string): ParseResult | null {
+  const hit = recent.get(source);
+  if (!hit) return null;
+  const result = typeof hit === "function" ? hit() : hit;
+  recent.delete(source);
+  recent.set(source, result);
+  return result;
+}
+
+// Keeps a parse for later reads of its text, and of its body alone: that reads the same, unless
+// its own start reads as a BOM or frontmatter.
+export function rememberParse(result: ParseResult): void {
+  const { source } = result;
+  const bodyStart = result.body.from;
+  if (source.length >= CACHE_MIN_LENGTH && !recent.has(source)) remember(source, result);
   const body = source.slice(bodyStart);
-  const tree = parseMdast(body);
-  const parsed = fromTree(source, frontmatter, bodyStart, tree);
-  if (source.length >= CACHE_MIN_LENGTH) remember(source, parsed);
-  // The body alone parses into the same tree, unless its own start reads as a BOM or frontmatter.
   if (
     bodyStart > 0 &&
     body.length >= CACHE_MIN_LENGTH &&
@@ -122,35 +147,47 @@ export function parseWithTree(source: string): Parsed {
     !splitFrontmatter(body) &&
     !recent.has(body)
   ) {
-    remember(body, () => fromTree(body, null, 0, tree));
+    remember(body, () => {
+      const alone: ParseResult = {
+        source: body,
+        doc: result.doc,
+        properties: null,
+        frontmatter: null,
+        body: shiftSpan(result.body, -bodyStart),
+        eol: detectEol(body),
+        fallbacks: result.fallbacks.map((f) => ({
+          ...f,
+          from: f.from - bodyStart,
+          to: f.to - bodyStart,
+        })),
+      };
+      const links = bodyLinksOf.get(result);
+      if (links) {
+        bodyLinksOf.set(
+          alone,
+          links.map((l) => ({ ...l, from: l.from - bodyStart, to: l.to - bodyStart })),
+        );
+      }
+      return alone;
+    });
   }
-  return parsed;
 }
 
-// A cache entry, made the most recent.
-function cached(source: string): Entry | null {
-  const hit = recent.get(source);
-  if (!hit) return null;
-  const entry = typeof hit === "function" ? hit() : hit;
-  recent.delete(source);
-  recent.set(source, entry);
-  return entry;
-}
-
-// Keeps a parse that was not made by parsing its source (a verified save's), for later reads.
-export function rememberParse(result: ParseResult): void {
-  if (result.source.length >= CACHE_MIN_LENGTH && !recent.has(result.source)) {
-    remember(result.source, { result, tree: null, bodyStart: result.body.from });
-  }
+export function shiftSpan(span: Span, by: number): Span {
+  if (by === 0) return span;
+  const out: Span = { from: span.from + by, to: span.to + by };
+  if (span.children) out.children = span.children.map((c) => shiftSpan(c, by));
+  if (span.hints) out.hints = span.hints;
+  return out;
 }
 
 // A body on its own, as `parse` would read it after frontmatter: nothing at its start is taken
 // for a BOM or frontmatter. Not cached (a part of a document, to verify it).
 export function parseFragment(text: string): ParseResult {
-  return fromTree(text, null, 0, parseMdast(text)).result;
+  return fromTree(text, null, 0, parseMdast(text));
 }
 
-function remember(source: string, parsed: Entry | (() => Parsed)) {
+function remember(source: string, parsed: ParseResult | (() => ParseResult)) {
   recent.set(source, parsed);
   while (recent.size > CACHE_SIZE) recent.delete(recent.keys().next().value!);
 }
@@ -162,7 +199,7 @@ function fromTree(
   frontmatter: Frontmatter | null,
   bodyStart: number,
   tree: M.Root,
-): Parsed {
+): ParseResult {
   const ctx: Ctx = { source, offset: bodyStart, depth: 0, fallbacks: [] };
   const blocks: Node[] = [];
   const spans: Span[] = [];
@@ -173,7 +210,7 @@ function fromTree(
       const out = convertBlock(ctx, child);
       for (const [node, span] of out) {
         blocks.push(node);
-        spans.push(withIndent(source, clampSpan(source, span, spans[spans.length - 1])));
+        spans.push(withIndent(source, bodyStart, clampSpan(source, span, spans[spans.length - 1])));
       }
     } catch (e) {
       if (!(e instanceof Escalate)) throw e;
@@ -198,15 +235,16 @@ function fromTree(
     eol: detectEol(source),
     fallbacks: ctx.fallbacks,
   };
-  return { result, tree, bodyStart };
+  bodyLinksOf.set(result, bodyLinks(result, tree));
+  return result;
 }
 
 // A top-level block indented by up to three spaces owns that indentation, so a re-serialised block
 // (e.g. a fence, whose indentation decides how much is stripped from its content) replaces it too.
-function withIndent(source: string, span: Span): Span {
+function withIndent(source: string, bodyStart: number, span: Span): Span {
   let from = span.from;
-  while (from > 0 && (source[from - 1] === " " || source[from - 1] === "\t")) from--;
-  if (from > 0 && source[from - 1] !== "\n" && source[from - 1] !== "\r") return span;
+  while (from > bodyStart && (source[from - 1] === " " || source[from - 1] === "\t")) from--;
+  if (from > bodyStart && source[from - 1] !== "\n" && source[from - 1] !== "\r") return span;
   return from === span.from ? span : { ...span, from };
 }
 
@@ -315,8 +353,8 @@ function convertBlock(ctx: Ctx, node: M.RootContent): Out {
       if (node.children[0]?.data && "directiveLabel" in node.children[0].data) {
         return raw(ctx, node, "directive-label");
       }
-      const columns = columnLayout(ctx, node, from, to);
-      if (columns) return columns;
+      const layout = columnLayout(ctx, node, from, to) ?? sizedTable(ctx, node, from, to);
+      if (layout) return layout;
       const [children, spans] = blockChildren(ctx, node.children);
       return [
         [
@@ -386,6 +424,19 @@ function columnLayout(ctx: Ctx, node: ContainerDirective, from: number, to: numb
   } finally {
     ctx.depth--;
   }
+}
+
+// `:::table{widths="160 auto"}` around a table alone is that table with its column widths
+// (`table-widths.ts`). Any other shape stays a plain directive.
+function sizedTable(ctx: Ctx, node: ContainerDirective, from: number, to: number): Out | null {
+  const inner = node.children[0];
+  if (node.name !== "table" || node.children.length !== 1 || inner?.type !== "table") return null;
+  const attrs = Object.entries(node.attributes ?? {});
+  if (attrs.length !== 1 || attrs[0]![0] !== "widths") return null;
+  const widths = parseTableWidths(attrs[0]![1] ?? "", inner.children[0]?.children.length ?? 0);
+  if (!widths) return null;
+  const [[sized, span]] = table(ctx, inner, widths) as [[Node, Span]];
+  return [[sized, { from, to, hints: span.hints }]];
 }
 
 // A paragraph made only of `![[embeds]]` separated by whitespace becomes embed blocks.
@@ -590,7 +641,7 @@ function contentArray(node: Node): Node[] {
   return out;
 }
 
-function table(ctx: Ctx, node: M.Table): Out {
+function table(ctx: Ctx, node: M.Table, widths: readonly (number | null)[] = []): Out {
   const from = start(ctx, node);
   const to = end(ctx, node);
   const align = node.align ?? [];
@@ -601,7 +652,7 @@ function table(ctx: Ctx, node: M.Table): Out {
         null,
         row.children.map((cell, c) =>
           (r === 0 ? schema.nodes.tableHeader : schema.nodes.tableCell).create(
-            { align: align[c] ?? null },
+            { align: align[c] ?? null, colwidth: widths[c] ? [widths[c]] : null },
             schema.nodes.paragraph.create(null, inlines(ctx, cell.children)),
           ),
         ),

@@ -435,11 +435,14 @@ function bodiesWrite(tx: LockContext): BodiesWrite {
       );
       // Existing bodies are updated, the others inserted: two statements for any number.
       await tx.execute(
-        `UPDATE document_bodies SET (workspace_id, markdown, version, updated_at) = (
-           SELECT value ->> 'workspaceId', value ->> 'markdown', value ->> 'version', value ->> 'updatedAt'
-           FROM json_each(?) WHERE value ->> 'id' = document_bodies.id)
-         WHERE id IN (SELECT value ->> 'id' FROM json_each(?))`,
-        [rows, rows],
+        `UPDATE document_bodies SET workspace_id = u.workspace_id, markdown = u.markdown,
+           version = u.version, updated_at = u.updated_at
+         FROM (SELECT value ->> 'id' AS id, value ->> 'workspaceId' AS workspace_id,
+                 value ->> 'markdown' AS markdown, value ->> 'version' AS version,
+                 value ->> 'updatedAt' AS updated_at
+               FROM json_each(?)) AS u
+         WHERE document_bodies.id = u.id`,
+        [rows],
       );
       await tx.execute(
         `INSERT INTO document_bodies (id, workspace_id, markdown, version, updated_at)

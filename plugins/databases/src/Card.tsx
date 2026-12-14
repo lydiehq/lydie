@@ -1,5 +1,5 @@
 // A row as a card on the board: optional cover, title and the view's visible properties.
-import { useAttachmentUrl, useQuery } from "@lydie/plugin-api";
+import { useImageUrl, useQuery } from "@lydie/plugin-api";
 import {
   ButtonValue,
   isEmptyValue,
@@ -87,7 +87,7 @@ export const Card = memo(function Card({
 // A cover from a files property: an http(s) URL as is, or an attachment by id (anything else,
 // such as a file name typed by hand, shows nothing).
 function useCoverValueUrl(item: string | null): string | null {
-  return useAttachmentUrl(item && (isUrlLike(item) || isUuid(item)) ? item : null);
+  return useImageUrl(item && (isUrlLike(item) || isUuid(item)) ? item : null);
 }
 
 // The card image drawn as a book or a cassette (`layout.coverStyle`); also a list row's.
@@ -114,7 +114,7 @@ export function ObjectCover({
     "doc.get",
     cover.type === "pageContent" ? { id: row.id, includeBody: true } : null,
   );
-  const fromPage = MARKDOWN_IMAGE.exec(data[0]?.body?.markdown ?? "")?.[1] ?? null;
+  const fromPage = useImageUrl(MARKDOWN_IMAGE.exec(data[0]?.body?.markdown ?? "")?.[1] ?? null);
   return (
     <CoverObject
       style={style}
@@ -153,16 +153,17 @@ const MARKDOWN_IMAGE = /!\[[^\]]*\]\(([^)\s]+)/;
 function PageCover({ rowId, fit }: { rowId: string; fit: string }) {
   const { data } = useQuery("doc.get", { id: rowId, includeBody: true });
   const markdown = data[0]?.body?.markdown ?? "";
-  const src = MARKDOWN_IMAGE.exec(markdown)?.[1] ?? null;
-  if (!src) {
+  const found = MARKDOWN_IMAGE.exec(markdown)?.[1] ?? null;
+  const src = useImageUrl(found);
+  if (!found) {
     const text = markdown.replace(/^---[\s\S]*?---\s*/, "").slice(0, 280);
     return <p className="p-2 text-[10px] leading-snug whitespace-pre-wrap text-gray-500">{text}</p>;
   }
-  return (
+  return src ? (
     <img
       src={src}
       alt=""
       className={`size-full ${fit === "contain" ? "object-contain" : "object-cover"}`}
     />
-  );
+  ) : null;
 }

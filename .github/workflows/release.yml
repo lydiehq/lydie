@@ -78,7 +78,8 @@ jobs:
     name: Build macOS (arm64, x64)
     needs: version
     runs-on: macos-15
-    timeout-minutes: 90
+    # Apple's notarisation can take hours on a slow day, or for a team's first submissions.
+    timeout-minutes: 360
     # Tag builds run in the environment that holds the signing secrets (RELEASING.md); a dry run
     # from a branch sees only repository secrets.
     environment: ${{ github.ref_type == 'tag' && 'release' || '' }}
@@ -151,6 +152,20 @@ jobs:
             unset CSC_LINK CSC_KEY_PASSWORD APPLE_API_KEY_CONTENT APPLE_API_KEY_ID APPLE_API_ISSUER
           fi
           bunx electron-builder --config electron-builder.config.ts --mac --arm64 --x64 --publish never
+          # The app inside is notarised by electron-builder; the dmg it ships in, here.
+          if [ "$SIGNED" = true ]; then
+            for dmg in dist/*.dmg; do
+              result=$(xcrun notarytool submit "$dmg" --key "$key" --key-id "$APPLE_API_KEY_ID" \
+                --issuer "$APPLE_API_ISSUER" --wait --timeout 3h --output-format json)
+              if [ "$(jq -r .status <<<"$result")" != Accepted ]; then
+                echo "::error::Apple did not notarise $dmg: $result"
+                xcrun notarytool log "$(jq -r .id <<<"$result")" --key "$key" \
+                  --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" || true
+                exit 1
+              fi
+              xcrun stapler staple "$dmg"
+            done
+          fi
 
       - name: Check the release files
         working-directory: apps/desktop
@@ -492,7 +507,8 @@ jobs:
           {
             echo "## Download"
             echo
-            echo "- **macOS**: the \`.dmg\`, \`arm64\` for Apple silicon, \`x64\` for Intel."
+            echo "- **macOS**: the \`.dmg\`, \`arm64\` for Apple silicon, \`x64\` for Intel. Or with"
+            echo "  Homebrew: \`brew install --cask lydiehq/tap/lydie\`."
             echo "- **Windows**: \`Lydie-Setup-…-x64…exe\`, or \`arm64\` for Windows on Arm."
             echo "- **Linux**: the \`.AppImage\` (\`x86_64\` or \`arm64\`; updates itself), or the"
             echo "  \`.deb\` for Debian and Ubuntu (\`amd64\` or \`arm64\`; Lydie tells you when there is"

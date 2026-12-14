@@ -23,6 +23,7 @@ import {
   SetIcon,
   setIconBody,
   setIconMarkup,
+  useImageUrl,
 } from "@lydie/ui";
 import { useMemo } from "react";
 
@@ -291,8 +292,9 @@ export function useCoverUrl(cover: string | null): string | null {
   const file = cover && !isUrl(cover) && !coverFillOf(cover) ? cover : null;
   const match = useAttachmentNamed(file).attachment;
   const url = useAttachmentUrl(match?.id ?? null);
+  const remote = useImageUrl(cover && isUrl(cover) ? cover : null);
   if (!cover) return null;
-  if (isUrl(cover)) return cover;
+  if (isUrl(cover)) return remote;
   return file && match ? url : null;
 }
 

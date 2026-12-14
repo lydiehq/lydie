@@ -30,6 +30,8 @@ parse(source): ParseResult                       // { source, doc, properties, f
 serialize(doc, properties?, { eol? }): string    // canonical Markdown for a new file
 save({ original: ParseResult | string, doc, properties? }): { source, verified, parse }
                                                  // parse: of `source`, the next save's original
+reparse(previous: ParseResult, source): ParseResult   // a later text of the same document, parsed
+                                                 // only around the change where that is safe
 reconcile({ base: ParseResult | string, disk, doc, properties? }):
   | { status: "clean", source, parse, steps: ReplaceStepJSON[], properties }
   | { status: "conflict", conflicts: TextConflict[], marked, ours }
@@ -47,6 +49,9 @@ imageWidthOf(alias): number | null               // an image's width in the file
 splitImageAlt(alt): { alt, width }               // alias (`![[pic.png|300]]`) or the end of the alt text
 withImageWidth(alt, width | null): string        // (`![A cat|300](cat.png)`); `300x200` is read for its width.
                                                  // Also `@lydie/markdown/image-size`, without the parser
+tableColumnWidths(table): (number | null)[]      // a table's column widths (px) from its cells' `colwidth`, written
+MAX_TABLE_COLUMN_WIDTH                           // `:::table{widths="160 auto"}` around the table (SPEC.md).
+                                                 // Also `@lydie/markdown/table-widths`, without the parser
 ```
 
 `doc` arguments accept a ProseMirror node from any schema with the Lydie names, or its JSON;
@@ -84,27 +89,39 @@ bun --filter=@lydie/markdown run bench         # parse/save/reconcile timings
 - **Verifying only what changed** (`verifyRegions` in `save.ts`, LYD-440): a save parses only
   the runs of top-level blocks it changed (or whose gap it changed), each with an unchanged
   neighbour on both sides, and checks them against the edited blocks; its `parse` is the
-  original's other blocks, moved, plus those runs (`rememberParse` keeps it, without an mdast
-  tree). The reasoning is in the function's comment. It falls back to parsing the whole output
+  original's other blocks, moved, plus those runs (`rememberParse` keeps it). The reasoning is in the function's comment. It falls back to parsing the whole output
   when the output has any `]:` (link reference and footnote definitions are document-wide), when
   a run does not start and end at a line start (embeds sharing a line), or when a run reads
   differently; the fallback then decides, as before. `saveVerifiedInFull` is the old check:
   `test/fidelity.ts` (`checkSave`) asserts on every corpus edit (help vault too) and in a fuzz
   test that both agree and that the save's `parse` equals a fresh parse of its output. A test
   feeds `verifyRegions` a block that swallows its neighbour. Collab's store page (2,000 blocks
-  with links, 194 KB), one edit: save 105 → 14 ms. The client's save is 54 → 3 ms, but its
-  index `extract` of the saved text now parses it (no tree is kept), so save + extract stays
-  ~52 ms there.
-- **Parse cache** (`parseWithTree`): the last 6 texts of 1 KB or more, with their mdast trees
-  (a verified save's parse without one: `parseWithTree` parses such a text again). The text a
-  save writes is parsed again right after (the index's `extract`, the next save's `original`,
-  the bridge's LCA): those are hits. A file with frontmatter
-  (or a BOM) also leaves its body, `source.slice(body.from)`, which is what a document stores and
-  the index extracts: the same tree, converted when first asked for (not when the body itself
-  starts with a BOM or frontmatter; `parse.test.ts` checks it against a fresh parse). Note with
-  frontmatter, save + extract of the body: 105 → 52 ms. `save` keeps the
+  with links, 194 KB), one edit: save 105 → 14 ms. The client's save is 54 → 3 ms.
+- **A parse knows its links** (`bodyLinksOf` in `parse.ts`): the body's links are read off the
+  syntax tree when a text is parsed, which is all `extract` and `rewriteLinks` need of it, so no
+  tree is kept. A parse put together from another (`assemble` in `reparse.ts`: a verified save's,
+  a reparse) takes the links of the blocks it keeps and of the runs it parsed. Only when a link
+  is in no top-level block does `extract` parse the text again.
+- **Reparsing from an earlier text** (`reparse.ts`): `reparse(previous, source)` parses only the
+  blocks around the one place the texts differ, between an unchanged block on each side that
+  must read as it did, and takes the rest from `previous` (the reasoning is `verifyRegions`'; any
+  `]:` in either text, a change in the frontmatter or a neighbour that reads differently parses
+  the whole text). `parse` and `extract` do the same on their own from the recent text that
+  shares at least half with the new one: an agent's edit, a merge, a live edit indexed on the
+  server. `checkSave` compares it with a fresh parse on every corpus edit and in the fuzz test.
+  `doc.updateBody` of a 134 KB note whose last text was read here: 90 → 9 ms.
+- **Parse cache**: the last 6 texts of 1 KB or more. A file with frontmatter (or a BOM) also
+  leaves its body, `source.slice(body.from)`, which is what a document stores and the index
+  extracts: the same parse, moved, made when first asked for (not when the body itself starts
+  with a BOM or frontmatter; `parse.test.ts` checks it against a fresh parse). `save` keeps the
   normalised original per parsed document (a `WeakMap`), and verifies block by block, so the next
-  save from the result fingerprints only the edited document. Seed document, one edit: save +
-  extract 99 → 57 ms, no-op save 4.9 → 0.5 ms.
+  save from the result fingerprints only the edited document. Seed document, one edit, save +
+  extract: 54 → 5 ms.
+- **Blocks converted once** (`normalize.ts`): `importDoc` of an editor's node and
+  `normalizeForMarkdown` remember each top-level block's result by node (`WeakMap`). Documents
+  share the blocks an edit left alone (the editor's with its last state, a save's parse with its
+  original), so a save converts, normalises and fingerprints only what changed. That needs the
+  editor's node, not its JSON (`toMarkdown(original, editor.state.doc)`); `checkSave` asserts both
+  give the same text. Session of 20 saves, each with its extract: 120 → 45 ms.
 - Seed document (2,000 blocks, 205 KB): parse 77 → 46 ms, first (cold) parse 102 → 67 ms. Help vault:
   parse all 13.0 → 9.0 s. `bun run bench` (package) or `bun run bench:markdown` (client root).

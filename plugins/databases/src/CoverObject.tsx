@@ -80,13 +80,13 @@ export function CoverObject({
   );
 }
 
-// A CSS `url()` for an image, or undefined: https (or a local blob: from an attachment) only,
-// quoted so a `"` or `\\` in the address cannot end the string.
+// A CSS `url()` for an image `useImageUrl` gave, or undefined: http(s) or blob: only, quoted so a
+// `"` or `\\` in the address cannot end the string.
 function cssUrl(src: string | null): string | undefined {
   if (!src) return undefined;
   try {
     const url = new URL(src);
-    if (url.protocol !== "https:" && url.protocol !== "blob:") return undefined;
+    if (!["https:", "http:", "blob:", "data:"].includes(url.protocol)) return undefined;
     return `url(${JSON.stringify(url.href)})`;
   } catch {
     return undefined;

@@ -96,6 +96,41 @@ test("notes are Markdown files in the folder and survive a reload", async () => 
   await activeEditor(page).filter({ hasText: "Kept as a file." }).waitFor({ timeout: 10_000 });
 });
 
+test("a table column dragged wider keeps its width in the file and after a reload", async () => {
+  const page = await open();
+  await createDoc(page, "Table widths", "Team");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("/table", { delay: 10 });
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Name", { delay: 10 });
+  const header = () => activeEditor(page).locator("th").first();
+  const before = (await header().boundingBox())!;
+  await page.mouse.move(before.x + before.width - 1, before.y + before.height / 2);
+  const bar = page.locator(".lydie-table-resize:not([hidden])");
+  await bar.waitFor();
+  const grip = (await bar.boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2 + 40, grip.y + grip.height / 2, { steps: 4 });
+  await page.mouse.move(grip.x + grip.width / 2 + 80, grip.y + grip.height / 2, { steps: 4 });
+  await page.mouse.up();
+  const wanted = Math.round(before.width) + 80;
+  await until(
+    async () =>
+      (await folderFiles(page))["Table widths.md"]?.includes(`:::table{widths="${wanted} `) ??
+      false,
+    10_000,
+    "the widths in the file",
+  );
+  expect((await folderFiles(page))["Table widths.md"]).toContain("| Name |");
+
+  await page.reload();
+  await page.getByTestId("app-shell").waitFor({ timeout: 30_000 });
+  await treeItem(page, "Table widths").click();
+  await activeEditor(page).filter({ hasText: "Name" }).waitFor({ timeout: 10_000 });
+  expect(Math.round((await header().boundingBox())!.width)).toBe(wanted);
+});
+
 test("a workspace from before folders moves into one, keeping everything", async () => {
   const page = await context.newPage();
   errors.push(...watchErrors(page));

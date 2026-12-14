@@ -12,8 +12,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { Fragment } from "prosemirror-model";
-import type { Node } from "prosemirror-model";
+import { Fragment, Node, Schema } from "prosemirror-model";
 
 import { longMarkdown } from "../../../scripts/seed/text.ts";
 import { extract, parse, reconcile, save, schema, serialize } from "../src/index";
@@ -93,6 +92,17 @@ median(
 );
 median("app: extract of the saved text (cold)", () => extract(saved.source));
 median("app: save + extract", () => extract(save({ original: seedParse, doc: edit1 }).source));
+// The opened text's tree is still in the parse cache, as it is while a document is open: the
+// save carries its links and the extract parses nothing.
+median(
+  "app: save + extract (opened text cached)",
+  () => extract(save({ original: seedParse, doc: edit1 }).source),
+  15,
+  () => {
+    clearParseCache();
+    parse(seedDoc);
+  },
+);
 // 20 saves, each a few more characters typed; per save.
 const SESSION = 20;
 const docs = Array.from({ length: SESSION }, (_, k) => typed(k + 1));
@@ -113,12 +123,39 @@ median(
   5,
 );
 median(`app: session, ${SESSION} saves (original as string)`, () => session((r) => r.source), 5);
+// The editor's own nodes, which share the blocks an edit left alone: only those convert again.
+const editorSchema = new Schema(schema.spec);
+const opened = Node.fromJSON(editorSchema, seedJson);
+const editorDocs = docs.map((doc, k) => {
+  const at = paragraphs[(k * 37) % paragraphs.length]!;
+  return opened.copy(
+    opened.content.replaceChild(at, Node.fromJSON(editorSchema, doc.content![at]!)),
+  );
+});
+median(
+  `app: session, ${SESSION} saves (the editor's nodes)`,
+  () => {
+    let original: Parameters<typeof save>[0]["original"] = seedParse;
+    for (const doc of editorDocs) {
+      const result = save({ original, doc });
+      extract(result.source);
+      original = result.parse;
+    }
+  },
+  5,
+);
 console.log(`  (session times are for all ${SESSION} saves, each with its extract)`);
 // A note with frontmatter: the database stores (and the index extracts) the body without it.
 const withFrontmatter = parse(`---\ntitle: Long document\ntags: [bench]\n---\n${seedDoc}`);
 const bodyOf = (source: string) => source.slice(parse(source).body.from);
-median("app: save + extract of the body (frontmatter)", () =>
-  extract(bodyOf(save({ original: withFrontmatter, doc: edit1 }).source)),
+median(
+  "app: save + extract of the body (frontmatter)",
+  () => extract(bodyOf(save({ original: withFrontmatter, doc: edit1 }).source)),
+  15,
+  () => {
+    clearParseCache();
+    parse(withFrontmatter.source);
+  },
 );
 console.log();
 

@@ -218,6 +218,56 @@ describe("toggles", () => {
     expect(blocks(target)).toEqual([toggle("open", p("one"), p())]);
   });
 
+  it("Enter in the middle of an open toggle's line splits it inside the toggle", () => {
+    const target = createEditor(doc(toggle("open", p("onetwo"), p("under"))));
+    caretIn(target, "onetwo", 3);
+    press(target, "Enter");
+    expect(blocks(target)).toEqual([toggle("open", p("one"), p("two"), p("under"))]);
+  });
+
+  describe("Enter at the start of a toggle's line moves the toggle down a line", () => {
+    const cases: [string, JSONContent, JSONContent[]][] = [
+      [
+        "closed toggle",
+        doc(toggle("closed", p("line"), p("hidden"))),
+        [toggle("closed", p()), toggle("closed", p("line"), p("hidden"))],
+      ],
+      [
+        "open toggle",
+        doc(p("before"), toggle("open", p("line"), p("under"))),
+        [p("before"), toggle("closed", p()), toggle("open", p("line"), p("under"))],
+      ],
+      [
+        "toggle heading",
+        doc(toggle("closed", h(2, "line"), p("hidden"))),
+        [p(), toggle("closed", h(2, "line"), p("hidden"))],
+      ],
+      [
+        "nested toggle",
+        doc(toggle("open", p("outer"), toggle("closed", p("line"), p("hidden")))),
+        [
+          toggle(
+            "open",
+            p("outer"),
+            toggle("closed", p()),
+            toggle("closed", p("line"), p("hidden")),
+          ),
+        ],
+      ],
+    ];
+    for (const [name, content, expected] of cases) {
+      it(name, () => {
+        const target = createEditor(content);
+        caretIn(target, "line");
+        expect(press(target, "Enter")).toBe(true);
+        expect(blocks(target)).toEqual(expected);
+        const { $from } = target.state.selection;
+        expect($from.parent.textContent).toBe("line");
+        expect($from.parentOffset).toBe(0);
+      });
+    }
+  });
+
   it("Enter in an empty toggle turns it into text", () => {
     const target = createEditor(doc(toggle("closed", p())));
     caretIn(target, "");

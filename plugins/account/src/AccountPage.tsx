@@ -13,6 +13,7 @@ import {
 } from "@lydie/plugin-api/ui";
 
 import { AvatarCard } from "./AvatarCard.tsx";
+import { DeleteAccountSection } from "./DeleteAccountSection.tsx";
 import { SecuritySections } from "./Security.tsx";
 import { toCloud } from "./sign-up.ts";
 import { SyncDetailsBody } from "./SyncStatus.tsx";
@@ -104,6 +105,7 @@ export function AccountPage() {
           </SettingsCard>
         </SettingsSection>
       )}
+      <DeleteAccountSection />
     </SettingsSections>
   );
 }

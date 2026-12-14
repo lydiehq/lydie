@@ -57,7 +57,9 @@ type Backend = {
   status: { get, subscribe, dismissRejected? };   // BackendStatus below
   attachments: { add({ workspaceId, documentId?, filename, contentType, data }), url(id),
     read?(id) /* the bytes when on this device, else null: for viewers that read the file, since
-    a page's CSP does not let it fetch `blob:` URLs */ };
+    a page's CSP does not let it fetch `blob:` URLs */,
+    remoteImageUrl?(url) /* cloud workspaces: the image proxy's URL for a remote image; call it
+    through useImageUrl / loadImageUrl */ };
   layouts: { load(id), save(id, layout) };
   documents?: { open(id) → DocumentSession, conflicts(), resolveConflict(id) };  // Electron folder
   //   windows only: the file bridge's editing sessions. DocumentSession { source, update(doc),
@@ -182,7 +184,7 @@ AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, si
   notify({ title, description?, kind?: info|success|warning|error, action?: { label, onPress },
     duration? /* ms; 4 s, errors 6 s; Infinity stays */ }),
   setColorScheme("light" | "dark" | "system"),   // native menus and dialogs (desktop)
-  editor: { fromMarkdown(md) → { content, source }, toMarkdown(original, content), extensions(), slashItems(),
+  editor: { fromMarkdown(md) → { content, source }, toMarkdown(original, content: JSON | editor.state.doc), extensions(), slashItems(),
     fromHtml(html) → Lydie Markdown (the editor's parse rules; for importers),
     splitFrontmatter(md) → { properties | null, body } },
   storage: { get, set, subscribe?, shared? },   // per device, the plugin's own (stored as
@@ -362,13 +364,18 @@ pageColumnClass(fullWidth), PAGE_WIDTH_TRANSITION, PAGE_WIDTH_TRANSITION_MS (300
 PAGE_OPTION_KEYS (the four keys above), isPageOptionKey(key), userPropertyEntries(properties)
   → [key, value][]   // page options are frontmatter but not properties: whatever lists a page's
   // properties (the properties panel) leaves them out; doc.setProperties still sets them
+useImageUrl(src | null) → URL | null, loadImageUrl(backend.attachments, src, onUrl) → cancel
+  // every image whose address comes from content (pages, properties, profiles, lookups): an
+  // attachment (id, `attachment:<id>`, API URL) its file, data:/blob:/relative as is, a remote one
+  // through the image proxy in a cloud workspace (null until signed), as is in a local one.
+  // client/scripts/image-sources.test.ts fails on code that draws an image without them
 pageCoverOf(properties) → { cover, position } | null, useCoverUrl(cover) → URL | null (an http(s)
-  URL as is, else the attachment with that file name; null for a colour or gradient)
+  URL through useImageUrl, else the attachment with that file name; null for a colour or gradient)
 useAttachmentNamed(filename | null) → { attachment | null, isLoading }   // by file name (or a path
   // ending in one), case-insensitive: one shared name map per `attachment.list` result, and a
   // caller renders only when its own attachment changes
-useAttachmentUrl(id | url | null) → URL | null   // an http(s) URL as is, else the attachment's URL
-  // for this id only (null while it loads); object URLs are revoked on change and unmount
+useAttachmentUrl(id | null) → URL | null   // the attachment's URL (links, viewers; images take
+  // useImageUrl) for this id only (null while it loads); object URLs are revoked on change and unmount
 useAttachmentBytes(id | null) → { bytes: Uint8Array | null | undefined, retry() }   // undefined
   // while loading; null when they cannot be had, asked for again when the browser is back online
   // or on retry();
@@ -449,12 +456,14 @@ AccountApi { apiUrl, scope, wanted, state: Observable<AccountState>, signIn /* r
   "two_factor_required" */, verifySignIn({ code, method: "app" | "backup" }), twoFactor: { hasPassword(),
   enable(password) → { uri, backupCodes }, confirm(code), disable(password), backupCodes(password) } | null
   /* AccountUser.twoFactorEnabled; AccountUser.admin: a Lydie admin, who sees features not out yet */, setImage(image | null) /* a URL or a drawn SVG data: URL;
-  null: the generated avatar */, signUp, signOut,
+  null: the generated avatar */, signUp, signOut, deleteAccount?({ password?, code? }) /* account.delete,
+  then signs out and removes the device's copy; rejects with the reason as `code` */,
   signInWith("google", { then? }) /* web: leaves the page; desktop: system browser */,
   cancelSignInWith(), takeProviderReturn() /* { then, error } once after the web app returns */,
   workspaces(), createWorkspace({ name, gettingStarted? /* the server adds the Getting started page */ }),
   localWorkspaces() /* this browser's, or recent folders (desktop); { id, name, kind, path?, current } */,
-  openLocalWorkspace(id) /* in place of this window */, openFolder: (() => Promise<void>) | null
+  openLocalWorkspace(id) /* in place of this window */, forgetLocalWorkspace?(id) /* a folder off the
+  list, its files untouched; not the one open in this window; desktop only */, openFolder: (() => Promise<void>) | null
   /* pick a folder, in place of this window; null in the browser */, openScope(scope) /* reopens */,
   call(hostedOperationId, input) /* typed by hosted-operations.ts */,
   callContract?(operationId, input) /* a contract operation on the server, not the replica
@@ -627,7 +636,10 @@ runImport(app, plan, { onProgress?({ phase, done, total }), signal? }) → Impor
 //   the top level with a number if its title is taken; attachment names get one too. Links are the
 //   page's path from the top ("Notion/Projects/Plan") or its id when the path is not unique or has
 //   [ ] | # ^ / (a collection: `![[<id>.base]]`).
-importTitle, uniqueName, uniqueFileName, linkTargets, resolvePlaceholders   // its pure parts
+//   Titles are cut to 255 characters, property names (the title's too) to 200: an export's are
+//   free text, and a name the collection refuses would stop the import.
+importTitle, importName, uniqueName, uniqueFileName, linkTargets, resolvePlaceholders   // its pure
+//   parts; importName is also for an importer's option names, so values still name their option
 
 importEntries(files, { stripRoot?, keep? }) → ImportEntry[] { path, size, read(), text() }
 //   picked files flattened: zips opened (and zips at their top), hidden paths left out (but

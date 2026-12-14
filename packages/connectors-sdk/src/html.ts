@@ -1,4 +1,10 @@
-import { columnShares, imageWidthOf, parse, splitImageAlt } from "@lydie/markdown";
+import {
+  columnShares,
+  imageWidthOf,
+  parse,
+  splitImageAlt,
+  tableColumnWidths,
+} from "@lydie/markdown";
 import type { Mark, Node } from "prosemirror-model";
 
 // Markdown → HTML for read-only share pages and for connectors (render-kit.ts's `toHtml`). Built from the parsed document, never from raw
@@ -12,6 +18,10 @@ export type RenderOptions = {
   // For publishing: the URL an image or file reference should point at. undefined leaves the
   // source as written; null drops the reference (an attachment that is not available).
   resolveAsset?: (src: string) => string | null | undefined;
+  // The `src` an image gets, given its checked URL (share pages send remote images through an
+  // image proxy). undefined keeps the URL. Publishing leaves it out: destinations get the
+  // original addresses.
+  imageSrc?: (url: string) => string | undefined;
   // Between top-level blocks (publishing uses "\n" so line diffs work on the HTML).
   blockSeparator?: string;
   // Wraps each top-level block, each column and each block in a column (Gutenberg block comments).
@@ -84,6 +94,21 @@ function columns(node: Node, options: RenderOptions): string {
   return `<div class="columns" data-type="column-list">${out.join(options.blockSeparator ?? "")}</div>`;
 }
 
+// Column widths as the editor draws them (@lydie/editor's LydieTableView): a <colgroup>, and the
+// table as wide as its columns, laid out fixed, when all have a width; else at least that wide,
+// a column without a width counted at the editor's minimum.
+function tableOpen(node: Node): string {
+  const widths = tableColumnWidths(node);
+  if (!widths.some((width) => width !== null)) return "<table>";
+  const total = widths.reduce<number>((sum, width) => sum + (width ?? 48), 0);
+  const style = widths.includes(null) ? `min-width: ${total}px` : `width: ${total}px`;
+  const cols = widths.map((width) =>
+    width === null ? "<col>" : `<col style="width: ${width}px">`,
+  );
+  const fixed = widths.includes(null) ? "" : " data-column-widths";
+  return `<table${fixed}${attr("style", style)}><colgroup>${cols.join("")}</colgroup>`;
+}
+
 // A callout is the editor's markup (@lydie/editor's `data-type="callout"`, title and content, and
 // its node view's icon), which editor-content.css styles; the classes are for other stylesheets.
 // The icon's size attributes keep it small where no stylesheet applies. There is no fold toggle
@@ -94,7 +119,12 @@ const CALLOUT_ICON =
 function assetUrl(src: string, options: RenderOptions, image: boolean): string | null {
   const resolved = options.resolveAsset?.(src);
   if (resolved === null) return null;
-  return safeUrl(resolved ?? src, image);
+  const url = safeUrl(resolved ?? src, image);
+  return url && image ? imageSrc(url, options) : url;
+}
+
+function imageSrc(url: string, options: RenderOptions): string {
+  return options.imageSrc?.(url) ?? url;
 }
 
 function renderChildren(node: Node, options: RenderOptions): string {
@@ -176,7 +206,7 @@ function render(node: Node, options: RenderOptions): string {
     }
     case "table":
       // In the editor's wrapper (TipTap's), which editor-content.css scrolls across the page.
-      return `<div class="tableWrapper"><table>${renderChildren(node, options)}</table></div>`;
+      return `<div class="tableWrapper">${tableOpen(node)}${renderChildren(node, options)}</table></div>`;
     case "tableRow":
       return `<tr>${renderChildren(node, options)}</tr>`;
     case "tableHeader":
@@ -225,7 +255,7 @@ function render(node: Node, options: RenderOptions): string {
         if (!src) return "";
         const imageWidth = imageWidthOf(a.alias as string | null);
         return /\.(png|jpe?g|gif|webp|avif|svg|heic)$/i.test(target)
-          ? `<p><img${attr("src", src)}${attr("alt", target.replace(/\.[^.]+$/, ""))}${attr("width", imageWidth === null ? null : String(imageWidth))} loading="lazy"></p>`
+          ? `<p><img${attr("src", imageSrc(src, options))}${attr("alt", target.replace(/\.[^.]+$/, ""))}${attr("width", imageWidth === null ? null : String(imageWidth))} loading="lazy"></p>`
           : `<p><a${attr("href", src)}>${escapeHtml(target)}</a></p>`;
       }
       const href = options.resolveLink?.(target) ?? null;

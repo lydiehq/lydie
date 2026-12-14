@@ -48,7 +48,9 @@ when the account's state changes and on window focus, not bindable),
 and `HostedBanner` (signed out / no longer a member: the workspace is missing from the
 account's list, checked on open, focus, every minute and when a change is refused; sync stuck
 behind another tab, `SyncDetails.stuck`, with "Reload Lydie tabs" where `sync.reloadTabs`
-exists, which the status popover also offers in place of Retry now), which the web app renders
+exists, which the status popover also offers in place of Retry now; an app too old for the
+server, `SyncDetails.outdated`, with "Reload Lydie" on the web and "update Lydie" on desktop,
+whose update offer is the changelog plugin's), which the web app renders
 under the content. Offline has no banner: nothing is at risk, and the status item
 says so (the shell shows it in the tab row while the sidebar is collapsed).
 
@@ -75,6 +77,16 @@ codes), off, or makes new backup codes; accounts without a password (Google only
 not apply. Its dialog is rendered by the page, not opened as an overlay, which would close
 Settings. "Signed-in devices" lists `authSession.list` (this device first) with sign-out per
 device and for all others.
+
+"Delete account" (`DeleteAccountSection.tsx`, the page's last section; `DeleteAccountDialog`,
+rendered by the page) runs `api.deleteAccount`: the password, or for a Google-only account a
+sign-in in the last 10 minutes, plus a code with two-step verification. Refusals are in plain
+words (`deleteAccountMessage`): an owner of a workspace with other members is told which ones to
+hand over or delete first. The account then signs out and its copy leaves the device.
+
+In the workspace menu a recent folder other than this window's has a "Remove from the list"
+button (`forgetLocalWorkspace`): the folder and its files stay on disk. This browser's own
+workspace has no such action: it is the only copy of its pages.
 
 "New cloud workspace…" creates the workspace with `gettingStarted: true` (the server adds the
 Getting started page); the hand-off does not, since it brings its own pages.

@@ -1,14 +1,10 @@
 import { expect, spyOn, test } from "bun:test";
 
 import type { Attachment } from "@lydie/contract";
+import { useImageUrl } from "@lydie/ui";
 import { renderToString } from "react-dom/server";
 
-import {
-  loadAttachmentBytes,
-  loadAttachmentUrl,
-  useAttachmentNamed,
-  useAttachmentUrl,
-} from "./attachments.ts";
+import { loadAttachmentBytes, loadAttachmentUrl, useAttachmentNamed } from "./attachments.ts";
 import type { Backend, LiveState } from "./backend.ts";
 import { BackendProvider } from "./react.tsx";
 
@@ -114,20 +110,27 @@ test("an attachment URL is shown, then revoked on cancel; other URLs are left al
   }
 });
 
-function UrlProbe({ value }: { value: string | null }) {
-  return useAttachmentUrl(value) ?? "none";
+function ImageProbe({ src }: { src: string }) {
+  return useImageUrl(src) ?? "none";
 }
 
-test("useAttachmentUrl passes http(s) URLs through and has nothing for an id before it loads", () => {
-  const render = (value: string | null) =>
+test("a cloud workspace never hands out a remote image's own address, a local one does", () => {
+  const render = (attachments: Partial<Backend["attachments"]>) =>
     renderToString(
-      <BackendProvider backend={backendWith({ data: [], isLoading: false, error: undefined })}>
-        <UrlProbe value={value} />
+      <BackendProvider
+        backend={
+          {
+            ...backendWith({ data: [], isLoading: false, error: undefined }),
+            attachments,
+          } as Backend
+        }
+      >
+        <ImageProbe src="https://example.com/a.png?d=note" />
       </BackendProvider>,
     );
-  expect(render("https://example.com/a.png")).toBe("https://example.com/a.png");
-  expect(render("some-id")).toBe("none");
-  expect(render(null)).toBe("none");
+  const url = async () => null;
+  expect(render({ url, remoteImageUrl: async () => "https://api/v1/images?…" })).toBe("none");
+  expect(render({ url })).toBe("https://example.com/a.png?d=note");
 });
 
 test("attachment bytes come from this device first, else from the server's link", async () => {
