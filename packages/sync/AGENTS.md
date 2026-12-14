@@ -99,6 +99,9 @@ createHostedSync({ store, api, session, outdated?, blob?, put?, backoff?, powers
   // skeletons for good, and the web app can offer to reload its tabs.
   // { connector, attachments, status: Observable<SyncStatus>, rejected, warnings, dismissRejected(ids?),
   //   start(), stop(), flush() }
+  // stop() ends a run: nothing it started connects, uploads or reports after it; start() while
+  // stopping waits for the stop. flush() rejects once stopped (the session may be another
+  // account's by then) and when not signed in.
   // rejected changes are saved in store.meta ("sync_rejected") and come back after a restart
   // until dismissed (LYD-188)
 SyncStatus { state: signed-out|auth-expired|offline|connecting|syncing|synced|error, pendingOperations,
@@ -173,6 +176,9 @@ runHandoff(plan, { bodies?: { toYjs, collab? }, storage?, put?, onProgress?, sig
   // `result.renamed` lists the document ids that changed (source → target), for the app's
   // per-device settings (LYD-349). Favorites (`plan.favorites`) are added in the trash step,
   // before anything is trashed, with ids the server mints.
+  // A step is checkpointed (storage) only when the server took all of it, so a resumed run sends
+  // what it refused again and is not ok either; the trash step waits until every body and
+  // attachment is there, since a trashed page is read-only.
 deterministicUuid(key, time)
 
 // Desktop account service (main process ⇄ renderer; types + name + toWire)

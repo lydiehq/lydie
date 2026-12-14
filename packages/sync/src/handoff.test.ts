@@ -815,6 +815,103 @@ describe("hand-off", () => {
     });
   });
 
+  function memoryKv() {
+    const data = new Map<string, string>();
+    const kv: KeyValueStorage = {
+      get: async (k) => data.get(k) ?? null,
+      set: async (k, v) => void data.set(k, v),
+      delete: async (k) => void data.delete(k),
+    };
+    return { data, kv };
+  }
+
+  test("a page the server refused is not checkpointed, so a resumed run is not ok either", async () => {
+    const { store, blob, child } = await source();
+    const core = createFakeCore();
+    core.decide = (entry) =>
+      (entry.input as { id?: string }).id === child.id
+        ? { status: "rejected", error: { code: "forbidden", message: "No" } }
+        : { status: "applied" };
+    const api = createApiClient({
+      baseUrl: "http://core.test",
+      token: () => "token-1",
+      fetch: core.fetch,
+    });
+    const target = {
+      api,
+      userId: "user-1",
+      workspaceId: "hosted-ws",
+      teamspaceId: "ts-1",
+      version: "2026-11-12",
+    };
+    const plan = await planHandoff({ store, workspaceId: "local-ws", blob }, target, {
+      bodies: false,
+    });
+    const { data, kv } = memoryKv();
+    const first = await runHandoff(plan, { storage: kv });
+    expect(first.ok).toBe(false);
+    expect(first.rejected).toHaveLength(1);
+    const checkpoint = JSON.parse(data.get("lydie.handoff:local-ws:hosted-ws") ?? "[]") as string[];
+    expect(checkpoint).not.toContain("documents");
+
+    const resumed = await runHandoff(plan, { storage: kv });
+    expect(resumed.ok).toBe(false);
+    expect(resumed.rejected.map((r) => (r.input as { id: string }).id)).toEqual([child.id]);
+    expect(data.has("lydie.handoff:local-ws:hosted-ws")).toBe(true);
+  });
+
+  test("nothing goes to the trash until every body is there", async () => {
+    const { store, blob, binned } = await source();
+    const core = createFakeCore();
+    const api = createApiClient({
+      baseUrl: "http://core.test",
+      token: () => "token-1",
+      fetch: core.fetch,
+    });
+    const target = {
+      api,
+      userId: "user-1",
+      workspaceId: "hosted-ws",
+      teamspaceId: "ts-1",
+      version: "2026-11-12",
+    };
+    const plan = await planHandoff({ store, workspaceId: "local-ws", blob }, target);
+    const failing = {
+      open: (id: string) => ({
+        id,
+        ydoc: new Y.Doc(),
+        loaded: Promise.reject(new Error("offline")),
+        whenSynced: async () => {},
+        release() {},
+      }),
+      close: async () => {},
+    } as unknown as ReturnType<typeof createCollab>;
+    const toYjs = () => Y.encodeStateAsUpdate(new Y.Doc());
+    const { kv } = memoryKv();
+    const first = await runHandoff(plan, { storage: kv, bodies: { toYjs, collab: failing } });
+    expect(first.ok).toBe(false);
+    expect(first.bodies.failed).toHaveLength(1);
+    expect(core.applied.some((e) => e.operation === "doc.delete")).toBe(false);
+
+    const empty = {
+      open: (id: string) => ({
+        id,
+        ydoc: new Y.Doc(),
+        loaded: Promise.resolve(),
+        whenSynced: async () => {},
+        release() {},
+      }),
+      close: async () => {},
+    } as unknown as ReturnType<typeof createCollab>;
+    const resumed = await runHandoff(plan, { storage: kv, bodies: { toYjs, collab: empty } });
+    expect(resumed.ok).toBe(true);
+    expect(
+      core.applied.some(
+        (e) => e.operation === "doc.delete" && (e.input as { id: string }).id === binned.id,
+      ),
+    ).toBe(true);
+  });
+
   test("pushes bodies through collab once, and leaves a non-empty server copy alone", async () => {
     const { store, blob, child } = await source();
     const core = createFakeCore();

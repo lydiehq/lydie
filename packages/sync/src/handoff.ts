@@ -456,6 +456,11 @@ export async function runHandoff(
     finished.add(phase);
     await options.storage?.set(checkpointKey, JSON.stringify([...finished]));
   };
+  // A step is checkpointed only when the server took all of it: a resumed run sends a step it
+  // refused part of again (the server answers each operation with its first outcome).
+  const finishIfTaken = async (phase: Step, rejectedBefore: number) => {
+    if (result.rejected.length === rejectedBefore) await finish(phase);
+  };
   const progress = (phase: HandoffPhase, done: number, total: number) =>
     options.onProgress?.({ phase, done, total });
 
@@ -607,6 +612,7 @@ export async function runHandoff(
   const at = gettingStarted ? docs.findIndex((d) => d.id === gettingStarted.from) : -1;
   const total = docs.length + databaseSteps(databases, docs);
   if (!finished.has("documents")) {
+    const rejectedBefore = result.rejected.length;
     const before = at < 0 ? docs : docs.slice(0, at);
     const creates: AppliedOperation[] = [];
     for (const doc of before) creates.push(await create(doc));
@@ -618,7 +624,7 @@ export async function runHandoff(
       for (const doc of docs.slice(claimed ? at + 1 : at)) after.push(await create(doc));
       await send("documents", after, { done: docs.length - after.length, total });
     }
-    await finish("documents");
+    await finishIfTaken("documents", rejectedBefore);
   } else if (at >= 0) {
     await claim(gettingStarted!, docs[at]!);
   }
@@ -645,6 +651,7 @@ export async function runHandoff(
   //    last, once every database exists, so the core indexes them as links; `exact`, since both
   //    sides are copied as they are.
   if (!finished.has("databases")) {
+    const rejectedBefore = result.rejected.length;
     const steps: AppliedOperation[] = [];
     for (const d of databases) {
       const id = idOf(d.id);
@@ -705,7 +712,7 @@ export async function runHandoff(
       }
     }
     await send("documents", steps, { done: total - steps.length, total });
-    await finish("databases");
+    await finishIfTaken("databases", rejectedBefore);
   }
 
   // 3. Bodies through collab, before anything goes to the trash (trashed pages are read-only).
@@ -807,15 +814,19 @@ export async function runHandoff(
       );
       progress("attachments", ++done, plan.attachments.length);
     }
+    const rejectedBefore = result.rejected.length;
     await send("attachments", creates);
-    if (result.attachments.failed.length === 0) await finish("attachments");
+    if (result.attachments.failed.length === 0) await finishIfTaken("attachments", rejectedBefore);
   }
 
   // 5. Favorites, while every page is live (a trashed one is refused), then trash state, last:
   //    trashed documents (their live descendants follow), databases turned back into pages,
   //    trashed attachments. Favorites take ids the server mints: a source's ids may already be
-  //    used by an earlier move of the same workspace.
-  if (!finished.has("trash")) {
+  //    used by an earlier move of the same workspace. Only once every body and attachment is
+  //    there: a trashed page is read-only, so a later run could not finish it.
+  const readyForTrash = (!options.bodies || finished.has("bodies")) && finished.has("attachments");
+  if (!finished.has("trash") && readyForTrash) {
+    const rejectedBefore = result.rejected.length;
     const deletes: AppliedOperation[] = [];
     for (const favorite of plan.favorites) {
       const id = idOf(favorite.documentId);
@@ -841,10 +852,11 @@ export async function runHandoff(
       );
     }
     await send("trash", deletes);
-    await finish("trash");
+    await finishIfTaken("trash", rejectedBefore);
   }
 
   result.ok =
+    finished.has("trash") &&
     result.rejected.length === 0 &&
     result.bodies.failed.length === 0 &&
     result.attachments.failed.length === 0;
