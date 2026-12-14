@@ -1,7 +1,7 @@
 // The files port's contract, against each implementation: they must agree, since the bridge
 // cannot tell them apart.
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { fakeDirectoryHandle } from "./fake-handles.ts";
@@ -41,11 +41,14 @@ describe.each(implementations)("%s files", (_name, make) => {
     const state = await readFileState(files, "Deep/Folder/Note.md");
     expect(state).toMatchObject({ text: "héllo\n", mtime: written.mtime, size: written.size });
     expect(written.size).toBe(7);
+    // The file id, where the port has one, is the written file's.
     expect(await files.stat("Deep/Folder/Note.md")).toEqual({
       kind: "file",
       mtime: written.mtime,
       size: 7,
+      id: written.id,
     });
+    expect(state?.id).toBe(written.id);
     expect((await files.stat("Deep"))?.kind).toBe("dir");
     expect(await files.list("Deep")).toEqual([{ name: "Folder", kind: "dir" }]);
     expect((await files.list(""))?.map((e) => e.name)).toEqual(["Deep"]);
@@ -145,3 +148,24 @@ test("node files: contains holds for a root given through a link", async () => {
   expect(await files.contains("attachments/new/b.png", { followLast: false })).toBe(true);
   expect(await files.contains("../x")).toBe(false);
 });
+
+// Only a disk that tells `a.md` from `A.md` can hold both (Linux; not macOS or Windows by default).
+const caseSensitive = (() => {
+  const dir = tempDir();
+  writeFileSync(join(dir, "a"), "");
+  return !existsSync(join(dir, "A"));
+})();
+
+test.skipIf(!caseSensitive)(
+  "node files: a rename differing only in case keeps another file",
+  async () => {
+    const root = join(tempDir(), "vault");
+    mkdirSync(root);
+    const files = nodeVaultFiles(root);
+    await files.write("a.md", "a");
+    await files.write("A.md", "A");
+    await expect(files.move("a.md", "A.md")).rejects.toThrow(/Refusing to overwrite/);
+    expect(await files.readText("a.md")).toBe("a");
+    expect(await files.readText("A.md")).toBe("A");
+  },
+);

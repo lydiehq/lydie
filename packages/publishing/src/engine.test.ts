@@ -279,6 +279,36 @@ describe("publishing", () => {
     expect(t.dest.files.get("hello.md")).toBe("# Hello\n\nHi again.");
   });
 
+  test.each([
+    ["can", true],
+    ["cannot", false],
+  ])(
+    "a delayed automatic run writes only the page that changed (%s read the destination)",
+    async (_, remoteState) => {
+      const t = setup({ capabilities: { remoteState } });
+      t.doc("a", "Hello", "Hi there.");
+      t.doc("b", "Other", "Untouched.");
+      await t.run();
+      t.doc("c", "New", "Never published.");
+      await t.host.items.ensure(t.state.publications.get("p1")!, "c");
+      t.edit("a", "Hi again.");
+      // What a host does when it queues a run for later (auto-publish delay, scheduledAt).
+      for (const item of t.state.items.values()) {
+        t.state.items.set(item.id, { ...item, state: "scheduled" });
+      }
+
+      const { run } = await t.run("publish", {}, "auto");
+      expect(run.summary).toMatchObject({ published: 2, unchanged: 2 });
+      expect([...(t.dest.publishes[1] ?? [])].sort()).toEqual(["hello.md", "new.md"]);
+      expect([..."abc", "root"].map((id) => t.item(id).state)).toEqual([
+        "published",
+        "published",
+        "published",
+        "published",
+      ]);
+    },
+  );
+
   test("a create that crashed after the remote write is adopted, not made twice", async () => {
     const t = setup({ includeSubpages: false });
     const update = t.host.items.update.bind(t.host.items);
@@ -701,5 +731,37 @@ describe("unpublishing", () => {
     expect(names(run)).toEqual(["attempt", "open", "unchanged", "unpublished"]);
     expect(t.dest.files.has("hello.md")).toBe(false);
     expect(t.item("a").state).toBe("unpublished");
+  });
+});
+
+describe("assets", () => {
+  test("two pages that each have their own image.png each show their own", async () => {
+    const t = setup();
+    t.doc("a", "Trip", "![[image.png]]");
+    t.doc("b", "Recipe", "![[image.png]]");
+    for (const [attachmentId, documentId, sha256] of [
+      ["att-a", "a", "a".repeat(64)],
+      ["att-b", "b", "b".repeat(64)],
+    ] as const) {
+      t.state.attachments.set(attachmentId, {
+        attachmentId,
+        workspaceId: "w1",
+        documentId,
+        filename: "image.png",
+        contentType: "image/png",
+        sha256,
+        size: 1,
+      });
+      t.state.uploads.set(`c1:${sha256}`, { id: null, url: `https://cdn.test/${attachmentId}` });
+    }
+    const render = t.dest.connector.render;
+    t.dest.connector.render = (doc, config, helpers) => ({
+      ...render(doc, config, helpers),
+      content: `# ${doc.title}\n\n${helpers.assetUrl("image.png")}`,
+    });
+
+    await t.run();
+    expect(t.dest.files.get("trip.md")).toBe("# Trip\n\nhttps://cdn.test/att-a");
+    expect(t.dest.files.get("recipe.md")).toBe("# Recipe\n\nhttps://cdn.test/att-b");
   });
 });

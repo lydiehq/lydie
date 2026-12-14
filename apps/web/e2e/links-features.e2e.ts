@@ -159,19 +159,17 @@ describe("link preview and menu", () => {
     );
   });
 
-  test("click modifiers: Mod same tab, Mod+Shift new tab, Mod+Alt split, back works", async () => {
+  test("click modifiers: Mod and Mod+Shift new tab, Mod+Alt split", async () => {
     await note("Alpha", "Alpha body");
     await note("Beta", "Go to [[Alpha]] now");
     await link("Alpha").click({ modifiers: [MOD] });
-    await until(async () => (await focusedTitle()) === "Alpha", 3000, "followed in place");
-    expect(await tabs(page).count()).toBe(1);
-    // A browser tab leaves Mod+[ to the browser, whose Back is the app's.
-    await page.goBack();
-    await until(async () => (await focusedTitle()) === "Beta", 3000, "back");
-
-    await link("Alpha").click({ modifiers: [MOD, "Shift"] });
     await until(async () => (await tabs(page).count()) === 2, 3000, "new tab");
     await until(async () => (await focusedTitle()) === "Alpha", 3000, "new tab focused");
+
+    await tabs(page).filter({ hasText: "Beta" }).click();
+    await link("Alpha").click({ modifiers: [MOD, "Shift"] });
+    await until(async () => (await tabs(page).count()) === 3, 3000, "another tab");
+    await until(async () => (await focusedTitle()) === "Alpha", 3000, "another tab focused");
 
     await tabs(page).filter({ hasText: "Beta" }).click();
     await link("Alpha").click({ modifiers: [MOD, "Alt"] });
@@ -213,15 +211,19 @@ describe("link preview and menu", () => {
     await menu()
       .getByRole("link", { name: /^Open$/ })
       .waitFor();
-    expect(await menu().innerText()).not.toContain("Open in browser");
+    expect(
+      await menu()
+        .getByRole("button", { name: /in browser$/ })
+        .count(),
+    ).toBe(0);
     await away();
     await urlLink(gone).click();
-    await menu().getByRole("button", { name: "Open in browser" }).waitFor();
+    await menu().getByRole("button", { name: "Open app.lydie.co in browser" }).waitFor();
     await away();
 
     await urlLink(here).click({ modifiers: [MOD] });
     await until(async () => (await focusedTitle()) === "Rho", 3000, "opened here");
-    expect(await tabs(page).count()).toBe(1);
+    expect(await tabs(page).count()).toBe(2);
   });
 
   test("keyboard: Mod+K beside or over a hovered link opens the palette; on a selected link, the menu", async () => {

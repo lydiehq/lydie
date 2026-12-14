@@ -103,7 +103,9 @@ function keyMode(app: AppApi, event: KeyboardEvent): OpenOptions["mode"] {
 
 // Titles with their folder path, read once each time the box starts a new search.
 async function loadCandidates(app: AppApi): Promise<Candidate[]> {
-  const { entries } = await app.backend.ops.doc.listTree({
+  // The query, not the `doc.listTree` operation: that checks every row against its schema, which
+  // takes longer than reading them in a large workspace.
+  const entries = await app.backend.query("doc.tree", {
     workspaceId: app.workspace.workspaceId,
   });
   const titles = new Map(entries.map((e) => [e.id, e.title]));

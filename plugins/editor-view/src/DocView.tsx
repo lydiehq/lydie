@@ -851,8 +851,8 @@ function DocEditor({
   };
 
   const openWikiLink = async (attrs: { target: string; heading?: string | null }) => {
-    // Without the links plugin: Mod-click follows (as Obsidian does while editing).
-    const mode = app.modeFor(lastGesture, "edit");
+    // Without the links plugin: Mod-click follows.
+    const mode = app.modeFor(lastGesture);
     let docId = await wikiLinkTarget(backend, id, attrs.target);
     if (!docId) {
       const created = await ops.doc.create({

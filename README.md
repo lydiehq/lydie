@@ -57,6 +57,30 @@ internally, not yet a way to extend it:
 - Plugins run with the app's full access, with no sandbox or permissions yet. That is why only the
   built-in plugins are loaded.
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org).
+
+Signing is being set up. Windows releases up to and including 2.0.0-alpha.9 are not signed.
+
+The Windows installers on the [releases page](https://github.com/lydiehq/lydie/releases) and the
+`Lydie.exe` inside them are built from this repository by `.github/workflows/release.yml` on
+GitHub-hosted runners and signed from there. Libraries from other projects inside the app
+(Electron's files, SQLite, PowerSync, @parcel/watcher) are shipped as published, not signed by us.
+
+- Committers and reviewers: [members of the lydiehq organization](https://github.com/orgs/lydiehq/people)
+  (today [@lsalling](https://github.com/lsalling)). Pull requests from anyone else are reviewed by a
+  member before they are merged.
+- Approvers: [owners of the lydiehq organization](https://github.com/orgs/lydiehq/people?query=role%3Aowner).
+  Every signed release is approved by hand.
+
+Privacy: see the [privacy policy](https://lydie.co/privacy). Without an account the desktop app
+sends your documents nowhere; it connects to GitHub to check for and download updates, to Google's
+servers for spellchecker dictionaries (Windows and Linux; no text is sent), and to api.lydie.co only
+when you sign in to Lydie Cloud. The full policy is at
+[lydie.co/code-signing](https://lydie.co/code-signing).
+
 ## Licence
 
 AGPL-3.0 (see `LICENSE`). Packages marked MIT in `AGENTS.md` are MIT, each with its own `LICENSE`.

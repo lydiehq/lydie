@@ -116,4 +116,4 @@ Loads the body with `useQuery("doc.get", { includeBody })`, converts with `app.e
   Its right padding is `var(--doc-margin, 0px)`: an overlay that puts something beside the text
   (the threads plugin's comment margin) sets it for room, and the title and body move left
   together.
-- Without the links plugin, Mod-click on a wiki link still follows (`app.modeFor(gesture, "edit")`).
+- Without the links plugin, Mod-click on a wiki link still follows, in a new tab (`app.modeFor(gesture)`).

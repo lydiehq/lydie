@@ -41,7 +41,7 @@ export type ExportOptions = {
 };
 
 // Cheap test before parsing a body for links to rewrite.
-const MAY_LINK_BY_ID = /attachment:|\/attachments\/|\.base/i;
+const MAY_REWRITE_LINKS = /attachment:|\/attachments\/|\.base|\[\[/i;
 
 // The files of a workspace in the folder format: every live document the ports return (on the
 // core: what the caller can read), the databases among them and their attachments.
@@ -86,7 +86,7 @@ export async function* exportWorkspace(
         if (entry.optional && markdown === "") break;
         const modified = updatedAt.get(entry.documentId);
         let text = entry.head + markdown;
-        if (options.rewriteLinks && MAY_LINK_BY_ID.test(markdown)) {
+        if (options.rewriteLinks && MAY_REWRITE_LINKS.test(markdown)) {
           text = options.rewriteLinks(
             text,
             (link) => plan.attachmentLink(entry.documentId, link) ?? plan.databaseLink(link),

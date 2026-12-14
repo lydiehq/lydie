@@ -96,11 +96,11 @@ is a `VaultFiles` implementation under the same bridge, never a new sync peer (p
 
 ```ts
 VaultFiles = {
-  stat(path): Promise<{ kind: "file" | "dir" | "other"; mtime; size } | null>  // no symlink following
+  stat(path): Promise<{ kind: "file" | "dir" | "other"; mtime; size; id? } | null>  // no symlink following
   list(dir): Promise<{ name; kind }[] | null>       // null: not a readable folder
-  read(path): Promise<{ bytes; mtime; size } | null>
+  read(path): Promise<{ bytes; mtime; size; id? } | null>
   readText(path): Promise<string | null>            // lossy UTF-8
-  write(path, data): Promise<{ mtime; size }>       // atomic, creates parents
+  write(path, data): Promise<{ mtime; size; id? }>  // atomic, creates parents
   move(from, to): Promise<boolean>                  // refuses to overwrite (case-only renames
                                                     // allowed); false: nothing at `from`
   remove(path, { recursive? }?): Promise<void>      // nothing there is fine
@@ -121,6 +121,10 @@ VaultChange = { type: "create" | "update" | "delete"; path } | { type: "rescan" 
   the attachments folder setting) must be `isPlainRelativePath` (meta.ts drops records that are
   not) and pass `contains` before an attachment is read, placed or deleted (`resolveVault` in
   bridge.ts). The Node files resolve symlinks (`resolveInside`); memory files have none.
+- A file's `id` is its identity on its disk: the Node files give `dev:ino:birthtime` (read as
+  bigints, so Windows' 64-bit file ids are exact; the creation time tells a later file given a
+  freed inode apart). It survives renames and in-place edits, not another program's atomic save.
+  Memory and handle files have none, and the bridge then pairs as before.
 - `readFileState(files, path)` adds the text (null when not UTF-8) and SHA-256 to `read`.
 - Implementations: `node-files.ts` (`nodeVaultFiles`: `node:fs`, temp file + fsync + rename,
   `WriteHooks` for crash tests, @parcel/watcher with native ignores), `memory-files.ts`
@@ -195,7 +199,8 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
 
 ## Databases (`databases.ts`)
 
-- A database is a folder plus `<Folder>/<Folder>.base` (contract's `toBase`/`fromBase`). A database
+- A database is a folder plus `<Folder>/<Folder>.base` (contract's `toBase`/`fromBase`), which is
+  where Lydie writes one, or a file kept elsewhere (below). A database
   created in Lydie is a folder only (no `<Folder>.md` unless it gets a body); its id goes to
   `.lydie/ids.json` and to `lydie.id` in the .base file.
 - **Write:** on every `database.changed` (and when the folder moves or is restored), the bridge
@@ -203,14 +208,27 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   `config.extra`. Renaming the folder renames the file, rewrites `file.inFolder(…)`, rewrites
   `![[X.base]]` embeds in other files, and the rows whose relation/file values point into it.
   `database.delete` moves the file to `.trash/<Folder>/`; `database.restore` writes it again.
+- **Files kept elsewhere** (`basePaths`, `adoptBase`): a `.base` file anywhere else, under any
+  name, whose filter names a folder (`baseTargetOf`: the contract's `baseMembership`) makes that
+  folder a database when it has no file of its own; the first by path wins. The target is the
+  live folder its `lydie.id` names, else the one its filter names. The bridge reads and writes
+  it where it is and never moves, renames or duplicates it: `basePathOf(entry)` is the one place
+  that says where a database's file is. The map is in memory (every open finds the files
+  again) and follows moves made in Lydie (`rekey`). `<Folder>/<Folder>.base` appearing replaces
+  it. `syncBases` places every file of a rescan before giving a database up, so a file moved
+  between folders keeps its database. Embeds of such a database (`![[Books.base]]`) are not
+  rewritten when its folder is renamed, since they name the file; one whose file name is not the
+  folder's title does not resolve in Lydie (links resolve by title).
 - **Read** (open, watcher, full rescan): a folder whose `<Folder>.base` exists (or, after a rename by
-  another program, a .base naming the folder's document in `lydie.id`) is a database. The file is
+  another program, the file named after the folder it still names, with the folder's document
+  in `lydie.id`) is a database. The file is
   applied with `fromBase` (+ `.obsidian/types.json`) and `database.setDefinition` when it differs
   from the database; native keys win. A file seen for the first time gets property/view ids derived
   from the document id (no write, so a pristine Obsidian vault stays byte-identical and a rebuild
   gives the same ids); ids minted for things added later in Obsidian are written back. A database
-  whose file is gone becomes a page again (`database.delete`). `.base` files outside such folders are
-  ignored.
+  whose file is gone becomes a page again (`database.delete`). A `.base` file that names no folder
+  (a base over tags) is ignored. A file Lydie wrote whose filter names another folder than its
+  database's (the folder moved in another program) is written again.
 - **Row values:** frontmatter ⇄ `properties` through `fromFileValue`/`toFileValue` for relation and
   files properties (`"[[Path/Title]]"` ⇄ ids; unresolved links stay as written). Other types are the
   frontmatter values as they are (option names, numbers, dates, lists). After a rescan that adds
@@ -271,7 +289,7 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   it reports meanwhile waits for the index on the queue, as one batch, so a change made while
   indexing is not missed; `status.watching` is true once both are done): scan, compare
   with `file_index` (mtime+size, then sha256), read what changed, pair
-  vanished and new files by hash (renames while closed keep their ids), write the database directly
+  vanished and new files by hash, id, then file id (renames while closed keep their ids), write the database directly
   in a few transactions, resolving links in memory with the runtime's own `resolveLink`.
 - **Watch** (the port's `watch`, debounced; delete-only batches wait `renameWindowMs` for the other half
   of a rename): rescan the reported paths, pair renames by hash, then by id, folders by their
@@ -282,7 +300,8 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   that matches one becomes a new document, only after a scan of the whole folder that began when the
   old place was already empty (`mayHaveMoved`; the index does the same). An ordinary delete takes
   that one scan. A note edited and moved before the bridge saw either, with no `id:` in its file,
-  has nothing to be recognised by: it is a new document.
+  is recognised by its file id (`VaultStat.id`, kept in `file_index.hash` after the content hash)
+  where the port has one and the file was edited in place; otherwise it is a new document.
 - **Operations → files**: the runtime's events port. For each touched document the bridge makes the
   files match the database, then resolves, so an operation completes when its files landed. Those
   tasks jump ahead of queued watcher batches; while a document has unwritten changes, a watcher
@@ -309,7 +328,11 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
 - **Writing over an external change** the bridge has not processed yet: three-way merge with the last
   agreed text (`merge3`); a true conflict keeps the disk version in the file, writes the other one to
   `<name>.conflict-<UTC time>.md` (indexed as a new document), and flags the document with
-  `store.conflicts.set({ kind: "file", details: FileConflict })`.
+  `store.conflicts.set({ kind: "file", details: FileConflict })`. The merge is written back to
+  the database (`landed`) through `unlessPending`, not counting the batch being written: if
+  another operation committed on the document meanwhile, nothing is written back, the entry's
+  agreed text goes back to what the database stood for, and that operation's write merges the
+  file with it three ways.
 - **Rename/move** rewrites links in other files (and relative links in the moved file) with
   `rewriteLinks`, touching only link bytes, after rows' relation values were written from their
   ids (see "Databases"). Body links are not rewritten after a move by another program (as in
@@ -388,6 +411,8 @@ watcher) and checks that every edit is on disk and that database and folder agre
 - Rows in the trash are not relinked when their targets move; restoring one writes its values
   again. A rebuild (database deleted) can only read relation paths as the files have them.
 - A trashed database comes back from a rebuild as a database (`indexTrashedDatabases`, LYD-214).
+  One whose .base file is kept outside its folder comes back as a page, and restoring a
+  trashed one after a restart writes `<Folder>/<Folder>.base` beside the file kept elsewhere.
 - The bridge no longer trims the upload queue: local stores keep none (LYD-169).
 - A first index parses Markdown on up to 4 threads, but the database writes stay in one: the full
   multilingual help vault (6.5k files, 35 MB) takes ~8 s cold; 10k small notes ~2.2 s; warm

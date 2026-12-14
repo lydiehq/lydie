@@ -324,12 +324,15 @@ export class WorkspaceFs {
       throw new PlatformError("invalid-argument", "Cannot move a folder into itself");
     }
     try {
-      const sourceStats = await lstat(source.abs);
+      const sourceStats = await lstat(source.abs, { bigint: true });
       if (!overwrite) {
-        const targetStats = await lstat(target.abs).catch(() => null);
+        const targetStats = await lstat(target.abs, { bigint: true }).catch(() => null);
         // A case-only rename on a case-insensitive disk finds the same entry, not a collision.
+        // Ids as bigint: Windows file ids exceed 2^53, and as numbers two files can compare equal.
         const sameEntry =
-          targetStats?.ino === sourceStats.ino && targetStats.dev === sourceStats.dev;
+          source.abs.toLowerCase() === target.abs.toLowerCase() &&
+          targetStats?.ino === sourceStats.ino &&
+          targetStats.dev === sourceStats.dev;
         if (targetStats && !sameEntry) throw new PlatformError("exists", target.rel);
       }
       await retryLocked(() => rename(source.abs, target.abs), this.platform);

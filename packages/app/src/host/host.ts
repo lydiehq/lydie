@@ -650,12 +650,11 @@ export function createHost(options: HostOptions): Host {
     workspace: backend.info,
     open,
     openDoc: (id, openOptions) => open(docPath(id), openOptions),
-    modeFor: (gesture, context = "read") => {
+    modeFor: (gesture) => {
       const mod = Boolean(mac ? gesture.metaKey : gesture.ctrlKey);
       if (gesture.button === 1) return "tab";
       if (mod && gesture.altKey) return "split";
-      if (mod && gesture.shiftKey) return "tab";
-      if (mod) return context === "edit" ? "replace" : "tab";
+      if (mod) return "tab";
       return "replace";
     },
     href: (path, title = null) => (links ? links.href(path, title) : path),

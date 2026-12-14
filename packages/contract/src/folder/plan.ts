@@ -17,6 +17,7 @@
 // helpers that do not need it are in `./format.ts`.
 import { stringify } from "yaml";
 
+import { attachmentForPage } from "../attachment-names.ts";
 import { toBase } from "../database/base-file.ts";
 import type { DatabaseDefinition, DatabaseProperty } from "../database/entities.ts";
 import { toFileValue } from "../database/values.ts";
@@ -205,6 +206,15 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
     attachmentPaths.set(a.id, path);
   }
 
+  // Live attachments by lowercased file name, newest first: what `![[name]]` may mean.
+  const named = new Map<string, Attachment[]>();
+  for (const a of [...snapshot.attachments]
+    .filter((a) => attachmentPaths.has(a.id))
+    .sort((x, y) => (x.createdAt < y.createdAt ? 1 : x.createdAt > y.createdAt ? -1 : 0))) {
+    const name = a.filename.toLowerCase();
+    named.set(name, [...(named.get(name) ?? []), a]);
+  }
+
   const linkFor = (id: string) => keys.get(id) ?? attachmentPaths.get(id) ?? null;
   const allProperties = new Map<string, DatabaseProperty>();
   for (const def of databases.values()) for (const p of def.properties) allProperties.set(p.id, p);
@@ -276,6 +286,14 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
     },
     attachmentLink(documentId, link) {
       const id = attachmentIdIn(link.target);
+      if (!id && (link.kind === "wikilink" || link.kind === "embed")) {
+        // In the folder a bare name means the file of that name, which may be another page's
+        // when two pages each have an `image.png`: name this page's own by its path instead.
+        const name = link.target.toLowerCase();
+        const own = attachmentForPage(named.get(name) ?? [], documentId);
+        const path = own && attachmentPaths.get(own.id);
+        return path && nameOf(path).toLowerCase() !== name ? path : undefined;
+      }
       const path = id ? attachmentPaths.get(id) : undefined;
       const key = keys.get(documentId);
       if (!path || key === undefined) return undefined;
