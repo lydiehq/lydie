@@ -477,7 +477,12 @@ function BlockDragHandle({
       handle: () => row.current?.parentElement ?? null,
       block: () => target.current,
     });
-    editor.registerPlugin(plugin, (added, plugins) => [added, ...plugins]);
+    // In place of one left behind: TipTap unregisters nothing before the view is mounted, so a
+    // handle that mounts, unmounts and mounts again by then (StrictMode) would add a second.
+    editor.registerPlugin(plugin, (added, plugins) => [
+      added,
+      ...plugins.filter((other) => other.spec.key !== dragHandlePointerKey),
+    ]);
     return () => {
       if (!editor.isDestroyed) editor.unregisterPlugin(dragHandlePointerKey);
     };
