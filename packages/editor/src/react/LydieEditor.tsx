@@ -575,7 +575,7 @@ function BlockDragHandle({
         );
       }}
     >
-      <div ref={row} className="flex items-start">
+      <div ref={row} className="flex items-start gap-0.5">
         {add && hinted(add, addHints())}
         {renderMenu ? hinted(grip, GRIP_HINTS) : grip}
       </div>

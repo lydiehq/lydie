@@ -184,7 +184,7 @@ AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, si
   notify({ title, description?, kind?: info|success|warning|error, action?: { label, onPress },
     duration? /* ms; 4 s, errors 6 s; Infinity stays */ }),
   setColorScheme("light" | "dark" | "system"),   // native menus and dialogs (desktop)
-  editor: { fromMarkdown(md) → { content, source }, toMarkdown(original, content), extensions(), slashItems(),
+  editor: { fromMarkdown(md) → { content, source }, toMarkdown(original, content: JSON | editor.state.doc), extensions(), slashItems(),
     fromHtml(html) → Lydie Markdown (the editor's parse rules; for importers),
     splitFrontmatter(md) → { properties | null, body } },
   storage: { get, set, subscribe?, shared? },   // per device, the plugin's own (stored as
@@ -456,7 +456,8 @@ AccountApi { apiUrl, scope, wanted, state: Observable<AccountState>, signIn /* r
   "two_factor_required" */, verifySignIn({ code, method: "app" | "backup" }), twoFactor: { hasPassword(),
   enable(password) → { uri, backupCodes }, confirm(code), disable(password), backupCodes(password) } | null
   /* AccountUser.twoFactorEnabled; AccountUser.admin: a Lydie admin, who sees features not out yet */, setImage(image | null) /* a URL or a drawn SVG data: URL;
-  null: the generated avatar */, signUp, signOut,
+  null: the generated avatar */, signUp, signOut, deleteAccount?({ password?, code? }) /* account.delete,
+  then signs out and removes the device's copy; rejects with the reason as `code` */,
   signInWith("google", { then? }) /* web: leaves the page; desktop: system browser */,
   cancelSignInWith(), takeProviderReturn() /* { then, error } once after the web app returns */,
   workspaces(), createWorkspace({ name, gettingStarted? /* the server adds the Getting started page */ }),

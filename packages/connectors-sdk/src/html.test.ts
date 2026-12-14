@@ -59,6 +59,12 @@ describe("share page HTML", () => {
     );
   });
 
+  test("draws a table's column widths as the editor does", () => {
+    expect(renderMarkdown(':::table{widths="120 auto"}\n| A | B |\n| --- | --- |\n:::\n')).toBe(
+      '<div class="tableWrapper"><table style="min-width: 168px"><colgroup><col style="width: 120px"><col></colgroup><tr><th>A</th><th>B</th></tr></table></div>',
+    );
+  });
+
   test("never emits markup from the body", () => {
     const html = renderMarkdown(
       "<script>alert(1)</script>\n\nText <img src=x onerror=alert(1)> and [x](javascript:alert(1)) and ![i](javascript:alert(2)) and [y](java\tscript:z).\n\n[[<b>t</b>]]\n",

@@ -321,6 +321,8 @@ export type WorkspaceSummary = {
 };
 
 export type HostedOperations = {
+  // POST /account/delete: Delete your account
+  "account.delete": { input: { password?: string; code?: string }; output: { ok: true } };
   // POST /workspaces/{workspaceId}/api-tokens: Create an API token
   "apiToken.create": {
     input: { workspaceId: WorkspaceId } & {
@@ -633,6 +635,11 @@ export type HostedOperations = {
       gettingStarted?: boolean;
     };
     output: WorkspaceSummary;
+  };
+  // POST /workspaces/{workspaceId}/delete: Delete a workspace
+  "workspace.delete": {
+    input: { workspaceId: WorkspaceId } & { name: string };
+    output: { ok: true };
   };
   // GET /workspaces: List your workspaces
   "workspace.list": { input: Record<string, never>; output: { workspaces: WorkspaceSummary[] } };

@@ -80,6 +80,9 @@ export type AccountServiceContract = {
     signInWith: { input: { provider: AuthProvider }; output: Wire<SessionUser> };
     cancelSignInWith: { input: null; output: null };
     signOut: { input: null; output: null };
+    // Deletes the account on the server, then forgets it on this device like a sign-out, and
+    // removes its copy even with changes the server does not have.
+    deleteAccount: { input: { password?: string; code?: string }; output: Wire<null> };
     workspaces: { input: null; output: Wire<WorkspaceSummary[]> };
     createWorkspace: {
       input: { name: string; gettingStarted?: boolean };

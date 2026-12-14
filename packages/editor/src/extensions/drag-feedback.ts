@@ -6,7 +6,8 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { EditorView } from "@tiptap/pm/view";
 
 import { sideLine } from "./column-layout";
-import { refusesDrop, sideTargetAt } from "./columns";
+import { blockSource, refusesDrop, sideTargetAt } from "./columns";
+import { dropTargetAt, gapLine } from "./drop-target";
 
 // What a drag looks like inside the editor: the line where it will land (`.lydie-drop-indicator`;
 // upright, `data-kind="column"`, beside a block it would make a column of) and the dragged blocks
@@ -128,9 +129,15 @@ class DropIndicatorView {
     this.timeout = setTimeout(() => this.setPos(null), ms);
   }
 
-  // "refused": a drop there is not allowed (a row of columns inside a column).
+  // "refused": a drop there is not allowed (a row of columns inside a column) or moves nothing.
   private target(event: DragEvent): number | "refused" | null {
     const { view } = this;
+    const source = view.dragging?.move ? blockSource(view.state) : null;
+    if (source) {
+      const target = dropTargetAt(view, source, { x: event.clientX, y: event.clientY });
+      if (!target || (target.pos >= source.from && target.pos <= source.to)) return "refused";
+      return refusesDrop(view.state.doc, target.pos, view.dragging!.slice) ? "refused" : target.pos;
+    }
     const pos = view.posAtCoords({ left: event.clientX, top: event.clientY });
     if (!pos) return null;
     const node = pos.inside >= 0 ? view.state.doc.nodeAt(pos.inside) : null;
@@ -181,24 +188,15 @@ class DropIndicatorView {
 
   private lineAt(at: number, block: boolean) {
     const { view } = this;
-    const $pos = view.state.doc.resolve(at);
     let rect: { left: number; right: number; top: number; bottom: number } | null = null;
-    if (block && ($pos.nodeBefore || $pos.nodeAfter)) {
-      const before = $pos.nodeBefore;
-      const dom = view.nodeDOM(at - (before ? before.nodeSize : 0));
-      if (dom instanceof HTMLElement) {
-        const box = dom.getBoundingClientRect();
-        const style = getComputedStyle(dom);
-        let y = before ? box.bottom : box.top;
-        const next = before && $pos.nodeAfter ? view.nodeDOM(at) : null;
-        if (next instanceof HTMLElement) y = (y + next.getBoundingClientRect().top) / 2;
-        rect = {
-          left: box.left + Number.parseFloat(style.paddingLeft),
-          right: box.right - Number.parseFloat(style.paddingRight),
-          top: y - BLOCK_THICKNESS / 2,
-          bottom: y + BLOCK_THICKNESS / 2,
-        };
-      }
+    const line = block ? gapLine(view, at) : null;
+    if (line) {
+      rect = {
+        left: line.left,
+        right: line.right,
+        top: line.y - BLOCK_THICKNESS / 2,
+        bottom: line.y + BLOCK_THICKNESS / 2,
+      };
     }
     if (!rect) {
       const coords = view.coordsAtPos(at);

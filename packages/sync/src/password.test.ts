@@ -119,3 +119,22 @@ describe("change password", () => {
     expect(isApiError(signedOut) && signedOut.kind).toBe("auth");
   });
 });
+
+describe("delete account", () => {
+  test("a wrong password is refused with its reason; the right one deletes and signs out", async () => {
+    const { core, secrets, session } = setup();
+    await session.signIn({ email: "ada@x.dev", password: "password1234" });
+
+    const wrong = await session.deleteAccount({ password: "nope" }).catch((e: unknown) => e);
+    expect(isApiError(wrong) && wrong.code).toBe("invalid_password");
+    const missing = await session.deleteAccount({}).catch((e: unknown) => e);
+    expect(isApiError(missing) && missing.code).toBe("password_required");
+    expect(session.state.get().status).toBe("signed-in");
+
+    await session.deleteAccount({ password: "password1234" });
+    expect(core.passwords.has("ada@x.dev")).toBe(false);
+    expect(session.state.get().status).toBe("signed-out");
+    expect(session.token()).toBeNull();
+    expect([...secrets.data.values()].some((v) => v.includes("token-ada"))).toBe(false);
+  });
+});

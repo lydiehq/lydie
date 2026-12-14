@@ -16,7 +16,7 @@ import type { CommonPowerSyncDatabase, LockContext } from "@powersync/common";
 
 // Bump when the derived objects change shape; the next open rebuilds them (inside the migration
 // transaction, see migrations.ts).
-const DERIVED_VERSION = 6;
+const DERIVED_VERSION = 7;
 
 // The title as @lydie/runtime's `trigrams` sees it, as one string: ASCII lower-case (lower()),
 // separators as spaces, and every word padded "  word " with a "|" between words. A query trigram
@@ -57,22 +57,38 @@ function triggerStatements({ documents, bodies }: InternalNames): string[] {
   const rowid = (idExpr: string) => `(SELECT rowid FROM search_map WHERE doc_id = ${idExpr})`;
   const bodyOf = (idExpr: string) =>
     `coalesce((SELECT json_extract(data, '$.markdown') FROM ${bodies} WHERE id = ${idExpr}), '')`;
+  // Upserts, never INSERT OR REPLACE/IGNORE: when PowerSync writes a synced row with an upsert,
+  // SQLite runs the triggers of its DO UPDATE with ABORT, which overrides a trigger's OR clause.
   const indexDoc = `
-    INSERT OR IGNORE INTO search_map(doc_id) VALUES (NEW.id);
+    INSERT INTO search_map(doc_id) VALUES (NEW.id) ON CONFLICT(doc_id) DO NOTHING;
     DELETE FROM search_fts WHERE rowid = ${rowid("NEW.id")};
     INSERT INTO search_fts(rowid, title, body)
       VALUES (${rowid("NEW.id")}, coalesce(json_extract(NEW.data, '$.title'), ''), ${bodyOf("NEW.id")});`;
   const keyDoc = `
-    INSERT OR REPLACE INTO doc_keys(doc_id, workspace_id, key)
-      VALUES (NEW.id, json_extract(NEW.data, '$.workspace_id'), ${titleKey("NEW.data")});`;
+    INSERT INTO doc_keys(doc_id, workspace_id, key)
+      VALUES (NEW.id, json_extract(NEW.data, '$.workspace_id'), ${titleKey("NEW.data")})
+      ON CONFLICT(doc_id) DO UPDATE SET workspace_id = excluded.workspace_id, key = excluded.key;`;
   const field = (name: string) => `json_extract(NEW.data, '$.${name}')`;
   const props = `CASE WHEN json_valid(${field("properties")}) THEN jsonb(${field("properties")}) ELSE jsonb('{}') END`;
+  const propsColumns = [
+    "workspace_id",
+    "parent_id",
+    "title",
+    "sort_key",
+    "props",
+    "created_at",
+    "updated_at",
+    "created_by",
+    "updated_by",
+    "deleted_at",
+    "gram_text",
+  ];
   const propsDoc = `
-    INSERT OR REPLACE INTO doc_props(id, workspace_id, parent_id, title, sort_key, props, created_at,
-      updated_at, created_by, updated_by, deleted_at, gram_text)
+    INSERT INTO doc_props(id, ${propsColumns.join(", ")})
     VALUES (NEW.id, ${field("workspace_id")}, ${field("parent_id")}, coalesce(${field("title")}, ''),
       coalesce(${field("sort_key")}, ''), ${props}, ${field("created_at")}, ${field("updated_at")},
-      ${field("created_by")}, ${field("updated_by")}, ${field("deleted_at")}, ${gramText(field("title"))});`;
+      ${field("created_by")}, ${field("updated_by")}, ${field("deleted_at")}, ${gramText(field("title"))})
+    ON CONFLICT(id) DO UPDATE SET ${propsColumns.map((c) => `${c} = excluded.${c}`).join(", ")};`;
   const setBody = (value: string, idExpr: string) => `
     UPDATE search_fts SET body = ${value} WHERE rowid = ${rowid(idExpr)};`;
   return [

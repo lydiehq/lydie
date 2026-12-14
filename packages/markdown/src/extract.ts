@@ -5,8 +5,8 @@ import type * as M from "mdast";
 import type { Node } from "prosemirror-model";
 
 import type { Properties } from "./frontmatter";
-import { cached, carriedLinks, parseWikiTarget, parseWithTree } from "./parse";
-import type { Parsed, ParseResult } from "./parse";
+import { bodyLinksOf, parse, parseAll, parseWikiTarget } from "./parse";
+import type { ParseResult } from "./parse";
 import { schema } from "./schema";
 
 export type LinkKind = "wikilink" | "embed" | "markdown" | "image";
@@ -59,72 +59,20 @@ const BLOCK_ID_TRAILING = /(?:^|[ \t])\^([A-Za-z0-9-]+)[ \t]*$/;
 const BLOCK_ID_ALONE = /^\^([A-Za-z0-9-]+)$/;
 const TAG = /(?:^|[\s(,;])#([\p{L}\p{N}_/-]+)/gu;
 
-type Walk = { tree: M.Root; bodyStart: number; result: ParseResult };
-
-// The body links of each top-level block, in order, with `from` and `to` counted from the block's
-// start (`block` is not set).
-export type BlockLinks = LinkRef[][];
-
-// Null when a link is in no block, or in an earlier block than the link before it.
-export function groupLinks({ result, tree, bodyStart }: Parsed): BlockLinks | null {
-  const spans = result.body.children ?? [];
-  const out: BlockLinks = spans.map(() => []);
-  let last = 0;
-  for (const link of bodyLinks({ tree, bodyStart, result }, blockAt(spans))) {
-    if (link.block < last) return null;
-    last = link.block;
-    const { from } = spans[link.block]!;
-    out[link.block]!.push({ ...link, from: link.from - from, to: link.to - from, block: -1 });
+// A text's parse and the links in its body.
+function parsed(source: string): { result: ParseResult; body: LinkRef[] } {
+  let result = parse(source);
+  let body = bodyLinksOf.get(result);
+  if (!body) {
+    result = parseAll(source);
+    body = bodyLinksOf.get(result)!;
   }
-  return out;
-}
-
-// A parse's links by block, if they are known without parsing: carried by a save, or read from
-// the tree its text was parsed into.
-export function blockLinks(result: ParseResult): BlockLinks | null {
-  const carried = carriedLinks.get(result);
-  if (carried) return carried;
-  const hit = cached(result.source);
-  const links = hit?.tree ? groupLinks({ ...hit, tree: hit.tree, result }) : null;
-  if (links) carriedLinks.set(result, links);
-  return links;
-}
-
-// Top-level spans are in order and do not overlap: the last one starting at or before `pos`.
-function blockAt(spans: readonly { from: number; to: number }[]) {
-  return (pos: number) => {
-    let lo = 0;
-    let hi = spans.length - 1;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      if (spans[mid]!.from <= pos) lo = mid + 1;
-      else hi = mid - 1;
-    }
-    return hi >= 0 && pos < spans[hi]!.to ? hi : -1;
-  };
-}
-
-function linksOf(source: string): { result: ParseResult; body: LinkRef[] } {
-  const hit = cached(source);
-  const carried = hit && !hit.tree ? carriedLinks.get(hit.result) : undefined;
-  if (!hit || !carried) {
-    const parsed = parseWithTree(source);
-    const spans = parsed.result.body.children ?? [];
-    return { result: parsed.result, body: bodyLinks(parsed, blockAt(spans)) };
-  }
-  const spans = hit.result.body.children ?? [];
-  const body: LinkRef[] = [];
-  carried.forEach((links, block) => {
-    const { from } = spans[block]!;
-    for (const l of links) body.push({ ...l, from: l.from + from, to: l.to + from, block });
-  });
-  return { result: hit.result, body };
+  return { result, body };
 }
 
 export function extract(source: string): Extracted {
-  const { result, body } = linksOf(source);
+  const { result, body } = parsed(source);
   const spans = result.body.children ?? [];
-
   const links: LinkRef[] = [...frontmatterLinks(result), ...body];
   const tags: string[] = [];
   const addTag = (t: string) => {
@@ -269,9 +217,23 @@ function frontmatterLinks(result: ParseResult): LinkRef[] {
   return out;
 }
 
-function bodyLinks(w: Walk, blockOf: (pos: number) => number): LinkRef[] {
+// `tree`: the mdast tree of the body, its positions counted from the body's start. `block` is the
+// top-level block a link is in, -1 for one in none.
+export function bodyLinks(result: ParseResult, tree: M.Root): LinkRef[] {
   const out: LinkRef[] = [];
-  const { bodyStart, result } = w;
+  const bodyStart = result.body.from;
+  const spans = result.body.children ?? [];
+  // Top-level spans are in order and do not overlap: the last one starting at or before `pos`.
+  const blockOf = (pos: number) => {
+    let lo = 0;
+    let hi = spans.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (spans[mid]!.from <= pos) lo = mid + 1;
+      else hi = mid - 1;
+    }
+    return hi >= 0 && pos < spans[hi]!.to ? hi : -1;
+  };
   const visit = (node: M.Node) => {
     const from = bodyStart + (node.position?.start.offset ?? 0);
     const to = bodyStart + (node.position?.end.offset ?? 0);
@@ -308,7 +270,7 @@ function bodyLinks(w: Walk, blockOf: (pos: number) => number): LinkRef[] {
     }
     if ("children" in node) for (const c of (node as M.Parent).children) visit(c);
   };
-  visit(w.tree);
+  visit(tree);
   return out;
 }
 
@@ -383,8 +345,8 @@ export function rewriteLinks(
   source: string,
   rewrite: (link: LinkRef) => string | undefined,
 ): string {
-  const { result, tree, bodyStart } = parseWithTree(source);
-  const links = [...frontmatterLinks(result), ...bodyLinks({ tree, bodyStart, result }, () => -1)];
+  const { result, body } = parsed(source);
+  const links = [...frontmatterLinks(result), ...body];
   const edits: Array<{ from: number; to: number; text: string }> = [];
   for (const link of links) {
     const next = rewrite(link);

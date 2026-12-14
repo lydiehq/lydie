@@ -13,7 +13,7 @@ type Props = {
 // The block drag handle from v1's Editor.tsx.
 export function DragHandleGrip({ label }: Props) {
   return (
-    <div className="group/handle flex min-w-4 cursor-grab items-center justify-end rounded text-gray-400 hover:text-gray-600 active:cursor-grabbing">
+    <div className="group/handle flex h-6 min-w-6 cursor-grab items-center justify-center rounded-md px-1 text-gray-400 hover:bg-gray-950/5 hover:text-gray-600 active:cursor-grabbing active:bg-gray-950/8">
       {label && (
         <span
           className="font-mono text-xs font-medium group-hover/handle:hidden"
@@ -34,7 +34,7 @@ export function DragHandleGrip({ label }: Props) {
 // Notion's `+` beside the grip, for `@lydie/editor`'s `addBlockButton`.
 export function AddBlockGlyph() {
   return (
-    <span className="flex min-w-4 cursor-pointer items-center justify-center rounded text-gray-400 hover:text-gray-600">
+    <span className="flex size-6 cursor-pointer items-center justify-center rounded-md text-gray-400 hover:bg-gray-950/5 hover:text-gray-600 active:bg-gray-950/8">
       <AddRegular className="size-4" aria-hidden="true" />
     </span>
   );

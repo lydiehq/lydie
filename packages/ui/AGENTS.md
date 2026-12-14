@@ -278,7 +278,7 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
   EditorToolbar (light top bar), BlockTypeSelect, LinkField, CommandList (the `/` and `[[` menus),
   CodeLanguagePicker, DragHandleGrip (`label` shows e.g. "H2" in place of the grip until the
   handle is hovered), AddBlockGlyph (the `+` beside it; fills `@lydie/editor`'s
-  `addBlockButton`), BlockHandleHint (their tooltips, Notion's "**Drag** to move" lines; fills
+  `addBlockButton`; both are 24 px squares that take a ghost button's tint on hover), BlockHandleHint (their tooltips, Notion's "**Drag** to move" lines; fills
   `renderHandleHint`), TableHandleMenu (the grip pill on a table's row or column and its Menu,
   sections split by separators; fills `@lydie/editor`'s `renderTableHandle`; type
   TableHandleMenuAction), BlockHandleMenu (the block handle's menu, anchored to its `trigger`:

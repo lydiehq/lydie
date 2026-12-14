@@ -255,15 +255,8 @@ describe("dropping from the block handle", () => {
     const e = createEditor(doc(p("A"), p("B")));
     layOut(e);
     setColumnsStacked(e.view, true);
-    expect(dragAndDrop(e, block(e, "B"), 490, 20)).toBeFalsy();
-    expect(content(e)).toEqual([p("A"), p("B")]);
-  });
-
-  it("leaves a drop in the middle of a block to ProseMirror", () => {
-    const e = createEditor(doc(p("A"), p("B")));
-    layOut(e);
-    expect(dragAndDrop(e, block(e, "B"), 300, 20)).toBeFalsy();
-    expect(content(e)).toEqual([p("A"), p("B")]);
+    dragAndDrop(e, block(e, "B"), 490, 10);
+    expect(content(e)).toEqual([p("B"), p("A")]);
   });
 
   // ProseMirror would delete the whole document and insert it again after the empty paragraph

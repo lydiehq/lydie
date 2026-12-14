@@ -13,9 +13,13 @@ old app (v1) is at the `v1` tag.
 
 ## Download
 
-- **Mac** (Apple silicon and Intel): the `.dmg` on the
-  [releases page](https://github.com/lydiehq/lydie/releases). The app is not signed by Apple yet,
-  so macOS asks you to confirm the first time; the release notes say how.
+The desktop app is at [lydie.co/download](https://lydie.co/download) and on the
+[releases page](https://github.com/lydiehq/lydie/releases).
+
+- **Mac**: macOS 13 or later, Apple silicon or Intel.
+- **Windows**: Windows 10 or later, x64 or Arm. The installer is not signed yet, so SmartScreen
+  warns the first time: click **More info**, then **Run anyway**.
+- **Linux**: AppImage or `.deb` (Debian, Ubuntu), x64 or Arm.
 - **Browser**: [app.lydie.co](https://app.lydie.co), no account needed.
 
 ## Community
