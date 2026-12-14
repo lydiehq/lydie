@@ -3,56 +3,27 @@ import {
   docIdOf,
   docPath,
   docPickerItem,
+  enterMode,
   fuzzyScore,
-  pageIconOf,
+  loadFindCandidates,
   prefetchDoc,
   useApp,
   useBackend,
 } from "@lydie/plugin-api";
-import type { AppApi, OpenOptions } from "@lydie/plugin-api";
+import type { AppApi, FindCandidate } from "@lydie/plugin-api";
 import { FileSearchRegular, PickerDialog } from "@lydie/plugin-api/ui";
 import type { PickerItem, PickerSelectEvent } from "@lydie/plugin-api/ui";
 import { useDeferredValue, useEffect, useState } from "react";
 
-import { parseQuery, rank, recordOpen, withKeys } from "./ranking.ts";
-import type { Candidate, Usage } from "./ranking.ts";
+import { parseQuery, rank, recordOpen } from "./ranking.ts";
+import type { Usage } from "./ranking.ts";
 
 const USAGE_KEY = "usage";
-
-// Titles with their folder path, read once per opening of the switcher (one query, no watch).
-async function loadCandidates(app: AppApi): Promise<Candidate[]> {
-  // The query, not the `doc.listTree` operation: that checks every row against its schema, which
-  // takes longer than reading them in a large workspace.
-  const entries = await app.backend.query("doc.tree", {
-    workspaceId: app.workspace.workspaceId,
-  });
-  const titles = new Map(entries.map((e) => [e.id, e.title]));
-  const parents = new Map(entries.map((e) => [e.id, e.parentId]));
-  return entries.map((e) => {
-    const path: string[] = [];
-    for (let p = e.parentId; p && path.length < 4; p = parents.get(p) ?? null)
-      path.unshift(titles.get(p) ?? "");
-    return withKeys({
-      id: e.id,
-      title: e.title,
-      path: path.join(" / "),
-      icon: pageIconOf(e.properties),
-      updatedAt: e.updatedAt,
-    });
-  });
-}
-
-// Enter: here. Mod+Enter: a new tab. Mod+Alt+Enter (or Shift+Enter, as before): to the side.
-function modeOf(app: AppApi, event: PickerSelectEvent): OpenOptions["mode"] {
-  if (event.shiftKey && !(event.metaKey || event.ctrlKey)) return "split";
-  const mode = app.modeFor({ ...event, button: 0 });
-  return mode === "replace" || mode === "tab" || mode === "split" ? mode : "replace";
-}
 
 type Heading = { docId: string; text: string; level: number };
 
 // Headings of one document (the active one, or the best match for the text before `#`).
-function useHeadings(app: AppApi, docQuery: string | null, candidates: Candidate[] | null) {
+function useHeadings(app: AppApi, docQuery: string | null, candidates: FindCandidate[] | null) {
   const [state, setState] = useState<{ key: string; headings: Heading[] } | null>(null);
   const key = docQuery === null ? "" : `${docQuery}`;
   useEffect(() => {
@@ -89,7 +60,7 @@ function QuickSwitcher({ close }: { close: () => void; props: unknown }) {
   // earlier query's list (or its "Searching…").
   const deferred = useDeferredValue(typed);
   const query = parseQuery(typed).kind === "docs" ? deferred : typed;
-  const [candidates, setCandidates] = useState<Candidate[] | null>(null);
+  const [candidates, setCandidates] = useState<FindCandidate[] | null>(null);
   const [now] = useState(() => Date.now());
   // Read once: opens are recorded when a document becomes the focused tab, after this closes.
   const [usage] = useState(() => app.storage.get<Usage>(USAGE_KEY) ?? {});
@@ -98,7 +69,7 @@ function QuickSwitcher({ close }: { close: () => void; props: unknown }) {
 
   useEffect(() => {
     let live = true;
-    void loadCandidates(app).then((list) => {
+    void loadFindCandidates(app).then((list) => {
       if (live) setCandidates(list);
     });
     return () => {
@@ -185,7 +156,7 @@ function QuickSwitcher({ close }: { close: () => void; props: unknown }) {
         const item = typed === query ? shown : (itemsFor(typed)[0] ?? shown);
         const title = typed.trim();
         close();
-        const mode = modeOf(app, event);
+        const mode = enterMode(app, event);
         if (item.id.startsWith("command:")) {
           void app.runCommand(item.id.slice("command:".length));
         } else if (item.id.startsWith("heading:")) {

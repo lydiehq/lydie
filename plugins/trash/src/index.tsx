@@ -19,9 +19,8 @@ import {
   TrashIllustration,
   WithTooltip,
 } from "@lydie/plugin-api/ui";
-import { memo } from "react";
 
-const Item = memo(function Item({ item }: { item: TrashItem }) {
+function Item({ item }: { item: TrashItem }) {
   const app = useApp();
   const ops = useOps();
   const restore = async () => {
@@ -66,7 +65,7 @@ const Item = memo(function Item({ item }: { item: TrashItem }) {
       </Button>
     </li>
   );
-});
+}
 
 // The hosted service empties its trash on its own; a folder's trash keeps its own rules.
 const RETENTION_NOTICE = "Pages in the trash are deleted forever after 30 days.";

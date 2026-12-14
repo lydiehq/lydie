@@ -7,7 +7,7 @@ import { ActorAvatar, Portal, usePeople } from "@lydie/plugin-api";
 import type { Thread } from "@lydie/plugin-api";
 import type { Editor } from "@lydie/plugin-api/editor";
 import { FloatingCard, WithTooltip } from "@lydie/plugin-api/ui";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { threadsState } from "./extension.ts";
@@ -105,17 +105,12 @@ export function Margin({ editor, items, active, draft, open }: Props) {
     [page],
   );
 
-  const latest = useRef({ items, active, draft, mode: geometry?.mode });
-  useLayoutEffect(() => {
-    latest.current = { items, active, draft, mode: geometry?.mode };
-  });
-
   // Each card level with its passage, none overlapping; the open one exactly so. Written to the
   // DOM directly: it runs on every edit and resize, and only moves boxes.
-  const layout = useCallback(() => {
+  const layout = useEffectEvent(() => {
     const el = layer.current;
     if (!el || editor.isDestroyed) return;
-    const { items, active, draft, mode } = latest.current;
+    const mode = geometry?.mode;
     const base = el.getBoundingClientRect().top;
     // Cards may move up beside the title, not off the top of the page.
     const floor = page ? page.getBoundingClientRect().top - page.scrollTop - base + GAP : 0;
@@ -150,9 +145,9 @@ export function Margin({ editor, items, active, draft, open }: Props) {
       box.dataset.placed = "pending";
       requestAnimationFrame(() => requestAnimationFrame(() => (box.dataset.placed = "")));
     }
-  }, [editor, page]);
+  });
 
-  useLayoutEffect(layout);
+  useLayoutEffect(() => layout());
 
   // Again after edits (passages move), and when the text or a card changes size. Cards that come
   // later are observed as they register.
@@ -174,7 +169,7 @@ export function Margin({ editor, items, active, draft, open }: Props) {
       resized.current = null;
       editor.off("transaction", schedule);
     };
-  }, [editor, layout]);
+  }, [editor]);
 
   const register = (id: string) => (el: HTMLElement | null) => {
     const previous = boxes.current.get(id);

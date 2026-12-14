@@ -1,4 +1,10 @@
-import { definePlugin, useApp, useObservable, useWorkspaceName } from "@lydie/plugin-api";
+import {
+  definePlugin,
+  useApp,
+  useDeviceSetting,
+  useObservable,
+  useWorkspaceName,
+} from "@lydie/plugin-api";
 import { useAccount } from "@lydie/plugin-api/hosted";
 import type { HostedWorkspaceSummary } from "@lydie/plugin-api/hosted";
 import {
@@ -77,7 +83,7 @@ function useLostAccess(): HostedWorkspaceSummary[] | null {
 function LocalNotice() {
   const app = useApp();
   const { api, state } = useAccount();
-  const [dismissed, setDismissed] = useState(() => app.storage.get<string>(DISMISSED_KEY));
+  const [dismissed, setDismissed] = useDeviceSetting<string | null>(DISMISSED_KEY, null);
   const local = api?.localWorkspaces().find((w) => w.current);
   // A folder is the person's own files, and plainly not the cloud.
   if (!api || api.scope.kind !== "local" || local?.kind !== "browser") return null;
@@ -88,10 +94,7 @@ function LocalNotice() {
     dismissed,
   });
   if (!notice) return null;
-  const dismiss = () => {
-    app.storage.set(DISMISSED_KEY, notice.kind);
-    setDismissed(notice.kind);
-  };
+  const dismiss = () => setDismissed(notice.kind);
   if (notice.kind === "signed-out") {
     return (
       <SidebarNotice

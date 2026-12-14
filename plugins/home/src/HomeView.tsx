@@ -7,12 +7,14 @@ import {
   DocIcon,
   docPath,
   documentMenuItems,
+  enterMode,
   formatRelativeTime,
   gettingStartedId,
+  loadFindCandidates,
   moveToTrash,
-  pageIconOf,
   PageLink,
   runDocumentMenuAction,
+  snippetParts,
   useApp,
   useBackend,
   useContributions,
@@ -20,7 +22,14 @@ import {
   useOps,
   useQuery,
 } from "@lydie/plugin-api";
-import type { AppApi, DocumentRef, LiveRow, OpenOptions, ViewProps } from "@lydie/plugin-api";
+import type {
+  AppApi,
+  DocumentRef,
+  FindCandidate,
+  LiveRow,
+  OpenOptions,
+  ViewProps,
+} from "@lydie/plugin-api";
 import {
   Button,
   ContextMenu,
@@ -34,8 +43,8 @@ import type { KeyboardEvent, ReactNode, Ref } from "react";
 
 import { AssistantSuggestion } from "./AssistantSuggestion.tsx";
 import { ImportSuggestions } from "./ImportSuggestions.tsx";
-import { forget, jumpList, rankTitles, recentKey, snippetParts, withKeys } from "./recents.ts";
-import type { Candidate, Opened } from "./recents.ts";
+import { forget, jumpList, rankTitles, recentKey } from "./recents.ts";
+import type { Opened } from "./recents.ts";
 
 const JUMP_LIMIT = 8;
 // Older than a week, a row says the date.
@@ -97,35 +106,6 @@ type Item =
   | { kind: "doc"; id: string; title: string; icon: ReactNode; detail: ReactNode }
   | { kind: "create"; title: string };
 
-// Enter: here. Mod+Enter: a new tab. Mod+Alt+Enter or Shift+Enter: to the side (as the switcher).
-function keyMode(app: AppApi, event: KeyboardEvent): OpenOptions["mode"] {
-  if (event.shiftKey && !(event.metaKey || event.ctrlKey)) return "split";
-  const mode = app.modeFor({ ...event, button: 0 });
-  return mode === "tab" || mode === "split" ? mode : "replace";
-}
-
-// Titles with their folder path, read once each time the box starts a new search.
-async function loadCandidates(app: AppApi): Promise<Candidate[]> {
-  // The query, not the `doc.listTree` operation: that checks every row against its schema, which
-  // takes longer than reading them in a large workspace.
-  const entries = await app.backend.query("doc.tree", {
-    workspaceId: app.workspace.workspaceId,
-  });
-  const titles = new Map(entries.map((e) => [e.id, e.title]));
-  const parents = new Map(entries.map((e) => [e.id, e.parentId]));
-  return entries.map((e) => {
-    const path: string[] = [];
-    for (let p = e.parentId; p && path.length < 4; p = parents.get(p) ?? null)
-      path.unshift(titles.get(p) ?? "");
-    return withKeys({
-      id: e.id,
-      title: e.title,
-      path: path.join(" / "),
-      icon: pageIconOf(e.properties),
-    });
-  });
-}
-
 // Text hits for the find box: one query per search, not a live one per prefix typed (each would
 // linger and re-run on every write). The last hits stay up while the next load.
 function useTextHits(app: AppApi, text: string): readonly LiveRow<"doc.search">[] {
@@ -172,13 +152,13 @@ function FindBox({
   // The box shows each key at once; ranking and searching may lag a keystroke behind.
   const text = useDeferredValue(query).trim();
   const searching = text.length > 0;
-  const [candidates, setCandidates] = useState<Candidate[] | null>(null);
+  const [candidates, setCandidates] = useState<FindCandidate[] | null>(null);
   const [active, setActive] = useState(0);
 
   useEffect(() => {
     if (!searching) return;
     let live = true;
-    void loadCandidates(app).then((list) => {
+    void loadFindCandidates(app).then((list) => {
       if (live) setCandidates(list);
     });
     return () => {
@@ -250,7 +230,7 @@ function FindBox({
       const item = query.trim() === text ? items[current] : firstFor(query.trim());
       if (!item || event.nativeEvent.isComposing) return;
       event.preventDefault();
-      run(item, keyMode(app, event));
+      run(item, enterMode(app, event));
     } else if (event.key === "Escape" && query) {
       event.preventDefault();
       event.stopPropagation();

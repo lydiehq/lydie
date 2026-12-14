@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 
-import { jumpList, rankTitles, recordOpen, snippetParts, withKeys } from "./recents.ts";
+import { withFindKeys } from "@lydie/plugin-api";
+
+import { jumpList, rankTitles, recordOpen } from "./recents.ts";
 
 test("recordOpen moves a document to the front and keeps the list bounded", () => {
   let list = recordOpen([], "a", 1);
@@ -39,15 +41,7 @@ test("rankTitles: fuzzy on titles and paths, lifted by recent opens", () => {
   expect(rankTitles(candidates, "  ", [], 5)).toEqual([]);
   // Keys lowercased ahead rank the same.
   for (const q of ["road", "ROAD", "work/road", "groc", "zz"])
-    expect(rankTitles(candidates.map(withKeys), q, [], 5).map((c) => c.id)).toEqual(
+    expect(rankTitles(candidates.map(withFindKeys), q, [], 5).map((c) => c.id)).toEqual(
       rankTitles(candidates, q, [], 5).map((c) => c.id),
     );
-});
-
-test("snippetParts splits marks without reading HTML", () => {
-  expect(snippetParts("a <mark>b</mark> <i>c</i>")).toEqual([
-    { text: "a ", mark: false },
-    { text: "b", mark: true },
-    { text: " <i>c</i>", mark: false },
-  ]);
 });

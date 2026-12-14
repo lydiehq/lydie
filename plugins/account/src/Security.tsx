@@ -18,23 +18,24 @@ import type { TwoFactorAction } from "./TwoFactorDialog.tsx";
 
 // The password, two-step verification and where the account is signed in (hosted accounts,
 // signed in).
-export function SecuritySections() {
+export function SecuritySections({ hasPassword }: { hasPassword: boolean | null }) {
   return (
     <>
-      <PasswordSection />
+      <PasswordSection hasPassword={hasPassword} />
       <DevicesSection />
     </>
   );
 }
 
-function PasswordSection() {
+// Whether the account has a password (one made with Google may not): null while unknown (or
+// offline), when the rows offer nothing they might have to take back.
+export function useHasPassword(): boolean | null {
   const { api, state } = useAccount();
-  const [action, setAction] = useState<TwoFactorAction | "password" | null>(null);
   const twoFactor = api?.twoFactor ?? null;
-  // null while unknown (or offline): the row then offers nothing it might have to take back.
+  const user = state.status === "signed-in" ? state.user.id : null;
   const [hasPassword, setHasPassword] = useState<boolean | null>(null);
   useEffect(() => {
-    if (!twoFactor) return;
+    if (!twoFactor || !user) return;
     let live = true;
     twoFactor.hasPassword().then(
       (has) => live && setHasPassword(has),
@@ -43,7 +44,14 @@ function PasswordSection() {
     return () => {
       live = false;
     };
-  }, [twoFactor]);
+  }, [twoFactor, user]);
+  return hasPassword;
+}
+
+function PasswordSection({ hasPassword }: { hasPassword: boolean | null }) {
+  const { api, state } = useAccount();
+  const [action, setAction] = useState<TwoFactorAction | "password" | null>(null);
+  const twoFactor = api?.twoFactor ?? null;
   if (!twoFactor || state.status !== "signed-in") return null;
   const on = state.user.twoFactorEnabled === true;
   return (

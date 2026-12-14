@@ -4,7 +4,14 @@
 // drag and drop, inline rename, keyboard, icons, optimistic paint) over one space's top level;
 // rows carry their space, and subpages share their parent's. Dropping a page into another group
 // moves it to that space (`doc.moveToSpace`).
-import { atTop, DocumentTreeView, useApp, useOps, useQuery } from "@lydie/plugin-api";
+import {
+  atTop,
+  DocumentTreeView,
+  useApp,
+  useDeviceSetting,
+  useOps,
+  useQuery,
+} from "@lydie/plugin-api";
 import type { ChildEntry, DocumentTreeDropTarget, DocumentTreeSpace } from "@lydie/plugin-api";
 import { spaceName, teamspacesShown, useAccount } from "@lydie/plugin-api/hosted";
 import { AddRegular, Button, RightRegular, sidebarSectionTitleClass } from "@lydie/plugin-api/ui";
@@ -36,16 +43,11 @@ export function SpacesTree() {
   const [joined, setJoined] = useState<ReadonlySet<string>>(new Set());
   // Collapsed groups are remembered per device, like the folders inside them.
   const collapsedKey = `spaces.collapsed:${workspaceId}`;
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(
-    () => new Set(app.storage.get<string[]>(collapsedKey) ?? []),
-  );
-  const toggleGroup = (key: string) => {
-    const next = new Set(collapsed);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
-    setCollapsed(next);
-    app.storage.set(collapsedKey, [...next]);
-  };
+  const [collapsed, setCollapsed] = useDeviceSetting<string[]>(collapsedKey, []);
+  const toggleGroup = (key: string) =>
+    setCollapsed(
+      collapsed.includes(key) ? collapsed.filter((k) => k !== key) : [...collapsed, key],
+    );
 
   // Shared with you: top-level pages in a teamspace the user is not in, or in someone else's
   // private section. A page created a moment ago may not have its owner yet: it is the user's.
@@ -119,7 +121,7 @@ export function SpacesTree() {
         <Membership key={t.id} teamspaceId={t.id} me={me} report={setJoined} />
       ))}
       {groups.map((group) => {
-        const hidden = collapsed.has(group.key);
+        const hidden = collapsed.includes(group.key);
         const canCreate = group.teamspaceId !== undefined;
         return (
           <section key={group.key} aria-label={group.title} className="mb-2">

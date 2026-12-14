@@ -1,25 +1,7 @@
-import { fuzzyScoreLower } from "@lydie/plugin-api";
+import { findScore } from "@lydie/plugin-api";
+import type { FindCandidate } from "@lydie/plugin-api";
 
 export type Usage = Record<string, { count: number; last: number }>;
-
-export type Candidate = {
-  id: string;
-  title: string;
-  path: string;
-  icon?: string | null;
-  updatedAt?: string;
-  // Lowercased once (`withKeys`) rather than on every keystroke.
-  keys?: MatchKeys;
-};
-
-type MatchKeys = { title: string; full: string | null };
-
-const keysOf = (c: Candidate): MatchKeys => ({
-  title: c.title.toLowerCase(),
-  full: c.path ? `${c.path} / ${c.title}`.toLowerCase() : null,
-});
-
-export const withKeys = (c: Candidate): Candidate => ({ ...c, keys: keysOf(c) });
 
 // How many documents an empty query suggests.
 export const SUGGESTIONS = 8;
@@ -33,26 +15,14 @@ export function frecency(entry: { count: number; last: number } | undefined, now
   return Math.log2(1 + entry.count) * Math.pow(0.5, age / (7 * DAY));
 }
 
-// How well `query` (trimmed and lowercased) matches a candidate: its title, or its path and title
-// ("work/road" finds Roadmap in Work), the path match counting less. The title ends the full
-// text, so what does not match the full text does not match the title either.
-export function matchScore(query: string, c: Candidate): number | null {
-  const keys = c.keys ?? keysOf(c);
-  if (keys.full === null) return fuzzyScoreLower(query, keys.title);
-  const full = fuzzyScoreLower(query, keys.full);
-  if (full === null) return null;
-  const title = fuzzyScoreLower(query, keys.title);
-  return title === null ? full - 150 : Math.max(title, full - 150);
-}
-
 // What an empty query shows: the documents opened most (frecency), then, on a device that has
 // opened few, the most recently edited.
 export function suggest(
-  candidates: readonly Candidate[],
+  candidates: readonly FindCandidate[],
   usage: Usage,
   now: number,
   limit = SUGGESTIONS,
-): Candidate[] {
+): FindCandidate[] {
   const opened = candidates
     .filter((c) => usage[c.id])
     .sort(
@@ -71,17 +41,17 @@ export function suggest(
 
 // Ranks candidates by fuzzy match, boosted by frecency. An empty query suggests a few.
 export function rank(
-  candidates: readonly Candidate[],
+  candidates: readonly FindCandidate[],
   query: string,
   usage: Usage,
   now: number,
   limit = 50,
-): Candidate[] {
+): FindCandidate[] {
   const q = query.trim().toLowerCase();
   if (!q) return suggest(candidates, usage, now, Math.min(limit, SUGGESTIONS));
-  const scored: { c: Candidate; score: number }[] = [];
+  const scored: { c: FindCandidate; score: number }[] = [];
   for (const c of candidates) {
-    const s = matchScore(q, c);
+    const s = findScore(q, c);
     if (s === null) continue;
     // Heavy recent use can lift a substring match above a prefix match of an unused document.
     scored.push({ c, score: s + 250 * frecency(usage[c.id], now) });

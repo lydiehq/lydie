@@ -19,7 +19,7 @@ import {
   SettingsEscapeContext,
   sidebarItemStyles,
 } from "@lydie/plugin-api/ui";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
 import clsx from "./clsx.ts";
@@ -129,15 +129,11 @@ export function SettingsShell({ close, props }: { close: () => void; props: unkn
 
   // Escape anywhere (focus can fall back to the page after a menu closes): the innermost layer
   // first. Overlays inside (selects, dialogs) stop the Escapes they handle themselves.
-  const dismissRef = useRef(dismiss);
-  useLayoutEffect(() => {
-    dismissRef.current = dismiss;
-  });
   useEffect(() => {
     const onEscape = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
       event.preventDefault();
-      if (!stack.pop()) dismissRef.current();
+      if (!stack.pop()) setOpen(false);
     };
     window.addEventListener("keydown", onEscape);
     return () => window.removeEventListener("keydown", onEscape);
@@ -146,7 +142,7 @@ export function SettingsShell({ close, props }: { close: () => void; props: unkn
   // The command palette's keys search the settings instead: the palette would replace them. Before
   // anything in the page sees them (text fields keep their keys to themselves), except a field
   // recording a shortcut.
-  const onSearchKey = (event: globalThis.KeyboardEvent) => {
+  const onSearchKey = useEffectEvent((event: globalThis.KeyboardEvent) => {
     if (event.isComposing) return;
     if (event.target instanceof Element && event.target.closest("[data-records-keys]")) return;
     const mac = app.formatKeybinding("Mod+K").startsWith("⌘");
@@ -163,13 +159,9 @@ export function SettingsShell({ close, props }: { close: () => void; props: unkn
     }
     input.focus();
     input.select();
-  };
-  const searchKeyRef = useRef(onSearchKey);
-  useLayoutEffect(() => {
-    searchKeyRef.current = onSearchKey;
   });
   useEffect(() => {
-    const onKey = (event: globalThis.KeyboardEvent) => searchKeyRef.current(event);
+    const onKey = (event: globalThis.KeyboardEvent) => onSearchKey(event);
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
@@ -399,16 +391,10 @@ function useNarrow() {
 // Calls `close` when it unmounts after the Modal was closed. While open, an unmount (the host
 // closed the overlay itself, or Strict Mode's rehearsal) is not ours to report.
 function CloseWhenGone({ isOpen, close }: { isOpen: boolean; close: () => void }) {
-  const latest = useRef({ isOpen, close });
-  useLayoutEffect(() => {
-    latest.current = { isOpen, close };
+  const onGone = useEffectEvent(() => {
+    if (!isOpen) close();
   });
-  useEffect(
-    () => () => {
-      if (!latest.current.isOpen) latest.current.close();
-    },
-    [],
-  );
+  useEffect(() => () => onGone(), []);
   return null;
 }
 

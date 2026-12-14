@@ -10,7 +10,7 @@ import {
 } from "@lydie/plugin-api/sources";
 import type { SourceItem } from "@lydie/plugin-api/sources";
 import { Button, CheckRegular, Dialog, Heading, Modal, SearchField } from "@lydie/plugin-api/ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { addFromLookup, errorText } from "./run.ts";
 import { sourceById } from "./sources/index.ts";
@@ -34,7 +34,6 @@ export function AddDialog({ close, props }: { close: () => void; props: unknown 
   // Links already in the collection (normalised), and the ones added from this dialog.
   const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
   const [adding, setAdding] = useState<string | null>(null);
-  const latest = useRef(0);
 
   const { definition } = useDatabase(databaseId);
   const linkKey = definition
@@ -54,14 +53,12 @@ export function AddDialog({ close, props }: { close: () => void; props: unknown 
   useEffect(() => {
     const q = query.trim();
     if (!source?.search || !q) return;
-    const id = ++latest.current;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       setSearch({ state: "searching", query: q });
       source.search!(q, settings, sourceContext(app, source, controller.signal)).then(
-        (items) => id === latest.current && setSearch({ state: "done", query: q, items }),
+        (items) => !controller.signal.aborted && setSearch({ state: "done", query: q, items }),
         (error: unknown) =>
-          id === latest.current &&
           !controller.signal.aborted &&
           setSearch({ state: "error", query: q, message: errorText(error) }),
       );
