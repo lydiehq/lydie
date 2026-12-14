@@ -115,6 +115,9 @@ type Entry = {
   fmId: boolean;
   mtime: number;
   size: number;
+  // The file's identity on disk where the port has one (`VaultStat.id`): a file another program
+  // edited and moved before the bridge saw either is still this document.
+  fileId?: string;
   // Last agreed file text: the base for three-way merges.
   lca: string | null;
   trashed: boolean;
@@ -122,7 +125,14 @@ type Entry = {
   stale?: boolean;
 };
 
-type Read = { text: string; hash: string; content: FileContent; mtime: number; size: number };
+type Read = {
+  text: string;
+  hash: string;
+  content: FileContent;
+  mtime: number;
+  size: number;
+  fileId?: string;
+};
 
 type Observed = DiskEntry & { read?: Read | null };
 
@@ -416,7 +426,7 @@ export class Bridge {
       path: entry.file ? filePath(entry.key) : `${entry.key}/`,
       mtime: entry.mtime,
       size: entry.size,
-      hash: `${INDEX_VERSION}:${entry.fmId ? "f" : "-"}:${entry.hash}`,
+      hash: `${INDEX_VERSION}:${entry.fmId ? "f" : "-"}:${entry.hash}${entry.fileId ? `:${entry.fileId}` : ""}`,
       lca: entry.lca,
       indexedAt: new Date().toISOString(),
     };
@@ -434,7 +444,7 @@ export class Bridge {
   private fromRow(row: FileIndexEntry): Entry {
     const dirOnly = row.path.endsWith("/");
     const key = dirOnly ? row.path.slice(0, -1) : row.path.replace(/\.md$/, "");
-    const [version, fm, hash = ""] = row.hash.split(":");
+    const [version, fm, hash = "", ...fileId] = row.hash.split(":");
     return {
       id: row.id,
       key,
@@ -444,6 +454,7 @@ export class Bridge {
       fmId: fm === "f",
       mtime: row.mtime,
       size: row.size,
+      ...(fileId.length ? { fileId: fileId.join(":") } : {}),
       lca: row.lca,
       trashed: isTrashKey(key),
       stale: version !== INDEX_VERSION,
@@ -666,11 +677,13 @@ export class Bridge {
         entry.hash = read.hash;
         entry.mtime = read.mtime;
         entry.size = read.size;
+        entry.fileId = read.fileId;
         entry.lca = read.text;
         contents.set(entry.id, read.content);
       } else if (obs.file) {
         entry.mtime = obs.file.mtime;
         entry.size = obs.file.size;
+        entry.fileId = obs.file.id;
       } else {
         entry.file = false;
         entry.hash = "";
@@ -683,7 +696,12 @@ export class Bridge {
       touched.push(entry);
     };
     for (const p of [...plan.same, ...trashPlan.same]) {
-      if (p.changed || p.entry.mtime !== p.obs.file?.mtime || p.entry.dir !== p.obs.dir) {
+      if (
+        p.changed ||
+        p.entry.mtime !== p.obs.file?.mtime ||
+        p.entry.dir !== p.obs.dir ||
+        p.entry.fileId !== p.obs.file?.id
+      ) {
         apply(p.entry, p.obs, p.obs.read);
       }
     }
@@ -1025,6 +1043,7 @@ export class Bridge {
           content: readContent(state.text),
           mtime: state.mtime,
           size: state.size,
+          ...(state.id !== undefined ? { fileId: state.id } : {}),
         };
         reads?.set(obs.key, obs.read);
       }
@@ -1073,6 +1092,14 @@ export class Bridge {
       const id = idFor?.(obs.key) ?? this.meta.files.ids[obs.key] ?? obs.read?.content.id ?? null;
       const entry = id ? gone.get(id) : undefined;
       if (entry) pair(entry, obs, true);
+    }
+    // A note without an `id:` that another program edited and moved before the bridge saw either:
+    // nothing but the file itself says which document it is.
+    const byFile = new Map<string, Entry>();
+    for (const e of gone.values()) if (e.file && e.fileId) byFile.set(e.fileId, e);
+    for (const obs of [...remaining]) {
+      const entry = obs.read?.fileId ? byFile.get(obs.read.fileId) : undefined;
+      if (entry && !obs.read?.content.id && gone.has(entry.id)) pair(entry, obs, true);
     }
     // Folders follow their contents: walk up from each moved pair while both sides are unpaired
     // folders at the same relative position.
@@ -1945,17 +1972,20 @@ export class Bridge {
     // its old place been seen empty.
     const hashes = new Set<string>();
     const ids = new Set<string>();
+    const fileIds = new Set<string>();
     for (const { obs } of plan.created) {
       if (!obs.read) continue;
       hashes.add(obs.read.hash);
       const id = this.meta.files.ids[obs.key] ?? obs.read.content.id;
       if (id) ids.add(id);
+      else if (obs.read.fileId) fileIds.add(obs.read.fileId);
     }
     if (hashes.size === 0) return gone.size > before;
     const moved = new Set(plan.moved.map((m) => m.entry.id));
     for (const e of this.entries.values()) {
       if (!e.file || e.trashed || gone.has(e.id) || moved.has(e.id)) continue;
-      if (!hashes.has(e.hash) && !(e.seen && hashes.has(e.seen)) && !ids.has(e.id)) continue;
+      const named = ids.has(e.id) || (e.fileId !== undefined && fileIds.has(e.fileId));
+      if (!hashes.has(e.hash) && !(e.seen && hashes.has(e.seen)) && !named) continue;
       if (!(await this.present(e))) gone.add(e.id);
     }
     return gone.size > before;
@@ -2211,10 +2241,12 @@ export class Bridge {
       entry.hash = obs.read.hash;
       entry.mtime = obs.read.mtime;
       entry.size = obs.read.size;
+      entry.fileId = obs.read.fileId;
       entry.lca = obs.read.text;
     } else if (obs.file) {
       entry.mtime = obs.file.mtime;
       entry.size = obs.file.size;
+      entry.fileId = obs.file.id;
     } else {
       entry.file = false;
       entry.hash = "";
@@ -2762,14 +2794,16 @@ export class Bridge {
     if (current !== final) {
       // The bytes written are the text's UTF-8, so its hash is theirs: no reading back.
       const hash = await hashOf(final);
-      const { mtime, size } = await this.files.write(path, final);
+      const { mtime, size, id } = await this.files.write(path, final);
       entry.hash = hash;
       entry.mtime = mtime;
       entry.size = size;
+      entry.fileId = id;
     } else if (state) {
       entry.hash = state.hash;
       entry.mtime = state.mtime;
       entry.size = state.size;
+      entry.fileId = state.id;
     }
     entry.file = true;
     entry.lca = final;
@@ -2883,6 +2917,7 @@ export class Bridge {
         fmId: content.id === conflictId,
         mtime: state.mtime,
         size: state.size,
+        ...(state.id !== undefined ? { fileId: state.id } : {}),
         lca: state.text,
         trashed: false,
       };

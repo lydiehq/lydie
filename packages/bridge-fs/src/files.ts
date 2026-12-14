@@ -17,6 +17,9 @@ export type VaultStat = {
   // Milliseconds since the epoch, whole.
   readonly mtime: number;
   readonly size: number;
+  // A file's identity on its disk (device, inode, creation time), kept across renames and in-place
+  // edits; another file never has it. Absent where the port cannot tell (the browser's handles).
+  readonly id?: string;
 };
 
 export type VaultDirEntry = { readonly name: string; readonly kind: VaultEntryKind };
@@ -25,6 +28,7 @@ export type VaultFileData = {
   readonly bytes: Uint8Array;
   readonly mtime: number;
   readonly size: number;
+  readonly id?: string;
 };
 
 // A change to the folder. Changes made through the port are reported too: the bridge recognises
@@ -43,9 +47,12 @@ export type VaultFiles = {
   // A file as UTF-8 text (bytes that are not UTF-8 decode lossily). null when there is no file.
   readText(path: VaultPath): Promise<string | null>;
   // Replaces the file atomically (a crash leaves the old or the new content, never a partial
-  // file), creating missing parent folders. Resolves the new file's mtime and size, as `stat`
+  // file), creating missing parent folders. Resolves the new file's mtime, size and id, as `stat`
   // would report them.
-  write(path: VaultPath, data: Uint8Array | string): Promise<{ mtime: number; size: number }>;
+  write(
+    path: VaultPath,
+    data: Uint8Array | string,
+  ): Promise<{ mtime: number; size: number; id?: string }>;
   // Moves a file or folder, creating the destination's parent. Refuses to overwrite (a case-only
   // rename is not an overwrite). false when there is nothing at `from`.
   move(from: VaultPath, to: VaultPath): Promise<boolean>;
@@ -72,6 +79,7 @@ export type FileRead = {
   hash: string;
   mtime: number;
   size: number;
+  id?: string;
 };
 
 export async function readFileState(files: VaultFiles, path: VaultPath): Promise<FileRead | null> {
@@ -83,6 +91,7 @@ export async function readFileState(files: VaultFiles, path: VaultPath): Promise
     hash: await hashOf(data.bytes),
     mtime: data.mtime,
     size: data.size,
+    ...(data.id !== undefined ? { id: data.id } : {}),
   };
 }
 

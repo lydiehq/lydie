@@ -41,11 +41,14 @@ describe.each(implementations)("%s files", (_name, make) => {
     const state = await readFileState(files, "Deep/Folder/Note.md");
     expect(state).toMatchObject({ text: "héllo\n", mtime: written.mtime, size: written.size });
     expect(written.size).toBe(7);
+    // The file id, where the port has one, is the written file's.
     expect(await files.stat("Deep/Folder/Note.md")).toEqual({
       kind: "file",
       mtime: written.mtime,
       size: 7,
+      id: written.id,
     });
+    expect(state?.id).toBe(written.id);
     expect((await files.stat("Deep"))?.kind).toBe("dir");
     expect(await files.list("Deep")).toEqual([{ name: "Folder", kind: "dir" }]);
     expect((await files.list(""))?.map((e) => e.name)).toEqual(["Deep"]);

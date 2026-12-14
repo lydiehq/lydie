@@ -2,6 +2,7 @@
 // ReadDirectoryChangesW). The default for `openVault`.
 import { randomBytes } from "node:crypto";
 import { realpathSync } from "node:fs";
+import type { BigIntStats } from "node:fs";
 import {
   lstat,
   mkdir,
@@ -48,12 +49,9 @@ export function nodeVaultFiles(root: string, options: NodeVaultFilesOptions = {}
   return {
     async stat(path) {
       try {
-        const info = await lstat(abs(path));
-        return {
-          kind: info.isFile() ? "file" : info.isDirectory() ? "dir" : "other",
-          mtime: Math.floor(info.mtimeMs),
-          size: info.size,
-        };
+        const info = await lstat(abs(path), { bigint: true });
+        const kind = info.isFile() ? "file" : info.isDirectory() ? "dir" : "other";
+        return { kind, ...shapeOf(info, kind === "file") };
       } catch (error) {
         if (isMissing(error)) return null;
         throw error;
@@ -74,8 +72,8 @@ export function nodeVaultFiles(root: string, options: NodeVaultFilesOptions = {}
     async read(path) {
       try {
         const full = abs(path);
-        const [bytes, info] = await Promise.all([readFile(full), stat(full)]);
-        return { bytes, mtime: Math.floor(info.mtimeMs), size: info.size };
+        const [bytes, info] = await Promise.all([readFile(full), stat(full, { bigint: true })]);
+        return { bytes, ...shapeOf(info, true) };
       } catch (error) {
         if (isMissing(error)) return null;
         throw error;
@@ -124,6 +122,14 @@ export function isMissing(error: unknown): boolean {
   return code === "ENOENT" || code === "ENOTDIR";
 }
 
+// mtime, size and, for a file, its identity. Read as bigints: Windows file ids are 64 bits, more
+// than a double holds. The creation time tells a file from a later one given a freed inode.
+function shapeOf(info: BigIntStats, file: boolean): { mtime: number; size: number; id?: string } {
+  const shape = { mtime: Number(info.mtimeMs), size: Number(info.size) };
+  if (!file || info.ino === 0n) return shape;
+  return { ...shape, id: `${info.dev}:${info.ino}:${info.birthtimeNs}` };
+}
+
 async function exists(path: string): Promise<boolean> {
   try {
     await lstat(path);
@@ -137,12 +143,12 @@ async function exists(path: string): Promise<boolean> {
 // Writes `data` next to `target` under a hidden temp name, flushes it, then renames it over the
 // target. A crash at any point leaves either the old or the new file, never a partial one.
 // Leftover temp files are hidden (never indexed) and removed by the next full scan. Resolves the
-// written file's mtime and size (a rename keeps them), as `stat` would report them.
+// written file's mtime, size and id (a rename keeps them), as `stat` would report them.
 export async function atomicWrite(
   target: string,
   data: Uint8Array | string,
   hooks?: WriteHooks,
-): Promise<{ mtime: number; size: number }> {
+): Promise<{ mtime: number; size: number; id?: string }> {
   const dir = dirname(target);
   await mkdir(dir, { recursive: true });
   const temp = join(dir, `.${basename(target)}${TEMP_MARKER}${randomBytes(4).toString("hex")}`);
@@ -157,7 +163,7 @@ export async function atomicWrite(
   try {
     await handle.writeFile(data);
     await handle.sync();
-    info = await handle.stat();
+    info = await handle.stat({ bigint: true });
   } finally {
     await handle.close();
   }
@@ -168,7 +174,7 @@ export async function atomicWrite(
     await rm(temp, { force: true });
     throw error;
   }
-  return { mtime: Math.floor(info.mtimeMs), size: info.size };
+  return shapeOf(info, true);
 }
 
 async function move(from: string, to: string): Promise<boolean> {

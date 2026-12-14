@@ -1,11 +1,11 @@
 // Walks a vault folder (or part of it) and lists its documents: Markdown files and folders.
-import type { VaultFiles } from "./files.ts";
+import type { VaultFiles, VaultStat } from "./files.ts";
 import { baseName, filePath, isHiddenName, joinKey, MD, TEMP_MARKER } from "./paths.ts";
 
 export type DiskEntry = {
   key: string;
   // The Markdown file `<key>.md`, if there is one.
-  file: { mtime: number; size: number } | null;
+  file: { mtime: number; size: number; id?: string } | null;
   // Whether the folder `<key>/` exists.
   dir: boolean;
   // Names of the `.base` files directly inside the folder (a database's definition, see databases.ts).
@@ -65,7 +65,7 @@ export async function scan(
         if (options.excluded(key)) continue;
         stats.push(
           files.stat(joinKey(dirKey, d.name)).then((info) => {
-            if (info) entry(key).file = { mtime: info.mtime, size: info.size };
+            if (info) entry(key).file = fileOf(info);
           }),
         );
       }
@@ -81,11 +81,15 @@ export async function scan(
   // The start key itself: its file and folder.
   if (!isHiddenName(baseName(start)) || start.startsWith(".")) {
     const [file, dir] = await Promise.all([files.stat(filePath(start)), files.stat(start)]);
-    if (file?.kind === "file") entry(start).file = { mtime: file.mtime, size: file.size };
+    if (file?.kind === "file") entry(start).file = fileOf(file);
     if (dir?.kind === "dir") {
       entry(start).dir = true;
       await walk(start);
     }
   }
   return out;
+}
+
+function fileOf(info: VaultStat): NonNullable<DiskEntry["file"]> {
+  return { mtime: info.mtime, size: info.size, ...(info.id !== undefined ? { id: info.id } : {}) };
 }

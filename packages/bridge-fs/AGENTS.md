@@ -96,11 +96,11 @@ is a `VaultFiles` implementation under the same bridge, never a new sync peer (p
 
 ```ts
 VaultFiles = {
-  stat(path): Promise<{ kind: "file" | "dir" | "other"; mtime; size } | null>  // no symlink following
+  stat(path): Promise<{ kind: "file" | "dir" | "other"; mtime; size; id? } | null>  // no symlink following
   list(dir): Promise<{ name; kind }[] | null>       // null: not a readable folder
-  read(path): Promise<{ bytes; mtime; size } | null>
+  read(path): Promise<{ bytes; mtime; size; id? } | null>
   readText(path): Promise<string | null>            // lossy UTF-8
-  write(path, data): Promise<{ mtime; size }>       // atomic, creates parents
+  write(path, data): Promise<{ mtime; size; id? }>  // atomic, creates parents
   move(from, to): Promise<boolean>                  // refuses to overwrite (case-only renames
                                                     // allowed); false: nothing at `from`
   remove(path, { recursive? }?): Promise<void>      // nothing there is fine
@@ -121,6 +121,10 @@ VaultChange = { type: "create" | "update" | "delete"; path } | { type: "rescan" 
   the attachments folder setting) must be `isPlainRelativePath` (meta.ts drops records that are
   not) and pass `contains` before an attachment is read, placed or deleted (`resolveVault` in
   bridge.ts). The Node files resolve symlinks (`resolveInside`); memory files have none.
+- A file's `id` is its identity on its disk: the Node files give `dev:ino:birthtime` (read as
+  bigints, so Windows' 64-bit file ids are exact; the creation time tells a later file given a
+  freed inode apart). It survives renames and in-place edits, not another program's atomic save.
+  Memory and handle files have none, and the bridge then pairs as before.
 - `readFileState(files, path)` adds the text (null when not UTF-8) and SHA-256 to `read`.
 - Implementations: `node-files.ts` (`nodeVaultFiles`: `node:fs`, temp file + fsync + rename,
   `WriteHooks` for crash tests, @parcel/watcher with native ignores), `memory-files.ts`
@@ -271,7 +275,7 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   it reports meanwhile waits for the index on the queue, as one batch, so a change made while
   indexing is not missed; `status.watching` is true once both are done): scan, compare
   with `file_index` (mtime+size, then sha256), read what changed, pair
-  vanished and new files by hash (renames while closed keep their ids), write the database directly
+  vanished and new files by hash, id, then file id (renames while closed keep their ids), write the database directly
   in a few transactions, resolving links in memory with the runtime's own `resolveLink`.
 - **Watch** (the port's `watch`, debounced; delete-only batches wait `renameWindowMs` for the other half
   of a rename): rescan the reported paths, pair renames by hash, then by id, folders by their
@@ -282,7 +286,8 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   that matches one becomes a new document, only after a scan of the whole folder that began when the
   old place was already empty (`mayHaveMoved`; the index does the same). An ordinary delete takes
   that one scan. A note edited and moved before the bridge saw either, with no `id:` in its file,
-  has nothing to be recognised by: it is a new document.
+  is recognised by its file id (`VaultStat.id`, kept in `file_index.hash` after the content hash)
+  where the port has one and the file was edited in place; otherwise it is a new document.
 - **Operations → files**: the runtime's events port. For each touched document the bridge makes the
   files match the database, then resolves, so an operation completes when its files landed. Those
   tasks jump ahead of queued watcher batches; while a document has unwritten changes, a watcher
