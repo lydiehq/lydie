@@ -22,7 +22,6 @@ const fileSchema = z.object({
 
 type Stored = z.infer<typeof fileSchema>;
 
-export const IDLE_CHOICES = [1, 5, 15, 60] as const;
 // After this many wrong tries in a row, each further try waits, doubling from 30 s up to 15 min.
 const FREE_TRIES = 5;
 const MAX_WAIT_MS = 15 * 60_000;

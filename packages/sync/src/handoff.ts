@@ -30,7 +30,6 @@ import { createCollab } from "./collab/collab.ts";
 import type { Collab } from "./collab/collab.ts";
 import { createMemoryYjsPersistence } from "./collab/persistence.ts";
 import type { ApiClient } from "./http.ts";
-import { formatScope } from "./session.ts";
 import type { WindowScope } from "./session.ts";
 import type { AppliedOperation, BlobPort, FetchLike, KeyValueStorage } from "./types.ts";
 import { createUploader, MAX_BATCH } from "./upload.ts";
@@ -169,8 +168,6 @@ export type HandoffResult = {
   // (recent pages, expanded folders).
   renamed: Record<string, string>;
 };
-
-// ---- Plan (the dry run)
 
 export async function planHandoff(
   source: HandoffSource,
@@ -437,8 +434,6 @@ function trashRoots(docs: readonly SourceDoc[]): SourceDoc[] {
   const deleted = new Set(docs.filter((d) => d.deletedAt).map((d) => d.id));
   return docs.filter((d) => d.deletedAt && !(d.parentId && deleted.has(d.parentId)));
 }
-
-// ---- Run
 
 export async function runHandoff(
   plan: HandoffPlan,
@@ -866,10 +861,6 @@ export async function runHandoff(
   }
   progress("done", 1, 1);
   return result;
-}
-
-export function handoffScope(target: { workspaceId: string }): string {
-  return formatScope({ kind: "hosted", workspaceId: target.workspaceId });
 }
 
 const fetchPut =
