@@ -286,7 +286,8 @@ Obsidian and read by the file bridge) set nothing off.
   does not show (a stacked panel moves at once). The three sit at the right of the page's bar,
   where a page has its •••; the panel's tab state has `bare: true`, so the bar shows no
   breadcrumbs, Comments, Share or ••• there. Swapping pages cross-fades the two in place (opacity only, 180 ms; the page before stays mounted
-  meanwhile). `ctx.peekedId` is the open page: the table rings its row like the active cell
+  meanwhile). `usePeek().docId` is the open page (only what shows it reads it; `ctx.peekRow` and
+  `ctx.closePeek` come from `usePeekActions`, so opening a page re-renders no more): the table rings its row like the active cell
   (`Overlay.tsx`; the ring glides between rows by transform)
   and keeps its button showing, reading "Close" (`ctx.closePeek`, which slides the panel out like
   its ×).
