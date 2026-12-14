@@ -1,19 +1,16 @@
 import type { NodeViewRenderer } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 
-type Katex = typeof import("./katex").default;
-
-let katex: Katex | null = null;
-let katexLoading: Promise<Katex> | null = null;
+import { lazyChunk } from "../../lazy-chunk";
 
 // KaTeX is large: fetched the first time a document shows math, then shared by every view.
-export function loadKatex(): Promise<Katex> {
-  katexLoading ??= import("./katex").then(async (m) => {
+const katexChunk = lazyChunk(() =>
+  import("./katex").then(async (m) => {
     await m.ready;
-    return (katex = m.default);
-  });
-  return katexLoading;
-}
+    return m.default;
+  }),
+);
+export const loadKatex = () => katexChunk.load();
 
 // Math as KaTeX typesets it, with the LaTeX source (the node's content) hidden until the caret
 // goes in: the math plugin marks that node `data-editing` and the stylesheet swaps the two. A
@@ -45,12 +42,17 @@ function mathView(display: boolean): NodeViewRenderer {
         rendered = latex;
         return;
       }
+      const katex = katexChunk.value();
       if (!katex) {
         // The source stands in until KaTeX arrives; `rendered` stays unset so it renders then.
+        // After a failed load the next change to the node tries again.
         preview.textContent = latex;
-        void loadKatex().then(() => {
-          if (!destroyed) render();
-        });
+        loadKatex().then(
+          () => {
+            if (!destroyed) render();
+          },
+          () => {},
+        );
         return;
       }
       try {
