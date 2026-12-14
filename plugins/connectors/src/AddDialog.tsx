@@ -1,5 +1,5 @@
 // "Add from Open Library…": search a lookup source and add results as pages of the collection.
-import { useApp } from "@lydie/plugin-api";
+import { useApp, useImageUrl } from "@lydie/plugin-api";
 import { useDatabase } from "@lydie/plugin-api/databases";
 import {
   LINK_FIELD,
@@ -132,14 +132,7 @@ export function AddDialog({ close, props }: { close: () => void; props: unknown 
                     className="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-gray-950/[0.03]"
                   >
                     <div className="h-14 w-10 shrink-0 overflow-hidden rounded-sm bg-gray-950/5">
-                      {item.image && (
-                        <img
-                          src={item.image}
-                          alt=""
-                          className="size-full object-cover"
-                          loading="lazy"
-                        />
-                      )}
+                      {item.image && <ResultImage src={item.image} />}
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm text-gray-900">{item.title}</p>
@@ -178,4 +171,9 @@ export function AddDialog({ close, props }: { close: () => void; props: unknown 
       </Dialog>
     </Modal>
   );
+}
+
+function ResultImage({ src }: { src: string }) {
+  const url = useImageUrl(src);
+  return url ? <img src={url} alt="" className="size-full object-cover" loading="lazy" /> : null;
 }

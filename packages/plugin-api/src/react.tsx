@@ -1,5 +1,6 @@
 // React bindings for plugins. The host provides the values; plugins only call the hooks.
 import type { TabState, WorkspaceRow } from "@lydie/contract";
+import { ImageLoaderContext } from "@lydie/ui";
 import {
   createContext,
   use,
@@ -27,6 +28,7 @@ import type {
 import { ContributionBoundary } from "./contribution-boundary.tsx";
 import { HostContext, ScopeContext } from "./host-context.ts";
 import type { Observable } from "./hosted.ts";
+import { imageLoaderFor } from "./images.ts";
 import type {
   AppApi,
   Contributed,
@@ -40,7 +42,19 @@ import type {
 const BackendContext = createContext<Backend | null>(null);
 
 export function BackendProvider({ backend, children }: { backend: Backend; children: ReactNode }) {
-  return <BackendContext value={backend}>{children}</BackendContext>;
+  return (
+    <BackendContext value={backend}>
+      <ImageLoaderContext
+        value={
+          (backend.attachments as Backend["attachments"] | undefined)
+            ? imageLoaderFor(backend.attachments)
+            : null
+        }
+      >
+        {children}
+      </ImageLoaderContext>
+    </BackendContext>
+  );
 }
 
 export function useBackend(): Backend {

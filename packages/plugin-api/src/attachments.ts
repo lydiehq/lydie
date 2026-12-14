@@ -134,13 +134,12 @@ export function useAttachmentBytes(attachmentId: string | null): {
   return { bytes: loaded?.key.startsWith(`${attachmentId}:`) ? loaded.data : undefined, retry };
 }
 
-// A URL for `src`: an http(s) URL as is, otherwise the URL of the attachment with that id (null
-// while it loads or when its bytes are not on this device). The URL is for the current `ref`
-// only: a changed ref shows null until its own URL arrives, and an object URL is revoked once
-// it is no longer shown or the component unmounts.
-export function useAttachmentUrl(ref: string | null): string | null {
+// The URL of the attachment with this id (null while it loads or when its bytes are not on this
+// device), for links and viewers; an image from content takes `useImageUrl`. The URL is for the
+// current id only: a changed id shows null until its own URL arrives, and an object URL is
+// revoked once it is no longer shown or the component unmounts.
+export function useAttachmentUrl(id: string | null): string | null {
   const backend = useBackend();
-  const id = ref && !isHttpUrl(ref) ? ref : null;
   const [made, setMade] = useState<{ id: string; url: string | null } | null>(null);
   useEffect(() => {
     if (!id) return;
@@ -150,7 +149,6 @@ export function useAttachmentUrl(ref: string | null): string | null {
       (url) => setMade({ id, url }),
     );
   }, [backend, id]);
-  if (!ref) return null;
-  if (!id) return ref;
+  if (!id) return null;
   return made?.id === id ? made.url : null;
 }

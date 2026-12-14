@@ -314,6 +314,7 @@ const backendSchemas = {
     }),
     attachmentRead: z.object({ id: z.string() }),
     attachmentRemoteUrl: z.object({ id: z.string() }),
+    remoteImageUrl: z.object({ url: z.string().max(4096) }),
     dismissRejected: z.object({ operationIds: z.array(z.string()).optional() }),
     layoutLoad: z.object({ id: z.string() }),
     layoutSave: z.object({ id: z.string(), layout: z.unknown() }),

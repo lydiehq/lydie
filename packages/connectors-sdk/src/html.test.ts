@@ -40,6 +40,19 @@ describe("share page HTML", () => {
     expect(html).toContain('<img src="/files/wide.png" alt="wide" loading="lazy">');
   });
 
+  test("imageSrc changes where images load from, not where links go", () => {
+    const html = renderMarkdown(
+      "![a](https://x.test/a.png) [b](https://x.test/b.png)\n\n![[c.png]]\n",
+      {
+        resolveAsset: (src) => (src === "c.png" ? "https://x.test/c.png" : undefined),
+        imageSrc: (url) => `/proxy?u=${url}`,
+      },
+    );
+    expect(html).toContain('<img src="/proxy?u=https://x.test/a.png" alt="a" loading="lazy">');
+    expect(html).toContain('<a href="https://x.test/b.png"');
+    expect(html).toContain('<img src="/proxy?u=https://x.test/c.png" alt="c" loading="lazy">');
+  });
+
   test("wraps a table as the editor does", () => {
     expect(renderMarkdown("| A |\n| --- |\n| 1 |\n")).toBe(
       '<div class="tableWrapper"><table><tr><th>A</th></tr><tr><td>1</td></tr></table></div>',

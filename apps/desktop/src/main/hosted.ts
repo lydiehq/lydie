@@ -474,6 +474,7 @@ export class HostedManager {
         dismissRejected: (ids) => parts.sync.dismissRejected(ids),
       },
       remoteSearch: parts.search,
+      resolveRemoteImage: parts.images,
       ...(parts.sync.attachments
         ? {
             resolveRemoteUrl: (id: string) =>

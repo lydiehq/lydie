@@ -6,6 +6,8 @@ import type { PutTransport } from "./attachments.ts";
 import { createCollab } from "./collab/collab.ts";
 import type { Collab, CollabUser } from "./collab/collab.ts";
 import type { YjsPersistence } from "./collab/persistence.ts";
+import { createImageProxy } from "./images.ts";
+import type { ImageProxy } from "./images.ts";
 import { createHostedSearch } from "./search.ts";
 import type { HostedSearch } from "./search.ts";
 import { createSession, hostedDatabaseName } from "./session.ts";
@@ -67,6 +69,8 @@ export type HostedParts<R> = {
   readonly collab: Collab | null;
   // Full-text search on the server, for the pages whose bodies are not on this device.
   readonly search: HostedSearch;
+  // Where a remote image in the workspace loads from: the core's image proxy.
+  readonly images: ImageProxy;
   readonly status: Observable<SyncStatus>;
   // Plugs into `Backend.status` (`{ get, subscribe }` with the plugin API's `BackendStatus`).
   readonly backendStatus: {
@@ -222,6 +226,7 @@ export async function createHostedBackendParts<R>(
     sync,
     collab,
     search: createHostedSearch(session.api),
+    images: createImageProxy(session.api, options.scope.workspaceId),
     status: sync.status,
     backendStatus: {
       get() {

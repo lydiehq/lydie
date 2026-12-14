@@ -14,6 +14,7 @@ import {
   NoWorkspaceError,
 } from "./desktop.ts";
 import { collabApi } from "./hosted.ts";
+import { restrictImages } from "./image-policy.ts";
 import { createVaultApi } from "./vault.ts";
 import { warmBodies } from "./warm-bodies.ts";
 import { takeWelcome } from "./welcome.ts";
@@ -27,6 +28,7 @@ export async function composeDesktop(
   const info = await client.request("scope", null).catch(() => null);
   if (info) void forgetSignedOutBodies(client).catch(() => {});
   if (info?.scope?.kind === "hosted") {
+    restrictImages(document, info.apiUrl);
     const [backend, account, { colourFor }] = await Promise.all([
       createRemoteBackend(services),
       desktopAccount(client, info, injected),

@@ -54,6 +54,8 @@ export type BackendContract = {
       output: Result<{ data: Uint8Array; contentType: string } | null>;
     };
     attachmentRemoteUrl: { input: { id: string }; output: Result<string | null> };
+    // null output: this backend loads remote images directly (no image proxy).
+    remoteImageUrl: { input: { url: string }; output: Result<string | null> | null };
     dismissRejected: { input: { operationIds?: readonly string[] }; output: null };
     layoutLoad: { input: { id: string }; output: Result<unknown> };
     layoutSave: { input: { id: string; layout: unknown }; output: Result<null> };
