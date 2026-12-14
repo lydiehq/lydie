@@ -37,6 +37,7 @@ import {
   pasteTargets,
   rectOf,
   rowsSelection,
+  sameSelection,
   single,
   spacerBefore,
   tabSelection,
@@ -67,7 +68,7 @@ import type {
 
 import { useViewContext } from "../context.tsx";
 import type { CreateRowOp } from "../context.tsx";
-import { useFilterUi } from "../filter-ui.tsx";
+import { FILTER_MENU, useFilterUi } from "../filter-ui.tsx";
 import { scrollParent, shownOf } from "../flow-scroll.ts";
 import { notifyError } from "../notify.ts";
 import { scrolledBehind, scrollerOf, usePageScroll } from "../page-scroll.tsx";
@@ -127,6 +128,10 @@ function grabCursor(): () => void {
   };
 }
 
+type PendingEdit = { id: string; selection: GridSelection | null; until: number };
+
+const NEW_ROW_WAIT_MS = 3000;
+
 // By content: over IPC an unchanged property arrives as a new object.
 function sameColumns(a: readonly Column[], b: readonly Column[]) {
   return (
@@ -171,7 +176,8 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   const viewportSize = useRef({ width: 1000, height: 600 });
   // Until when keys that reach the page body are the grid's (see `rescueKey`).
   const rescueUntil = useRef(0);
-  const [pendingEdit, setPendingEdit] = useState<string | null>(null);
+  const [pendingEdit, setPendingEdit] = useState<PendingEdit | null>(null);
+  const editFrame = useRef(0);
   // The page margin the table starts at and bleeds into when scrolled sideways: a CSS length
   // (`--table-inset`, a function of the width) on the page, measured here in px.
   const insetProbe = useRef<HTMLDivElement>(null);
@@ -521,16 +527,27 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     });
   }
 
-  // A new row from "+ New": edit its title once it is loaded.
+  // A new row from "+ New": edit its title once it shows, unless the person has moved on (another
+  // cell selected) or it has not shown in time (hidden by the search or a filter).
   useEffect(() => {
     if (!pendingEdit) return;
-    const index = rowItems.findIndex((r) => rowAtPosition(r.position)?.id === pendingEdit);
+    const moved = !sameSelection(store.getState().selection, pendingEdit.selection);
+    if (moved || performance.now() > pendingEdit.until) {
+      setPendingEdit(null);
+      return;
+    }
+    const index = rowItems.findIndex((r) => rowAtPosition(r.position)?.id === pendingEdit.id);
     if (index === -1) return;
     setPendingEdit(null);
-    select(single({ row: index, col: 0 }));
-    requestAnimationFrame(() => startEdit({ row: index, col: 0 }));
+    const cell = { row: index, col: 0 };
+    select(single(cell));
+    cancelAnimationFrame(editFrame.current);
+    editFrame.current = requestAnimationFrame(() => {
+      if (sameSelection(store.getState().selection, single(cell))) startEdit(cell);
+    });
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- runs when the new row may have arrived
   }, [pendingEdit, rowItems, result]);
+  useEffect(() => () => cancelAnimationFrame(editFrame.current), []);
 
   // Delete/Backspace: the range's editable cells (or the active column of every picked page).
   async function clearRange(selection: GridSelection) {
@@ -858,7 +875,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
         else store.dispatch({ type: "escape" });
         break;
       case "filter":
-        filterUi.setMenuOpen(true);
+        filterUi.show(FILTER_MENU);
         break;
       case "fill": {
         const down = command.target.left === command.source.left;
@@ -1309,7 +1326,11 @@ export function TableView({ flow = false }: { flow?: boolean }) {
             groupProperty={groupProperty}
             onAdd={async (group) => {
               const id = await ctx.createRow(group === undefined ? {} : { group });
-              setPendingEdit(id);
+              setPendingEdit({
+                id,
+                selection: store.getState().selection,
+                until: performance.now() + NEW_ROW_WAIT_MS,
+              });
             }}
           />
           {/* Keeps the footer's place after the body, so it sticks to the bottom only while the

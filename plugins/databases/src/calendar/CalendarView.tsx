@@ -25,6 +25,7 @@ import { memo, useState } from "react";
 import type { DragEvent } from "react";
 
 import { useViewContext } from "../context.tsx";
+import { useDragState } from "../drag-state.ts";
 import { notifyError } from "../notify.ts";
 import { usePageScroll } from "../page-scroll.tsx";
 import { rowMenuHandlers, useRowMenu } from "../row-menu.tsx";
@@ -51,7 +52,7 @@ export function CalendarView() {
     definition.properties.find((p) => p.type === "date")) as DatabaseProperty | undefined;
   const mode: CalendarMode = layout.calendarMode ?? "month";
   const [anchor, setAnchor] = useState(todayIso());
-  const [over, setOver] = useState<string | null>(null);
+  const [over, setOver] = useDragState<string>();
   const days = gridDays(anchor, mode);
   const showWeekends = layout.showWeekends ?? true;
   const shownDays = showWeekends ? days : days.filter((_, i) => i % 7 < 5);
