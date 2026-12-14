@@ -72,14 +72,6 @@ export function ChatView({ tab }: ViewProps) {
   return <Chat key={chatId} chatId={chatId} tabId={tab.id} agents={agents} />;
 }
 
-export function ChatTabTitle({ path }: { path: string }) {
-  const agents = useApp().services?.agents;
-  const chats = useObservable(agents?.chats);
-  const chatId = chatIdOf(path);
-  const title = chats?.find((chat) => chat.id === chatId)?.title;
-  return <span className="truncate">{title ?? "Chat"}</span>;
-}
-
 // The title of the page a step names by id, once it is known here.
 function useTitleOf(docId: string | null | undefined): string | null {
   return useQuerySelect(
