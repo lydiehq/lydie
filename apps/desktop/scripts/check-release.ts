@@ -6,10 +6,10 @@
 //   arch's update file with the right size and sha512; every file a channel file lists is
 //   uploaded; app-update.yml in each packaged app names the feed and the channel; each app keeps
 //   only its own platform's and arch's native binaries (scripts/after-pack.ts);
-// - mac: a dmg and a zip per arch with their blockmaps, named "-unsigned" unless --signed;
+// - mac: a dmg and a zip per arch, the zip with its blockmap, named "-unsigned" unless --signed;
 //   `lydie.signed` in each app's package.json, which decides whether the updater installs; the code
 //   signature (valid for every build; with --signed also Developer ID, Gatekeeper and a stapled
-//   notarisation ticket);
+//   notarisation ticket, on the app and on the dmg);
 // - win: an NSIS installer per arch with its blockmap, named "-unsigned" unless --signed;
 // - linux: an AppImage and a .deb per arch; the .deb's desktop entry (lydie.desktop: Exec,
 //   the lydie:// handler, StartupWMClass, category, the New Window action) and icons.
@@ -224,6 +224,29 @@ function checkMacSignature(arch: string) {
   }
 }
 
+// What Gatekeeper says when the downloaded dmg is opened.
+function checkDmgSignature(dmg: string) {
+  const path = join(dist, dmg);
+  if (!existsSync(path)) return;
+  const assessed = run(
+    "spctl",
+    "--assess",
+    "--type",
+    "open",
+    "--context",
+    "context:primary-signature",
+    "-vv",
+    path,
+  );
+  check(assessed.ok, `${dmg}: Gatekeeper rejects it: ${assessed.output}`);
+  check(
+    /Notarized Developer ID/.test(assessed.output),
+    `${dmg}: not notarised: ${assessed.output}`,
+  );
+  const stapled = run("xcrun", "stapler", "validate", path);
+  check(stapled.ok, `${dmg}: no notarisation ticket stapled: ${stapled.output}`);
+}
+
 // The .deb's desktop entry and icons (the AppImage's come from the same generator).
 function checkDebContents(arch: string, deb: string) {
   if (!existsSync(join(dist, deb))) return;
@@ -280,7 +303,8 @@ for (const arch of arches) {
   if (platform === "mac") {
     const zip = `Lydie-${version}-${arch}-mac${suffix}.zip`;
     const dmg = `Lydie-${version}-${arch}${suffix}.dmg`;
-    expectFiles(arch, [zip, `${zip}.blockmap`, dmg, `${dmg}.blockmap`], zip);
+    expectFiles(arch, [zip, `${zip}.blockmap`, dmg], zip);
+    if (signed) checkDmgSignature(dmg);
   } else if (platform === "win") {
     const setup = `Lydie-Setup-${version}-${arch}${suffix}.exe`;
     expectFiles(arch, [setup, `${setup}.blockmap`], setup);

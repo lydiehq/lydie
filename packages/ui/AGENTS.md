@@ -127,7 +127,8 @@ rounded-lg` recipe), Separator, CollaborationCaret + `renderCollaborationCaret`/
   `renderCollaborationSelection`/`useUserColor`.
 - **Identity** (`src/identity`): the shape says what kind of thing it is (a person is a circle,
   a place a squircle), the drawing who it is (people and places get doodles, agents a sparkle,
-  Lydie its mark in its green). `Avatar` (a person: `seed` = their user id; their `image` if they have one (always pass it, lint
+  Lydie its mark in its green). Pictures load through `useImageUrl` (`image-url.ts`: the
+  `ImageLoaderContext` plugin-api provides; without one, as is). `Avatar` (a person: `seed` = their user id; their `image` if they have one (always pass it, lint
   rule `lydie/person-avatar`; plugins draw people with plugin-api's `PersonAvatar`, which finds it),
   else `ScribbleIcon` on a circle; takes `style`), `SpaceIcon` (a workspace, teamspace or app:
   its `image` cut to the squircle in SVG if it has one, else `ScribbleIcon` on a squircle;
@@ -209,7 +210,9 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
 - **QrCode** (`src/components/QrCode.tsx`): `value`, `label`, `size`; an `<img>` of an SVG built
   with `uqr`, dark on white in both themes.
 - **PdfViewer** (`src/components/PdfViewer.tsx`, `src/components/pdf/`): `data` (bytes; copied,
-  pdf.js hands its input to the worker), `label`, `initialPage?`. pdf.js (`pdfjs-dist`) loads on
+  pdf.js hands its input to the worker), `label`, `initialPage?`, `height?` (the scrolling box,
+  `data-pdf-scroller`, in pixels; without it the box fits the pages up to 640 px; both are inline
+  styles, so React puts back what a drag of the box changed). pdf.js (`pdfjs-dist`) loads on
   first use (`loadPdfJs`, about 1.7 MB with the worker, its own chunks); the worker is a build file
   (`?url`, declared in `pdf/asset-url.d.ts`), so `worker-src 'self'` covers it and pdf.js 6 needs
   no eval. Pages are stacked in a box of at most 640 px, each drawn to a canvas when within 600 px
@@ -217,8 +220,10 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
   leaves that range gives its canvas's pixels back (width 0, its room kept), so a long PDF holds
   only the pages near the viewport. `initialPage` is applied once per document and page, not again
   on a resize. A page counter
-  shows for more than one page. No text layer yet (LYD-474, highlights). `pageFromFragment("page=3")`
-  reads Obsidian's `#page=N`. Test ids: `pdf-viewer` (`data-pages`), `pdf-page` (`data-page`,
+  shows for more than one page. No text layer yet (LYD-474, highlights). The embed's fragment is Obsidian's:
+  `pageFromFragment` reads `#page=N`, `heightFromFragment` `#height=N`, joined by `&`
+  (`page=3&height=400`), and `withPdfHeight(fragment, height | null)` writes the height, keeping
+  the rest as written (null when nothing is left). Test ids: `pdf-viewer` (`data-pages`), `pdf-page` (`data-page`,
   `data-drawn` once drawn).
 - **Settings** (`src/layout/Settings.tsx`): SettingsSections, SettingsSection, SettingsCard,
   SettingsRow, SettingsCardHeader, SettingsCardBlock, SettingsCardEmpty, SettingsListItem (whole

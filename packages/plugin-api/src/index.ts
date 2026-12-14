@@ -13,6 +13,9 @@ export * from "./page-icon.tsx";
 export * from "./person-avatar.tsx";
 export * from "./sheets.ts";
 export * from "./attachments.ts";
+export * from "./images.ts";
+// The `src` for an image from content (see images.ts).
+export { useImageUrl } from "@lydie/ui";
 export * from "./prefetch.ts";
 export * from "./page-link.tsx";
 export * from "./doc-picker-item.tsx";

@@ -36,7 +36,8 @@ export function contentSecurityPolicy(options: CspOptions): string {
     `script-src ${script.join(" ")}`,
     // ProseMirror and react-aria set inline style attributes.
     "style-src 'self' 'unsafe-inline'",
-    // Images in documents may point anywhere on the web.
+    // Folder and browser workspaces load images in pages from anywhere; cloud workspaces and share
+    // pages narrow this to the API's image proxy (src/image-policy.ts).
     "img-src 'self' data: blob: https:",
     "font-src 'self' data:",
     "media-src 'self' blob: https:",

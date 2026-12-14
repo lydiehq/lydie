@@ -287,8 +287,15 @@ async function collectionProperties(ctx: MutationContext, id: string) {
   return dbs(ctx.tx).properties(id);
 }
 
+// Names may be 200 characters, keys 128: room is left for the number that makes one unique.
 function uniqueKey(wanted: string, taken: ReadonlySet<string>): string {
-  const base = wanted.trim().replace(/^(file|formula|note|this)\./, "") || "property";
+  const base =
+    wanted
+      .trim()
+      .replace(/^(file|formula|note|this)\./, "")
+      .slice(0, 120)
+      .replace(/[\uD800-\uDBFF]$/, "")
+      .trim() || "property";
   if (!taken.has(base)) return base;
   for (let n = 2; ; n++) if (!taken.has(`${base} ${n}`)) return `${base} ${n}`;
 }

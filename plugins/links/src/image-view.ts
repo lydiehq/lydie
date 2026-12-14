@@ -1,8 +1,9 @@
-// Markdown images (`![alt](src)`) in the editor. A src that names an attachment by id
-// (`attachment:<id>`, or an API attachment URL, as agents and hosted bodies write them) is shown
-// through the attachment's URL; any other src is used as is. `![[file.png]]` embeds by name are
+// Markdown images (`![alt](src)`) in the editor, shown through `loadImageUrl`: an attachment by id
+// (`attachment:<id>`, or an API attachment URL, as agents and hosted bodies write them) through
+// its file, a remote image through the cloud's image proxy. `![[file.png]]` embeds by name are
 // EmbedBlock's.
-import { attachmentIdIn, loadAttachmentUrl } from "@lydie/plugin-api";
+import { loadImageUrl } from "@lydie/plugin-api";
+import type { BackendAttachments } from "@lydie/plugin-api";
 import {
   Extension,
   Plugin,
@@ -14,19 +15,13 @@ import type { ProseMirrorNode } from "@lydie/plugin-api/editor";
 
 import { imageResizeGrips } from "./image-resize.ts";
 
-type Resolve = (attachmentId: string) => Promise<string | null>;
-
-// What an image shows for `src`: the src itself, or the attachment to resolve.
-export function imageSource(src: string): { url: string } | { attachmentId: string } {
-  const attachmentId = attachmentIdIn(src);
-  return attachmentId ? { attachmentId } : { url: src };
-}
+type Images = Pick<BackendAttachments, "url" | "remoteImageUrl">;
 
 // `resize`: what the grip on the image's edge calls with the new width (null: its own size).
 // Without it (a read-only editor) there is no grip.
 export function imageNodeView(
   node: ProseMirrorNode,
-  resolve: Resolve,
+  images: Images,
   resize?: (width: number | null) => void,
 ) {
   const frame = document.createElement("div");
@@ -48,13 +43,8 @@ export function imageNodeView(
     shown = src;
     cancel();
     cancel = () => {};
-    const source = imageSource(src);
-    if ("url" in source) {
-      img.src = source.url;
-      return;
-    }
     img.removeAttribute("src");
-    cancel = loadAttachmentUrl(resolve, source.attachmentId, (url) => {
+    cancel = loadImageUrl(images, src, (url) => {
       if (url) img.src = url;
     });
   };
@@ -74,7 +64,7 @@ export function imageNodeView(
   };
 }
 
-export function attachmentImages(resolve: Resolve) {
+export function attachmentImages(images: Images) {
   return Extension.create({
     name: "attachmentImages",
     addProseMirrorPlugins() {
@@ -86,7 +76,7 @@ export function attachmentImages(resolve: Resolve) {
               image: (node, view, getPos) =>
                 imageNodeView(
                   node,
-                  resolve,
+                  images,
                   view.editable
                     ? (width) => {
                         const pos = getPos();

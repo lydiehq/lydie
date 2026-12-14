@@ -27,6 +27,7 @@ const session = createSession({
   baseUrl: API_URL,
   secrets: platform.secrets,
   version: LYDIE_VERSION,
+  client: `web/${version}`, // the app's package.json version; "desktop/…" in the desktop app
 });
 const scopes = createScopePreference(platform.secrets); // or a localStorage-backed KeyValueStorage
 const choice = await scopes.choose(await session.restore(), { kind: "local", workspaceId: null });

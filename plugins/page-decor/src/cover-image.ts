@@ -2,8 +2,10 @@
 import {
   type AppApi,
   attachmentRefusal,
+  type BackendAttachments,
   contentTypeOfFile,
   describeSkippedFiles,
+  loadImageUrl,
 } from "@lydie/plugin-api";
 
 // What browsers draw. Not HEIC: only Safari does.
@@ -69,7 +71,10 @@ export function coverLink(text: string): string | null {
 }
 
 // Whether the link shows as an image here: pages, missing files and sites that refuse do not.
-export function isImageLink(url: string): Promise<boolean> {
+export function isImageLink(
+  url: string,
+  attachments: Pick<BackendAttachments, "url" | "remoteImageUrl">,
+): Promise<boolean> {
   return new Promise((resolve) => {
     const image = new Image();
     const done = (shown: boolean) => {
@@ -80,6 +85,9 @@ export function isImageLink(url: string): Promise<boolean> {
     const timer = setTimeout(() => done(false), LINK_TIMEOUT);
     image.onload = () => done(true);
     image.onerror = () => done(false);
-    image.src = url;
+    loadImageUrl(attachments, url, (src) => {
+      if (src) image.src = src;
+      else done(false);
+    });
   });
 }

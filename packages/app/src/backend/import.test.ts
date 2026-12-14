@@ -289,6 +289,42 @@ test("embeds collections a title cannot name by id, and sets a collection's temp
   expect(tasks?.database.config.templateIds).toEqual([weekly]);
 });
 
+test("cuts names longer than a collection takes instead of stopping", async () => {
+  const backend = await open();
+  const [books, review, dune] = Array.from({ length: 3 }, newImportId) as [string, string, string];
+  const long = `${"Name ".repeat(60)}end`;
+  const result = await runImport(
+    { backend, workspace: backend.info },
+    {
+      rootTitle: "Notion",
+      pages: [
+        {
+          id: books,
+          parentId: null,
+          title: "Books",
+          markdown: "",
+          database: {
+            titleName: long,
+            properties: [{ id: review, name: `Review ${long}`, type: "text" }],
+          },
+        },
+        { id: dune, parentId: books, title: "Dune", markdown: "", values: { [review]: "Good" } },
+      ],
+      files: [],
+      warnings: [],
+    },
+  );
+  expect(result).toMatchObject({ databases: 1, warnings: [], stopped: false });
+  const [database] = await backend.query("database.get", { id: books });
+  // 200 characters, less the space the first one would end with.
+  expect(database!.properties.map((p) => p.name)).toEqual([
+    "Name ".repeat(40).trimEnd(),
+    `Review ${"Name ".repeat(38)}Nam`,
+  ]);
+  const [row] = await backend.query("doc.get", { id: dune });
+  expect(Object.values(row!.document.properties ?? {})).toEqual(["Good"]);
+});
+
 test("stops between steps, keeping what was written", async () => {
   const backend = await open();
   const controller = new AbortController();

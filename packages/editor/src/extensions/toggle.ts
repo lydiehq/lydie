@@ -7,6 +7,7 @@ import { Plugin, PluginKey, Selection, TextSelection } from "@tiptap/pm/state";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 
 import type { CalloutAttrs } from "./callout";
+import { indentIntoToggle, outdentFromToggle } from "./toggle-indent";
 import { canTurnRangeInto, isToggle, TOGGLE_KIND, turnInto, turnIntoTargets } from "./turn-into";
 import type { TurnIntoType } from "./turn-into";
 
@@ -57,8 +58,9 @@ function after(state: EditorState, toggle: { node: ProseMirrorNode; pos: number 
   return Selection.findFrom(state.doc.resolve(end), 1, true);
 }
 
-// Enter in a toggle's line, as Notion: an empty toggle becomes text; a closed toggle starts the
-// next toggle (or, after a toggle heading, a paragraph) with the text after the caret; an open one
+// Enter in a toggle's line, as Notion: an empty toggle becomes text; at the start of the line the
+// whole toggle moves down below an empty paragraph; otherwise a closed toggle starts the next
+// toggle (or, after a toggle heading, a paragraph) with the text after the caret, and an open one
 // carries on inside (the default split).
 function enter(state: EditorState): Transaction | null {
   const { selection, schema } = state;
@@ -75,6 +77,16 @@ function enter(state: EditorState): Transaction | null {
       schema.nodes.paragraph!.create(),
     );
     return tr.setSelection(TextSelection.create(tr.doc, toggle.pos + 1)).scrollIntoView();
+  }
+  if (line.content.size > 0 && $from.parentOffset === 0) {
+    const empty = schema.nodes.paragraph!.create();
+    const $toggle = state.doc.resolve(toggle.pos);
+    const index = $toggle.index();
+    if (!$toggle.parent.canReplaceWith(index, index, empty.type)) return null;
+    const tr = state.tr.insert(toggle.pos, empty);
+    return tr
+      .setSelection(TextSelection.create(tr.doc, $from.pos + empty.nodeSize))
+      .scrollIntoView();
   }
   if (!closed(toggle.node)) return null;
   const rest = line.content.cut($from.parentOffset);
@@ -160,6 +172,8 @@ export const Toggle = Extension.create({
       Backspace: run(backspace),
       ArrowDown: skip(true),
       ArrowRight: skip(false),
+      Tab: run(indentIntoToggle),
+      "Shift-Tab": run(outdentFromToggle),
     };
   },
 

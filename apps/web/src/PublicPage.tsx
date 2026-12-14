@@ -18,6 +18,7 @@ import { useEffect, useState } from "react";
 import type { CSSProperties, FormEvent, MouseEvent } from "react";
 
 import { apiUrl, webBase } from "./hosted.ts";
+import { restrictImages } from "./image-policy.ts";
 
 function parse(pathname: string): { token: string; pageId: string | null } {
   const rest = pathname.slice(webBase().length).replace(/^\/+/, "");
@@ -28,6 +29,7 @@ function parse(pathname: string): { token: string; pageId: string | null } {
 const passwordKey = (token: string) => `lydie:share-password:${token}`;
 
 export function PublicPage() {
+  useEffect(() => restrictImages(document, apiUrl()), []);
   const [location, setLocation] = useState(() => parse(window.location.pathname));
   const [password, setPassword] = useState<string | null>(() =>
     sessionStorage.getItem(passwordKey(location.token)),

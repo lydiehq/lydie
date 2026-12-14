@@ -485,7 +485,10 @@ then one draft release).
   resolved release is the same on every OS; electron-updater adds the OS part to the channel.
 - Signing: with `CSC_LINK` the Mac build uses the hardened runtime, `build/entitlements.mac.plist`
   and notarises (APPLE_API_* required); without it, ad-hoc and every Mac artifact name ends in
-  `-unsigned`. Windows is unsigned (`-unsigned`) until `WIN_SIGNED=true` (RELEASING.md, "Signing
+  `-unsigned`. The dmg is signed too, then notarised and stapled by the release
+  workflow after packaging; it is left out of the channel file (`writeUpdateInfo: false`), since
+  stapling changes it and Mac updates only use the zip. The Mac job may run 6 hours: Apple's
+  notarisation took more than 90 minutes for the team's first submissions. Windows is unsigned (`-unsigned`) until `WIN_SIGNED=true` (RELEASING.md, "Signing
   on Windows"). Linux packages are not signed.
 - Which builds install updates: `extraMetadata` writes `lydie: { signed }` into the packaged
   package.json, and `updateMethod` (update-feed.ts) reads it on macOS only. Windows builds and the

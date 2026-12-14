@@ -186,7 +186,13 @@ const config: Configuration = {
     notarize: hasCertificate,
     artifactName: `Lydie-\${version}-\${arch}-mac${unsigned}.\${ext}`,
   },
-  dmg: { artifactName: `Lydie-\${version}-\${arch}${unsigned}.\${ext}` },
+  // The dmg is signed here and notarised and stapled by the release workflow afterwards, which
+  // changes its bytes: it stays out of the channel file, where the updater only needs the zip.
+  dmg: {
+    artifactName: `Lydie-\${version}-\${arch}${unsigned}.\${ext}`,
+    sign: hasCertificate,
+    writeUpdateInfo: false,
+  },
   win: {
     ...(existsSync(iconPng) ? { icon: iconPng } : {}),
     target: [{ target: "nsis", arch: ["x64", "arm64"] }],

@@ -52,6 +52,7 @@ import type {
 } from "@lydie/sync";
 import { z } from "zod";
 
+import { version } from "../../package.json";
 import { DEEP_LINK_SCHEME } from "../shared/bootstrap.ts";
 import type { ServiceImplementation, ServiceRegistry } from "./services.ts";
 import type { ListenForReturn, ReturnListener, ReturnOutcome } from "./sign-in-return.ts";
@@ -182,6 +183,9 @@ export async function nodeFetch(input: string, init: RequestInit = {}): Promise<
 // trusted origins, which a sign-in or two-step verification with an Origin must come from.
 export const APP_ORIGIN = `${DEEP_LINK_SCHEME}://`;
 
+// Sent as `Lydie-Client`, so the core can refuse a build too old for it.
+export const DESKTOP_CLIENT = `desktop/${version}`;
+
 // The User-Agent names the app in the core's list of signed-in devices ("Lydie desktop app on
 // macOS").
 export function asDesktopApp(fetch: typeof nodeFetch): typeof nodeFetch {
@@ -238,6 +242,7 @@ export class HostedManager {
       baseUrl: options.apiUrl,
       secrets: options.secrets,
       version: LYDIE_VERSION,
+      client: DESKTOP_CLIENT,
       fetch: options.fetch ?? asDesktopApp(nodeFetch),
     });
     this.kv = options.kv ?? createFileKv(join(options.dataDir, "account.json"));
@@ -516,6 +521,7 @@ export class HostedManager {
         dismissRejected: (ids) => parts.sync.dismissRejected(ids),
       },
       remoteSearch: parts.search,
+      resolveRemoteImage: parts.images,
       ...(parts.sync.attachments
         ? {
             resolveRemoteUrl: (id: string) =>

@@ -1,3 +1,5 @@
+import { loadImageUrl } from "@lydie/plugin-api";
+import type { BackendAttachments } from "@lydie/plugin-api";
 // MDX components, shown as what they are (experimental). The document is not touched: a component
 // tag stays a raw block and a module line stays a paragraph, exactly as the file has them. This
 // only draws over them: a tag pair becomes a titled frame around its blocks, a self-closing tag
@@ -142,7 +144,10 @@ function containerHeader(
   return header;
 }
 
+type Images = Pick<BackendAttachments, "url" | "remoteImageUrl">;
+
 function leafCard(
+  pictureSource: Images,
   region: Extract<Region, { kind: "leaf" }>,
   known: ReadonlyMap<string, string>,
   shown: boolean,
@@ -159,7 +164,9 @@ function leafCard(
   const caption = prop(region.tag, "alt", "title", "caption", "label");
   for (const picture of pictures.slice(0, 1)) {
     const img = el("img", "block max-h-96 w-full bg-gray-950/5 object-contain");
-    img.src = picture.url;
+    loadImageUrl(pictureSource, picture.url, (url) => {
+      if (url) img.src = url;
+    });
     img.alt = caption ?? "";
     img.loading = "lazy";
     card.append(img);
@@ -274,7 +281,7 @@ function addsMdx(tr: Transaction): boolean {
   return false;
 }
 
-function build(doc: ProseMirrorNode, source: ReadonlySet<number>): DecorationSet {
+function build(pictures: Images, doc: ProseMirrorNode, source: ReadonlySet<number>): DecorationSet {
   // Cheap way out for documents with no MDX in them, which is nearly all of them.
   let any = false;
   doc.forEach((node) => {
@@ -325,7 +332,7 @@ function build(doc: ProseMirrorNode, source: ReadonlySet<number>): DecorationSet
       const id = region.block.from;
       const shown = source.has(id);
       widget(id, `leaf:${id}:${shown}:${region.block.text}`, (d) =>
-        leafCard(region, known, shown, d),
+        leafCard(pictures, region, known, shown, d),
       );
       if (!shown) hide(region.block);
     }
@@ -333,35 +340,36 @@ function build(doc: ProseMirrorNode, source: ReadonlySet<number>): DecorationSet
   return DecorationSet.create(doc, out);
 }
 
-export const MdxComponents = Extension.create({
-  name: "mdxComponents",
-  addProseMirrorPlugins() {
-    return [
-      new Plugin<State>({
-        key,
-        state: {
-          init: (_config, state: EditorState) => ({
-            source: new Set<number>(),
-            decorations: build(state.doc, new Set()),
-          }),
-          apply(tr: Transaction, value: State): State {
-            const meta = tr.getMeta(key) as { toggle: number } | undefined;
-            if (!tr.docChanged && !meta) return value;
-            // What is shown as source stays so while the text around it changes.
-            const source = new Set([...value.source].map((pos) => tr.mapping.map(pos, -1)));
-            if (meta) {
-              if (source.has(meta.toggle)) source.delete(meta.toggle);
-              else source.add(meta.toggle);
-            } else if (value.decorations === DecorationSet.empty && !addsMdx(tr)) {
-              return { source, decorations: DecorationSet.empty };
-            }
-            return { source, decorations: build(tr.doc, source) };
+export const mdxComponents = (pictures: Images) =>
+  Extension.create({
+    name: "mdxComponents",
+    addProseMirrorPlugins() {
+      return [
+        new Plugin<State>({
+          key,
+          state: {
+            init: (_config, state: EditorState) => ({
+              source: new Set<number>(),
+              decorations: build(pictures, state.doc, new Set()),
+            }),
+            apply(tr: Transaction, value: State): State {
+              const meta = tr.getMeta(key) as { toggle: number } | undefined;
+              if (!tr.docChanged && !meta) return value;
+              // What is shown as source stays so while the text around it changes.
+              const source = new Set([...value.source].map((pos) => tr.mapping.map(pos, -1)));
+              if (meta) {
+                if (source.has(meta.toggle)) source.delete(meta.toggle);
+                else source.add(meta.toggle);
+              } else if (value.decorations === DecorationSet.empty && !addsMdx(tr)) {
+                return { source, decorations: DecorationSet.empty };
+              }
+              return { source, decorations: build(pictures, tr.doc, source) };
+            },
           },
-        },
-        props: {
-          decorations: (state) => key.getState(state)?.decorations ?? DecorationSet.empty,
-        },
-      }),
-    ];
-  },
-});
+          props: {
+            decorations: (state) => key.getState(state)?.decorations ?? DecorationSet.empty,
+          },
+        }),
+      ];
+    },
+  });

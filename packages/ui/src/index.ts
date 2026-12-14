@@ -68,6 +68,7 @@ export * from "./icon-sets/icon-sets";
 export * from "./icon-sets/SetIcon";
 export * from "./identity/agent-marks";
 export * from "./identity/Avatar";
+export * from "./identity/image-url";
 export * from "./identity/AvatarEditor";
 export * from "./identity/cut";
 export * from "./identity/Doodle";

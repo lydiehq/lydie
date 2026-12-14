@@ -62,9 +62,11 @@ import {
   createHandoff,
   localKv,
   rememberWorkspaceNames,
+  WEB_CLIENT,
   webBase,
 } from "./hosted.ts";
 import type { ProviderReturn } from "./hosted.ts";
+import { restrictImages } from "./image-policy.ts";
 import {
   deleteFolder,
   moveIntoFolder,
@@ -350,6 +352,7 @@ export async function composeBrowser(
     baseUrl: apiUrl(),
     secrets: platform.secrets,
     version: LYDIE_VERSION,
+    client: WEB_CLIENT,
   });
   const scopes = createScopePreference(localKv);
   // Back from signing in with Google: sign in before choosing the scope.
@@ -509,6 +512,7 @@ async function composeHosted(options: {
   providerReturn: ProviderReturn | null;
 }): Promise<Composition> {
   const { platform, session, scope } = options;
+  restrictImages(document, session.api.baseUrl);
   const [{ colourFor, createHostedBackendParts }, blob] = await Promise.all([
     import("./hosted-lazy.ts"),
     createBrowserBlob(),
@@ -554,6 +558,7 @@ async function composeHosted(options: {
       dismissRejected: (ids) => parts.sync.dismissRejected(ids),
     },
     remoteSearch: parts.search,
+    resolveRemoteImage: parts.images,
     ...(parts.sync.attachments
       ? {
           resolveRemoteUrl: (id: string) =>

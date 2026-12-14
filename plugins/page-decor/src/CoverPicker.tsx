@@ -158,6 +158,7 @@ function Upload({ docId, onDone }: { docId: string; onDone: (cover: string) => v
 }
 
 function LinkToImage({ onDone }: { onDone: (cover: string) => void }) {
+  const app = useApp();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -174,7 +175,7 @@ function LinkToImage({ onDone }: { onDone: (cover: string) => void }) {
     if (!url) return setProblem("Paste a link that starts with https://");
     setProblem(null);
     setBusy(true);
-    const shown = await isImageLink(url);
+    const shown = await isImageLink(url, app.backend.attachments);
     // Closed meanwhile: the person moved on.
     if (!live.current) return;
     setBusy(false);

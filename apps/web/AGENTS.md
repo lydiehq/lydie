@@ -341,6 +341,9 @@ anywhere on https, no frames, no form posts. `connect-src` lists the core's orig
 ports, plus the lookup connectors' APIs (`CONNECTOR_ORIGINS`: Open Library, English Wikipedia,
 Wikidata; plugins/connectors). The dev server adds `'unsafe-inline'` scripts (React Refresh's preamble) and `ws:` (HMR).
 A new third-party origin the app fetches from, or a frame, needs the policy changed in both places.
+A cloud workspace (web and desktop) and a share page narrow images further with a policy `<meta>`
+(`image-policy.ts`: `img-src` self, `data:`, `blob:` and the API, whose image proxy serves remote
+images); folder and browser workspaces keep the header's `https:`, since there is no proxy.
 
 ## Tests
 

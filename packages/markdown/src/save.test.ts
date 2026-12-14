@@ -281,21 +281,23 @@ describe("save: verifying only what changed", () => {
     "plain words",
   ];
   const fixtures = join(import.meta.dir, "..", "fixtures", "ofm");
+  const long = Array.from({ length: 120 }, (_, i) =>
+    i % 6 === 0
+      ? `## H ${i}`
+      : i % 6 === 1
+        ? `- a ${i}\n- b ${i}`
+        : i % 6 === 2
+          ? "```js\nx()\n```"
+          : i % 6 === 3
+            ? `> [!note] T\n> body ${i}`
+            : i % 6 === 4
+              ? `![[a${i}]] ![[b${i}]]`
+              : `Text *${i}* [[L${i}]]`,
+  ).join("\n\n");
   const sources = [
     ...readdirSync(fixtures).map((f) => readFileSync(join(fixtures, f), "utf8")),
-    Array.from({ length: 120 }, (_, i) =>
-      i % 6 === 0
-        ? `## H ${i}`
-        : i % 6 === 1
-          ? `- a ${i}\n- b ${i}`
-          : i % 6 === 2
-            ? "```js\nx()\n```"
-            : i % 6 === 3
-              ? `> [!note] T\n> body ${i}`
-              : i % 6 === 4
-                ? `![[a${i}]] ![[b${i}]]`
-                : `Text *${i}* [[L${i}]]`,
-    ).join("\n\n"),
+    long,
+    `---\nup: "[[Top]]"\n---\n${long}`,
   ];
 
   // First attempts that read differently next to an unchanged neighbour: only parsing the

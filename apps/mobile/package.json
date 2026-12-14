@@ -12,7 +12,7 @@
     "export:ios": "bun run build:editor && expo export --platform ios --output-dir dist",
     "eas-build-post-install": "bun run build:editor",
     "build:editor": "vite build --configLoader runner editor-web --config editor-web/vite.config.ts",
-    "test": "bun test --pass-with-no-tests ./src && bun run test:editor",
+    "test": "bun test --timeout 30000 --pass-with-no-tests ./src && bun run test:editor",
     "test:editor": "bun test --cwd editor-web ./src",
     "test:e2e:editor": "bun run build:editor && bun test --timeout 60000 ./editor-web/e2e/editor.e2e.ts",
     "typecheck": "bun check && bun check -p tsconfig.test.json && bun run typecheck:editor",

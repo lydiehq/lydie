@@ -1,11 +1,11 @@
 // Signs in as the packaged app does, with an account that does not exist, and passes only on the
 // core's ordinary refusal: a core that refuses the app itself (not yet deployed with what this
-// build sends) would break every sign-in and sign-up in the release. Then asks it to send a Google
-// sign-in back to where this build listens.
+// build sends, or whose minimum app version is above this one) would break every sign-in and
+// sign-up in the release. Then asks it to send a Google sign-in back to where this build listens.
 import { LYDIE_VERSION } from "@lydie/contract";
 import { createSession, isApiError } from "@lydie/sync";
 
-import { asDesktopApp, nodeFetch } from "../src/main/hosted.ts";
+import { asDesktopApp, DESKTOP_CLIENT, nodeFetch } from "../src/main/hosted.ts";
 import { RETURN_HOST, RETURN_PATH } from "../src/main/sign-in-return.ts";
 
 const EXPECTED = "INVALID_EMAIL_OR_PASSWORD";
@@ -20,6 +20,7 @@ const session = createSession({
     delete: async (key) => void memory.delete(key),
   },
   version: LYDIE_VERSION,
+  client: DESKTOP_CLIENT,
   fetch: asDesktopApp(nodeFetch),
 });
 

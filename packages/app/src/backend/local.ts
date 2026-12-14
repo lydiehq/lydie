@@ -60,6 +60,8 @@ export type LocalBackendOptions = {
   };
   // Hosted mode: a URL for attachment bytes that are not on this device yet.
   resolveRemoteUrl?: (attachmentId: string) => Promise<string | null>;
+  // Hosted mode: the image proxy's URL for a remote image (`Backend.attachments.remoteImageUrl`).
+  resolveRemoteImage?: (url: string) => Promise<string | null>;
   // Hosted mode: full-text search on the server. A device has every page's title but only the
   // bodies of pages opened here, so `doc.search` adds the server's hits after its own.
   remoteSearch?: (
@@ -593,6 +595,7 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
       async read(id) {
         return (await backend.readAttachment(id))?.data ?? null;
       },
+      ...(options.resolveRemoteImage ? { remoteImageUrl: options.resolveRemoteImage } : {}),
     },
     remoteAttachmentUrl: async (id) =>
       options.resolveRemoteUrl ? options.resolveRemoteUrl(id) : null,

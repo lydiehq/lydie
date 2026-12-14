@@ -5,7 +5,7 @@
 
 import type { PropertyConfigInput, PropertyType, PropertyValue } from "@lydie/plugin-api/databases";
 import { inferColumn, parseNumberText } from "@lydie/plugin-api/grid";
-import { importFileRef, newImportId } from "@lydie/plugin-api/import";
+import { importFileRef, importName, newImportId } from "@lydie/plugin-api/import";
 import type { ImportDatabase, ImportProperty } from "@lydie/plugin-api/import";
 
 import { parseNotionDate } from "./dates.ts";
@@ -104,7 +104,7 @@ function options(cells: readonly PropertyCell[], type: PropertyType) {
     }
   }
   const list = [...seen.values()].map((o) => ({
-    name: o.name.slice(0, 200),
+    name: o.name,
     color: (COLORS.has(o.color) ? o.color : "default") as "default",
     ...(status ? { group: statusGroup(o.name) } : {}),
   }));
@@ -112,10 +112,16 @@ function options(cells: readonly PropertyCell[], type: PropertyType) {
   return status ? list.sort((a, b) => GROUPS.indexOf(a.group!) - GROUPS.indexOf(b.group!)) : list;
 }
 
+// Names as the collection keeps them, so a value names the option it has.
 const optionsIn = (cell: PropertyCell, type: PropertyType): Option[] => {
-  if (cell.options.length) return cell.options;
-  if (type === "multiSelect") return splitText(cell);
-  return cell.text ? [{ name: cell.text, color: "default" }] : [];
+  const list = cell.options.length
+    ? cell.options
+    : type === "multiSelect"
+      ? splitText(cell)
+      : cell.text
+        ? [{ name: cell.text, color: "default" }]
+        : [];
+  return list.map((o) => ({ ...o, name: importName(o.name, "") })).filter((o) => o.name);
 };
 
 // A list of options written as text (a CSV, people): its parts.
@@ -351,7 +357,7 @@ export function buildDatabase(input: DatabaseInput, ctx: SchemaContext): BuiltDa
 
     properties.push({
       id,
-      name: column.name.slice(0, 200) || "Property",
+      name: importName(column.name),
       type,
       key: uniqueKey(column.name, keys),
       config,
@@ -399,7 +405,7 @@ function valueOf(
     }
     case "select":
     case "status":
-      return (cell.options[0]?.name ?? text) || undefined;
+      return optionsIn(cell, type)[0]?.name;
     case "multiSelect":
       return optionsIn(cell, type).map((o) => o.name);
     case "date": {

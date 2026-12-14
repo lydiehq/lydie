@@ -95,9 +95,15 @@ Headless:
   kind beside it. `canTurnInto`, `canTurnRangeInto`, `turnIntoTypeOf(node, parent)`,
   `turnIntoTargets(state)` (the selection's blocks; the caret in a list item's, toggle's or
   quote's line stands for it). Commands `turnInto(type, range?)`, `setFold(pos, fold)`. Keys
-  (Notion's): Enter in a closed toggle's line starts the next toggle with the text after the
+  (Notion's): Enter at the start of a toggle's non-empty line moves the whole toggle down below an
+  empty paragraph, caret staying on the line; elsewhere in a closed toggle's line it starts the next toggle with the text after the
   caret (after a toggle heading, a paragraph), in an open one goes on inside it, in an empty
-  toggle turns it into text; Backspace at the line's start unwraps the toggle; ArrowDown/Right at
+  toggle turns it into text; Backspace at the line's start unwraps the toggle; Tab on blocks right
+  after a toggle moves them into it, at the end, and opens it (a toggle nests; a list's first item
+  goes in a list of its kind, joining one the toggle ends with; a later item still nests under the
+  item above), Shift-Tab on blocks under a toggle's line moves them to just after it
+  (`toggle-indent.ts`; the caret, a selection of sibling blocks or a selected block, anywhere in the
+  line; not in code, math or tables, never a row of columns); ArrowDown/Right at
   the end of a closed toggle's line skip its hidden blocks, and a caret that lands in them (arrowing
   up, closing the toggle it is in) goes to the end of the line. A new toggle with nothing under its
   line is closed, one with blocks under it open. The empty line's placeholder is "Toggle". A
@@ -253,7 +259,7 @@ Tab/Shift-Tab nest/lift list and task items or insert/remove a tab (v1 indent ha
 nothing to outdent returns false, so a host extension (or the browser) takes it. On a selected node
 (Escape, a click on an image, the drag handle) Tab never types over it (LYD-378): a list or task
 item indents (Shift-Tab outdents) and stays selected, an inline node gets the tab after it, any
-other block is left alone (Shift-Tab passes to the host); a selected table (all its cells, as
+other block is left alone (Shift-Tab passes to the host) unless a toggle takes it (Toggles, above); a selected table (all its cells, as
 prosemirror-tables makes it) puts the caret in its first cell. Mod-k calls
 `onOpenLink` when there is a selection or a link under the caret, otherwise bubbles up; without
 `onOpenLink` it always bubbles and leaves the selection alone. From a selected inline node (a
@@ -333,7 +339,8 @@ ProseMirror and React here. `schema.test.ts` (proves headless by importing the s
 commands, typed through the input-rule plugin), `extensions/paste-into-line.test.ts` (headings pasted into a
 toggle's, list item's, to-do's or quote's line, through `view.pasteHTML`, which runs the paste
 props), `extensions/indent-handler.test.ts` (Tab and
-Shift-Tab on a selected block of every kind never remove it), `react/LydieEditor.test.tsx` (mount, update,
+Shift-Tab on a selected block of every kind never remove it), `extensions/toggle-indent.test.ts` (Tab into
+and Shift-Tab out of toggles, Notion's Enter-Backspace-Tab flow), `react/LydieEditor.test.tsx` (mount, update,
 controlled content, editable, Yjs, the drag handle after a drop and which block it is on, with
 stubbed block boxes and `posAtCoords`, its `+`), `react/block-handle.test.ts` (headless: what the
 `+` adds where, which blocks a selection drags), `extensions/columns.test.ts` (insert, drop beside, move out,

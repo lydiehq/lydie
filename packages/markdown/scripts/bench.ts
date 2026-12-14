@@ -93,6 +93,17 @@ median(
 );
 median("app: extract of the saved text (cold)", () => extract(saved.source));
 median("app: save + extract", () => extract(save({ original: seedParse, doc: edit1 }).source));
+// The opened text's tree is still in the parse cache, as it is while a document is open: the
+// save carries its links and the extract parses nothing.
+median(
+  "app: save + extract (opened text cached)",
+  () => extract(save({ original: seedParse, doc: edit1 }).source),
+  15,
+  () => {
+    clearParseCache();
+    parse(seedDoc);
+  },
+);
 // 20 saves, each a few more characters typed; per save.
 const SESSION = 20;
 const docs = Array.from({ length: SESSION }, (_, k) => typed(k + 1));
@@ -117,8 +128,14 @@ console.log(`  (session times are for all ${SESSION} saves, each with its extrac
 // A note with frontmatter: the database stores (and the index extracts) the body without it.
 const withFrontmatter = parse(`---\ntitle: Long document\ntags: [bench]\n---\n${seedDoc}`);
 const bodyOf = (source: string) => source.slice(parse(source).body.from);
-median("app: save + extract of the body (frontmatter)", () =>
-  extract(bodyOf(save({ original: withFrontmatter, doc: edit1 }).source)),
+median(
+  "app: save + extract of the body (frontmatter)",
+  () => extract(bodyOf(save({ original: withFrontmatter, doc: edit1 }).source)),
+  15,
+  () => {
+    clearParseCache();
+    parse(withFrontmatter.source);
+  },
 );
 console.log();
 
