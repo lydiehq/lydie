@@ -104,8 +104,9 @@ e2e/                          Playwright-on-Electron tests against the built app
   conflicts, the MCP toggle). Every request has a zod schema in `vaults.ts`; `satisfies` makes a
   method added to either contract fail the type check until it has one.
 - The MCP server of a vault is off until `mcpSetEnabled({ enabled: true })`; its token is in
-  `userData/mcp/`. The MCP SDK (and its HTTP server) is a chunk of its own, loaded when a server
-  first starts (`@lydie/mcp-local` imports it dynamically).
+  `userData/mcp/`. `@lydie/mcp-local`, with the MCP SDK and its HTTP server, is a chunk of its
+  own that `index.ts` imports when the first folder opens: its index exports the server too, so a
+  static import would put the SDK in the entry.
 - The preload wraps the bridged platform in the page's world (`contextBridge.executeInMainWorld`) so
   `windows.state()` and `updater.state()` keep their identity: contextBridge clones every return
   value, which made `useSyncExternalStore` loop (React #185).
@@ -153,7 +154,7 @@ canonical path>/` (`chatsDirectory`, mode 0600): on this device, not in the fold
   extractor are `src/main/hosted-lazy.ts`, imported when a hosted workspace opens or the hand-off
   runs, so the main process does not evaluate them before its first window. With the file bridge
   and the MCP SDK also loaded on first use, `out/main/index.js` went from 1,286 KB to 537 KB
-  (Nov 2026). The entry imports nothing from node_modules but `electron`: the database driver
+  (Nov 2026); 526 KB in Dec 2026, after a static import had brought the SDK back (760 KB). The entry imports nothing from node_modules but `electron`: the database driver
   (`@lydie/store/node`: PowerSync with undici, better-sqlite3's addon) loads with the first
   folder (`vaults.ts`) or hosted workspace (`hosted-lazy.ts`), `@parcel/watcher` with the first
   watch (`watcher.ts`). Before that, those were about 230 files read before the entry ran;
