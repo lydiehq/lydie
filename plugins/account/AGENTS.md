@@ -76,6 +76,10 @@ not apply. Its dialog is rendered by the page, not opened as an overlay, which w
 Settings. "Signed-in devices" lists `authSession.list` (this device first) with sign-out per
 device and for all others.
 
+In the workspace menu a recent folder other than this window's has a "Remove from the list"
+button (`forgetLocalWorkspace`): the folder and its files stay on disk. This browser's own
+workspace has no such action: it is the only copy of its pages.
+
 "New cloud workspace…" creates the workspace with `gettingStarted: true` (the server adds the
 Getting started page); the hand-off does not, since it brings its own pages.
 

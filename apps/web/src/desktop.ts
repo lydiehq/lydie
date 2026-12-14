@@ -151,7 +151,7 @@ export async function desktopAccount(
 ): Promise<AccountApi> {
   const folder = platform.scope.kind === "local" ? platform.scope.folder : null;
   const hosted = info.scope?.kind === "hosted";
-  const [folders, state, details] = await Promise.all([
+  const [recent, state, details] = await Promise.all([
     recentFolders(platform),
     followed(client.request("state", null).then(toState), (set) =>
       client.subscribe("state", null, (next) => set(toState(next))),
@@ -163,6 +163,7 @@ export async function desktopAccount(
         )
       : null,
   ]);
+  let folders = recent;
   const caller = createApiCaller(async (request) =>
     unwrap(await client.request("request", request)),
   );
@@ -223,6 +224,14 @@ export async function desktopAccount(
         name: target.name,
         ...(target.path ? { path: target.path } : {}),
       });
+    },
+    // The open folder stays: this window would have nothing to show.
+    async forgetLocalWorkspace(id) {
+      if (folders.find((f) => f.id === id)?.current) {
+        throw new Error("This folder is open in this window");
+      }
+      await platform.folders.forget(id);
+      folders = folders.filter((f) => f.id !== id);
     },
     openFolder: async () => {
       const picked = await platform.folders.pick({ title: "Open a folder of notes" });

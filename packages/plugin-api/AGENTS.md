@@ -454,7 +454,8 @@ AccountApi { apiUrl, scope, wanted, state: Observable<AccountState>, signIn /* r
   cancelSignInWith(), takeProviderReturn() /* { then, error } once after the web app returns */,
   workspaces(), createWorkspace({ name, gettingStarted? /* the server adds the Getting started page */ }),
   localWorkspaces() /* this browser's, or recent folders (desktop); { id, name, kind, path?, current } */,
-  openLocalWorkspace(id) /* in place of this window */, openFolder: (() => Promise<void>) | null
+  openLocalWorkspace(id) /* in place of this window */, forgetLocalWorkspace?(id) /* a folder off the
+  list, its files untouched; not the one open in this window; desktop only */, openFolder: (() => Promise<void>) | null
   /* pick a folder, in place of this window; null in the browser */, openScope(scope) /* reopens */,
   call(hostedOperationId, input) /* typed by hosted-operations.ts */,
   callContract?(operationId, input) /* a contract operation on the server, not the replica
