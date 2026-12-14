@@ -28,7 +28,7 @@ it("the drop line goes with the drop, and the drop's own edit does not bring it 
   const { view } = editor;
   // happy-dom has no layout: the pointer is always between the two paragraphs.
   const between = editor.state.doc.child(0).nodeSize;
-  view.posAtCoords = () => ({ pos: between, inside: -1 });
+  view.posAtCoords = () => ({ pos: between, inside: -1, affinity: 0 });
   view.coordsAtPos = () => ({ left: 0, right: 0, top: 0, bottom: 10 });
 
   view.dom.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true }));
