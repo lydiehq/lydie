@@ -5,10 +5,12 @@
 // Electron-free; index.ts wires the system events and Touch ID.
 import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { rename, rm, writeFile } from "node:fs/promises";
 
 import type { AppLockState } from "@lydie/platform";
 import { z } from "zod";
+
+import { fileWriter } from "./file-writer.ts";
+import type { FileWriter } from "./file-writer.ts";
 
 const fileSchema = z.object({
   // scrypt of the PIN or password, both base64.
@@ -56,10 +58,11 @@ export class AppLock {
   private retryAt: number | null = null;
   private readonly listeners = new Set<(state: AppLockState) => void>();
   private readonly now: () => number;
-  private writing: Promise<void> = Promise.resolve();
+  private readonly writer: FileWriter;
 
   constructor(private readonly options: AppLockOptions) {
     this.now = options.now ?? Date.now;
+    this.writer = fileWriter(options.file, { mode: 0o600 });
     let raw: unknown = null;
     try {
       raw = JSON.parse(readFileSync(options.file, "utf8"));
@@ -203,17 +206,7 @@ export class AppLock {
   }
 
   private persist(stored: Stored | null): Promise<void> {
-    const file = this.options.file;
-    this.writing = this.writing.then(async () => {
-      if (!stored) {
-        await rm(file, { force: true });
-        return;
-      }
-      const temp = `${file}.tmp`;
-      await writeFile(temp, JSON.stringify(stored), { mode: 0o600 });
-      await rename(temp, file);
-    });
-    return this.writing;
+    return this.writer.write(stored ? JSON.stringify(stored) : null);
   }
 
   private emit() {
