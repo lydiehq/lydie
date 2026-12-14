@@ -33,11 +33,9 @@ authoritative and runs in CI.
   fails on a mutation input key named like a secret (`SECRET_KEY`: credentials, password, token,
   secret, apiKey, also as a suffix) that is neither declared nor allow-listed with a reason.
   Also exported: `inputKeys(schema)`, `undeclaredSecrets(op)`.
-- Generated outputs in `generated/` are committed; regenerate, do not hand-edit. Of the projections
-  only `openapi.json` is committed (`generatedFiles`); MCP tools and CLI commands are built at
-  runtime. Regenerate with
-  `bun --filter=@lydie/contract run generate` (`generate:check` fails on drift). Output is formatted
-  with `bun fmt`.
+- The projections (OpenAPI, MCP tools, CLI commands) are built from the registry at runtime; none
+  is committed. `generated/` holds the templates (`client/scripts/templates.ts`); regenerate, do
+  not hand-edit.
 - Tests: `bun test` (`bun --filter=@lydie/contract run test`).
 
 ## Public API (`src/index.ts`)
@@ -133,7 +131,7 @@ AppliedOperation   // { id, operation, input, actor, sessionId?, workspaceId, cr
 
 // Projections
 toOpenApi(registry) (adds x-lydie-undoable on mutations), toMcpTools(registry) (whoami + the
-registry's tools), toMcpTool, mcpOperations, toCliCommands, toCliCommand, toJsonSchema, generatedFiles
+registry's tools), toMcpTool, mcpOperations, toCliCommands, toCliCommand, toJsonSchema
 ```
 
 `@lydie/contract/files` (`src/files.ts`): what reads or writes YAML, kept out of the main entry
@@ -186,10 +184,11 @@ plus `syntax` (`wikilink`/`markdown`). `@lydie/store` reads old rows correctly.
    for mutations, `undo`.
 2. Add it to `operations` in `src/registry.ts`; add new event types to `eventData` and `LydieEvent` in
    `src/events.ts`.
-3. `bun --filter=@lydie/contract run generate`, then commit `generated/`.
-4. Implement the handler in `@lydie/runtime` (`src/handlers/`), recording inverses with `ctx.inverse`,
+3. Implement the handler in `@lydie/runtime` (`src/handlers/`), recording inverses with `ctx.inverse`,
    and add an undo scenario to `runtime/src/undo.test.ts`. If it needs new data access, extend the ports
    there (as optional members) and implement them in `@lydie/store` and the memory ports.
+4. If the hosted API serves it, regenerate `@lydie/sdk` from the running API
+   (`bun --filter=@lydie/sdk run generate`) and commit the result.
 
 ## Databases
 

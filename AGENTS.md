@@ -72,8 +72,7 @@ version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
 
 - `checks`: `bun install --frozen-lockfile`, then format:check, typecheck, test,
   check:boundaries, check:private (no tracked file names the hosted core or a real home folder;
-  `scripts/check-private.ts`) and check:generated (`generate --check` in `@lydie/contract` and
-  `@lydie/sdk`),
+  `scripts/check-private.ts`) and check:generated (`generate --check` in `@lydie/sdk`),
   then lint and the lint rule tests on Bun canary (see "Lint").
   A pull request runs only the tests its change can reach (`scripts/test-affected.ts`: the
   packages it touches and everything depending on them; a change outside the packages runs all);

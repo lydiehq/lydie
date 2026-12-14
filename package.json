@@ -51,7 +51,7 @@
     "test": "bun test --timeout 30000 ./scripts && bun run --filter='*' test",
     "check:boundaries": "bun scripts/check-boundaries.ts",
     "check:private": "bun scripts/check-private.ts",
-    "check:generated": "bun --filter=@lydie/contract --filter=@lydie/sdk run generate:check",
+    "check:generated": "bun --filter=@lydie/sdk run generate:check",
     "seed": "bun scripts/seed/index.ts",
     "seed:demo": "bun scripts/seed/demo-folder.ts",
     "bench": "bun test ./scripts/bench/store.bench.ts --timeout 600000",
