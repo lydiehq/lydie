@@ -3,6 +3,7 @@ import {
   docPath,
   docPreviewTarget,
   pageLinkProps,
+  snippetParts,
   useApp,
   useHoverPreview,
   useQuery,
@@ -21,21 +22,20 @@ import {
   SearchField,
   SearchIllustration,
 } from "@lydie/plugin-api/ui";
-import { memo, useDeferredValue } from "react";
+import { useDeferredValue } from "react";
 import type { MouseEvent } from "react";
 
 // `<mark>` is the only markup in snippets; render it without innerHTML.
 function Snippet({ text }: { text: string }) {
-  const parts = text.split(/(<mark>.*?<\/mark>)/g);
   return (
     <>
-      {parts.map((part, i) =>
-        part.startsWith("<mark>") ? (
+      {snippetParts(text).map((part, i) =>
+        part.mark ? (
           <mark key={i} className="rounded bg-yellow-100 px-0.5 text-gray-900">
-            {part.slice(6, -7)}
+            {part.text}
           </mark>
         ) : (
-          <span key={i}>{part}</span>
+          <span key={i}>{part.text}</span>
         ),
       )}
     </>
@@ -43,7 +43,7 @@ function Snippet({ text }: { text: string }) {
 }
 
 // A link row: Enter on the highlighted result clicks its link (React Aria), with the keys' modifiers.
-const Result = memo(function Result({ hit }: { hit: SearchHit }) {
+function Result({ hit }: { hit: SearchHit }) {
   const app = useApp();
   const { trigger, preview } = useHoverPreview(docPreviewTarget(hit.id));
   const link = pageLinkProps(app, docPath(hit.id), { title: hit.title });
@@ -73,7 +73,7 @@ const Result = memo(function Result({ hit }: { hit: SearchHit }) {
       </span>
     </AutocompleteItem>
   );
-});
+}
 
 function SearchView({ tab }: ViewProps) {
   const workspace = useWorkspace();

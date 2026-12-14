@@ -2,7 +2,7 @@ import { useApp, useQuery } from "@lydie/plugin-api";
 import { useAccount, useHostedQuery } from "@lydie/plugin-api/hosted";
 import type { HostedApiError, Member, WorkspaceRole } from "@lydie/plugin-api/hosted";
 import { Button, EmptyState, SyncIllustration } from "@lydie/plugin-api/ui";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import type { ReactNode } from "react";
 
 import { membersSignature, onReturn } from "./refresh.ts";
@@ -61,18 +61,15 @@ export function useRefreshOnMemberChange(reload: () => Promise<void>, active = t
   const rows = useQuery("workspace.members", { workspaceId: app.workspace.workspaceId });
   const signature = rows.isLoading ? null : membersSignature(rows.data);
   const seen = useRef<string | null>(null);
-  const latest = useRef(reload);
-  useLayoutEffect(() => {
-    latest.current = reload;
-  });
+  const refresh = useEffectEvent(() => void reload());
   useEffect(() => {
     if (!active || signature === null) return;
-    if (seen.current !== null && seen.current !== signature) void latest.current();
+    if (seen.current !== null && seen.current !== signature) refresh();
     seen.current = signature;
   }, [active, signature]);
   useEffect(() => {
     if (!active) return;
-    return onReturn(() => void latest.current(), { window, document });
+    return onReturn(() => refresh(), { window, document });
   }, [active]);
 }
 

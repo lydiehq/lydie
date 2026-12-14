@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { frecency, parseQuery, rank, recordOpen, withKeys } from "./ranking.ts";
+import { withFindKeys } from "@lydie/plugin-api";
+
+import { frecency, parseQuery, rank, recordOpen } from "./ranking.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
 const docs = [
@@ -27,7 +29,7 @@ describe("quick switcher ranking", () => {
   });
 
   test("candidates with their keys prepared rank the same", () => {
-    const prepared = docs.map(withKeys);
+    const prepared = docs.map(withFindKeys);
     for (const q of ["road", "Road", "qrtrly", "lydie ideas", "work", "zzz", " ideas "])
       expect(rank(prepared, q, {}, 0).map((d) => d.id)).toEqual(
         rank(docs, q, {}, 0).map((d) => d.id),

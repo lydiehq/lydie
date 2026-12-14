@@ -22,6 +22,7 @@ export * from "./doc-picker-item.tsx";
 export * from "./link-style.ts";
 export * from "./keys.ts";
 export * from "./fuzzy.ts";
+export * from "./find.ts";
 export * from "./dates.ts";
 export * from "./format.ts";
 export * from "./paths.ts";

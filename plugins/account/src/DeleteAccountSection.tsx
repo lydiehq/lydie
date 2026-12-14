@@ -1,25 +1,12 @@
 import { useAccount } from "@lydie/plugin-api/hosted";
 import { Button, SettingsCard, SettingsRow, SettingsSection } from "@lydie/plugin-api/ui";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { DeleteAccountDialog } from "./DeleteAccountDialog.tsx";
 
-export function DeleteAccountSection() {
+export function DeleteAccountSection({ hasPassword }: { hasPassword: boolean | null }) {
   const { api, state } = useAccount();
   const [open, setOpen] = useState(false);
-  const [hasPassword, setHasPassword] = useState<boolean | null>(null);
-  const twoFactor = api?.twoFactor ?? null;
-  useEffect(() => {
-    if (!twoFactor) return;
-    let live = true;
-    twoFactor.hasPassword().then(
-      (has) => live && setHasPassword(has),
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [twoFactor]);
   if (!api?.deleteAccount || state.status !== "signed-in") return null;
   const deleteAccount = api.deleteAccount;
   return (
