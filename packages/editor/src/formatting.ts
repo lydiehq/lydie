@@ -36,11 +36,6 @@ function selectedKinds(editor: Editor): (TurnIntoType | null)[] {
   return kinds;
 }
 
-// As Notion, the first block's kind, also when the selection covers blocks of other kinds.
-function activeKind(editor: Editor): TurnIntoType | null {
-  return selectedKinds(editor)[0] ?? null;
-}
-
 // Notion's digits (notion-shortcuts.ts), for the kinds that have one.
 const SHORTCUTS: Partial<Record<TurnIntoType, string>> = {
   paragraph: "Mod-Alt-0",
@@ -61,7 +56,8 @@ export const blockTypeActions: FormattingAction[] = [
     id,
     label,
     ...(SHORTCUTS[id] ? { shortcut: SHORTCUTS[id] } : {}),
-    isActive: (editor) => activeKind(editor) === id,
+    // As Notion, the first block's kind, also when the selection covers blocks of other kinds.
+    isActive: (editor) => selectedKinds(editor)[0] === id,
     run: (editor) => {
       editor.chain().focus().turnInto(id).run();
     },
@@ -116,8 +112,18 @@ export const markActions: FormattingAction[] = [
   },
 ];
 
+// The selection is read once, not once per kind.
+function activeOf(editor: Editor, kinds: (TurnIntoType | null)[]): FormattingAction {
+  const first = kinds[0];
+  return (
+    (first ? blockTypeActions.find((action) => action.id === first) : undefined) ??
+    blockTypeActions.slice(TURN_INTO_OPTIONS.length).find((action) => action.isActive(editor)) ??
+    blockTypeActions[0]!
+  );
+}
+
 export function getActiveBlockType(editor: Editor): FormattingAction {
-  return blockTypeActions.find((action) => action.isActive(editor)) ?? blockTypeActions[0]!;
+  return activeOf(editor, selectedKinds(editor));
 }
 
 // What the block type control is labelled: Notion's "Multiple types" when the selection covers
@@ -125,7 +131,7 @@ export function getActiveBlockType(editor: Editor): FormattingAction {
 export function getBlockTypeLabel(editor: Editor): string {
   const kinds = selectedKinds(editor);
   if (kinds.some((kind) => kind !== kinds[0])) return "Multiple types";
-  return getActiveBlockType(editor).label;
+  return activeOf(editor, kinds).label;
 }
 
 // Applies a link to the selection, or removes it when `href` is empty.
