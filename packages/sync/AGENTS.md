@@ -47,7 +47,10 @@ createSession({ baseUrl, secrets, fetch?, version?, client?, checkTimeoutMs? }):
   // (INVALID_TOKEN when used or expired); changePassword({ currentPassword, newPassword,
   // signOutOthers? }) (INVALID_PASSWORD), and with signOutOthers takes over the new session the
   // server makes. Fakes: test/fake-core.ts (`passwords`, `resetMails`); src/password.test.ts.
-  // load(): the stored token and user, no network (windows open from it); check(): the server's
+  // Every stored session change is ordered with the state; one that finishes after a sign-out or
+  // another sign-in (setImage, two-step changes) changes nothing and rejects.
+  // load(): the stored token and user, no network (windows open from it; a token this session saw
+  // refused stays "expired"); check(): the server's
   // answer (fresh details, or expired) within checkTimeoutMs (CHECK_TIMEOUT_MS, 10 s; offline or
   // slow keeps the session); restore() = load, then check.
   // { state: Observable<SessionState>, api: ApiClient, token(), user(), load(), check(), restore(), signIn({email,password}),
