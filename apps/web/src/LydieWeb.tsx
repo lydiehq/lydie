@@ -11,6 +11,7 @@ import { bootLabel, bootOnce, onBootProgress } from "./boot.ts";
 import { NoWorkspaceError } from "./desktop.ts";
 import { DesktopStart } from "./DesktopStart.tsx";
 import { EMBED, onDatabaseLost, stealDatabase } from "./early.ts";
+import { isNewerDatabaseError, reloadForNewerBuild } from "./newer-build.ts";
 import { reloadAllTabs } from "./reload-tabs.ts";
 import { OtherTabError } from "./single-tab.ts";
 
@@ -60,6 +61,13 @@ export function LydieWeb() {
         if (error instanceof OtherTabError) return setBoot({ state: "other-tab" });
         if (error instanceof NoWorkspaceError) return setBoot({ state: "start", start: error });
         console.error(error);
+        if (isNewerDatabaseError(error) && !getInjectedPlatform()) {
+          setBoot({ state: "loading", label: "Updating Lydie" });
+          void reloadForNewerBuild().then((reloading) => {
+            if (!reloading && !cancelled) setBoot({ state: "error", error });
+          });
+          return;
+        }
         setBoot({ state: "error", error });
       });
     const offLost = onDatabaseLost(() => {
@@ -124,6 +132,19 @@ export function LydieWeb() {
   }
   if (boot_.state === "start") return <DesktopStart start={boot_.start} />;
   if (boot_.state === "error") {
+    if (isNewerDatabaseError(boot_.error) && !getInjectedPlatform()) {
+      return (
+        <div className="flex h-dvh items-center justify-center bg-canvas">
+          <EmptyState
+            title="Lydie has been updated"
+            description="Your notes were last opened by a newer version of Lydie than this tab is running. Reload to get it."
+            action={
+              <Button onPress={() => void reloadForNewerBuild({ force: true })}>Reload</Button>
+            }
+          />
+        </div>
+      );
+    }
     if (isStoreOpenError(boot_.error)) {
       return (
         <Suspense>

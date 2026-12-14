@@ -255,6 +255,10 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   in the last segment) and not a same-origin API (`VITE_LYDIE_API_URL` starting with `/`), and
   `assets/` plus the precached files. The API on its own origin, OAuth and provider returns (pages
   of the app: `/oauth/consent`, `/reset-password`, `?login=`) and everything else are left alone.
+- A database with a newer schema than the page (`StoreVersionError`) means a later build already ran
+  here and this page is an older one from the cache: `src/newer-build.ts` updates the worker and
+  reloads, once a minute at most, then shows "Lydie has been updated" with Reload. Never "update Lydie":
+  a browser cannot.
 - `sw.js` must be served with `max-age=0, must-revalidate` (as the deploy does for everything
   outside `assets/`); hashed assets must stay deployed after a release. To withdraw it, ship a
   `sw.ts` that deletes its caches and calls `self.registration.unregister()`.
