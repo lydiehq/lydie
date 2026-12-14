@@ -18,6 +18,8 @@ src/shared/bootstrap.ts       per-window bootstrap passed to the preload via add
 src/shared/diagnostics-service.ts  contract of the stand-in "diagnostics" service
 src/main/index.ts             entry: single-instance lock, CLI args, protocol, security, windows, deep links
 src/main/launch-args.ts       Electron-free: what a command line asks to open (links, folders, switches)
+src/main/sign-in-return.ts    Electron-free: the listener on 127.0.0.1 a sign-in in the browser comes back to
+src/main/linux-scheme.ts      Electron-free: an AppImage makes itself the lydie:// handler
 src/main/keep-running.ts      Electron-free: staying in the tray without windows, and the tray menu
 src/main/tray.ts              the tray icon (Windows and Linux)
 src/main/spellcheck.ts        Electron-free: the spellchecker's languages on Windows and Linux
@@ -169,6 +171,14 @@ canonical path>/` (`chatsDirectory`, mode 0600): on this device, not in the fold
   through `asDesktopApp`, which sends `Origin: lydie://` (`APP_ORIGIN`, the deep-link scheme, the
   way Better Auth's Electron client names a native app; the core trusts it for sign-in and two-step
   verification) and the `Lydie-Desktop` User-Agent (the device name in the sessions list).
+- Sign in with Google: the app opens the system browser and listens on `127.0.0.1`, on a port
+  the system picks, until that attempt ends (`sign-in-return.ts`, RFC 8252 7.3). The core sends
+  the browser there with a one-time token and the attempt's random state; the listener answers
+  with a page saying how it went, and the window comes forward. Nothing depends on the system
+  knowing the `lydie://` scheme, which a bare AppImage, a sandboxed browser or a dismissed "open
+  this link?" prompt break without the app noticing. Not a server-side hand-over the app polls
+  for: a sign-in link someone was sent would then sign the sender's app in. The deep link is used
+  only when listening fails.
 - `LYDIE_API_URL` overrides the API origin (default: https://api.lydie.co in packaged builds,
   http://localhost:4100 in development).
 
@@ -209,7 +219,8 @@ bun run measure           # S6 baseline against dist/mac-<arch>/Lydie.app (run p
                           # first paint, workspace ready (`lydie:ready`), first sidebar row, memory;
                           # each run opens a new folder of 20 notes (--start-screen: no folder)
 bun run check:core        # signs in to the hosted API as the packaged app does (LYDIE_API_URL, default
-                          # https://api.lydie.co); fails when the core refuses the app itself. The
+                          # https://api.lydie.co) and asks it to send a Google sign-in back to
+                          # where the app listens; fails when the core refuses either. The
                           # release workflow's `core` job, before the draft release
 bun run typecheck
 ```
@@ -217,8 +228,8 @@ bun run typecheck
 Dev ports: web 3000, diagnostic page 5184. Command-line switches: `--open-folder=<path>`,
 `--diagnostics` (unpackaged only), `--new-window` (the Windows jump list's task), a plain folder
 path or `file://` URI (what Explorer's "Open with" and Linux file managers pass; only existing
-directories), `lydie://…` deep links (`lydie://auth/callback` is the return
-of a Google sign-in in the system browser, taken by `HostedManager.takeSignInLink`, never routed to
+directories), `lydie://…` deep links (`lydie://auth/callback` is where a Google sign-in returns
+when the app could not listen, taken by `HostedManager.takeSignInLink`, never routed to
 a window; packaged builds only, where the scheme is registered). macOS delivers links and folders
 in `open-url`/`open-file`; Windows and Linux put them on the command line, at launch and in the
 `second-instance` event's argv (with its working directory), both parsed by `main/launch-args.ts`
@@ -402,7 +413,11 @@ allows https for its own fetches.
   `build/icons/` (sizes of `build/icon.png`, see the config), and a "New Window" action
   (`--new-window`). The AppImage uses electron-builder's static runtime (`toolsets.appimage`):
   it needs no libfuse2, and its `AppRun` adds `--no-sandbox` only where Chromium's sandbox cannot
-  work (an AppImage cannot carry the setuid helper). The .deb installs to
+  work (an AppImage cannot carry the setuid helper). Nothing installs an AppImage's desktop
+  entry, so at every start it writes `~/.local/share/applications/lydie-url-handler.desktop`
+  (hidden, `Exec` this AppImage's path from `$APPIMAGE`) and makes it the `lydie://` handler with
+  `xdg-mime` (`linux-scheme.ts`); the smoke test checks it. A path with a `%` is left alone: GLib
+  cannot start one. The .deb installs to
   `/opt/Lydie` with electron-builder's AppArmor profile (Ubuntu 24.04 restricts the user
   namespaces Chromium's sandbox needs).
 - Flatpak (`flatpak/`, app id `co.lydie.Lydie`; not on Flathub yet, where the manifest would live
