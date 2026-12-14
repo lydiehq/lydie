@@ -6,6 +6,8 @@ import type { PutTransport } from "./attachments.ts";
 import { createCollab } from "./collab/collab.ts";
 import type { Collab, CollabUser } from "./collab/collab.ts";
 import type { YjsPersistence } from "./collab/persistence.ts";
+import { createHostedSearch } from "./search.ts";
+import type { HostedSearch } from "./search.ts";
 import { createSession, hostedDatabaseName } from "./session.ts";
 import type { Session, SessionUser, WindowScope } from "./session.ts";
 import { createHostedSync, toBackendStatus } from "./sync.ts";
@@ -63,6 +65,8 @@ export type HostedParts<R> = {
   readonly runtime: R;
   readonly sync: HostedSync;
   readonly collab: Collab | null;
+  // Full-text search on the server, for the pages whose bodies are not on this device.
+  readonly search: HostedSearch;
   readonly status: Observable<SyncStatus>;
   // Plugs into `Backend.status` (`{ get, subscribe }` with the plugin API's `BackendStatus`).
   readonly backendStatus: {
@@ -217,6 +221,7 @@ export async function createHostedBackendParts<R>(
     runtime,
     sync,
     collab,
+    search: createHostedSearch(session.api),
     status: sync.status,
     backendStatus: {
       get() {

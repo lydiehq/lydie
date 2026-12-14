@@ -30,6 +30,7 @@ async function openLocal(
   extra: {
     status?: StatusOverride;
     resolveRemoteUrl?: (id: string) => Promise<string | null>;
+    remoteSearch?: Parameters<typeof createLocalBackend>[0]["remoteSearch"];
     exports?: Exports;
   } = {},
 ) {
@@ -542,6 +543,81 @@ describe("hosted seams", () => {
       expect(await backend.attachments.url(attachment.id)).toBe(
         `https://files.example/${attachment.id}`,
       );
+    });
+  }
+});
+
+describe("hosted search", () => {
+  const hit = (id: string, title: string) => ({
+    id,
+    title,
+    snippet: `… the <mark>brown</mark> fox …`,
+    score: -0.5,
+  });
+
+  for (const [kind, open] of [
+    ["local", openLocal],
+    ["remote", openRemote],
+  ] as const) {
+    test(`${kind}: the server finds pages whose text is not on this device`, async () => {
+      const asked: unknown[] = [];
+      let server: ReturnType<typeof hit>[] = [];
+      const backend = await open({
+        remoteSearch: async (input) => {
+          asked.push(input);
+          return server;
+        },
+      });
+      const here = await backend.ops.doc.create({
+        workspaceId: WS,
+        title: "Here",
+        markdown: "The quick brown fox",
+      });
+      // Only titles: as a page in a cloud workspace that was never opened on this device.
+      const elsewhere = await backend.ops.doc.create({ workspaceId: WS, title: "Plans" });
+      const trashed = await backend.ops.doc.create({ workspaceId: WS, title: "Old" });
+      await backend.ops.doc.delete({ id: trashed.id });
+      server = [
+        hit(elsewhere.id, "Plans (an older title)"),
+        hit(here.id, "Here"),
+        hit(trashed.id, "Old"),
+        hit("01973200-0000-0000-0000-0000000000ff", "Not synced down yet"),
+      ];
+
+      const live = await waitFor(
+        backend.live("doc.search", { workspaceId: WS, text: " brown " }),
+        (s) => s.data.length === 2,
+      );
+      expect(live.data.map((h) => [h.id, h.title])).toEqual([
+        [here.id, "Here"],
+        [elsewhere.id, "Plans"],
+      ]);
+      const once = await backend.query("doc.search", { workspaceId: WS, text: "brown", limit: 5 });
+      expect(once.map((h) => h.id)).toEqual([here.id, elsewhere.id]);
+      expect(asked).toEqual([
+        { workspaceId: WS, query: "brown", limit: 20 },
+        { workspaceId: WS, query: "brown", limit: 5 },
+      ]);
+    });
+
+    test(`${kind}: offline, search shows what this device has`, async () => {
+      const backend = await open({
+        remoteSearch: async () => {
+          throw new Error("offline");
+        },
+      });
+      const here = await backend.ops.doc.create({
+        workspaceId: WS,
+        title: "Here",
+        markdown: "The quick brown fox",
+      });
+      const live = await waitFor(
+        backend.live("doc.search", { workspaceId: WS, text: "brown" }),
+        (s) => s.data.length === 1,
+      );
+      expect(live.data[0]!.id).toBe(here.id);
+      const once = await backend.query("doc.search", { workspaceId: WS, text: "brown" });
+      expect(once.map((h) => h.id)).toEqual([here.id]);
     });
   }
 });

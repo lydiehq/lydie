@@ -553,6 +553,7 @@ async function composeHosted(options: {
       subscribe: (listener) => parts.backendStatus.subscribe(listener),
       dismissRejected: (ids) => parts.sync.dismissRejected(ids),
     },
+    remoteSearch: parts.search,
     ...(parts.sync.attachments
       ? {
           resolveRemoteUrl: (id: string) =>
