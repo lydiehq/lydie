@@ -1,12 +1,13 @@
 // Small JSON state in userData: recent folders, the last workspace and window bounds. Written
 // atomically and debounced.
 import { readFileSync } from "node:fs";
-import { mkdir, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
 
 import { uuidsForUlids } from "@lydie/contract";
 import type { RecentFolder } from "@lydie/platform";
 import { z } from "zod";
+
+import { fileWriter } from "./file-writer.ts";
+import type { FileWriter } from "./file-writer.ts";
 
 const boundsSchema = z.object({
   x: z.number(),
@@ -56,9 +57,10 @@ const MAX_BOUNDS = 50;
 export class StateStore {
   private state: AppState;
   private timer: ReturnType<typeof setTimeout> | null = null;
-  private writing: Promise<void> = Promise.resolve();
+  private readonly writer: FileWriter;
 
-  constructor(private readonly file: string) {
+  constructor(file: string) {
+    this.writer = fileWriter(file);
     let raw: unknown = {};
     try {
       raw = JSON.parse(uuidsForUlids(readFileSync(file, "utf8")));
@@ -149,19 +151,14 @@ export class StateStore {
 
   save() {
     if (this.timer) clearTimeout(this.timer);
-    this.timer = setTimeout(() => void this.flush(), 300);
+    this.timer = setTimeout(() => {
+      this.flush().catch((error: unknown) => console.warn("[lydie] could not save state", error));
+    }, 300);
   }
 
   flush(): Promise<void> {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
-    const data = JSON.stringify(this.state, null, 2);
-    this.writing = this.writing.then(async () => {
-      await mkdir(dirname(this.file), { recursive: true });
-      const temp = `${this.file}.tmp`;
-      await writeFile(temp, data);
-      await rename(temp, this.file);
-    });
-    return this.writing;
+    return this.writer.write(JSON.stringify(this.state, null, 2));
   }
 }

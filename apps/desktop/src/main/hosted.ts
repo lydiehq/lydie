@@ -5,10 +5,10 @@
 // Electron-free so it is unit-tested directly.
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import {
   createEventHub,
@@ -54,6 +54,7 @@ import { z } from "zod";
 
 import { version } from "../../package.json";
 import { DEEP_LINK_SCHEME } from "../shared/bootstrap.ts";
+import { fileWriter } from "./file-writer.ts";
 import type { ServiceImplementation, ServiceRegistry } from "./services.ts";
 import type { ListenForReturn, ReturnListener, ReturnOutcome } from "./sign-in-return.ts";
 
@@ -108,18 +109,8 @@ export function createFileKv(file: string): KeyValueStorage & { flush(): Promise
   } catch {
     // first run
   }
-  let writing = Promise.resolve();
-  const persist = () => {
-    const data = JSON.stringify(values);
-    const done = writing.then(async () => {
-      await mkdir(dirname(file), { recursive: true });
-      await writeFile(`${file}.tmp`, data);
-      await rename(`${file}.tmp`, file);
-    });
-    // One failed write must not stop the next ones.
-    writing = done.catch(() => {});
-    return done;
-  };
+  const writer = fileWriter(file);
+  const persist = () => writer.write(JSON.stringify(values));
   return {
     get: async (key) => values[key] ?? null,
     async set(key, value) {
@@ -130,14 +121,7 @@ export function createFileKv(file: string): KeyValueStorage & { flush(): Promise
       delete values[key];
       await persist();
     },
-    // Resolves once no write is pending, including ones queued while waiting.
-    async flush() {
-      let last: Promise<void>;
-      do {
-        last = writing;
-        await last;
-      } while (last !== writing);
-    },
+    flush: () => writer.idle(),
   };
 }
 
