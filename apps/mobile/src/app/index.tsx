@@ -1,7 +1,7 @@
 import * as Haptics from "expo-haptics";
 import { Stack, useRouter } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { FlatList, Platform, StyleSheet, Text } from "react-native";
 
 import { PageRow } from "@/components/PageRow";
@@ -19,13 +19,21 @@ export default function HomeScreen() {
   const { prepare, open } = useOpenPage();
   const [search, setSearch] = useState("");
 
+  // A second tap while the first page is being made would make two.
+  const creating = useRef(false);
   const newPage = () => {
+    if (creating.current) return;
+    creating.current = true;
     void Haptics.selectionAsync();
     const { id, created } = createPage(core);
-    created.then(
-      () => router.push({ pathname: "/d/[id]", params: { id, new: "1" } }),
-      (failure: unknown) => console.error("Creating a page failed", failure),
-    );
+    created
+      .then(
+        () => router.push({ pathname: "/d/[id]", params: { id, new: "1" } }),
+        (failure: unknown) => console.error("Creating a page failed", failure),
+      )
+      .finally(() => {
+        creating.current = false;
+      });
   };
   const newButton = (
     <Stack.Toolbar.Button

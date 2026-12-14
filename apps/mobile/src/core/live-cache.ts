@@ -24,18 +24,22 @@ export function createLiveCache(store: Pick<Store, "live">, lingerMs = LINGER_MS
     const live = store.live(query);
     let readers = 0;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let released = false;
     const release = () => {
       if (timer) clearTimeout(timer);
       timer = null;
-      held.delete(key);
+      if (released) return;
+      released = true;
+      // A later query for the same key may hold it by now.
+      if (held.get(key) === self) held.delete(key);
       void live.close();
     };
     const linger = () => {
       if (timer) clearTimeout(timer);
-      timer = readers === 0 ? setTimeout(release, lingerMs) : null;
+      timer = readers === 0 && !released ? setTimeout(release, lingerMs) : null;
     };
     linger();
-    return {
+    const self: Held = {
       live,
       release,
       entry: {
@@ -52,6 +56,7 @@ export function createLiveCache(store: Pick<Store, "live">, lingerMs = LINGER_MS
         },
       },
     };
+    return self;
   };
 
   return {
