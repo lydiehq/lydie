@@ -117,6 +117,7 @@ export function InstallDialog({ close, props }: { close: () => void; props: unkn
   };
   // A promise chain, not try/catch: the React Compiler skips components with try blocks.
   const add = () => {
+    if (busy) return;
     setBusy(true);
     setError(null);
     if ("local" in choice || "hosted" in choice) {

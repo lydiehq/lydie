@@ -1,4 +1,4 @@
-import { PersonAvatar, useApp } from "@lydie/plugin-api";
+import { PersonAvatar, useApp, useAsyncAction } from "@lydie/plugin-api";
 import { useHostedQuery, useTeamspacesShown } from "@lydie/plugin-api/hosted";
 import type { Invitation, Member, WorkspaceRole } from "@lydie/plugin-api/hosted";
 import {
@@ -47,16 +47,14 @@ function InviteDialog({ close, onInvited }: { close: () => void; onInvited: () =
     shown ? { workspaceId: app.workspace.workspaceId } : null,
   );
   const extra = (teamspaces.data?.teamspaces ?? []).filter((t) => !t.isDefault);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
+  // Enter in a field submits the form too: a second submit while sending is refused.
+  const sending = useAsyncAction(async () => {
     const list = emails
       .split(/[\s,;]+/)
       .map((e) => e.trim())
       .filter(Boolean);
     if (list.length === 0) return;
-    setBusy(true);
     setError(null);
     const failed: string[] = [];
     const teamspaceIds = spaces.length && role !== "guest" ? { teamspaceIds: spaces } : {};
@@ -72,7 +70,6 @@ function InviteDialog({ close, onInvited }: { close: () => void; onInvited: () =
         failed.push(`${email}: ${errorText(e)}`);
       }
     }
-    setBusy(false);
     onInvited();
     if (failed.length) {
       setError(failed.join("\n"));
@@ -84,11 +81,17 @@ function InviteDialog({ close, onInvited }: { close: () => void; onInvited: () =
         list.length === 1 ? `Invitation sent to ${list[0]}` : `${list.length} invitations sent`,
     });
     close();
-  };
+  });
   return (
     <Modal isOpen isDismissable onOpenChange={(open) => !open && close()} size="sm">
       <Dialog aria-label="Invite people" className="p-5">
-        <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-3">
+        <form
+          onSubmit={(event: FormEvent) => {
+            event.preventDefault();
+            void sending.run();
+          }}
+          className="flex flex-col gap-3"
+        >
           <Heading slot="title" className="text-base font-medium text-gray-900">
             Invite people
           </Heading>
@@ -134,7 +137,7 @@ function InviteDialog({ close, onInvited }: { close: () => void; onInvited: () =
             <Button variant="secondary" size="sm" onPress={close}>
               Cancel
             </Button>
-            <Button type="submit" size="sm" isPending={busy}>
+            <Button type="submit" size="sm" isPending={sending.pending}>
               Send invitations
             </Button>
           </div>
@@ -158,7 +161,7 @@ function MemberDetails({
   setMembers: (update: (list: Member[]) => Member[]) => void;
 }) {
   const app = useApp();
-  const run = useRun();
+  const { run, pending } = useRun();
   const shown = useTeamspacesShown();
   const api = app.services!.account!;
   const workspaceId = app.workspace.workspaceId;
@@ -183,6 +186,7 @@ function MemberDetails({
             <Button
               size="sm"
               variant="secondary"
+              isDisabled={pending}
               onPress={async () => {
                 if (
                   !(await app.confirm({
@@ -207,6 +211,7 @@ function MemberDetails({
             <Button
               size="sm"
               variant="destructive"
+              isDisabled={pending}
               onPress={async () => {
                 if (
                   !(await app.confirm({
@@ -239,6 +244,7 @@ function MemberDetails({
             <Select
               aria-label="Role"
               selectedKey={member.role}
+              isDisabled={pending}
               onSelectionChange={async (key) => {
                 const role = key as "admin" | "member" | "guest";
                 if (role === member.role) return;
@@ -267,6 +273,7 @@ function MemberDetails({
         <Button
           size="sm"
           variant="secondary"
+          isDisabled={pending}
           onPress={async () => {
             if (
               !(await app.confirm({
@@ -296,7 +303,7 @@ function MemberDetails({
 
 function Invitations({ canManage }: { canManage: boolean }) {
   const app = useApp();
-  const run = useRun();
+  const { run, pending: running } = useRun();
   const api = app.services!.account!;
   const query = useHostedQuery(
     "invitation.list",
@@ -344,6 +351,7 @@ function Invitations({ canManage }: { canManage: boolean }) {
                 <Button
                   size="xs"
                   variant="ghost"
+                  isDisabled={running}
                   onPress={async () => {
                     if (
                       await run("resend the invitation", () =>
@@ -361,6 +369,7 @@ function Invitations({ canManage }: { canManage: boolean }) {
                   size="xs"
                   variant="ghost"
                   aria-label={`Revoke invitation for ${invitation.email}`}
+                  isDisabled={running}
                   onPress={async () => {
                     drop(invitation.id);
                     if (

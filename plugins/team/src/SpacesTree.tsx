@@ -40,7 +40,9 @@ export function SpacesTree() {
   const roots = useQuery("doc.children", { workspaceId, parentId: null }).data;
   const teamspaces = useQuery("workspace.teamspaces", { workspaceId }).data;
   const shown = teamspacesShown(teamspaces);
-  const [joined, setJoined] = useState<ReadonlySet<string>>(new Set());
+  // Whether the user is in each teamspace, once its members have loaded; absent while loading,
+  // so its pages do not show under "Shared with you" first.
+  const [joined, setJoined] = useState<ReadonlyMap<string, boolean>>(new Map());
   // Collapsed groups are remembered per device, like the folders inside them.
   const collapsedKey = `spaces.collapsed:${workspaceId}`;
   const [collapsed, setCollapsed] = useDeviceSetting<string[]>(collapsedKey, []);
@@ -53,7 +55,7 @@ export function SpacesTree() {
   // private section. A page created a moment ago may not have its owner yet: it is the user's.
   const isShared = useCallback(
     (doc: ChildEntry) => {
-      if (doc.teamspaceId) return !joined.has(doc.teamspaceId);
+      if (doc.teamspaceId) return joined.get(doc.teamspaceId) === false;
       return Boolean(doc.privateOwnerId) && doc.privateOwnerId !== me;
     },
     [joined, me],
@@ -61,7 +63,7 @@ export function SpacesTree() {
 
   const groups: Group[] = [
     ...teamspaces
-      .filter((t) => joined.has(t.id))
+      .filter((t) => joined.get(t.id) === true)
       .map((t) => ({
         key: t.id,
         title: spaceName(t, shown),
@@ -183,17 +185,15 @@ function Membership({
 }: {
   teamspaceId: string;
   me: string | null;
-  report: (update: (joined: ReadonlySet<string>) => ReadonlySet<string>) => void;
+  report: (update: (joined: ReadonlyMap<string, boolean>) => ReadonlyMap<string, boolean>) => void;
 }) {
-  const members = useQuery("teamspace.members", { teamspaceId }).data;
-  const member = Boolean(me && members.some((m) => m.userId === me));
+  const { data: members, isLoading } = useQuery("teamspace.members", { teamspaceId });
+  const member = isLoading ? null : Boolean(me && members.some((m) => m.userId === me));
   useEffect(() => {
+    if (member === null) return;
     report((joined) => {
-      if (joined.has(teamspaceId) === member) return joined;
-      const next = new Set(joined);
-      if (member) next.add(teamspaceId);
-      else next.delete(teamspaceId);
-      return next;
+      if (joined.get(teamspaceId) === member) return joined;
+      return new Map(joined).set(teamspaceId, member);
     });
   }, [teamspaceId, member, report]);
   return null;

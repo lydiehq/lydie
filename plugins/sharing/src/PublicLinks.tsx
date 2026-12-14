@@ -1,4 +1,4 @@
-import { useApp, useQuery } from "@lydie/plugin-api";
+import { useApp, useAsyncAction, useQuery } from "@lydie/plugin-api";
 import { useHostedQuery } from "@lydie/plugin-api/hosted";
 import type { ShareLink } from "@lydie/plugin-api/hosted";
 import {
@@ -11,7 +11,7 @@ import {
   Switch,
   TextField,
 } from "@lydie/plugin-api/ui";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { errorText } from "./errors.ts";
 
@@ -51,6 +51,12 @@ export function PublicLinks({
   const [error, setError] = useState<string | null>(null);
   const [fresh, setFresh] = useState<{ url: string; id: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  // "Copied" for a moment after the last copy; the timer goes with the panel.
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
 
   const status = publicAccess && (
     <p className="flex items-start gap-1.5 text-xs text-gray-600" data-testid="public-status">
@@ -127,10 +133,7 @@ export function PublicLinks({
               size="sm"
               variant="secondary"
               onPress={() =>
-                void navigator.clipboard?.writeText(fresh.url).then(() => {
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 1500);
-                })
+                void navigator.clipboard?.writeText(fresh.url).then(() => setCopied(true))
               }
             >
               {copied ? "Copied" : "Copy link"}
@@ -206,17 +209,20 @@ function LinkRow({ link, reload }: { link: ShareLink; reload: () => Promise<void
   const [editing, setEditing] = useState(false);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const change = async (input: { password?: string | null; expiresAt?: string | null }) => {
-    setError(null);
-    try {
-      await api.call("shareLink.update", { shareLinkId: link.id, ...input });
-      setEditing(false);
-      setPassword("");
-      await reload();
-    } catch (e) {
-      setError(errorText(e));
-    }
-  };
+  // One change to the link at a time.
+  const action = useAsyncAction((fn: () => Promise<void>) => fn());
+  const change = (input: { password?: string | null; expiresAt?: string | null }) =>
+    action.run(async () => {
+      setError(null);
+      try {
+        await api.call("shareLink.update", { shareLinkId: link.id, ...input });
+        setEditing(false);
+        setPassword("");
+        await reload();
+      } catch (e) {
+        setError(errorText(e));
+      }
+    });
   return (
     <div
       className="flex flex-col gap-1 rounded-md border border-gray-950/8 px-2 py-1.5 text-xs"
@@ -241,23 +247,26 @@ function LinkRow({ link, reload }: { link: ShareLink; reload: () => Promise<void
         <Button
           size="xs"
           variant="ghost"
-          onPress={async () => {
-            if (
-              !(await app.confirm({
-                message: "Turn off this link?",
-                detail: "Anyone using it loses access.",
-                confirmLabel: "Turn off",
-                destructive: true,
-              }))
-            )
-              return;
-            try {
-              await api.call("shareLink.revoke", { shareLinkId: link.id });
-              await reload();
-            } catch (e) {
-              setError(errorText(e));
-            }
-          }}
+          isDisabled={action.pending}
+          onPress={() =>
+            void action.run(async () => {
+              if (
+                !(await app.confirm({
+                  message: "Turn off this link?",
+                  detail: "Anyone using it loses access.",
+                  confirmLabel: "Turn off",
+                  destructive: true,
+                }))
+              )
+                return;
+              try {
+                await api.call("shareLink.revoke", { shareLinkId: link.id });
+                await reload();
+              } catch (e) {
+                setError(errorText(e));
+              }
+            })
+          }
         >
           Revoke
         </Button>
@@ -272,11 +281,20 @@ function LinkRow({ link, reload }: { link: ShareLink; reload: () => Promise<void
             size="sm"
             className="grow"
           />
-          <Button size="sm" isDisabled={!password} onPress={() => void change({ password })}>
+          <Button
+            size="sm"
+            isDisabled={!password || action.pending}
+            onPress={() => void change({ password })}
+          >
             Set
           </Button>
           {link.hasPassword && (
-            <Button size="sm" variant="secondary" onPress={() => void change({ password: null })}>
+            <Button
+              size="sm"
+              variant="secondary"
+              isDisabled={action.pending}
+              onPress={() => void change({ password: null })}
+            >
               Remove password
             </Button>
           )}
@@ -284,6 +302,7 @@ function LinkRow({ link, reload }: { link: ShareLink; reload: () => Promise<void
             aria-label="Expiry"
             placeholder="Change expiry"
             size="sm"
+            isDisabled={action.pending}
             onSelectionChange={(key) => void change({ expiresAt: expiresAt(String(key)) })}
           >
             {Object.entries(EXPIRY).map(([id, e]) => (
