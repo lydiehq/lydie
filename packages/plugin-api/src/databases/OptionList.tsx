@@ -110,8 +110,6 @@ function useOptionOps(property: PropertyLike) {
 
 type OptionOps = ReturnType<typeof useOptionOps>;
 
-// ---- One option's parts
-
 // Saved on Enter or when the field loses focus; Escape puts the name back first.
 function OptionName({
   option,
@@ -320,8 +318,6 @@ export function ValueSettings({
     </div>
   );
 }
-
-// ---- The list
 
 type Drop = { group: StatusGroup | undefined; beforeId: string | null };
 

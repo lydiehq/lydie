@@ -29,6 +29,13 @@ src/main/services.ts          ServiceRegistry for main-process services (zod-val
 src/main/vaults.ts            VaultManager (one vault per folder) + backend/vault services routed by window
 src/main/slots.ts             Electron-free: ref-counted vaults and hosted workspaces (shared by windows)
 src/main/agents.ts            Electron-free: the agents service over the window's vault (chats with agents)
+src/main/hosted.ts            Electron-free: HostedManager (session, synced workspaces, account service)
+src/main/hosted-lazy.ts       what hosted workspaces load on first use (sync, collab, extractor)
+src/main/shortcuts.ts         Electron-free: ShortcutRegistry, global shortcuts and quick capture
+src/main/app-lock.ts          Electron-free: the app lock; app-lock-system.ts ties it to the system
+src/main/net-get.ts           Electron-free: `net:get-text`, an https GET for feeds
+src/main/export-dialog.ts     where workspace.export saves a folder's zip
+src/main/diagnostics-service.ts  the stand-in "diagnostics" service
 src/main/windows.ts           WindowManager: one window per scope, bounds, title bar, state events
 src/main/downloads.ts         Electron-free: which `will-download` items are the windows' own `downloads:save`
 src/main/{security,protocol,asset-path,menus,secrets,state-store,measure}.ts
@@ -190,10 +197,12 @@ bun run dev               # web dev server (reused if already on :3000) + electr
 bun run dev:diagnostics   # same, but opens the diagnostic page (also: Developer → Platform Diagnostics)
 bun run build             # builds apps/web and the trackpad addon, then main/preload/diagnostics into out/
 bun run build:native      # the trackpad addon only (macOS; native/build/trackpad.node)
-bun run package           # dmg+zip (mac arm64/x64), nsis (win), AppImage (linux) into dist/
+bun run package           # dmg+zip (mac arm64/x64), nsis (win), AppImage and .deb (linux) into dist/
 bun run package:dir       # unpacked app for the current platform only
 bun run test              # unit tests, bun test ./src (src/**/*.test.ts)
 bun run test:e2e          # trackpad addon + electron-vite build, then bun test ./e2e/*.e2e.ts (playwright-core _electron)
+                          # smoke.e2e.ts: the platform API from the diagnostic page: isolation, file
+                          #   access confined to the folder, IPC, windows
                           # vault.e2e.ts: operations → files, disk → live queries, renames keep ids, MCP
                           # The script first builds apps/web/.e2e/desktop (`build:e2e:desktop`), the
                           # web build the UI tests load (never the stale apps/web/dist):

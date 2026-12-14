@@ -61,8 +61,6 @@ import type { Handlers, MutationContext, QueryContext } from "../runtime.ts";
 import { linkKey } from "../text.ts";
 import { relinkProperties, requireDoc, requireLive, unsupported } from "./doc.ts";
 
-// ---- Lookups
-
 type Tx = DbRead | DbTx;
 
 function dbs(tx: DbTx): DatabasesRead & DatabasesWrite;
@@ -121,7 +119,7 @@ function changed(
   ctx.emit("database.changed", workspaceId, { id, change });
 }
 
-// ---- Ordering of properties and views (fractional keys, like documents)
+// Ordering of properties and views (fractional keys, like documents)
 
 type Placement = {
   afterId?: string | undefined;
@@ -151,8 +149,6 @@ function placeAmong(
   }
   return generateKeyBetween(list.at(-1)?.sortKey ?? null, null);
 }
-
-// ---- Validation
 
 const FILE_KEYS: Partial<Record<PropertyType, string>> = {
   title: "name",
@@ -318,8 +314,6 @@ function takenKeys(
       .map((p) => p.key),
   );
 }
-
-// ---- Row values
 
 type Pending = Map<
   string,
@@ -544,8 +538,6 @@ async function adoptRelation(ctx: MutationContext, p: DatabaseProperty): Promise
   }
 }
 
-// ---- Unique ids (uniqueId properties: "LYD-12")
-
 const wholeNumber = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 
@@ -690,8 +682,6 @@ function localToday(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-// ---- Views
-
 const VIEW_NAMES: Record<ViewType, string> = {
   table: "Table",
   board: "Board",
@@ -732,8 +722,6 @@ function completeView(
   }
   return out;
 }
-
-// ---- setValues
 
 type SetValuesInput = {
   databaseId: string;
@@ -1144,8 +1132,6 @@ async function changePropertyType(
   return { property, converted };
 }
 
-// ---- Handlers
-
 export const databaseHandlers: Handlers<Operations> = {
   async "database.create"(ctx, input) {
     let doc: Document;
@@ -1456,7 +1442,7 @@ export const databaseHandlers: Handlers<Operations> = {
     const def = await definitionOf(ctx.tx, input.databaseId);
     const saved = input.viewId ? resolveView(def.views, input.viewId) : def.views[0];
     const patch = resolveViewConfig(input.view?.config, def.properties);
-    const config = ViewConfig.parse({ ...(saved?.config ?? {}), ...(patch ?? {}) });
+    const config = ViewConfig.parse({ ...saved?.config, ...patch });
     const window = resolveWindow(input.window, def.properties);
     const result = await queryView(ctx, def, config, window, input.today ?? localToday());
     return { ...result, hasMore: hasMore(result, window) };
@@ -2137,7 +2123,7 @@ export const databaseHandlers: Handlers<Operations> = {
     return { restoredIds };
   },
 
-  // ---- Agent-level (composite) operations. References are resolved and checked before any write.
+  // Agent-level (composite) operations. References are resolved and checked before any write.
 
   async "database.writeRows"(ctx, input) {
     const def = await definitionOf(ctx.tx, input.databaseId);
@@ -2438,8 +2424,6 @@ async function setOptions(ctx: MutationContext, p: DatabaseProperty, options: Se
   ctx.inverse("database.updateProperty", { id: p.id, config: p.config });
   changed(ctx, p.workspaceId, p.databaseId, "options");
 }
-
-// ---- Queries
 
 export async function queryView(
   ctx: QueryContext,

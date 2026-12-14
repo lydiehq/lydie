@@ -478,8 +478,6 @@ export function createHost(options: HostOptions): Host {
       confirms.set((list) => [...list, request]);
     });
 
-  // ---- Commands
-
   const pluginCommands = () => contributions.list("command");
 
   const operationCommands = (): (CommandDef & { pluginId: string })[] => {
@@ -583,7 +581,7 @@ export function createHost(options: HostOptions): Host {
   // (the desktop app, the try-out, an embed) their href is the path and every click is the app's.
   let links: HostLinks | null = null;
 
-  // ---- The app, one per plugin
+  // The app, one per plugin
   // Each plugin's app shares these members; storage, services and the permission-bound members
   // are its own (`appFor`).
 
@@ -809,7 +807,7 @@ export function createHost(options: HostOptions): Host {
     },
   };
 
-  // ---- Core commands (layout and history; they are the shell, not features)
+  // Core commands (layout and history; they are the shell, not features)
 
   // The app lock's state, for "Lock Lydie" (shown only while a lock is set up).
   // Null until known; a change heard first wins over the first read's answer.
@@ -1055,7 +1053,7 @@ export function createHost(options: HostOptions): Host {
   }
   for (const command of coreCommands) disposers.push(contributions.add("command", "core", command));
 
-  // ---- Plugins
+  // Plugins
   // Each plugin's registrations are its own list: removed together when the window closes, when
   // `activate` throws and when a plugin that loads later reports that it could not (`ctx.fail`).
 
@@ -1167,7 +1165,7 @@ export function createHost(options: HostOptions): Host {
   syncPool();
   disposers.push(layout.subscribe(syncPool));
 
-  // ---- Documents that go to the trash
+  // Documents that go to the trash
   // Every document a tab of this window shows is watched (one row, no body). When one that was live
   // goes to the trash, from here or elsewhere, its tabs go back, else to its parent, else to a new
   // tab page. A document opened from the trash was never live here, so it stays, with its banner.

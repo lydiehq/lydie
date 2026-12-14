@@ -39,7 +39,7 @@ export function optionIndex(
   return next === -1 ? options.length : next;
 }
 
-// ---- Renames: filters and groups hold option names, as rows do
+// Renames: filters and groups hold option names, as rows do
 
 /** `filter` with the option's new name; the same object when it does not name the option. */
 export function renameOptionInFilter<T extends FilterNode | null>(

@@ -167,7 +167,7 @@ class DropIndicatorView {
   private draw() {
     const { view } = this;
     let kind: "block" | "inline" | "column";
-    let rect: { left: number; right: number; top: number; bottom: number } | null = null;
+    let rect: { left: number; right: number; top: number; bottom: number };
     if (this.side) {
       kind = "column";
       rect = {

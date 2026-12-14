@@ -46,7 +46,7 @@ export interface MenuItemProps extends AriaMenuItemProps {
 }
 
 export function MenuItem({ icon, danger, indicator = "check", ...props }: MenuItemProps) {
-  let textValue =
+  const textValue =
     props.textValue || (typeof props.children === "string" ? props.children : undefined);
   return (
     <AriaMenuItem
@@ -106,7 +106,6 @@ export function MenuSeparator({ className, ...props }: SeparatorProps) {
 
 export interface MenuSectionProps<T> extends AriaMenuSectionProps<T> {
   title?: string;
-  items?: any;
 }
 
 // Without a title: a plain group, e.g. to give part of a menu its own selection mode.

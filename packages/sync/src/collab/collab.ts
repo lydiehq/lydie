@@ -203,7 +203,7 @@ export function createCollab(options: CollabOptions): Collab {
     status.set({ connection, documents });
   };
 
-  // ---- Tokens (15 min; refreshed a minute early, and at once after the server refuses one)
+  // Tokens (15 min; refreshed a minute early, and at once after the server refuses one)
 
   let token: Token | null = null;
   let fetching: Promise<Token> | null = null;
@@ -228,7 +228,7 @@ export function createCollab(options: CollabOptions): Collab {
     return fetching;
   }
 
-  // ---- The shared socket (one websocket multiplexes every open document)
+  // The shared socket (one websocket multiplexes every open document)
 
   let socketAttempt = 0;
   // The backoff between token attempts; `close` ends it early.
@@ -306,8 +306,6 @@ export function createCollab(options: CollabOptions): Collab {
     });
     return socketReady;
   }
-
-  // ---- Per-document state
 
   // `notify`: republish the pool if the document's state changed (callers refreshing every
   // document publish once themselves).

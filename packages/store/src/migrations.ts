@@ -196,10 +196,6 @@ export const MIGRATIONS: readonly Migration[] = [
 
 export const SCHEMA_VERSION = MIGRATIONS.at(-1)!.version;
 
-export async function storedVersion(tx: LockContext): Promise<number> {
-  return versionOf(await readMeta(tx));
-}
-
 function versionOf(meta: StoreMeta): number {
   return Number(meta.values.schema_version ?? 0);
 }

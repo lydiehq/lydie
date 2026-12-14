@@ -710,7 +710,7 @@ function TabBar({
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = tabIds.indexOf(activeTabId ?? "");
-    let next = -1;
+    let next: number;
     if (event.key === "ArrowRight") next = Math.min(index + 1, tabIds.length - 1);
     else if (event.key === "ArrowLeft") next = Math.max(index - 1, 0);
     else if (event.key === "Home") next = 0;

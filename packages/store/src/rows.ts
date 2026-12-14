@@ -322,8 +322,6 @@ export function toActivity(row: Row): Activity {
   };
 }
 
-// ---- Databases
-
 export const DATABASE_COLUMNS =
   "id, workspace_id, config, created_at, updated_at, deleted_at, created_by, updated_by";
 export const PROPERTY_COLUMNS =
@@ -396,7 +394,7 @@ function parseOr<T>(
   return value as T;
 }
 
-// ---- Team and access rows (hosted only)
+// Team and access rows (hosted only)
 
 export function toWorkspace(row: Row): WorkspaceRow {
   return {

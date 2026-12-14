@@ -658,28 +658,35 @@ export const githubConnector: Connector<Settings, Config> = {
     await checkRemote(ctx, url);
     const branch = ctx.settings.branch;
     const dir = await mkdtemp(join(tmpdir(), "lydie-git-"));
-    const git = gitRunner(ctx, dir);
-    await git(["init", "-q", "-b", branch]);
-    await git(["remote", "add", "origin", "--", url]);
-    // Only the folders a publication touches are checked out, and file contents are fetched as
-    // they are needed: a documentation folder of a large site repository takes seconds, not the
-    // whole site. Hosts without partial clone ignore the filter and send everything.
-    await git(["config", "remote.origin.promisor", "true"]);
-    await git(["config", "remote.origin.partialclonefilter", "blob:none"]);
-    await git(["sparse-checkout", "set", preset(config).contentDir, preset(config).assetsDir]);
-    const heads = await git(["ls-remote", "--heads", "--", url, `refs/heads/${branch}`]);
+    let git: Git;
     let head: string | null = null;
-    if (heads.trim()) {
-      await git([
-        "fetch",
-        "-q",
-        "--depth=1",
-        "--filter=blob:none",
-        "origin",
-        `refs/heads/${branch}`,
-      ]);
-      await git(["reset", "-q", "--hard", "FETCH_HEAD"]);
-      head = (await git(["rev-parse", "HEAD"])).trim();
+    // No session to close when opening fails.
+    try {
+      git = gitRunner(ctx, dir);
+      await git(["init", "-q", "-b", branch]);
+      await git(["remote", "add", "origin", "--", url]);
+      // Only the folders a publication touches are checked out, and file contents are fetched as
+      // they are needed: a documentation folder of a large site repository takes seconds, not the
+      // whole site. Hosts without partial clone ignore the filter and send everything.
+      await git(["config", "remote.origin.promisor", "true"]);
+      await git(["config", "remote.origin.partialclonefilter", "blob:none"]);
+      await git(["sparse-checkout", "set", preset(config).contentDir, preset(config).assetsDir]);
+      const heads = await git(["ls-remote", "--heads", "--", url, `refs/heads/${branch}`]);
+      if (heads.trim()) {
+        await git([
+          "fetch",
+          "-q",
+          "--depth=1",
+          "--filter=blob:none",
+          "origin",
+          `refs/heads/${branch}`,
+        ]);
+        await git(["reset", "-q", "--hard", "FETCH_HEAD"]);
+        head = (await git(["rev-parse", "HEAD"])).trim();
+      }
+    } catch (error) {
+      await rm(dir, { recursive: true, force: true });
+      throw error;
     }
 
     const checkedOut = [preset(config).contentDir, preset(config).assetsDir];

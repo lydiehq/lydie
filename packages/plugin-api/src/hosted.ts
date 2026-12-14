@@ -20,8 +20,6 @@ export type Observable<T> = {
   subscribe: (listener: () => void) => () => void;
 };
 
-// ---- Account
-
 export type AccountUser = {
   id: string;
   email: string;
@@ -258,7 +256,7 @@ export type AccountApi = {
   webUrl(path: string): string;
 };
 
-// ---- Collaboration (hosted document bodies)
+// Collaboration (hosted document bodies)
 
 export type CollabDocState = {
   status:
@@ -293,8 +291,6 @@ export type CollabApi = {
   // page the server does not have yet (just created) does not resolve it, so bound the wait.
   prefetch?(documentId: string): void | Promise<void>;
 };
-
-// ---- Host facts
 
 export type PluginInfo = {
   id: string;

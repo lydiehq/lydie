@@ -28,7 +28,7 @@ export function createSchema(mode: StoreMode = "local") {
   const shared = { localOnly: mode === "local" };
   const local = { localOnly: true };
   return new Schema({
-    // ---- Shared with the core (Postgres has the same columns).
+    // Shared with the core (Postgres has the same columns).
     workspaces: new Table(
       {
         name: column.text,
@@ -280,7 +280,7 @@ export function createSchema(mode: StoreMode = "local") {
       { ...shared, indexes: { database: ["database_id", "sort_key"] } },
     ),
 
-    // ---- Device-only.
+    // Device-only.
     // Markdown body per document (id = document id). In local mode a cache of the file; never synced.
     document_bodies: new Table(
       {

@@ -871,7 +871,7 @@ export class Vim {
     const fallback = parent.contentMatchAt($at.indexAfter(-1)).defaultType;
     const plain = fallback?.isTextblock && !fallback.spec.code ? fallback : block.node.type;
     // In a list, the new line is a new item.
-    const item = /Item$/.test(parent.type.name) && parent.firstChild === block.node;
+    const item = parent.type.name.endsWith("Item") && parent.firstChild === block.node;
     const inner = below ? { type: plain } : { type: block.node.type, attrs: block.node.attrs };
     try {
       if (item) tr.split(at, 2, [{ type: parent.type }, inner]);

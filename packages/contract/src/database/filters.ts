@@ -187,8 +187,6 @@ export function toBaseFilterRoot(node: FilterNode, mapping: FilterMapping): Base
   return { and: [out] };
 }
 
-// ---- Reading
-
 export function fromBaseFilter(value: unknown, mapping: FilterMapping): FilterNode | null {
   if (typeof value === "string") return statementNode(value, mapping);
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;

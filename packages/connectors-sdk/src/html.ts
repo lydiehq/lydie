@@ -242,7 +242,8 @@ function render(node: Node, options: RenderOptions): string {
       const target = str(a.target, "");
       const heading = str(a.heading);
       const label = str(a.alias) || (heading ? `${target}#${heading}`.replace(/^#/, "") : target);
-      const href = options.resolveLink?.(target) ?? null;
+      const resolved = options.resolveLink?.(target);
+      const href = resolved ? safeUrl(resolved) : null;
       return href
         ? `<a class="wikilink"${attr("href", href)}>${escapeHtml(label)}</a>`
         : `<span class="wikilink">${escapeHtml(label)}</span>`;
@@ -258,7 +259,8 @@ function render(node: Node, options: RenderOptions): string {
           ? `<p><img${attr("src", imageSrc(src, options))}${attr("alt", target.replace(/\.[^.]+$/, ""))}${attr("width", imageWidth === null ? null : String(imageWidth))} loading="lazy"></p>`
           : `<p><a${attr("href", src)}>${escapeHtml(target)}</a></p>`;
       }
-      const href = options.resolveLink?.(target) ?? null;
+      const resolved = options.resolveLink?.(target);
+      const href = resolved ? safeUrl(resolved) : null;
       const label = escapeHtml(target);
       return `<div class="embed">${href ? `<a${attr("href", href)}>${label}</a>` : label}</div>`;
     }

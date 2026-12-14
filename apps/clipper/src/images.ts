@@ -107,7 +107,7 @@ function safeName(text: string): string {
 // file name, without its extension, which follows the bytes.
 export function imageStem(url: string, prefix: string | undefined, index: number): string {
   if (prefix && safeName(prefix)) return `${safeName(prefix)}-${index + 1}`;
-  let base = "";
+  let base: string;
   try {
     base = decodeURIComponent(new URL(url).pathname.split("/").pop() ?? "");
   } catch {

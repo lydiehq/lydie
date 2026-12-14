@@ -126,7 +126,7 @@ export function editYaml(yaml: string, before: Properties, after: Properties, eo
   out += yaml.slice(cursor);
   const added = Object.keys(after).filter((k) => !seen.has(k));
   if (added.length) {
-    if (out !== "" && !/\n$/.test(out)) out += eol;
+    if (out !== "" && !out.endsWith("\n")) out += eol;
     for (const k of added) out += stringifyPair(k, after[k], eol) + eol;
   }
   return out;
