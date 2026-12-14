@@ -132,7 +132,8 @@ class TableResizeView {
   private readonly handle: HTMLElement;
   private readonly root: HTMLElement;
   private hover: Border | null = null;
-  private dragging = false;
+  // While a pointer drags the bar: drops the drag without writing it.
+  private drag: { cancel: () => void } | null = null;
 
   constructor(private readonly view: EditorView) {
     this.root = view.dom.parentElement ?? view.dom;
@@ -152,17 +153,21 @@ class TableResizeView {
   destroy() {
     this.root.removeEventListener("pointermove", this.onPointerMove);
     this.root.removeEventListener("pointerleave", this.onPointerLeave);
+    this.drag?.cancel();
     this.handle.remove();
   }
 
   update() {
-    if (this.dragging) return;
+    if (this.drag) {
+      if (!this.view.editable) this.drag.cancel();
+      return;
+    }
     if (!this.view.editable || !this.hover?.table.isConnected) return this.hide();
     this.place(this.hover);
   }
 
   private hide() {
-    if (this.dragging) return;
+    if (this.drag) return;
     this.hover = null;
     this.handle.hidden = true;
   }
@@ -170,7 +175,7 @@ class TableResizeView {
   private readonly onPointerLeave = () => this.hide();
 
   private readonly onPointerMove = (event: PointerEvent) => {
-    if (this.dragging || event.buttons !== 0) return;
+    if (this.drag || event.buttons !== 0) return;
     if (!this.view.editable || this.view.dragging) return this.hide();
     if (event.target === this.handle) return;
     const border = this.find(event);
@@ -234,7 +239,6 @@ class TableResizeView {
     );
     const startX = event.clientX;
     let widths: number[] | null = null;
-    this.dragging = true;
     this.handle.dataset.active = "";
     this.handle.setPointerCapture(event.pointerId);
 
@@ -244,13 +248,25 @@ class TableResizeView {
       drawWidths(table, widths);
       this.place(hover);
     };
-    const end = () => {
+    const stop = () => {
       this.handle.removeEventListener("pointermove", move);
       this.handle.removeEventListener("pointerup", end);
       this.handle.removeEventListener("pointercancel", end);
-      this.dragging = false;
+      if (this.handle.hasPointerCapture(event.pointerId))
+        this.handle.releasePointerCapture(event.pointerId);
+      this.drag = null;
       delete this.handle.dataset.active;
+    };
+    const end = () => {
+      stop();
       if (widths) this.commit(table, widths);
+    };
+    this.drag = {
+      cancel: () => {
+        stop();
+        this.hide();
+        tableViews.get(table)?.redraw();
+      },
     };
     this.handle.addEventListener("pointermove", move);
     this.handle.addEventListener("pointerup", end);
@@ -261,7 +277,7 @@ class TableResizeView {
   private commit(table: HTMLTableElement, widths: number[]) {
     const { view } = this;
     if (view.isDestroyed) return;
-    const located = locateTable(view, table);
+    const located = view.editable ? locateTable(view, table) : null;
     if (located?.map.width === widths.length) {
       const tr = setTableColumnWidths(view.state.tr, located.pos, widths);
       if (tr.docChanged) return view.dispatch(tr);

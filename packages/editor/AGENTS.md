@@ -356,7 +356,10 @@ dragging blocks with the handle beside another block:
   move it by `COLUMN_RESIZE_STEP` (2%), Shift by `COLUMN_RESIZE_STEP_LARGE` (10%), Home/End to the
   minimum; Tab/Shift-Tab go to the next/previous gap and past the last/first back into the text;
   Escape returns to the end of the column left of the bar. The presses preview like a drag and
-  are written once, when the bar loses focus: one undo step.
+  are written once, when the bar loses focus: one undo step. The bar is in one mode at a time
+  (hidden, hover, drag, keyboard): a press during a keyboard run writes the run and starts a
+  drag, and an editor that turns read-only during a drag or run writes nothing (also for a
+  table's column border).
 - Narrow (LYD-373): below `STACK_BELOW_REM` (40rem) of the editor's own width (a ResizeObserver on
   the root, so a narrow pane stacks too, not only a phone) the root gets `data-columns="stacked"`
   and editor-content.css stacks every row, as share pages do below a 40rem viewport. Stacked,
