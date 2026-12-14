@@ -5,9 +5,10 @@ import { collaborationLoaded, loadCollaboration } from "@lydie/editor";
 // linger (10 s), which is the window a press has to follow in.
 import { useEffect, useRef } from "react";
 
-import type { Backend, LiveHandle, LiveParams, LiveQueryName } from "./backend.ts";
+import type { Backend, LiveParams, LiveQueryName } from "./backend.ts";
 import { pageRowViewParams } from "./databases/hooks.ts";
 import type { CollabApi } from "./hosted.ts";
+import { settled } from "./live-settled.ts";
 import { useApp, useBackend } from "./react.tsx";
 
 // How long the pointer rests on a row before its page is fetched: crossing the tree fetches nothing.
@@ -23,24 +24,6 @@ function warm<N extends LiveQueryName>(backend: Backend, name: N, params: LivePa
   const handle = backend.live(name, params);
   handle.subscribe(() => {})();
   return handle;
-}
-
-// Nothing when the query has its first result, else a promise for it (the query is held until then).
-function settled<T>(handle: LiveHandle<T>): Waiting {
-  if (!handle.getSnapshot().isLoading) return;
-  return new Promise((resolve) => {
-    let off: (() => void) | null = null;
-    let done = false;
-    const check = () => {
-      if (done || handle.getSnapshot().isLoading) return;
-      done = true;
-      off?.();
-      resolve();
-    };
-    off = handle.subscribe(check);
-    if (done) off();
-    else check();
-  });
 }
 
 function all(parts: Waiting[]): Waiting {
