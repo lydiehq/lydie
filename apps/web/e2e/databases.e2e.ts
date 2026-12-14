@@ -703,6 +703,38 @@ describe("views", () => {
       "board move redone",
     );
 
+    // Columns: drag Done's header before Todo, hide Todo from its menu, show it again in Display.
+    const columnNames = () =>
+      board
+        .locator("[data-group]")
+        .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")).join(", "));
+    await until(async () => (await columnNames()) === "Todo column, Done column", 3000, "columns");
+    const done = board.getByRole("group", { name: "Done column" });
+    await done
+      .getByText("Done", { exact: true })
+      .dragTo(todo, { targetPosition: { x: 10, y: 10 } });
+    await until(
+      async () => (await columnNames()) === "Done column, Todo column",
+      3000,
+      "column moved",
+    );
+    await todo.hover();
+    await todo.getByRole("button", { name: "Options for Todo" }).click();
+    await page.getByRole("menuitem", { name: "Hide column" }).click();
+    await until(async () => (await columnNames()) === "Done column", 3000, "column hidden");
+    await database().getByRole("button", { name: "Display", exact: true }).click();
+    const groupMenu = page.getByTestId("group-menu");
+    expect(await groupMenu.getByRole("button", { name: /Group order/ }).textContent()).toContain(
+      "Manual",
+    );
+    await groupMenu.getByRole("switch", { name: "Show Todo" }).click({ force: true });
+    await closePopover();
+    await until(
+      async () => (await columnNames()) === "Done column, Todo column",
+      3000,
+      "column shown",
+    );
+
     // A calendar view: drag Alpha from today to tomorrow-ish (another day in the grid).
     await database().getByRole("button", { name: "Add a view" }).click();
     await page

@@ -1,7 +1,8 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role, jsx-a11y/interactive-supports-focus, jsx-a11y/no-static-element-interactions, jsx-a11y/no-noninteractive-element-interactions -- columns are labelled groups and drop targets; cards open through their buttons */
 // The board: one column per group (select, status, person, relation, …), optionally sub-grouped
 // (rows of columns) by a second property. Each column loads its own window and grows as it scrolls. Cards drag between
-// columns (setting the grouped value) and within one (manual order); drops paint at once.
+// columns (setting the grouped value) and within one (manual order); drops paint at once. Columns
+// drag by their headers, which writes the view's manual group order.
 import { docPath, PageLink, useApp } from "@lydie/plugin-api";
 import type { OpenMode } from "@lydie/plugin-api";
 import { groupable, OPTION_COLORS, optionFor, useDatabaseView } from "@lydie/plugin-api/databases";
@@ -12,6 +13,11 @@ import {
   Button,
   DotsVerticalRegular,
   EmptyState,
+  Menu,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
+  More1Regular,
   Select,
   SelectItem,
 } from "@lydie/plugin-api/ui";
@@ -21,6 +27,7 @@ import type { DragEvent } from "react";
 import { Card } from "../Card.tsx";
 import { useViewContext } from "../context.tsx";
 import { OBJECT_COVER_HEIGHT } from "../CoverObject.tsx";
+import { moveGroup, showGroup, withOrder } from "../group-order.ts";
 import { usePageScroll } from "../page-scroll.tsx";
 import { rowMenuHandlers, useRowMenu } from "../row-menu.tsx";
 import {
@@ -41,6 +48,11 @@ import { groupLabel, visibleColumns } from "../view-model.ts";
 import { cardLayout, cardRange, firstAbove, spacers } from "./board-layout.ts";
 
 const CARD_MIME = "application/x-lydie-db-card";
+const COLUMN_MIME = "application/x-lydie-db-board-column";
+const COLUMN_LINE_BEFORE = "shadow-[inset_2px_0_0_var(--color-blue-500)]";
+const COLUMN_LINE_AFTER = "shadow-[inset_-2px_0_0_var(--color-blue-500)]";
+const HOVER_ONLY =
+  "opacity-0 group-hover/column:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100";
 const PAGE = 50;
 // A card's height until it has been measured (a title and a line or two), without its cover.
 const CARD_ESTIMATE = 72;
@@ -84,12 +96,40 @@ function withHeights(
 
 type Pending = { row: ViewRow; key: GroupKey; sub: GroupKey; beforeId: string | null };
 
+// Reordering and hiding columns: they write the view's manual group order.
+type ColumnArrange = {
+  // The shown columns on either side (undefined at an end; null is the "no value" column).
+  previous: GroupKey | undefined;
+  next: GroupKey | undefined;
+  only: boolean;
+  move: (key: GroupKey, target: GroupKey, side: "before" | "after") => void;
+  hide: (key: GroupKey) => void;
+};
+
 export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
   const { definition, view, params, updateView } = useViewContext();
   const page = usePageScroll();
   const rowMenu = useRowMenu();
   const groupBy = view.config.groupBy;
   const shape = useDatabaseView(groupBy ? { ...params, window: { offset: 0, limit: 0 } } : null);
+  // Columns hidden for being empty still belong in a manual order made from this one.
+  const hiddenEmpty = !!groupBy && !groupBy.order && !!groupBy.hideEmpty;
+  const everyGroup = useDatabaseView(
+    hiddenEmpty
+      ? {
+          ...params,
+          view: {
+            ...params.view,
+            config: {
+              ...params.view?.config,
+              groupBy: { ...groupBy, hideEmpty: false },
+              subGroupBy: null,
+            },
+          },
+          window: { offset: 0, limit: 0 },
+        }
+      : null,
+  );
   const [pending, setPending] = useState<ReadonlyMap<string, Pending>>(new Map());
   const groupProperty = definition.properties.find((p) => p.id === groupBy?.propertyId);
   const subProperty = definition.properties.find(
@@ -151,6 +191,27 @@ export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
   }
   const laneTotal = (sub: GroupKey) =>
     shape.groups.filter((g) => g.subKey === sub).reduce((n, g) => n + g.count, 0);
+  const base =
+    groupBy.order ??
+    (hiddenEmpty ? (everyGroup.isLoading ? null : everyGroup.groups.map((g) => g.key)) : keys);
+  const arrangeAt = (i: number): ColumnArrange | undefined =>
+    base
+      ? {
+          previous: i > 0 ? keys[i - 1] : undefined,
+          next: i < keys.length - 1 ? keys[i + 1] : undefined,
+          only: keys.length === 1,
+          move: (key, target, side) =>
+            updateView(
+              { groupBy: withOrder(groupBy, moveGroup(base, key, target, side)) },
+              { label: "Move column" },
+            ),
+          hide: (key) =>
+            updateView(
+              { groupBy: withOrder(groupBy, showGroup(base, key, false)) },
+              { label: "Hide column" },
+            ),
+        }
+      : undefined;
 
   return (
     <div
@@ -175,7 +236,7 @@ export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
             </h3>
           )}
           <div className={BOARD_LANE}>
-            {keys.map((key) => {
+            {keys.map((key, i) => {
               const count = counts.get(JSON.stringify([sub, key]));
               if (count === undefined) return null;
               return (
@@ -188,6 +249,7 @@ export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
                   columns={columns}
                   pending={pending}
                   menuOpenId={rowMenu.openId}
+                  arrange={arrangeAt(i)}
                   onMoved={(rowId, p) =>
                     setPending((m) => {
                       const next = new Map(m);
@@ -216,6 +278,7 @@ function BoardColumn({
   pending,
   menuOpenId,
   onMoved,
+  arrange,
 }: {
   groupKey: GroupKey;
   subKey: GroupKey | undefined;
@@ -225,6 +288,8 @@ function BoardColumn({
   pending: ReadonlyMap<string, Pending>;
   menuOpenId: string | null;
   onMoved: (rowId: string, pending: Pending | null) => void;
+  // Absent until the board knows every group (the order a move or hide starts from).
+  arrange: ColumnArrange | undefined;
 }) {
   const ctx = useViewContext();
   const page = usePageScroll();
@@ -232,6 +297,8 @@ function BoardColumn({
   const app = useApp();
   const [limit, setLimit] = useState(PAGE);
   const [dropAt, setDropAt] = useState<number | null>(null);
+  // Which side of this column a dragged column would land on.
+  const [columnSide, setColumnSide] = useState<"before" | "after" | null>(null);
   // The card being dragged from this column, faded in its place.
   const [dragging, setDragging] = useState<string | null>(null);
   useEffect(() => {
@@ -388,8 +455,16 @@ function BoardColumn({
       aria-label={`${label} column`}
       data-group={JSON.stringify(groupKey)}
       data-drop-target={dropAt !== null || undefined}
-      className={`group/column ${BOARD_COLUMN} ${tint} transition-[background-color] duration-150`}
+      className={`group/column ${BOARD_COLUMN} ${tint} transition-[background-color] duration-150 ${columnSide === "before" ? COLUMN_LINE_BEFORE : columnSide === "after" ? COLUMN_LINE_AFTER : ""}`}
       onDragOver={(event) => {
+        if (arrange && event.dataTransfer.types.includes(COLUMN_MIME)) {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+          const box = event.currentTarget.getBoundingClientRect();
+          const side = event.clientX < box.left + box.width / 2 ? "before" : "after";
+          setColumnSide((s) => (s === side ? s : side));
+          return;
+        }
         if (!event.dataTransfer.types.includes(CARD_MIME)) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = "move";
@@ -401,11 +476,28 @@ function BoardColumn({
         // the pointer went) is null in Safari, which would clear the line between cards.
         const box = event.currentTarget.getBoundingClientRect();
         const { clientX: x, clientY: y } = event;
-        if (x <= box.left || x >= box.right || y <= box.top || y >= box.bottom) setDropAt(null);
+        if (x <= box.left || x >= box.right || y <= box.top || y >= box.bottom) {
+          setDropAt(null);
+          setColumnSide(null);
+        }
       }}
-      onDrop={onDrop}
+      onDrop={(event) => {
+        const side = columnSide;
+        setColumnSide(null);
+        const raw = event.dataTransfer.getData(COLUMN_MIME);
+        if (!raw) return onDrop(event);
+        event.preventDefault();
+        if (arrange && side) arrange.move(JSON.parse(raw) as GroupKey, groupKey, side);
+      }}
     >
-      <div className={BOARD_HEADER}>
+      <div
+        className={`${BOARD_HEADER} ${arrange ? "cursor-grab active:cursor-grabbing" : ""}`}
+        draggable={!!arrange}
+        onDragStart={(event) => {
+          event.dataTransfer.setData(COLUMN_MIME, JSON.stringify(groupKey));
+          event.dataTransfer.effectAllowed = "move";
+        }}
+      >
         {option ? (
           <span
             className={`min-w-0 truncate rounded px-1.5 text-xs leading-5 font-medium ${OPTION_COLORS[option.color]}`}
@@ -418,15 +510,52 @@ function BoardColumn({
         <span className="text-xs text-gray-400 tabular-nums" data-testid="column-count">
           {count}
         </span>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={`New in ${label}`}
-          onPress={create}
-          className="ml-auto text-gray-500 opacity-0 group-hover/column:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-        >
-          <AddRegular aria-hidden />
-        </Button>
+        <span className="ml-auto flex items-center">
+          {arrange && (
+            <MenuTrigger>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label={`Options for ${label}`}
+                className={`text-gray-500 ${HOVER_ONLY}`}
+              >
+                <More1Regular aria-hidden />
+              </Button>
+              <Menu placement="bottom end" popoverClassName="min-w-44">
+                <MenuItem
+                  isDisabled={arrange.previous === undefined}
+                  onAction={() =>
+                    arrange.previous !== undefined &&
+                    arrange.move(groupKey, arrange.previous, "before")
+                  }
+                >
+                  Move left
+                </MenuItem>
+                <MenuItem
+                  isDisabled={arrange.next === undefined}
+                  onAction={() =>
+                    arrange.next !== undefined && arrange.move(groupKey, arrange.next, "after")
+                  }
+                >
+                  Move right
+                </MenuItem>
+                <MenuSeparator />
+                <MenuItem isDisabled={arrange.only} onAction={() => arrange.hide(groupKey)}>
+                  Hide column
+                </MenuItem>
+              </Menu>
+            </MenuTrigger>
+          )}
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={`New in ${label}`}
+            onPress={create}
+            className={`text-gray-500 ${HOVER_ONLY}`}
+          >
+            <AddRegular aria-hidden />
+          </Button>
+        </span>
       </div>
       <div
         ref={list}

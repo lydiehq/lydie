@@ -3,7 +3,13 @@
 // setting goes inside Display. It never wraps: beside it the view tabs scroll.
 // Changes to the view are personal until saved (`ViewContext.updateView`); the search is per tab
 // and never saved.
-import { COLORS, groupable, sortable, TypeIcon } from "@lydie/plugin-api/databases";
+import {
+  COLORS,
+  groupable,
+  sortable,
+  TypeIcon,
+  useDatabaseView,
+} from "@lydie/plugin-api/databases";
 import type {
   ChartKind,
   ChartMeasure,
@@ -11,6 +17,7 @@ import type {
   Color,
   DatabaseProperty,
   GroupBy,
+  GroupKey,
   Sort,
 } from "@lydie/plugin-api/databases";
 import {
@@ -40,13 +47,15 @@ import {
 } from "./chart/chart-model.ts";
 import { useDraft, useViewContext } from "./context.tsx";
 import { useFilterUi } from "./filter-ui.tsx";
+import { groupEntries, moveGroup, showGroup, withOrder } from "./group-order.ts";
 import { NewButton } from "./NewButton.tsx";
 import { PopoverButton } from "./ui.tsx";
-import { allColumns, movedColumns, withColumn } from "./view-model.ts";
+import { allColumns, groupLabel, movedColumns, withColumn } from "./view-model.ts";
 import { FilterMenu } from "./ViewChips.tsx";
 
 // Select keys cannot be empty; this one stands for "no property".
 const NONE = "__none";
+const MANUAL = "manual";
 
 // Below this width of the bar (a phone, a narrow panel) Filter and Display show only their icons,
 // with their names as tooltips, so the view tabs beside them keep room; and an open search lies
@@ -361,6 +370,7 @@ function GroupPicker({
   onChange: (value: GroupBy | null) => void;
 }) {
   const property = candidates.find((p) => p.id === value?.propertyId);
+  const automatic = useAutomaticGroups(value);
   return (
     <div className="flex flex-col gap-1">
       <SettingRow label={label}>
@@ -414,13 +424,28 @@ function GroupPicker({
             <Select
               size="sm"
               aria-label="Group order"
-              selectedKey={value.direction}
-              onSelectionChange={(key) => onChange({ ...value, direction: key as "asc" | "desc" })}
+              selectedKey={value.order ? MANUAL : value.direction}
+              onSelectionChange={(key) => {
+                if (key !== MANUAL)
+                  onChange({ ...withOrder(value, null), direction: key as "asc" | "desc" });
+                else if (!value.order && automatic) onChange(withOrder(value, automatic));
+              }}
             >
               <SelectItem id="asc">Ascending</SelectItem>
               <SelectItem id="desc">Descending</SelectItem>
+              <SelectItem id={MANUAL} isDisabled={!automatic}>
+                Manual
+              </SelectItem>
             </Select>
           </SettingRow>
+          {value.order && (
+            <GroupOrderList
+              value={value}
+              property={property}
+              automatic={automatic ?? []}
+              onChange={onChange}
+            />
+          )}
           <Switch
             isSelected={value.hideEmpty ?? false}
             onChange={(hideEmpty) => onChange({ ...value, hideEmpty })}
@@ -428,6 +453,129 @@ function GroupPicker({
             Hide empty groups
           </Switch>
         </>
+      )}
+    </div>
+  );
+}
+
+// Every group the view would show without a manual order, empty ones included (null while loading).
+function useAutomaticGroups(value: GroupBy | null): GroupKey[] | null {
+  const { params } = useViewContext();
+  const shape = useDatabaseView(
+    value
+      ? {
+          ...params,
+          view: {
+            ...params.view,
+            config: {
+              ...params.view?.config,
+              groupBy: { ...withOrder(value, null), hideEmpty: false },
+              subGroupBy: null,
+            },
+          },
+          window: { offset: 0, limit: 0 },
+        }
+      : null,
+  );
+  if (!value || shape.isLoading) return null;
+  return shape.groups.map((g) => g.key);
+}
+
+const GROUP_MIME = "application/x-lydie-db-group";
+
+// The groups of a manual order: drag or move the shown ones, switch any on or off.
+function GroupOrderList({
+  value,
+  property,
+  automatic,
+  onChange,
+}: {
+  value: GroupBy;
+  property: DatabaseProperty;
+  automatic: readonly GroupKey[];
+  onChange: (value: GroupBy) => void;
+}) {
+  const order = value.order ?? [];
+  const entries = groupEntries(value, automatic);
+  const [over, setOver] = useState<string | null>(null);
+  const set = (next: GroupKey[]) => onChange(withOrder(value, next));
+  return (
+    <div className="-mx-2 flex flex-col">
+      <ul aria-label="Groups in this view">
+        {entries.map(({ key, shown }, i) => {
+          const id = JSON.stringify(key);
+          const label = groupLabel(key, property);
+          return (
+            <li
+              key={id}
+              draggable={shown}
+              onDragStart={(event) => event.dataTransfer.setData(GROUP_MIME, id)}
+              onDragOver={(event) => {
+                if (!shown || !event.dataTransfer.types.includes(GROUP_MIME)) return;
+                event.preventDefault();
+                setOver(id);
+              }}
+              onDragLeave={() => setOver(null)}
+              onDrop={(event) => {
+                setOver(null);
+                const raw = event.dataTransfer.getData(GROUP_MIME);
+                if (!raw || !shown) return;
+                event.preventDefault();
+                set(moveGroup(order, JSON.parse(raw) as GroupKey, key, "before"));
+              }}
+              className={`group/property flex items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-gray-950/5 ${over === id ? "shadow-[inset_0_2px_0_var(--color-blue-500)]" : ""}`}
+            >
+              <DotsVerticalRegular
+                aria-hidden
+                className={`size-3.5 rotate-90 text-gray-400 ${shown ? "cursor-grab" : "invisible"}`}
+              />
+              <span className={`min-w-0 flex-1 truncate ${shown ? "" : "text-gray-500"}`}>
+                {label}
+              </span>
+              {shown && (
+                <span className="flex opacity-0 group-focus-within/property:opacity-100">
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={`Move ${label} up`}
+                    isDisabled={i === 0}
+                    onPress={() => set(moveGroup(order, key, order[i - 1]!, "before"))}
+                    className="text-gray-500"
+                  >
+                    <UpRegular aria-hidden />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={`Move ${label} down`}
+                    isDisabled={i === order.length - 1}
+                    onPress={() => set(moveGroup(order, key, order[i + 1]!, "after"))}
+                    className="text-gray-500"
+                  >
+                    <DownRegular aria-hidden />
+                  </Button>
+                </span>
+              )}
+              <Switch
+                aria-label={`Show ${label}`}
+                isSelected={shown}
+                // A board without columns would leave nothing to drop a card on.
+                isDisabled={shown && order.length === 1}
+                onChange={(next) => set(showGroup(order, key, next))}
+              />
+            </li>
+          );
+        })}
+      </ul>
+      {entries.some((e) => !e.shown) && (
+        <Button
+          variant="ghost"
+          size="sm"
+          onPress={() => set(entries.map((e) => e.key))}
+          className="self-start"
+        >
+          Show all
+        </Button>
       )}
     </div>
   );
