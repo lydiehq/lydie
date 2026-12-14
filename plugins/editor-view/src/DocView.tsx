@@ -60,6 +60,7 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, KeyboardEvent, RefObject } from "react";
 
+import { BodySaver } from "./body-save.ts";
 import { Breadcrumbs } from "./Breadcrumbs.tsx";
 import { BubbleMenu } from "./BubbleMenu.tsx";
 import { ConflictBanner, EXTERNAL, useFileSession } from "./file-session.tsx";
@@ -638,7 +639,6 @@ function DocEditor({
   // went out; an echo is not someone else's change (taking it would reset the content and the
   // selection under the user's hands).
   const ours = useRef<string[]>([markdown]);
-  const dirty = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const editorRef = useRef<Editor | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -664,41 +664,41 @@ function DocEditor({
   const scroller = useRef<HTMLDivElement>(null);
   const scrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Folder vaults in Electron: edits go through the file bridge's session (LYD-196).
-  const file = useFileSession(id, editorRef, dirty, !binding);
+  const [saver] = useState(() => new BodySaver());
+  const file = useFileSession(id, editorRef, () => saver.unsaved, !binding);
   const [dismissedConflict, setDismissedConflict] = useState<string | null>(null);
 
-  const save = () => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    if (binding) return;
+  const write = (): Promise<void> | null => {
+    if (binding) return null;
     const editor = editorRef.current;
-    if (!editor || editor.isDestroyed || !dirty.current || !parsed.current) return;
-    dirty.current = false;
-    if (file.active) {
-      // Main has the document through the session's block patches: nothing to serialise here.
-      void file.save().catch((error: unknown) => {
-        app.notify({
-          title: "Could not save",
-          description: (error as Error).message,
-          kind: "error",
-        });
-      });
-      return;
-    }
+    if (!editor || editor.isDestroyed || !parsed.current) return null;
+    // Main has the document through the session's block patches: nothing to serialise here.
+    if (file.active) return file.save();
     const next = app.editor.toMarkdown(parsed.current, editor.state.doc);
-    if (next === lastSaved.current) return;
-    lastSaved.current = next;
+    if (next === lastSaved.current) return null;
     // The next save splices into this text, so it re-serialises only what changes from here on.
     // The save parsed it to verify it: this finds that parse (its content is never read).
     parsed.current = app.editor.fromMarkdown(next);
     ours.current = [...ours.current.slice(-9), next];
-    void ops.doc.updateBody({ id, markdown: next }, { history: false }).catch((error: unknown) => {
-      app.notify({ title: "Could not save", description: (error as Error).message, kind: "error" });
+    return ops.doc.updateBody({ id, markdown: next }, { history: false }).then(() => {
+      lastSaved.current = next;
     });
+  };
+  const save = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    void saver.flush();
   };
   const saveRef = useRef(save);
   const fileRef = useRef(file);
   useLayoutEffect(() => {
+    saver.connect(write, (error) =>
+      app.notify({
+        title: "Could not save",
+        description: error instanceof Error ? error.message : String(error),
+        kind: "error",
+      }),
+    );
     saveRef.current = save;
     fileRef.current = file;
   });
@@ -711,13 +711,14 @@ function DocEditor({
     // With a file session, changes on disk arrive as steps instead; a collaborative editor has
     // the Yjs document as its content.
     if (live || file.active || !active) return;
-    if (markdown === lastSaved.current || dirty.current) return;
+    if (markdown === lastSaved.current || saver.unsaved) return;
     if (ours.current.includes(markdown)) return;
+    saver.reset();
     lastSaved.current = markdown;
     ours.current = [markdown];
     parsed.current = app.editor.fromMarkdown(markdown);
     setContent(parsed.current.content);
-  }, [markdown, app, file.active, live, active]);
+  }, [markdown, app, file.active, live, active, saver]);
 
   useEffect(() => {
     const flush = () => saveRef.current();
@@ -751,7 +752,7 @@ function DocEditor({
       if (!transaction.docChanged) return;
       fileRef.current.track(transaction);
       if (transaction.getMeta(EXTERNAL)) return;
-      dirty.current = true;
+      saver.edit();
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => saveRef.current(), SAVE_DELAY);
     });
@@ -1071,6 +1072,16 @@ function TitleField({
   // What was typed since the last rename; null when it is written.
   const pending = useRef<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latest = useRef({ title, value, mounted: true });
+  useLayoutEffect(() => {
+    latest.current = { title, value, mounted: true };
+  });
+  useEffect(
+    () => () => {
+      latest.current.mounted = false;
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!focused.current) setValue(shown(title));
@@ -1094,13 +1105,18 @@ function TitleField({
     }
     void ops.doc
       .rename({ id, title: trimmed }, { coalesce: `title:${id}`, label: "Rename document" })
-      .catch((error: unknown) =>
+      .catch((error: unknown) => {
         app.notify({
           title: "Could not rename",
           description: error instanceof Error ? error.message : String(error),
           kind: "error",
-        }),
-      )
+        });
+        // Back to the stored title, unless typing has moved on since.
+        const now = latest.current;
+        if (now.mounted && pending.current === null && cleanTitle(now.value) === trimmed) {
+          setValue(shown(now.title));
+        }
+      })
       .finally(() => clearTitleDraft(id, trimmed));
   };
   const flushRef = useRef(flush);

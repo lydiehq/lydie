@@ -7,7 +7,7 @@ import type { DocumentSession, FileConflictInfo } from "@lydie/plugin-api";
 import { Mapping, Step } from "@lydie/plugin-api/editor";
 import type { Editor, ProseMirrorNode, Transaction } from "@lydie/plugin-api/editor";
 import { Button, StatusBanner } from "@lydie/plugin-api/ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { SessionLog } from "./session-log.ts";
@@ -76,73 +76,178 @@ export function patchFrom(sent: Sent, doc: ProseMirrorNode) {
 export type FileSession = {
   // Saves go to the file through the session.
   active: boolean;
-  // Saves the editor's document (`doc`, its JSON, is only used once the editor is gone).
+  // Saves the editor's document (`doc`, its JSON, is only used once the editor is gone). Rejects
+  // when nothing was written.
   save(doc?: unknown): Promise<void>;
   // Called for every editor transaction that changed the document.
   track(tr: Transaction): void;
   conflict: FileConflictInfo | null;
 };
 
+// One opened session. Closing waits for the saves on their way (and for any save started in the
+// same tick, as the editor's flush on unmount is), so the last edits reach the file.
+export class OpenFile {
+  private log = new SessionLog();
+  // Resolves when the next steps event has been applied (a stale save waits for it).
+  private applied: (() => void)[] = [];
+  private updateTimer: ReturnType<typeof setTimeout> | null = null;
+  private sent: Sent | null = null;
+  // Updates and saves sent, and saves not answered yet: a save's seq is known only then, so
+  // updates sent meanwhile carry the whole document.
+  private sends = 0;
+  private saving = 0;
+  private saves = new Set<Promise<void>>();
+  private phase: "open" | "closing" | "closed" = "open";
+  private closed: Promise<void> | null = null;
+  private readonly off: () => void;
+
+  constructor(
+    private readonly session: DocumentSession,
+    private readonly editor: () => Editor | null,
+    private readonly unsaved: () => boolean,
+    onConflict: (conflict: FileConflictInfo) => void,
+    private readonly staleWait = 1000,
+  ) {
+    this.off = session.subscribe((event) => {
+      if (this.phase === "closed") return;
+      if (event.type === "steps") this.steps(event.steps, event.basedOn);
+      else if (event.type === "conflict") onConflict(event.conflict);
+    });
+  }
+
+  private steps(json: readonly unknown[], basedOn: number | null | undefined) {
+    // Main applied these to its copy: it is no longer what was sent.
+    this.sent = null;
+    const editor = this.editor();
+    if (!editor) return;
+    const { steps, applied } = applyExternalSteps(editor, json, this.log.since(basedOn));
+    this.log.prune(basedOn);
+    this.log.remote(steps, applied);
+    // Main's copy lacks the edits mapped onto the merge (and the version it now has): send it,
+    // tagged with this event's version by the session.
+    queueMicrotask(() => {
+      if (!editor.isDestroyed && this.phase !== "closed") {
+        const doc = editor.state.doc;
+        const seq = this.session.update(doc.toJSON());
+        this.sends++;
+        this.log.update(seq);
+        this.sent = { seq, doc };
+      }
+      for (const resolve of this.applied.splice(0)) resolve();
+    });
+  }
+
+  save(doc?: unknown): Promise<void> {
+    if (this.phase === "closed") return Promise.reject(new Error("The note was closed"));
+    const run = this.saveLoop(doc);
+    this.saves.add(run);
+    run.then(
+      () => this.saves.delete(run),
+      () => this.saves.delete(run),
+    );
+    return run;
+  }
+
+  private async saveLoop(doc?: unknown): Promise<void> {
+    if (this.updateTimer) clearTimeout(this.updateTimer);
+    let whole = false;
+    // Stale: main sent steps this document lacks; apply them (they are on the way) and save the
+    // result instead. A patch main could not apply goes again as the whole document, at once.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const live = this.editor()?.state.doc ?? null;
+      if (!live && (attempt > 0 || doc === undefined)) {
+        throw new Error("The editor closed before the note was saved");
+      }
+      const patch = live && this.sent && !whole ? patchFrom(this.sent, live) : null;
+      const setSeq = this.log.update(-1);
+      const mark = ++this.sends;
+      this.saving++;
+      const result = await this.session.save(patch ?? live?.toJSON() ?? doc).finally(() => {
+        this.saving--;
+      });
+      setSeq(result.seq);
+      if (!result.stale) {
+        if (live && this.sends === mark) this.sent = { seq: result.seq, doc: live };
+        this.log.saved(result.seq);
+        return;
+      }
+      this.sent = null;
+      if (patch) {
+        whole = true;
+        continue;
+      }
+      whole = false;
+      await new Promise<void>((resolve) => {
+        this.applied.push(resolve);
+        setTimeout(resolve, this.staleWait);
+      });
+    }
+    throw new Error("The file kept changing on disk");
+  }
+
+  track(tr: Transaction) {
+    if (this.phase === "closed" || tr.getMeta(EXTERNAL)) return;
+    this.log.local(tr.mapping);
+    if (this.updateTimer) clearTimeout(this.updateTimer);
+    if (this.phase !== "open") return;
+    this.updateTimer = setTimeout(() => {
+      this.updateTimer = null;
+      const editor = this.editor();
+      if (!editor || this.phase !== "open" || !this.unsaved()) return;
+      const doc = editor.state.doc;
+      const patch = this.sent && this.saving === 0 ? patchFrom(this.sent, doc) : null;
+      const seq = this.session.update(patch ?? doc.toJSON());
+      this.sends++;
+      this.log.update(seq);
+      this.sent = { seq, doc };
+    }, UPDATE_DELAY);
+  }
+
+  close(): Promise<void> {
+    if (this.closed) return this.closed;
+    this.phase = "closing";
+    if (this.updateTimer) clearTimeout(this.updateTimer);
+    this.closed = (async () => {
+      await Promise.resolve();
+      while (this.saves.size > 0) await Promise.allSettled([...this.saves]);
+      this.phase = "closed";
+      this.off();
+      this.session.close();
+      for (const resolve of this.applied.splice(0)) resolve();
+    })();
+    return this.closed;
+  }
+}
+
 export function useFileSession(
   id: string,
   editorRef: RefObject<Editor | null>,
-  dirty: RefObject<boolean>,
+  unsaved: () => boolean,
   enabled: boolean,
 ): FileSession {
   const backend = useBackend();
   const documents = enabled ? backend.documents : undefined;
-  const [session, setSession] = useState<DocumentSession | null>(null);
+  const [open, setOpen] = useState<OpenFile | null>(null);
   const [conflict, setConflict] = useState<FileConflictInfo | null>(null);
-  const log = useRef(new SessionLog());
-  // Resolves when the next steps event has been applied (a stale save waits for it).
-  const applied = useRef<(() => void)[]>([]);
-  const updateTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const sent = useRef<Sent | null>(null);
-  // Updates and saves sent, and saves not answered yet: a save's seq is known only then, so
-  // updates sent meanwhile carry the whole document.
-  const sends = useRef(0);
-  const saving = useRef(0);
+  const unsavedRef = useRef(unsaved);
+  useLayoutEffect(() => {
+    unsavedRef.current = unsaved;
+  });
 
   useEffect(() => {
     if (!documents) return;
     let live = true;
-    let opened: DocumentSession | null = null;
-    let off = () => {};
+    let opened: OpenFile | null = null;
+    const editor = () => {
+      const e = editorRef.current;
+      return e && !e.isDestroyed ? e : null;
+    };
     void documents
       .open(id)
       .then((s) => {
-        opened = s;
         if (!live) return s.close();
-        log.current = new SessionLog();
-        sent.current = null;
-        off = s.subscribe((event) => {
-          const editor = editorRef.current;
-          if (event.type === "steps") {
-            // Main applied these to its copy: it is no longer what was sent.
-            sent.current = null;
-            if (!editor || editor.isDestroyed) return;
-            const { steps, applied: done } = applyExternalSteps(
-              editor,
-              event.steps,
-              log.current.since(event.basedOn),
-            );
-            log.current.prune(event.basedOn);
-            log.current.remote(steps, done);
-            // Main's copy lacks the edits mapped onto the merge (and the version it now has):
-            // send it, tagged with this event's version by the session.
-            queueMicrotask(() => {
-              if (!editor.isDestroyed) {
-                const doc = editor.state.doc;
-                const seq = s.update(doc.toJSON());
-                sends.current++;
-                log.current.update(seq);
-                sent.current = { seq, doc };
-              }
-              for (const resolve of applied.current.splice(0)) resolve();
-            });
-          } else if (event.type === "conflict") setConflict(event.conflict);
-        });
-        setSession(s);
+        opened = new OpenFile(s, editor, () => unsavedRef.current(), setConflict);
+        setOpen(opened);
       })
       // No file for this document (or no folder): the editor saves through doc.updateBody.
       .catch(() => {});
@@ -150,71 +255,23 @@ export function useFileSession(
       .conflicts()
       .then((list) => {
         const mine = list.find((c) => c.id === id);
-        if (live && mine) setConflict(mine);
+        // A conflict event that came first is newer than this list.
+        if (live && mine) setConflict((current) => current ?? mine);
       })
       .catch(() => {});
     return () => {
       live = false;
-      off();
-      opened?.close();
-      if (updateTimer.current) clearTimeout(updateTimer.current);
-      setSession(null);
+      void opened?.close();
+      setOpen(null);
+      setConflict(null);
     };
   }, [documents, id, editorRef]);
 
   return {
-    active: session !== null,
+    active: open !== null,
     conflict,
-    async save(doc) {
-      if (!session) return;
-      if (updateTimer.current) clearTimeout(updateTimer.current);
-      let whole = false;
-      // Stale: main sent steps this document lacks; apply them (they are on the way) and save the
-      // result instead. A patch main could not apply goes again as the whole document, at once.
-      for (let attempt = 0; attempt < 4; attempt++) {
-        const editor = editorRef.current;
-        const live = editor && !editor.isDestroyed ? editor.state.doc : null;
-        if (!live && (attempt > 0 || doc === undefined)) return;
-        const patch = live && sent.current && !whole ? patchFrom(sent.current, live) : null;
-        const setSeq = log.current.update(-1);
-        const mark = ++sends.current;
-        saving.current++;
-        const result = await session.save(patch ?? live?.toJSON() ?? doc).finally(() => {
-          saving.current--;
-        });
-        setSeq(result.seq);
-        if (!result.stale) {
-          if (live && sends.current === mark) sent.current = { seq: result.seq, doc: live };
-          log.current.saved(result.seq);
-          return;
-        }
-        sent.current = null;
-        if (patch) {
-          whole = true;
-          continue;
-        }
-        whole = false;
-        await new Promise<void>((resolve) => {
-          applied.current.push(resolve);
-          setTimeout(resolve, 1000);
-        });
-      }
-    },
-    track(tr) {
-      if (!session || tr.getMeta(EXTERNAL)) return;
-      log.current.local(tr.mapping);
-      if (updateTimer.current) clearTimeout(updateTimer.current);
-      updateTimer.current = setTimeout(() => {
-        const editor = editorRef.current;
-        if (!editor || editor.isDestroyed || !dirty.current) return;
-        const doc = editor.state.doc;
-        const patch = sent.current && saving.current === 0 ? patchFrom(sent.current, doc) : null;
-        const seq = session.update(patch ?? doc.toJSON());
-        sends.current++;
-        log.current.update(seq);
-        sent.current = { seq, doc };
-      }, UPDATE_DELAY);
-    },
+    save: (doc) => (open ? open.save(doc) : Promise.resolve()),
+    track: (tr) => open?.track(tr),
   };
 }
 
