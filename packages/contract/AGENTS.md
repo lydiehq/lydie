@@ -33,7 +33,9 @@ authoritative and runs in CI.
   fails on a mutation input key named like a secret (`SECRET_KEY`: credentials, password, token,
   secret, apiKey, also as a suffix) that is neither declared nor allow-listed with a reason.
   Also exported: `inputKeys(schema)`, `undeclaredSecrets(op)`.
-- Generated outputs in `generated/` are committed; regenerate, do not hand-edit:
+- Generated outputs in `generated/` are committed; regenerate, do not hand-edit. Of the projections
+  only `openapi.json` is committed (`generatedFiles`); MCP tools and CLI commands are built at
+  runtime. Regenerate with
   `bun --filter=@lydie/contract run generate` (`generate:check` fails on drift). Output is formatted
   with `bun fmt`.
 - Tests: `bun test` (`bun --filter=@lydie/contract run test`).

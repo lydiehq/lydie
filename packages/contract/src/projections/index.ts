@@ -1,6 +1,4 @@
 import type { Registry } from "../registry.ts";
-import { toCliCommands } from "./cli.ts";
-import { toMcpTools } from "./mcp.ts";
 import { toOpenApi } from "./openapi.ts";
 
 export { toCliCommand, toCliCommands } from "./cli.ts";
@@ -33,7 +31,5 @@ export type { JsonSchema } from "./json-schema.ts";
 export function generatedFiles(registry: Registry): Record<string, unknown> {
   return {
     "openapi.json": toOpenApi(registry),
-    "mcp-tools.json": { tools: toMcpTools(registry) },
-    "cli.json": { commands: toCliCommands(registry) },
   };
 }

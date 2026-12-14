@@ -490,6 +490,7 @@
       "name": "@lydie/sdk",
       "version": "0.1.0",
       "devDependencies": {
+        "@lydie/contract": "workspace:*",
         "@types/bun": "catalog:",
       },
     },
