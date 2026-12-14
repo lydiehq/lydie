@@ -32,7 +32,7 @@
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "babel-plugin-react-compiler": "catalog:",
-    "playwright": "^1.65.2",
+    "playwright": "^1.66.0",
     "tailwindcss": "catalog:",
     "vite": "catalog:"
   }
