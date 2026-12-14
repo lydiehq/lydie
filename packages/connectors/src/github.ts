@@ -365,13 +365,19 @@ function gitRunner(ctx: ConnectorContext<Settings>, cwd: string): Git {
     GIT_AUTHOR_EMAIL: authorOf(ctx).email,
     GIT_COMMITTER_NAME: LYDIE_AUTHOR.name,
     GIT_COMMITTER_EMAIL: LYDIE_AUTHOR.email,
-    GIT_CONFIG_COUNT: "2",
+    GIT_CONFIG_COUNT: "4",
     GIT_CONFIG_KEY_0: "core.hooksPath",
     GIT_CONFIG_VALUE_0: "/dev/null",
     GIT_CONFIG_KEY_1: "http.extraHeader",
     GIT_CONFIG_VALUE_1: secret
       ? `Authorization: Basic ${Buffer.from(`x-access-token:${secret}`).toString("base64")}`
       : "X-Lydie: 1",
+    // After a fetch git detaches a background gc/maintenance that outlives it. In a container
+    // whose PID 1 does not reap orphans, each one stays a zombie until the pid limit is hit.
+    GIT_CONFIG_KEY_2: "maintenance.auto",
+    GIT_CONFIG_VALUE_2: "false",
+    GIT_CONFIG_KEY_3: "gc.auto",
+    GIT_CONFIG_VALUE_3: "0",
   };
   return async (args, options = {}) => {
     const { code, stdout, stderr } = await spawnGit(args, cwd, env, ctx.signal);
