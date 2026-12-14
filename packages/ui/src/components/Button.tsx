@@ -12,10 +12,6 @@ import { Loading3Regular } from "../icons/mingcute";
 import { Tooltip, type TooltipOptions, TooltipTrigger } from "./Tooltip";
 import { focusRingClass } from "./utils";
 
-// The smoothed pill's radii only fit a wide box; a square one would come out lopsided.
-const circle =
-  "supports-[corner-shape:squircle]:[--button-radius:50%] supports-[corner-shape:squircle]:[corner-shape:round]";
-
 // The button look, shared by Button, LinkButton and anything that has to be a plain element (a
 // draggable tab, a row action) but should look like a button. An icon without a `size-*` class
 // takes the size's icon size; `data-icon="inline-start"` (or `"inline-end"`) on it pulls the
@@ -23,9 +19,8 @@ const circle =
 export const buttonStyles = tv({
   base: [
     "relative isolate inline-flex shrink-0 items-center justify-center font-medium whitespace-nowrap no-underline select-none",
-    // A pill. Where the browser has `corner-shape`, its curves start 0.7 of the height in from the
-    // ends and flatten a little, so the ends run into the sides without a visible seam.
-    "rounded-[var(--button-radius)] [--button-radius:9999px] supports-[corner-shape:squircle]:[--button-radius:9999px_/_7142px] supports-[corner-shape:squircle]:[corner-shape:superellipse(1.3)]",
+    // A pill; an icon size, being square, a circle.
+    "rounded-[var(--button-radius)] [--button-radius:9999px]",
     "disabled:cursor-not-allowed disabled:opacity-50",
     "[&_svg]:pointer-events-none [&_svg]:shrink-0",
     focusRingClass,
@@ -53,12 +48,12 @@ export const buttonStyles = tv({
       md: "h-7.5 gap-1.5 px-2.5 text-sm has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&_svg:not([class*='size-'])]:size-4",
       lg: "h-8.5 gap-1.5 px-2.5 text-sm has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&_svg:not([class*='size-'])]:size-4",
       xl: "h-10.5 gap-2.5 px-8 text-sm [&_svg:not([class*='size-'])]:size-5",
-      "icon-2xs": `size-5 ${circle} [&_svg:not([class*='size-'])]:size-4`,
-      "icon-xs": `size-6 ${circle} [&_svg:not([class*='size-'])]:size-4`,
-      "icon-sm": `size-7.5 ${circle} [&_svg:not([class*='size-'])]:size-4`,
-      "icon-md": `size-8 ${circle} [&_svg:not([class*='size-'])]:size-4`,
-      "icon-lg": `size-9 ${circle} [&_svg:not([class*='size-'])]:size-4`,
-      "icon-xl": `size-11 ${circle} [&_svg:not([class*='size-'])]:size-5`,
+      "icon-2xs": "size-5 [&_svg:not([class*='size-'])]:size-4",
+      "icon-xs": "size-6 [&_svg:not([class*='size-'])]:size-4",
+      "icon-sm": "size-7.5 [&_svg:not([class*='size-'])]:size-4",
+      "icon-md": "size-8 [&_svg:not([class*='size-'])]:size-4",
+      "icon-lg": "size-9 [&_svg:not([class*='size-'])]:size-4",
+      "icon-xl": "size-11 [&_svg:not([class*='size-'])]:size-5",
     },
   },
   defaultVariants: {
