@@ -116,6 +116,28 @@ describe("search", () => {
     expect(await store.db.getAll("SELECT id FROM op_history")).toHaveLength(1);
   });
 
+  it("follows a synced document that PowerSync upserts into its internal table", async () => {
+    const { runtime, store } = await openTestStore("synced");
+    const doc = await runtime.ops.doc.create({ workspaceId: WS, title: "Launch plan" });
+    const [row] = await store.db.getAll<{ data: string }>(
+      "SELECT data FROM ps_data__documents WHERE id = ?",
+      [doc.id],
+    );
+    const data = JSON.stringify({ ...JSON.parse(row!.data), title: "Launch day" });
+    // The statement powersync_control runs when the server sends a row the database already has.
+    await store.db.execute(
+      `INSERT INTO "ps_data__documents"(id, data) VALUES (?, ?)
+       ON CONFLICT (id) DO UPDATE SET data = excluded.data`,
+      [doc.id, data],
+    );
+    expect((await store.search(WS, "day")).map((h) => h.id)).toEqual([doc.id]);
+    const [props] = await store.db.getAll<{ title: string }>(
+      "SELECT title FROM doc_props WHERE id = ?",
+      [doc.id],
+    );
+    expect(props?.title).toBe("Launch day");
+  });
+
   it("refuses to clear synced tables", async () => {
     const { store } = await openTestStore("synced");
     expect(String(await rejection(store.rebuild({ scope: "index" })))).toMatch(/local mode/);
