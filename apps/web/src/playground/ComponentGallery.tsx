@@ -170,9 +170,6 @@ export function ComponentGallery() {
             <Button variant={variant} isDisabled>
               Disabled
             </Button>
-            <Button variant={variant} rounded>
-              Rounded
-            </Button>
           </Line>
         ))}
         <Line label="icon sizes">

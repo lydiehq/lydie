@@ -282,7 +282,6 @@ belowBase(base, pathname)
   section that is itself a row (Home). While any command has `newMenu`, hovering "New document"
   shows a menu button in the shortcut's place (`NewRow`; always there on touch): Document, then
   those commands by their `newMenu` name (Collection, Sheet).
-  The top row's icon buttons are squircles where the browser draws them (`topRowButtonClass`).
   With the sidebar
   collapsed, being offline shows at the right of the top-right tab row (`OfflineStatus` in
   `LayoutView.tsx`: the status item with `replacesSyncIndicator`, else `SyncIndicator`), since the

@@ -602,7 +602,7 @@ function FilterPopover({
 }) {
   return (
     <DialogTrigger>
-      <Button variant="secondary" size="sm" rounded>
+      <Button variant="secondary" size="sm">
         <Filter2Regular data-icon="inline-start" />
         Add filter
       </Button>
@@ -688,7 +688,6 @@ function FilterChip({
     <Button
       variant="secondary"
       size="sm"
-      rounded
       aria-label={`Remove filter ${prefix}: ${label}`}
       tooltip={false}
       className="max-w-64"

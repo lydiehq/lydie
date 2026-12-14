@@ -2,7 +2,7 @@ import { useShortcut } from "@lydie/plugin-api";
 import { ArrowLeftRegular, ArrowRightRegular, Button } from "@lydie/ui";
 
 import { useHostInternal, useSelector } from "./context.ts";
-import { noDragStyle, topRowButtonClass } from "./title-bar.ts";
+import { noDragStyle } from "./title-bar.ts";
 
 // Back and forward for the focused tab, at the start of the top-left tab row (as in Linear's and
 // Notion's desktop apps), after the sidebar toggle when the sidebar is collapsed. A browser tab
@@ -28,7 +28,6 @@ export function NavigationButtons() {
       <Button
         variant="ghost"
         size="icon-sm"
-        className={topRowButtonClass}
         aria-label="Go back"
         tooltipOptions={{ hotkeys: backKeys }}
         isDisabled={!history.back}
@@ -39,7 +38,6 @@ export function NavigationButtons() {
       <Button
         variant="ghost"
         size="icon-sm"
-        className={topRowButtonClass}
         aria-label="Go forward"
         tooltipOptions={{ hotkeys: forwardKeys }}
         isDisabled={!history.forward}
