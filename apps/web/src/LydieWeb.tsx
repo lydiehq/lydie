@@ -1,19 +1,19 @@
 import { LydieApp } from "@lydie/app";
-import type { Host } from "@lydie/app";
 import { getInjectedPlatform } from "@lydie/platform";
 import { HostedBanner } from "@lydie/plugin-account";
 import type { WebStoreOpenError } from "@lydie/store/web";
 import { Button, EmptyState, ErrorState, LoadingState } from "@lydie/ui";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useReducer } from "react";
 
 import { removeBootShell } from "./boot-shell.ts";
+import { bootReducer } from "./boot-state.ts";
 import { bootLabel, bootOnce, onBootProgress } from "./boot.ts";
 import { NoWorkspaceError } from "./desktop.ts";
 import { DesktopStart } from "./DesktopStart.tsx";
 import { EMBED, onDatabaseLost, stealDatabase } from "./early.ts";
 import { isNewerDatabaseError, reloadForNewerBuild } from "./newer-build.ts";
 import { reloadAllTabs } from "./reload-tabs.ts";
-import { OtherTabError } from "./single-tab.ts";
+import { OtherTabError, TabLostError } from "./single-tab.ts";
 
 const SLOW_OPEN_MS = 20_000;
 
@@ -32,46 +32,43 @@ function isStoreOpenError(error: unknown): error is WebStoreOpenError {
   );
 }
 
-type Boot =
-  | { state: "loading"; label: string }
-  | { state: "other-tab" }
-  | { state: "lost" }
-  | { state: "ready"; host: Host }
-  | { state: "error"; error: unknown }
-  | { state: "start"; start: NoWorkspaceError };
-
 export function LydieWeb() {
-  const [boot_, setBoot] = useState<Boot>(() => ({ state: "loading", label: bootLabel() }));
+  const [boot_, send] = useReducer(bootReducer, null, () => ({
+    state: "loading" as const,
+    label: bootLabel(),
+    slow: false,
+  }));
 
   useEffect(() => {
     let cancelled = false;
     const offProgress = onBootProgress((label) => {
-      if (!cancelled) setBoot({ state: "loading", label });
+      if (!cancelled) send({ type: "progress", label });
     });
     bootOnce()
       .then((host) => {
         if (cancelled) return;
-        setBoot({ state: "ready", host });
+        send({ type: "ready", host });
         if (EMBED && window.parent !== window) {
           window.parent.postMessage({ type: "lydie:embed-ready" }, "*");
         }
       })
       .catch((error: unknown) => {
         if (cancelled) return;
-        if (error instanceof OtherTabError) return setBoot({ state: "other-tab" });
-        if (error instanceof NoWorkspaceError) return setBoot({ state: "start", start: error });
+        if (error instanceof TabLostError) return send({ type: "lost" });
+        if (error instanceof OtherTabError) return send({ type: "other-tab" });
+        if (error instanceof NoWorkspaceError) return send({ type: "start", start: error });
         console.error(error);
         if (isNewerDatabaseError(error) && !getInjectedPlatform()) {
-          setBoot({ state: "loading", label: "Updating Lydie" });
+          send({ type: "updating" });
           void reloadForNewerBuild().then((reloading) => {
-            if (!reloading && !cancelled) setBoot({ state: "error", error });
+            if (!reloading && !cancelled) send({ type: "failed", error });
           });
           return;
         }
-        setBoot({ state: "error", error });
+        send({ type: "failed", error });
       });
     const offLost = onDatabaseLost(() => {
-      if (!cancelled) setBoot({ state: "lost" });
+      if (!cancelled) send({ type: "lost" });
     });
     return () => {
       cancelled = true;
@@ -81,27 +78,26 @@ export function LydieWeb() {
   }, []);
 
   useEffect(() => {
-    if (boot_.state !== "loading") removeBootShell();
+    if (boot_.state !== "loading" && boot_.state !== "updating") removeBootShell();
   }, [boot_.state]);
 
   // Opening takes a second or two. Much longer means another tab holds the database and has
   // stopped answering (it is frozen, asleep or stuck): only reloading the tabs frees it.
-  const [slow, setSlow] = useState(false);
   useEffect(() => {
     if (boot_.state !== "loading") return;
-    const timer = setTimeout(() => setSlow(true), SLOW_OPEN_MS);
+    const timer = setTimeout(() => send({ type: "slow" }), SLOW_OPEN_MS);
     return () => clearTimeout(timer);
   }, [boot_.state]);
 
   // The frame from public/boot-shell.js shows meanwhile; the label only appears if it takes a while.
-  if (boot_.state === "loading") {
+  if (boot_.state === "loading" || boot_.state === "updating") {
     return (
       <div className="fixed inset-x-0 top-10 bottom-1.5 flex flex-col items-center justify-center gap-4">
         <LoadingState
-          label={boot_.label}
+          label={boot_.state === "loading" ? boot_.label : "Updating Lydie"}
           className="animate-[boot-label_200ms_ease-out_1.5s_both] motion-reduce:animate-none"
         />
-        {slow && !getInjectedPlatform()?.services && (
+        {boot_.state === "loading" && boot_.slow && !getInjectedPlatform()?.services && (
           <div className="flex max-w-sm flex-col items-center gap-3 text-center">
             <p className="text-sm text-gray-600">
               This is taking longer than it should. Another Lydie tab in this browser has probably
