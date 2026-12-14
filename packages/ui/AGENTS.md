@@ -306,6 +306,13 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
 - **Autosize** (`src/autosize.ts`): `useAutosize(ref, value, max?)` grows a one-row textarea to its
   text, and again when its width changes (a panel resized or sized after it mounts), so a
   textarea that grows never measures its own height by hand.
+- **State** (`src/state.ts`): `useAsyncAction(fn)` → `{ run, pending, error, reset }`: `run`
+  resolves `undefined` without calling `fn` while a run is pending (two calls in one tick
+  included) or when it fails, records the error, calls the latest `fn` and sets no state after
+  unmount. `useInlineEdit({ value, commit })` →
+  `{ editing, draft, setDraft, start, finish, cancel }`: `start(initial?)` opens an edit, `finish` commits at most once per edit (Enter then blur, or a blur as the
+  field unmounts), skips a draft equal to `value` and returns `commit`'s promise; after `cancel`
+  it does nothing.
 - **CSS**: `@lydie/ui/styles.css` (theme tokens: neutral oklch grays, `surface` and `elevated`,
   Inter Variable, 14 px `--text-sm`, shadows surface/control/container/popover/document-icon/depth (`shadow-control` is `shadow-surface` with the stronger `--control-ring` hairline in dark mode, for checkboxes), colour `paper`; checkbox
   animation; `icon-muted` utility; `surface-depth` utility (a hairline `--depth-border`,
