@@ -372,6 +372,8 @@ pageColumnClass(fullWidth), PAGE_WIDTH_TRANSITION, PAGE_WIDTH_TRANSITION_MS (300
 PAGE_OPTION_KEYS (the four keys above), isPageOptionKey(key), userPropertyEntries(properties)
   → [key, value][]   // page options are frontmatter but not properties: whatever lists a page's
   // properties (the properties panel) leaves them out; doc.setProperties still sets them
+useAsyncAction(fn), useInlineEdit({ value, commit })   // @lydie/ui's, for guarded actions and
+  // inline renames (client/AGENTS.md, "State")
 useImageUrl(src | null) → URL | null, loadImageUrl(backend.attachments, src, onUrl) → cancel
   // every image whose address comes from content (pages, properties, profiles, lookups): an
   // attachment (id, `attachment:<id>`, API URL) its file, data:/blob:/relative as is, a remote one

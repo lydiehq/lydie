@@ -160,6 +160,30 @@ Windows most of all.
 - A test that failed on CI and passed on a rerun is a bug: fix it or delete it, the same day.
   Never add `retry`.
 
+## State
+
+Make modes explicit. Plain unions and reducers, no state-machine library.
+
+1. One mode, one value: a discriminated union (`{ kind: "idle" } | { kind: "saving"; text }`), not
+   parallel booleans and nullables. Data that exists in one mode lives on that variant.
+2. Transitions in one place: a reducer or `transition(state, event)` that returns the same state
+   for an event that is illegal in the current one, not `set({ status })` from many places.
+3. What opens, connects, starts or loads also has its ending states (`closing`/`closed`). New work
+   is refused while closing; reopening waits for the close to finish.
+4. Re-check after every await: capture what the work started from (a generation, a request id, the
+   state object) and apply the result only if it is still current, including after unmount,
+   cancel, sign-out or close.
+5. Done means done: clear "dirty", "pending" or a checkpoint only after the work succeeded. Failure
+   is a state the code can see and leave (retry), never a silent "clean".
+6. A memoised load (`x ??= load()`) resets on failure, so the next call retries.
+7. A persisted status changes by compare-and-set (`... WHERE status = ANY($from)`), and the caller
+   handles 0 rows. One transition table per status enum, next to the enum.
+8. UI actions refuse while pending (`useAsyncAction`); inline edits commit once (`useInlineEdit`),
+   both from `@lydie/ui` and `@lydie/plugin-api`. A multi-step action keeps the steps that
+   succeeded, so a retry resumes instead of repeating them.
+9. Timers, listeners and AbortControllers belong to the state that created them and are cleared
+   when it is left.
+
 ## Code style
 
 TypeScript strict with `noUncheckedIndexedAccess`; `import type` for types; `type` over `interface`.
