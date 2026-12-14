@@ -29,7 +29,11 @@ type Kept = {
 // Exported for tests: `keep` is what Windows does.
 export function createNativeWatch(
   subscribe: () => Promise<Subscribe>,
-  options: { keep: boolean; identity?: (dir: string) => Promise<string> },
+  options: {
+    keep: boolean;
+    identity?: (dir: string) => Promise<string>;
+    retryDelays?: readonly number[];
+  },
 ) {
   const identityOf = options.identity ?? folderIdentity;
   const kept = new Map<string, Kept>();
@@ -89,7 +93,7 @@ export function createNativeWatch(
     };
   }
 
-  return async function watch(
+  async function open(
     dir: string,
     ignore: string[],
     listener: SubscribeCallback,
@@ -101,8 +105,75 @@ export function createNativeWatch(
     const result = last.then(() => listen(dir, ignore, listener));
     last = result.catch(() => {});
     return result;
+  }
+
+  const delays = options.retryDelays ?? RETRY_DELAYS;
+
+  // After an error the library may have ended the subscription (it does for a failed backend), so
+  // a new one replaces it. The error reaches `listener` once the new one listens, so the rescan
+  // it asks for covers what changed meanwhile.
+  return async function watch(
+    dir: string,
+    ignore: string[],
+    listener: SubscribeCallback,
+  ): Promise<NativeWatch> {
+    let closed = false;
+    let current: NativeWatch | null = null;
+    let generation = 0;
+    let failures = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const callback =
+      (own: number): SubscribeCallback =>
+      (error, events) => {
+        if (closed || own !== generation) return;
+        if (!error) {
+          failures = 0;
+          listener(null, events);
+          return;
+        }
+        generation++;
+        retry(error);
+      };
+
+    const retry = (error: Error) => {
+      const delay = delays[Math.min(failures, delays.length - 1)] ?? 0;
+      failures++;
+      timer = setTimeout(async () => {
+        timer = null;
+        const old = current;
+        current = null;
+        await old?.close().catch(() => {});
+        if (closed) return;
+        try {
+          const handle = await open(dir, ignore, callback(generation));
+          if (closed) {
+            await handle.close();
+            return;
+          }
+          current = handle;
+          listener(error, []);
+        } catch {
+          if (!closed) retry(error);
+        }
+      }, delay);
+    };
+
+    current = await open(dir, ignore, callback(generation));
+    return {
+      async close() {
+        closed = true;
+        if (timer) clearTimeout(timer);
+        timer = null;
+        await current?.close();
+        current = null;
+      },
+    };
   };
 }
+
+// A folder that keeps failing is tried again at most every 30 s.
+const RETRY_DELAYS = [100, 1000, 5000, 30_000];
 
 async function folderIdentity(dir: string): Promise<string> {
   const info = await stat(dir, { bigint: true });

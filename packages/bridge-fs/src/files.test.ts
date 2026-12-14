@@ -169,3 +169,16 @@ test.skipIf(!caseSensitive)(
     expect(await files.readText("A.md")).toBe("A");
   },
 );
+
+// OPFS tells names apart by case wherever it runs.
+test.each([true, false])(
+  "handle files (move: %p): a rename differing only in case keeps another file",
+  async (move) => {
+    const files = handleVaultFiles(fakeDirectoryHandle({ move }));
+    await files.write("a.md", "a");
+    await files.write("A.md", "A");
+    await expect(files.move("a.md", "A.md")).rejects.toThrow(/Refusing to overwrite/);
+    expect(await files.readText("a.md")).toBe("a");
+    expect(await files.readText("A.md")).toBe("A");
+  },
+);
