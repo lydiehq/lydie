@@ -69,12 +69,13 @@ function insertLink(editor: Editor, range: Range, item: WikiLinkSuggestion) {
 
 // Follows a position through later transactions; `get()` is null once the content around it is
 // deleted. For results that arrive asynchronously (a page being created).
-export function trackPosition(editor: Editor, pos: number) {
+// `assoc` -1 keeps it before text inserted right at it.
+export function trackPosition(editor: Editor, pos: number, assoc: 1 | -1 = 1) {
   let current: number | null = pos;
   const onTransaction = ({ transaction, appendedTransactions }: EditorEvents["transaction"]) => {
     for (const tr of [transaction, ...appendedTransactions]) {
       if (current === null) return;
-      const result = tr.mapping.mapResult(current);
+      const result = tr.mapping.mapResult(current, assoc);
       current = result.deleted ? null : result.pos;
     }
   };

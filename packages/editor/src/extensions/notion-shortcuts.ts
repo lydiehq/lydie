@@ -74,28 +74,53 @@ function textOf(editor: Editor, node: ProseMirrorNode) {
 }
 
 // Mod-Alt-9: the caret's paragraph or heading becomes a link to a new sub-page with its text as the
-// title (Notion's "turn into page").
+// title (Notion's "turn into page"). The link replaces the text the title was taken from; text
+// typed before or after it while the page is created stays.
 async function turnIntoPage(editor: Editor, createSubPage: CreateSubPage) {
   const { $from } = editor.state.selection;
   const block = $from.parent;
   const start = $from.before();
+  if (pendingPageAt(editor, start)) return;
   const tracked = trackPosition(editor, start);
+  const textFrom = trackPosition(editor, start + 1);
+  const textTo = trackPosition(editor, start + 1 + block.content.size, -1);
+  const pending = pendingPages.get(editor) ?? new Set();
+  pendingPages.set(editor, pending);
+  pending.add(tracked);
   try {
     const created = await createSubPage(textOf(editor, block).trim());
     const at = tracked.get();
     if (!created || at === null || editor.isDestroyed) return;
     const current = editor.state.doc.nodeAt(at);
     if (!current?.isTextblock) return;
-    const paragraph = editor.schema.nodes.paragraph!.create(
-      null,
+    const contentStart = at + 1;
+    const contentEnd = contentStart + current.content.size;
+    const inside = (pos: number | null) =>
+      pos !== null && pos >= contentStart && pos <= contentEnd ? pos : null;
+    const to = inside(textTo.get()) ?? contentStart;
+    const from = Math.min(inside(textFrom.get()) ?? to, to);
+    const paragraph = editor.schema.nodes.paragraph!;
+    const tr = editor.state.tr.replaceWith(
+      from,
+      to,
       editor.schema.nodeFromJSON(linkContent(created)),
     );
-    const tr = editor.state.tr.replaceWith(at, at + current.nodeSize, paragraph);
-    tr.setSelection(TextSelection.create(tr.doc, at + paragraph.nodeSize - 1));
+    if (current.type !== paragraph) tr.setNodeMarkup(at, paragraph);
     editor.view.dispatch(tr);
   } finally {
+    pending.delete(tracked);
     tracked.stop();
+    textFrom.stop();
+    textTo.stop();
   }
+}
+
+// Blocks whose page is being created, so a second Mod-Alt-9 on one makes no second page.
+const pendingPages = new WeakMap<Editor, Set<{ get: () => number | null }>>();
+
+function pendingPageAt(editor: Editor, start: number) {
+  for (const tracked of pendingPages.get(editor) ?? []) if (tracked.get() === start) return true;
+  return false;
 }
 
 // The selection moved along with the blocks it is in.
@@ -300,6 +325,7 @@ export const NotionShortcuts = Extension.create<NotionShortcutsOptions>({
       8: () => editor.commands.toggleCodeBlock(),
       9: () => {
         if (!createSubPage || !canTurnIntoPage(editor.state)) return false;
+        // The host reports a page it could not create.
         void turnIntoPage(editor, createSubPage).catch(() => {});
         return true;
       },

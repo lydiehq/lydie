@@ -832,23 +832,32 @@ function DocEditor({
 
   // Mod-Alt-9 and the `+` menu: a child of this page, first among its children, linked as the
   // folder's settings say.
-  const createSubPage = async (title: string): Promise<WikiLinkSuggestion> => {
+  const createSubPage = async (title: string): Promise<WikiLinkSuggestion | null> => {
     const workspaceId = backend.info.workspaceId;
     const name = title.trim().slice(0, 255) || "Untitled";
-    const created = await ops.doc.create({
-      workspaceId,
-      parentId: id,
-      title: name,
-      ...(await atTop(backend, workspaceId, id)),
-    });
-    const style = linkStyleOf(app);
-    if (!style) return { target: name, title: name };
-    const target = await linkTargetFor(backend, id, created.id, style.path);
-    return {
-      target,
-      title: name,
-      ...(style.format === "markdown" ? { href: markdownHref(target) } : {}),
-    };
+    try {
+      const created = await ops.doc.create({
+        workspaceId,
+        parentId: id,
+        title: name,
+        ...(await atTop(backend, workspaceId, id)),
+      });
+      const style = linkStyleOf(app);
+      if (!style) return { target: name, title: name };
+      const target = await linkTargetFor(backend, id, created.id, style.path);
+      return {
+        target,
+        title: name,
+        ...(style.format === "markdown" ? { href: markdownHref(target) } : {}),
+      };
+    } catch (error) {
+      app.notify({
+        title: "Could not create the page",
+        description: error instanceof Error ? error.message : String(error),
+        kind: "error",
+      });
+      return null;
+    }
   };
 
   const openWikiLink = async (attrs: { target: string; heading?: string | null }) => {

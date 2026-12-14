@@ -238,7 +238,9 @@ React:
   TipTap's node view keeps drag events from ProseMirror, so the browser's own drag used to drop
   a copy, an `image` with a `blob:` URL, beside it), `filterSlashItems(items,
 query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
-  (`items, query, selectedIndex, onSelect, onHighlight`); keys and positioning are handled here.
+  (`items, query, loading, selectedIndex, onSelect, onHighlight`); keys and positioning are
+  handled here. While the next results load the last ones stay on screen (the menu first shows
+  once results arrive), and Enter or Tab waits for them and takes the first; Escape is TipTap's.
 - Building blocks for plugin extensions (plugins reach TipTap/ProseMirror only through here):
   `Extension`, `getMarkRange`, `EditorState` (for headless tests), `Plugin`, `PluginKey`,
   `NodeSelection`, `TextSelection`, `Decoration`, `DecorationSet`, `Step`, `StepMap`, `Mapping`,
@@ -313,7 +315,9 @@ Notion's shortcuts (`notion-shortcuts.ts`, priority 110, above TipTap's own bind
   6 numbered list (these replace TipTap's H4–H6; type `####` for those), 7 toggle = turn into a
   toggle / unwrap the toggle (a foldable callout is lifted out of), 8 code block (Mod-Alt-c too),
   9 turn the line into a page (needs `createSubPage`; the paragraph or heading becomes a paragraph
-  holding a link to the new child page titled with its text). Off macOS also Notion's
+  holding a link to the new child page titled with its text, in place of that text: what was
+  typed around it meanwhile stays; pressed again before the page is in, nothing; the host
+  reports a page it could not create and returns null). Off macOS also Notion's
   Mod-Shift-0…6; Mod-Shift-7/8/9 stay TipTap's ordered/bullet/task list (macOS reserves
   Cmd-Shift-3/4/5 for screenshots, Ctrl-Alt is AltGr on many Windows layouts).
 - Mod-Enter: toggles the task the caret is in, else follows the wiki link at the caret
