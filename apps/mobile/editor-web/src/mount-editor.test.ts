@@ -48,8 +48,7 @@ const open = (docId: string, markdown: string) =>
     insets: { top: 0, right: 0, bottom: 0, left: 0 },
   });
 
-// Replaces text in the document, as typing over it would.
-async function replace(text: string, by: string) {
+function put(text: string, by: string) {
   const { state } = view();
   let at = -1;
   state.doc.descendants((node, pos) => {
@@ -57,7 +56,12 @@ async function replace(text: string, by: string) {
     if (at < 0 && index >= 0) at = pos + index;
   });
   if (at < 0) throw new Error(`No "${text}" in the document`);
-  await act(async () => view().dispatch(state.tr.insertText(by, at, at + text.length)));
+  view().dispatch(state.tr.insertText(by, at, at + text.length));
+}
+
+// Replaces text in the document, as typing over it would.
+async function replace(text: string, by: string) {
+  await act(async () => put(text, by));
 }
 
 const command = (name: EditorCommand) => send({ type: "command", command: name });
@@ -134,8 +138,11 @@ describe("load → save", () => {
     await open("a", markdown);
     expect(await changes()).toEqual([]);
     if (!markdown.includes("Nested")) return;
-    await replace("Nested", "Changed");
-    await replace("Changed", "Nested");
+    // Both before the save timer can run: a save in between would rightly be reported.
+    await act(async () => {
+      put("Nested", "Changed");
+      put("Changed", "Nested");
+    });
     expect(await changes()).toEqual([]);
   });
 
