@@ -96,13 +96,17 @@ Licence: AGPL-3.0-only.
   device setting): a `create_doc` call that has named its page opens a tab beside the chat at
   once (`/chats/writing/<chat>/<call>`: the title, "Writing", skeleton lines), without taking the
   focus (`open(…, { mode: "split", focus: false })`). When the page exists, that tab goes to it
-  (`navigateTab`) and its text is revealed. Pages the agent edits open beside too, three a turn
+  (`navigateTab`) and its text is revealed. A placeholder is pending, landed or failed, keyed by
+  its call; a created page goes to the placeholder whose call has finished (calls finish in any
+  order). Reveal requests and armed edits end at a time, with a timer that tells the editors, and
+  an edit whose turn ends unreported is disarmed. Pages the agent edits open beside too, three a turn
   at most. What the chat acted on is module state by chat (`followChat`): opening the pane
   remounts the chat's view. A chat opened on a turn already under way replays nothing.
 - **The reveal** (`reveal.ts`): words fade in one after another, in reading order, in about 2.6 s
   for a whole page. An editor made the moment a written page opens has the reveal in its first
   state (`revealArmed`), and `RevealOverlay` starts a late one before the browser paints, so the
-  text is never shown whole for a frame first. The tab of a page being written is laid out as
+  text is never shown whole for a frame first. A run's stop names the run (`stopReveal`), so a
+  timer of a run that a newer one replaced does not end it. The tab of a page being written is laid out as
   the page will be, so nothing moves when it becomes the page. Decorations only (`starting:opacity-0` and a `transition-delay` per word):
   the document, the file and what is saved are untouched, and the text is all there at once for
   search and screen readers. It is a way to show text that arrived whole: agents send a page's

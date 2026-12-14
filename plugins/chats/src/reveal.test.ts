@@ -1,8 +1,10 @@
 import { describe, expect, it } from "bun:test";
 
+import { DecorationSet } from "@lydie/plugin-api/editor";
 import type { ProseMirrorNode } from "@lydie/plugin-api/editor";
 
-import { changedBlocks, revealPosition, wordRanges } from "./reveal.ts";
+import { applyReveal, changedBlocks, revealPosition, wordRanges } from "./reveal.ts";
+import type { RevealRun } from "./reveal.ts";
 
 describe("wordRanges", () => {
   it("covers every character once, a word with the space after it", () => {
@@ -75,5 +77,22 @@ describe("changedBlocks", () => {
       old: { from: 6, to: 6 },
       new: { from: 6, to: 9 },
     });
+  });
+});
+
+describe("reveal runs", () => {
+  it("a stop ends only the run it names", () => {
+    const run = (startedAt: number): RevealRun => ({
+      startedAt,
+      stepMs: 10,
+      totalMs: 100,
+      ends: [],
+    });
+    const first = run(1);
+    const second = run(2);
+    const set = DecorationSet.empty;
+    const showing = applyReveal({ run: null, set }, { start: second, set })!;
+    expect(applyReveal(showing, { stop: first })).toBe(showing);
+    expect(applyReveal(showing, { stop: second })?.run).toBeNull();
   });
 });

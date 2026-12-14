@@ -5,6 +5,7 @@ import {
   HOME_PATH,
   PageLink,
   useApp,
+  useAsyncAction,
   useDeviceSetting,
   useObservable,
   useQuerySelect,
@@ -33,7 +34,7 @@ import {
   Unfold,
   WorkStatus,
 } from "@lydie/plugin-api/ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { boxGlideId, chatIdOf, LAST_AGENT_KEY, NEW_CHAT_TITLE, saveAsPage } from "./chat.ts";
 import { Composer } from "./Composer.tsx";
@@ -301,7 +302,6 @@ export function Chat({
     LAST_OPTIONS_KEY,
     {},
   );
-  const [sending, setSending] = useState(false);
   // The agent to send the next message to, when it is not the chat's last one.
   const [picked, setPicked] = useState<string | null>(null);
   // "Undo its changes" was used; shown again once the agent has done more.
@@ -358,20 +358,38 @@ export function Chat({
       kind: "error",
     });
 
+  // What is in the box now, for a send that resolves after more was typed.
+  const textNow = useRef(text);
+  useLayoutEffect(() => {
+    textNow.current = text;
+  });
+  const sending = useAsyncAction(async (sent: string, message: string) => {
+    try {
+      await agents.send({
+        chatId,
+        agentId,
+        text: message,
+        mentions: mentionsIn(message, mentions),
+      });
+    } catch (error) {
+      fail("Could not send the message")(error);
+      return;
+    }
+    // Only what was sent leaves the box; what was typed meanwhile stays.
+    const now = textNow.current;
+    setText(now.startsWith(sent) ? now.slice(sent.length).trimStart() : now);
+    if (now.trim() === sent.trim()) setMentions([]);
+    setUndone(false);
+  });
   const send = () => {
     const message = text.trim();
-    if (!message || busy || sending || !agentId) return;
-    setSending(true);
+    if (!message || busy || sending.pending || !agentId) return;
     pinned.current = true;
-    void agents
-      .send({ chatId, agentId, text: message, mentions: mentionsIn(message, mentions) })
-      .then(() => {
-        setText("");
-        setMentions([]);
-        setUndone(false);
-      }, fail("Could not send the message"))
-      .then(() => setSending(false));
+    void sending.run(text, message);
   };
+
+  // Undo and delete, one at a time: a second press while one is on its way does nothing.
+  const local = useAsyncAction((work: () => Promise<void>) => work());
 
   const undo = async () => {
     const sure = await app.confirm({
@@ -381,7 +399,7 @@ export function Chat({
       confirmLabel: "Undo its changes",
     });
     if (!sure) return;
-    undoSessions(app, state.sessionIds).then(({ reverted, kept }) => {
+    await undoSessions(app, state.sessionIds).then(({ reverted, kept }) => {
       setUndone(true);
       app.notify({
         title: reverted === 0 ? "There was nothing to undo" : `Undid ${reverted} changes`,
@@ -399,7 +417,7 @@ export function Chat({
       destructive: true,
     });
     if (!sure) return;
-    agents.remove(chatId).then(() => {
+    await agents.remove(chatId).then(() => {
       if (tabId) app.navigateTab(tabId, HOME_PATH);
     }, fail("Could not delete the chat"));
   };
@@ -491,7 +509,8 @@ export function Chat({
               size="xs"
               variant="ghost"
               className="text-gray-500"
-              onPress={() => void remove()}
+              isDisabled={local.pending}
+              onPress={() => void local.run(remove)}
             >
               Delete chat
             </Button>
@@ -567,7 +586,8 @@ export function Chat({
                 size="xs"
                 variant="ghost"
                 className="text-gray-500"
-                onPress={() => void undo()}
+                isDisabled={local.pending}
+                onPress={() => void local.run(undo)}
               >
                 Undo its changes
               </Button>
@@ -624,7 +644,7 @@ export function Chat({
           onSend={send}
           busy={busy}
           onStop={() => void agents.cancel(chatId).catch(() => {})}
-          sending={sending}
+          sending={sending.pending}
           placeholder={busy ? `${name} is working…` : `Ask ${name} about your notes…`}
           compact={compact}
           mentioning={{

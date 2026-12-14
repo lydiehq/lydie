@@ -6,15 +6,23 @@ import type { EditorState, Transaction } from "@lydie/plugin-api/editor";
 import { prefersReducedMotion, smoothScroll, WorkStatus } from "@lydie/plugin-api/ui";
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 
-import { editArmed, revealRequested, subscribe, writingKeyOf, writingOf } from "./follow.ts";
+import {
+  editArmed,
+  forgetWriting,
+  revealRequested,
+  subscribe,
+  writingKeyOf,
+  writingOf,
+} from "./follow.ts";
 import { GHOST_MS, ghostOf } from "./ghost.ts";
 import {
   changedBlocks,
   revealDecorations,
   revealedViews,
-  revealKey,
   revealPosition,
   revealRuns,
+  startReveal,
+  stopReveal,
 } from "./reveal.ts";
 import type { RevealRun } from "./reveal.ts";
 
@@ -37,13 +45,16 @@ function useWriting(path: string) {
 export function WritingView({ tab }: ViewProps) {
   const app = useApp();
   const writing = useWriting(tab.path);
-  const docId = writing?.docId ?? null;
+  const docId = writing?.status === "landed" ? writing.docId : null;
 
   useEffect(() => {
-    if (docId) app.navigateTab(tab.id, docPath(docId));
-  }, [app, docId, tab.id]);
+    if (!docId) return;
+    app.navigateTab(tab.id, docPath(docId));
+    const key = writingKeyOf(tab.path);
+    if (key) forgetWriting(key);
+  }, [app, docId, tab.id, tab.path]);
 
-  if (!writing || writing.failed) {
+  if (!writing || writing.status === "failed") {
     return (
       <div className={`${pageColumnClass(false)} pt-[5.25rem] text-sm text-gray-500`}>
         {writing
@@ -105,12 +116,9 @@ export function RevealOverlay({ editor, docId }: EditorOverlayProps) {
       const { set, run: begun } = revealDecorations(editor.state.doc);
       revealRuns.set(editor.view, begun);
       setRun(begun);
-      editor.view.dispatch(editor.state.tr.setMeta(revealKey, set).setMeta("addToHistory", false));
+      startReveal(editor.view, begun, set);
       timer = setTimeout(() => {
-        if (editor.isDestroyed) return;
-        editor.view.dispatch(
-          editor.state.tr.setMeta(revealKey, "stop").setMeta("addToHistory", false),
-        );
+        if (!editor.isDestroyed) stopReveal(editor.view, begun);
       }, begun.totalMs);
     };
     editor.on("update", start);
@@ -158,17 +166,14 @@ export function RevealOverlay({ editor, docId }: EditorOverlayProps) {
       const { set, run: begun } = revealDecorations(editor.state.doc, landed.new, hold);
       revealRuns.set(editor.view, begun);
       setRun(begun);
-      editor.view.dispatch(editor.state.tr.setMeta(revealKey, set).setMeta("addToHistory", false));
+      startReveal(editor.view, begun, set);
       // The passage comes into view.
       const at = editor.view.domAtPos(Math.min(landed.new.from + 1, editor.state.doc.content.size));
       const block = at.node instanceof HTMLElement ? at.node : at.node.parentElement;
       block?.scrollIntoView({ block: "nearest", behavior: smoothScroll() });
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
-        if (editor.isDestroyed) return;
-        editor.view.dispatch(
-          editor.state.tr.setMeta(revealKey, "stop").setMeta("addToHistory", false),
-        );
+        if (!editor.isDestroyed) stopReveal(editor.view, begun);
       }, hold + begun.totalMs);
     };
     editor.on("beforeTransaction", before);
