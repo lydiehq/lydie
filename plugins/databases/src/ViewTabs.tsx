@@ -29,7 +29,7 @@ const VIEW_MIME = "application/x-lydie-db-view";
 // tab's padding to the left (`-ml-2`), and the open tab's line is as wide as what is in it.
 const TAB_GAP = 8;
 const tabClass =
-  "relative flex h-7 max-w-64 items-center gap-1.5 rounded-md px-2 text-sm font-medium outline-solid outline-0 outline-offset-2 outline-blue-600 focus-visible:outline-2";
+  "relative flex h-7 max-w-64 items-center gap-1.5 rounded-full px-2 text-sm font-medium outline-solid outline-0 outline-offset-2 outline-blue-600 focus-visible:outline-2";
 const moreClass = buttonStyles({
   variant: "ghost",
   size: "sm",
