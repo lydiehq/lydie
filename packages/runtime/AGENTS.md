@@ -51,10 +51,6 @@ runtime.execute(id, input, options?: ExecuteOptions)
   //                   replay?: boolean (an uploaded log entry: trust its automation marks) }
 runtime.as(actor, scopes?, { sessionId?, scope?, ... }?)  // e.g. an MCP session; own undo scope
 runtime.transaction(label, async (ops) => { ... }, options?)  // one DB transaction, one undo step
-runtime.reindexBodies(workspaceId, { batchSize? (100) }?) → { documents }
-  // re-extracts stored bodies (links, `^id` blocks) with this runtime's extractor through the same
-  // `indexBody` as doc.updateBody; derived rows only (no log, journal, events). Bodies are parsed
-  // between write transactions; one saved meanwhile is skipped (its save indexed it). LYD-208.
 runtime.history: {
   undo(scope?), redo(scope?): Promise<boolean>;     // run inverses as ordinary operations
   canUndo(scope?), canRedo(scope?), state(scope?): { canUndo, canRedo, undoLabel, redoLabel };
@@ -511,8 +507,8 @@ hosted core (which runs these handlers).
   operations queued (the runtime wraps `tx.savepoint`). Handlers that know the target's title pass
   it (`writeBody`, `writeRows`), so a bulk change reads none. A composite's own `apply`
   records only events it emits itself; its steps record theirs, so nothing is counted twice.
-  `history: false` operations and system actors (the file bridge) are recorded; `reindexBodies`
-  (no journal) is not. Nothing is skipped by event type.
+  `history: false` operations and system actors (the file bridge) are recorded. Nothing is
+  skipped by event type.
 - Not recorded (LYD-410), events still published:
   - `ExecuteOptions.activity: false` (execute, `as`, `transaction`): nothing from that execution
     or transaction, composite steps included. Every `createGettingStarted` caller passes it: the

@@ -303,35 +303,6 @@ describe(`store with ${NOTES} notes, ${ROWS} database rows, ${PROJECTS} related 
     );
   });
 
-  it("filters and sorts the database", async () => {
-    const ws = seed.workspaceId;
-    record(
-      "5k rows: filter status, sort priority",
-      await measure(() =>
-        store.query(
-          queries.rows(ws, seed.databaseId, {
-            filters: [{ key: "status", op: "eq", value: "todo" }],
-            sorts: [{ key: "priority", direction: "desc" }, { key: "due" }],
-            limit: 100,
-          }),
-        ),
-      ),
-      50,
-    );
-    record(
-      "5k rows: contains tag, sort due",
-      await measure(() =>
-        store.query(
-          queries.rows(ws, seed.databaseId, {
-            filters: [{ key: "tags", op: "contains", value: "garden" }],
-            sorts: [{ key: "due" }],
-          }),
-        ),
-      ),
-      50,
-    );
-  });
-
   it("applies one operation and repaints within a frame", async () => {
     const ws = seed.workspaceId;
     const folderA = seed.folders[3]!;

@@ -61,7 +61,7 @@ import {
 import type { DocWithBody } from "./rows.ts";
 
 // A domain query: SQL, parameters and a row mapper. The same descriptor runs once (`store.query`),
-// as a watched query (`store.watch`, `store.live`) and in React (`useStoreQuery`).
+// and as a live query (`store.live`).
 export type StoreQuery<T> = {
   readonly name: string;
   readonly sql: string;
@@ -588,94 +588,6 @@ export function favorites(workspaceId: string): StoreQuery<Favorite> {
   };
 }
 
-// ---- Rows of a "database": the children of one document, filtered and sorted by properties.
-
-export type PropertyFilter = {
-  key: string;
-  op: "eq" | "neq" | "lt" | "lte" | "gt" | "gte" | "contains" | "isEmpty" | "isNotEmpty";
-  value?: string | number | boolean | null;
-};
-
-export type PropertySort = { key: string; direction?: "asc" | "desc" };
-
-export type RowsOptions = {
-  filters?: readonly PropertyFilter[];
-  sorts?: readonly PropertySort[];
-  limit?: number;
-  offset?: number;
-};
-
-const OPS: Record<Exclude<PropertyFilter["op"], "contains" | "isEmpty" | "isNotEmpty">, string> = {
-  eq: "=",
-  neq: "IS NOT",
-  lt: "<",
-  lte: "<=",
-  gt: ">",
-  gte: ">=",
-};
-
-// JSON path for a property key; keys are quoted so any characters are safe.
-const path = (key: string) => `$."${key.replace(/["\\]/g, "")}"`;
-
-export function rows(
-  workspaceId: string,
-  parentId: string,
-  options: RowsOptions = {},
-): StoreQuery<TreeEntry> {
-  const where: string[] = [];
-  const whereParams: (string | number | null)[] = [];
-  const value = "json_extract(d.properties, ?)";
-  for (const f of options.filters ?? []) {
-    const p = path(f.key);
-    if (f.op === "isEmpty") {
-      where.push(`coalesce(${value}, '') = ''`);
-      whereParams.push(p);
-    } else if (f.op === "isNotEmpty") {
-      where.push(`coalesce(${value}, '') != ''`);
-      whereParams.push(p);
-    } else if (f.op === "contains") {
-      // Lists contain the value as an item; text contains it as a substring (case-insensitive).
-      where.push(
-        `(EXISTS (SELECT 1 FROM json_each(d.properties, ?) WHERE value = ?) OR instr(lower(${value}), lower(?)) > 0)`,
-      );
-      whereParams.push(p, toSql(f.value), p, toSql(f.value));
-    } else {
-      where.push(`${value} ${OPS[f.op]} ?`);
-      whereParams.push(p, toSql(f.value));
-    }
-  }
-  const order: string[] = [];
-  const orderParams: string[] = [];
-  for (const s of options.sorts ?? []) {
-    // Empty values last in both directions.
-    order.push(`${value} IS NULL, ${value} ${s.direction === "desc" ? "DESC" : "ASC"}`);
-    orderParams.push(path(s.key), path(s.key));
-  }
-  return {
-    name: "rows",
-    sql: `SELECT ${documentColumns("d")}, 0 AS depth FROM documents d
-          WHERE d.workspace_id = ? AND d.parent_id = ? AND d.deleted_at IS NULL
-          ${where.map((w) => `AND ${w}`).join(" ")}
-          ORDER BY ${[...order, "d.sort_key", "d.id"].join(", ")}
-          LIMIT ? OFFSET ?`,
-    parameters: [
-      workspaceId,
-      parentId,
-      ...whereParams,
-      ...orderParams,
-      options.limit ?? -1,
-      options.offset ?? 0,
-    ],
-    map: toTreeEntry,
-    key: (e) => e.id,
-  };
-}
-
-function toSql(value: PropertyFilter["value"]): string | number | null {
-  if (typeof value === "boolean") return value ? 1 : 0;
-  return value ?? null;
-}
-
 // ---- Databases (schema and views; rows come from Store.liveView / queryView)
 
 export type DatabaseSummary = Database & { title: string; parentId: string | null };
@@ -896,7 +808,6 @@ export const queries = {
   attachments,
   threads,
   favorites,
-  rows,
   databases,
   database,
   databaseProperties,

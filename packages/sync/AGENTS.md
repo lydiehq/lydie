@@ -18,7 +18,7 @@ built by the app and injected (`createRuntime` option).
 
 - Optional peer: the app must work without it (local mode).
 - No SQL: talk to the database through `@lydie/store` (oplog, uploads, ports). Yjs persistence is a
-  port (`YjsPersistence`): IndexedDB on the web, files on Node (`@lydie/sync/node`), memory in tests.
+  port (`YjsPersistence`): the store's `yjs` tables, IndexedDB (the desktop renderer), memory in tests.
 - The upload source is the operation log, never PowerSync's row CRUD queue. CRUD entries are only
   completed, and only after the log was seen empty (see `connector.ts`).
 - Never swap a database under a window: a scope is chosen once at startup (`WindowScope`).
@@ -142,7 +142,7 @@ CollabDocState { status: loading|offline|connecting|syncing|synced|unavailable|a
   level, unsyncedChanges, reason, lastSyncedAt }
 YjsPersistence { load, append, replace, clear, setDirty, dirty }
 createMemoryYjsPersistence(), createIndexedDbYjsPersistence(name), indexedDbYjsDirty(name),
-deleteIndexedDbYjsPersistence(name); "@lydie/sync/node": createFileYjsPersistence(dir)
+deleteIndexedDbYjsPersistence(name)
 
 // Attachments
 createAttachmentSync({ api, store, blob, put?, fetch? }).{ progress, run(), downloadUrl(id), download(id) }

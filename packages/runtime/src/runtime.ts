@@ -39,7 +39,7 @@ import type {
   AutomationMark,
   RowChange,
 } from "./database/automations.ts";
-import { docPrepares, indexBody } from "./handlers/doc.ts";
+import { docPrepares } from "./handlers/doc.ts";
 import { coreHandlers } from "./handlers/index.ts";
 import { createHistory, touchesOf } from "./history.ts";
 import type { History, HistoryStep } from "./history.ts";
@@ -256,13 +256,6 @@ export type Runtime<R extends Registry = Operations> = {
     options?: ExecuteOptions,
   ): Promise<T>;
   readonly history: History;
-  // Re-extracts every stored body of a workspace (links and `^id` blocks) with this runtime's
-  // extractor, for a database whose bodies were saved by an older one (LYD-208). Derived rows only:
-  // nothing is journaled, queued for upload or published, so run it on local stores only.
-  reindexBodies(
-    workspaceId: string,
-    options?: { batchSize?: number },
-  ): Promise<{ documents: number }>;
 };
 
 type Frame = {
@@ -827,63 +820,6 @@ export function createRuntime<R extends Registry = Operations>(
     return result;
   }
 
-  async function reindexBodies(workspaceId: string, options: { batchSize?: number } = {}) {
-    const batchSize = options.batchSize ?? 100;
-    const entries = await config.db.read((tx) =>
-      tx.docs.tree(workspaceId, { includeDeleted: true }),
-    );
-    let documents = 0;
-    for (let i = 0; i < entries.length; i += batchSize) {
-      const batch = entries.slice(i, i + batchSize).map((e) => e.id);
-      const bodies = await config.db.read(async (tx) => {
-        const found: { id: string; version: string; markdown: string }[] = [];
-        for (const id of batch) {
-          const body = await tx.bodies.get(id);
-          if (body) found.push({ id, ...body });
-        }
-        return found;
-      });
-      // Parsing happens here, between transactions: in the browser a write holds the one connection.
-      const work = bodies.map((b) => ({ ...b, extracted: rawExtract(b.markdown) }));
-      if (work.length === 0) continue;
-      documents += await config.db.write(async (tx) => {
-        const ctx = maintenanceContext(tx);
-        let done = 0;
-        for (const w of work) {
-          const doc = await tx.docs.get(w.id);
-          // Saved since it was read: that save indexed it with this extractor already.
-          if (!doc || (await tx.bodies.get(w.id))?.version !== w.version) continue;
-          await indexBody(ctx, doc, w.extracted);
-          done++;
-        }
-        return done;
-      });
-    }
-    return { documents };
-  }
-
-  // For derived-row upkeep outside any operation: there is nothing to journal, pin or undo.
-  function maintenanceContext(tx: DbTx): MutationContext {
-    const actor = config.actor;
-    const refuse = () => {
-      throw new LydieError("internal", "Not available while reindexing");
-    };
-    return {
-      ...base(actor, null),
-      // Its own object: per-transaction caches key on it.
-      tx: { ...tx },
-      now: clock.now().toISOString(),
-      actorRef: actorRef(actor),
-      operationId: ids.uuid(),
-      groupId: ids.uuid(),
-      emit: () => {},
-      pin: () => {},
-      inverse: () => {},
-      exec: refuse,
-      afterCommit: refuse,
-    };
-  }
-
   const proxy = (options?: ExecuteOptions) =>
     buildProxy(registry, (id, input) => execute(id, input, options));
   return {
@@ -899,7 +835,6 @@ export function createRuntime<R extends Registry = Operations>(
       }),
     transaction,
     history,
-    reindexBodies,
   };
 }
 

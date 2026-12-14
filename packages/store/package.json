@@ -9,7 +9,6 @@
     ".": "./src/index.ts",
     "./node": "./src/node.ts",
     "./web": "./src/web.ts",
-    "./react": "./src/react.tsx",
     "./react-native": "./src/react-native.ts",
     "./vite": "./src/vite.ts"
   },
