@@ -55,6 +55,8 @@ export function createLayoutController(options: LayoutControllerOptions = {}): L
   const groupListeners = new Map<string, Set<() => void>>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let saving: Promise<void> = Promise.resolve();
+  // Closed: dispatches change nothing, so nothing is saved after the last flush.
+  let closed = false;
 
   const index = (layout: LayoutValue) => {
     const nextTabs = new Map<string, Tab>();
@@ -99,6 +101,7 @@ export function createLayoutController(options: LayoutControllerOptions = {}): L
   return {
     getState: () => state,
     dispatch(action) {
+      if (closed) return;
       const next = reduceLayout(state, action, newId);
       if (next === state) return;
       state = next;
@@ -132,6 +135,7 @@ export function createLayoutController(options: LayoutControllerOptions = {}): L
       await saving;
     },
     async close() {
+      closed = true;
       await this.flush();
       listeners.clear();
       tabListeners.clear();

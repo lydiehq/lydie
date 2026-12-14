@@ -79,7 +79,7 @@ type Store = {
   maintenance: Promise<void>;   // pruning the journal and the activity log, emptying a local
                                 // upload queue: started `maintenanceDelayMs` (2000) after open,
                                 // off the first paint; settles when done or at close, never rejects
-  close();
+  close();   // idempotent; live queries and guard reads after it are refused
 }
 StoreStatus = { sync: "local-only" | "offline" | "connecting" | "syncing" | "synced" | "error",
   pendingOperations, pendingUploads, conflicts, lastSyncedAt, error }   // counts 0 in local mode

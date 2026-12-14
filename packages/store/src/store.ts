@@ -444,6 +444,7 @@ export async function createStore(
 
   const views = createViews(db);
 
+  let closing: Promise<void> | null = null;
   const store: Store = {
     db,
     mode,
@@ -666,16 +667,19 @@ export async function createStore(
 
     maintenance,
 
-    async close() {
-      if (maintenanceTimer) {
-        clearTimeout(maintenanceTimer);
-        maintenanceTimer = null;
-        skipMaintenance();
-      }
-      await maintenance;
-      changes.close();
-      status.close();
-      await db.close();
+    close() {
+      closing ??= (async () => {
+        if (maintenanceTimer) {
+          clearTimeout(maintenanceTimer);
+          maintenanceTimer = null;
+          skipMaintenance();
+        }
+        await maintenance;
+        changes.close();
+        status.close();
+        await db.close();
+      })();
+      return closing;
     },
   };
   return store;
