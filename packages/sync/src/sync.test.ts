@@ -153,6 +153,43 @@ async function engine(existing?: Store) {
   return { store, core, session, sync };
 }
 
+// Upload requests wait until `release()`, and fail as fetch does when their signal aborts.
+async function engineWithHeldUploads() {
+  const { store } = await openTestStore();
+  const fake = createFakeCore();
+  let holding = true;
+  let waiting: Array<() => void> = [];
+  const core = Object.assign(fake, { held: 0 });
+  const fetch = (input: string, init?: RequestInit) => {
+    if (!holding || !input.endsWith("/v1/sync/upload")) return fake.fetch(input, init);
+    core.held++;
+    return new Promise<Response>((resolve, reject) => {
+      const signal = init?.signal;
+      signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+      waiting.push(() => resolve(fake.fetch(input, init)));
+    });
+  };
+  const session = createObservable<SessionState>({
+    status: "signed-in",
+    user: { id: "user-1", email: "", name: "", image: null },
+    token: "token-1",
+  });
+  const sync = createHostedSync({
+    store,
+    api: createApiClient({ baseUrl: "http://core.test", token: () => "token-1", fetch }),
+    session,
+    backoff: { baseMs: 5, maxMs: 20, jitter: false },
+    powersync: false,
+  });
+  stops.push(() => sync.stop());
+  const release = () => {
+    holding = false;
+    for (const resume of waiting.splice(0)) resume();
+    waiting = [];
+  };
+  return { store, core, sync, release };
+}
+
 // PowerSync whose connect never returns, as when its shared workers are stuck behind another
 // tab's (two builds open at once).
 function stuckConnect(store: Store): Store {
@@ -323,6 +360,68 @@ describe("hosted sync engine", () => {
     });
     expect(core.applied[0]?.operation).toBe("doc.create");
     await waitFor(() => !sync.status.get().outdated, { what: "outdated cleared" });
+  });
+
+  test("a different user signing in after a stop does not connect PowerSync", async () => {
+    const { store } = await openTestStore();
+    let connects = 0;
+    const db = Object.create(store.db) as Store["db"];
+    db.connect = async () => {
+      connects++;
+    };
+    db.disconnect = async () => {};
+    const user = (id: string) => ({ id, email: "", name: "", image: null });
+    const session = createObservable<SessionState>({
+      status: "signed-in",
+      user: user("user-1"),
+      token: "token-1",
+    });
+    const sync = createHostedSync({
+      store: { ...store, db },
+      api: createApiClient({ baseUrl: "http://core.test", token: () => null }),
+      session,
+      powersync: {},
+    });
+    stops.push(() => sync.stop());
+    // As createHostedBackendParts does: subscribed before the engine starts, so it runs first.
+    session.subscribe((next) => {
+      if (next.status === "signed-in" && next.user.id !== "user-1") void sync.stop();
+    });
+    await sync.start();
+    expect(connects).toBe(1);
+    session.set({ status: "signed-out" });
+    session.set({ status: "signed-in", user: user("user-2"), token: "token-2" });
+    await sync.stop();
+    expect(connects).toBe(1);
+  });
+
+  test("an upload aborted by stop leaves no error behind for the next start", async () => {
+    const { store, core, sync, release } = await engineWithHeldUploads();
+    await sync.start();
+    await createDoc(store, { workspaceId: "ws-1", title: "Held" });
+    await waitFor(() => core.held > 0, { what: "upload in flight" });
+    await sync.stop();
+    expect(sync.status.get().error).toBeNull();
+    release();
+    await sync.start();
+    expect(sync.status.get().error).toBeNull();
+    await waitFor(() => core.applied.length === 1, { what: "upload after restart" });
+  });
+
+  test("start while stopping waits for the stop; flush refuses once stopped", async () => {
+    const { store, core, sync, release } = await engineWithHeldUploads();
+    await sync.start();
+    await createDoc(store, { workspaceId: "ws-1", title: "Held" });
+    await waitFor(() => core.held > 0, { what: "upload in flight" });
+    await Promise.all([sync.stop(), sync.start()]);
+    release();
+    await waitFor(() => core.applied.length === 1, { what: "upload by the restarted engine" });
+    expect(sync.status.get().error).toBeNull();
+
+    await sync.stop();
+    let flushError: unknown = null;
+    await sync.flush().catch((error: unknown) => (flushError = error));
+    expect(flushError).toBeInstanceOf(Error);
   });
 
   test("a 401 stops uploads (auth-expired); a new sign-in resumes them", async () => {

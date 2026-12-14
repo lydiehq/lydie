@@ -119,18 +119,33 @@ export function forgetUnreadableWhenSynced(
 ): () => void {
   let was = false;
   let running = false;
+  // Caught up again while a pass ran: access may have changed since that pass read it.
+  let again = false;
+  let stopped = false;
+  const run = () => {
+    running = true;
+    again = false;
+    void collab
+      .forgetUnreadable(readable)
+      .catch(() => {})
+      .finally(() => {
+        running = false;
+        if (again && !stopped) run();
+      });
+  };
   const check = (now: boolean) => {
-    if (now && !was && !running) {
-      running = true;
-      void collab
-        .forgetUnreadable(readable)
-        .catch(() => {})
-        .finally(() => (running = false));
+    if (now && !was) {
+      if (running) again = true;
+      else run();
     }
     was = now;
   };
   check(synced.get());
-  return synced.subscribe(check);
+  const off = synced.subscribe(check);
+  return () => {
+    stopped = true;
+    off();
+  };
 }
 
 const COLOURS = ["#e5484d", "#f76b15", "#ffc53d", "#46a758", "#12a594", "#0090ff", "#8e4ec6"];
@@ -211,12 +226,23 @@ export async function createHostedBackendParts<R>(
       )
     : () => {};
 
+  type Phase = "built" | "started" | "needsReopen" | "closed";
+  let phase: Phase = "built";
+  let stopping: Promise<void> | null = null;
+  let closing: Promise<void> | null = null;
+  const stopParts = () =>
+    (stopping ??= (async () => {
+      offForget();
+      await collab?.close();
+      await sync.stop();
+    })());
   const needsReopen = createObservable(false);
   const offSession = session.state.subscribe((next) => {
+    if (phase === "needsReopen" || phase === "closed") return;
     if (next.status === "signed-in" && next.user.id !== user.id) {
+      phase = "needsReopen";
       needsReopen.set(true);
-      void sync.stop();
-      void collab?.close();
+      void stopParts().catch(() => {});
     }
   });
 
@@ -243,16 +269,20 @@ export async function createHostedBackendParts<R>(
     },
     needsReopen,
     async start() {
+      if (phase !== "built") return;
+      phase = "started";
       await sync.start();
+      if (phase !== "started") return;
       // Offline edits from earlier sessions go up without the user opening those documents.
       void collab?.pushPending().catch(() => {});
     },
-    async close() {
-      offSession();
-      offForget();
-      await collab?.close();
-      await sync.stop();
-      await store.close();
+    close() {
+      if (!closing) {
+        phase = "closed";
+        offSession();
+        closing = stopParts().finally(() => store.close());
+      }
+      return closing;
     },
   };
 }
