@@ -211,9 +211,9 @@ function Cover({
   onChange: () => void;
 }) {
   const ops = useOps();
-  const url = useCoverUrl(cover);
+  const url = useCoverUrl(cover, docId);
   const fill = coverFillOf(cover);
-  const named = useAttachmentNamed(fill || isUrl(cover) ? null : cover);
+  const named = useAttachmentNamed(fill || isUrl(cover) ? null : cover, docId);
   const [dragging, setDragging] = useState<number | null>(null);
   const [tone, setTone] = useState<"light" | "dark" | null>(null);
   const [loaded, setLoaded] = useState<string | null>(null);

@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import * as fsPromises from "node:fs/promises";
 import {
   mkdir,
   mkdtemp,
@@ -185,6 +186,37 @@ describe("WorkspaceFs operations", () => {
     expect(await codeOf(fs.rename("notes", "notes/inner"))).toBe("invalid-argument");
     await fs.rename("notes/a.md", "notes/A.md");
     expect((await fs.list("notes")).map((e) => e.name)).toEqual(["A.md"]);
+  });
+
+  // NTFS file ids carry a sequence number in their top 16 bits, so they often exceed 2^53, where
+  // ids of neighbouring files round to the same number.
+  it("does not take another file for the source when their ids round alike", async () => {
+    await writeFile(join(root, "notes", "b.md"), "B");
+    // A case-sensitive disk holds a distinct A.md beside a.md; elsewhere the name is a.md's.
+    await writeFile(join(root, "notes", "A.md"), "other", { flag: "wx" }).catch(() => {});
+    const realLstat = fsPromises.lstat;
+    const ids = new Map([
+      [join(root, "notes", "a.md"), 2n ** 60n + 1n],
+      [join(root, "notes", "b.md"), 2n ** 60n + 2n],
+      [join(root, "notes", "A.md"), 2n ** 60n + 2n],
+    ]);
+    const lstat = spyOn(fsPromises, "lstat").mockImplementation((async (
+      path: string,
+      options?: { bigint?: boolean },
+    ) => {
+      const stats = await realLstat(path, options);
+      const id = ids.get(path);
+      if (id !== undefined) stats.ino = options?.bigint ? id : Number(id);
+      return stats;
+    }) as typeof fsPromises.lstat);
+    try {
+      expect(Number(2n ** 60n + 1n)).toBe(Number(2n ** 60n + 2n));
+      expect(await codeOf(fs.rename("notes/a.md", "notes/b.md"))).toBe("exists");
+      expect(await codeOf(fs.rename("notes/a.md", "notes/A.md"))).toBe("exists");
+    } finally {
+      lstat.mockRestore();
+    }
+    expect(await readFile(join(root, "notes", "b.md"), "utf8")).toBe("B");
   });
 
   it("lists with and without recursion and hides temp files", async () => {

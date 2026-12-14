@@ -14,6 +14,7 @@ import {
   slugify,
   type SourceDocument,
 } from "@lydie/connectors-sdk";
+import { attachmentForPage } from "@lydie/contract";
 import { extract, merge3 } from "@lydie/markdown";
 import { type Clock, type Ids, linkKey, uuid } from "@lydie/runtime";
 
@@ -220,6 +221,15 @@ export async function runPublication(
 // rendered, published or unpublished.
 const isContainer = (externalId: string | null) => externalId?.endsWith("/") === true;
 
+type AssetPlacement = { url: string; id: string | null; path?: string; ref: AssetRef };
+
+const assetKey = (documentId: string, ref: string) => `${documentId}\u0000${ref}`;
+
+// A host marks every item `scheduled` when it queues a run for later, so only the published
+// hash tells a page that is already out from one that was never published.
+const isPublished = (item: PublicationItem) =>
+  item.state === "published" || (item.state === "scheduled" && item.lastPublishedHash !== null);
+
 // An item deleted at the destination whose deletion someone kept (`keepRemote`): unpublished,
 // with the divergence that led to it.
 const deletionKept = (item: PublicationItem) =>
@@ -284,10 +294,8 @@ class Runner {
     unpublished: 0,
     failed: 0,
   };
-  private assetMap = new Map<
-    string,
-    { url: string; id: string | null; path?: string; ref: AssetRef }
-  >();
+  // By `assetKey(documentId, ref)`.
+  private assetMap = new Map<string, AssetPlacement>();
   private workspaceDocs: Map<string, string> | null = null;
   private plannedUrls = new Map<string, string>();
   // Documents this run created for what the destination already had.
@@ -599,45 +607,63 @@ class Runner {
         }
       }
     }
-    const refs = new Set<string>();
+    // Per document: a name means that document's own file first, so two pages can each embed
+    // their own `image.png`.
+    const refsOf = new Map<string, Set<string>>();
     for (const source of sources) {
-      for (const ref of assetRefs(source.markdown)) refs.add(ref);
+      const refs = new Set(assetRefs(source.markdown));
       for (const value of Object.values(source.properties)) {
         if (typeof value === "string" && (attachmentIdIn(value) || looksLikeFile(value))) {
           refs.add(value);
         }
       }
+      if (refs.size) refsOf.set(source.id, refs);
     }
-    if (refs.size === 0) return;
-    const docIds = sources.map((s) => s.id);
+    if (refsOf.size === 0) return;
+    const docIds = new Set(sources.map((s) => s.id));
     const rows = await this.host.assets.attachments(this.publication.workspaceId);
     // Only attachments of documents in this publication, or workspace files.
-    const usable = rows.filter((a) => a.documentId === null || docIds.includes(a.documentId));
-    for (const ref of refs) {
-      const id = attachmentIdIn(ref);
-      const name = ref.split("/").pop()!;
-      const row = id
-        ? usable.find((a) => a.attachmentId === id)
-        : usable.find((a) => a.filename === name || a.filename === decodeURIComponent(name));
-      if (!row) {
-        this.step("asset", "skipped", { detail: { ref, reason: "not found or not readable" } });
-        continue;
-      }
-      const asset: AssetRef = {
-        attachmentId: row.attachmentId,
-        filename: row.filename,
-        contentType: row.contentType,
-        sha256: row.sha256,
-        size: row.size,
-      };
-      try {
-        const placed = await this.placeAsset(asset);
-        if (placed) this.assetMap.set(ref, placed);
-        else this.step("asset", "skipped", { detail: { ref, reason: "no link to it here" } });
-      } catch (error) {
-        const e = asConnectorError(error);
-        if (e.retryable) throw e;
-        this.step("asset", "error", { detail: { ref, message: e.message } });
+    const usable = rows.filter((a) => a.documentId === null || docIds.has(a.documentId));
+    const placedById = new Map<string, Promise<AssetPlacement | null>>();
+    for (const [documentId, refs] of refsOf) {
+      for (const ref of refs) {
+        const id = attachmentIdIn(ref);
+        const name = ref.split("/").pop()!;
+        const row = id
+          ? usable.find((a) => a.attachmentId === id)
+          : attachmentForPage(
+              usable.filter((a) => a.filename === name || a.filename === decodeURIComponent(name)),
+              documentId,
+            );
+        if (!row) {
+          this.step("asset", "skipped", {
+            documentId,
+            detail: { ref, reason: "not found or not readable" },
+          });
+          continue;
+        }
+        const asset: AssetRef = {
+          attachmentId: row.attachmentId,
+          filename: row.filename,
+          contentType: row.contentType,
+          sha256: row.sha256,
+          size: row.size,
+        };
+        let placing = placedById.get(asset.attachmentId);
+        if (!placing) placedById.set(asset.attachmentId, (placing = this.placeAsset(asset)));
+        try {
+          const placed = await placing;
+          if (placed) this.assetMap.set(assetKey(documentId, ref), placed);
+          else
+            this.step("asset", "skipped", {
+              documentId,
+              detail: { ref, reason: "no link to it here" },
+            });
+        } catch (error) {
+          const e = asConnectorError(error);
+          if (e.retryable) throw e;
+          this.step("asset", "error", { documentId, detail: { ref, message: e.message } });
+        }
       }
     }
   }
@@ -672,12 +698,12 @@ class Runner {
     const rendered = this.connector.render(source, this.config, {
       resolveLink: (target) => this.linkCache.get(target) ?? null,
       assetUrl: (ref) => {
-        const asset = this.assetMap.get(ref);
+        const asset = this.assetMap.get(assetKey(source.id, ref));
         if (asset) used.add(ref);
         return asset?.url ?? null;
       },
       assetId: (ref) => {
-        const asset = this.assetMap.get(ref);
+        const asset = this.assetMap.get(assetKey(source.id, ref));
         if (asset) used.add(ref);
         return asset?.id ?? null;
       },
@@ -685,7 +711,7 @@ class Runner {
     const files: PublishItem["files"] = [];
     const fileHashes: string[] = [];
     for (const ref of used) {
-      const asset = this.assetMap.get(ref)!;
+      const asset = this.assetMap.get(assetKey(source.id, ref))!;
       if (asset.path) {
         files.push({ path: asset.path, bytes: new Uint8Array() });
         fileHashes.push(`${asset.path}:${asset.ref.sha256}`);
@@ -724,8 +750,8 @@ class Runner {
       render: (doc) =>
         this.connector.render(doc, this.config, {
           resolveLink: (target) => this.linkCache.get(target) ?? null,
-          assetUrl: (ref) => this.assetMap.get(ref)?.url ?? null,
-          assetId: (ref) => this.assetMap.get(ref)?.id ?? null,
+          assetUrl: (ref) => this.assetMap.get(assetKey(p.source.id, ref))?.url ?? null,
+          assetId: (ref) => this.assetMap.get(assetKey(p.source.id, ref))?.id ?? null,
         }),
     });
     return { ...p, rendered };
@@ -822,7 +848,7 @@ class Runner {
         !localChanged ||
         !item.lastPublishedHash)
     ) {
-      if (item.lastPublishedHash !== p.localHash || item.state !== "published") {
+      if (item.lastPublishedHash !== p.localHash || !isPublished(item)) {
         await this.recordPublished(p, {
           externalId: remote.externalId,
           url: remote.url ?? item.externalUrl,
@@ -831,6 +857,7 @@ class Runner {
         this.step("in_sync", "ok", { documentId: item.documentId });
         this.summary.published++;
       } else {
+        if (item.state !== "published") await this.update(item.id, { state: "published" });
         this.step("unchanged", "skipped", { documentId: item.documentId });
         this.summary.unchanged++;
       }
@@ -870,11 +897,7 @@ class Runner {
       return null;
     }
 
-    if (
-      !localChanged &&
-      !force &&
-      (item.state === "published" || item.state === "updated_pending")
-    ) {
+    if (!localChanged && !force && (isPublished(item) || item.state === "updated_pending")) {
       if (item.state !== "published") await this.update(item.id, { state: "published" });
       this.step("unchanged", "skipped", { documentId: item.documentId });
       this.summary.unchanged++;

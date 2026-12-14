@@ -160,10 +160,10 @@ AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, si
   after? /* a page being created: the open waits for it, dropped if it fails */,
   focus? /* split only; false: the pane it was opened from stays the focused one */ }),
   navigateTab(tabId, path) /* shows another page in that tab, wherever it is */,
-  openDoc(id, opts), modeFor(gesture { meta, ctrl, shift, alt, button }, "read" | "edit"),
+  openDoc(id, opts), modeFor(gesture { meta, ctrl, shift, alt, button }),
   href(path, title?) /* a page's URL for a link: the address bar's on the web, else the path */,
   linkClicks: "browser" | "app" /* who handles modified clicks on links to pages */,
-  //   read: click replace, Mod tab; edit: Mod replace; both: Mod+Shift/middle tab, Mod+Alt split
+  //   click replace, Mod, Mod+Shift and middle tab, Mod+Alt split (the editor too)
   //   (open "split" reuses the pane beside when the window is split)
   tabs() /* every tab of the window, pane by pane; `isActive`: the one its pane shows */,
   activeTab() /* TabInfo; `opening`: the page the focused tab is going to while it is held
@@ -369,11 +369,13 @@ useImageUrl(src | null) → URL | null, loadImageUrl(backend.attachments, src, o
   // attachment (id, `attachment:<id>`, API URL) its file, data:/blob:/relative as is, a remote one
   // through the image proxy in a cloud workspace (null until signed), as is in a local one.
   // client/scripts/image-sources.test.ts fails on code that draws an image without them
-pageCoverOf(properties) → { cover, position } | null, useCoverUrl(cover) → URL | null (an http(s)
-  URL through useImageUrl, else the attachment with that file name; null for a colour or gradient)
-useAttachmentNamed(filename | null) → { attachment | null, isLoading }   // by file name (or a path
-  // ending in one), case-insensitive: one shared name map per `attachment.list` result, and a
-  // caller renders only when its own attachment changes
+pageCoverOf(properties) → { cover, position } | null, useCoverUrl(cover, docId) → URL | null (an
+  http(s) URL through useImageUrl, else the attachment with that file name; null for a colour or
+  gradient)
+useAttachmentNamed(filename | null, documentId?) → { attachment | null, isLoading }   // by file
+  // name (or a path ending in one), case-insensitive, as page `documentId` means it (its own file
+  // first, `attachmentForPage`): one shared name map per `attachment.list` result, and a caller
+  // renders only when its own attachment changes
 useAttachmentUrl(id | null) → URL | null   // the attachment's URL (links, viewers; images take
   // useImageUrl) for this id only (null while it loads); object URLs are revoked on change and unmount
 useAttachmentBytes(id | null) → { bytes: Uint8Array | null | undefined, retry() }   // undefined

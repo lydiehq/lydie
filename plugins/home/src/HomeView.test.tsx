@@ -71,7 +71,6 @@ const backend = {
   info: { mode: "local", workspaceId: WS, persistent: true },
   ops: {
     doc: {
-      listTree: async () => ({ entries: tree.map((d) => ({ ...d, depth: 0 })) }),
       create: async (input: { title: string }) => {
         created.push(input);
         return doc(D, input.title);
@@ -86,7 +85,8 @@ const backend = {
     const state: LiveState<unknown> = { data: rows[key] ?? [], isLoading: false, error: undefined };
     return { key, getSnapshot: () => state, subscribe: () => () => {} };
   },
-  query: async (name: string, params: Record<string, string>) => rows[keyOf(name, params)] ?? [],
+  query: async (name: string, params: Record<string, string>) =>
+    name === "doc.tree" ? tree.map((d) => ({ ...d, depth: 0 })) : (rows[keyOf(name, params)] ?? []),
 } as unknown as Backend;
 
 const NONE: unknown[] = [];

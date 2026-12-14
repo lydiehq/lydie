@@ -1,13 +1,20 @@
 // What a link popover shows: the target document as the tree's hover card shows it (`DocCard`) or,
 // for a web link, its address. Read only when the card is open.
-import { DocCard, PageLink, useApp, useBackend, useQuery } from "@lydie/plugin-api";
+import { DocCard, PageLink, useApp, useBackend, useImageUrl, useQuery } from "@lydie/plugin-api";
 import type { DocCardSection, OpenOptions, TabPath } from "@lydie/plugin-api";
-import { Button, buttonStyles, ExternalLinkRegular } from "@lydie/plugin-api/ui";
+import {
+  Button,
+  buttonStyles,
+  ExternalLinkRegular,
+  GlobeRegular,
+  MailRegular,
+} from "@lydie/plugin-api/ui";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
+import { openExternal } from "./open.ts";
 import { resolveTarget, savedResolution } from "./resolve.ts";
-import { hostOf, sectionOf } from "./targets.ts";
+import { faviconOf, hostOf, sectionOf } from "./targets.ts";
 
 export type Resolved = { state: "loading" } | { state: "found"; id: string } | { state: "missing" };
 
@@ -77,11 +84,68 @@ export function ExternalPreview({ href, text }: { href: string; text?: string })
     );
   return (
     <div className="flex flex-col gap-1 px-3.5 py-3" data-testid="url-preview">
-      <span className="text-[15px] leading-snug font-semibold text-gray-900">{hostOf(href)}</span>
+      <span className="flex items-center gap-2 text-[15px] leading-snug font-semibold text-gray-900">
+        <SiteIcon href={href} className="size-4 shrink-0" />
+        <span className="truncate">{siteLabel(href)}</span>
+      </span>
       <span className="truncate text-[12.5px] text-gray-500" title={href}>
         {href}
       </span>
     </div>
+  );
+}
+
+// What a web link is called in its card: the site, or the address of a mailto link.
+function siteLabel(href: string): string {
+  if (!/^mailto:/i.test(href)) return hostOf(href) || href;
+  const address = href.slice(7).split("?")[0] ?? "";
+  try {
+    return decodeURIComponent(address);
+  } catch {
+    return address;
+  }
+}
+
+// Sites without a /favicon.ico, so each is asked once per session.
+const noFavicon = new Set<string>();
+
+export function SiteIcon({ href, className }: { href: string; className?: string }) {
+  const src = faviconOf(href);
+  const [, setFailed] = useState(0);
+  // Through the image proxy in a cloud workspace, so the site does not see who reads the page.
+  const url = useImageUrl(src && !noFavicon.has(src) ? src : null);
+  if (/^mailto:/i.test(href)) return <MailRegular aria-hidden className={className} />;
+  if (!src || !url) return <GlobeRegular aria-hidden className={className} />;
+  return (
+    <img
+      src={url}
+      alt=""
+      referrerPolicy="no-referrer"
+      draggable={false}
+      // Most site icons are drawn for a light browser tab bar: on a tile in dark mode.
+      className={`rounded-[3px] object-contain dark:rounded-[4px] dark:bg-white dark:p-px ${className ?? ""}`}
+      onError={() => {
+        noFavicon.add(src);
+        setFailed((n) => n + 1);
+      }}
+    />
+  );
+}
+
+// The link menu's action for a web link: the site's icon and name, opening it in the browser.
+export function ExternalOpenButton({ href }: { href: string }) {
+  const label = siteLabel(href);
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      aria-label={`Open ${label} in browser`}
+      onPress={() => openExternal(href)}
+    >
+      <SiteIcon href={href} className="size-3.5 shrink-0" />
+      <span className="max-w-56 truncate">{label}</span>
+      <ExternalLinkRegular aria-hidden className="size-3 shrink-0 opacity-60" />
+    </Button>
   );
 }
 
@@ -125,12 +189,7 @@ type OpenAction = (mode: OpenOptions["mode"]) => void;
 // the click's modifiers, as on the link itself.
 export function OpenButton({ onOpen, path }: { onOpen: OpenAction; path?: TabPath | null }) {
   const app = useApp();
-  const content = (
-    <>
-      <ExternalLinkRegular aria-hidden className="size-3.5" />
-      Open
-    </>
-  );
+  const content = "Open";
   if (path)
     return (
       <PageLink

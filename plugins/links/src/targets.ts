@@ -136,6 +136,18 @@ export function linkKey(refOrTitle: string): string {
     .toLowerCase();
 }
 
+// The site's own icon, asked of the site itself so no icon service learns what is linked. Over https
+// even for an http link: the app's CSP takes images from https only.
+export function faviconOf(href: string): string | null {
+  try {
+    const url = new URL(href);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return `https://${url.host}/favicon.ico`;
+  } catch {
+    return null;
+  }
+}
+
 export function hostOf(url: string): string {
   try {
     return new URL(url).hostname.replace(/^www\./, "");

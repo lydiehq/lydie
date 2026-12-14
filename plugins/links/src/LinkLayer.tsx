@@ -30,6 +30,7 @@ import { anchorFor, hitAt, linkStoreOf } from "./extension.ts";
 import type { LinkHit, LinkStore, LinkUiState } from "./extension.ts";
 import {
   DocPreview,
+  ExternalOpenButton,
   ExternalPreview,
   IconAction,
   OpenButton,
@@ -37,7 +38,7 @@ import {
   useResolved,
 } from "./LinkCard.tsx";
 import { LinkEditor } from "./LinkEditor.tsx";
-import { createNoteFor, follow, openExternal } from "./open.ts";
+import { createNoteFor, follow } from "./open.ts";
 import type { FollowTarget } from "./open.ts";
 import { headingMatches, hrefToTarget, isExternalHref, linkKey, pageOfAppUrl } from "./targets.ts";
 
@@ -150,7 +151,7 @@ function LinkPopovers({ editor, docId }: EditorOverlayProps) {
 
   useEffect(() => {
     setHandlers(store, {
-      follow: (hit, gesture) => followHit(hit, app.modeFor(gesture, "edit")),
+      follow: (hit, gesture) => followHit(hit, app.modeFor(gesture)),
     });
     return () => setHandlers(store, null);
   }, [store, app, followHit]);
@@ -416,13 +417,7 @@ function LinkMenu({
       }}
     >
       {person ? null : external ? (
-        <Button
-          size="sm"
-          variant="ghost"
-          onPress={() => openExternal((hit as { href: string }).href)}
-        >
-          Open in browser
-        </Button>
+        <ExternalOpenButton href={(hit as { href: string }).href} />
       ) : resolved.state === "missing" ? (
         <Button
           size="sm"
