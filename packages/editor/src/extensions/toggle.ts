@@ -7,6 +7,7 @@ import { Plugin, PluginKey, Selection, TextSelection } from "@tiptap/pm/state";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 
 import type { CalloutAttrs } from "./callout";
+import { indentIntoToggle, outdentFromToggle } from "./toggle-indent";
 import { canTurnRangeInto, isToggle, TOGGLE_KIND, turnInto, turnIntoTargets } from "./turn-into";
 import type { TurnIntoType } from "./turn-into";
 
@@ -160,6 +161,8 @@ export const Toggle = Extension.create({
       Backspace: run(backspace),
       ArrowDown: skip(true),
       ArrowRight: skip(false),
+      Tab: run(indentIntoToggle),
+      "Shift-Tab": run(outdentFromToggle),
     };
   },
 
