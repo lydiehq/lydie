@@ -92,7 +92,12 @@ export function HomeView({ tab }: ViewProps) {
             opened={opened}
             now={now}
             exclude={welcomeId}
-            onTrashed={(id) => setOpened(forget(opened, id))}
+            // From storage, not this render's list: several rows can leave in one commit.
+            onTrashed={(id) =>
+              setOpened(
+                forget(app.storage.get<Opened[]>(recentKey(app.workspace.workspaceId)) ?? [], id),
+              )
+            }
           />
         )}
       </div>

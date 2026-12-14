@@ -293,7 +293,8 @@ export async function linkMention(app: AppApi, sourceId: string, title: string) 
 function Unlinked({ id, title }: { id: string; title: string }) {
   const app = useApp();
   const workspace = useWorkspace();
-  const [busy, setBusy] = useState<string | null>(null);
+  // The mentions being linked: each row waits for its own.
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const mentions = useQuery("doc.unlinkedMentions", {
     workspaceId: workspace.workspaceId,
     targetId: id,
@@ -317,9 +318,10 @@ function Unlinked({ id, title }: { id: string; title: string }) {
                   size="xs"
                   variant="secondary"
                   aria-label={`Link mention in ${m.source.title}`}
-                  isDisabled={busy === m.source.id}
+                  isDisabled={busy.has(m.source.id)}
                   onPress={() => {
-                    setBusy(m.source.id);
+                    if (busy.has(m.source.id)) return;
+                    setBusy((ids) => new Set(ids).add(m.source.id));
                     void linkMention(app, m.source.id, title)
                       .catch((error: unknown) =>
                         app.notify({
@@ -328,7 +330,13 @@ function Unlinked({ id, title }: { id: string; title: string }) {
                           kind: "error",
                         }),
                       )
-                      .finally(() => setBusy(null));
+                      .finally(() =>
+                        setBusy((ids) => {
+                          const next = new Set(ids);
+                          next.delete(m.source.id);
+                          return next;
+                        }),
+                      );
                   }}
                 >
                   Link

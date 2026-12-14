@@ -340,6 +340,13 @@ function build(pictures: Images, doc: ProseMirrorNode, source: ReadonlySet<numbe
   return DecorationSet.create(doc, out);
 }
 
+// Where a block now starts, or undefined if it was deleted: mapped from just inside it, since its
+// start stays put when a block is deleted or inserted there.
+function mapBlock(tr: Transaction, pos: number): number | undefined {
+  const result = tr.mapping.mapResult(pos + 1, -1);
+  return result.deletedAcross ? undefined : result.pos - 1;
+}
+
 export const mdxComponents = (pictures: Images) =>
   Extension.create({
     name: "mdxComponents",
@@ -355,8 +362,13 @@ export const mdxComponents = (pictures: Images) =>
             apply(tr: Transaction, value: State): State {
               const meta = tr.getMeta(key) as { toggle: number } | undefined;
               if (!tr.docChanged && !meta) return value;
-              // What is shown as source stays so while the text around it changes.
-              const source = new Set([...value.source].map((pos) => tr.mapping.map(pos, -1)));
+              // What is shown as source stays so while the text around it changes; a deleted
+              // block's state does not pass to the block that takes its place.
+              const source = new Set<number>();
+              for (const pos of value.source) {
+                const at = mapBlock(tr, pos);
+                if (at !== undefined) source.add(at);
+              }
               if (meta) {
                 if (source.has(meta.toggle)) source.delete(meta.toggle);
                 else source.add(meta.toggle);
