@@ -584,6 +584,39 @@ function BlockDragHandle({
   );
 }
 
+// Content from outside replaces only the blocks that differ, so the selection, the undo history
+// and the node views of the rest stay. Not an edit: no undo step, no update event.
+function replaceContent(editor: Editor, content: JSONContent, atStart: boolean) {
+  let next: ProseMirrorNode;
+  try {
+    next = editor.schema.nodeFromJSON(content);
+  } catch {
+    editor.commands.setContent(content, { emitUpdate: false });
+    return;
+  }
+  const current = editor.state.doc;
+  const start = current.content.findDiffStart(next.content);
+  const tr = editor.state.tr;
+  if (start !== null) {
+    let { a, b } = current.content.findDiffEnd(next.content)!;
+    const overlap = start - Math.min(a, b);
+    if (overlap > 0) {
+      a += overlap;
+      b += overlap;
+    }
+    tr.replace(start, a, next.slice(start, b));
+  }
+  if (atStart) tr.setSelection(TextSelection.atStart(tr.doc));
+  if (!tr.docChanged && !atStart) return;
+  editor.view.dispatch(
+    tr
+      .setMeta("addToHistory", false)
+      .setMeta("preventUpdate", true)
+      // Opening a page is not typing: its bare URLs stay as the file has them.
+      .setMeta("preventAutolink", true),
+  );
+}
+
 // A collaborative document (a Y.Doc) needs the Yjs binding, loaded on first use: until it is in,
 // an empty placeholder stands in (collab documents load asynchronously anyway).
 export function LydieEditor(props: LydieEditorProps) {
@@ -692,19 +725,7 @@ function EditorWithContent(props: LydieEditorProps) {
   useLayoutEffect(() => {
     if (!editor || editor.isDestroyed || ydoc || filled.current === editor) return;
     filled.current = editor;
-    if (content === undefined) return;
-    try {
-      const doc = editor.schema.nodeFromJSON(content);
-      const tr = editor.state.tr
-        .replaceWith(0, editor.state.doc.content.size, doc.content)
-        .setMeta("addToHistory", false)
-        .setMeta("preventUpdate", true)
-        // Opening a page is not typing: its bare URLs stay as the file has them.
-        .setMeta("preventAutolink", true);
-      editor.view.dispatch(tr.setSelection(TextSelection.atStart(tr.doc)));
-    } catch {
-      editor.commands.setContent(content, { emitUpdate: false });
-    }
+    if (content !== undefined) replaceContent(editor, content, true);
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- once per editor; later content below
   }, [editor, ydoc]);
 
@@ -717,7 +738,7 @@ function EditorWithContent(props: LydieEditorProps) {
   useEffect(() => {
     if (!editor || ydoc || content === undefined || content === lastContent.current) return;
     lastContent.current = content;
-    editor.commands.setContent(content, { emitUpdate: false });
+    replaceContent(editor, content, false);
   }, [editor, ydoc, content]);
 
   useEffect(() => {
