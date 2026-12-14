@@ -1,4 +1,4 @@
-import { Fragment, useMemo } from "react";
+import { Fragment } from "react";
 import { Menu as AriaMenu, Popover as AriaPopover, SubmenuTrigger } from "react-aria-components";
 
 import { Menu, MenuItem, MenuSeparator } from "../components/Menu";
@@ -49,7 +49,7 @@ function ActionIcon({ icon }: { icon: BlockHandleMenuAction["icon"] }) {
 
 // The block handle's menu (Notion's ⋮⋮): "Turn into" as a submenu, then what the block can do.
 export function BlockHandleMenu({ trigger, label, turnInto, actions, onClose }: Props) {
-  const triggerRef = useMemo(() => ({ current: trigger }), [trigger]);
+  const triggerRef = { current: trigger };
   const destructive = actions.filter((a) => a.destructive);
   const rest = actions.filter((a) => !a.destructive);
   const item = (action: BlockHandleMenuAction) => (

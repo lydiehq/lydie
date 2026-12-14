@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import {
   DateField as AriaDateField,
   DateInput,
@@ -57,7 +56,8 @@ export function DateField({
   ...props
 }: DateFieldProps) {
   // react-aria compares the value by identity: a new object on every render would reset typing.
-  const date = useMemo(() => fromIso(value, withTime), [value, withTime]);
+  // The compiler keeps this one while `value` and `withTime` stay the same.
+  const date = fromIso(value, withTime);
   return (
     <AriaDateField
       {...props}
@@ -83,7 +83,7 @@ export function DatePicker({
   className,
   ...props
 }: DatePickerProps) {
-  const date = useMemo(() => fromIso(value, withTime), [value, withTime]);
+  const date = fromIso(value, withTime);
   return (
     <AriaDatePicker
       {...props}

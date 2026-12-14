@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Autocomplete,
   Collection,
@@ -105,6 +105,74 @@ const doodleCells = (list: readonly Doodle[]): Cell[] =>
 const emojiCells = (list: readonly Emoji[], prefix = ""): Cell[] =>
   list.map((e) => ({ kind: "emoji", id: `${prefix}${e.emoji}`, name: e.name, emoji: e.emoji }));
 
+type SectionInput = {
+  query: string;
+  tab: TabId;
+  groups: EmojiGroup[] | null;
+  index: IconSetIndex | null;
+  suggested: readonly string[] | undefined;
+  suggestedIcons: readonly string[] | undefined;
+};
+
+function sectionsFor({
+  query,
+  tab,
+  groups,
+  index,
+  suggested,
+  suggestedIcons,
+}: SectionInput): Section[] {
+  const searching = query.trim() !== "";
+  if (searching) {
+    const found: Record<TabId, Cell[]> = {
+      icons: index ? iconCells(searchSetIcons(index, query)) : [],
+      emoji: groups ? emojiCells(searchEmoji(groups, query)) : [],
+      doodles: doodleCells(searchDoodles(query)),
+    };
+    const titles: Record<TabId, string> = { icons: "Icons", emoji: "Emoji", doodles: "Doodles" };
+    // The open tab's kind first.
+    return [tab, ...TABS.filter((t) => t !== tab)]
+      .filter((kind) => found[kind].length > 0)
+      .map((kind) => ({ id: kind, title: titles[kind], cells: found[kind] }));
+  }
+  if (tab === "doodles") return [{ id: "doodles", title: null, cells: doodleCells(DOODLES) }];
+  if (tab === "icons") {
+    if (!index) return [];
+    const picks = (suggestedIcons ?? []).flatMap((name) => index.byName.get(name) ?? []);
+    const categories = index.categories.map((category) => ({
+      id: `category:${category.name}`,
+      title: category.name,
+      cells: iconCells(category.icons),
+    }));
+    return picks.length > 0
+      ? [
+          { id: "suggested", title: "Suggested", cells: iconCells(picks, "suggested:") },
+          ...categories,
+        ]
+      : categories;
+  }
+  const out: Section[] = [];
+  if (suggested && suggested.length > 0) {
+    const names = emojiNames(groups);
+    const emojis = suggested.map((emoji) => ({
+      emoji,
+      name: names.get(bare(emoji)) ?? emoji,
+      tags: "",
+    }));
+    out.push({ id: "suggested", title: "Suggested", cells: emojiCells(emojis, "suggested:") });
+  }
+  for (const group of groups ?? []) {
+    out.push({ id: `group:${group.name}`, title: group.name, cells: emojiCells(group.emojis) });
+  }
+  return out;
+}
+
+function emojiNames(groups: EmojiGroup[] | null): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const group of groups ?? []) for (const e of group.emojis) out.set(bare(e.emoji), e.name);
+  return out;
+}
+
 // Picks an icon: one from the set or a doodle, in a colour, or any emoji. One search covers all
 // three; nothing but what is in the lists can be chosen. React Aria's Autocomplete over a grid ListBox: focus
 // stays in the search while the arrow keys move through the cells, Enter takes the one they are
@@ -149,54 +217,7 @@ export function IconPicker({
   }, [query, tab]);
 
   const searching = query.trim() !== "";
-  const names = useMemo(() => {
-    const out = new Map<string, string>();
-    for (const group of groups ?? []) for (const e of group.emojis) out.set(bare(e.emoji), e.name);
-    return out;
-  }, [groups]);
-  const sections = useMemo((): Section[] => {
-    if (searching) {
-      const found: Record<TabId, Cell[]> = {
-        icons: index ? iconCells(searchSetIcons(index, query)) : [],
-        emoji: groups ? emojiCells(searchEmoji(groups, query)) : [],
-        doodles: doodleCells(searchDoodles(query)),
-      };
-      const titles: Record<TabId, string> = { icons: "Icons", emoji: "Emoji", doodles: "Doodles" };
-      // The open tab's kind first.
-      return [tab, ...TABS.filter((t) => t !== tab)]
-        .filter((kind) => found[kind].length > 0)
-        .map((kind) => ({ id: kind, title: titles[kind], cells: found[kind] }));
-    }
-    if (tab === "doodles") return [{ id: "doodles", title: null, cells: doodleCells(DOODLES) }];
-    if (tab === "icons") {
-      if (!index) return [];
-      const picks = (suggestedIcons ?? []).flatMap((name) => index.byName.get(name) ?? []);
-      const categories = index.categories.map((category) => ({
-        id: `category:${category.name}`,
-        title: category.name,
-        cells: iconCells(category.icons),
-      }));
-      return picks.length > 0
-        ? [
-            { id: "suggested", title: "Suggested", cells: iconCells(picks, "suggested:") },
-            ...categories,
-          ]
-        : categories;
-    }
-    const out: Section[] = [];
-    if (suggested && suggested.length > 0) {
-      const emojis = suggested.map((emoji) => ({
-        emoji,
-        name: names.get(bare(emoji)) ?? emoji,
-        tags: "",
-      }));
-      out.push({ id: "suggested", title: "Suggested", cells: emojiCells(emojis, "suggested:") });
-    }
-    for (const group of groups ?? []) {
-      out.push({ id: `group:${group.name}`, title: group.name, cells: emojiCells(group.emojis) });
-    }
-    return out;
-  }, [searching, query, tab, groups, index, names, suggested, suggestedIcons]);
+  const sections = sectionsFor({ query, tab, groups, index, suggested, suggestedIcons });
 
   const iconOf = (cell: Cell) =>
     cell.kind === "icon"
@@ -204,21 +225,16 @@ export function IconPicker({
       : cell.kind === "doodle"
         ? doodleIcon(cell.doodle.id, color)
         : cell.emoji;
-  const cells = useMemo(
-    () => new Map(sections.flatMap((s) => s.cells.map((c) => [c.id, c]))),
-    [sections],
-  );
+  const cells = new Map(sections.flatMap((s) => s.cells.map((c) => [c.id, c])));
   // The icon now, wherever it shows (in Suggested and in its group).
-  const selected = useMemo(() => {
-    const chosen = value && isEmoji ? bare(value) : null;
-    const isCurrent = (cell: Cell) =>
-      cell.kind === "icon"
-        ? cell.icon.set === currentIcon?.set && cell.icon.name === currentIcon.name
-        : cell.kind === "doodle"
-          ? cell.doodle.id === current?.doodle.id
-          : bare(cell.emoji) === chosen;
-    return [...cells.values()].filter(isCurrent).map((cell): Key => cell.id);
-  }, [cells, value, isEmoji, current, currentIcon]);
+  const chosen = value && isEmoji ? bare(value) : null;
+  const isCurrent = (cell: Cell) =>
+    cell.kind === "icon"
+      ? cell.icon.set === currentIcon?.set && cell.icon.name === currentIcon.name
+      : cell.kind === "doodle"
+        ? cell.doodle.id === current?.doodle.id
+        : bare(cell.emoji) === chosen;
+  const selected = [...cells.values()].filter(isCurrent).map((cell): Key => cell.id);
 
   const renderCell = (cell: Cell) => (
     <ListBoxItem id={cell.id} textValue={cell.name} aria-label={cell.name} className={cellClass}>

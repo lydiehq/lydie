@@ -17,14 +17,31 @@ export function prefersReducedMotion(): boolean {
   );
 }
 
+const listeners = new Set<() => void>();
+let stopWatching: (() => void) | null = null;
+
+const notify = () => {
+  for (const listener of [...listeners]) listener();
+};
+
 function subscribe(onChange: () => void): () => void {
-  const media = typeof matchMedia === "function" ? matchMedia(QUERY) : null;
-  const observer = new MutationObserver(onChange);
-  observer.observe(document.documentElement, { attributeFilter: [REDUCE_MOTION_ATTRIBUTE] });
-  media?.addEventListener("change", onChange);
+  listeners.add(onChange);
+  if (!stopWatching) {
+    const media = typeof matchMedia === "function" ? matchMedia(QUERY) : null;
+    const observer = new MutationObserver(notify);
+    observer.observe(document.documentElement, { attributeFilter: [REDUCE_MOTION_ATTRIBUTE] });
+    media?.addEventListener("change", notify);
+    stopWatching = () => {
+      observer.disconnect();
+      media?.removeEventListener("change", notify);
+    };
+  }
   return () => {
-    observer.disconnect();
-    media?.removeEventListener("change", onChange);
+    listeners.delete(onChange);
+    if (listeners.size === 0) {
+      stopWatching?.();
+      stopWatching = null;
+    }
   };
 }
 

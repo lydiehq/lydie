@@ -7,8 +7,8 @@ import {
   Fragment,
   use,
   useEffect,
+  useEffectEvent,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -265,11 +265,8 @@ export function SettingsDetailsPanel({
   footer?: ReactNode;
 }) {
   const stack = use(SettingsEscapeContext);
-  const close = useRef(onClose);
-  useLayoutEffect(() => {
-    close.current = onClose;
-  });
-  useEffect(() => stack?.push(() => close.current()), [stack]);
+  const onEscape = useEffectEvent(onClose);
+  useEffect(() => stack?.push(() => onEscape()), [stack]);
   const titleId = useId();
   return (
     <aside
