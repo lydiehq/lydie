@@ -385,6 +385,7 @@ export type DatabaseConfig = {
   filter: FilterNode | null;
   source: DatabaseSource | null;
   templateIds: Uuid[];
+  defaultTemplateId?: Uuid;
   extra: Record<string, unknown>;
 };
 
@@ -395,6 +396,7 @@ export type DatabaseConfigInput = {
   filter?: FilterNode | null;
   source?: DatabaseSourceInput | null;
   templateIds?: Uuid[];
+  defaultTemplateId?: Uuid;
   extra?: Record<string, unknown>;
 };
 
@@ -1190,6 +1192,8 @@ export type WorkspaceSummary = {
 };
 
 export type ApiOperations = {
+  // POST /account/delete: Delete your account
+  "account.delete": { input: { password?: string; code?: string }; output: { ok: true } };
   // POST /workspaces/{workspaceId}/activity/query: List workspace activity
   "activity.list": {
     input: { workspaceId: WorkspaceId } & {
@@ -1560,6 +1564,7 @@ export type ApiOperations = {
     input: { id: Uuid } & {
       filter?: FilterNode | null;
       templateIds?: Uuid[];
+      defaultTemplateId?: Uuid | null;
       source?: DatabaseSourceInput | null;
       pageLayouts?: PageLayoutsInput | null;
       automations?: AutomationInput[] | null;
@@ -1633,6 +1638,11 @@ export type ApiOperations = {
   "doc.delete": {
     input: { id: Uuid };
     output: { id: Uuid; deletedAt: Timestamp; deletedIds: Uuid[] };
+  };
+  // POST /workspaces/{workspaceId}/property-values/delete: Delete a property value from every page
+  "doc.deletePropertyValue": {
+    input: { workspaceId: WorkspaceId } & { key: string; value: string };
+    output: { updated: Uuid[] };
   };
   // GET /documents/{id}: Get a document
   "doc.get": {
@@ -2036,6 +2046,11 @@ export type ApiOperations = {
     };
     output: WorkspaceSummary;
   };
+  // POST /workspaces/{workspaceId}/delete: Delete a workspace
+  "workspace.delete": {
+    input: { workspaceId: WorkspaceId } & { name: string };
+    output: { ok: true };
+  };
   // POST /workspaces/{workspaceId}/export: Export the workspace
   "workspace.export": { input: { workspaceId: WorkspaceId }; output: WorkspaceExport };
   // GET /workspaces: List your workspaces
@@ -2062,6 +2077,7 @@ export type ApiOperationId = keyof ApiOperations;
 // Route of every operation: path parameters are `{name}` in `path`; `query` lists the query
 // parameters of GET and DELETE (everything else goes in the JSON body).
 export const apiRoutes = {
+  "account.delete": { method: "POST", path: "/account/delete", query: [] },
   "activity.list": { method: "POST", path: "/workspaces/{workspaceId}/activity/query", query: [] },
   "apiToken.create": { method: "POST", path: "/workspaces/{workspaceId}/api-tokens", query: [] },
   "apiToken.list": { method: "GET", path: "/workspaces/{workspaceId}/api-tokens", query: [] },
@@ -2185,6 +2201,11 @@ export const apiRoutes = {
   },
   "doc.create": { method: "POST", path: "/documents", query: [] },
   "doc.delete": { method: "DELETE", path: "/documents/{id}", query: [] },
+  "doc.deletePropertyValue": {
+    method: "POST",
+    path: "/workspaces/{workspaceId}/property-values/delete",
+    query: [],
+  },
   "doc.get": { method: "GET", path: "/documents/{id}", query: ["includeBody"] },
   "doc.getVersion": { method: "GET", path: "/documents/{id}/versions/{versionId}", query: [] },
   "doc.listChildren": {
@@ -2335,6 +2356,7 @@ export const apiRoutes = {
   "trash.empty": { method: "DELETE", path: "/workspaces/{workspaceId}/trash", query: [] },
   "trash.list": { method: "GET", path: "/workspaces/{workspaceId}/trash", query: ["limit"] },
   "workspace.create": { method: "POST", path: "/workspaces", query: [] },
+  "workspace.delete": { method: "POST", path: "/workspaces/{workspaceId}/delete", query: [] },
   "workspace.export": { method: "POST", path: "/workspaces/{workspaceId}/export", query: [] },
   "workspace.list": { method: "GET", path: "/workspaces", query: [] },
   "workspace.rename": { method: "PATCH", path: "/workspaces/{workspaceId}", query: [] },

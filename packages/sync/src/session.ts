@@ -1,4 +1,4 @@
-import { ApiError, createApiClient } from "./http.ts";
+import { ApiError, createApiClient, isApiError } from "./http.ts";
 import type { ApiClient } from "./http.ts";
 import { createObservable, jsonEqual } from "./types.ts";
 import type { FetchLike, KeyValueStorage, Observable, SecretStorage } from "./types.ts";
@@ -234,6 +234,11 @@ export type Session = {
     newPassword: string;
     signOutOthers?: boolean;
   }): Promise<SessionUser>;
+  // Deletes the signed-in account on the server (`account.delete`), then forgets the session.
+  // A refusal rejects with an ApiError coded with the reason: password_required,
+  // invalid_password, code_required, invalid_code, reauthenticate (sign in again first), or
+  // conflict (it owns a workspace with other members).
+  deleteAccount(input: { password?: string; code?: string }): Promise<void>;
   // Called when any request with this session's token gets a 401.
   markExpired(): void;
   // Two-step verification of the signed-in account. Turning it on or off replaces the session on
@@ -471,6 +476,22 @@ export function createSession(options: SessionOptions): Session {
       state.set({ status: "signed-out" });
     },
 
+    async deleteAccount(input) {
+      if (state.get().status !== "signed-in") throw new ApiError("auth", "Not signed in", 401);
+      try {
+        await api.send("POST", "/v1/account/delete", { body: input, keepSessionOn401: true });
+      } catch (error) {
+        const reason = isApiError(error) ? reasonOf(error.body?.details) : null;
+        if (!reason || !isApiError(error)) throw error;
+        throw new ApiError(error.kind, error.message, error.status, {
+          ...error.body!,
+          code: reason,
+        });
+      }
+      await persist(null);
+      state.set({ status: "signed-out" });
+    },
+
     async requestPasswordReset(email) {
       await api.send("POST", "/auth/request-password-reset", { auth: false, body: { email } });
     },
@@ -630,4 +651,9 @@ export function createScopePreference(storage: KeyValueStorage) {
       return { scope: wanted, reason: "preferred" };
     },
   };
+}
+
+function reasonOf(details: unknown): string | null {
+  const reason = (details as { reason?: unknown } | null | undefined)?.reason;
+  return typeof reason === "string" ? reason : null;
 }

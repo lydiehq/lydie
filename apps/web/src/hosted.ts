@@ -261,6 +261,14 @@ export type AccountOptions = {
 };
 
 export function createAccount(options: AccountOptions): AccountApi {
+  const leave = async () => {
+    if (options.scope.kind === "hosted") {
+      await options.scopes.set({ kind: "local", workspaceId: null });
+      reloadAllTabs({ reload: () => window.location.assign(webBase()) });
+    } else {
+      reloadAllTabs();
+    }
+  };
   const { session } = options;
   let providerReturn = options.providerReturn ?? null;
   const caller = createApiCaller(async (request) => {
@@ -350,12 +358,17 @@ export function createAccount(options: AccountOptions): AccountApi {
       const user = session.user();
       await session.signOut();
       if (user) await createSignedOutUsers(localKv).add(user.id);
-      if (options.scope.kind === "hosted") {
-        await options.scopes.set({ kind: "local", workspaceId: null });
-        reloadAllTabs({ reload: () => window.location.assign(webBase()) });
-      } else {
-        reloadAllTabs();
+      await leave();
+    },
+    async deleteAccount(input) {
+      const user = session.user();
+      try {
+        await session.deleteAccount(input);
+      } catch (error) {
+        throw toHostedError(error);
       }
+      if (user) await createSignedOutUsers(localKv).add(user.id, { deleted: true });
+      await leave();
     },
     async workspaces() {
       try {

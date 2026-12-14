@@ -179,6 +179,11 @@ export const settingsPlugin = definePlugin({
           ],
           when: (app) => Boolean(app.appLock || app.screenCapture),
         },
+        {
+          title: "Delete workspace",
+          keywords: ["delete workspace", "remove workspace"],
+          when: (app) => app.services?.account?.scope.kind === "hosted",
+        },
       ],
       component: GeneralPage,
     });

@@ -143,3 +143,24 @@ export function describeRejected(change: RejectedChange): string {
     change.reason.code === "forbidden" ? "you no longer have access" : change.reason.message;
   return `Could not ${verb}: ${reason}`;
 }
+
+// Deleting the account, in plain words. The server names the workspaces in a conflict.
+export function deleteAccountMessage(error: unknown): string {
+  const e = error as HostedApiError | null;
+  switch (e?.code) {
+    case "password_required":
+      return "Enter your password.";
+    case "invalid_password":
+      return "That password is not right.";
+    case "code_required":
+      return "Enter a code from your authenticator app, or a backup code.";
+    case "invalid_code":
+      return "That code is not right.";
+    case "reauthenticate":
+      return "For your safety, sign out and sign in again, then delete your account within 10 minutes.";
+    case "conflict":
+      return `${e.message}. Transfer ownership to another member, or delete the workspace, first.`;
+    default:
+      return errorMessage(error);
+  }
+}

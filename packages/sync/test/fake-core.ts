@@ -194,6 +194,18 @@ export function createFakeCore(baseUrl = "http://core.test"): FakeCore {
       core.sessions.set(token, userId);
       return json(200, { token, user }, { "set-auth-token": token });
     }
+    if (path === "/v1/account/delete") {
+      if (!userId) return authError(401, "UNAUTHORIZED");
+      const input = body as { password?: string };
+      const email = emailOf(userId);
+      const refuse = (reason: string, status: number, code: string) =>
+        json(status, { error: { code, message: reason, details: { reason } } });
+      if (!input.password) return refuse("password_required", 400, "invalid_input");
+      if (input.password !== passwordOf(email)) return refuse("invalid_password", 403, "forbidden");
+      core.passwords.delete(email);
+      for (const [key, id] of core.sessions) if (id === userId) core.sessions.delete(key);
+      return json(200, { ok: true });
+    }
     if (path === "/auth/sign-out") {
       if (auth) core.sessions.delete(auth);
       return json(200, { success: true });
