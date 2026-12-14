@@ -100,6 +100,8 @@ export type HostOptions = {
 // What `syncUrl` tells the host about links: the URL of a page (`AppApi.href`).
 export type HostLinks = { href(path: TabPath, title: string | null): string };
 
+export type Navigation = "landed" | "dropped";
+
 export type Host = {
   readonly app: AppApi;
   readonly bridge: HostBridge;
@@ -119,6 +121,9 @@ export type Host = {
   readonly pluginErrors: Store<readonly { pluginId: string; error: Error }[]>;
   readonly mac: boolean;
   dispatch(action: LayoutAction): void;
+  // `app.open`, and whether the page landed or was dropped (a held page the next action replaced,
+  // a page being created that failed). `settled` runs before the action that dropped it applies.
+  open(path: TabPath, options?: OpenOptions, settled?: (outcome: Navigation) => void): void;
   subscribeLayout: (listener: () => void) => () => void;
   getLayout: () => Layout;
   // In a browser tab the window has a history of its own (the address bar's): Back and Forward
@@ -235,9 +240,9 @@ export function createHost(options: HostOptions): Host {
     };
   };
 
-  // A navigation waiting for its page's data. Whatever the user does next replaces it. `opening`:
-  // what the focused tab will show (not a background tab), reported as `TabInfo.opening`.
-  let held: { opening: TabPath | null; cancel(): void } | null = null;
+  // The navigation waiting for its page (null: none). Whatever the user does next drops it.
+  // `opening`: what the focused tab will show, reported as `TabInfo.opening`.
+  let held: { opening: TabPath | null; drop(): void } | null = null;
   const heldListeners = new Set<() => void>();
   const setHeld = (next: typeof held) => {
     held = next;
@@ -245,55 +250,57 @@ export function createHost(options: HostOptions): Host {
   };
   const holdMs = options.holdMs ?? 150;
 
+  const preloadOf = (path: TabPath): void | Promise<void> => {
+    try {
+      return findView(contributions.list("view"), path)?.preload?.(path, app);
+    } catch {
+      return undefined;
+    }
+  };
+
   // Runs `go` once the page at `path` has what it reads, or after `holdMs`: until then the page
   // on screen stays, so a page that loads in a few ms never shows empty or half filled. `after`
   // (a page being created) comes first, without a limit: there is nothing to show before it.
+  // `settled` hears whether it landed or was dropped, before the layout action that dropped it.
   const whenReady = (
     path: TabPath,
     opening: TabPath | null,
     go: () => void,
-    after?: Promise<unknown>,
+    hold: { after?: Promise<unknown>; preload: boolean; settled?: (outcome: Navigation) => void },
   ) => {
-    let live = true;
+    held?.drop();
+    let done = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const mine = {
-      opening,
-      cancel: () => {
-        live = false;
-        clearTimeout(timer);
-        if (held === mine) setHeld(null);
-      },
-    };
-    const land = () => {
-      if (!live) return;
-      live = false;
+    const finish = (outcome: Navigation) => {
+      if (done) return;
+      done = true;
       clearTimeout(timer);
       // Quietly first: the layout change says it, in one notification with the new path.
       const wasHeld = held === mine;
       if (wasHeld) held = null;
-      go();
+      if (outcome === "landed") go();
       if (wasHeld) setHeld(null);
+      hold.settled?.(outcome);
     };
+    const mine = { opening, drop: () => finish("dropped") };
     const load = () => {
-      if (!live) return;
-      let waiting: void | Promise<void>;
-      try {
-        waiting = findView(contributions.list("view"), path)?.preload?.(path, app);
-      } catch {
-        waiting = undefined;
-      }
-      if (!waiting || holdMs <= 0) return land();
+      if (done) return;
+      const waiting = hold.preload ? preloadOf(path) : undefined;
+      if (!waiting || holdMs <= 0) return finish("landed");
       if (held !== mine) setHeld(mine);
-      timer = setTimeout(land, holdMs);
-      void waiting.then(land, land);
+      timer = setTimeout(() => finish("landed"), holdMs);
+      void waiting.then(
+        () => finish("landed"),
+        () => finish("landed"),
+      );
     };
-    if (!after) return load();
+    if (!hold.after) return load();
     setHeld(mine);
-    after.then(load, mine.cancel);
+    hold.after.then(load, mine.drop);
   };
 
   const dispatch = (action: LayoutAction) => {
-    held?.cancel();
+    held?.drop();
     if (action.type === "close") {
       const found = findTab(layout.getState(), action.tabId);
       if (found) {
@@ -332,10 +339,32 @@ export function createHost(options: HostOptions): Host {
     return ids[index + 1] ?? ids[index - 1] ?? null;
   };
 
-  const open = (path: TabPath, openOptions: OpenOptions = {}) => {
+  const open = (
+    path: TabPath,
+    openOptions: OpenOptions = {},
+    settled?: (outcome: Navigation) => void,
+  ) => {
     const mode = openOptions.mode ?? "replace";
     const group = activeGroupOfWindow();
     const state = openOptions.state;
+    if (mode === "background") {
+      // Not shown, so nothing waits for its data and a held page in front stays held.
+      const warming = preloadOf(path);
+      if (warming) warming.catch(() => {});
+      const go = () => {
+        layout.dispatch({
+          type: "open",
+          path,
+          groupId: group.id,
+          mode,
+          ...(state ? { state } : {}),
+        });
+        settled?.("landed");
+      };
+      if (openOptions.after) openOptions.after.then(go, () => settled?.("dropped"));
+      else go();
+      return;
+    }
     if (mode === "split") {
       // "Open to the side" reuses the pane beside the active one (as a new tab) when there is one.
       const beside = openOptions.side ? null : adjacentGroup(group.id);
@@ -363,17 +392,22 @@ export function createHost(options: HostOptions): Host {
               dispatch({ type: "focusGroup", groupId: group.id });
             }
           : go;
-      if (openOptions.after) void openOptions.after.then(show, () => {});
-      else show();
+      whenReady(path, null, show, {
+        ...(openOptions.after ? { after: openOptions.after } : {}),
+        preload: false,
+        ...(settled ? { settled } : {}),
+      });
       return;
     }
     // Opening what the active tab already shows just focuses it.
     const active = group.tabs.find((t) => t.id === group.activeTabId);
-    if (mode === "replace" && active?.path === path) return;
-    held?.cancel();
+    if (mode === "replace" && active?.path === path) {
+      settled?.("landed");
+      return;
+    }
     whenReady(
       path,
-      mode === "background" ? null : path,
+      path,
       () =>
         dispatch({
           type: "open",
@@ -382,7 +416,11 @@ export function createHost(options: HostOptions): Host {
           mode,
           ...(state ? { state } : {}),
         }),
-      openOptions.after,
+      {
+        ...(openOptions.after ? { after: openOptions.after } : {}),
+        preload: true,
+        ...(settled ? { settled } : {}),
+      },
     );
   };
 
@@ -774,8 +812,14 @@ export function createHost(options: HostOptions): Host {
   // ---- Core commands (layout and history; they are the shell, not features)
 
   // The app lock's state, for "Lock Lydie" (shown only while a lock is set up).
-  let appLockEnabled = false;
-  if (platform.appLock) void platform.appLock.state().then((s) => (appLockEnabled = s.enabled));
+  // Null until known; a change heard first wins over the first read's answer.
+  let appLockEnabled: boolean | null = null;
+  if (platform.appLock) {
+    void platform.appLock.state().then(
+      (s) => (appLockEnabled ??= s.enabled),
+      () => {},
+    );
+  }
 
   const coreCommands: CommandDef[] = [
     {
@@ -939,7 +983,7 @@ export function createHost(options: HostOptions): Host {
       id: "core.lockApp",
       title: "Lock Lydie",
       group: "General",
-      when: () => appLockEnabled,
+      when: () => appLockEnabled === true,
       run: () => void platform.appLock?.lock(),
     },
     {
@@ -1128,16 +1172,24 @@ export function createHost(options: HostOptions): Host {
   // goes to the trash, from here or elsewhere, its tabs go back, else to its parent, else to a new
   // tab page. A document opened from the trash was never live here, so it stays, with its banner.
   // A page reached that way may have been trashed with it (deleting a folder): it is left too.
-  const watched = new Map<string, { off: () => void; check: () => void; live: boolean }>();
+  // unseen: not loaded yet, or in the trash since it was opened. leaving: trashed while live here
+  // (or landed on), its tabs on their way out. left: they went.
+  type Watched = {
+    off: () => void;
+    check: () => void;
+    status: "unseen" | "live" | "leaving" | "left";
+  };
+  const watched = new Map<string, Watched>();
   const landed = new Set<string>();
   let watchedRoot: unknown = null;
 
-  const leave = async (id: string, parentId: string | null) => {
+  const leave = async (id: string, entry: Watched, parentId: string | null) => {
     const parent = parentId
       ? (await backend.query("doc.get", { id: parentId }).catch(() => []))[0]
       : undefined;
-    // Restored meanwhile (undo).
-    if (!watched.get(id) || watched.get(id)!.live) return;
+    // Restored meanwhile (undo), or no tab shows it any more.
+    if (watched.get(id) !== entry || entry.status !== "leaving") return;
+    entry.status = "left";
     const fallback = parent && !parent.document.deletedAt ? docPath(parent.document.id) : HOME_PATH;
     const showing = () =>
       [...groupsOf(windowOf().root)].flatMap((g) =>
@@ -1156,17 +1208,17 @@ export function createHost(options: HostOptions): Host {
 
   const watch = (id: string) => {
     const handle = backend.live("doc.get", { id });
-    const entry = { off: () => {}, check: () => {}, live: false };
+    const entry: Watched = { off: () => {}, check: () => {}, status: "unseen" };
     const check = () => {
       const row = handle.getSnapshot().data[0];
       if (!row) return;
       if (!row.document.deletedAt) {
-        entry.live = true;
+        entry.status = "live";
         landed.delete(id);
-      } else if (entry.live || landed.has(id)) {
-        entry.live = false;
+      } else if (entry.status === "live" || (landed.has(id) && entry.status !== "leaving")) {
+        entry.status = "leaving";
         landed.delete(id);
-        void leave(id, row.document.parentId);
+        void leave(id, entry, row.document.parentId);
       }
     };
     watched.set(id, entry);
@@ -1271,6 +1323,7 @@ export function createHost(options: HostOptions): Host {
     pluginErrors,
     mac,
     dispatch,
+    open,
     subscribeLayout: (listener) => layout.subscribe(listener),
     getLayout: () => layout.getState(),
     attachWindowHistory(history) {
@@ -1288,7 +1341,7 @@ export function createHost(options: HostOptions): Host {
     handleKey,
     tabInfo,
     dispose() {
-      held?.cancel();
+      held?.drop();
       offStorage?.();
       keymap.close();
       for (const off of disposers.splice(0).reverse()) off();

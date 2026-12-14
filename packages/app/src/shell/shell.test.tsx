@@ -1194,6 +1194,10 @@ describe("shell", () => {
     // A background tab is not where the focused tab goes.
     host.app.open("/slow/b", { mode: "background" });
     expect(host.app.activeTab()?.opening).toBeUndefined();
+    // Nor does opening one drop the page the focused tab is waiting for.
+    host.app.open("/slow/c");
+    host.app.open("/slow/d", { mode: "background" });
+    expect(host.app.activeTab()?.opening).toBe("/slow/c");
     off();
   });
 

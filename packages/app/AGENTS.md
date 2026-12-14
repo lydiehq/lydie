@@ -124,16 +124,19 @@ belowBase(base, pathname)
   the patch, a failure restores the real rows. Undo/redo wait for in-flight operations, so Cmd+Z
   right after an action undoes that action.
 - **Held navigation** (`whenReady` in `host/host.ts`, after TanStack Router's loaders and pending
-  threshold): `open` (replace, tab, background) calls the target view's `ViewDef.preload`. When it
+  threshold): `open` (replace, tab) calls the target view's `ViewDef.preload`. When it
   returns a promise, the layout changes once it resolves or after `holdMs` (150), so the page on
   screen stays instead of an empty or half-filled one; when it returns nothing (the data is here:
   prefetched on hover, or still lingering), `open` is synchronous as before. Any other layout
-  action drops a waiting page. Back and forward are not held. Test: "a page with a preload…" in
+  action drops a waiting page. Back and forward are not held. A background tab only starts its
+  preload: it opens at once and leaves a waiting page waiting. `host.open(path, options, settled)`
+  says whether the page landed or was dropped, before the action that dropped it applies
+  (`syncUrl` keeps the address bar out of the way until then). Test: "a page with a preload…" in
   `shell.test.tsx`. While a page waits, `activeTab().opening` names it (not for background tabs),
   so the sidebar marks it at once; on landing the new path and the cleared `opening` are one
   notification. `OpenOptions.after` (a page being created, `createAndOpen`) is waited for first,
-  without the 150 ms limit, and a failure drops the open. Tests: "while a page is held…", "a new
-  page is where the tab goes…".
+  without the 150 ms limit, and a failure drops the open (a split too, which the next layout
+  action also drops). Tests: "while a page is held…", "a new page is where the tab goes…".
 - **Tabs**: the layout tree comes from `@lydie/runtime/layout`, saved per workspace and window
   (`window:<workspaceId>:<windowId>`) through `backend.layouts`. Views subscribe per tab
   (`subscribeTab`/`subscribeGroup` with selectors), so a change in one tab re-renders nothing else.
