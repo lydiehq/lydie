@@ -45,7 +45,7 @@ export class ShortcutRegistry {
     }
     const key = acceleratorKey(accelerator);
     if (this.held.has(key)) return false;
-    let ok: boolean;
+    let ok = false;
     try {
       ok = this.backend.register(accelerator, () => this.held.get(key)?.fire());
     } catch {
