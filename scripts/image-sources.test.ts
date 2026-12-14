@@ -9,7 +9,7 @@ import { join } from "node:path";
 const ROOT = join(import.meta.dir, "..");
 
 const DRAWS_IMAGE = /<img\b|\.src\s*=|backgroundImage|background-image|new Image\(/;
-const THROUGH_HELPER = /\b(?:useImageUrl|loadImageUrl|useCoverUrl)\(/;
+const THROUGH_HELPER = /\b(?:useImageUrl|useImageUrlOrPending|loadImageUrl|useCoverUrl)\(/;
 
 const NOT_FROM_CONTENT: Record<string, string> = {
   "packages/ui/src/components/QrCode.tsx": "a data: URL it draws itself",
