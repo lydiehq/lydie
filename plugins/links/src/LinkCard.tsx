@@ -1,6 +1,6 @@
 // What a link popover shows: the target document as the tree's hover card shows it (`DocCard`) or,
 // for a web link, its address. Read only when the card is open.
-import { DocCard, PageLink, useApp, useBackend, useQuery } from "@lydie/plugin-api";
+import { DocCard, PageLink, useApp, useBackend, useImageUrl, useQuery } from "@lydie/plugin-api";
 import type { DocCardSection, OpenOptions, TabPath } from "@lydie/plugin-api";
 import {
   Button,
@@ -112,11 +112,13 @@ const noFavicon = new Set<string>();
 export function SiteIcon({ href, className }: { href: string; className?: string }) {
   const src = faviconOf(href);
   const [, setFailed] = useState(0);
+  // Through the image proxy in a cloud workspace, so the site does not see who reads the page.
+  const url = useImageUrl(src && !noFavicon.has(src) ? src : null);
   if (/^mailto:/i.test(href)) return <MailRegular aria-hidden className={className} />;
-  if (!src || noFavicon.has(src)) return <GlobeRegular aria-hidden className={className} />;
+  if (!src || !url) return <GlobeRegular aria-hidden className={className} />;
   return (
     <img
-      src={src}
+      src={url}
       alt=""
       referrerPolicy="no-referrer"
       draggable={false}
