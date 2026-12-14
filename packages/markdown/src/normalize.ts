@@ -79,6 +79,8 @@ export function asParagraph(node: Node): Node {
   return schema.nodes.paragraph.create(null, node);
 }
 
+// ---------------------------------------------------------------------------------------------
+
 const WS_MARKS = new Set(["bold", "italic", "strike", "highlight"]);
 
 // Rewrites a document into the form its Markdown serialisation parses back to: whitespace that
@@ -278,6 +280,8 @@ function trimMarkEdges(input: Piece[]): Piece[] {
   }
   return pieces;
 }
+
+// ---------------------------------------------------------------------------------------------
 
 const fpCache = new WeakMap<Node, string>();
 
