@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 
 import { queries } from "./queries.ts";
-import { closeTestStores, openTestStore } from "./test-utils.ts";
+import { closeTestStores, nextLive, openTestStore } from "./test-utils.ts";
 
 afterEach(closeTestStores);
 
@@ -52,6 +52,11 @@ test("pagesWithValue lists the pages doc.deletePropertyValue changes, and it cha
   const expected = [list.id, single.id, row.id].sort();
   const found = await store.query(queries.pagesWithValue(WS, "tags", "x"));
   expect(found.map((d) => d.id)).toEqual(expected);
+  expect(found.find((d) => d.id === list.id)?.properties).toEqual({ tags: ["x", "y"] });
+  // Live: it reads a table triggers write, and still re-runs when documents change.
+  const live = store.live(queries.pagesWithValue(WS, "tags", "x"));
+  await nextLive(live, (docs) => docs.length === expected.length);
+  const emptied = nextLive(live, (docs) => docs.length === 0);
 
   const { updated } = await ops.doc.deletePropertyValue({
     workspaceId: WS,
@@ -59,6 +64,8 @@ test("pagesWithValue lists the pages doc.deletePropertyValue changes, and it cha
     value: "x",
   });
   expect([...updated].sort()).toEqual(expected);
+  await emptied;
+  await live.close();
   expect(await store.query(queries.pagesWithValue(WS, "tags", "x"))).toEqual([]);
   expect((await ops.doc.get({ id: list.id })).document.properties).toEqual({ tags: ["y"] });
 });

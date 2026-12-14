@@ -142,11 +142,13 @@ export function createViews(db: CommonPowerSyncDatabase) {
     let result: ViewResult | null = null;
     let previous = new Map<string, { item: ViewItem; json: string }>();
     const listeners = new Set<() => void>();
-    let running = false;
-    let dirty = false;
     let closed = false;
-    // The resolved definition, reused until the schema or views change (row edits only re-query).
+    // The resolved definition, reused while no database, property or view changed (row edits only
+    // re-query). After such a change it is resolved again, and the view re-runs only if that gives
+    // another definition: a change to another collection's schema or views leaves it alone.
     let resolved: { query: ViewQuery; type: ViewType } | null = null;
+    let definition: string | null = null;
+    let schemaChanged = false;
     // The change counters (derived `doc_parent_versions`) of the databases whose rows the view
     // shows or reads (relation targets, and theirs for rollups of rollups), as of the last run. A
     // write elsewhere in the workspace leaves them alone, and the view does not re-run for it.
@@ -170,88 +172,84 @@ export function createViews(db: CommonPowerSyncDatabase) {
     };
 
     async function refresh() {
-      if (running) {
-        dirty = true;
-        return;
-      }
-      running = true;
       try {
-        do {
-          dirty = false;
-          const definitionChanged = resolved === null;
-          resolved ??= await resolve(params);
-          // Read before the view, so a write in between only causes one more run.
-          const current = await versionsOf(resolved.query);
-          const settled = !state.isLoading && state.error === undefined;
-          if (!definitionChanged && settled && current === versions) continue;
-          versions = current;
-          const next = await queryView(params, {
-            type: resolved.type,
-            query: { ...resolved.query, now: new Date().toISOString() },
-          });
-          if (closed) return;
-          const fresh: ViewItem[] = [
-            ...next.rows.map((row): ViewItem => ({ kind: "row", key: rowKey(row), row })),
-            ...next.groups.map((group): ViewItem => ({
-              kind: "group",
-              key: `g:${JSON.stringify([group.subKey, group.key])}`,
-              group,
-            })),
-            {
-              kind: "meta",
-              key: "meta",
-              total: next.total,
-              offset: next.offset,
-              viewType: next.viewType,
-            },
-          ];
-          const seen = new Map<string, { item: ViewItem; json: string }>();
-          const items = fresh.map((item) => {
-            const json = JSON.stringify(item);
-            const old = previous.get(item.key);
-            const kept = old && old.json === json ? old.item : item;
-            seen.set(item.key, { item: kept, json });
-            return kept;
-          });
-          previous = seen;
-          const changed =
-            state.isLoading ||
-            state.error !== undefined ||
-            items.length !== state.data.length ||
-            items.some((x, i) => x !== state.data[i]);
-          if (changed) {
-            result = {
-              total: next.total,
-              offset: next.offset,
-              rows: items.flatMap((i) => (i.kind === "row" ? [i.row] : [])),
-              groups: items.flatMap((i) => (i.kind === "group" ? [i.group] : [])),
-            };
-            state = { data: items, isLoading: false, error: undefined };
-            emit();
-          }
-        } while (dirty && !closed);
+        if (resolved === null || schemaChanged) {
+          schemaChanged = false;
+          resolved = await resolve(params);
+        }
+        const { now: _, ...stable } = resolved.query;
+        const nextDefinition = JSON.stringify([resolved.type, stable]);
+        // Read before the view, so a write in between only causes one more run.
+        const current = await versionsOf(resolved.query);
+        const settled = !state.isLoading && state.error === undefined;
+        if (settled && nextDefinition === definition && current === versions) return;
+        definition = nextDefinition;
+        versions = current;
+        const next = await queryView(params, {
+          type: resolved.type,
+          query: { ...resolved.query, now: new Date().toISOString() },
+        });
+        if (closed) return;
+        const fresh: ViewItem[] = [
+          ...next.rows.map((row): ViewItem => ({ kind: "row", key: rowKey(row), row })),
+          ...next.groups.map((group): ViewItem => ({
+            kind: "group",
+            key: `g:${JSON.stringify([group.subKey, group.key])}`,
+            group,
+          })),
+          {
+            kind: "meta",
+            key: "meta",
+            total: next.total,
+            offset: next.offset,
+            viewType: next.viewType,
+          },
+        ];
+        const seen = new Map<string, { item: ViewItem; json: string }>();
+        const items = fresh.map((item) => {
+          const json = JSON.stringify(item);
+          const old = previous.get(item.key);
+          const kept = old && old.json === json ? old.item : item;
+          seen.set(item.key, { item: kept, json });
+          return kept;
+        });
+        previous = seen;
+        const changed =
+          state.isLoading ||
+          state.error !== undefined ||
+          items.length !== state.data.length ||
+          items.some((x, i) => x !== state.data[i]);
+        if (changed) {
+          result = {
+            total: next.total,
+            offset: next.offset,
+            rows: items.flatMap((i) => (i.kind === "row" ? [i.row] : [])),
+            groups: items.flatMap((i) => (i.kind === "group" ? [i.group] : [])),
+          };
+          state = { data: items, isLoading: false, error: undefined };
+          emit();
+        }
       } catch (error) {
         if (closed) return;
+        resolved = null;
         state = {
           ...state,
           isLoading: false,
           error: error instanceof Error ? error : new Error(String(error)),
         };
         emit();
-      } finally {
-        running = false;
       }
     }
 
-    // Coalesced like `store.live` (coalesce.ts); `refresh` itself runs once more if a change lands
-    // while it runs.
+    // Coalesced like `store.live` (coalesce.ts): runs never overlap, and a change during one causes
+    // one more.
     const rerun = coalescedRerun(refresh, options.throttleMs ?? DEFAULT_COALESCE_MS);
     const dispose = db.onChange(
       {
         onChange: (event) => {
           // PowerSync reports its internal table names (ps_data_local__documents, …).
           const tables = event.changedTables.map((t) => t.replace(/^ps_data(_local)?__/, ""));
-          if (tables.some((t) => t !== "documents")) resolved = null;
+          if (tables.some((t) => t !== "documents")) schemaChanged = true;
           rerun.changed();
         },
       },

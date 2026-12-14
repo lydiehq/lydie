@@ -883,7 +883,7 @@ describe("row templates (LYD-209)", () => {
 });
 
 describe("live views", () => {
-  it("re-run only when their rows or related rows change", async () => {
+  it("re-run only when their rows, related rows or definition change", async () => {
     const { store, runtime } = await openTestStore();
     const { db, P, projects } = await scenario(runtime);
     const runs = { n: 0 };
@@ -910,15 +910,35 @@ describe("live views", () => {
       await runtime.ops.doc.rename({ id: note.id, title: "Elsewhere 2" });
       await settle();
       expect(runs.n).toBe(base);
-      // A related row (a project the tasks point at) changes their relation titles: re-run.
-      const [project] = await store.query(queries.children(WS, projects.database.id));
-      await runtime.ops.doc.rename({ id: project!.id, title: "Renamed project" });
+      // Another collection's schema and views: no re-run.
+      const other = await runtime.ops.database.create({ workspaceId: WS, title: "Other" });
+      await runtime.ops.database.addProperty({
+        databaseId: other.database.id,
+        name: "Size",
+        type: "number",
+      });
+      await runtime.ops.database.updateView({ id: other.views[0]!.id, type: "list" });
+      await settle();
+      expect(runs.n).toBe(base);
+      // A property of its own collection: re-run.
+      await runtime.ops.database.addProperty({ databaseId: db, name: "Extra", type: "text" });
       expect(
         await waitFor(
           () => runs.n,
           (n) => n > base,
         ),
       ).toBe(base + 1);
+      await settle();
+      const afterSchema = runs.n;
+      // A related row (a project the tasks point at) changes their relation titles: re-run.
+      const [project] = await store.query(queries.children(WS, projects.database.id));
+      await runtime.ops.doc.rename({ id: project!.id, title: "Renamed project" });
+      expect(
+        await waitFor(
+          () => runs.n,
+          (n) => n > afterSchema,
+        ),
+      ).toBe(afterSchema + 1);
       // A row moved in from elsewhere: re-run, and it shows.
       await runtime.ops.doc.move({ id: note.id, parentId: db });
       const moved = await nextLive(view, (items) =>
