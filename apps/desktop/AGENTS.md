@@ -27,6 +27,7 @@ src/main/handlers.ts          one ipcMain.handle per contract channel (sender + 
 src/main/ipc-validation.ts    Electron-free: parseInput, checkSender, origin policy, external URL check
 src/main/services.ts          ServiceRegistry for main-process services (zod-validated)
 src/main/vaults.ts            VaultManager (one vault per folder) + backend/vault services routed by window
+src/main/slots.ts             Electron-free: ref-counted vaults and hosted workspaces (shared by windows)
 src/main/agents.ts            Electron-free: the agents service over the window's vault (chats with agents)
 src/main/windows.ts           WindowManager: one window per scope, bounds, title bar, state events
 src/main/downloads.ts         Electron-free: which `will-download` items are the windows' own `downloads:save`
@@ -82,13 +83,17 @@ e2e/                          Playwright-on-Electron tests against the built app
   shared by all its windows (ref-counted by window id), opened when the window is created (indexing
   starts while the page loads) and closed when the last window on it closes, or on quit
   (`will-quit` waits for queued file writes).
+- A folder opened again while its vault is closing gets a new vault once the close finished, never
+  a second one beside it. A vault that failed to open is dropped, so the next request tries again.
+  Once quitting began (`will-quit`), no window or vault opens, and a second quit waits for the first.
 - The index parses Markdown on worker threads: `VaultManager`'s `extractWorker` starts the
   bundle's build of `@lydie/bridge-fs/extract-worker` (`?modulePath` in `index.ts`, built into
   `out/main/chunks/extract-worker-*.js`). Without it, extraction runs in the main process.
 - Windows are served as soon as the database is open (`VaultManager.acquireServing`), while the
   folder is still being indexed: reads are answered from the database, writes (mutations,
   transactions, undo/redo, attachments) wait for the index. `acquire` resolves once indexed (the
-  hand-off source, `onOpened`).
+  hand-off source, `onOpened`). When indexing failed, writes and `acquire` fail ("unavailable")
+  instead of comparing with half of the folder; a folder indexed but not watched takes writes.
 - The database is `userData/workspaces/<hash of the folder path>.sqlite`; nothing is written into
   the folder except `.lydie/`, and, the first time an empty folder is opened, the Getting started
   page (`openVault({ gettingStarted: true })`; its id goes to the backend's `info.welcomeDocId`).

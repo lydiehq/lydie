@@ -73,6 +73,10 @@ if (process.platform === "linux") app.setDesktopName(`${flatpakId ?? "lydie"}.de
 
 registerAppScheme();
 
+// Quitting closes databases and watchers and waits for queued file writes: `will-quit` lets the
+// app exit only once that is done.
+type AppPhase = "running" | "closing" | "closed";
+
 // `restoring`: the folder is the last workspace, not one the user asked for; if it cannot be opened,
 // the start screen shows instead of an error.
 type LaunchRequest = LaunchArgs & { restoring?: boolean };
@@ -122,6 +126,7 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 async function start() {
+  let phase: AppPhase = "running";
   let windows: WindowManager | null = null;
 
   // Set once the account service exists. The sign-in return (`lydie://auth/callback`) is the one
@@ -291,7 +296,9 @@ async function start() {
 
   const grantedFolders = new Set(store.recentFolders().map((folder) => folder.id));
 
+  // Nothing opens once quitting began: its vault would never be closed.
   const openWindow = async (scope: WorkspaceScope, kind: WindowKind) => {
+    if (phase !== "running") return null;
     try {
       return await windows!.open(scope, kind);
     } catch (error) {
@@ -301,6 +308,7 @@ async function start() {
     }
   };
   const openLaunchRequest = async (request: LaunchRequest) => {
+    if (phase !== "running") return null;
     const kind: WindowKind = request.diagnostics ? "diagnostics" : "app";
     let scope: WorkspaceScope = { kind: "none" };
     if (request.folder) {
@@ -441,7 +449,7 @@ async function start() {
   const lastAppWindow = async () => windows?.lastFocused("app") ?? reopenLast();
   const quickCapture = () => {
     void lastAppWindow().then((target) => {
-      if (!target) return;
+      if (!target || target.win.isDestroyed()) return;
       if (process.platform === "darwin") app.focus({ steal: true });
       bringToFront(target.win);
       windows?.deliverAction(target, QUICK_CAPTURE_ACTION);
@@ -521,25 +529,27 @@ async function start() {
   app.on("window-all-closed", () => {
     if (keepRunning.quitsWithLastWindow()) app.quit();
   });
-  // Close databases and watchers before exit; queued file writes finish first.
-  let quitting: Promise<unknown> | null = null;
   // A terminate signal (logout, `kill`, a process manager) quits the same way as Cmd+Q, so the
   // databases are closed and queued file writes finish.
   for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => app.quit());
   app.on("will-quit", (event) => {
+    if (phase === "closed") return;
+    event.preventDefault();
+    // A second quit while closing: the first one quits when it is done.
+    if (phase === "closing") return;
+    phase = "closing";
     shortcuts.dispose();
     keepRunning.dispose();
-    if (quitting) return;
-    event.preventDefault();
     // state.json is written here, after the windows have closed and saved their bounds, and
     // awaited: exiting in the middle of the write would leave it half written.
-    const databases =
-      vaults.busy() || hosted.busy()
-        ? Promise.all([vaults.closeAll(), hosted.closeAll()]).then(() =>
-            console.info("[lydie] databases closed"),
-          )
-        : null;
-    quitting = Promise.allSettled([store.flush(), databases]).finally(() => app.quit());
+    const busy = vaults.busy() || hosted.busy();
+    const databases = Promise.all([vaults.closeAll(), hosted.closeAll()]).then(() => {
+      if (busy) console.info("[lydie] databases closed");
+    });
+    void Promise.allSettled([store.flush(), databases]).finally(() => {
+      phase = "closed";
+      app.quit();
+    });
   });
 
   const launch = parseArgs(process.argv);
