@@ -106,11 +106,11 @@ test("a past time is due; snoozing moves it in the page", async () => {
   await remind("2020-01-06 08:00");
   const due = () => activeEditor(page).locator('[data-due="true"]');
   expect(await due().count()).toBe(1);
-  expect(
-    await chip()
+  const colour = () =>
+    chip()
       .first()
-      .evaluate((el) => getComputedStyle(el).color),
-  ).not.toBe(await activeEditor(page).evaluate((el) => getComputedStyle(el).color));
+      .evaluate((el) => getComputedStyle(el).color);
+  const dueColour = await colour();
   await untilSaved(page, "Dentist", "08:00");
   const count = page.getByTestId("reminders-due-count");
   await count.waitFor();
@@ -128,6 +128,7 @@ test("a past time is due; snoozing moves it in the page", async () => {
   expect(await chip().first().textContent()).toMatch(/, 09:00$/);
   expect(await chip().first().textContent()).not.toContain("2020");
   expect(await due().count()).toBe(0);
+  expect(await colour()).not.toBe(dueColour);
 });
 
 test("the chip's menu changes the time", async () => {
