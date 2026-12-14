@@ -32,15 +32,17 @@ function dragEmbed(editor: Editor, pos: number, event: DragEvent) {
   view.dispatch(view.state.tr.setSelection(selection));
   startBlockDrag(editor, event);
   // ProseMirror does not see this drag's dragend (the node view stops it either way), and a drag
-  // that ends outside the editor never reaches the drop that clears `dragging`.
-  document.addEventListener(
-    "dragend",
-    () =>
-      setTimeout(() => {
-        if (view.dragging === dragging) view.dragging = null;
-      }, 50),
-    { once: true },
-  );
+  // that ends outside the editor never reaches the drop that clears `dragging`. A drop ends it
+  // too: an embed removed during the drag fires its dragend where the document never hears it.
+  const ended = new AbortController();
+  const end = () => {
+    ended.abort();
+    setTimeout(() => {
+      if (view.dragging === dragging) view.dragging = null;
+    }, 50);
+  };
+  document.addEventListener("dragend", end, { signal: ended.signal });
+  document.addEventListener("drop", end, { signal: ended.signal });
 }
 
 // `![[target]]`: what to show is the host's business (`renderEmbed`); without it, the source.
