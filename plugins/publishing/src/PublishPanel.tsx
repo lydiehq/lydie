@@ -319,19 +319,22 @@ function PublicationCard({
   // Guards the clicks that land before the submitting state has rendered.
   const sending = useRef(false);
   const submitting = run.kind === "submitting";
-  const act = async (label: string, fn: () => Promise<unknown>) => {
-    if (sending.current || submitting) return;
+  // A promise chain, not try/finally: the React Compiler skips components with try blocks.
+  const act = (label: string, fn: () => Promise<unknown>): Promise<void> => {
+    if (sending.current || submitting) return Promise.resolve();
     sending.current = true;
     dispatch({ type: "submit" });
-    try {
-      dispatch({ type: "submitted", runId: runOf(await fn())?.id ?? null });
-    } catch (e) {
-      dispatch({ type: "failed", message: `Could not ${label}: ${errorText(e)}` });
-      return;
-    } finally {
-      sending.current = false;
-    }
-    await reload();
+    return fn().then(
+      (result) => {
+        sending.current = false;
+        dispatch({ type: "submitted", runId: runOf(result)?.id ?? null });
+        return reload();
+      },
+      (e: unknown) => {
+        sending.current = false;
+        dispatch({ type: "failed", message: `Could not ${label}: ${errorText(e)}` });
+      },
+    );
   };
   return (
     <section
