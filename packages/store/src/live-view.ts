@@ -109,7 +109,7 @@ export function createViews(db: CommonPowerSyncDatabase) {
         )
       ).map(toProperty),
     );
-    const config = ViewConfig.parse({ ...(saved?.config ?? {}), ...(params.view?.config ?? {}) });
+    const config = ViewConfig.parse({ ...saved?.config, ...params.view?.config });
     return {
       type: params.view?.type ?? saved?.type ?? "table",
       query: {

@@ -42,8 +42,6 @@ export const DRAG_TYPES = {
   tab: "application/x-lydie-tab",
 } as const;
 
-// ---- Navigation
-
 export type Side = "left" | "right" | "up" | "down";
 
 export type OpenOptions = {
@@ -68,8 +66,6 @@ export type OpenGesture = {
   altKey?: boolean;
   button?: number;
 };
-
-// ---- Commands and keybindings
 
 export type CommandSource = "palette" | "keybinding" | "menu" | "api";
 
@@ -151,8 +147,6 @@ export type CommandInfo = {
   enabled: boolean;
   choices?: CommandChoices;
 };
-
-// ---- Views and contributions
 
 export type TabInfo = {
   id: string;
@@ -399,7 +393,7 @@ export type EditorContributions = {
   selectionActions?: readonly SelectionAction[];
 };
 
-// ---- Document slots (inside the `doc` route's view; render them with `<DocumentSlots>`)
+// Document slots (inside the `doc` route's view; render them with `<DocumentSlots>`)
 
 export type DocumentSlotProps = {
   docId: string;
@@ -420,7 +414,7 @@ export type DocumentSlotDef = {
   component: ComponentType<DocumentSlotProps>;
 };
 
-// ---- Editor facilities (Markdown ⇄ editor document, provided by the host)
+// Editor facilities (Markdown ⇄ editor document, provided by the host)
 
 export type ParsedDocument = {
   // Editor content (ProseMirror JSON).
@@ -457,8 +451,6 @@ export type EditorFacilities = {
   extensions(): AnyExtension[];
   slashItems(): readonly SlashCommandItem[];
 };
-
-// ---- The app, as plugins see it
 
 export type ToastOptions = {
   title: string;
@@ -619,8 +611,6 @@ export type LayerDef = {
   id: string;
   component: ComponentType;
 };
-
-// ---- Plugins
 
 export type PluginContext = {
   readonly plugin: { id: string; name: string };

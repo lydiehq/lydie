@@ -188,7 +188,7 @@ function SharedPage({ share, go }: { share: PublicShare; go: (pageId: string | n
           {share.document.title || "Untitled"}
         </h1>
         {/* The server renders this HTML from the parsed document with everything escaped. */}
-        {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events -- delegates link clicks */}
+        {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events -- delegates link clicks */}
         <article
           className="editor-content"
           data-doc-content=""

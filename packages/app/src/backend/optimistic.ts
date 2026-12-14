@@ -271,7 +271,7 @@ const definitionPatcher: Patcher<DatabaseDefinition> = (rows, op, raw) => {
       ...view,
       ...(input.name ? { name: input.name } : {}),
       ...(input.type ? { type: input.type as typeof view.type } : {}),
-      config: { ...view.config, ...(input.config ?? {}) },
+      config: { ...view.config, ...input.config },
     };
     return [{ ...def, views }];
   }
@@ -318,7 +318,7 @@ export function patcherFor(
   }
 }
 
-// ---- Overlays over any live source (the remote backend)
+// Overlays over any live source (the remote backend)
 
 type Pending = { id: number; op: string; input: unknown; settled: boolean };
 
@@ -411,7 +411,7 @@ export function overlaySource<T>(
   };
 }
 
-// ---- The undo label of a change that has painted but not committed (LYD-259)
+// The undo label of a change that has painted but not committed (LYD-259)
 
 // The undo label an operation will record, or null when it records none (queries, history: false).
 export function recordedLabel(

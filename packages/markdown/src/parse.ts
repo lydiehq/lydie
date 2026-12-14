@@ -664,9 +664,6 @@ function table(ctx: Ctx, node: M.Table, widths: readonly (number | null)[] = [])
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// Inline content
-
 function inlines(ctx: Ctx, nodes: M.PhrasingContent[]): Node[] {
   const out: Node[] = [];
   for (const n of nodes) inline(ctx, n, [], out);

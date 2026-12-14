@@ -235,7 +235,7 @@ export function tryParseExpression(source: string): Expr | null {
   }
 }
 
-// ---- Printing (canonical form: double quotes, minimal parentheses)
+// Printing (canonical form: double quotes, minimal parentheses)
 
 const IDENT = /^[\p{L}_$][\p{L}\p{N}_$]*$/u;
 
@@ -278,8 +278,6 @@ export function printExpression(e: Expr): string {
     }
   }
 }
-
-// ---- Property references
 
 export type PropertyNamespace = "note" | "file" | "formula";
 export type PropertyRef = { ns: PropertyNamespace; name: string };

@@ -1062,7 +1062,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     const fromGroup = rowItems[from]?.group ?? null;
     const over = items[itemIndex];
     if (!row || !over) return;
-    let input: Parameters<typeof ctx.moveRow>[0] | null = null;
+    let input: Parameters<typeof ctx.moveRow>[0];
     if (over.kind === "row") {
       const overRow = rowAtPosition(over.position);
       if (!overRow || overRow.id === row.id) return;

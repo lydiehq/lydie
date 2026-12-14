@@ -198,8 +198,6 @@ export function titleKey(title: string): string {
     .trim();
 }
 
-// ---- Applying
-
 const WRITE_BATCH = 500;
 
 export async function writePlan(ops: TransactionOps, databaseId: string, plan: SyncPlan) {

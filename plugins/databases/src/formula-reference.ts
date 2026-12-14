@@ -80,7 +80,7 @@ function propertyItem(p: DatabaseProperty): ReferenceItem {
 }
 
 function functionItem(f: FormulaFunction): ReferenceItem {
-  const takesArgs = !/\(\)$/.test(f.signature) && f.kind !== "field";
+  const takesArgs = !f.signature.endsWith("()") && f.kind !== "field";
   const head = f.kind === "function" ? f.name : `.${f.name}`;
   const insert = f.kind === "field" ? head : `${head}()`;
   return {

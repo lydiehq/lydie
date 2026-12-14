@@ -28,7 +28,7 @@ import type {
   TabInfo,
 } from "./plugin.ts";
 
-// ---- Contexts (provided by the host)
+// Contexts (provided by the host)
 
 const BackendContext = createContext<Backend | null>(null);
 
@@ -123,8 +123,6 @@ export function TabProvider({
 export function useTab(): TabInfo | null {
   return use(TabContext);
 }
-
-// ---- Data
 
 const IDLE: LiveState<never> = Object.freeze({
   data: Object.freeze([]) as readonly never[],
@@ -224,8 +222,6 @@ export function useWorkspaceImage(): string | null {
   return useWorkspaceDetails()?.image ?? null;
 }
 
-// ---- Tabs
-
 // State kept in the tab's state bag: survives tab switches, eviction from the view pool, back/
 // forward and restarts. Values must be JSON. Outside a tab it behaves like useState.
 export function useTabState<T>(key: string, initial: T): [T, (value: T) => void] {
@@ -299,8 +295,6 @@ export function useActiveTab(): TabInfo | null {
   return useSyncExternalStore(app.subscribeActiveTab, app.activeTab, app.activeTab);
 }
 
-// ---- Device settings and observables
-
 const NEVER: Observable<null> = { get: () => null, subscribe: () => () => {} };
 
 // The current value of an `Observable` (null when there is none).
@@ -327,16 +321,12 @@ export function useDeviceSetting<T>(key: string, initial: T): [T, (value: T) => 
   return [stored ?? initial, set];
 }
 
-// ---- Contributions
-
 export function useContributions<K extends ContributionKind>(kind: K): readonly Contributed<K>[] {
   const host = useHost();
   const subscribe = (listener: () => void) => host.contributions.subscribe(kind, listener);
   const get = () => host.contributions.list(kind);
   return useSyncExternalStore(subscribe, get, get);
 }
-
-// ---- Portals
 
 // Renders into another element (plugins do not import react-dom): e.g. a sheet over the tab's
 // panel, `document.getElementById(`tabpanel-${tab.id}`)`. Context and React events still follow
