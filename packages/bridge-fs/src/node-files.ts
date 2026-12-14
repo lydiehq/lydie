@@ -163,11 +163,16 @@ export async function atomicWrite(
   const handle = await open(temp, "wx", mode);
   let info;
   try {
-    await handle.writeFile(data);
-    await handle.sync();
-    info = await handle.stat({ bigint: true });
-  } finally {
-    await handle.close();
+    try {
+      await handle.writeFile(data);
+      await handle.sync();
+      info = await handle.stat({ bigint: true });
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => {});
+    throw error;
   }
   try {
     await hooks?.beforeRename?.(temp, target);
