@@ -155,6 +155,27 @@ async function openInNewTab(page: Page, title: string) {
   await page.getByRole("menuitem", { name: "Open in new tab" }).click();
 }
 
+describe("code blocks", () => {
+  test("the language is picked from a searchable list, by keyboard", async () => {
+    await createDoc(page, "Snippets", "```js ");
+    await page.keyboard.type("let a = 1", { delay: 10 });
+    const picker = activeEditor(page).getByRole("button", { name: /Code language/ });
+    await picker.filter({ hasText: "js" }).waitFor();
+    await picker.focus();
+    await page.keyboard.press("Enter");
+    const search = page.getByRole("searchbox", { name: "Search languages" });
+    await search.waitFor();
+    await page.keyboard.type("pyth", { delay: 10 });
+    await page.keyboard.press("Enter");
+    await picker.filter({ hasText: "python" }).waitFor();
+    await untilSaved(page, "Snippets", "python let a = 1");
+    await picker.click();
+    await search.waitFor();
+    await page.keyboard.press("Escape");
+    await search.waitFor({ state: "detached" });
+  });
+});
+
 describe("tabs", () => {
   test("open in a new tab, switch, close, reopen, split, back and forward, restore after reload", async () => {
     await createDoc(page, "Alpha");

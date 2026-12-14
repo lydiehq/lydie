@@ -45,6 +45,7 @@ import {
   BlockHandleHint,
   BlockHandleMenu,
   Button,
+  CodeLanguagePicker,
   CommandList,
   DocumentThumbnailIcon,
   DragHandleGrip,
@@ -963,6 +964,7 @@ function DocEditor({
                   content={content}
                   editable={false}
                   extensions={app.editor.extensions()}
+                  renderCodeLanguagePicker={(picker) => <CodeLanguagePicker {...picker} />}
                   renderEmbed={({ target, onTargetChange }) => (
                     <EmbedSlot target={target} sourceId={id} onTargetChange={onTargetChange} />
                   )}
@@ -1014,6 +1016,7 @@ function DocEditor({
                   addBlockButton={<AddBlockGlyph />}
                   renderHandleHint={(hint) => <BlockHandleHint {...hint} />}
                   renderTableHandle={(handle) => <TableHandleMenu {...handle} />}
+                  renderCodeLanguagePicker={(picker) => <CodeLanguagePicker {...picker} />}
                   renderBlockMenu={(menu) => <BlockMenu app={app} menu={menu} />}
                   extensions={[...app.editor.extensions(), titleShortcut]}
                   renderEmbed={({ target, onTargetChange }) => (
