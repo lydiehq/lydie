@@ -24,6 +24,8 @@ function fakeService() {
   let count = 0;
   const server = Bun.serve({
     port: 0,
+    // The stream stays open between checkpoints.
+    idleTimeout: 0,
     fetch(request) {
       if (!new URL(request.url).pathname.endsWith("/sync/stream")) {
         return new Response("not found", { status: 404 });
@@ -31,6 +33,8 @@ function fakeService() {
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
           streams.add(controller);
+          // As the service does: connect() waits for the stream's first line.
+          controller.enqueue(encoder.encode(`${JSON.stringify({ token_expires_in: 3600 })}\n`));
           for (const line of lines) controller.enqueue(encoder.encode(line));
         },
         cancel() {
