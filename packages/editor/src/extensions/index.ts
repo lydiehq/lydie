@@ -2,7 +2,7 @@ import type { AnyExtension, Editor, NodeViewRenderer } from "@tiptap/core";
 import { Highlight } from "@tiptap/extension-highlight";
 import { TaskList } from "@tiptap/extension-list";
 import { TableKit } from "@tiptap/extension-table";
-import { CharacterCount, Placeholder, Selection } from "@tiptap/extensions";
+import { Placeholder, Selection } from "@tiptap/extensions";
 import { StarterKit } from "@tiptap/starter-kit";
 import type { Doc as YDoc } from "yjs";
 
@@ -188,7 +188,6 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
       pageRender: options.pageRender ?? null,
     }),
     Selection,
-    CharacterCount,
   ];
   if (options.placeholder) {
     const text = options.placeholder;

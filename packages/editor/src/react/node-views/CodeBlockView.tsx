@@ -1,7 +1,7 @@
 import type { NodeViewRenderer } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { Editor } from "@tiptap/react";
-import { useMemo, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import type { ReactPortal } from "react";
 import { createPortal } from "react-dom";
 
@@ -12,7 +12,7 @@ import type { CodeLanguagePickerProps } from "../context";
 // The highlighted languages, once their grammars have loaded (empty until then).
 function useLanguages() {
   const loaded = useSyncExternalStore(subscribeGrammars, grammarsVersion);
-  return useMemo(() => (loaded ? lowlight.listLanguages().sort() : []), [loaded]);
+  return loaded ? lowlight.listLanguages().sort() : [];
 }
 
 type PickerProps = {

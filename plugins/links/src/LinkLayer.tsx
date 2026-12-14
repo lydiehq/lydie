@@ -23,7 +23,7 @@ import {
   smoothScroll,
   UnlinkRegular,
 } from "@lydie/plugin-api/ui";
-import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
 import { applyLink, copyTextOf, currentHit, labelOf, targetTextOf, unlink } from "./actions.ts";
 import { anchorFor, hitAt, linkStoreOf } from "./extension.ts";
@@ -138,16 +138,12 @@ function LinkPopovers({ editor, docId }: EditorOverlayProps) {
     store.setUnresolved(keys);
   }, [links.data, store]);
 
-  const followHit = useCallback(
-    (hit: LinkHit, mode: OpenOptions["mode"]) => {
-      void follow(app, followTargetOf(hit), docId, mode, (part) =>
-        scrollToPart(editor, part),
-      ).catch((error: unknown) =>
+  const followHit = (hit: LinkHit, mode: OpenOptions["mode"]) => {
+    void follow(app, followTargetOf(hit), docId, mode, (part) => scrollToPart(editor, part)).catch(
+      (error: unknown) =>
         app.notify({ title: "Could not open link", description: String(error), kind: "error" }),
-      );
-    },
-    [app, docId, editor],
-  );
+    );
+  };
 
   useEffect(() => {
     setHandlers(store, {
@@ -228,17 +224,17 @@ function useLinkHover(editor: Editor, store: LinkStore): Hover {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pending = useRef<HTMLElement | null>(null);
 
-  const clear = useCallback(() => {
+  const clear = () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     pending.current = null;
-  }, []);
-  const leave = useCallback(() => {
+  };
+  const leave = () => {
     clear();
     timer.current = setTimeout(() => {
       if (store.get().mode === "hover") store.set(CLOSED);
     }, PREVIEW_CLOSE_DELAY);
-  }, [clear, store]);
+  };
 
   useEffect(() => {
     const dom = editor.view.dom;
@@ -318,10 +314,10 @@ function HoverPreview({
   useEffect(() => {
     if (targetId) void prefetchDoc(backend, targetId, collab);
   }, [backend, collab, targetId]);
-  const anchor = useCallback(() => {
+  const anchor = () => {
     const el = state.anchor.isConnected ? state.anchor : anchorFor(editor, hit);
     return el ? el.getBoundingClientRect() : null;
-  }, [state.anchor, editor, hit]);
+  };
 
   return (
     <FloatingCard
@@ -373,10 +369,10 @@ function LinkMenu({
   const person = hit.kind === "href" && hit.href.startsWith("lydie:");
   const editable = editor.isEditable;
 
-  const anchor = useCallback(() => {
+  const anchor = () => {
     const el = state.anchor?.isConnected ? state.anchor : anchorFor(editor, hit);
     return el ? el.getBoundingClientRect() : null;
-  }, [state.anchor, editor, hit]);
+  };
 
   // Opened from the keyboard: move focus into the card (Escape returns it to the editor).
   useLayoutEffect(() => {

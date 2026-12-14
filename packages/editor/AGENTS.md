@@ -72,9 +72,9 @@ Headless:
 - Extensions: Callout, WikiLink, WikiLinkSuggestions, Embed, MathInline, MathBlock,
   FootnoteReference, FootnoteDefinition, Directive, ColumnList, Column, RawBlock, RawInline,
   OrderedList, Image, Link,
-  CodeBlock (lowlight `common` grammars in their own chunk, `loadGrammars()`, fetched when an
-  editor first shows a code block or at idle; blocks are highlighted again when they arrive;
-  `code-highlight.ts` in place of TipTap's lowlight plugin: only the code blocks a transaction
+  CodeBlock (TipTap's, highlighted with lowlight's `common` grammars in their own chunk,
+  `loadGrammars()`, fetched when an editor first shows a code block or at idle; blocks are
+  highlighted again when they arrive; `code-highlight.ts` rather than TipTap's lowlight extension: only the code blocks a transaction
   touches are highlighted again, results are cached by language and text, and an unlabelled
   block's language is guessed (highlightAuto) when it is first seen and again `GUESS_DELAY` after
   typing in it pauses, never per key; `code-highlight.test.ts` checks it against a full rebuild),
@@ -176,7 +176,7 @@ React:
 - `<LydieEditor>`: `content` (ProseMirror JSON; re-applied when it changes to something the editor did
   not emit, replacing only the blocks that differ: the selection, the undo history and the other
   blocks stay, and the change itself is no undo step), `onUpdate(json, editor)` (the document is serialised per change only when this is
-  set), `onCreate(editor)`, `editable`, `autofocus`, `ydoc`/`ydocField`,
+  set), `onCreate(editor)`, `editable`, `autofocus`,
   `collab: { ydoc, awareness?, readOnly?, field?, user?, renderCaret?, renderSelection? }` (hosted
   mode: binds the Yjs document, shows other people's carets through
   `@tiptap/extension-collaboration-caret` when `awareness` is given; the editor is rebuilt when the
@@ -243,6 +243,8 @@ query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
   `Extension`, `getMarkRange`, `EditorState` (for headless tests), `Plugin`, `PluginKey`,
   `NodeSelection`, `TextSelection`, `Decoration`, `DecorationSet`, `Step`, `StepMap`, `Mapping`,
   `Fragment`, `Slice`, `dropPoint` (where a slice fits near a position), `Suggestion`, `SuggestionPopup`;
+  `trackPosition(editor, pos)` (a position followed through later transactions, `get()` null once
+  the content around it is deleted: for results that arrive asynchronously, an upload);
   `startUndoStep(state, tr)` (`undo-step.ts`: `tr` starts its own undo step, in ProseMirror's
   history and in Yjs's, which both merge changes made close together; the Vim plugin's commands); `changedRanges(tr)` and
   `changedTextblocks(tr)` (`changed-ranges.ts`: where a transaction changed the document, in its
