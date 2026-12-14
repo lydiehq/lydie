@@ -9,9 +9,10 @@
 //   A certificate without the key fails the build: a signed but unnotarised app is still blocked
 //   by Gatekeeper. Without a certificate: an ad-hoc signature ("-"), and every Mac artifact name
 //   ends in "-unsigned". macOS quarantines such a download ("Lydie is damaged").
-// - Windows: unsigned for now, and the installers end in "-unsigned". WIN_SIGNED=true drops the
-//   suffix once signing is set up (WIN_CSC_LINK, or `win.azureSignOptions` for Azure Trusted
-//   Signing; see RELEASING.md). SmartScreen warns about unsigned installers.
+// - Windows, WIN_SIGNED=true: the release workflow signs Lydie.exe and the installers through
+//   SignPath (RELEASING.md), outside electron-builder. This only drops "-unsigned" from the
+//   installers' names and writes the publisher into app-update.yml, so the updater installs only
+//   updates signed by it. SmartScreen warns about unsigned installers.
 // - Linux: AppImage and .deb are not signed.
 //
 // Updates: app-update.yml points at GitHub Releases of LYDIE_UPDATE_REPO ("owner/repo"; in GitHub
@@ -52,7 +53,10 @@ if (hasCertificate && !hasNotaryKey) {
   );
 }
 const unsigned = hasCertificate ? "" : "-unsigned";
-const winUnsigned = env.WIN_SIGNED === "true" ? "" : "-unsigned";
+const winSigned = env.WIN_SIGNED === "true";
+const winUnsigned = winSigned ? "" : "-unsigned";
+// The subject of SignPath Foundation's certificate, which signs for open source projects.
+const winPublisher = "SignPath Foundation";
 // The app icon, when it has been made (build/icon.icns); Electron's default otherwise. Windows
 // makes its .ico from build/icon.png (1024 px). Linux installs build/icons/<size>.png into the
 // hicolor theme: electron-builder would only copy a single png at its own size. The sizes are
@@ -196,6 +200,7 @@ const config: Configuration = {
   win: {
     ...(existsSync(iconPng) ? { icon: iconPng } : {}),
     target: [{ target: "nsis", arch: ["x64", "arm64"] }],
+    ...(winSigned ? { signtoolOptions: { publisherName: [winPublisher] } } : {}),
   },
   nsis: {
     oneClick: false,

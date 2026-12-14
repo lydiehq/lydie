@@ -9,7 +9,9 @@
 #
 # macOS: with the signing secrets the app is signed with the Developer ID certificate and
 # notarised; without them it is ad-hoc signed and every file name ends in "-unsigned".
-# Windows: unsigned for now ("-unsigned" names). Linux: AppImage and .deb, not signed.
+# Windows: with the SignPath variables, a tag's Lydie.exe and installers are signed by SignPath
+# Foundation, each request approved by hand in SignPath; dry runs and builds without them are
+# unsigned ("-unsigned" names). Linux: AppImage and .deb, not signed.
 #
 # Each platform's job writes its own channel files (alpha-mac.yml; alpha.yml; alpha-linux.yml and
 # alpha-linux-arm64.yml) and the release job puts them all in the one release.
@@ -40,6 +42,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       prerelease: ${{ steps.version.outputs.prerelease }}
       channel: ${{ steps.version.outputs.channel }}
+      windows-version: ${{ steps.version.outputs.windows-version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,6 +75,8 @@ jobs:
             echo "version=$version"
             echo "prerelease=$prerelease"
             echo "channel=$channel"
+            # What electron-builder writes into Lydie.exe as its product version.
+            echo "windows-version=${version%%-*}.0"
           } >> "$GITHUB_OUTPUT"
 
   mac:
@@ -192,18 +197,20 @@ jobs:
     name: Build Windows (x64, arm64)
     needs: version
     runs-on: windows-2025
-    timeout-minutes: 90
+    # Signing waits until each request is approved in SignPath.
+    timeout-minutes: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' && github.ref_type == 'tag' && 330 || 90 }}
     permissions:
       contents: read
+      # SignPath fetches the files to sign from this run's artifacts.
+      actions: read
     defaults:
       run:
         shell: bash
     env:
       LYDIE_UPDATE_REPO: ${{ github.repository }}
       VITE_LYDIE_API_URL: https://api.lydie.co
-      # Unsigned until a code signing setup exists (RELEASING.md). Signing will set WIN_CSC_LINK
-      # (or Azure Trusted Signing options) and WIN_SIGNED=true, which drops "-unsigned".
-      WIN_SIGNED: "false"
+      WIN_SIGNED: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' && github.ref_type == 'tag' }}
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -221,13 +228,100 @@ jobs:
         working-directory: apps/desktop
         run: bun run build
 
-      - name: Package
+      # The app first and the installers from it afterwards, so Lydie.exe can be signed before it
+      # goes into an installer: SignPath signs an installer but cannot open one. This first run
+      # builds installers too because only then does electron-builder write app-update.yml into
+      # the app (`--dir` does not); they are rebuilt below.
+      - name: Package the app
         working-directory: apps/desktop
-        run: bunx electron-builder --config electron-builder.config.ts --win --x64 --arm64 --publish never
+        run: |
+          bunx electron-builder --config electron-builder.config.ts --win --x64 --arm64 --publish never
+          rm dist/Lydie-Setup-*
+
+      - name: Upload Lydie.exe for signing
+        id: unsigned-app
+        if: env.WIN_SIGNED == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lydie-${{ env.VERSION }}-win-app-unsigned
+          path: |
+            apps/desktop/dist/win-unpacked/Lydie.exe
+            apps/desktop/dist/win-arm64-unpacked/Lydie.exe
+          if-no-files-found: error
+          retention-days: 1
+
+      # build/signpath/app.xml is the artifact configuration "app" in SignPath.
+      - name: Sign Lydie.exe
+        if: env.WIN_SIGNED == 'true'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: app
+          github-artifact-id: ${{ steps.unsigned-app.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: apps/desktop/dist/signed-app
+          parameters: |
+            windowsVersion: ${{ toJSON(needs.version.outputs.windows-version) }}
+
+      - name: Put the signed Lydie.exe into the app
+        if: env.WIN_SIGNED == 'true'
+        working-directory: apps/desktop/dist
+        run: |
+          cp signed-app/win-unpacked/Lydie.exe win-unpacked/Lydie.exe
+          cp signed-app/win-arm64-unpacked/Lydie.exe win-arm64-unpacked/Lydie.exe
+
+      # One run per arch; each writes a channel file of its own installer only, which
+      # win-channel-file.ts replaces below.
+      - name: Package the installers
+        working-directory: apps/desktop
+        run: |
+          bunx electron-builder --config electron-builder.config.ts --win nsis --x64 --prepackaged dist/win-unpacked --publish never
+          bunx electron-builder --config electron-builder.config.ts --win nsis --arm64 --prepackaged dist/win-arm64-unpacked --publish never
+
+      - name: Upload the installers for signing
+        id: unsigned-installers
+        if: env.WIN_SIGNED == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lydie-${{ env.VERSION }}-win-installers-unsigned
+          path: apps/desktop/dist/Lydie-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 1
+
+      # build/signpath/installers.xml is the artifact configuration "installers" in SignPath.
+      - name: Sign the installers
+        if: env.WIN_SIGNED == 'true'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: installers
+          github-artifact-id: ${{ steps.unsigned-installers.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: apps/desktop/dist/signed-installers
+          parameters: |
+            version: ${{ toJSON(env.VERSION) }}
+
+      - name: Put the signed installers in place
+        if: env.WIN_SIGNED == 'true'
+        working-directory: apps/desktop/dist
+        run: cp signed-installers/Lydie-Setup-*.exe .
+
+      - name: Write the channel file
+        working-directory: apps/desktop
+        run: bun scripts/win-channel-file.ts --arch x64,arm64
 
       - name: Check the release files
         working-directory: apps/desktop
-        run: bun scripts/check-release.ts --platform win --arch x64,arm64
+        run: |
+          signed=()
+          if [ "$WIN_SIGNED" = true ]; then signed=(--signed); fi
+          bun scripts/check-release.ts --platform win --arch x64,arm64 "${signed[@]}"
 
       # The unpacked app, before the installer is tried in the smoke-windows job.
       - name: Smoke test (x64, unpacked)
@@ -507,6 +601,7 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
           PRERELEASE: ${{ needs.version.outputs.prerelease }}
           MAC_SIGNED: ${{ needs.mac.outputs.signed }}
+          WIN_SIGNED: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' && github.ref_type == 'tag' }}
         run: |
           title="Lydie $VERSION"
           notes="$RUNNER_TEMP/notes.md"
@@ -539,12 +634,24 @@ jobs:
               echo "> the [releases page]($releases)."
             } >> "$notes"
           fi
+          if [ "$WIN_SIGNED" = true ]; then
+            {
+              echo
+              echo "Free code signing on Windows provided by [SignPath.io](https://about.signpath.io),"
+              echo "certificate by [SignPath Foundation](https://signpath.org)."
+            } >> "$notes"
+          else
+            {
+              echo
+              echo "> [!WARNING]"
+              echo "> **Windows**: the installer is not signed yet, so Microsoft Defender SmartScreen"
+              echo "> warns that it is from an unknown publisher. Click **More info**, then **Run"
+              echo "> anyway**."
+            } >> "$notes"
+          fi
           {
             echo
-            echo "> [!WARNING]"
-            echo "> **Windows**: the installer is not signed yet, so Microsoft Defender SmartScreen"
-            echo "> warns that it is from an unknown publisher. Click **More info**, then **Run"
-            echo "> anyway**."
+            echo "[Code signing policy](https://lydie.co/code-signing)"
             echo
             echo "> [!NOTE]"
             echo "> **Linux**: make the AppImage executable first (\`chmod +x Lydie-*.AppImage\`)."
