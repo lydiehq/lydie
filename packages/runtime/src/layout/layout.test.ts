@@ -563,6 +563,12 @@ describe("controller", () => {
     controller.dispatch({ type: "close", tabId });
     await controller.close();
     expect(saves).toBe(2);
+    // Closed: nothing changes, and nothing is saved later.
+    const closed = controller.getState();
+    controller.dispatch({ type: "open", path: doc(4), mode: "tab" });
+    expect(controller.getState()).toBe(closed);
+    jest.advanceTimersByTime(20);
+    expect(saves).toBe(2);
 
     const restored = await openLayoutController({ persist, newId: ids() });
     expect(restored.getState()).toEqual(controller.getState());

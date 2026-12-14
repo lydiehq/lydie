@@ -42,7 +42,9 @@ export type History = {
   record(step: HistoryStep): void;
 };
 
-type Stacks = { undo: HistoryStep[]; redo: HistoryStep[]; state: HistoryState };
+// `changes` counts the steps recorded: an undo that finishes after a newer change must not offer
+// its reverse as a redo past that change.
+type Stacks = { undo: HistoryStep[]; redo: HistoryStep[]; state: HistoryState; changes: number };
 
 const EMPTY: HistoryState = { canUndo: false, canRedo: false, undoLabel: null, redoLabel: null };
 
@@ -59,7 +61,7 @@ export function createHistory(options: {
 
   const stacks = (scope: string): Stacks => {
     let s = scopes.get(scope);
-    if (!s) scopes.set(scope, (s = { undo: [], redo: [], state: EMPTY }));
+    if (!s) scopes.set(scope, (s = { undo: [], redo: [], state: EMPTY, changes: 0 }));
     return s;
   };
 
@@ -84,6 +86,7 @@ export function createHistory(options: {
       const s = stacks(scope);
       const step = s[direction].pop();
       if (!step) return false;
+      const changes = s.changes;
       let reverse: HistoryStep | null;
       try {
         reverse = await options.run(step, scope);
@@ -94,7 +97,12 @@ export function createHistory(options: {
           details: { cause: error instanceof Error ? error.message : String(error) },
         });
       }
-      if (reverse) push(direction === "undo" ? s.redo : s.undo, { ...reverse, label: step.label });
+      // Cleared meanwhile, or a newer change made the redo stack start over.
+      const current = scopes.get(scope) === s;
+      const superseded = direction === "undo" && s.changes !== changes;
+      if (reverse && current && !superseded) {
+        push(direction === "undo" ? s.redo : s.undo, { ...reverse, label: step.label });
+      }
       changed(scope);
       return true;
     });
@@ -137,6 +145,7 @@ export function createHistory(options: {
         push(s.undo, step);
       }
       s.redo = [];
+      s.changes++;
       changed(step.scope);
     },
   };
