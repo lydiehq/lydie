@@ -1,30 +1,11 @@
 // Desktop local-folder windows: chats with agents, through the agents service in the main process
 // (which starts the agents and keeps the chats).
-import { agentsService } from "@lydie/agents/service";
-import type {
-  AgentsServiceContract,
-  ChatMessage,
-  ChatState,
-  ChatSummary,
-} from "@lydie/agents/service";
+import { agentsService, idleChat } from "@lydie/agents/service";
+import type { AgentsServiceContract, ChatMessage, ChatSummary } from "@lydie/agents/service";
 import { serviceClient, toPlatformError } from "@lydie/platform";
 import type { ServiceChannel, ServiceDefinition } from "@lydie/platform";
 import type { Observable } from "@lydie/plugin-api";
 import type { AgentsApi } from "@lydie/plugin-api/hosted";
-
-const idle = (chatId: string): ChatState => ({
-  chatId,
-  agentId: null,
-  status: "idle",
-  text: "",
-  tools: [],
-  pages: [],
-  turn: null,
-  permission: null,
-  usage: null,
-  error: null,
-  sessionIds: [],
-});
 
 // A value the main process streams, followed only while something listens. `get` keeps returning
 // the last value it sent (one object, so it is stable for useSyncExternalStore).
@@ -100,10 +81,10 @@ export async function createAgentsApi(channel: ServiceChannel): Promise<AgentsAp
     remove: async (chatId) => void (await plain(client.request("remove", { chatId }))),
     chat: cached((chatId) =>
       streamed(
-        idle(chatId),
+        idleChat(chatId),
         (listener) => client.subscribe("chat", { chatId }, listener, quiet),
         // A main process older than this bundle sends less: what is missing is empty.
-        (next) => ({ ...idle(chatId), ...next }),
+        (next) => ({ ...idleChat(chatId), ...next }),
       ),
     ),
     messages: cached((chatId) =>

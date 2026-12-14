@@ -512,7 +512,7 @@ AgentsApi { list() → AgentInfo[] { id, name, keyName, hasKey, signIn, options:
   //   /* "create_doc" */, subject /* a title, a query */, docId } /* this turn's, or the last one's */,
   //   pages: ChatPage[] { id, change: created | edited | trashed }, turn { startedAt, endedAt |
   //   null }, permission, error { kind: not-installed | auth | failed, message }, sessionIds
-  //   /* for history.undoSession */ }. The types repeat @lydie/agents' service contract.
+  //   /* for history.undoSession */ }. The chat types are @lydie/platform's (src/agents.ts).
 TEAMSPACES_UI (false: hidden for the alpha; the one switch), teamspacesShown(teamspaces) /* the
   switch, or `workspace.teamspaces` rows other than one default teamspace */,
   useTeamspacesShown(), spaceName(teamspace, shown) /* "Workspace" for the default one while

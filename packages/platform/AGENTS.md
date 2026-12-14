@@ -37,6 +37,10 @@ onProgress? })` → `DownloadResult` `saved` { name } | `started` | `cancelled`;
   `RecentFolder`, `WorkspaceFiles`, `FileStat`, `FileEntry`, `FileChange`, `WriteOptions`,
   `DeleteOptions`, `Folders`, `Dialogs`, `Windows`, `WindowState`, `TitleBar`, `Menus`, `MenuItem`,
   `MenuRole`, `DeepLinks`, `Clipboard`, `SecretStorage`, `Updater`, `UpdateState`, `Unsubscribe`.
+- Chats with coding agents (`src/agents.ts`, types only): `AgentInfo`, `ChatOption`, `ChatTool`,
+  `ChatToolStatus`, `ChatPage`, `ChatPermission`, `ChatPermissionKind`, `ChatErrorKind`,
+  `ChatMessage`, `ChatWork`, `ChatMention`, `ChatSummary`, `ChatState`: what `@lydie/agents`'
+  service answers and `@lydie/plugin-api`'s `AgentsApi` hands to plugins, defined once here.
 - Paths: `normalizePath(path)` (throws `invalid-path` for `..`, absolute paths, drive letters,
   backslashes, NUL), `isPortableName(name)`, `joinPath`, `parentPath`, `baseName`, `isWithin`.
 - Errors: `PlatformError` (`code: PlatformErrorCode`, `detail`), `toPlatformError`,
