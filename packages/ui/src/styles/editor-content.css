@@ -23,6 +23,18 @@
 
 :root {
   --page-text-width: calc(var(--doc-rem) * 43);
+  --font-document-serif: "Source Serif 4 Variable", ui-serif, Georgia, serif;
+  --font-document-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+
+/* The document's font (a setting, `data-editor-font` on <html>): the text, headings and the page's
+   title. Code keeps `--font-mono`. Unset, the document is in the app's sans. */
+:root[data-editor-font="serif"] {
+  --editor-font: var(--font-document-serif);
+}
+
+:root[data-editor-font="mono"] {
+  --editor-font: var(--font-document-mono);
 }
 
 .editor-content {
@@ -61,6 +73,7 @@
   }
 
   color: var(--editor-content-color);
+  font-family: var(--editor-font, var(--font-sans));
   font-size: var(--doc-rem);
   line-height: 1.6;
   /* The app's body sets tabular figures, and Inter's also widen hyphens, commas and periods. */
@@ -179,7 +192,7 @@
     line-height: var(--text-2xl--line-height);
     font-weight: var(--font-weight-semibold);
     margin-top: calc(var(--doc-spacing) * 4);
-    font-family: var(--font-heading);
+    font-family: var(--editor-font, var(--font-heading));
     color: var(--editor-content-heading-color);
   }
 
@@ -188,7 +201,7 @@
     line-height: var(--text-xl--line-height);
     font-weight: var(--font-weight-semibold);
     margin-top: calc(var(--doc-spacing) * 4);
-    font-family: var(--font-heading);
+    font-family: var(--editor-font, var(--font-heading));
     color: var(--editor-content-heading-color);
   }
 
@@ -198,7 +211,7 @@
     color: var(--editor-content-heading-color);
     font-weight: var(--font-weight-semibold);
     margin-top: calc(var(--doc-spacing) * 4);
-    font-family: var(--font-heading);
+    font-family: var(--editor-font, var(--font-heading));
   }
 
   h4 {
@@ -207,7 +220,7 @@
     color: var(--editor-content-heading-color);
     font-weight: var(--font-weight-semibold);
     margin-top: calc(var(--doc-spacing) * 4);
-    font-family: var(--font-heading);
+    font-family: var(--editor-font, var(--font-heading));
   }
 
   :is(h1, h2, h3, h4) {
@@ -600,6 +613,7 @@
 .editor-content .collaboration-carets__label {
   border-radius: 3px 3px 3px 0;
   color: #0d0d0d;
+  font-family: var(--font-sans);
   font-size: 12px;
   font-style: normal;
   font-weight: 600;

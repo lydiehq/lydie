@@ -45,7 +45,7 @@ closed once the content has unmounted (`CloseWhenGone`); the host closing it (Ba
 `workspace.setImage`, owners and admins only; "Delete workspace" for a cloud workspace's owner,
 `DeleteWorkspace.tsx`: type the name, `workspace.delete`, then the window opens another cloud
 workspace or this device's own; workspace name, `workspace.rename` (not in a folder
-window, whose name is its folder's; owners and admins in a cloud workspace), theme, reduce motion, editor font size/line width/spellcheck, on Windows and Linux desktops "Keep Lydie running when its windows are closed" (`KeepRunningSetting.tsx` over `app.keepRunning`), and on desktop a Privacy section, `PrivacySetting.tsx`: the app lock
+window, whose name is its folder's; owners and admins in a cloud workspace), theme, reduce motion, editor font (Default, Serif, Mono; each choice drawn in itself)/font size/line width/spellcheck, on Windows and Linux desktops "Keep Lydie running when its windows are closed" (`KeepRunningSetting.tsx` over `app.keepRunning`), and on desktop a Privacy section, `PrivacySetting.tsx`: the app lock
 (`AppLockSetting.tsx` over `app.appLock`: turn on, lock now, change, turn off, idle time, Touch ID)
 and "Hide from screen sharing" over `app.screenCapture`), Keyboard shortcuts (record, conflict detection with "Use it here", clear, reset,
 reset all, filter; commands with `bindable: false` are left out unless they still have a key), Files & links (listed only in folder windows, `app.services.vault`: attachments folder, excluded
@@ -114,7 +114,8 @@ the desktop's View menu sends them on Mod+=, Mod+- and Mod+0, and the Font size 
 Preferences are per device (`app.storage`, keys in `preferences.ts`); `applyPreferences` applies
 theme (`.dark`/`.system` on `<html>`, and `app.setColorScheme` for native menus), `data-reduce-motion` on `<html>` (off follows the
 system; mirrored in `theme.js`), `--editor-font-size` (also in `theme.js`; it scales the whole
-document and its column, see `@lydie/ui`'s editor-content.css), `--page-text-width` (the line
+document and its column, see `@lydie/ui`'s editor-content.css), `data-editor-font` on `<html>` for
+Serif and Mono (also in `theme.js`; unset for Default), `--page-text-width` (the line
 width, in `--doc-rem`, so it grows with the text; unset for the default) and `spellcheck` on
 `<html>`. "New documents" (`NewNoteSetting.tsx`, on Files & links) is the
 folder's setting in folder windows (top level, next to the current note, or a folder path, saved

@@ -1150,7 +1150,7 @@ function TitleField({
         timer.current = setTimeout(() => flushRef.current(), RENAME_DELAY);
       }}
       onKeyDown={onKeyDown}
-      className="my-[calc(var(--doc-rem)*0.5)] w-full resize-none overflow-hidden bg-transparent py-[calc(var(--doc-rem)*0.5)] text-[length:calc(var(--doc-rem)*1.75)] leading-tight font-medium tracking-[calc(var(--doc-rem)*-0.05)] text-gray-950 outline-none placeholder:text-gray-300 in-data-collection:my-0 in-data-collection:text-[1.375rem] in-data-collection:tracking-[-0.03rem]"
+      className="my-[calc(var(--doc-rem)*0.5)] w-full resize-none overflow-hidden bg-transparent py-[calc(var(--doc-rem)*0.5)] text-[length:calc(var(--doc-rem)*1.75)] leading-tight font-medium tracking-[calc(var(--doc-rem)*-0.05)] [font-family:var(--editor-font,inherit)] in-data-[editor-font=mono]:tracking-normal text-gray-950 outline-none placeholder:text-gray-300 in-data-collection:my-0 in-data-collection:text-[1.375rem] in-data-collection:tracking-[-0.03rem]"
     />
   );
 }

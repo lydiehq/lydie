@@ -160,7 +160,15 @@ export const settingsPlugin = definePlugin({
         },
         {
           title: "Editor",
-          keywords: ["font size", "line width", "check spelling", "spellcheck"],
+          keywords: [
+            "font",
+            "serif",
+            "mono",
+            "font size",
+            "line width",
+            "check spelling",
+            "spellcheck",
+          ],
         },
         {
           title: "Desktop app",
