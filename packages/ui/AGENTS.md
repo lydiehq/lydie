@@ -31,7 +31,7 @@ nothing internal. `client/scripts/check-boundaries.ts` is authoritative and runs
 ## Using it in an app
 
 ```css
-/* the app's stylesheet: one import brings Tailwind 4, the theme, Inter and editor-content.css */
+/* the app's stylesheet: one import brings Tailwind 4, the theme, the fonts and editor-content.css */
 @import "@lydie/ui/styles.css";
 @import "@lydie/editor/styles.css"; /* only if the app renders the editor */
 ```
@@ -328,6 +328,7 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
   in gray-900 (gray-950, the headings' white, in dark mode), in a text column `--page-text-width` wide (688px at the default size; the page title, embeds and
   collection views line up on it) with 1rem gutters; the text size `--editor-font-size` scales the whole document as a page zoom would: its sizes and spacing are in
   `--doc-rem` (the document's 1rem, on `:root` and `.editor-content`), and the column is 43 of them (the line width setting sets other multiples, or 100%);
+  the font setting (`data-editor-font` on `<html>`: `serif`, Source Serif 4, or `mono`, IBM Plex Mono, both self-hosted in `index.css`) sets `--editor-font` for the text, headings and page title, code keeps `--font-mono`;
   gutters and editor chrome stay in rem, and node views use `em` for what should follow; semibold headings and bold, markers as strong as the text and inside the text column,
   links as Notion's: the text's colour (a web link's a step lighter, a page link's in medium weight) over a thin grey underline, except inside embeds, inline code as a bordered chip; proportional
   figures, since Inter's tabular ones widen hyphens and commas), including v2 node types, tables (a rounded card: `separate` borders, hairline rules, tinted header row, the
