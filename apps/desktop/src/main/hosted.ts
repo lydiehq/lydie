@@ -256,6 +256,13 @@ export class HostedManager {
     void this.forgetWhenIdle();
   }
 
+  async deleteAccount(input: { password?: string; code?: string }) {
+    const user = this.session.user();
+    await this.session.deleteAccount(input);
+    if (user) await createSignedOutUsers(this.kv).add(user.id, { deleted: true });
+    void this.forgetWhenIdle();
+  }
+
   private hostedPath(userId: string) {
     return join(this.options.dataDir, "hosted", hostedDatabaseName(userId));
   }
@@ -667,6 +674,17 @@ export class HostedManager {
             await this.signOut();
             return null;
           },
+        },
+        deleteAccount: {
+          input: z.object({
+            password: z.string().max(1024).optional(),
+            code: z.string().max(64).optional(),
+          }),
+          handle: (input) =>
+            toWire(async () => {
+              await this.deleteAccount(input);
+              return null;
+            }),
         },
         workspaces: { input: z.null(), handle: () => toWire(() => session.workspaces()) },
         createWorkspace: {

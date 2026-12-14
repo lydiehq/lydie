@@ -78,6 +78,12 @@ not apply. Its dialog is rendered by the page, not opened as an overlay, which w
 Settings. "Signed-in devices" lists `authSession.list` (this device first) with sign-out per
 device and for all others.
 
+"Delete account" (`DeleteAccountSection.tsx`, the page's last section; `DeleteAccountDialog`,
+rendered by the page) runs `api.deleteAccount`: the password, or for a Google-only account a
+sign-in in the last 10 minutes, plus a code with two-step verification. Refusals are in plain
+words (`deleteAccountMessage`): an owner of a workspace with other members is told which ones to
+hand over or delete first. The account then signs out and its copy leaves the device.
+
 In the workspace menu a recent folder other than this window's has a "Remove from the list"
 button (`forgetLocalWorkspace`): the folder and its files stay on disk. This browser's own
 workspace has no such action: it is the only copy of its pages.

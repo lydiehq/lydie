@@ -210,6 +210,14 @@ export async function desktopAccount(
       if (before.status !== "signed-out") await createSignedOutUsers(localKv).add(before.user.id);
       if (hosted) await openScope({ kind: "local", workspaceId: null });
     },
+    async deleteAccount(input) {
+      const before = state.get();
+      unwrap(await client.request("deleteAccount", input));
+      if (before.status !== "signed-out") {
+        await createSignedOutUsers(localKv).add(before.user.id, { deleted: true });
+      }
+      if (hosted) await openScope({ kind: "local", workspaceId: null });
+    },
     workspaces: async () => unwrap(await client.request("workspaces", null)),
     async createWorkspace(input) {
       const created = unwrap(await client.request("createWorkspace", input));

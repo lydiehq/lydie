@@ -456,7 +456,8 @@ AccountApi { apiUrl, scope, wanted, state: Observable<AccountState>, signIn /* r
   "two_factor_required" */, verifySignIn({ code, method: "app" | "backup" }), twoFactor: { hasPassword(),
   enable(password) → { uri, backupCodes }, confirm(code), disable(password), backupCodes(password) } | null
   /* AccountUser.twoFactorEnabled; AccountUser.admin: a Lydie admin, who sees features not out yet */, setImage(image | null) /* a URL or a drawn SVG data: URL;
-  null: the generated avatar */, signUp, signOut,
+  null: the generated avatar */, signUp, signOut, deleteAccount?({ password?, code? }) /* account.delete,
+  then signs out and removes the device's copy; rejects with the reason as `code` */,
   signInWith("google", { then? }) /* web: leaves the page; desktop: system browser */,
   cancelSignInWith(), takeProviderReturn() /* { then, error } once after the web app returns */,
   workspaces(), createWorkspace({ name, gettingStarted? /* the server adds the Getting started page */ }),

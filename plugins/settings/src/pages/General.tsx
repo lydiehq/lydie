@@ -24,6 +24,7 @@ import {
 } from "@lydie/plugin-api/ui";
 import { useState } from "react";
 
+import { DeleteWorkspaceSection } from "../DeleteWorkspace.tsx";
 import { KeepRunningSection } from "../KeepRunningSetting.tsx";
 import { DEFAULTS, FONT_SIZES, LINE_WIDTHS, PREFS } from "../preferences.ts";
 import type { LineWidth, Theme } from "../preferences.ts";
@@ -232,6 +233,7 @@ export function GeneralPage() {
       </SettingsSection>
       <KeepRunningSection />
       <PrivacySection />
+      <DeleteWorkspaceSection />
     </SettingsSections>
   );
 }

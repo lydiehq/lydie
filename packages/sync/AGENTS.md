@@ -52,13 +52,14 @@ createSession({ baseUrl, secrets, fetch?, version?, client?, checkTimeoutMs? }):
   // slow keeps the session); restore() = load, then check.
   // { state: Observable<SessionState>, api: ApiClient, token(), user(), load(), check(), restore(), signIn({email,password}),
   //   signUp({email,password,name?}), socialUrl(provider, returnTo), signInWithToken(oneTimeToken),
-  //   signOut(), markExpired(), workspaces(), createWorkspace({name,id?,gettingStarted?}),
+  //   signOut(), deleteAccount({password?,code?}) /* rejects coded with the reason */, markExpired(), workspaces(), createWorkspace({name,id?,gettingStarted?}),
   //   teamspaces(workspaceId) }
 readProviderReturn(url) → { token } | { error } | null; withoutProviderReturn(url)   // ?login= / ?login_error=
 SessionState = signed-out | signed-in { user, token } | expired { user }
 WindowScope = { kind: "local", workspaceId | null } | { kind: "hosted", workspaceId }
 formatScope, parseScope, hostedDatabaseName(userId), createScopePreference(kv).{ get, set, choose }
-createSignedOutUsers(kv).{ list, add, remove }   // accounts signed out here whose copy is still to go
+createSignedOutUsers(kv).{ list, deleted, add(userId, { deleted? }), remove }   // accounts signed out
+  // here whose copy is still to go; a deleted account's copy goes even with unsynced changes
 forgetSignedOutUsers({ kv, currentUserId, unsynced(userId), remove(userId) }) → { removed, kept }
   // run at start (web, desktop renderer for its IndexedDB bodies, desktop main for the database)
   // and whenever no window has a copy open; a copy with unsynced changes is kept, not discarded

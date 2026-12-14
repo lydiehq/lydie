@@ -298,6 +298,11 @@ export const accountPlugin = definePlugin({
           keywords: ["cloud", "move", "copy"],
           when: () => signedIn() && api.scope.kind === "local" && Boolean(api.handoff),
         },
+        {
+          title: "Delete account",
+          keywords: ["delete account", "close account", "remove account"],
+          when: () => signedIn() && Boolean(api.deleteAccount),
+        },
       ],
       component: AccountPage,
     });
