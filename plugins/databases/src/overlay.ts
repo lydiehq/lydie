@@ -70,6 +70,16 @@ export function pruneOverlay(saved: ViewConfig, overlay: unknown): ViewOverlay {
   return out as ViewOverlay;
 }
 
+// After "Save for everyone", once the saved view is no longer the one it was saved over: what is
+// left of the overlay (what changed while it saved). Undefined until then.
+export function overlayAfterSave(
+  from: ViewConfig,
+  saved: ViewConfig,
+  stored: unknown,
+): ViewOverlay | undefined {
+  return sameJson(from, saved) ? undefined : pruneOverlay(saved, stored);
+}
+
 export function isEmptyOverlay(overlay: ViewOverlay): boolean {
   return Object.keys(overlay).length === 0;
 }

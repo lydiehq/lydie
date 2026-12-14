@@ -6,6 +6,7 @@ import {
   changesRows,
   isEmptyOverlay,
   mergeOverlay,
+  overlayAfterSave,
   overlayStorageKey,
   patchOverlay,
   pruneOverlay,
@@ -112,5 +113,14 @@ describe("view overlays", () => {
     expect(sameJson({ a: 1, b: undefined }, { a: 1 })).toBe(true);
     expect(sameJson([1], { 0: 1 })).toBe(false);
     expect(sameJson(null, {})).toBe(false);
+  });
+
+  test("a save for everyone keeps what changed while it saved", () => {
+    expect(overlayAfterSave(saved, { ...saved }, { sorts: sortByPoints })).toBeUndefined();
+    const after = { ...saved, sorts: sortByPoints };
+    expect(overlayAfterSave(saved, after, { sorts: sortByPoints, limit: 10 })).toEqual({
+      limit: 10,
+    });
+    expect(overlayAfterSave(saved, after, { sorts: sortByPoints })).toEqual({});
   });
 });

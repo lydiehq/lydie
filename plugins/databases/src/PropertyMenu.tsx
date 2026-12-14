@@ -835,6 +835,8 @@ function ReferenceDetail({ item }: { item: ReferenceItem }) {
   );
 }
 
+type AddStep = { step: "type" } | { step: "relation"; target: string; twoWay: boolean };
+
 // Adding a property from the table's "+" column (or a card): name it, pick a type, done. A
 // relation asks for the collection it links to first. Enter in the name adds a text property.
 export function AddPropertyForm({ close }: { close: () => void }) {
@@ -842,26 +844,35 @@ export function AddPropertyForm({ close }: { close: () => void }) {
   const app = useApp();
   const { databaseId, definition } = useViewContext();
   const [name, setName] = useState("");
-  const [relating, setRelating] = useState(false);
+  // A relation is two-way by default: the link shows on both sides unless unchecked.
+  const [step, setStep] = useState<AddStep>({ step: "type" });
   const workspace = useWorkspace();
   const { data: databases } = useQuery("database.list", { workspaceId: workspace.workspaceId });
-  const [target, setTarget] = useState<string>("");
-  // Two-way by default: the link shows on both sides unless unchecked.
-  const [twoWay, setTwoWay] = useState(true);
   const databaseTitle = useQuerySelect(
     "doc.get",
     { id: databaseId },
     (s) => s.data[0]?.document.title ?? "",
   );
   const add = (type: PropertyType) => {
-    if (type === "relation" && !target) return setRelating(true);
+    if (type === "relation" && step.step !== "relation")
+      return setStep({ step: "relation", target: "", twoWay: true });
+    const relation = step.step === "relation" ? step : null;
+    if (type === "relation" && !relation?.target) return;
     const taken = new Set(definition.properties.map((p) => p.name.toLowerCase()));
     let finalName = name.trim() || TYPE_LABELS[type];
     for (let i = 2; taken.has(finalName.toLowerCase()); i++)
       finalName = `${name.trim() || TYPE_LABELS[type]} ${i}`;
+    const twoWay = type === "relation" && relation?.twoWay === true;
     const config: PropertyConfig =
-      type === "relation"
-        ? { relation: { databaseId: target, twoWay, reversePropertyId: null, limit: "many" } }
+      type === "relation" && relation
+        ? {
+            relation: {
+              databaseId: relation.target,
+              twoWay,
+              reversePropertyId: null,
+              limit: "many",
+            },
+          }
         : {};
     close();
     void ops.database
@@ -870,7 +881,7 @@ export function AddPropertyForm({ close }: { close: () => void }) {
         name: finalName,
         type,
         config,
-        ...(type === "relation" && twoWay ? { reverseName: databaseTitle || "Related" } : {}),
+        ...(twoWay ? { reverseName: databaseTitle || "Related" } : {}),
       })
       // A new button is set up at once: what it does is the point of it.
       .then((p) => {
@@ -886,7 +897,7 @@ export function AddPropertyForm({ close }: { close: () => void }) {
       aria-label="New property"
       onSubmit={(event) => {
         event.preventDefault();
-        add(relating ? "relation" : "text");
+        add(step.step === "relation" ? "relation" : "text");
       }}
     >
       <TextField
@@ -897,14 +908,14 @@ export function AddPropertyForm({ close }: { close: () => void }) {
         value={name}
         onChange={setName}
       />
-      {!relating ? (
+      {step.step === "type" ? (
         <TypePicker value={null} onPick={add} />
       ) : (
         <>
           <Button
             variant="ghost"
             size="xs"
-            onPress={() => setRelating(false)}
+            onPress={() => setStep({ step: "type" })}
             className="self-start text-gray-500"
           >
             ← All types
@@ -912,8 +923,10 @@ export function AddPropertyForm({ close }: { close: () => void }) {
           <Select
             aria-label="Related collection"
             placeholder="Related collection…"
-            selectedKey={target || null}
-            onSelectionChange={(key) => setTarget(key === null ? "" : String(key))}
+            selectedKey={step.target || null}
+            onSelectionChange={(key) =>
+              setStep({ ...step, target: key === null ? "" : String(key) })
+            }
           >
             {databases.map((d) => (
               <SelectItem key={d.id} id={d.id}>
@@ -921,10 +934,11 @@ export function AddPropertyForm({ close }: { close: () => void }) {
               </SelectItem>
             ))}
           </Select>
-          <Switch isSelected={twoWay} onChange={setTwoWay}>
-            Also show on {databases.find((d) => d.id === target)?.title ?? "the other collection"}
+          <Switch isSelected={step.twoWay} onChange={(twoWay) => setStep({ ...step, twoWay })}>
+            Also show on{" "}
+            {databases.find((d) => d.id === step.target)?.title ?? "the other collection"}
           </Switch>
-          <Button type="submit" isDisabled={!target}>
+          <Button type="submit" isDisabled={!step.target}>
             Add relation
           </Button>
         </>

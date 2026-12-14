@@ -98,8 +98,10 @@ export function CollectionBody({ docId, fallback }: DocumentSlotProps) {
           data-testid={definition ? "collection-description" : undefined}
           onBlur={(event) => {
             if (!adding || event.currentTarget.contains(event.relatedTarget)) return;
+            // Once the description is saved it shows for having text, and the next "Edit
+            // description" moves to it again.
             const text = event.currentTarget.querySelector("[data-doc-content]")?.textContent;
-            if (!text?.trim()) setAdding(false);
+            if (!text?.trim() || hasText) setAdding(false);
           }}
         >
           {fallback}
