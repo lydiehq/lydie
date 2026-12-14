@@ -73,10 +73,7 @@ export async function indexLinks(
   const live = new Set<string>();
   if (previous.size > 0) {
     const ids = [...new Set(previous.values())];
-    const docs = ctx.tx.docs.getMany
-      ? await ctx.tx.docs.getMany(ids)
-      : await Promise.all(ids.map((id) => ctx.tx.docs.get(id)));
-    for (const d of docs) if (d && !d.deletedAt) live.add(d.id);
+    for (const d of await ctx.tx.docs.getMany(ids)) if (!d.deletedAt) live.add(d.id);
   }
   const wanted: { link: ExtractedLink; property: string | null; kept: string | undefined }[] = [];
   const want = (link: ExtractedLink, property: string | null) => {
@@ -265,7 +262,6 @@ export async function purgeDocuments(
   root: Document,
   attachments?: readonly Attachment[],
 ): Promise<{ docIds: string[]; attachmentIds: string[] }> {
-  if (!ctx.tx.docs.purge) unsupported("Purging documents");
   const docIds = await subtreeIds(ctx.tx, root.id);
   const attachmentIds: string[] = [];
   if (ctx.tx.attachments) {
@@ -713,21 +709,7 @@ export const docHandlers: Handlers<Operations> = {
     const parentId = input.parentId ?? null;
     if (parentId) await requireDoc(ctx.tx, parentId);
     const options = { includeDeleted: input.includeDeleted };
-    if (ctx.tx.docs.childEntries) {
-      return { entries: await ctx.tx.docs.childEntries(input.workspaceId, parentId, options) };
-    }
-    // Ports without childEntries: two reads whatever the number of children (the level, then the
-    // live subtree below it to count grandchildren), not one read per child.
-    const children = await ctx.tx.docs.children(input.workspaceId, parentId, options);
-    if (children.length === 0) return { entries: [] };
-    const below = await ctx.tx.docs.tree(input.workspaceId, {
-      includeDeleted: false,
-      ...(parentId ? { rootId: parentId } : {}),
-    });
-    const counts = new Map<string, number>();
-    for (const d of below)
-      if (d.parentId) counts.set(d.parentId, (counts.get(d.parentId) ?? 0) + 1);
-    return { entries: children.map((c) => ({ ...c, childCount: counts.get(c.id) ?? 0 })) };
+    return { entries: await ctx.tx.docs.childEntries(input.workspaceId, parentId, options) };
   },
 
   async "doc.search"(ctx, input) {
@@ -793,7 +775,6 @@ export const docHandlers: Handlers<Operations> = {
   async "doc.unlinkedMentions"(ctx, input) {
     const doc = await requireDoc(ctx.tx, input.id);
     const search = ctx.tx.search ?? ctx.search;
-    if (!search.mentions) unsupported("Unlinked mentions");
     const aliases = doc.properties.aliases;
     const phrases = [doc.title, ...(Array.isArray(aliases) ? aliases : [])];
     const mentions = await search.mentions({
@@ -806,7 +787,6 @@ export const docHandlers: Handlers<Operations> = {
   },
 
   async "doc.unresolvedLinks"(ctx, input) {
-    if (!ctx.tx.links.unresolved) unsupported("Listing unresolved links");
     return { links: await ctx.tx.links.unresolved(input.workspaceId) };
   },
 };
@@ -860,13 +840,9 @@ export const docPrepares: Prepares<Operations> = {
   },
 };
 
-// One patch for several documents, in one round trip where the port allows it.
+// One patch for several documents, in one round trip.
 async function updateAll(tx: DbTx, ids: readonly string[], patch: DocPatch): Promise<void> {
-  if (tx.docs.updateMany && ids.length > 1) {
-    await tx.docs.updateMany(ids.map((id) => ({ id, patch })));
-  } else {
-    for (const id of ids) await tx.docs.update(id, patch);
-  }
+  if (ids.length > 0) await tx.docs.updateMany(ids.map((id) => ({ id, patch })));
 }
 
 async function walkUp(tx: DbRead, id: string): Promise<Document[]> {

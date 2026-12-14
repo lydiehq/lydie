@@ -37,6 +37,7 @@ reconcile({ base: ParseResult | string, disk, doc, properties? }):
   | { status: "conflict", conflicts: TextConflict[], marked, ours }
 merge3(base, ours, theirs): MergeResult          // the text merge reconcile uses
 extract(source): Extracted                       // links, blocks, headings, tags, blockIds, text, properties
+splitFrontmatter(source): Frontmatter | null     // the frontmatter block's offsets and its YAML as properties
 rewriteLinks(source, link => newTarget | undefined): string
 assignBlockId(source, blockIndex, id?): { source, id }
 importDoc(docOrJson): Node                       // editor doc (TipTap schema or JSON) → this schema;

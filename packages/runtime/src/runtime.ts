@@ -922,7 +922,7 @@ function frameTx(tx: DbTx, frame: Frame): DbTx {
     };
   }
   const docs = tx.docs;
-  if (docs.purge) wrapped.docs = { ...docs, purge: (ids) => (forget(), docs.purge!(ids)) };
+  wrapped.docs = { ...docs, purge: (ids) => (forget(), docs.purge(ids)) };
   const store = tx.databases;
   if (store) {
     wrapped.databases = {

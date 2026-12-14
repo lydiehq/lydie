@@ -5,37 +5,23 @@ import { describe, expect, it } from "bun:test";
 import type { FilterNode, PropertyValue } from "@lydie/contract";
 
 import { createMemoryPorts } from "../memory/index.ts";
-import type { Db, DbTx } from "../ports.ts";
 import { createRuntime } from "../runtime.ts";
 
 const WS = "ws1";
 
-function setup(options: { portless?: boolean } = {}) {
+function setup() {
   const ports = createMemoryPorts();
   let tick = Date.parse("2026-03-01T10:00:00.000Z");
-  // Without `nextUniqueId`, the runtime scans the rows itself.
-  const strip = <T extends { databases?: object }>(tx: T): T => {
-    if (!tx.databases) return tx;
-    const { nextUniqueId: _, ...databases } = tx.databases as DbTx["databases"] & {};
-    return { ...tx, databases };
-  };
-  const db: Db = options.portless
-    ? {
-        read: (fn) => ports.db.read((tx) => fn(strip(tx))),
-        write: (fn) => ports.db.write((tx) => fn(strip(tx))),
-      }
-    : ports.db;
   const runtime = createRuntime({
     ...ports,
-    db,
     actor: { type: "user", id: "me" },
     clock: { now: () => new Date((tick += 1000)) },
   });
   return { ports, runtime, ops: runtime.ops };
 }
 
-async function issues(options: { portless?: boolean } = {}) {
-  const ctx = setup(options);
+async function issues() {
+  const ctx = setup();
   const { ops } = ctx;
   const created = await ops.database.create({ workspaceId: WS, title: "Issues" });
   const db = created.database.id;
@@ -79,23 +65,21 @@ async function query(f: Awaited<ReturnType<typeof issues>>, config: Record<strin
 }
 
 describe("uniqueId", () => {
-  for (const portless of [false, true]) {
-    it(`numbers new rows after the largest id, trashed rows included${portless ? " (no port)" : ""}`, async () => {
-      const f = await issues({ portless });
-      const id = await addId(f);
-      expect(id).toMatchObject({ key: "ID", config: { prefix: "LYD" } });
-      const a = await f.row("A");
-      const b = await f.row("B");
-      expect(a.properties.ID).toBe(1);
-      expect(b.properties.ID).toBe(2);
-      await f.ops.doc.delete({ id: b.id });
-      const c = await f.row("C");
-      expect(c.properties.ID).toBe(3);
-      // Given values are kept (as shown or as numbers); the next continues after them.
-      expect((await f.row("D", { [id.id]: "lyd-10" })).properties.ID).toBe(10);
-      expect((await f.row("E", { [id.id]: null })).properties.ID).toBe(11);
-    });
-  }
+  it("numbers new rows after the largest id, trashed rows included", async () => {
+    const f = await issues();
+    const id = await addId(f);
+    expect(id).toMatchObject({ key: "ID", config: { prefix: "LYD" } });
+    const a = await f.row("A");
+    const b = await f.row("B");
+    expect(a.properties.ID).toBe(1);
+    expect(b.properties.ID).toBe(2);
+    await f.ops.doc.delete({ id: b.id });
+    const c = await f.row("C");
+    expect(c.properties.ID).toBe(3);
+    // Given values are kept (as shown or as numbers); the next continues after them.
+    expect((await f.row("D", { [id.id]: "lyd-10" })).properties.ID).toBe(10);
+    expect((await f.row("E", { [id.id]: null })).properties.ID).toBe(11);
+  });
 
   it("backfills existing rows in creation order on add, and undo takes the numbers away", async () => {
     const f = await issues();

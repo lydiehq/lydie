@@ -12,21 +12,9 @@ import type { ExtractedLink } from "./text.ts";
 // with `.base` after it too. Folders are parent documents, so a document's path is its ancestors'
 // titles.
 
-async function ancestorsOf(tx: DbRead, doc: Document): Promise<Document[]> {
-  if (tx.docs.ancestors) return tx.docs.ancestors(doc.id);
-  const out: Document[] = [];
-  for (let id = doc.parentId; id;) {
-    const parent = await tx.docs.get(id);
-    if (!parent) break;
-    out.push(parent);
-    id = parent.parentId;
-  }
-  return out;
-}
-
 // Path keys from the top level down, e.g. ["projects", "lydie"] for Projects/Lydie/<doc>.
 async function folderKeys(tx: DbRead, doc: Document): Promise<string[]> {
-  return (await ancestorsOf(tx, doc)).map((d) => linkKey(d.title)).reverse();
+  return (await tx.docs.ancestors(doc.id)).map((d) => linkKey(d.title)).reverse();
 }
 
 const BASE = /\.base$/i;
@@ -59,7 +47,7 @@ export function isRelativeLink(link: Pick<ExtractedLink, "target" | "syntax">): 
 }
 
 // resolveLink for every link of a document at once: the ids and the title keys are each looked
-// up in one round trip where the port allows it, each distinct key once.
+// up in one round trip, each distinct key once.
 export async function resolveLinks(
   tx: DbRead,
   source: Document,
@@ -84,7 +72,8 @@ export async function resolveLinks(
     return name ? { link, parts, key: targetKey(name) } : { resolved: null };
   });
   const keys = [...new Set(parsed.flatMap((p) => ("key" in p ? [p.key] : [])))];
-  const candidatesOf = await findByKeys(tx, source.workspaceId, keys);
+  const candidatesOf =
+    keys.length > 0 ? await tx.docs.findAllByLinkKeys(source.workspaceId, keys) : new Map();
   const folderOf = folderCache(tx);
   const out: (string | null)[] = [];
   for (const p of parsed) {
@@ -97,31 +86,7 @@ export async function resolveLinks(
 async function getDocs(tx: DbRead, ids: readonly string[]): Promise<Map<string, Document>> {
   const unique = [...new Set(ids)];
   if (unique.length === 0) return new Map();
-  const docs = tx.docs.getMany
-    ? await tx.docs.getMany(unique)
-    : await Promise.all(unique.map((id) => tx.docs.get(id)));
-  return new Map(docs.filter((d) => d !== null).map((d) => [d.id, d]));
-}
-
-async function findByKeys(
-  tx: DbRead,
-  workspaceId: string,
-  keys: readonly string[],
-): Promise<Map<string, Document[]>> {
-  if (keys.length === 0) return new Map();
-  if (tx.docs.findAllByLinkKeys && keys.length > 1) {
-    return tx.docs.findAllByLinkKeys(workspaceId, keys);
-  }
-  const out = new Map<string, Document[]>();
-  for (const key of keys) {
-    out.set(
-      key,
-      tx.docs.findAllByLinkKey
-        ? await tx.docs.findAllByLinkKey(workspaceId, key)
-        : [await tx.docs.findByLinkKey(workspaceId, key)].filter((d) => d !== null),
-    );
-  }
-  return out;
+  return new Map((await tx.docs.getMany(unique)).map((d) => [d.id, d]));
 }
 
 // Folder keys by document, for one resolution pass (documents under one folder share a lookup).

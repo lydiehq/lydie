@@ -332,12 +332,7 @@ type Pending = Map<
 
 async function loadDocs(tx: Tx, ids: readonly string[]): Promise<Map<string, Document>> {
   const unique = [...new Set(ids)];
-  const docs = tx.docs.getMany
-    ? await tx.docs.getMany(unique)
-    : (await Promise.all(unique.map((id) => tx.docs.get(id)))).filter(
-        (d): d is Document => d !== null,
-      );
-  return new Map(docs.map((d) => [d.id, d]));
+  return new Map((await tx.docs.getMany(unique)).map((d) => [d.id, d]));
 }
 
 async function writeRows(ctx: MutationContext, pending: Pending): Promise<string[]> {
@@ -349,8 +344,7 @@ async function writeRows(ctx: MutationContext, pending: Pending): Promise<string
     if (JSON.stringify(next) === JSON.stringify(doc.properties)) continue;
     updates.push({ id, patch: { properties: next as Document["properties"], ...stamp(ctx) } });
   }
-  if (ctx.tx.docs.updateMany) await ctx.tx.docs.updateMany(updates);
-  else for (const u of updates) await ctx.tx.docs.update(u.id, u.patch);
+  await ctx.tx.docs.updateMany(updates);
   for (const u of updates) {
     const doc = pending.get(u.id)!.doc;
     await relinkProperties(ctx, { ...doc, ...u.patch }, doc.properties);
@@ -556,17 +550,8 @@ const wholeNumber = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 
 // 1 + the largest number under `key` in any row of the database, trashed rows included.
-async function nextUniqueId(ctx: MutationContext, databaseId: string, key: string) {
-  const store = dbs(ctx.tx);
-  if (store.nextUniqueId) return store.nextUniqueId(databaseId, key);
-  const { doc } = await requireDatabase(ctx.tx, databaseId);
-  const rows = await ctx.tx.docs.children(doc.workspaceId, databaseId, { includeDeleted: true });
-  let max = 0;
-  for (const row of rows) {
-    const v = row.properties[key];
-    if (wholeNumber(v) && v > max) max = v;
-  }
-  return max + 1;
+function nextUniqueId(ctx: MutationContext, databaseId: string, key: string) {
+  return dbs(ctx.tx).nextUniqueId(databaseId, key);
 }
 
 // Numbers every row of the database, trashed ones too, in creation order, as one rewrite with an
@@ -1662,8 +1647,7 @@ export const databaseHandlers: Handlers<Operations> = {
           delete next[p.key];
           return { id: r.id, patch: { properties: next, ...stamp(ctx) } };
         });
-        if (ctx.tx.docs.updateMany) await ctx.tx.docs.updateMany(updates);
-        else for (const u of updates) await ctx.tx.docs.update(u.id, u.patch);
+        await ctx.tx.docs.updateMany(updates);
         for (const u of updates)
           ctx.emit(
             "doc.propertiesChanged",
