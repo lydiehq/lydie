@@ -8,6 +8,7 @@ import { serializeBody } from "./serialize";
 export { schema } from "./schema";
 export type { MarkName, NodeName } from "./schema";
 export { parse } from "./parse";
+export { reparse } from "./reparse";
 export type { Fallback, Hints, ParseResult, Span } from "./parse";
 export { save } from "./save";
 export type { SaveInput, SaveResult } from "./save";
