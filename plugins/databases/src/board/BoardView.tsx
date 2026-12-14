@@ -6,7 +6,7 @@
 import { docPath, PageLink, useApp } from "@lydie/plugin-api";
 import type { OpenMode } from "@lydie/plugin-api";
 import { groupable, OPTION_COLORS, optionFor, useDatabaseView } from "@lydie/plugin-api/databases";
-import type { DatabaseProperty, GroupKey, ViewGroup, ViewRow } from "@lydie/plugin-api/databases";
+import type { DatabaseProperty, GroupKey, ViewRow } from "@lydie/plugin-api/databases";
 import {
   AddRegular,
   BoardIllustration,
@@ -21,7 +21,7 @@ import {
   Select,
   SelectItem,
 } from "@lydie/plugin-api/ui";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
 
 import { Card } from "../Card.tsx";
@@ -66,17 +66,13 @@ const BAND = 400;
 const COLUMN_FILLS = "max-h-[max(16rem,calc(100cqh-var(--view-top)-94px))]";
 const COLUMN_WAITS = "[scrollbar-gutter:stable] in-data-page-moves:overflow-y-hidden";
 
-// Heights of the cards measured since the last time (a card that left the list measures nothing).
-function measured(entries: readonly ResizeObserverEntry[], observer: ResizeObserver) {
+// Heights of the cards measured since the last time.
+function measured(entries: readonly ResizeObserverEntry[]) {
   const out: [string, number][] = [];
   for (const entry of entries) {
     const el = entry.target as HTMLElement;
     const id = el.dataset.card;
-    if (!el.isConnected || !id) {
-      observer.unobserve(el);
-      continue;
-    }
-    out.push([id, entry.borderBoxSize[0]?.blockSize ?? el.offsetHeight]);
+    if (id) out.push([id, entry.borderBoxSize[0]?.blockSize ?? el.offsetHeight]);
   }
   return out;
 }
@@ -136,10 +132,8 @@ export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
     (p) => p.id === view.config.subGroupBy?.propertyId,
   );
   // A card leaves out what its column and lane already say.
-  const columns = useMemo(() => {
-    const grouped = [view.config.groupBy?.propertyId, view.config.subGroupBy?.propertyId];
-    return visibleColumns(definition, view).filter((c) => !grouped.includes(c.property.id));
-  }, [definition, view]);
+  const grouped = [view.config.groupBy?.propertyId, view.config.subGroupBy?.propertyId];
+  const columns = visibleColumns(definition, view).filter((c) => !grouped.includes(c.property.id));
 
   if (!groupBy || !groupProperty) {
     const candidates = definition.properties.filter(
@@ -316,17 +310,17 @@ function BoardColumn({
   const [observer] = useState(() =>
     typeof ResizeObserver === "undefined"
       ? null
-      : new ResizeObserver((entries, self) => {
-          const sizes = measured(entries, self);
+      : new ResizeObserver((entries) => {
+          const sizes = measured(entries);
           if (sizes.length) setHeights((current) => withHeights(current, sizes));
         }),
   );
   useEffect(() => () => observer?.disconnect(), [observer]);
-  useLayoutEffect(() => {
-    if (!observer) return;
-    for (const card of list.current?.querySelectorAll<HTMLElement>("[data-card]") ?? [])
-      observer.observe(card);
-  });
+  const observe = (el: HTMLElement | null) => {
+    if (!el || !observer) return;
+    observer.observe(el);
+    return () => observer.unobserve(el);
+  };
   const [viewport, setViewport] = useState(() => ({ band: 0, height: window.innerHeight }));
   const win = useDatabaseView({
     ...params,
@@ -338,19 +332,16 @@ function BoardColumn({
     },
   });
   // Moved cards paint in their new column before the write lands.
-  const rows = useMemo(() => {
-    const out = win.rows.filter((r) => {
-      const p = pending.get(r.id);
-      return !p || (p.key === groupKey && (subKey === undefined || p.sub === subKey));
-    });
-    for (const [id, p] of pending) {
-      if (p.key !== groupKey || (subKey !== undefined && p.sub !== subKey)) continue;
-      if (out.some((r) => r.id === id)) continue;
-      const at = p.beforeId ? out.findIndex((r) => r.id === p.beforeId) : -1;
-      out.splice(at === -1 ? out.length : at, 0, p.row);
-    }
-    return out;
-  }, [win.rows, pending, groupKey, subKey]);
+  const rows = win.rows.filter((r) => {
+    const p = pending.get(r.id);
+    return !p || (p.key === groupKey && (subKey === undefined || p.sub === subKey));
+  });
+  for (const [id, p] of pending) {
+    if (p.key !== groupKey || (subKey !== undefined && p.sub !== subKey)) continue;
+    if (rows.some((r) => r.id === id)) continue;
+    const at = p.beforeId ? rows.findIndex((r) => r.id === p.beforeId) : -1;
+    rows.splice(at === -1 ? rows.length : at, 0, p.row);
+  }
   const option = groupKey !== null ? optionFor(property, groupKey) : null;
   // Darker while a card is dragged over it.
   const tint =
@@ -364,15 +355,11 @@ function BoardColumn({
       ? OBJECT_COVER_HEIGHT
       : 120;
   const manual = view.config.sorts.length === 0;
-  const layout = useMemo(
-    () =>
-      cardLayout(
-        rows.map((r) => r.id),
-        heights,
-        CARD_ESTIMATE + coverHeight,
-        BOARD_GAP,
-      ),
-    [rows, heights, coverHeight],
+  const layout = cardLayout(
+    rows.map((r) => r.id),
+    heights,
+    CARD_ESTIMATE + coverHeight,
+    BOARD_GAP,
   );
   const scrolled = viewport.band * BAND;
   const { start, end } = cardRange(
@@ -580,6 +567,7 @@ function BoardColumn({
           <div key={row.id} className="relative -m-1 p-1">
             {dropAt === start + j && <div data-drop-line className={`${line} top-0`} />}
             <div
+              ref={observe}
               data-card={row.id}
               data-menu-row={row.id}
               data-menu-title={row.title}
@@ -663,5 +651,3 @@ function BoardColumn({
     </div>
   );
 }
-
-export type { ViewGroup };
