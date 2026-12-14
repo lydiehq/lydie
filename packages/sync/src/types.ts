@@ -50,7 +50,8 @@ export function createObservable<T>(initial: T, equal: (a: T, b: T) => boolean =
     set(next: T) {
       if (equal(value, next)) return;
       value = next;
-      for (const listener of [...listeners]) listener(value);
+      // A listener removed by an earlier one in this loop is not called.
+      for (const listener of [...listeners]) if (listeners.has(listener)) listener(value);
     },
     subscribe(listener: Listener<T>) {
       listeners.add(listener);
