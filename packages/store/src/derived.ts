@@ -298,8 +298,3 @@ export async function ensureDerivedIn(
     await create(tx, names);
   }
 }
-
-export async function rebuildDerived(db: CommonPowerSyncDatabase): Promise<void> {
-  const names = internalNames(db);
-  await db.writeTransaction((tx) => rebuildIn(tx, names));
-}

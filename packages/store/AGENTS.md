@@ -1,7 +1,7 @@
 # AGENTS.md - @lydie/store
 
 The one local SQLite database, through the PowerSync client SDK (sync off for now: nothing calls
-`connect()`). Owns the schema and its migrations, the domain queries, their watched/React forms, sync
+`connect()`). Owns the schema and its migrations, the domain queries and their live forms, sync
 status, and the runtime's `Db`/`Search` ports. One implementation for every mode.
 
 Licence: AGPL-3.0-only.
@@ -16,12 +16,12 @@ Licence: AGPL-3.0-only.
   `ps_data*` tables (only derived-table triggers and data migrations of synced tables touch those).
 - Driver-specific imports stay in their entry points: `@powersync/node` and `better-sqlite3` only in
   `src/node.ts`, `@powersync/web` only in `src/web.ts`, `@powersync/react-native` and
-  `@op-engineering/op-sqlite` only in `src/react-native.ts`, React only in `src/react.tsx`.
+  `@op-engineering/op-sqlite` only in `src/react-native.ts`.
 - Schema changes follow "Migrations" below. Derived tables (`search_fts`, `search_map`, `doc_keys`) must
   stay rebuildable from the rows; bump `DERIVED_VERSION` in `src/derived.ts` when changing them.
 - The SQLite ports and the memory ports in `@lydie/runtime/memory` must agree: `parity.test.ts` runs
   every operation and query on both and compares the results.
-- Tests: `bun test` (`bun --filter=@lydie/store run test`); the React test gets a DOM from
+- Tests: `bun test` (`bun --filter=@lydie/store run test`); the web driver's tests get a DOM from
   `test/setup.ts` (preloaded via `bunfig.toml`). Do not use `expect(promise).rejects` with database
   promises: Bun's matcher waits without running macrotasks, and PowerSync settles them from a worker
   thread, so it hangs. Use `rejection(promise)` from `test-utils.ts`.
@@ -57,11 +57,10 @@ type Store = {
   ports: { db: Db; search: Search };     // createRuntime({ ...store.ports, actor })
   getDoc(id, { includeBody? }), listTree(ws, TreeOptions), search(ws, text, { limit? }), backlinks(id);
   query(q): Promise<T[]>;
-  watch(q, { throttleMs? }): DifferentialWatchedQuery<T>;     // default throttle 0
   live(q, { throttleMs? }): LiveQuery<T>;  // { state: { data, isLoading, error }, subscribe, close }
                                            // the tables a statement reads are resolved once per SQL string
   status: { get(): StoreStatus; subscribe(fn) };   // StoreStatus below
-  fileIndex: { get, getByPath, list, put, remove };
+  fileIndex: { list, putMany, remove, removeMany };
   oplog: { list({ limit? }), remove(ids), isEmpty() };   // the upload queue (AppliedOperation, oldest first)
   meta: { get(key), set(key, value) };              // small local values (lydie_meta, keys stored as
                                                     // `app:<key>`, apart from the store's own; never synced)
@@ -75,7 +74,6 @@ type Store = {
   liveView(ViewParams, { throttleMs? }): LiveView;   // LiveQuery<ViewItem> + result: ViewResult | null
   yjs: { load(docId), append(docId, update), replace(docId, state), clear(docId),
          setDirty(docId, dirty), dirty() };   // = @lydie/sync's YjsPersistence, over yjs_* tables
-  rebuild({ scope?: "search" | "index" });
   maintenance: Promise<void>;   // pruning the journal and the activity log, emptying a local
                                 // upload queue: started `maintenanceDelayMs` (2000) after open,
                                 // off the first paint; settles when done or at close, never rejects
@@ -89,7 +87,6 @@ queries.listTree(ws, { rootId?, includeDeleted?, expanded? }) | children(ws, par
   pagesWithValue(ws, key, value) (live pages whose `key` is the value or holds it, rows of a collection
   owning `key` left out; also the runtime port `docs.withPropertyValue`) |
   unlinkedMentions(ws, targetId, phrases) | search(ws, text) | attachments(ws, { documentId?, includeDeleted? }) |
-  rows(ws, parentId, { filters?: PropertyFilter[], sorts?: PropertySort[], limit?, offset? }) |
   databases(ws) (DatabaseSummary) | database(id) | databaseProperties(id, { includeDeleted? }) |
   databaseViews(id, { includeDeleted? }) | workspace(ws) (0/1 WorkspaceRow) | workspaceMembers(ws) | teamspaces(ws) |
   teamspaceMembers(teamspaceId) | grants(docId) | myAccess(docId) (DocumentAccess) |
@@ -105,15 +102,7 @@ ViewItem = { kind: "row", key, row: ViewRow } | { kind: "group", key, group: Vie
 compileView(ViewQuery), runViewQuery(read, ViewQuery), createViews(db), rowKey(row), localToday(),
 createYjsStore(db), toBase64, fromBase64, createVersionStore(db)
 toFtsQuery(text), toMentionQuery(phrases), DERIVED_TABLES
-
-// "@lydie/store/react"
-<StoreProvider store={store}>  (also provides PowerSyncContext)
-useStore(), useStoreQuery(q), useTree, useChildren, useDoc, useSearch, useBacklinks, useBlockBacklinks,
-useUnresolvedLinks, useUnlinkedMentions, useAttachments, useRows   // → { data, isLoading, error }
-useDatabases(ws), useDatabase(id) (→ DatabaseDefinition | null), useView(ViewParams) (+ view),
-useTeamspaces(ws), useMyAccess(docId)
-useStoreStatus(): StoreStatus
-// Unchanged rows keep object identity (wrap row components in memo).
+// Live queries keep unchanged rows as the same objects (wrap row components in memo).
 ```
 
 Performance notes: paint the sidebar with `children` per expanded folder (or `listTree` with
@@ -394,7 +383,6 @@ property links, each in document order, with `target` resolved to a live documen
 - Each method runs its own transaction: the runtime never calls version history inside its own
   (see @lydie/runtime "Version history"), which in the browser would wait for itself.
 - `docs.purge` deletes a purged document's versions in the same transaction.
-- Not in `rebuild({ scope: "index" })`: versions are not an index of the folder.
 - Tests: `versions.test.ts` (one read worker, as the browser: list, get, restore and undo finish;
   restart; pruning; purge; row writes), the version part of `parity.test.ts`, migration 12 in
   `migrations.test.ts`.

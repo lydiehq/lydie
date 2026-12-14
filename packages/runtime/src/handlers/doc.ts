@@ -228,9 +228,8 @@ async function writeBody(
   return version;
 }
 
-// What a body save derives from the text: its links and its `^id` blocks. Also run by
-// `runtime.reindexBodies` when the extractor changed since the bodies were saved.
-export async function indexBody(
+// What a body save derives from the text: its links and its `^id` blocks.
+async function indexBody(
   ctx: MutationContext,
   doc: Document,
   extracted: Extracted,

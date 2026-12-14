@@ -251,11 +251,10 @@ describe("what is recorded", () => {
     ]);
   });
 
-  it("records nothing for reindexing or for a transaction that fails", async () => {
+  it("records nothing for a transaction that fails", async () => {
     const { runtime, ops, rows } = setup();
     const doc = await ops.doc.create({ workspaceId: WS, title: "Note", markdown: "[[A]]" });
     const before = rows().length;
-    await runtime.reindexBodies(WS);
     const failed = await runtime
       .transaction("Broken", async (tx) => {
         await tx.doc.rename({ id: doc.id, title: "Half" });

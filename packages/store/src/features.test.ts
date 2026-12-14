@@ -3,8 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { Properties } from "@lydie/contract";
-import { addAttachment, createRuntime, extract } from "@lydie/runtime";
+import { addAttachment } from "@lydie/runtime";
 import { activeGroup, openLayoutController } from "@lydie/runtime/layout";
 
 import { createDirectoryBlob, openNodeStore } from "./node.ts";
@@ -120,54 +119,6 @@ describe("live queries", () => {
   });
 });
 
-describe("database rows", () => {
-  it("filter and sort children by typed properties", async () => {
-    const { store, runtime } = await openTestStore();
-    const db = await runtime.ops.doc.create({ workspaceId: WS, title: "Tasks" });
-    const rows: { title: string; properties: Properties }[] = [
-      { title: "Write", properties: { status: "todo", priority: 2, tags: ["work"], done: false } },
-      {
-        title: "Ship",
-        properties: { status: "done", priority: 1, tags: ["work", "launch"], done: true },
-      },
-      { title: "Rest", properties: { status: "todo", priority: 3, tags: ["home"], done: false } },
-      { title: "Plan", properties: { status: "todo", tags: [], done: false } },
-    ];
-    await runtime.transaction("Seed", async (ops) => {
-      for (const row of rows) await ops.doc.create({ workspaceId: WS, parentId: db.id, ...row });
-    });
-    const titles = async (options: Parameters<typeof queries.rows>[2]) =>
-      (await store.query(queries.rows(WS, db.id, options))).map((r) => r.title);
-    expect(
-      await titles({
-        filters: [{ key: "status", op: "eq", value: "todo" }],
-        sorts: [{ key: "priority" }],
-      }),
-    ).toEqual(["Write", "Rest", "Plan"]);
-    expect(await titles({ sorts: [{ key: "priority", direction: "desc" }] })).toEqual([
-      "Rest",
-      "Write",
-      "Ship",
-      "Plan",
-    ]);
-    expect(await titles({ filters: [{ key: "tags", op: "contains", value: "work" }] })).toEqual([
-      "Write",
-      "Ship",
-    ]);
-    expect(await titles({ filters: [{ key: "done", op: "eq", value: true }] })).toEqual(["Ship"]);
-    expect(await titles({ filters: [{ key: "priority", op: "gte", value: 2 }] })).toEqual([
-      "Write",
-      "Rest",
-    ]);
-    expect(await titles({ filters: [{ key: "priority", op: "isEmpty" }] })).toEqual(["Plan"]);
-    expect(await titles({ filters: [{ key: 'we"ird', op: "isNotEmpty" }] })).toEqual([]);
-    expect(await titles({ sorts: [{ key: "priority" }], limit: 2, offset: 1 })).toEqual([
-      "Write",
-      "Rest",
-    ]);
-  });
-});
-
 describe("attachments and uploads", () => {
   it("stores bytes in a directory blob and tracks upload state", async () => {
     const { store, runtime } = await openTestStore();
@@ -272,29 +223,5 @@ describe("meta", () => {
     } finally {
       await again.close();
     }
-  });
-});
-
-describe("reindexing bodies", () => {
-  it("rewrites links and blocks through the store's ports", async () => {
-    const { store } = await openTestStore();
-    const old = createRuntime({
-      ...store.ports,
-      actor: { type: "user", id: "u1" },
-      extract: (markdown) => ({ ...extract(markdown), links: [], blocks: [] }),
-    });
-    const target = await old.ops.doc.create({ workspaceId: WS, title: "Target" });
-    const source = await old.ops.doc.create({
-      workspaceId: WS,
-      title: "Source",
-      markdown: "See [[Target]]\n\nQuote ^q1\n",
-    });
-    expect(await store.backlinks(target.id)).toHaveLength(0);
-    const pending = (await store.oplog.list()).length;
-
-    const current = createRuntime({ ...store.ports, actor: { type: "user", id: "u1" } });
-    expect(await current.reindexBodies(WS)).toEqual({ documents: 1 });
-    expect((await store.backlinks(target.id)).map((b) => b.source.id)).toEqual([source.id]);
-    expect(await store.oplog.list()).toHaveLength(pending);
   });
 });

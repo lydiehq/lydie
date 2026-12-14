@@ -1,7 +1,5 @@
-// Preloaded by `bun test` (see bunfig.toml): a happy-dom window for the React binding tests.
+// Preloaded by `bun test` (see bunfig.toml): a happy-dom window, for the web driver's tests
+// (localStorage, navigator.storage).
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
 GlobalRegistrator.register();
-
-// Tells React that tests wrap updates in act().
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

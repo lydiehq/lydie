@@ -135,7 +135,7 @@ test("resolveDanglingMany resolves like resolveDangling in order; fileIndex bulk
     lca: null,
     indexedAt: "2026-01-01T00:00:00.000Z",
   });
-  await store.fileIndex.put(entry("x", "old.md"));
+  await store.fileIndex.putMany([entry("x", "old.md")]);
   await store.fileIndex.putMany([entry("x", "X.md"), entry("y", "Y.md"), entry("z", "Z.md")]);
   expect((await store.fileIndex.list("ws")).map((e) => e.path)).toEqual(["X.md", "Y.md", "Z.md"]);
   await store.fileIndex.removeMany(["x", "z"]);

@@ -2,7 +2,7 @@
 // run signs up its own users and creates its own workspaces. Skipped when the stack is down.
 // Run: `bun --filter=@lydie/sync run test:live` (LYDIE_API_URL overrides http://localhost:4100).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -19,7 +19,6 @@ import { planHandoff, runHandoff } from "../src/handoff.ts";
 import { createHostedBackendParts } from "../src/hosted.ts";
 import type { HostedParts } from "../src/hosted.ts";
 import { isApiError } from "../src/http.ts";
-import { createFileYjsPersistence } from "../src/node.ts";
 import { createSession } from "../src/session.ts";
 import type { Session } from "../src/session.ts";
 import type { SecretStorage } from "../src/types.ts";
@@ -95,7 +94,6 @@ async function device(name: string, session: Session, workspaceId: string, dir?:
   const root = dir ?? mkdtempSync(join(tmpdir(), `lydie-live-${name}-`));
   if (!dir) dirs.push(root);
   const blob = createDirectoryBlob(join(root, "blobs"));
-  mkdirSync(join(root, "yjs"), { recursive: true });
   const parts: HostedParts<null> = await createHostedBackendParts({
     scope: { kind: "hosted", workspaceId },
     baseUrl: API,
@@ -108,7 +106,7 @@ async function device(name: string, session: Session, workspaceId: string, dir?:
       openNodeStore({ path: join(root, `${name}-${dbFilename}`), mode }),
     createRuntime: () => null,
     blob,
-    yjs: () => createFileYjsPersistence(join(root, "yjs")),
+    yjs: (_user, store) => store.yjs,
   });
   await parts.start();
   let closed = false;
@@ -255,7 +253,7 @@ describe.skipIf(down !== null)("hosted sync (live)", () => {
     onA.release();
 
     // A goes offline (collab unreachable), edits, and quits.
-    const persistence = createFileYjsPersistence(join(a.root, "yjs"));
+    const persistence = a.store.yjs;
     const offline = createCollab({
       api: ada.api,
       url: "ws://127.0.0.1:9",

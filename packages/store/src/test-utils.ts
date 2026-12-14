@@ -33,37 +33,6 @@ export async function closeTestStores(): Promise<void> {
   }
 }
 
-// Resolves with the watched query's data once it satisfies `predicate`: immediately if the loaded
-// state already does (a differential watch does not emit a first result equal to its placeholder),
-// otherwise on a later emission.
-export function nextData<T>(
-  watched: {
-    readonly state: { isLoading: boolean; data: T };
-    registerListener(l: {
-      onData?: (data: T) => void;
-      onStateChange?: (state: { isLoading: boolean; data: T }) => void;
-    }): () => void;
-  },
-  predicate: (data: T) => boolean,
-  timeoutMs = 3000,
-): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const check = (state: { isLoading: boolean; data: T }) => {
-      if (state.isLoading || !predicate(state.data)) return false;
-      clearTimeout(timer);
-      dispose();
-      resolve(state.data);
-      return true;
-    };
-    const timer = setTimeout(() => {
-      dispose();
-      reject(new Error("Timed out waiting for watched query data"));
-    }, timeoutMs);
-    const dispose = watched.registerListener({ onStateChange: check });
-    check(watched.state);
-  });
-}
-
 // The error a promise rejects with. Use instead of `expect(p).rejects`: Bun's matcher waits for the
 // promise without running macrotasks, so a promise settled by PowerSync's worker never settles there.
 export async function rejection(promise: Promise<unknown>): Promise<unknown> {
@@ -89,7 +58,7 @@ export async function waitFor<T>(
   }
 }
 
-// Like `nextData`, for `store.live(...)`.
+// Resolves with the live query's data once it satisfies `predicate`.
 export function nextLive<T>(
   live: LiveQuery<T>,
   predicate: (data: readonly T[]) => boolean,
