@@ -5,6 +5,8 @@ import { useApp, useOps, useQuerySelect, useTab, useTabStateSnapshot } from "@ly
 import { focusRingInsetClass } from "@lydie/plugin-api/ui";
 import { useEffect, useRef, useState } from "react";
 
+import { notifyError } from "./notify.ts";
+
 const clean = (text: string) => text.trim().replace(/\s+/g, " ");
 
 export function SheetTitle({ id }: { id: string }) {
@@ -31,13 +33,7 @@ export function SheetTitle({ id }: { id: string }) {
     const next = draft === null ? null : clean(draft);
     setDraft(null);
     if (!next || next === title) return;
-    void ops.doc.rename({ id, title: next }).catch((error: unknown) =>
-      app.notify({
-        title: "Could not rename the sheet",
-        description: error instanceof Error ? error.message : String(error),
-        kind: "error",
-      }),
-    );
+    void ops.doc.rename({ id, title: next }).catch(notifyError(app, "Could not rename the sheet"));
   };
 
   return (

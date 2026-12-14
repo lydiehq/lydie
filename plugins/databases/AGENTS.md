@@ -378,8 +378,8 @@ Obsidian and read by the file bridge) set nothing off.
   where there is no hover, it is on every row, and the row checkboxes and the summary row's
   "Summary" show without hover too (`pointer-coarse:`). Use `pointer-coarse:` for any new
   hover-only control a touch screen needs.
-  Pointer: a plain click edits the cell (the editor opens over the cell, `AnchoredPopover`
-  `cover`: non-modal and without animation, so the view still scrolls and takes hover, a click on
+  Pointer: a plain click edits the cell (the editor opens over the cell, `EditorPopover`
+  `nonModal`: non-modal and without animation, so the view still scrolls and takes hover, a click on
   another cell moves the editor there, and scrolling commits and closes it; a checkbox flips; computed cells are only selected), Cmd/Ctrl+click selects without
   editing, drag or Shift+click selects a range. Picked pages get a floating dark bar at the bottom
   of the tab (`BulkBar.tsx`, a portal on the tab's panel, so it stays put while the page or an

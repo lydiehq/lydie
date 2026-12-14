@@ -28,6 +28,7 @@ import { Card } from "../Card.tsx";
 import { useViewContext } from "../context.tsx";
 import { OBJECT_COVER_HEIGHT } from "../CoverObject.tsx";
 import { moveGroup, showGroup, withOrder } from "../group-order.ts";
+import { notifyError } from "../notify.ts";
 import { usePageScroll } from "../page-scroll.tsx";
 import { rowMenuHandlers, useRowMenu } from "../row-menu.tsx";
 import {
@@ -425,11 +426,7 @@ function BoardColumn({
         () => setTimeout(() => onSettled(moving.row.id, placed), SETTLE_MS),
         (error: unknown) => {
           onSettled(moving.row.id, placed);
-          app.notify({
-            title: "Could not move the card",
-            description: error instanceof Error ? error.message : String(error),
-            kind: "error",
-          });
+          notifyError(app, "Could not move the card")(error);
         },
       );
   };

@@ -17,6 +17,7 @@ import { createContext, use, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { groupedValues, groupMoveValues, impliedValues } from "./implied.ts";
+import { notifyError } from "./notify.ts";
 import {
   changesRows,
   isEmptyOverlay,
@@ -183,12 +184,7 @@ export function ViewProvider({
     if (next !== stored) app.storage.set(overlayKey, next);
   }, [app, overlayKey, savedView.config, definition.properties]);
   const value = ((): ViewContextValue => {
-    const fail = (title: string) => (error: unknown) =>
-      app.notify({
-        title,
-        description: error instanceof Error ? error.message : String(error),
-        kind: "error",
-      });
+    const fail = (title: string) => notifyError(app, title);
     // Read at call time: two patches in one frame both land.
     const currentOverlay = () => pruneOverlay(savedView.config, app.storage.get(overlayKey));
     const writeOverlay = (next: ViewOverlay) =>

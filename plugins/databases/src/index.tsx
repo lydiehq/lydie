@@ -21,6 +21,7 @@ import { collectionEmbedTarget } from "./embed-target.ts";
 import { exportOpenView, hasOpenView } from "./export-target.ts";
 import { InlineDatabase, isBaseTarget } from "./InlineDatabase.tsx";
 import { AutomationsOverlay, preloadDatabaseViews } from "./lazy.tsx";
+import { notifyError } from "./notify.ts";
 import { collectionSlashItems } from "./slash.ts";
 import type { Starter } from "./starters.ts";
 import { TemplateBanner } from "./TemplateBanner.tsx";
@@ -63,7 +64,7 @@ async function newCollection(
         }),
       );
     };
-    void create().catch(fail(app, "Could not create the collection"));
+    void create().catch(notifyError(app, "Could not create the collection"));
   };
   app.overlays.open("databases.starters", { starters: starters(localToday()), onPick });
 }
@@ -136,13 +137,6 @@ async function importCsv(app: AppApi) {
 // A collection is made as one and stays one: there is no turning a page into a collection, or
 // back, from the UI (`database.create { documentId }` and `database.delete` are for agents and
 // the API).
-
-const fail = (app: AppApi, title: string) => (error: unknown) =>
-  app.notify({
-    title,
-    description: error instanceof Error ? error.message : String(error),
-    kind: "error",
-  });
 
 const embed = (app: AppApi, editor: Editor, collection: { id: string; title: string }) =>
   editor
@@ -232,7 +226,7 @@ export const databasesPlugin = definePlugin({
         newCollection: (editor) => {
           void newCollection(app, currentDocId(app), (created) =>
             embed(app, editor, created),
-          ).catch(fail(app, "Could not create the collection"));
+          ).catch(notifyError(app, "Could not create the collection"));
         },
         viewOfCollection: (editor) => {
           app.overlays.open("databases.pick", {
@@ -253,7 +247,7 @@ export const databasesPlugin = definePlugin({
         await newCollection(app, null, ({ id, title }) => {
           app.openDoc(id, { state: { focusTitle: true } });
           selectTitle(title);
-        }).catch(fail(app, "Could not create the collection"));
+        }).catch(notifyError(app, "Could not create the collection"));
       },
     });
 
@@ -267,7 +261,7 @@ export const databasesPlugin = definePlugin({
       async run({ app }) {
         await createSheet(app)
           .then((id) => app.openDoc(id, { state: { focusTitle: true } }))
-          .catch(fail(app, "Could not create the sheet"));
+          .catch(notifyError(app, "Could not create the sheet"));
       },
     });
 
@@ -278,7 +272,7 @@ export const databasesPlugin = definePlugin({
       group: "Collection",
       keywords: ["database", "table", "spreadsheet", "excel"],
       async run({ app }) {
-        await importCsv(app).catch(fail(app, "Could not import the file"));
+        await importCsv(app).catch(notifyError(app, "Could not import the file"));
       },
     });
     ctx.commands.register({

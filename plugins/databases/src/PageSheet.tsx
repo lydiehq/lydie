@@ -123,9 +123,7 @@ function PageSheet({
   const container = parent ?? (tab ? document.getElementById(`tabpanel-${tab.id}`) : null);
   const view = useContributions("view").find((v) => matchesPath(v.path, docPath(docId)));
   const [panel, setPanel] = useState<HTMLElement | null>(null);
-  const [state, setState] = useState<"entering" | "open" | "closing">(() =>
-    prefersReducedMotion() ? "open" : "entering",
-  );
+  const [state, setState] = useState<"open" | "closing">("open");
   const wrapper = useRef<HTMLDivElement>(null);
   const room = container?.clientWidth ?? 1200;
   const minWidth = Math.min(MIN_WIDTH, room);
@@ -171,17 +169,6 @@ function PageSheet({
     return () => clearTimeout(timer);
   }, [leaving, docId]);
 
-  // Two frames, so the starting position paints before the slide.
-  useEffect(() => {
-    let inner = 0;
-    const frame = requestAnimationFrame(() => {
-      inner = requestAnimationFrame(() => setState((s) => (s === "entering" ? "open" : s)));
-    });
-    return () => {
-      cancelAnimationFrame(frame);
-      cancelAnimationFrame(inner);
-    };
-  }, []);
   useEffect(() => () => clearTimeout(closeTimer.current), []);
 
   // Over another panel: that one steps back and cannot be reached until this one closes, and
@@ -396,11 +383,9 @@ function PageSheet({
           ref={setPanel}
           aria-label="Page"
           className={`absolute inset-0 flex origin-center flex-col overflow-hidden rounded-lg bg-surface shadow-popover motion-reduce:transition-none ${
-            state === "entering"
-              ? "translate-x-full opacity-0"
-              : state === "open"
-                ? "translate-x-0 opacity-100"
-                : "translate-x-6 opacity-0"
+            state === "open"
+              ? "translate-x-0 opacity-100 starting:translate-x-full starting:opacity-0"
+              : "translate-x-6 opacity-0"
           }`}
           style={{
             ...(stacked

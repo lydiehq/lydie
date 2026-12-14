@@ -10,6 +10,7 @@ import { AddRegular, buttonStyles, TextField } from "@lydie/plugin-api/ui";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
 
+import { notifyError } from "./notify.ts";
 import { fitTabs } from "./tabs-model.ts";
 import { AnchoredPopover, MenuButtonItem, PanelSection, PopoverButton } from "./ui.tsx";
 import { VIEW_DRAWINGS } from "./view-drawings.ts";
@@ -56,12 +57,7 @@ export function ViewTabs({
   const menuAnchor = useRef<HTMLElement | null>(null);
   const [dropBefore, setDropBefore] = useState<string | null>(null);
   const databaseId = definition.database.id;
-  const fail = (title: string) => (error: unknown) =>
-    app.notify({
-      title,
-      description: error instanceof Error ? error.message : String(error),
-      kind: "error",
-    });
+  const fail = (title: string) => notifyError(app, title);
 
   const addView = async (type: ViewType) => {
     const base = VIEW_LABELS[type];

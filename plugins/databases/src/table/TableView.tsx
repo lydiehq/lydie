@@ -9,6 +9,7 @@
 // one operation or one transaction: one undo step.
 import { Portal, useApp, useBackend, useOps, useTab } from "@lydie/plugin-api";
 import {
+  EditorPopover,
   isEditableType,
   isEmptyValue,
   PropertyEditor,
@@ -68,6 +69,7 @@ import { useViewContext } from "../context.tsx";
 import type { CreateRowOp } from "../context.tsx";
 import { useFilterUi } from "../filter-ui.tsx";
 import { scrollParent, shownOf } from "../flow-scroll.ts";
+import { notifyError } from "../notify.ts";
 import { scrolledBehind, scrollerOf, usePageScroll } from "../page-scroll.tsx";
 import { usePeek } from "../peek.ts";
 import { inTextField, isMenuKey, pointBelow, useRowMenu } from "../row-menu.tsx";
@@ -75,7 +77,6 @@ import type { MenuRow } from "../row-menu.tsx";
 import { PLACEHOLDERS } from "../skeleton.tsx";
 import { tableFromRows } from "../table-import.ts";
 import { writeTable } from "../table-write.ts";
-import { AnchoredPopover } from "../ui.tsx";
 import {
   allColumns,
   dataWindow,
@@ -365,12 +366,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
 
   // ---- Writes
 
-  const failed = (error: unknown) =>
-    app.notify({
-      title: "Could not save",
-      description: error instanceof Error ? error.message : String(error),
-      kind: "error",
-    });
+  const failed = notifyError(app, "Could not save");
   const scope = () => tab?.id ?? app.historyScope();
 
   // One cell; with several pages picked and this one among them, every picked page.
@@ -1527,12 +1523,15 @@ function CellEditor({
   const row = rowAt(mode.cell.row);
   if (!column || !row) return null;
   return (
-    <AnchoredPopover
+    // Opens over the cell at once and does not lock the page: the view behind still scrolls and
+    // takes hover, and a click elsewhere (focus leaving) closes it.
+    <EditorPopover
       anchor={anchor}
       label={`Edit ${column.property.name}`}
       onClose={() => onClose("commit")}
       cover={height}
       strong={column.property.type === "title"}
+      nonModal
     >
       <PropertyEditor
         property={column.property}
@@ -1543,6 +1542,6 @@ function CellEditor({
         onChange={(value) => onChange(row, column.property, value)}
         onClose={onClose}
       />
-    </AnchoredPopover>
+    </EditorPopover>
   );
 }
