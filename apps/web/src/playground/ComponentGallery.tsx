@@ -1,6 +1,5 @@
 import {
   AddRegular,
-  AlertDialog,
   AlertRegular,
   BoldRegular,
   Breadcrumb,
@@ -10,17 +9,13 @@ import {
   Checkbox,
   CheckboxGroup,
   CodeRegular,
-  CollaborationCaret,
   CollectionItemIcon,
-  ComboBox,
-  ComboBoxItem,
   CommandList,
   ConfirmDialog,
   DateField,
   DatePicker,
   Dialog,
   Disclosure,
-  DisclosureGroup,
   DisclosureHeader,
   DisclosurePanel,
   DocumentThumbnailIcon,
@@ -58,10 +53,7 @@ import {
   TableRegular,
   TabList,
   TabPanel,
-  TabPanels,
   Tabs,
-  Tag,
-  TagGroup,
   TextField,
   Toolbar,
   Tooltip,
@@ -230,11 +222,6 @@ export function ComponentGallery() {
             <SelectItem id="md">Medium</SelectItem>
             <SelectItem id="lg">Large</SelectItem>
           </Select>
-          <ComboBox label="Combo box" placeholder="Pick a fruit">
-            <ComboBoxItem id="apple">Apple</ComboBoxItem>
-            <ComboBoxItem id="banana">Banana</ComboBoxItem>
-            <ComboBoxItem id="cherry">Cherry</ComboBoxItem>
-          </ComboBox>
           <CheckboxGroup label="Checkboxes" defaultValue={["a"]}>
             <Checkbox value="a">Selected</Checkbox>
             <Checkbox value="b">Unselected</Checkbox>
@@ -273,8 +260,8 @@ export function ComponentGallery() {
           </MenuTrigger>
           <DialogTrigger>
             <Button variant="secondary">Popover</Button>
-            <Popover showArrow>
-              <Dialog className="p-4 text-sm">A popover with an arrow.</Dialog>
+            <Popover>
+              <Dialog className="p-4 text-sm">A popover.</Dialog>
             </Popover>
           </DialogTrigger>
           <TooltipTrigger>
@@ -290,14 +277,6 @@ export function ComponentGallery() {
               </Dialog>
             </Modal>
           </DialogTrigger>
-          <DialogTrigger>
-            <Button variant="destructive">Alert dialog</Button>
-            <Modal>
-              <AlertDialog title="Delete document?" variant="destructive" actionLabel="Delete">
-                This cannot be undone.
-              </AlertDialog>
-            </Modal>
-          </DialogTrigger>
           <ConfirmDemo />
         </Line>
       </Section>
@@ -309,31 +288,17 @@ export function ComponentGallery() {
             <ListBoxItem id="b">Selected item</ListBoxItem>
             <ListBoxItem id="c">Third item</ListBoxItem>
           </ListBox>
-          <TagGroup label="Tags" items={[]}>
-            <Tag id="a">Writing</Tag>
-            <Tag id="b" color="green">
-              Published
-            </Tag>
-            <Tag id="c" color="yellow">
-              Draft
-            </Tag>
-            <Tag id="d" color="blue">
-              Shared
-            </Tag>
-          </TagGroup>
           <Tabs>
             <TabList aria-label="Tabs">
               <Tab id="one">Fields</Tab>
               <Tab id="two">Documents</Tab>
             </TabList>
-            <TabPanels>
-              <TabPanel id="one" className="text-sm">
-                First panel
-              </TabPanel>
-              <TabPanel id="two" className="text-sm">
-                Second panel
-              </TabPanel>
-            </TabPanels>
+            <TabPanel id="one" className="text-sm">
+              First panel
+            </TabPanel>
+            <TabPanel id="two" className="text-sm">
+              Second panel
+            </TabPanel>
           </Tabs>
           <Breadcrumbs>
             <Breadcrumb href="#">Workspace</Breadcrumb>
@@ -341,7 +306,7 @@ export function ComponentGallery() {
             <Breadcrumb>Post</Breadcrumb>
           </Breadcrumbs>
         </div>
-        <DisclosureGroup>
+        <div>
           <Disclosure id="a">
             <DisclosureHeader>Disclosure one</DisclosureHeader>
             <DisclosurePanel>
@@ -354,7 +319,7 @@ export function ComponentGallery() {
               <p className="text-sm">More content.</p>
             </DisclosurePanel>
           </Disclosure>
-        </DisclosureGroup>
+        </div>
       </Section>
 
       <Section title="Progress">
@@ -433,12 +398,6 @@ export function ComponentGallery() {
           <DocumentThumbnailIcon size="lg" />
           <DocumentThumbnailIcon showFoldDecoration />
           <CollectionItemIcon />
-        </Line>
-        <Line label="caret">
-          <span className="relative mt-4 text-sm">
-            Someone is typing here
-            <CollaborationCaret userName="Ada" userColor="#9BB5D4" />
-          </span>
         </Line>
       </Section>
     </div>

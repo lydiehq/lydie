@@ -3,8 +3,6 @@ import {
   Button,
   composeRenderProps,
   Disclosure as AriaDisclosure,
-  DisclosureGroup as AriaDisclosureGroup,
-  type DisclosureGroupProps as AriaDisclosureGroupProps,
   DisclosureGroupStateContext,
   DisclosurePanel as AriaDisclosurePanel,
   type DisclosurePanelProps as AriaDisclosurePanelProps,
@@ -109,20 +107,5 @@ export function DisclosurePanel({ children, ...props }: DisclosurePanelProps) {
     >
       {children}
     </AriaDisclosurePanel>
-  );
-}
-
-export interface DisclosureGroupProps extends AriaDisclosureGroupProps {
-  children: React.ReactNode;
-}
-
-export function DisclosureGroup({ children, ...props }: DisclosureGroupProps) {
-  return (
-    <AriaDisclosureGroup
-      {...props}
-      className={composeTailwindRenderProps(props.className, "border border-gray-200 rounded-lg")}
-    >
-      {children}
-    </AriaDisclosureGroup>
   );
 }

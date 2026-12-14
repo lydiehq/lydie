@@ -1,6 +1,4 @@
 import { clsx } from "clsx";
-import { Fragment } from "react";
-import type { ReactNode } from "react";
 
 import { Button } from "../components/Button";
 import { Separator } from "../layout/Separator";
@@ -13,8 +11,6 @@ type Props = {
   activeBlockType?: string;
   blockTypeLabel?: string;
   onBlockTypeChange?: (id: string) => void;
-  // Replaces the buttons, e.g. with an inline link field.
-  children?: ReactNode;
   className?: string;
 };
 
@@ -25,7 +21,6 @@ export function EditorBubbleToolbar({
   activeBlockType,
   blockTypeLabel,
   onBlockTypeChange,
-  children,
   className,
 }: Props) {
   return (
@@ -35,41 +30,37 @@ export function EditorBubbleToolbar({
         className,
       )}
     >
-      {children ?? (
+      {blockTypes && onBlockTypeChange && (
         <>
-          {blockTypes && onBlockTypeChange && (
-            <>
-              <BlockTypeSelect
-                options={blockTypes}
-                value={activeBlockType ?? blockTypes[0]?.id ?? ""}
-                onChange={onBlockTypeChange}
-                label={blockTypeLabel}
-              />
-              <Separator orientation="vertical" className="h-4" />
-            </>
-          )}
-          {items.map((item, index) =>
-            item === "separator" ? (
-              <Separator key={`separator-${index}`} orientation="vertical" className="h-4" />
-            ) : (
-              <Button
-                key={item.id}
-                onPress={item.onPress}
-                variant="ghost"
-                size="icon-sm"
-                aria-label={item.label}
-                tooltipOptions={{ placement: "bottom", hotkeys: item.hotkeys }}
-                aria-pressed={item.isActive}
-                isDisabled={item.isDisabled}
-                className={item.isActive ? "bg-white/30" : ""}
-              >
-                <span className="flex size-[15px] items-center justify-center [&>svg]:size-full">
-                  {item.icon}
-                </span>
-              </Button>
-            ),
-          )}
+          <BlockTypeSelect
+            options={blockTypes}
+            value={activeBlockType ?? blockTypes[0]?.id ?? ""}
+            onChange={onBlockTypeChange}
+            label={blockTypeLabel}
+          />
+          <Separator orientation="vertical" className="h-4" />
         </>
+      )}
+      {items.map((item, index) =>
+        item === "separator" ? (
+          <Separator key={`separator-${index}`} orientation="vertical" className="h-4" />
+        ) : (
+          <Button
+            key={item.id}
+            onPress={item.onPress}
+            variant="ghost"
+            size="icon-sm"
+            aria-label={item.label}
+            tooltipOptions={{ placement: "bottom", hotkeys: item.hotkeys }}
+            aria-pressed={item.isActive}
+            isDisabled={item.isDisabled}
+            className={item.isActive ? "bg-white/30" : ""}
+          >
+            <span className="flex size-[15px] items-center justify-center [&>svg]:size-full">
+              {item.icon}
+            </span>
+          </Button>
+        ),
       )}
     </div>
   );

@@ -145,18 +145,6 @@ export const BoldRegular = createIcon("BoldRegular", [
     },
   ],
 ]);
-export const BracesRegular = createIcon("BracesRegular", [
-  [
-    "path",
-    {
-      fill: "none",
-      stroke: "currentColor",
-      strokeLinecap: "round",
-      strokeWidth: "2",
-      d: "M8 4H7a2 2 0 0 0-2 2v3.99a2 2 0 0 1-2 2M3 12c1.1.005 2 .9 2 2v4a2 2 0 0 0 2 2h1m8 0h1a2 2 0 0 0 2-2v-4c0-1.1.9-1.995 2-2m-5-8h1a2 2 0 0 1 2 2v3.99a2 2 0 0 0 2 2",
-    },
-  ],
-]);
 export const BrightnessRegular = createIcon("BrightnessRegular", [
   [
     "path",
@@ -191,34 +179,12 @@ export const CalendarRegular = createIcon("CalendarRegular", [
     },
   ],
 ]);
-export const CalendarDayRegular = createIcon("CalendarDayRegular", [
-  [
-    "path",
-    {
-      fill: "none",
-      stroke: "currentColor",
-      strokeLinecap: "round",
-      strokeLinejoin: "round",
-      strokeWidth: "2",
-      d: "M8 8h8m-8 4h8v4H8zm-3 8h14a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1",
-    },
-  ],
-]);
 export const Chat3Regular = createIcon("Chat3Regular", [
   [
     "path",
     {
       fill: "currentColor",
       d: "M10.094 19.841c-.775.613-1.605 1.051-2.609 1.136-.521.044-1.056.033-1.35-.476-.262-.451-.052-1.468-.166-2.031l-.069-.228-.022-.02-.513-.359-.583-.476c-1.124-.985-2.028-2.289-2.456-3.728a7.5 7.5 0 0 1-.036-4.2c1.008-3.589 4.55-5.841 8.082-6.347a11.54 11.54 0 0 1 5.496.546c3.872 1.397 6.776 4.926 6.004 9.203-.249 1.376-.925 2.645-1.832 3.698-2.417 2.806-6.376 3.842-9.946 3.282m-2.08-1.026c.579-.265 1.075-.873 1.693-.984.354-.063.726.05 1.069.093l.605.056c1.483.093 2.992-.145 4.358-.736 3.032-1.309 5.196-4.426 3.872-7.744-.395-.991-1.071-1.854-1.888-2.535-3.527-2.94-9.753-2.604-12.572 1.182-.834 1.12-1.265 2.505-1.121 3.902.153 1.49.95 2.832 2.055 3.82.343.307.728.53 1.081.822.645.533.795 1.332.848 2.124",
-    },
-  ],
-]);
-export const StickerRegular = createIcon("StickerRegular", [
-  [
-    "path",
-    {
-      fill: "currentColor",
-      d: "M21 13.211a3.1 3.1 0 0 1-.851 2.054l-4.884 4.884a3.1 3.1 0 0 1-2.054.851H5.96c-.788-.032-1.52-.314-2.083-.877S3.032 18.828 3 18.04V5.96a3.1 3.1 0 0 1 .332-1.34C3.849 3.623 4.854 3.045 5.96 3h12.08c1.67.067 2.893 1.29 2.96 2.96ZM19 12V6.04c-.025-.622-.418-1.015-1.04-1.04H6.04c-.336.014-.641.132-.845.412-.138.188-.186.398-.195.628v11.92c.016.389.184.741.542.926.159.082.321.107.498.114H12v-4.04c.067-1.67 1.29-2.893 2.96-2.96Zm-5 6.586L18.586 14H15.04c-.622.025-1.015.418-1.04 1.04Z",
     },
   ],
 ]);
@@ -599,17 +565,6 @@ export const Home2Regular = createIcon("Home2Regular", [
     },
   ],
 ]);
-export const InboxRegular = createIcon("InboxRegular", [
-  [
-    "path",
-    {
-      fill: "none",
-      stroke: "currentColor",
-      strokeWidth: "2",
-      d: "M3.5 12h5a.5.5 0 0 1 .5.5v2a.5.5 0 0 0 .5.5h5a.5.5 0 0 0 .5-.5v-2a.5.5 0 0 1 .5-.5h5m.236-.461-3.448-6.035A1 1 0 0 0 16.42 5H7.58a1 1 0 0 0-.868.504l-3.448 6.035A2 2 0 0 0 3 12.53V18a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5.469a2 2 0 0 0-.264-.992Z",
-    },
-  ],
-]);
 export const InformationRegular = createIcon("InformationRegular", [
   [
     "path",
@@ -680,17 +635,6 @@ export const LayoutRightRegular = createIcon("LayoutRightRegular", [
       stroke: "currentColor",
       strokeWidth: "2",
       d: "M15 4v16M5 20h14a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1Z",
-    },
-  ],
-]);
-export const LayoutTopRegular = createIcon("LayoutTopRegular", [
-  [
-    "path",
-    {
-      fill: "none",
-      stroke: "currentColor",
-      strokeWidth: "2",
-      d: "M4 9h16M5 20h14a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1Z",
     },
   ],
 ]);
@@ -879,46 +823,6 @@ export const More1Regular = createIcon("More1Regular", [
     },
   ],
 ]);
-export const More2Regular = createIcon("More2Regular", [
-  [
-    "path",
-    {
-      fill: "currentColor",
-      d: "M12 12.5a.5.5 0 1 1 0-1 .5.5 0 0 1 0 1m0 6a.5.5 0 1 1 0-1 .5.5 0 0 1 0 1m0-12a.5.5 0 1 1 0-1 .5.5 0 0 1 0 1",
-    },
-  ],
-  [
-    "path",
-    {
-      fill: "none",
-      stroke: "currentColor",
-      strokeWidth: "2",
-      d: "M12 12.5a.5.5 0 1 1 0-1 .5.5 0 0 1 0 1Zm0 6a.5.5 0 1 1 0-1 .5.5 0 0 1 0 1Zm0-12a.5.5 0 1 1 0-1 .5.5 0 0 1 0 1Z",
-    },
-  ],
-]);
-export const Notebook2Regular = createIcon("Notebook2Regular", [
-  [
-    "path",
-    {
-      fill: "none",
-      stroke: "currentColor",
-      strokeLinejoin: "round",
-      strokeWidth: "2",
-      d: "M5 4a1 1 0 0 1 1-1h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a1 1 0 0 1-1-1z",
-    },
-  ],
-  [
-    "path",
-    {
-      fill: "none",
-      stroke: "currentColor",
-      strokeLinejoin: "round",
-      strokeWidth: "2",
-      d: "M11 3h4v10l-2-2-2 2z",
-    },
-  ],
-]);
 export const Pencil2Regular = createIcon("Pencil2Regular", [
   [
     "path",
@@ -1084,19 +988,6 @@ export const StrikethroughRegular = createIcon("StrikethroughRegular", [
     {
       fill: "currentColor",
       d: "M19 12a1 1 0 1 1 0 2h-2.113c.217.328.395.684.521 1.063.974 2.921-1.2 5.937-4.278 5.937h-1.702a5.74 5.74 0 0 1-5.132-3.17l-.19-.383a1 1 0 0 1 1.789-.894l.19.382A3.74 3.74 0 0 0 11.428 19h1.702a2.51 2.51 0 0 0 1.122-4.756L13.764 14H5a1 1 0 1 1 0-2zm-6.428-9a5.74 5.74 0 0 1 5.132 3.17l.19.383a1 1 0 0 1-1.788.894l-.191-.382A3.74 3.74 0 0 0 12.572 5H10.87a2.51 2.51 0 0 0-1.122 4.756L12.236 11h-4.22a4.5 4.5 0 0 1-1.424-2.063C5.618 6.017 7.792 3 10.87 3z",
-    },
-  ],
-]);
-export const SubtitleRegular = createIcon("SubtitleRegular", [
-  [
-    "path",
-    {
-      fill: "none",
-      stroke: "currentColor",
-      strokeLinecap: "round",
-      strokeLinejoin: "round",
-      strokeWidth: "2",
-      d: "M10.437 10.5A2 2 0 0 0 6.5 11v2a2 2 0 0 0 3.937.5m7-3a2 2 0 0 0-3.937.5v2a2 2 0 0 0 3.937.5M4 19h16a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1",
     },
   ],
 ]);
@@ -1331,15 +1222,6 @@ export const FileFilled = createIcon("FileFilled", [
     {
       fill: "currentColor",
       d: "M20 10v10c-.046 1.146-.854 1.954-2 2H6c-.43-.017-.83-.129-1.181-.386-.526-.385-.793-.973-.819-1.614V4c.046-1.146.854-1.954 2-2h6v6.5c.039.864.636 1.461 1.5 1.5Zm-.045-2H14V2.044c.39.112.7.263 1 .542L19.414 7c.279.3.429.61.541 1",
-    },
-  ],
-]);
-export const Home2Filled = createIcon("Home2Filled", [
-  [
-    "path",
-    {
-      fill: "currentColor",
-      d: "M20 11v8c-.046 1.147-.853 1.954-2 2H6c-.641-.026-1.229-.292-1.614-.819C4.129 19.83 4.017 19.43 4 19v-8h-.997l-.227-.024c-.62-.136-.961-.867-.669-1.431.077-.15.154-.225.281-.336l8.384-6.521c.422-.296.892-.461 1.414-.412.392.036.723.188 1.042.412l8.384 6.521c.621.538.466 1.58-.388 1.767l-.227.024Z",
     },
   ],
 ]);
