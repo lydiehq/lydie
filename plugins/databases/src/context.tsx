@@ -13,7 +13,7 @@ import type {
   ViewConfig,
   ViewRow,
 } from "@lydie/plugin-api/databases";
-import { createContext, use, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, use, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { groupedValues, groupMoveValues, impliedValues } from "./implied.ts";
@@ -27,7 +27,7 @@ import {
   renamedOptions,
 } from "./overlay.ts";
 import type { ViewOverlay } from "./overlay.ts";
-import { usePeek } from "./peek.ts";
+import { usePeekActions } from "./peek.ts";
 import { effectiveDefault } from "./templates-model.ts";
 import type { TemplateRef } from "./templates-model.ts";
 
@@ -73,8 +73,7 @@ export type ViewContextValue = {
   ) => void;
   openRow: (id: string, gesture?: OpenGesture) => void;
   peekRow: (id: string) => void;
-  // The page open in this collection's panel, and closing it.
-  peekedId: string | null;
+  // Closes this collection's panel (`usePeek` says which page is open in it).
   closePeek: () => void;
   // From the default template, unless `templateId` says otherwise.
   createRow: (input?: CreateRowInput) => Promise<string>;
@@ -118,14 +117,11 @@ export function useViewOverlay(saved: DatabaseView | undefined, embed: string | 
   const key = overlayStorageKey(saved?.id ?? "none", embed);
   const [stored] = useDeviceSetting<unknown>(key, null);
   const config = saved?.config;
-  const overlay = useMemo(() => (config ? pruneOverlay(config, stored) : {}), [config, stored]);
-  const view = useMemo(
-    () =>
-      saved && !isEmptyOverlay(overlay)
-        ? { ...saved, config: mergeOverlay(saved.config, overlay) }
-        : saved,
-    [saved, overlay],
-  );
+  const overlay = config ? pruneOverlay(config, stored) : {};
+  const view =
+    saved && !isEmptyOverlay(overlay)
+      ? { ...saved, config: mergeOverlay(saved.config, overlay) }
+      : saved;
   return { key, overlay, view };
 }
 
@@ -154,7 +150,7 @@ export function ViewProvider({
   const ops = useOps();
   const backend = useBackend();
   const tabId = useTab()?.id ?? null;
-  const peek = usePeek();
+  const peek = usePeekActions();
   const databaseId = definition.database.id;
   // Hosted: view or comment access cannot save a view (local workspaces have no access rows).
   const level = useQuery("doc.access", { id: databaseId }).data[0]?.level ?? null;
@@ -186,7 +182,7 @@ export function ViewProvider({
       next = renameOptionInView(next, propertyId, from, to);
     if (next !== stored) app.storage.set(overlayKey, next);
   }, [app, overlayKey, savedView.config, definition.properties]);
-  const value = useMemo<ViewContextValue>(() => {
+  const value = ((): ViewContextValue => {
     const fail = (title: string) => (error: unknown) =>
       app.notify({
         title,
@@ -251,7 +247,6 @@ export function ViewProvider({
       openRow: (id, gesture) =>
         app.openDoc(id, { mode: gesture ? app.modeFor(gesture) : "replace" }),
       peekRow: (id) => (peek ? peek.open(id) : app.openDoc(id, { mode: "split" })),
-      peekedId: peek?.docId ?? null,
       closePeek: () => peek?.close(),
       rowInput,
       templates,
@@ -332,24 +327,6 @@ export function ViewProvider({
       resetView: () => writeOverlay({}),
       saveBlockedReason,
     };
-  }, [
-    app,
-    ops,
-    backend,
-    peek,
-    tabId,
-    definition,
-    savedView,
-    view,
-    overlay,
-    overlayKey,
-    databaseId,
-    params,
-    compact,
-    fullWidth,
-    saveBlockedReason,
-    templates,
-    defaultTemplateId,
-  ]);
+  })();
   return <Context value={value}>{children}</Context>;
 }

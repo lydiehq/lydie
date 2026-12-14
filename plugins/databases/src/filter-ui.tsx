@@ -1,6 +1,6 @@
 // Which filter popover is open: the toolbar's "Filter" menu (also `F`) or one part of a chip
 // (a new filter opens its value right away). Per collection screen.
-import { createContext, use, useMemo, useState } from "react";
+import { createContext, use, useState } from "react";
 import type { ReactNode } from "react";
 
 export type FilterUi = {
@@ -16,11 +16,7 @@ const Context = createContext<FilterUi | null>(null);
 export function FilterUiProvider({ children }: { children: ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [openChip, setOpenChip] = useState<string | null>(null);
-  const value = useMemo(
-    () => ({ menuOpen, setMenuOpen, openChip, setOpenChip }),
-    [menuOpen, openChip],
-  );
-  return <Context value={value}>{children}</Context>;
+  return <Context value={{ menuOpen, setMenuOpen, openChip, setOpenChip }}>{children}</Context>;
 }
 
 const NONE: FilterUi = {

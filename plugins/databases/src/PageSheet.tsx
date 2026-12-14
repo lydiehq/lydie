@@ -27,11 +27,11 @@ import {
   prefersReducedMotion,
   useElasticPanel,
 } from "@lydie/plugin-api/ui";
-import { createContext, use, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentType, ReactNode, RefObject, SyntheticEvent } from "react";
 
-import { PeekContext } from "./peek.ts";
-import type { Peek } from "./peek.ts";
+import { PeekActionsContext, PeekContext } from "./peek.ts";
+import type { PeekActions } from "./peek.ts";
 
 const ENTER_MS = 450;
 const EXIT_MS = 200;
@@ -64,20 +64,28 @@ export function PageSheetHost({ stateKey, children }: { stateKey?: string; child
   const setDocId = kept ? setStored : setLocal;
   // The open panel's own close, so a close from the collection animates like its ×.
   const closePanel = useRef<(() => void) | null>(null);
-  const peek = useMemo<Peek>(
-    () => ({
-      docId,
-      open: setDocId,
-      close: () => (closePanel.current ? closePanel.current() : setDocId(null)),
-    }),
-    [docId, setDocId],
-  );
+  const actions: PeekActions = {
+    open: setDocId,
+    close: () => (closePanel.current ? closePanel.current() : setDocId(null)),
+  };
   return (
-    <PeekContext value={peek}>
-      {children}
-      {docId && <PageSheet docId={docId} closeRef={closePanel} onClose={() => setDocId(null)} />}
-    </PeekContext>
+    <PeekActionsContext value={actions}>
+      <PeekContext value={{ ...actions, docId }}>
+        {children}
+        {docId && <PageSheet docId={docId} closeRef={closePanel} onClose={() => setDocId(null)} />}
+      </PeekContext>
+    </PeekActionsContext>
   );
+}
+
+// The panel's corners next to the card's own follow them: the card's radius less the gap between.
+function cardRadius(card: HTMLElement | null): number {
+  if (!card) return 0;
+  const style = getComputedStyle(card);
+  // Measured from the card's outer edge: its border is part of the gap.
+  const radius =
+    Number.parseFloat(style.borderTopRightRadius) - Number.parseFloat(style.borderRightWidth);
+  return Math.max(0, (Number.isFinite(radius) ? radius : 0) - INSET);
 }
 
 // What an Escape could have changed: the selection, the focus and the open menus.
@@ -122,16 +130,7 @@ function PageSheet({
   const room = container?.clientWidth ?? 1200;
   const minWidth = Math.min(MIN_WIDTH, room);
   const maxWidth = Math.max(minWidth, room - BESIDE - INSET);
-  // The corners next to the card's own follow them: the card's radius less the gap between.
-  const nestedRadius = useMemo(() => {
-    const card = container?.parentElement;
-    if (!card) return 0;
-    const style = getComputedStyle(card);
-    // Measured from the card's outer edge: its border is part of the gap.
-    const radius =
-      Number.parseFloat(style.borderTopRightRadius) - Number.parseFloat(style.borderRightWidth);
-    return Math.max(0, (Number.isFinite(radius) ? radius : 0) - INSET);
-  }, [container]);
+  const nestedRadius = cardRadius(container?.parentElement ?? null);
   const half = Math.min(Math.max(Math.round(room / 2), minWidth), maxWidth);
   const [savedWidth, setSavedWidth] = useDeviceSetting<number | null>("peekWidth", null);
   const elastic = useElasticPanel({
@@ -487,10 +486,7 @@ function SheetPage({
   swapped: boolean;
 }) {
   const layer = useRef<HTMLDivElement>(null);
-  const sheetTab = useMemo<TabInfo>(
-    () => ({ ...tab, id: `${tab.id}:sheet:${docId}`, path: docPath(docId) }),
-    [tab, docId],
-  );
+  const sheetTab: TabInfo = { ...tab, id: `${tab.id}:sheet:${docId}`, path: docPath(docId) };
   // A page without a name opens with its title focused, so a new page can be named at once.
   // The doc view reads it as it reads a tab's (`focusTitle`, also set by "New document").
   const untitled = useQuerySelect("doc.get", { id: docId }, (s) => {
@@ -498,10 +494,7 @@ function SheetPage({
     return title !== undefined && (title.trim() === "" || title === "Untitled");
   });
   // `bare`: the page's bar keeps no breadcrumbs or actions, only the panel's controls.
-  const state = useMemo(
-    () => (untitled && !leaving ? { bare: true, focusTitle: true } : { bare: true }),
-    [untitled, leaving],
-  );
+  const state = untitled && !leaving ? { bare: true, focusTitle: true } : { bare: true };
   const fadeIn = useRef(swapped);
   useLayoutEffect(() => {
     const el = layer.current;

@@ -43,7 +43,6 @@ import {
   toHtmlTable,
   toTsv,
   useStoreSelector,
-  windowFor,
 } from "@lydie/plugin-api/grid";
 import type {
   Cell,
@@ -53,10 +52,9 @@ import type {
   Matrix,
   Rect,
   Scroll,
-  Viewport,
 } from "@lydie/plugin-api/grid";
 import { DotsVerticalRegular, ErrorState } from "@lydie/plugin-api/ui";
-import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type {
   ClipboardEvent,
   CSSProperties,
@@ -71,6 +69,7 @@ import type { CreateRowOp } from "../context.tsx";
 import { useFilterUi } from "../filter-ui.tsx";
 import { scrollParent, shownOf } from "../flow-scroll.ts";
 import { scrolledBehind, scrollerOf, usePageScroll } from "../page-scroll.tsx";
+import { usePeek } from "../peek.ts";
 import { inTextField, isMenuKey, pointBelow, useRowMenu } from "../row-menu.tsx";
 import type { MenuRow } from "../row-menu.tsx";
 import { PLACEHOLDERS } from "../skeleton.tsx";
@@ -79,13 +78,16 @@ import { writeTable } from "../table-write.ts";
 import { AnchoredPopover } from "../ui.tsx";
 import {
   allColumns,
+  dataWindow,
   movedColumns,
+  PENDING_SHAPE,
   placeholderItems,
+  shapeOf,
   tableItems,
   visibleColumns,
   withColumn,
 } from "../view-model.ts";
-import type { Column, TableItem } from "../view-model.ts";
+import type { Column, TableItem, ViewShape } from "../view-model.ts";
 import { BulkBar } from "./BulkBar.tsx";
 import { cellText, fillLine, needsRelationLookup, parseCell } from "./cell-values.ts";
 import type { Resolvers } from "./cell-values.ts";
@@ -108,7 +110,6 @@ const MIN_WIDTH = 60;
 const MAX_WIDTH = 1200;
 
 type RowItem = { itemIndex: number; position: number; group: GroupKey };
-type ViewWindowGroups = ReturnType<typeof useDatabaseView>["groups"];
 type Write = {
   renames: { id: string; title: string }[];
   updates: Map<string, { rowId: string; set: Record<string, PropertyValue> }>;
@@ -151,6 +152,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   const backend = useBackend();
   const tab = useTab();
   const filterUi = useFilterUi();
+  const peekedId = usePeek()?.docId ?? null;
   const members = useMembers();
   const [store] = useState(createGridStore);
   const gridId = `g${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
@@ -173,33 +175,14 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   // (`--table-inset`, a function of the width) on the page, measured here in px.
   const insetProbe = useRef<HTMLDivElement>(null);
   const [inset, setInset] = useState(0);
-  // Widths saved on release, shown until the view has them.
-  const [widthDrafts, setWidthDrafts] = useState<ReadonlyMap<string, number>>(new Map());
 
   const rowHeight = HEIGHTS[view.config.layout.rowHeight ?? "short"];
   const lines = view.config.layout.wrapCells ? LINES[view.config.layout.rowHeight ?? "short"] : 1;
   // The same array while the columns are the same (a filter change emits a new definition and
   // view): rows memoised on it then skip re-rendering until their data changes.
-  const shown = useMemo(
-    () =>
-      visibleColumns(definition, view).map((c) => {
-        const draft = widthDrafts.get(c.property.id);
-        return draft === undefined ? c : { ...c, width: draft };
-      }),
-    [definition, view, widthDrafts],
-  );
+  const shown = visibleColumns(definition, view);
   const [columns, setColumns] = useState(shown);
   if (shown !== columns && !sameColumns(shown, columns)) setColumns(shown);
-  useEffect(() => {
-    if (widthDrafts.size === 0) return;
-    const saved = visibleColumns(definition, view);
-    if (
-      saved.every(
-        (c) => !widthDrafts.has(c.property.id) || widthDrafts.get(c.property.id) === c.width,
-      )
-    )
-      setWidthDrafts(new Map());
-  }, [definition, view, widthDrafts]);
 
   const grouped = view.config.groupBy !== null;
   const groupProperty = definition.properties.find((p) => p.id === view.config.groupBy?.propertyId);
@@ -207,89 +190,66 @@ export function TableView({ flow = false }: { flow?: boolean }) {
 
   // The shape (total and groups) drives the items; it changes only when they do.
   // Until the first result (`pending`) the table draws placeholder rows.
-  const [shape, setShape] = useState<{
-    total: number;
-    groups: ViewWindowGroups;
-    pending: boolean;
-  }>({ total: 0, groups: [], pending: true });
-  const items = useMemo(
-    () =>
-      shape.pending
-        ? placeholderItems(PLACEHOLDERS)
-        : tableItems(shape.total, shape.groups, grouped, view.config.groupBy?.collapsed ?? []),
-    [shape, grouped, view.config.groupBy?.collapsed],
-  );
-  const rowItems = useMemo(() => {
-    const out: RowItem[] = [];
-    items.forEach((item, itemIndex) => {
-      if (item.kind === "row") out.push({ itemIndex, position: item.position, group: item.group });
-    });
-    return out;
-  }, [items]);
+  const [shape, setShape] = useState<ViewShape>(PENDING_SHAPE);
+  const items = shape.pending
+    ? placeholderItems(PLACEHOLDERS)
+    : tableItems(shape.total, shape.groups, grouped, view.config.groupBy?.collapsed ?? []);
+  const rowItems: RowItem[] = [];
+  items.forEach((item, itemIndex) => {
+    if (item.kind === "row")
+      rowItems.push({ itemIndex, position: item.position, group: item.group });
+  });
   // ARIA row index per item (the header is 1; "add" items are not rows).
-  const aria = useMemo(() => {
-    const index = new Int32Array(items.length);
-    let n = 1;
-    for (let i = 0; i < items.length; i++) {
-      if (items[i]!.kind !== "add") index[i] = ++n;
-    }
-    return { index, count: n };
-  }, [items]);
+  const ariaIndex = new Int32Array(items.length);
+  let ariaCount = 1;
+  for (let i = 0; i < items.length; i++) {
+    if (items[i]!.kind !== "add") ariaIndex[i] = ++ariaCount;
+  }
 
-  const frozenLefts = useMemo(() => {
-    const out: number[] = [];
-    let x = LEADING;
-    for (let col = 0; col < FROZEN && col < columns.length; col++) {
-      out.push(x);
-      x += columns[col]!.width;
-    }
-    return out;
-  }, [columns]);
-  const geometry = useMemo(
-    () =>
-      createGeometry({
-        columnWidths: columns.map((c) => c.width),
-        frozen: FROZEN,
-        rowHeight,
-        header: HEADER,
-        footer: FOOTER,
-        inset,
-        leading: LEADING,
-        trailing: TRAILING,
-        items: items.length,
-        rowToItem: rowItems.map((r) => r.itemIndex),
-      }),
-    [columns, rowHeight, items.length, rowItems, inset],
-  );
+  const frozenLefts: number[] = [];
+  for (let col = 0, x = LEADING; col < FROZEN && col < columns.length; col++) {
+    frozenLefts.push(x);
+    x += columns[col]!.width;
+  }
+  const geometry = createGeometry({
+    columnWidths: columns.map((c) => c.width),
+    frozen: FROZEN,
+    rowHeight,
+    header: HEADER,
+    footer: FOOTER,
+    inset,
+    leading: LEADING,
+    trailing: TRAILING,
+    items: items.length,
+    rowToItem: rowItems.map((r) => r.itemIndex),
+  });
 
   // The data window follows the rendered rows (page-aligned, so it changes rarely).
   const win = useStoreSelector(
     store,
-    (s) => dataWindow(items, s.viewport, shape.pending ? undefined : shape.total),
+    (s) =>
+      dataWindow(
+        items,
+        s.viewport.rowStart,
+        s.viewport.rowEnd,
+        shape.pending ? undefined : shape.total,
+      ),
     (a, b) => a.offset === b.offset && a.limit === b.limit,
   );
   const result = useDatabaseView({ ...params, window: win });
-  useLayoutEffect(() => {
-    if (result.isLoading) return;
-    setShape((s) =>
-      !s.pending && s.total === result.total && sameGroups(s.groups, result.groups)
-        ? s
-        : { total: result.total, groups: result.groups, pending: false },
-    );
-  }, [result]);
+  const nextShape = shapeOf(shape, result);
+  if (nextShape !== shape) setShape(nextShape);
 
   const rowAtPosition = (position: number): ViewRow | undefined =>
     result.rows[position - result.offset];
   const rowAt = (row: number): ViewRow | undefined => rowAtPosition(rowItems[row]?.position ?? -1);
   // The rows of the page open in the panel (more than one when it shows in several groups).
-  const peekedRows = useMemo(() => {
-    const out: number[] = [];
-    if (ctx.peekedId === null) return out;
+  const peekedRows: number[] = [];
+  if (peekedId !== null) {
     rowItems.forEach((r, row) => {
-      if (result.rows[r.position - result.offset]?.id === ctx.peekedId) out.push(row);
+      if (result.rows[r.position - result.offset]?.id === peekedId) peekedRows.push(row);
     });
-    return out;
-  }, [ctx.peekedId, rowItems, result]);
+  }
 
   // ---- Viewport and geometry
 
@@ -319,7 +279,8 @@ export function TableView({ flow = false }: { flow?: boolean }) {
 
   useLayoutEffect(() => {
     store.setGeometry(geometry, readScroll());
-  });
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- readScroll reads refs only
+  }, [store, geometry]);
 
   // At most one window update per frame, in the frame's animation callbacks (rendering inside
   // every scroll event measured slower: p95 frame 21 ms against 17 ms).
@@ -689,8 +650,14 @@ export function TableView({ flow = false }: { flow?: boolean }) {
       for (let i = from; i <= to; i++) out.push(i);
       return backward ? out.reverse() : out;
     };
+    // Down a column the values are copied; only text filled across into a relation is looked up.
     const resolvers = await resolversFor(
-      columns.map((c) => c.property).filter((p) => p.type === "relation"),
+      vertical
+        ? []
+        : columns
+            .slice(target.left, target.right + 1)
+            .map((c) => c.property)
+            .filter((p) => p.type === "relation"),
     );
     const w: Write = { renames: [], updates: new Map() };
     const apply = (
@@ -891,7 +858,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
         break;
       case "escape":
         // The open page is the topmost thing to dismiss; the selection unwinds after it.
-        if (ctx.peekedId) ctx.closePeek();
+        if (peekedId) ctx.closePeek();
         else store.dispatch({ type: "escape" });
         break;
       case "filter":
@@ -1201,7 +1168,6 @@ export function TableView({ flow = false }: { flow?: boolean }) {
           paint(startWidth);
           return;
         }
-        setWidthDrafts((drafts) => new Map(drafts).set(column.property.id, width));
         ctx.updateView(
           { columns: withColumn(allColumns(definition, view), column.property.id, { width }) },
           { label: "Resize column" },
@@ -1289,7 +1255,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
         ref={grid}
         role="grid"
         aria-label="Table"
-        aria-rowcount={aria.count}
+        aria-rowcount={ariaCount}
         aria-colcount={columns.length + 1}
         aria-multiselectable
         aria-busy={shape.pending}
@@ -1335,7 +1301,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
             gridId={gridId}
             items={items}
             rowItems={rowItems}
-            ariaIndex={aria.index}
+            ariaIndex={ariaIndex}
             rows={result.rows}
             offset={result.offset}
             columns={columns}
@@ -1343,7 +1309,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
             geometry={geometry}
             lines={lines}
             manual={manual || grouped}
-            peekedId={ctx.peekedId}
+            peekedId={peekedId}
             groupProperty={groupProperty}
             onAdd={async (group) => {
               const id = await ctx.createRow(group === undefined ? {} : { group });
@@ -1380,36 +1346,6 @@ export function TableView({ flow = false }: { flow?: boolean }) {
       />
       {rowMenu.element}
     </div>
-  );
-}
-
-// The data window for the rendered items: the positions they show, a page either side. An empty
-// view's total is a total: read as unknown, it asked for another window than a view of a few
-// pages, and undoing to empty and back flipped between the two windows' stale results forever.
-function dataWindow(items: readonly TableItem[], viewport: Viewport, total: number | undefined) {
-  let first = Number.POSITIVE_INFINITY;
-  let last = 0;
-  for (let i = viewport.rowStart; i < viewport.rowEnd; i++) {
-    const item = items[i];
-    if (item?.kind === "row") {
-      first = Math.min(first, item.position);
-      last = Math.max(last, item.position + 1);
-    }
-  }
-  if (first === Number.POSITIVE_INFINITY) first = 0;
-  return windowFor(first, Math.max(last, first + 1), total);
-}
-
-function sameGroups(a: ViewWindowGroups, b: ViewWindowGroups) {
-  return (
-    a.length === b.length &&
-    a.every(
-      (g, i) =>
-        g.key === b[i]!.key &&
-        g.subKey === b[i]!.subKey &&
-        g.count === b[i]!.count &&
-        g.start === b[i]!.start,
-    )
   );
 }
 
@@ -1500,7 +1436,7 @@ type BodyProps = {
 };
 
 // The rendered window of body items. Re-renders when the window moves or the data changes.
-const Body = memo(function Body({
+function Body({
   store,
   gridId,
   items,
@@ -1565,7 +1501,7 @@ const Body = memo(function Body({
     );
   }
   return out;
-});
+}
 
 // The one editor, over the active cell while editing (the shared PropertyEditor).
 function CellEditor({

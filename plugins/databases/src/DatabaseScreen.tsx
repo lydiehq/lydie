@@ -16,7 +16,7 @@ import type {
 } from "@lydie/plugin-api/databases";
 import { isSheet } from "@lydie/plugin-api/databases";
 import { EmptyState, StatusBanner } from "@lydie/plugin-api/ui";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { BoardView } from "./board/BoardView.tsx";
@@ -83,7 +83,7 @@ export function DatabaseScreen({
   const title = titleProperty(definition);
   // A sheet's own page: one bar (its name, the views, the toolbar) and the view from edge to edge.
   const sheet = !compact && isSheet(definition.database.config);
-  const params = useMemo<DatabaseViewParams>(() => {
+  const params = ((): DatabaseViewParams => {
     const base: DatabaseViewParams = { databaseId: definition.database.id, me: "local" };
     if (!view) return base;
     // The query takes the saved view by id and the personal changes (and search) over it.
@@ -96,7 +96,7 @@ export function DatabaseScreen({
       viewId: view.id,
       ...(Object.keys(config).length > 0 ? { view: { config } } : {}),
     };
-  }, [definition.database.id, definition.properties, view, overlay, title?.id, search]);
+  })();
 
   // Any view as this device shows it (its personal changes, not the search).
   const exportView = (target: DatabaseView) =>
@@ -227,7 +227,7 @@ function Screen({
   const ctx = useViewContext();
   const ui = useFilterUi();
   const { root, start, bar, pinned, toTop } = usePageBar(scroller, ctx.savedView.id);
-  const page = useMemo(() => (scroller ? { scroller, bar } : null), [scroller, bar]);
+  const page = scroller ? { scroller, bar } : null;
   const type = ctx.view.type;
   // On its own page the bar and the chips keep to the title's column (as wide as the text, or
   // the full-width page's); the views below run on to the window's edge. Embedded, the editor

@@ -18,6 +18,8 @@ import type {
   ViewRow,
 } from "@lydie/plugin-api/databases";
 
+import { windowFor } from "./virtual.ts";
+
 export const DEFAULT_WIDTH = 180;
 export const TITLE_WIDTH = 280;
 
@@ -108,6 +110,58 @@ export type TableItem =
   | { kind: "group"; group: ViewGroup; collapsed: boolean }
   | { kind: "row"; position: number; group: GroupKey }
   | { kind: "add"; group: GroupKey | undefined };
+
+// What a virtualised view lays out before its rows: the total and the groups. Kept while a new
+// window loads, and the same object while they do not change, so the items stay put.
+export type ViewShape = { total: number; groups: readonly ViewGroup[]; pending: boolean };
+
+export const PENDING_SHAPE: ViewShape = { total: 0, groups: [], pending: true };
+
+export function shapeOf(
+  shape: ViewShape,
+  result: { isLoading: boolean; total: number; groups: readonly ViewGroup[] },
+): ViewShape {
+  if (result.isLoading) return shape;
+  if (!shape.pending && shape.total === result.total && sameGroups(shape.groups, result.groups))
+    return shape;
+  return { total: result.total, groups: result.groups, pending: false };
+}
+
+function sameGroups(a: readonly ViewGroup[], b: readonly ViewGroup[]) {
+  return (
+    a.length === b.length &&
+    a.every(
+      (g, i) =>
+        g.key === b[i]!.key &&
+        g.subKey === b[i]!.subKey &&
+        g.count === b[i]!.count &&
+        g.start === b[i]!.start,
+    )
+  );
+}
+
+// The data window for the items [start, end) on screen: the positions they show, a page either
+// side. An empty view's total is a total: read as unknown, it asked for another window than a
+// view of a few pages, and undoing to empty and back flipped between the two windows' stale
+// results forever.
+export function dataWindow(
+  items: readonly TableItem[],
+  start: number,
+  end: number,
+  total: number | undefined,
+) {
+  let first = Number.POSITIVE_INFINITY;
+  let last = 0;
+  for (let i = start; i < end; i++) {
+    const item = items[i];
+    if (item?.kind === "row") {
+      first = Math.min(first, item.position);
+      last = Math.max(last, item.position + 1);
+    }
+  }
+  if (first === Number.POSITIVE_INFINITY) first = 0;
+  return windowFor(first, Math.max(last, first + 1), total);
+}
 
 // Group headers, row slots (positions in the ordered result) and a "New" row per group.
 export function tableItems(
