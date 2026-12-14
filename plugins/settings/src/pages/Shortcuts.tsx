@@ -14,13 +14,17 @@ import { useState, useSyncExternalStore } from "react";
 import { bindingOf, conflictsOf, isUsableBinding, normaliseBinding } from "../shortcuts.ts";
 import { GlobalShortcutCard } from "./GlobalShortcut.tsx";
 
-type Pending = { binding: string; conflicts: CommandInfo[] };
+// "confirm": the keys pressed are another command's; using them here takes them from it.
+type Mode =
+  | { kind: "idle"; problem: string | null }
+  | { kind: "recording" }
+  | { kind: "confirm"; binding: string; conflicts: CommandInfo[] };
+
+const IDLE: Mode = { kind: "idle", problem: null };
 
 function ShortcutRow({ command, commands }: { command: CommandInfo; commands: CommandInfo[] }) {
   const app = useApp();
-  const [recording, setRecording] = useState(false);
-  const [pending, setPending] = useState<Pending | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [mode, setMode] = useState<Mode>(IDLE);
   const mac = app.formatKeybinding("Mod+K").startsWith("⌘");
 
   const assign = (binding: string, conflicts: CommandInfo[]) => {
@@ -32,8 +36,9 @@ function ShortcutRow({ command, commands }: { command: CommandInfo; commands: Co
       );
     }
     app.keymap.set(command.id, [binding]);
-    setPending(null);
+    setMode(IDLE);
   };
+  const problem = mode.kind === "idle" ? mode.problem : null;
 
   return (
     <li className="flex flex-col gap-1 px-4 py-2" data-testid="shortcut-row">
@@ -43,7 +48,7 @@ function ShortcutRow({ command, commands }: { command: CommandInfo; commands: Co
           {command.title}
           {command.group && <span className="ml-2 text-xs text-gray-400">{command.group}</span>}
         </span>
-        {recording ? (
+        {mode.kind === "recording" ? (
           // Captures the next key press instead of taking text, sized like the button it replaces.
           <Input
             aria-label={`New shortcut for ${command.title}`}
@@ -52,21 +57,22 @@ function ShortcutRow({ command, commands }: { command: CommandInfo; commands: Co
             readOnly
             data-records-keys
             placeholder="Press keys…"
-            onBlur={() => setRecording(false)}
+            onBlur={() => setMode((m) => (m.kind === "recording" ? IDLE : m))}
             onKeyDown={(event) => {
               event.preventDefault();
               event.stopPropagation();
-              if (event.key === "Escape") return setRecording(false);
+              if (event.key === "Escape") return setMode(IDLE);
               const binding = bindingOf(event.nativeEvent, mac);
               if (!binding) return;
-              setRecording(false);
               if (!isUsableBinding(binding)) {
-                setProblem("Add a modifier key (⌘, Ctrl, Alt or Shift), or use a function key.");
+                setMode({
+                  kind: "idle",
+                  problem: "Add a modifier key (⌘, Ctrl, Alt or Shift), or use a function key.",
+                });
                 return;
               }
-              setProblem(null);
               const conflicts = conflictsOf(commands, binding, command.id);
-              if (conflicts.length) setPending({ binding, conflicts });
+              if (conflicts.length) setMode({ kind: "confirm", binding, conflicts });
               else assign(binding, []);
             }}
             size="sm"
@@ -78,25 +84,28 @@ function ShortcutRow({ command, commands }: { command: CommandInfo; commands: Co
             variant="secondary"
             aria-label={`Change shortcut for ${command.title}`}
             className="min-w-24"
-            onPress={() => {
-              setPending(null);
-              setProblem(null);
-              setRecording(true);
-            }}
+            onPress={() => setMode({ kind: "recording" })}
           >
             {command.keybindings.length
               ? command.keybindings.map((k) => app.formatKeybinding(k)).join(", ")
               : "Not set"}
           </Button>
         )}
-        <Button size="sm" variant="ghost" onPress={() => app.keymap.set(command.id, [])}>
+        <Button
+          size="sm"
+          variant="ghost"
+          onPress={() => {
+            setMode(IDLE);
+            app.keymap.set(command.id, []);
+          }}
+        >
           Clear
         </Button>
         <Button
           size="sm"
           variant="ghost"
           onPress={() => {
-            setPending(null);
+            setMode(IDLE);
             app.keymap.set(command.id, null);
           }}
         >
@@ -108,20 +117,20 @@ function ShortcutRow({ command, commands }: { command: CommandInfo; commands: Co
           {problem}
         </p>
       )}
-      {pending && (
+      {mode.kind === "confirm" && (
         <div role="alert" className="flex items-center gap-2 text-xs text-amber-800">
           <span className="grow">
-            {app.formatKeybinding(pending.binding)} is already used by{" "}
-            {pending.conflicts.map((c) => c.title).join(", ")}.
+            {app.formatKeybinding(mode.binding)} is already used by{" "}
+            {mode.conflicts.map((c) => c.title).join(", ")}.
           </span>
           <Button
             size="xs"
             variant="secondary"
-            onPress={() => assign(pending.binding, pending.conflicts)}
+            onPress={() => assign(mode.binding, mode.conflicts)}
           >
             Use it here
           </Button>
-          <Button size="xs" variant="ghost" onPress={() => setPending(null)}>
+          <Button size="xs" variant="ghost" onPress={() => setMode(IDLE)}>
             Cancel
           </Button>
         </div>
