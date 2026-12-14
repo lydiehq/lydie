@@ -149,3 +149,20 @@ test("the chip's menu changes the time", async () => {
   );
   expect(await chip().first().getAttribute("href")).toMatch(/T10:00[+-]\d{2}:\d{2}$/);
 });
+
+test("says so when a reminder comes due while the app is open", async () => {
+  await page.clock.install();
+  await note("Oven");
+  await page.keyboard.type("Take the bread out ", { delay: 3 });
+  await remind("in 5 minutes");
+  await untilSaved(page, "Oven", "Take the bread out");
+  const count = page.getByTestId("reminders-due-count");
+  expect(await count.count()).toBe(0);
+
+  await page.clock.fastForward("06:00");
+  await count.waitFor();
+  const toast = page.getByText("Take the bread out", { exact: true });
+  await toast.waitFor();
+  await page.getByRole("button", { name: "Open", exact: true }).click();
+  await chip().first().waitFor();
+});

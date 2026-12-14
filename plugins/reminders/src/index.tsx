@@ -216,36 +216,39 @@ function RemindersLink() {
   );
 }
 
+function announce(app: AppApi, reminder: Reminder) {
+  const title = reminder.text || "Reminder";
+  app.notify({
+    title,
+    kind: "info",
+    duration: Infinity,
+    action: { label: "Open", onPress: () => open(app, reminder) },
+  });
+  if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+  const shown = new Notification(title, { body: "Reminder from Lydie", tag: reminder.id });
+  shown.addEventListener("click", () => {
+    window.focus();
+    open(app, reminder);
+  });
+}
+
 // Tells the person when a reminder comes due while the app is open: a toast in the window and,
 // where the person allowed them, a system notification. The tag keeps several windows to one.
 function Notifier() {
   const app = useApp();
-  const { due } = useReminders();
-  const seen = useRef<Set<string> | null>(null);
+  const { due, isLoading } = useReminders();
+  const known = useRef(new Set<string>());
+  // What was due before the window opened is in the list, not announced again.
+  const started = useRef(false);
   useEffect(() => {
-    const first = seen.current === null;
-    const known = (seen.current ??= new Set());
+    if (isLoading) return;
     for (const reminder of due) {
-      if (known.has(reminder.id)) continue;
-      known.add(reminder.id);
-      // What was due before the window opened is in the list, not announced again.
-      if (first) continue;
-      const title = reminder.text || "Reminder";
-      app.notify({
-        title,
-        kind: "info",
-        duration: Infinity,
-        action: { label: "Open", onPress: () => open(app, reminder) },
-      });
-      if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-        const shown = new Notification(title, { body: "Reminder from Lydie", tag: reminder.id });
-        shown.onclick = () => {
-          window.focus();
-          open(app, reminder);
-        };
-      }
+      if (known.current.has(reminder.id)) continue;
+      known.current.add(reminder.id);
+      if (started.current) announce(app, reminder);
     }
-  }, [app, due]);
+    started.current = true;
+  }, [app, due, isLoading]);
   return null;
 }
 
