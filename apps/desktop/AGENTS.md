@@ -36,6 +36,7 @@ src/main/{security,protocol,asset-path,menus,secrets,state-store,measure}.ts
 src/main/updater.ts           electron-updater behind the platform Updater; background checks, install on quit
                               (unsigned macOS builds and .debs only check: `updateMethod`)
 src/main/update-feed.ts       Electron-free: which release a build updates from (channel, GitHub Atom feed)
+src/main/update-state.ts      Electron-free: the updater's legal transitions (no check during a download)
 src/main/trackpad.ts          loads the trackpad addon; converts its scroll events for the page
 native/trackpad.mm            the trackpad addon (Objective-C++, Node-API): scroll phases for swipes
 src/main/flatpak.ts           Electron-free: the Flatpak app id when running in a Flatpak sandbox
