@@ -7,6 +7,8 @@ import { openNodeStore } from "@lydie/store/node";
 import { hostedDatabaseName } from "@lydie/sync";
 
 import { asDesktopApp, createFileKv, HostedManager, nodeFetch } from "./hosted.ts";
+import type { HostedManagerOptions } from "./hosted.ts";
+import { listenForReturn } from "./sign-in-return.ts";
 import { until } from "./test-wait.ts";
 
 const dirs: string[] = [];
@@ -235,7 +237,11 @@ test("the desktop app names itself in Origin and User-Agent", async () => {
 describe("sign in with Google from the desktop app", () => {
   const RETURN = "lydie://auth/callback";
 
-  function googleManager(opened: string[], signInReturn: string | null = RETURN) {
+  function googleManager(
+    opened: string[],
+    signInReturn: string | null = RETURN,
+    more: Partial<HostedManagerOptions> = {},
+  ) {
     const dir = mkdtempSync(join(tmpdir(), "lydie-hosted-"));
     dirs.push(dir);
     return new HostedManager({
@@ -254,7 +260,25 @@ describe("sign in with Google from the desktop app", () => {
             ),
       openExternal: async (url) => void opened.push(url),
       signInReturn,
+      ...more,
     });
+  }
+
+  // Where the core was told to send the browser back to, for the latest attempt.
+  const returnTo = (opened: string[]) =>
+    new URL(new URL(opened.at(-1) ?? "").searchParams.get("return_to") ?? "");
+
+  async function stopsListening(url: URL) {
+    const deadline = Date.now() + 3000;
+    const refused = () =>
+      fetch(url).then(
+        () => false,
+        () => true,
+      );
+    while (!(await refused())) {
+      if (Date.now() > deadline) throw new Error("still listening");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
   }
 
   // The return address the core was given for the latest attempt, as the core sends it back.
@@ -341,6 +365,67 @@ describe("sign in with Google from the desktop app", () => {
     await second.catch(() => {});
     // A late link after the app stopped waiting is swallowed, not routed to a window.
     expect(m.takeSignInLink(`${RETURN}?login=ott-1`)).toBe(true);
+  });
+
+  test("the browser comes back to the app on this computer, which then stops listening", async () => {
+    const opened: string[] = [];
+    let forward = 0;
+    const m = googleManager(opened, RETURN, {
+      listenForReturn,
+      onSignedInFromBrowser: () => forward++,
+    });
+    const done = m.signInWith("google");
+    await until(() => opened.length > 0);
+    const back = returnTo(opened);
+    expect(back.protocol + back.hostname + back.pathname).toBe("http:127.0.0.1/auth/callback");
+    expect(Number(back.port)).toBeGreaterThan(0);
+
+    // Another page's return, with its own account's token, is told so and changes nothing.
+    const forged = new URL(back);
+    forged.searchParams.set("login_state", "0".repeat(64));
+    forged.searchParams.set("login", "ott-other");
+    expect(await (await fetch(forged)).text()).toContain("no longer waiting");
+    expect((await fetch(new URL("/", back))).status).toBe(404);
+
+    back.searchParams.set("login", "ott-1");
+    const page = await fetch(back);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain("Signed in to Lydie");
+    expect(await done).toEqual({ ...user, admin: false });
+    expect(m.session.token()).toBe("session-1");
+    expect(forward).toBe(1);
+    await stopsListening(back);
+  });
+
+  test("a cancelled attempt stops listening, and the next one listens anew", async () => {
+    const opened: string[] = [];
+    const m = googleManager(opened, RETURN, { listenForReturn });
+    const first = m.signInWith("google").catch((error: { code?: string }) => error.code);
+    await until(() => opened.length === 1);
+    const firstBack = returnTo(opened);
+    m.cancelSignInWith();
+    expect(await first).toBe("cancelled");
+    await stopsListening(firstBack);
+
+    const second = m.signInWith("google").catch((error: { code?: string }) => error.code);
+    await until(() => opened.length === 2);
+    const back = returnTo(opened);
+    back.searchParams.set("login_error", "access_denied");
+    expect(await (await fetch(back)).text()).toContain("did not work");
+    expect(await second).toBe("access_denied");
+  });
+
+  test("an app that cannot listen is sent its deep link instead", async () => {
+    const opened: string[] = [];
+    const m = googleManager(opened, RETURN, {
+      listenForReturn: async () => {
+        throw new Error("EACCES");
+      },
+    });
+    const done = m.signInWith("google");
+    await until(() => opened.length > 0);
+    expect(m.takeSignInLink(returnOf(opened, "login=ott-1"))).toBe(true);
+    expect(await done).toEqual({ ...user, admin: false });
   });
 
   test("a build that cannot receive the deep link says so", async () => {

@@ -55,6 +55,7 @@ import { z } from "zod";
 import { version } from "../../package.json";
 import { DEEP_LINK_SCHEME } from "../shared/bootstrap.ts";
 import type { ServiceImplementation, ServiceRegistry } from "./services.ts";
+import type { ListenForReturn, ReturnListener, ReturnOutcome } from "./sign-in-return.ts";
 
 type HostedHost = {
   parts: HostedParts<ReturnType<typeof createRuntime<Operations>>>;
@@ -77,9 +78,13 @@ export type HostedManagerOptions = {
   fetch?: (input: string, init?: RequestInit) => Promise<Response>;
   // Opens a URL in the system browser (provider sign-in). Without it, provider sign-in is off.
   openExternal?: (url: string) => Promise<void>;
-  // Where the provider sign-in comes back (the app's deep link). Null where the scheme is not
-  // registered with the OS (development builds), which turns provider sign-in off.
+  // Where a provider sign-in comes back: the app listening on this computer (sign-in-return.ts).
+  listenForReturn?: ListenForReturn;
+  // The app's deep link, for when it cannot listen. Null where the scheme is not registered with
+  // the OS (development builds). With neither, provider sign-in is off.
   signInReturn?: string | null;
+  // A provider sign-in finished in the browser: the app comes forward.
+  onSignedInFromBrowser?: () => void;
 };
 
 // How long a provider sign-in in the browser may take before the app stops waiting.
@@ -226,6 +231,7 @@ export class HostedManager {
     timer: ReturnType<typeof setTimeout>;
     // Carried in the return address: only the browser this attempt opened can bring it back.
     nonce: string;
+    listener: ReturnListener | null;
   } | null = null;
   readonly ready: Promise<SessionState>;
   // Removing the copies of accounts signed out here; opening a workspace waits for it.
@@ -308,34 +314,82 @@ export class HostedManager {
     return this.forgetting;
   }
 
-  // Opens the browser on the provider and waits for the deep link that brings the session back.
-  // A new attempt supersedes a waiting one.
+  // Opens the browser on the provider and waits for the sign-in to come back. A new attempt
+  // supersedes a waiting one.
   async signInWith(provider: AuthProvider): Promise<SessionUser> {
-    const { openExternal, signInReturn } = this.options;
-    if (!openExternal || !signInReturn) {
-      throw new SignInWithError(
+    const { openExternal, signInReturn, listenForReturn } = this.options;
+    const unavailable = () =>
+      new SignInWithError(
         "unavailable",
         "Signing in with Google needs the installed app (this build cannot receive the sign-in).",
       );
-    }
+    if (!openExternal || (!signInReturn && !listenForReturn)) throw unavailable();
+    this.cancelSignInWith("superseded");
+    const listener =
+      (await listenForReturn?.((url) => this.acceptReturn(url)).catch(() => null)) ?? null;
+    const address = listener?.url ?? signInReturn;
+    if (!address) throw unavailable();
+    // Another attempt may have started while this one began to listen.
     this.cancelSignInWith("superseded");
     const nonce = randomBytes(32).toString("hex");
     const done = new Promise<SessionUser>((resolve, reject) => {
       const timer = setTimeout(() => this.cancelSignInWith("timeout"), SIGN_IN_TIMEOUT_MS);
-      this.pendingSignIn = { resolve, reject, timer, nonce };
+      this.pendingSignIn = { resolve, reject, timer, nonce, listener };
     });
-    const returnTo = new URL(signInReturn);
+    const returnTo = new URL(address);
     returnTo.searchParams.set(PROVIDER_STATE_PARAM, nonce);
-    await openExternal(this.session.socialUrl(provider, returnTo.toString()));
+    try {
+      await openExternal(this.session.socialUrl(provider, returnTo.toString()));
+    } catch (error) {
+      this.cancelSignInWith("failed");
+      done.catch(() => {});
+      throw error;
+    }
     return done;
   }
 
   cancelSignInWith(code = "cancelled") {
+    const pending = this.takePendingSignIn();
+    pending?.reject(new SignInWithError(code, "Sign-in was not completed."));
+  }
+
+  private takePendingSignIn() {
     const pending = this.pendingSignIn;
-    if (!pending) return;
+    if (!pending) return null;
     this.pendingSignIn = null;
     clearTimeout(pending.timer);
-    pending.reject(new SignInWithError(code, "Sign-in was not completed."));
+    pending.listener?.close();
+    return pending;
+  }
+
+  // A return from the browser, over the listener or the deep link. One this attempt did not start
+  // (the app stopped waiting, or another page sending its own account's token) is left alone: its
+  // token expires unused and the attempt keeps waiting.
+  private acceptReturn(url: URL): Promise<ReturnOutcome> {
+    const waiting = this.pendingSignIn;
+    if (!waiting || !sameNonce(url.searchParams.get(PROVIDER_STATE_PARAM), waiting.nonce))
+      return Promise.resolve("stale");
+    this.takePendingSignIn();
+    const result = readProviderReturn(url);
+    if (!result || "error" in result) {
+      waiting.reject(
+        result
+          ? new SignInWithError(result.error, "Sign-in was not completed.")
+          : new SignInWithError("failed", "The sign-in did not return a session."),
+      );
+      return Promise.resolve("failed");
+    }
+    return this.session.signInWithToken(result.token).then(
+      (user) => {
+        waiting.resolve(user);
+        this.options.onSignedInFromBrowser?.();
+        return "signed-in";
+      },
+      (error: Error) => {
+        waiting.reject(error);
+        return "failed";
+      },
+    );
   }
 
   // A deep link from the system browser; true when it was a provider sign-in's return (handled
@@ -350,19 +404,7 @@ export class HostedManager {
     }
     if (!signInReturn || `${url.protocol}//${url.host}${url.pathname}` !== signInReturn)
       return false;
-    const pending = this.pendingSignIn;
-    // A stale link (the app stopped waiting), or one this attempt did not start (another page
-    // sending its own account's token): swallowed, its token expires unused.
-    if (!pending || !sameNonce(url.searchParams.get(PROVIDER_STATE_PARAM), pending.nonce))
-      return true;
-    this.pendingSignIn = null;
-    clearTimeout(pending.timer);
-    const result = readProviderReturn(url);
-    if (!result)
-      pending.reject(new SignInWithError("failed", "The sign-in did not return a session."));
-    else if ("error" in result)
-      pending.reject(new SignInWithError(result.error, "Sign-in was not completed."));
-    else this.session.signInWithToken(result.token).then(pending.resolve, pending.reject);
+    void this.acceptReturn(url);
     return true;
   }
 

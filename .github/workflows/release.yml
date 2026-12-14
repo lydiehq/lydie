@@ -390,7 +390,7 @@ jobs:
       - name: Install the .deb
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb weston "./release/Lydie-$VERSION-${{ matrix.deb }}.deb"
+          sudo apt-get install -y xvfb weston xdg-utils "./release/Lydie-$VERSION-${{ matrix.deb }}.deb"
           sysctl kernel.apparmor_restrict_unprivileged_userns || true
           grep -E '^(Exec|StartupWMClass|MimeType)=' /usr/share/applications/lydie.desktop
 
@@ -416,6 +416,13 @@ jobs:
           appimage="release/Lydie-$VERSION-${{ matrix.appimage }}.AppImage"
           chmod +x "$appimage"
           xvfb-run -a bun apps/desktop/scripts/smoke.ts "$appimage"
+          # A downloaded AppImage has no desktop entry on the system: running it makes it the
+          # lydie:// handler, over the .deb's entry.
+          handler="$(xdg-mime query default x-scheme-handler/lydie)"
+          own="$HOME/.local/share/applications/lydie-url-handler.desktop"
+          cat "$own"
+          [ "$handler" = lydie-url-handler.desktop ] || { echo "::error::lydie:// links open \"$handler\", not the AppImage"; exit 1; }
+          grep -qxF "Exec=\"$GITHUB_WORKSPACE/$appimage\" %U" "$own" || { echo "::error::The handler does not start the AppImage"; exit 1; }
           # Its desktop entry, as AppImage integration tools install it.
           (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/$appimage" --appimage-extract lydie.desktop >/dev/null)
           entry="$RUNNER_TEMP/squashfs-root/lydie.desktop"

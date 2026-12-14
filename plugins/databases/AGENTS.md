@@ -391,6 +391,14 @@ Obsidian and read by the file bridge) set nothing off.
   Cmd/Ctrl+R fill down / right (the range's top row or leftmost column, or the cell above / to the
   left of a single cell; through `fill`, so one undo step, values converted per column type and
   computed columns skipped).
+- Group order (`group-order.ts`, pure, tested): a group's "Order" in Display can be "Manual", the
+  view's `groupBy.order` (Bases `groupOrder`: only the listed groups show, in that order). Display
+  then lists every group (the shown ones in order, then the rest, "No value" always among them; the
+  full list comes from a query of the view without the order, `useAutomaticGroups`) with a switch,
+  drag and up/down; "Show all"; the last shown group cannot be hidden. Picking Ascending or
+  Descending drops the manual order. On a board, a column's header drags to reorder, and its
+  "…" menu has Move left/right and Hide column; the first such change turns the automatic order
+  into a manual one (with empty columns hidden by "Hide empty groups" kept in it).
 - `board/BoardView.tsx` (a window per column, swimlanes, drag cards with optimistic placement;
   `Card.tsx` with covers). A column renders only the cards within a band of its viewport: cards
   are measured as they render (`ResizeObserver`; an estimate before), spacers take the rest's
