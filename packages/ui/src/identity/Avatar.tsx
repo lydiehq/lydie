@@ -5,7 +5,7 @@ import type { CSSProperties } from "react";
 import { AGENT_MARKS } from "./agent-marks";
 import type { AgentMark } from "./agent-marks";
 import { MARK_PATH, SQUIRCLE_PATH } from "./cut";
-import { useImageUrl } from "./image-url";
+import { useImageUrlOrPending } from "./image-url";
 import { ScribbleIcon } from "./Scribble";
 import { agentScribbleFor, SCRIBBLE_PAPER, scribbleOutline } from "./scribbles";
 
@@ -39,9 +39,10 @@ type AvatarProps = {
   style?: CSSProperties | undefined;
 };
 
-// A person: their picture, or a doodle in their pen on a round scrap of paper.
+// A person: their picture, or a doodle in their pen on a round scrap of paper. Blank paper while
+// the picture loads, so nobody shows as a doodle first.
 export function Avatar({ seed, image, size = 32, className, style }: AvatarProps) {
-  const src = useImageUrl(image);
+  const src = useImageUrlOrPending(image);
   if (src) {
     return (
       <img
@@ -56,8 +57,27 @@ export function Avatar({ seed, image, size = 32, className, style }: AvatarProps
   }
   return (
     <span data-avatar className={clsx("inline-flex shrink-0", className)} style={style}>
-      <ScribbleIcon seed={seed} size={size} shape="circle" />
+      {src === undefined ? (
+        <BlankPaper size={size} />
+      ) : (
+        <ScribbleIcon seed={seed} size={size} shape="circle" />
+      )}
     </span>
+  );
+}
+
+function BlankPaper({ size }: { size: number }) {
+  return (
+    <svg
+      viewBox="0 0 100 100"
+      width={size}
+      height={size}
+      style={{ width: size, height: size }}
+      aria-hidden
+      className="shrink-0"
+    >
+      <path d={scribbleOutline("circle")} fill={SCRIBBLE_PAPER} />
+    </svg>
   );
 }
 
@@ -78,7 +98,7 @@ type BotAvatarProps = {
 // the brand's colour on the people's paper, or a hand-drawn sparkle in its own pen on that paper.
 // With `behalf`, the person it worked for sits in a cut-out at the bottom right.
 export function BotAvatar({ seed, logo, mark, behalf, size = 32, className }: BotAvatarProps) {
-  const logoSrc = useImageUrl(logo);
+  const logoSrc = useImageUrlOrPending(logo);
   const badge = Math.max(10, Math.round(size * 0.5));
   // The badge hangs a little off the corner; the cut-out leaves a gap of about 1.5 px round it.
   const overhang = Math.round(badge * 0.18);
@@ -104,6 +124,8 @@ export function BotAvatar({ seed, logo, mark, behalf, size = 32, className }: Bo
             height={size}
             className="rounded-full bg-elevated object-cover"
           />
+        ) : logoSrc === undefined ? (
+          <BlankPaper size={size} />
         ) : mark ? (
           <MarkOnPaper mark={mark} size={size} />
         ) : (

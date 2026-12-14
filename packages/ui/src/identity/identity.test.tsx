@@ -6,8 +6,10 @@ import {
   AGENT_MARKS,
   AGENT_SCRIBBLES,
   agentScribbleFor,
+  Avatar,
   AvatarEditor,
   BotAvatar,
+  ImageLoaderContext,
   SCRIBBLE_PAPER,
   SCRIBBLE_PENS,
   scribbleFor,
@@ -15,6 +17,7 @@ import {
   SpaceIcon,
   SQUIRCLE_PATH,
 } from "../index";
+import type { ImageLoader } from "../index";
 
 afterEach(() => cleanup());
 
@@ -46,6 +49,28 @@ describe("agents", () => {
     expect(paper?.getAttribute("fill")).toBe(SCRIBBLE_PAPER);
     expect(mark?.getAttribute("fill")).toBe(AGENT_MARKS.claude.color);
     expect(container.querySelector("g")).toBeNull();
+  });
+});
+
+describe("people", () => {
+  it("shows blank paper, not a doodle, while a person's picture loads", () => {
+    let deliver: (url: string | null) => void = () => {};
+    const loader: ImageLoader = {
+      peek: () => undefined,
+      load: (_src, onUrl) => {
+        deliver = onUrl;
+        return () => {};
+      },
+    };
+    const { container } = render(
+      <ImageLoaderContext value={loader}>
+        <Avatar seed="user-1" image="https://x/face.png" />
+      </ImageLoaderContext>,
+    );
+    expect(container.querySelectorAll("path")).toHaveLength(1);
+    expect(container.querySelector("g")).toBeNull();
+    act(() => deliver("blob:face"));
+    expect(container.querySelector("img")?.getAttribute("src")).toBe("blob:face");
   });
 });
 

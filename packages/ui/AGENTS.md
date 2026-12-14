@@ -128,9 +128,10 @@ rounded-lg` recipe), Separator, CollaborationCaret + `renderCollaborationCaret`/
 - **Identity** (`src/identity`): the shape says what kind of thing it is (a person is a circle,
   a place a squircle), the drawing who it is (people and places get doodles, agents a sparkle,
   Lydie its mark in its green). Pictures load through `useImageUrl` (`image-url.ts`: the
-  `ImageLoaderContext` plugin-api provides; without one, as is). `Avatar` (a person: `seed` = their user id; their `image` if they have one (always pass it, lint
+  `ImageLoaderContext` plugin-api provides; without one, as is; `useImageUrlOrPending` is undefined
+  while the URL is on its way). `Avatar` (a person: `seed` = their user id; their `image` if they have one (always pass it, lint
   rule `lydie/person-avatar`; plugins draw people with plugin-api's `PersonAvatar`, which finds it),
-  else `ScribbleIcon` on a circle; takes `style`), `SpaceIcon` (a workspace, teamspace or app:
+  else `ScribbleIcon` on a circle, blank paper while the picture loads; takes `style`), `SpaceIcon` (a workspace, teamspace or app:
   its `image` cut to the squircle in SVG if it has one, else `ScribbleIcon` on a squircle;
   workspaces are seeded by name, because a desktop folder's id in the switcher is not its
   workspace id; new accounts and cloud workspaces get a random doodle as their `image` from the

@@ -56,41 +56,46 @@ export function MenuItem({ icon, danger, indicator = "check", ...props }: MenuIt
         dropdownItemStyles({ ...state, className: icon ? "gap-2 pr-2" : undefined })
       }
     >
-      {composeRenderProps(props.children, (children, { selectionMode, isSelected, hasSubmenu }) => (
-        <>
-          {selectionMode !== "none" && indicator === "check" && (
-            <span className="flex items-center w-4">
-              {isSelected && <CheckRegular aria-hidden className="w-4 h-4" />}
-            </span>
-          )}
-          {icon && (
+      {composeRenderProps(
+        props.children,
+        (children, { selectionMode, isSelected, isDisabled, hasSubmenu }) => (
+          <>
+            {selectionMode !== "none" && indicator === "check" && (
+              <span className="flex items-center w-4">
+                {isSelected && <CheckRegular aria-hidden className="w-4 h-4" />}
+              </span>
+            )}
+            {icon && (
+              <span
+                aria-hidden
+                className={twMerge(
+                  "flex size-4 shrink-0 items-center justify-center [&_svg]:size-4",
+                  danger ? "text-red-600" : "text-gray-500",
+                  isDisabled && "text-gray-300",
+                )}
+              >
+                {icon}
+              </span>
+            )}
             <span
-              aria-hidden
               className={twMerge(
-                "flex size-4 shrink-0 items-center justify-center [&_svg]:size-4",
-                danger ? "text-red-600" : "text-gray-500",
+                "flex items-center flex-1 truncate text-sm font-normal text-gray-800",
+                indicator === "check" && "group-selected:font-semibold",
+                danger && "text-red-600",
+                isDisabled && "text-gray-300",
               )}
             >
-              {icon}
+              {children}
             </span>
-          )}
-          <span
-            className={twMerge(
-              "flex items-center flex-1 truncate text-sm font-normal text-gray-800",
-              indicator === "check" && "group-selected:font-semibold",
-              danger && "text-red-600",
+            {selectionMode !== "none" && indicator === "switch" && (
+              <span aria-hidden className={switchTrack({ isSelected, className: "ml-2" })}>
+                <span className={switchHandle({ isSelected })} />
+              </span>
             )}
-          >
-            {children}
-          </span>
-          {selectionMode !== "none" && indicator === "switch" && (
-            <span aria-hidden className={switchTrack({ isSelected, className: "ml-2" })}>
-              <span className={switchHandle({ isSelected })} />
-            </span>
-          )}
-          {hasSubmenu && <RightRegular aria-hidden className="absolute w-4 h-4 right-2" />}
-        </>
-      ))}
+            {hasSubmenu && <RightRegular aria-hidden className="absolute w-4 h-4 right-2" />}
+          </>
+        ),
+      )}
     </AriaMenuItem>
   );
 }
