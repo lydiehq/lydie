@@ -25,15 +25,7 @@ import {
 } from "@lydie/ui";
 import type { ContextMenuItem } from "@lydie/ui";
 import clsx from "clsx";
-import {
-  memo,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { memo, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, DragEvent, KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { flushSync } from "react-dom";
 
@@ -72,7 +64,7 @@ function shapeOf(node: LayoutNode): Shape {
   };
 }
 
-export function windowOf(layout: Layout, windowId: string) {
+function windowOf(layout: Layout, windowId: string) {
   return layout.windows.find((w) => w.id === windowId) ?? layout.windows[0]!;
 }
 
@@ -560,11 +552,8 @@ const TabSlot = memo(function TabSlot({
 }) {
   const path = useTabPath(tabId);
   const views = useContributions("view");
-  const tab: TabInfo | null = useMemo(
-    () => (path ? { id: tabId, groupId, path, isActive: active, isFocused: focused } : null),
-    [tabId, groupId, path, active, focused],
-  );
-  if (!path || !tab) return null;
+  if (!path) return null;
+  const tab: TabInfo = { id: tabId, groupId, path, isActive: active, isFocused: focused };
   const view = findView(views, path);
   const key = pageKey(path);
   return (
@@ -1032,7 +1021,7 @@ function OfflineStatus() {
   );
 }
 
-const TabButton = memo(function TabButton({
+function TabButton({
   tabId,
   groupId,
   active,
@@ -1297,7 +1286,7 @@ const TabButton = memo(function TabButton({
       </div>
     </>
   );
-});
+}
 
 // The active tab is part of its group's card, as in Dia: the card's colour and hairline run up
 // around it and its feet flare out into the card's top edge. It reaches 7px below the tab, to the

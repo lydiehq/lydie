@@ -43,7 +43,7 @@ createRemoteBackend(channel, { documents? }): Promise<Backend> // renderer side
 createVaultDocuments(channel): BackendDocuments // `Backend.documents` over the vault service
 handledOperations()                  // contract ops that have runtime handlers (registry for createRuntime)
 markdownExtract                      // @lydie/markdown's extractor for createRuntime({ extract })
-createLiveRegistry, liveKey, stabilize, encodeRows, applyLiveEvent   // transport internals
+// Transport internals, not exported (backend/live-registry.ts, local.ts):
 // registry.get(key, source, { lingerMs? }): per-query linger (database.view windows: 1 s, VIEW_LINGER_MS;
 // doc.search: 0, every settled query text is a query of its own)
 // throttleFor(name): doc.search, doc.unlinkedMentions, doc.unresolvedLinks and doc.recent re-run
@@ -55,17 +55,18 @@ createLiveRegistry, liveKey, stabilize, encodeRows, applyLiveEvent   // transpor
 startApp({ backend, platform, plugins, storage?, poolSize?, holdMs?, layoutDebounceMs?, services? }): Promise<Host>
   // services → app.services; plugins turned off in Settings → Plugins (DISABLED_PLUGINS_KEY) are
   // not activated unless `essential`; `optIn` ones only when turned on there (ENABLED_PLUGINS_KEY)
-<LydieApp host sidebarFooter? banner? framed? />
-syncUrl(host, { base, workspaceId?, history? }): () => void   // see "URLs"; browserHistory()
+<LydieApp host banner? framed? />
+syncUrl(host, { base, workspaceId?, slug?, titles?, history? }): () => void   // see "URLs"
 syncBrowserTab(host): () => void     // see "Browser tab"
-appUrl(base, path, workspace?, search?, title?) → string, parseAppUrl(below, hash?) → { workspace, path },
-belowBase(base, pathname)   // also at `@lydie/app/url`, without the shell
-createHost(options), Host, ShellState, createDeviceStorage(), createMemoryStorage(),
-  // DeviceStorage { get, set, keys? }; a plugin's app.storage keeps its keys under
-  // "plugin:<plugin id>:", the shared area under "plugin:shared:" (see "Plugin scope")
-  // Host.app: the shell's own app (plugin "core"); Host.bridge.appFor(pluginId): a plugin's;
+createMemoryStorage()                // DeviceStorage in memory (the try-outs); startApp's default is
+  // localStorage under "lydie:". A plugin's app.storage keeps its keys under "plugin:<plugin id>:",
+  // the shared area under "plugin:shared:" (see "Plugin scope")
+Host  // Host.app: the shell's own app (plugin "core"); Host.bridge.appFor(pluginId): a plugin's;
   // Host.pluginErrors: { pluginId, error }[] (also PluginInfo.error in app.plugins.list())
-useTitleBarInset(platform), titleBarInset
+
+// "@lydie/app/url": without the shell
+appUrl(base, path, workspace?, search?, title?) → string, parseAppUrl(below, hash?) → { workspace, path },
+belowBase(base, pathname)
 // The error boundary around contributions is @lydie/plugin-api's ContributionBoundary.
 ```
 

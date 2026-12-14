@@ -265,7 +265,7 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
 
 ## Modes and routes
 
-- The address bar follows the focused tab (`syncUrl` from `@lydie/app`, started in `LydieWeb.tsx`
+- The address bar follows the focused tab (`syncUrl` from `@lydie/app`, started in `src/boot.ts`
   for browser tabs, not the embed or Electron): a tab's path is the URL
   (`/d/<title>-<docId>`, `/trash`, …; `/settings/<page>` for the settings overlay), under
   `/w/<slug>/` in a hosted workspace (its id where this browser has not cached the slug). The server must answer these with `index.html` (no
@@ -332,8 +332,8 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   asks for a new one. The inline sign-in asks for the two-step code where the account has it, and
   has "Forgot password?" (`ForgotPasswordForm`, shared with the desktop start screen): the same
   answer whether or not there is an account for the address.
-- "Sign in" (command palette, Settings → Account) is a stub dialog (hosted sync wiring: see
-  `packages/sync/INTEGRATION.md`).
+- "Sign in" (command palette, Settings → Account) is the account plugin's dialog
+  (`plugins/account`, `SignInDialog.tsx`); hosted sync wiring: `packages/sync/INTEGRATION.md`.
 
 ## Content-Security-Policy
 
