@@ -3,7 +3,6 @@
 // the same objects, so `memo` row components skip re-rendering.
 import { ViewConfig, ViewWindow } from "@lydie/contract";
 import type {
-  DatabaseProperty,
   ViewConfigInput,
   ViewGroup,
   ViewResult,
@@ -11,7 +10,7 @@ import type {
   ViewType,
   ViewWindowInput,
 } from "@lydie/contract";
-import { resolveSchemas } from "@lydie/runtime";
+import { viewQueryOf } from "@lydie/runtime";
 import type { ViewQuery } from "@lydie/runtime";
 import type { CommonPowerSyncDatabase } from "@powersync/common";
 
@@ -89,43 +88,27 @@ export function createViews(db: CommonPowerSyncDatabase) {
     ).map(toView);
     const saved = params.viewId ? views.find((v) => v.id === params.viewId) : views[0];
     if (params.viewId && !saved) throw new Error(`View ${params.viewId} not found`);
-    const targetIds = properties.flatMap((p) =>
-      p.type === "rollup" && p.config.rollup ? [p.config.rollup.targetPropertyId] : [],
-    );
-    const targets: DatabaseProperty[] = targetIds.length
-      ? (
-          await read(
-            `SELECT ${PROPERTY_COLUMNS} FROM database_properties WHERE id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL`,
-            [JSON.stringify(targetIds)],
-          )
-        ).map(toProperty)
-      : [];
-    // Collections whose formulas or rollups those targets are, hop by hop (LYD-487).
-    const schemas = await resolveSchemas(properties, targets, async (ids) =>
+    const config = ViewConfig.parse({ ...(saved?.config ?? {}), ...(params.view?.config ?? {}) });
+    const ofIds = (column: "id" | "database_id") => async (ids: string[]) =>
       (
         await read(
-          `SELECT ${PROPERTY_COLUMNS} FROM database_properties WHERE database_id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL ORDER BY sort_key, id`,
+          `SELECT ${PROPERTY_COLUMNS} FROM database_properties WHERE ${column} IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL ORDER BY sort_key, id`,
           [JSON.stringify(ids)],
         )
-      ).map(toProperty),
-    );
-    const config = ViewConfig.parse({ ...(saved?.config ?? {}), ...(params.view?.config ?? {}) });
+      ).map(toProperty);
     return {
       type: params.view?.type ?? saved?.type ?? "table",
-      query: {
-        workspaceId: database.workspaceId,
-        databaseId: database.id,
-        properties,
-        targets,
-        schemas,
-        databaseFilter: database.config.filter,
-        templateIds: database.config.templateIds,
-        config,
-        window: ViewWindow.parse(params.window ?? {}),
-        me: params.me ?? null,
-        now: new Date().toISOString(),
-        today: params.today ?? localToday(),
-      },
+      query: await viewQueryOf(
+        { database, properties },
+        {
+          config,
+          window: ViewWindow.parse(params.window ?? {}),
+          me: params.me ?? null,
+          now: new Date().toISOString(),
+          today: params.today ?? localToday(),
+        },
+        { byId: ofIds("id"), ofDatabases: ofIds("database_id") },
+      ),
     };
   }
 

@@ -4,7 +4,7 @@
 // what is planned here: one batched read per hop ("load these ids"), only along the relations the
 // view's computed properties actually use, never one query per row.
 import { refsIn, tryParseExpression } from "@lydie/contract";
-import type { Expr } from "@lydie/contract";
+import type { Database, DatabaseProperty, Expr } from "@lydie/contract";
 
 import type { ViewQuery } from "../ports.ts";
 import {
@@ -195,6 +195,33 @@ export async function resolveSchemas<P extends PropertyLike & { databaseId: stri
     for (const p of await load([...missing])) schemas.get(p.databaseId)?.push(p);
   }
   return [...schemas.values()].flat();
+}
+
+// The query a view of `database` runs, with its live rollup targets and the schemas they reach
+// (`resolveSchemas`). `load` reads live properties: by id, and of whole collections.
+export async function viewQueryOf(
+  definition: { database: Database; properties: readonly DatabaseProperty[] },
+  view: Pick<ViewQuery, "config" | "window" | "me" | "now" | "today">,
+  load: {
+    byId(ids: string[]): Promise<readonly DatabaseProperty[]>;
+    ofDatabases(databaseIds: string[]): Promise<readonly DatabaseProperty[]>;
+  },
+): Promise<ViewQuery> {
+  const { database, properties } = definition;
+  const targetIds = properties.flatMap((p) =>
+    p.type === "rollup" && p.config.rollup ? [p.config.rollup.targetPropertyId] : [],
+  );
+  const targets = targetIds.length > 0 ? [...(await load.byId(targetIds))] : [];
+  return {
+    workspaceId: database.workspaceId,
+    databaseId: database.id,
+    properties,
+    targets,
+    schemas: await resolveSchemas(properties, targets, load.ofDatabases),
+    databaseFilter: database.config.filter,
+    templateIds: database.config.templateIds,
+    ...view,
+  };
 }
 
 export function schemaMap(

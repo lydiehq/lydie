@@ -65,6 +65,7 @@ export {
   queryRelated,
   resolveSchemas,
   schemaMap,
+  viewQueryOf,
 } from "./related.ts";
 export type { RelatedPlan } from "./related.ts";
 export {
