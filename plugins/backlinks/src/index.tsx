@@ -64,16 +64,30 @@ function DocButton({ id, title }: { id: string; title: string }) {
   );
 }
 
-function Snippet({ text }: { text: string }) {
+// Text with the links to the page (or the words found) marked.
+type Part = { text: string; marked: boolean };
+
+// The search's snippets mark what they found with <mark>.
+function partsOfMarked(text: string): Part[] {
+  return text
+    .split(/(<mark>.*?<\/mark>)/g)
+    .map((part) =>
+      part.startsWith("<mark>")
+        ? { text: part.slice(6, -7), marked: true }
+        : { text: part, marked: false },
+    );
+}
+
+function Snippet({ parts }: { parts: readonly Part[] }) {
   return (
     <span className="line-clamp-3 text-xs text-gray-500">
-      {text.split(/(<mark>.*?<\/mark>)/g).map((part, i) =>
-        part.startsWith("<mark>") ? (
+      {parts.map((part, i) =>
+        part.marked ? (
           <mark key={i} className="rounded bg-yellow-100 px-0.5 text-gray-900">
-            {part.slice(6, -7)}
+            {part.text}
           </mark>
         ) : (
-          <span key={i}>{part}</span>
+          <span key={i}>{part.text}</span>
         ),
       )}
     </span>
@@ -82,31 +96,41 @@ function Snippet({ text }: { text: string }) {
 
 const key = (s: string) => (s.split("/").pop() ?? s).replace(/\.md$/i, "").trim().toLowerCase();
 
-// Plain text of a block, with links to `title` wrapped in <mark>.
-function blockText(node: JSONContent, title: string): string {
+// Plain text of a block, with its links to `title` marked.
+function blockParts(node: JSONContent, title: string): Part[] {
   if (node.type === "wikiLink") {
     const a = node.attrs as { target: string; alias: string | null; heading: string | null };
     const label = a.alias ?? [a.target, a.heading].filter(Boolean).join(" > ");
-    return key(a.target) === key(title) ? `<mark>${label}</mark>` : label;
+    return [{ text: label, marked: key(a.target) === key(title) }];
   }
   if (node.text !== undefined) {
     const link = node.marks?.find((m) => m.type === "link");
     const href = typeof link?.attrs?.href === "string" ? decodeURIComponent(link.attrs.href) : "";
-    return href && key(href.split("#")[0]!) === key(title)
-      ? `<mark>${node.text}</mark>`
-      : node.text;
+    return [{ text: node.text, marked: Boolean(href) && key(href.split("#")[0]!) === key(title) }];
   }
   const sep = node.type === "paragraph" || node.type === "heading" ? "" : " ";
-  return (node.content ?? []).map((c) => blockText(c, title)).join(sep);
+  return (node.content ?? []).flatMap((c, i) => {
+    const parts = blockParts(c, title);
+    return i > 0 && sep ? [{ text: sep, marked: false }, ...parts] : parts;
+  });
 }
 
-function hasLinkTo(node: JSONContent, title: string): boolean {
-  return blockText(node, title).includes("<mark>");
+const SNIPPET_LENGTH = 280;
+
+function truncated(parts: readonly Part[]): Part[] {
+  const out: Part[] = [];
+  let room = SNIPPET_LENGTH;
+  for (const part of parts) {
+    if (room <= 0) break;
+    out.push(part.text.length > room ? { ...part, text: part.text.slice(0, room) } : part);
+    room -= part.text.length;
+  }
+  return out;
 }
 
 // The snippets of a source body, by its version: parsing a whole body is the expensive part, and
 // the same one comes back (a row scrolled in again, the panel of another page it links to).
-const snippets = new Map<string, readonly string[]>();
+const snippets = new Map<string, readonly (readonly Part[])[]>();
 const SNIPPETS_KEPT = 200;
 
 function snippetsOf(
@@ -114,16 +138,17 @@ function snippetsOf(
   sourceId: string,
   body: { markdown: string; version: string },
   title: string,
-): readonly string[] {
+): readonly (readonly Part[])[] {
   const key = `${sourceId}\u0000${body.version}\u0000${title}`;
   let found = snippets.get(key);
   if (found) {
     snippets.delete(key);
   } else {
     found = (app.editor.fromMarkdown(body.markdown).content.content ?? [])
-      .filter((b) => hasLinkTo(b, title))
+      .map((b) => blockParts(b, title))
+      .filter((parts) => parts.some((part) => part.marked))
       .slice(0, 3)
-      .map((b) => blockText(b, title).slice(0, 280));
+      .map(truncated);
     if (snippets.size >= SNIPPETS_KEPT) snippets.delete(snippets.keys().next().value!);
   }
   snippets.set(key, found);
@@ -168,7 +193,9 @@ function ContextSnippets({ sourceId, title }: { sourceId: string; title: string 
     (s) => s.data[0]?.body ?? null,
   );
   if (body === null) return null;
-  return snippetsOf(app, sourceId, body, title).map((text, i) => <Snippet key={i} text={text} />);
+  return snippetsOf(app, sourceId, body, title).map((parts, i) => (
+    <Snippet key={i} parts={parts} />
+  ));
 }
 
 function PartBadge({ link, targetId }: { link: Backlink; targetId: string }) {
@@ -308,7 +335,7 @@ function Unlinked({ id, title }: { id: string; title: string }) {
                 </Button>
               </div>
               <div className="pl-1">
-                <Snippet text={m.snippet} />
+                <Snippet parts={partsOfMarked(m.snippet)} />
               </div>
             </li>
           ))}

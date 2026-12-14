@@ -9,7 +9,7 @@ import type { EditorState } from "@tiptap/pm/state";
 import { CellSelection } from "@tiptap/pm/tables";
 import { EditorContent, ReactNodeViewRenderer, useEditor } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   CSSProperties,
   KeyboardEvent as ReactKeyboardEvent,
@@ -56,16 +56,13 @@ import { TableControls } from "./TableControls";
 
 export type LydieEditorProps = {
   // ProseMirror JSON. Read on mount and whenever it changes to something the editor did not emit
-  // itself. Ignored when `ydoc` is set (the Yjs document is the content then).
+  // itself. Ignored with `collab` (the Yjs document is the content then).
   content?: JSONContent;
   onUpdate?: (content: JSONContent, editor: Editor) => void;
   // Called with the editor instance once it exists (and again if it is recreated for a new ydoc).
   onCreate?: (editor: Editor) => void;
   editable?: boolean;
   autofocus?: FocusPosition;
-  // Collaborative editing: the Yjs document and the XmlFragment field to bind. Prefer `collab`.
-  ydoc?: YDoc;
-  ydocField?: string;
   // A collaborative binding (hosted mode): the document, the provider's awareness for other
   // people's carets, and read-only access. Without it the editor edits `content` (Markdown path).
   collab?: {
@@ -202,8 +199,6 @@ function shouldShowBubble({ editor, state, from, to }: BubbleProps, whenReadOnly
 }
 
 type BuildOptions = {
-  ydoc: YDoc | undefined;
-  ydocField: string | undefined;
   collab: LydieEditorProps["collab"];
   placeholder: string | undefined;
   hasSlashItems: boolean;
@@ -253,15 +248,13 @@ function buildExtensions(
     collaboration: options.collab
       ? {
           document: options.collab.ydoc,
-          field: options.collab.field ?? options.ydocField,
+          field: options.collab.field,
           awareness: options.collab.awareness,
           user: options.collab.user,
           renderCaret: options.collab.renderCaret,
           renderSelection: options.collab.renderSelection,
         }
-      : options.ydoc
-        ? { document: options.ydoc, field: options.ydocField }
-        : undefined,
+      : undefined,
     slashItems: () => latest.get().slashItems ?? [],
     slashFilter: (items, query) =>
       latest.get().filterSlashItems?.(items, query) ?? filterSlashItems(items, query),
@@ -620,7 +613,7 @@ function replaceContent(editor: Editor, content: JSONContent, atStart: boolean) 
 // A collaborative document (a Y.Doc) needs the Yjs binding, loaded on first use: until it is in,
 // an empty placeholder stands in (collab documents load asynchronously anyway).
 export function LydieEditor(props: LydieEditorProps) {
-  const collaborative = Boolean(props.collab?.ydoc ?? props.ydoc);
+  const collaborative = Boolean(props.collab?.ydoc);
   const [ready, setReady] = useState(collaborationLoaded);
   useEffect(() => {
     if (!collaborative || ready) return;
@@ -638,24 +631,11 @@ function EditorWithContent(props: LydieEditorProps) {
   const {
     content,
     autofocus = false,
-    ydocField,
     fullWidth = false,
     className,
     bubbleMenu,
-    bubbleMenuWhenReadOnly = false,
     dragHandle,
   } = props;
-
-  // One function for the menu's lifetime (it is registered once); the prop may change later,
-  // when the person's access is known.
-  const bubbleWhenReadOnly = useRef(bubbleMenuWhenReadOnly);
-  useEffect(() => {
-    bubbleWhenReadOnly.current = bubbleMenuWhenReadOnly;
-  }, [bubbleMenuWhenReadOnly]);
-  const showBubble = useCallback(
-    (bubble: BubbleProps) => shouldShowBubble(bubble, bubbleWhenReadOnly.current),
-    [],
-  );
 
   // Callbacks change on every render; the extensions read the latest ones through this, so the
   // editor is only rebuilt when the Yjs document changes.
@@ -664,20 +644,25 @@ function EditorWithContent(props: LydieEditorProps) {
     latest.set(props);
   });
 
+  // One function for the menu's lifetime (it is registered once); `bubbleMenuWhenReadOnly` may
+  // change later, when the person's access is known.
+  const [showBubble] = useState(
+    () => (bubble: BubbleProps) =>
+      shouldShowBubble(bubble, latest.get().bubbleMenuWhenReadOnly ?? false),
+  );
+
   const [slashStore] = useState(() => createSuggestionStore<SlashCommandItem>());
   const [wikiStore] = useState(() => createSuggestionStore<WikiLinkSuggestion>());
   const [pageStore] = useState(() => createSuggestionStore<WikiLinkSuggestion>());
   const lastContent = useRef<JSONContent | undefined>(content);
 
-  const ydoc = props.collab?.ydoc ?? props.ydoc;
+  const ydoc = props.collab?.ydoc;
   const awareness = props.collab?.awareness;
   const editable = (props.editable ?? true) && !props.collab?.readOnly;
 
   const [extensionsFor] = useState(() => lastByKey<AnyExtension[]>());
   const extensions = extensionsFor([ydoc, awareness], () =>
     buildExtensions(latest, slashStore, wikiStore, pageStore, {
-      ydoc,
-      ydocField,
       collab: props.collab,
       placeholder: props.placeholder,
       hasSlashItems: props.slashItems !== undefined,

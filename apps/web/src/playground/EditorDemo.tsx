@@ -117,8 +117,11 @@ function useFormattingState(editor: Editor) {
             table: current.isActive("table"),
             heading: [1, 2, 3].map((level) => current.isActive("heading", { level })),
             empty: current.state.selection.empty,
-            characters: current.storage.characterCount.characters(),
-            words: current.storage.characterCount.words(),
+            characters: current.state.doc.textContent.length,
+            words: current.state.doc
+              .textBetween(0, current.state.doc.content.size, " ", " ")
+              .split(/\s+/)
+              .filter(Boolean).length,
           }
         : null,
   });

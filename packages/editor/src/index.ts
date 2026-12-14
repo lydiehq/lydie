@@ -76,6 +76,7 @@ export {
   linkContent,
   pageSuggestionPluginKey,
   suggestionToAttrs,
+  trackPosition,
   WikiLinkSuggestions,
   wikiLinkSuggestionPluginKey,
 } from "./extensions/wiki-link-suggestion";

@@ -12,6 +12,7 @@ import {
   useQuery,
 } from "@lydie/plugin-api";
 import type { AppApi, SlashCommandItem } from "@lydie/plugin-api";
+import { trackPosition } from "@lydie/plugin-api/editor";
 import type { Editor } from "@lydie/plugin-api/editor";
 import {
   AddRegular,
@@ -174,7 +175,7 @@ async function addAndEmbed(
   app: AppApi,
   editor: Editor,
   files: readonly File[],
-  tracked: { get(): number },
+  tracked: { get(): number | null },
 ) {
   const documentId = docIdOfEditor(editor) ?? activeDocId(app);
   const { filenames, skipped } = await storeFiles(app, files, documentId);
@@ -182,23 +183,13 @@ async function addAndEmbed(
   const message = describeSkippedFiles(skipped);
   if (message) app.notify({ title: message, kind: "warning" });
   if (embeds.length && !editor.isDestroyed) {
-    const pos = Math.min(tracked.get(), editor.state.doc.content.size);
+    // Where the files were going is gone: they go where the caret is now.
+    const pos = Math.min(
+      tracked.get() ?? editor.state.selection.from,
+      editor.state.doc.content.size,
+    );
     editor.chain().focus().insertContentAt(pos, embeds).run();
   }
-}
-
-// A position kept up to date with the editor's changes until `stop`.
-function trackPosition(editor: Editor, at: number) {
-  let pos = at;
-  const onTransaction = ({
-    transaction,
-  }: {
-    transaction: { mapping: { map(pos: number): number } };
-  }) => {
-    pos = transaction.mapping.map(pos);
-  };
-  editor.on("transaction", onTransaction);
-  return { get: () => pos, stop: () => void editor.off("transaction", onTransaction) };
 }
 
 function upload(app: AppApi, editor: Editor, files: readonly File[], at?: number) {

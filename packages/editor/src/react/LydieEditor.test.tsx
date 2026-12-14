@@ -209,7 +209,7 @@ describe("<LydieEditor>", () => {
   it("binds to a Yjs document", async () => {
     const ydoc = new Y.Doc();
     let editor: Editor | undefined;
-    render(<LydieEditor ydoc={ydoc} onCreate={(e) => (editor = e)} />);
+    render(<LydieEditor collab={{ ydoc }} onCreate={(e) => (editor = e)} />);
     await waitFor(() => expect(editor).toBeDefined());
     act(() => {
       editor!.commands.insertContent("synced");
