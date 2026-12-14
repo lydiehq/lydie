@@ -19,6 +19,7 @@ import type {
   Link,
   LydieEvent,
   OutgoingLink,
+  Reminder,
   SchemaRewrite,
   SearchHit,
   ThreadRow,
@@ -263,6 +264,22 @@ export type FavoritesWrite = {
   purgeFor(documentIds: readonly string[]): Promise<void>;
 };
 
+// The acting person's reminders, of documents that are not in the trash.
+export type RemindersRead = {
+  get(id: string): Promise<Reminder | null>;
+  // Soonest first.
+  list(workspaceId: string, options?: { includeDismissed?: boolean }): Promise<Reminder[]>;
+  listFor(documentId: string): Promise<Reminder[]>;
+};
+
+export type RemindersWrite = {
+  // Sets a document's reminders to what its text says. Absent where something else derives them
+  // (the hosted service indexes bodies itself, for everyone the text names).
+  replaceFor?(documentId: string, reminders: readonly Reminder[]): Promise<void>;
+  setDismissed(id: string, at: string | null): Promise<void>;
+  purgeFor(documentIds: readonly string[]): Promise<void>;
+};
+
 // What one history entry changed: `<entity id>|<aspect>`, e.g. `01J…|title`, `01J…|*`.
 export type HistoryRow = HistoryEntry & { touches: string[]; scope: string | null };
 
@@ -412,6 +429,7 @@ export type DbRead = {
   attachments?: AttachmentsRead;
   threads?: ThreadsRead;
   favorites?: FavoritesRead;
+  reminders?: RemindersRead;
   history?: HistoryRead;
   activity?: ActivityRead;
   databases?: DatabasesRead;
@@ -429,6 +447,7 @@ export type DbTx = {
   attachments?: AttachmentsRead & AttachmentsWrite;
   threads?: ThreadsRead & ThreadsWrite;
   favorites?: FavoritesRead & FavoritesWrite;
+  reminders?: RemindersRead & RemindersWrite;
   history?: HistoryRead & HistoryWrite;
   activity?: ActivityRead & ActivityWrite;
   databases?: DatabasesRead & DatabasesWrite;

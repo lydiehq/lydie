@@ -271,6 +271,9 @@ export function mcpInstructions(options: McpInstructionsOptions): string {
       "this, what it was checked against, an open question) goes in a note beside the document, " +
       "not in its body: create_thread, with quote to attach it to a passage. fetch_doc returns " +
       "the open notes and comments; answer with reply_to_thread, close with resolve_thread.",
+    "To remind the user of something at a time, write it in a document as a link whose target " +
+      "is the time with its UTC offset: [Fri 20 Dec 2026, 09:00](lydie:remind/2026-12-20T09:00+01:00). " +
+      "Change the link to move the reminder, remove it to cancel.",
     "A database is a document whose child documents are its rows; a row's values are its " +
       "properties. get_database shows properties and views; query_database reads rows through a " +
       "view (page with window.offset and window.limit until hasMore is false); " +

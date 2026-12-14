@@ -150,6 +150,10 @@ config JSON, sort_key, …authorship, deleted_at)` — see @lydie/contract's dat
   (version 7: the order added). No user column: the core syncs each user only theirs and a
   hosted database is per user. Migration 13 is an empty step for it. `queries.favorites(ws)`;
   tests: `favorites.test.ts` (SQLite vs memory).
+- `reminders(id, workspace_id, document_id, remind_at, ref, text, block_id, dismissed_at,
+created_at)`: one person's reminders, as favorites. A local store derives them from bodies
+  (`replaceFor`); a synced one leaves that to the core and has no `replaceFor`. Migration 14 is an
+  empty step for it. `queries.reminders(ws, { includeDismissed })`; tests: `reminders.test.ts`.
 - `links(id, workspace_id, source_id, source_block_id, target_id, target_ref, target_key,
 target_heading, target_block_id, kind, syntax)`
 - `attachments(id, workspace_id, document_id, filename, content_type, size, sha256, status, created_at,

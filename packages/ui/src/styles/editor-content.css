@@ -391,6 +391,28 @@
     text-decoration-color: var(--editor-content-link-underline-hover);
   }
 
+  /* A reminder: its time as a chip with a clock, never broken over two lines. */
+  a[href^="lydie:remind/"]:not(:where([data-type="embed"] *)) {
+    border-radius: 0.375em;
+    background: color-mix(in srgb, currentColor 9%, transparent);
+    padding: 0.08em 0.4em;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &::before {
+      content: "";
+      display: inline-block;
+      width: 0.9em;
+      height: 0.9em;
+      margin-right: 0.3em;
+      vertical-align: -0.1em;
+      background: currentColor;
+      mask: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M5 3 2.5 5.5"/><path d="m19 3 2.5 2.5"/></svg>')
+        center / contain no-repeat;
+    }
+  }
+
   /* a::before {
     content: "";
     display: inline-block;

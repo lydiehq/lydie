@@ -20,6 +20,7 @@ import { pageDecorPlugin } from "@lydie/plugin-page-decor";
 import { propertiesPlugin } from "@lydie/plugin-properties";
 import { quickCapturePlugin } from "@lydie/plugin-quick-capture";
 import { quickSwitcherPlugin } from "@lydie/plugin-quick-switcher";
+import { remindersPlugin } from "@lydie/plugin-reminders";
 import { searchPlugin } from "@lydie/plugin-search";
 import { slashMenuPlugin } from "@lydie/plugin-slash-menu";
 import { templatesPlugin } from "@lydie/plugin-templates";
@@ -119,6 +120,7 @@ export const plugins: PluginDef[] = [
   quickCapturePlugin,
   chatsPlugin,
   mentionsPlugin,
+  remindersPlugin,
   settingsPlugin,
   importNotionPlugin,
   importMarkdownPlugin,

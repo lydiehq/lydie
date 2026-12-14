@@ -63,6 +63,9 @@ function visible(state: MemoryState) {
   const favorites = [...state.favorites.values()]
     .sort((a, b) => (a.id < b.id ? -1 : 1))
     .map((f) => ({ id: f.id, documentId: f.documentId }));
+  const reminders = [...state.reminders.values()]
+    .sort((a, b) => (a.id < b.id ? -1 : 1))
+    .map((r) => ({ id: r.id, at: r.at, dismissed: r.dismissedAt !== null }));
   const blocks = Object.fromEntries([...state.blocks.entries()].filter(([id]) => live(id)));
   const bySort = <T extends { sortKey: string; id: string }>(a: T, b: T) =>
     a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : a.id < b.id ? -1 : 1;
@@ -86,7 +89,18 @@ function visible(state: MemoryState) {
     name,
     slug,
   }));
-  return { docs, bodies, links, attachments, threads, favorites, blocks, databases, workspaces };
+  return {
+    docs,
+    bodies,
+    links,
+    attachments,
+    threads,
+    favorites,
+    reminders,
+    blocks,
+    databases,
+    workspaces,
+  };
 }
 
 // A tasks database related (two-way) to a projects database, with rows.
@@ -710,6 +724,17 @@ const scenarios: Record<string, Scenario> = {
       const t = await noteOn(ctx);
       await ctx.ops.thread.delete({ id: t.id });
       return () => ctx.ops.thread.restore({ id: t.id });
+    },
+  },
+  "reminder.dismiss": {
+    async arrange({ ops }) {
+      await ops.doc.create({
+        workspaceId: WS,
+        title: "A",
+        markdown: "Call [Fri](lydie:remind/2026-12-20T09:00Z)\n",
+      });
+      const [reminder] = (await ops.reminder.list({ workspaceId: WS })).reminders;
+      return () => ops.reminder.dismiss({ id: reminder!.id });
     },
   },
   "favorite.add": {

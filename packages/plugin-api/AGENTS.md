@@ -79,7 +79,9 @@ LiveQueries: "doc.children" | "doc.tree" | "doc.get" | "doc.search" | "doc.backl
   "database.templates" ({ databaseId } → Document: its page templates in order, live ones only) |
   "doc.links" ({ id } → OutgoingLink: the document's links as written, `target` the live document or null) |
   "favorite.list" ({ workspaceId } → Favorite { id, workspaceId, documentId, createdAt }: the
-    person's favorites in the order added, trashed documents included; synced per person when hosted)
+    person's favorites in the order added, trashed documents included; synced per person when hosted) |
+  "reminder.list" ({ workspaceId, includeDismissed? } → Reminder: the person's reminders of live
+    pages, soonest first; derived from `lydie:remind/` links)
 LiveState<T> = { data: readonly T[]; isLoading; error }   // unchanged rows keep identity
 BackendStatus = { sync: "local-only" | "signed-out" | "auth-expired" | "offline" | "connecting" |
   "syncing" | "synced" | "error"; pendingOperations; pendingUploads; conflicts; lastSyncedAt; error;

@@ -138,7 +138,13 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
     TaskItem.configure({ nested: true }),
     TableKit.configure({ table: { resizable: false } }),
     Image,
-    Link.configure({ openOnClick: false, autolink: true, defaultProtocol: "https" }),
+    Link.configure({
+      openOnClick: false,
+      autolink: true,
+      defaultProtocol: "https",
+      // The app's own targets (a person, a reminder) keep their href in the DOM, for styling.
+      isAllowedUri: (url, ctx) => ctx.defaultValidate(url) || url.startsWith("lydie:"),
+    }),
     Highlight,
     CodeBlock,
     Callout,

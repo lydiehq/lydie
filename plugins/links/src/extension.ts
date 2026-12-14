@@ -1,4 +1,4 @@
-import { fillPageIcon } from "@lydie/plugin-api";
+import { fillPageIcon, REMIND_SCHEME } from "@lydie/plugin-api";
 import type { OpenGesture } from "@lydie/plugin-api";
 // Link behaviour inside the editor: the link menu on the selection, modifier clicks, Mod+K, Escape,
 // and the unresolved-link decoration. The hover preview is the overlay's (LinkLayer). State lives in a small per-editor store the overlay (LinkLayer)
@@ -394,8 +394,12 @@ export const LinkInteractions = Extension.create({
             },
             // The browser's own handling of `<a href>` (Mod-click opens a browser tab).
             click: (view, event) => {
-              if (!hitAt(view, event.target as Element)) return false;
+              const found = hitAt(view, event.target as Element);
+              if (!found) return false;
               if (isModClick(event) || !view.editable) event.preventDefault();
+              // A reminder is a chip: a press anywhere on it, its icon and edges too, opens it.
+              else if (found.hit.kind === "href" && found.hit.href.startsWith(REMIND_SCHEME))
+                store().set({ mode: "menu", hit: found.hit, anchor: found.el, focus: false });
               // Clicking a link that is already selected sets no new selection; reopen it here.
               else menuForSelection(editor, store());
               return false;

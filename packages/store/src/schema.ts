@@ -19,6 +19,7 @@ export const SYNCED_TABLES = [
   "attachments",
   "threads",
   "favorites",
+  "reminders",
   "databases",
   "database_properties",
   "database_views",
@@ -228,6 +229,25 @@ export function createSchema(mode: StoreMode = "local") {
     favorites: new Table(
       { workspace_id: column.text, document_id: column.text, created_at: column.text },
       { ...shared, indexes: { workspace: ["workspace_id"], document: ["document_id"] } },
+    ),
+
+    // The person's reminders, derived from `lydie:remind/` links in bodies: by this device for a
+    // local workspace, by the core (which syncs each person only theirs) for a hosted one.
+    reminders: new Table(
+      {
+        workspace_id: column.text,
+        document_id: column.text,
+        remind_at: column.text,
+        ref: column.text,
+        text: column.text,
+        block_id: column.text,
+        dismissed_at: column.text,
+        created_at: column.text,
+      },
+      {
+        ...shared,
+        indexes: { workspace: ["workspace_id", "remind_at"], document: ["document_id"] },
+      },
     ),
 
     // Databases (see @lydie/contract's database entities). id = the database document's id.

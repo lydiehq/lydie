@@ -1,7 +1,15 @@
 // `@` in the editor: mention a page, a date (a `[[YYYY-MM-DD]]` link) or a person (hosted workspaces,
 // from `workspace.members`). Every mode offers pages and dates; people only when the backend
 // reports members.
-import { definePlugin, DocIcon, formatDate, fuzzyScore, useApp } from "@lydie/plugin-api";
+import {
+  definePlugin,
+  DocIcon,
+  formatDate,
+  fuzzyScore,
+  reminderHref,
+  reminderLabel,
+  useApp,
+} from "@lydie/plugin-api";
 import type { AppApi, EditorOverlayProps } from "@lydie/plugin-api";
 import {
   createSuggestionStore,
@@ -11,16 +19,35 @@ import {
   SuggestionPopup,
 } from "@lydie/plugin-api/editor";
 import type { Editor } from "@lydie/plugin-api/editor";
-import { CalendarRegular, CommandList } from "@lydie/plugin-api/ui";
+import { useAccount } from "@lydie/plugin-api/hosted";
+import { CalendarRegular, CommandList, TimeRegular } from "@lydie/plugin-api/ui";
 import { useEffect } from "react";
 
-import { dateMentions, personHref } from "./suggest.ts";
+import { dateMentions, MENTION_QUERY, personHref, reminderMentions } from "./suggest.ts";
 import type { Mention } from "./suggest.ts";
 
 type Handlers = {
   items: (query: string) => Promise<Mention[]>;
   insert: (editor: Editor, mention: Mention) => void;
 };
+
+// The default match ends at a space; "@remind fri 9am" has several.
+function findMention({
+  $position,
+}: {
+  $position: { pos: number; nodeBefore: { isText: boolean; text?: string | null } | null };
+}) {
+  const before = $position.nodeBefore;
+  const text = before?.isText ? before.text : null;
+  const m = text ? MENTION_QUERY.exec(text) : null;
+  if (!text || !m) return null;
+  const at = m.index + m[0].indexOf("@");
+  return {
+    range: { from: $position.pos - text.length + at, to: $position.pos },
+    query: m[1]!,
+    text: `@${m[1]}`,
+  };
+}
 
 type Storage = Handlers & {
   store: ReturnType<typeof createSuggestionStore<Mention>>;
@@ -60,6 +87,7 @@ const Mentions = Extension.create({
         editor,
         char: "@",
         pluginKey: mentionKey,
+        findSuggestionMatch: findMention,
         items: async ({ query }) => {
           try {
             return await storage.items(query);
@@ -78,8 +106,13 @@ const Mentions = Extension.create({
 });
 
 async function items(app: AppApi, query: string): Promise<Mention[]> {
-  const out: Mention[] = dateMentions(query, new Date(), DATE_FORMAT);
+  const now = new Date();
+  const out: Mention[] = [
+    ...reminderMentions(query, now),
+    ...dateMentions(query, now, DATE_FORMAT),
+  ];
   const q = query.trim();
+  if (q.includes(" ")) return out;
   try {
     const members = await app.backend.query("workspace.members", {
       workspaceId: app.workspace.workspaceId,
@@ -112,9 +145,21 @@ async function items(app: AppApi, query: string): Promise<Mention[]> {
   return out.slice(0, 12);
 }
 
-function insert(editor: Editor, mention: Mention) {
+// `me`: who a reminder is for, in a workspace with more than one person.
+function insert(editor: Editor, mention: Mention, me: string | null) {
   const chain = editor.chain().focus();
-  if (mention.kind === "page") {
+  if (mention.kind === "reminder") {
+    chain
+      .insertContent([
+        {
+          type: "text",
+          text: reminderLabel(mention.at),
+          marks: [{ type: "link", attrs: { href: reminderHref(mention.at, me) } }],
+        },
+        { type: "text", text: " " },
+      ])
+      .run();
+  } else if (mention.kind === "page") {
     chain.insertWikiLink({ target: mention.title }).insertContent(" ").run();
   } else if (mention.kind === "date") {
     chain
@@ -137,10 +182,16 @@ function insert(editor: Editor, mention: Mention) {
 
 function MentionMenu({ editor }: EditorOverlayProps) {
   const app = useApp();
+  const account = useAccount().state;
+  const me =
+    app.workspace.mode === "synced" && account.status !== "signed-out" ? account.user.id : null;
   const storage = storageOf(editor);
   useEffect(() => {
-    storage.connect({ items: (query) => items(app, query), insert });
-  }, [storage, app]);
+    storage.connect({
+      items: (query) => items(app, query),
+      insert: (e, mention) => insert(e, mention, me),
+    });
+  }, [storage, app, me]);
   return (
     <SuggestionPopup editor={editor} store={storage.store}>
       {(menu) => (
@@ -155,6 +206,8 @@ function MentionMenu({ editor }: EditorOverlayProps) {
             icon:
               m.kind === "date" ? (
                 <CalendarRegular className="size-4" />
+              ) : m.kind === "reminder" ? (
+                <TimeRegular className="size-4" />
               ) : m.kind === "page" ? (
                 <DocIcon properties={null} />
               ) : undefined,
@@ -168,7 +221,9 @@ function MentionMenu({ editor }: EditorOverlayProps) {
 export const mentionsPlugin = definePlugin({
   id: "mentions",
   name: "Mentions",
-  description: "@ to mention a page, a date or (in shared workspaces) a person.",
+  description:
+    "@ to mention a page, a date or (in shared workspaces) a person, and @remind to set a reminder.",
+  permissions: ["account"],
   activate(ctx) {
     ctx.editor.register({ extensions: () => [Mentions], overlay: MentionMenu });
   },

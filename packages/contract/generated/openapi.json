@@ -5475,6 +5475,74 @@
         "x-lydie-undoable": true
       }
     },
+    "/reminders/{id}/dismissed": {
+      "put": {
+        "operationId": "reminder.dismiss",
+        "summary": "Dismiss a reminder",
+        "description": "Marks one of the caller's reminders as dealt with, or brings it back with `dismissed: false`. The document is not changed.",
+        "tags": [
+          "reminder"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LydieVersion"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "dismissed": {
+                    "default": true,
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reminder"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-lydie-kind": "mutation",
+        "x-lydie-scopes": [
+          "docs:write"
+        ],
+        "x-lydie-destructive": false,
+        "x-lydie-idempotent": true,
+        "x-lydie-undoable": true
+      }
+    },
     "/threads/{id}": {
       "patch": {
         "operationId": "thread.edit",
@@ -6653,6 +6721,78 @@
         "x-lydie-destructive": true,
         "x-lydie-idempotent": true,
         "x-lydie-undoable": true
+      }
+    },
+    "/workspaces/{workspaceId}/reminders": {
+      "get": {
+        "operationId": "reminder.list",
+        "summary": "List reminders",
+        "description": "The caller's reminders in a workspace, soonest first. A reminder is written in a document as a link, `[Fri 20 Dec 2026, 09:00](lydie:remind/2026-12-20T09:00+01:00)`: to set, move or remove one, edit the document. One that is past and not dismissed is due.",
+        "tags": [
+          "reminder"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LydieVersion"
+          },
+          {
+            "name": "workspaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "name": "includeDismissed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "reminders": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Reminder"
+                      }
+                    }
+                  },
+                  "required": [
+                    "reminders"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-lydie-kind": "query",
+        "x-lydie-scopes": [
+          "docs:read"
+        ],
+        "x-lydie-destructive": false,
+        "x-lydie-idempotent": true
       }
     },
     "/workspaces/{workspaceId}/search": {
@@ -10492,6 +10632,63 @@
         },
         "required": [
           "relative"
+        ],
+        "additionalProperties": false
+      },
+      "Reminder": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "workspaceId": {
+            "$ref": "#/components/schemas/WorkspaceId"
+          },
+          "documentId": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "ref": {
+            "type": "string",
+            "description": "The link target as written in the document."
+          },
+          "text": {
+            "type": "string",
+            "description": "The text of the block the reminder is in."
+          },
+          "blockId": {
+            "description": "The block's ^id, when it has one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dismissedAt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        },
+        "required": [
+          "id",
+          "workspaceId",
+          "documentId",
+          "at",
+          "ref",
+          "text",
+          "blockId",
+          "dismissedAt",
+          "createdAt"
         ],
         "additionalProperties": false
       },

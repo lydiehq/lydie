@@ -39,6 +39,7 @@ import {
 import { LinkEditor } from "./LinkEditor.tsx";
 import { createNoteFor, follow, openExternal } from "./open.ts";
 import type { FollowTarget } from "./open.ts";
+import { isReminderHref, ReminderTime, setReminderTime } from "./Reminder.tsx";
 import { headingMatches, hrefToTarget, isExternalHref, linkKey, pageOfAppUrl } from "./targets.ts";
 
 const CLOSED: LinkUiState = { mode: "closed" };
@@ -370,6 +371,7 @@ function LinkMenu({
   const { link, external, resolved } = useDestination(hit, docId);
   // A person mention: nothing to open.
   const person = hit.kind === "href" && hit.href.startsWith("lydie:");
+  const reminder = hit.kind === "href" && isReminderHref(hit.href);
   const editable = editor.isEditable;
 
   const anchor = useCallback(() => {
@@ -415,7 +417,12 @@ function LinkMenu({
         }
       }}
     >
-      {person ? null : external ? (
+      {reminder && editable ? (
+        <ReminderTime
+          href={hit.href}
+          onSet={(at) => run(() => setReminderTime(editor, hit, at))()}
+        />
+      ) : person ? null : external ? (
         <Button
           size="sm"
           variant="ghost"
@@ -452,8 +459,10 @@ function LinkMenu({
           }}
         />
       )}
-      {!person && <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-gray-950/10" />}
-      {editable && (
+      {(!person || (reminder && editable)) && (
+        <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-gray-950/10" />
+      )}
+      {editable && !reminder && (
         <IconAction
           label="Edit link"
           onPress={() => {
@@ -472,18 +481,23 @@ function LinkMenu({
           <Edit2Regular aria-hidden className="size-3.5" />
         </IconAction>
       )}
-      <IconAction
-        label="Copy link"
-        onPress={() => {
-          void navigator.clipboard?.writeText(copyTextOf(hit)).catch(() => {});
-          app.notify({ title: "Link copied" });
-          onClose(true);
-        }}
-      >
-        <LinkRegular aria-hidden className="size-3.5" />
-      </IconAction>
+      {!reminder && (
+        <IconAction
+          label="Copy link"
+          onPress={() => {
+            void navigator.clipboard?.writeText(copyTextOf(hit)).catch(() => {});
+            app.notify({ title: "Link copied" });
+            onClose(true);
+          }}
+        >
+          <LinkRegular aria-hidden className="size-3.5" />
+        </IconAction>
+      )}
       {editable && (
-        <IconAction label="Remove link" onPress={run(() => unlink(editor, hit))}>
+        <IconAction
+          label={reminder ? "Remove reminder" : "Remove link"}
+          onPress={run(() => unlink(editor, hit))}
+        >
           <UnlinkRegular aria-hidden className="size-3.5" />
         </IconAction>
       )}

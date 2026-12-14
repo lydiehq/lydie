@@ -14,6 +14,7 @@ import type {
   DocumentBody,
   Favorite,
   LydieEvent,
+  Reminder,
   SearchHit,
   TreeEntry,
   UnlinkedMention,
@@ -46,6 +47,7 @@ export type MemoryState = {
   workspaces: Map<string, WorkspaceRecord>;
   // By document id.
   favorites: Map<string, Favorite>;
+  reminders: Map<string, Reminder>;
   databases: Map<string, Database>;
   properties: Map<string, DatabaseProperty>;
   views: Map<string, DatabaseView>;
@@ -89,6 +91,7 @@ function emptyState(): MemoryState {
     threads: new Map(),
     workspaces: new Map(),
     favorites: new Map(),
+    reminders: new Map(),
     databases: new Map(),
     properties: new Map(),
     views: new Map(),
@@ -414,6 +417,36 @@ export function createMemoryPorts(): MemoryPorts {
       },
       async purgeFor(documentIds) {
         for (const id of documentIds) state.favorites.delete(id);
+      },
+    },
+    reminders: {
+      async get(id) {
+        return clone(state.reminders.get(id) ?? null);
+      },
+      async list(workspaceId, options) {
+        return [...state.reminders.values()]
+          .filter((r) => r.workspaceId === workspaceId)
+          .filter((r) => options?.includeDismissed || !r.dismissedAt)
+          .filter((r) => state.docs.get(r.documentId)?.deletedAt === null)
+          .sort((a, b) => binary(a.at, b.at) || binary(a.id, b.id))
+          .map(clone);
+      },
+      async listFor(documentId) {
+        return [...state.reminders.values()].filter((r) => r.documentId === documentId).map(clone);
+      },
+      async replaceFor(documentId, reminders) {
+        for (const [id, r] of state.reminders)
+          if (r.documentId === documentId) state.reminders.delete(id);
+        for (const r of reminders) state.reminders.set(r.id, clone(r));
+      },
+      async setDismissed(id, at) {
+        const row = state.reminders.get(id);
+        if (row) row.dismissedAt = at;
+      },
+      async purgeFor(documentIds) {
+        const gone = new Set(documentIds);
+        for (const [id, r] of state.reminders)
+          if (gone.has(r.documentId)) state.reminders.delete(id);
       },
     },
     history: {

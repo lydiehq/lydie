@@ -170,6 +170,7 @@
         "@lydie/plugin-publishing": "workspace:*",
         "@lydie/plugin-quick-capture": "workspace:*",
         "@lydie/plugin-quick-switcher": "workspace:*",
+        "@lydie/plugin-reminders": "workspace:*",
         "@lydie/plugin-search": "workspace:*",
         "@lydie/plugin-settings": "workspace:*",
         "@lydie/plugin-sharing": "workspace:*",
@@ -953,6 +954,23 @@
         "react": "catalog:",
       },
     },
+    "plugins/reminders": {
+      "name": "@lydie/plugin-reminders",
+      "version": "0.0.0",
+      "dependencies": {
+        "@lydie/plugin-api": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+      },
+      "peerDependencies": {
+        "react": "catalog:",
+      },
+    },
     "plugins/search": {
       "name": "@lydie/plugin-search",
       "version": "0.0.0",
@@ -1569,6 +1587,8 @@
     "@lydie/plugin-quick-capture": ["@lydie/plugin-quick-capture@workspace:plugins/quick-capture"],
 
     "@lydie/plugin-quick-switcher": ["@lydie/plugin-quick-switcher@workspace:plugins/quick-switcher"],
+
+    "@lydie/plugin-reminders": ["@lydie/plugin-reminders@workspace:plugins/reminders"],
 
     "@lydie/plugin-search": ["@lydie/plugin-search@workspace:plugins/search"],
 

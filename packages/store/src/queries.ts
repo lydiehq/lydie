@@ -13,6 +13,7 @@ import type {
   OutgoingLink,
   PublicAccess,
   PublicPageRow,
+  Reminder,
   SearchHit,
   TeamspaceMemberRow,
   TeamspaceRow,
@@ -32,6 +33,7 @@ import {
   documentColumns,
   FAVORITE_COLUMNS,
   PROPERTY_COLUMNS,
+  REMINDER_SELECT,
   THREAD_COLUMNS,
   toAttachment,
   toBacklink,
@@ -47,6 +49,7 @@ import {
   toProperty,
   toPublicAccess,
   toPublicPage,
+  toReminder,
   toSearchHit,
   toTeamspace,
   toTeamspaceMember,
@@ -588,6 +591,23 @@ export function favorites(workspaceId: string): StoreQuery<Favorite> {
   };
 }
 
+// The person's reminders of live documents, soonest first; without the dismissed ones unless asked.
+export function reminders(
+  workspaceId: string,
+  options: { includeDismissed?: boolean } = {},
+): StoreQuery<Reminder> {
+  return {
+    name: "reminders",
+    sql: `SELECT ${REMINDER_SELECT} FROM reminders r
+          JOIN documents d ON d.id = r.document_id AND d.deleted_at IS NULL
+          WHERE r.workspace_id = ?${options.includeDismissed ? "" : " AND r.dismissed_at IS NULL"}
+          ORDER BY r.remind_at, r.id`,
+    parameters: [workspaceId],
+    map: toReminder,
+    key: (r) => r.id,
+  };
+}
+
 // ---- Rows of a "database": the children of one document, filtered and sorted by properties.
 
 export type PropertyFilter = {
@@ -896,6 +916,7 @@ export const queries = {
   attachments,
   threads,
   favorites,
+  reminders,
   rows,
   databases,
   database,
