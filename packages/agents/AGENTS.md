@@ -97,7 +97,12 @@ two in step.
   Max"): the plan's name only, never an email address.
 - `session/request_permission` becomes `ChatState.permission` (one at a time, the agent's own
   options); `permit` answers it. `cancel` answers every open one "cancelled" and sends
-  `session/cancel`.
+  `session/cancel`; a permission asked after that is answered "cancelled" at once. A turn
+  cancelled (or whose workspace closed) before its prompt went out never sends it, and one
+  cancelled before its agent started starts none.
+- A chat's phase (`idle`, `starting`, `working`, `waiting`, `closed`) changes only in `move`,
+  which refuses events the phase does not take; `ChatState.status` is its projection. Each turn
+  is an object its async work holds and re-checks after every wait.
 - A new agent process (the first message, after an idle stop, a crash, the app restarting, another
   agent picked) gets a preamble before the message: where it is, and what was said so far (the
   newest 24,000 characters), so the conversation carries on. Sessions are not resumed with
