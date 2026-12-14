@@ -1,8 +1,8 @@
 import type { Editor } from "@tiptap/core";
-import type { NodeRangeSelection } from "@tiptap/extension-node-range";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { Selection } from "@tiptap/pm/state";
 
+import { BlockSelection } from "../extensions/block-selection";
 import { setDragSource } from "../extensions/drag-feedback";
 import { gapLine, setDragGrab } from "../extensions/drop-target";
 
@@ -26,10 +26,9 @@ export function selectedBlocksAt(doc: ProseMirrorNode, selection: Selection, pos
 }
 
 // Runs after TipTap's dragstart, which drags only the block under the handle and has replaced
-// the selection (`before` is the one it found). `NodeRange` comes in with the drag handle's chunk.
+// the selection (`before` is the one it found).
 export function dragSelectedBlocks(
   editor: Editor,
-  NodeRange: typeof NodeRangeSelection,
   before: { doc: ProseMirrorNode; selection: Selection },
   pos: number,
 ) {
@@ -38,7 +37,7 @@ export function dragSelectedBlocks(
   if (!view.dragging || state.doc !== before.doc) return;
   const blocks = selectedBlocksAt(state.doc, before.selection, pos);
   if (!blocks) return;
-  const selection = NodeRange.create(state.doc, blocks.from, blocks.to, blocks.depth);
+  const selection = BlockSelection.create(state.doc, blocks.from, blocks.to);
   view.dragging = { slice: selection.content(), move: true };
   view.dispatch(state.tr.setSelection(selection));
 }

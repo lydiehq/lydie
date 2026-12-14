@@ -1640,6 +1640,47 @@ active. */
   }
 }
 
+/*
+ * Blocks selected as blocks (@lydie/editor's BlockSelection, and a text block selected with
+ * Escape): Notion's tint, a little wider than the text and reaching toward the next block. A
+ * gradient, so a block's own background stays under it; the clip trims the page's gutter, which
+ * is padding on a top-level block.
+ */
+.ProseMirror .lydie-block-selected {
+  --block-selected: color-mix(in oklab, var(--color-blue-500) 14%, transparent);
+  border-radius: 4px;
+  background-image: linear-gradient(var(--block-selected), var(--block-selected));
+  box-shadow: 0 0 0 3px var(--block-selected);
+}
+
+.ProseMirror[data-doc-content] > .lydie-block-selected:not(.doc-block-wide, [data-doc-block-wide]) {
+  clip-path: inset(-3px calc(var(--editor-block-padding-x, 1rem) - 6px) round 4px);
+}
+
+/* An item's marker is left of its box, in the list's padding: the tint is drawn over both. */
+.ProseMirror li.lydie-block-selected:not([data-type="taskItem"]) {
+  position: relative;
+  background-image: none;
+  box-shadow: none;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: -3px -3px -3px calc(-1 * var(--editor-list-indent));
+    border-radius: 4px;
+    background-color: var(--block-selected);
+    pointer-events: none;
+  }
+}
+
+/* The area drawn over the page to select blocks; lives in the editor's offset parent. */
+.lydie-marquee {
+  position: absolute;
+  z-index: 50;
+  pointer-events: none;
+  background-color: color-mix(in oklab, var(--color-blue-500) 14%, transparent);
+}
+
 .ProseMirror .lydie-drag-source {
   opacity: 0.35;
   transition: opacity 150ms ease-out;

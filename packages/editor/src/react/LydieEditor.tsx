@@ -2,7 +2,6 @@ import { shift } from "@floating-ui/dom";
 import { isMacOS } from "@tiptap/core";
 import type { AnyExtension, Editor, FocusPosition, JSONContent } from "@tiptap/core";
 import type { RuleContext } from "@tiptap/extension-drag-handle";
-import type { NodeRangeSelection } from "@tiptap/extension-node-range";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import type { EditorState } from "@tiptap/pm/state";
@@ -21,6 +20,7 @@ import type { Doc as YDoc } from "yjs";
 
 import { contentLineStart } from "../content-layout";
 import { collaborationLoaded, createLydieExtensions, loadCollaboration } from "../extensions";
+import { BlockSelection } from "../extensions/block-selection";
 import { filterSlashItems } from "../extensions/slash-commands";
 import type { SlashCommandItem } from "../extensions/slash-commands";
 import { isToggle } from "../extensions/turn-into";
@@ -192,7 +192,11 @@ function shouldShowBubble({ editor, state, from, to }: BubbleProps, whenReadOnly
   // Blocks dragged from the handle are selected while they move.
   if (editor.view.dragging) return false;
   // Whole cells (a table grip's row or column) have the table menu instead.
-  if (state.selection instanceof NodeSelection || state.selection instanceof CellSelection) {
+  if (
+    state.selection instanceof NodeSelection ||
+    state.selection instanceof CellSelection ||
+    state.selection instanceof BlockSelection
+  ) {
     return false;
   }
   return state.doc.textBetween(from, to).trim().length > 0;
@@ -285,15 +289,8 @@ function buildExtensions(
 // TipTap's drag handle imports its Yjs support (y-tiptap, yjs) whether or not the document is
 // collaborative, so it loads on its own, fetched once the editor module is evaluated: it only
 // appears on hover.
-let NodeRange: typeof NodeRangeSelection | null = null;
 const loadDragHandle = () =>
-  Promise.all([
-    import("@tiptap/extension-drag-handle-react"),
-    import("@tiptap/extension-node-range"),
-  ]).then(([handle, range]) => {
-    NodeRange = range.NodeRangeSelection;
-    return { default: handle.DragHandle };
-  });
+  import("@tiptap/extension-drag-handle-react").then((handle) => ({ default: handle.DragHandle }));
 const DragHandle = lazy(loadDragHandle);
 if (typeof window !== "undefined") {
   const idle =
@@ -454,7 +451,7 @@ function BlockDragHandle({
       const handle = event.target.closest(".drag-handle");
       return Boolean(handle && editor.view.dom.parentElement?.contains(handle));
     };
-    let before: Parameters<typeof dragSelectedBlocks>[2] | null = null;
+    let before: Parameters<typeof dragSelectedBlocks>[1] | null = null;
     const onCapture = (event: DragEvent) => {
       before = fromHandle(event)
         ? { doc: editor.state.doc, selection: editor.state.selection }
@@ -463,7 +460,7 @@ function BlockDragHandle({
     const onDragStart = (event: DragEvent) => {
       if (!fromHandle(event)) return;
       const at = hovered.current;
-      if (before && at && NodeRange) dragSelectedBlocks(editor, NodeRange, before, at.pos);
+      if (before && at) dragSelectedBlocks(editor, before, at.pos);
       before = null;
       startBlockDrag(editor, event);
     };

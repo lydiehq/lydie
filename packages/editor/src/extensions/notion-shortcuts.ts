@@ -15,6 +15,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import type { EditorState, Selection } from "@tiptap/pm/state";
 
+import { BlockSelection } from "./block-selection";
 import type { CalloutAttrs } from "./callout";
 import { isToggle } from "./turn-into";
 import type { WikiLinkAttrs } from "./wiki-link";
@@ -101,6 +102,14 @@ async function turnIntoPage(editor: Editor, createSubPage: CreateSubPage) {
 // The selection moved along with the blocks it is in.
 function shifted(selection: Selection, doc: ProseMirrorNode, shift: number): Selection {
   if (selection instanceof NodeSelection) return NodeSelection.create(doc, selection.from + shift);
+  if (selection instanceof BlockSelection) {
+    return BlockSelection.create(
+      doc,
+      selection.from + shift,
+      selection.to + shift,
+      selection.backward,
+    );
+  }
   return TextSelection.between(
     doc.resolve(selection.anchor + shift),
     doc.resolve(selection.head + shift),
@@ -362,7 +371,7 @@ export const EscapeSelectsBlock = Extension.create({
       Escape: ({ editor }) => {
         const { selection } = editor.state;
         // Already a top-level block (or everything) selected: let the host have it.
-        if (selection.$from.depth === 0) return false;
+        if (selection.$from.depth === 0 || selection instanceof BlockSelection) return false;
         const pos = selection.$from.before(1);
         editor.view.dispatch(
           editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, pos)),
