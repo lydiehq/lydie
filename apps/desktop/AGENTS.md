@@ -25,8 +25,6 @@ src/main/tray.ts              the tray icon (Windows and Linux)
 src/main/spellcheck.ts        Electron-free: the spellchecker's languages on Windows and Linux
 src/main/handlers.ts          one ipcMain.handle per contract channel (sender + zod checks in `handle`)
 src/main/ipc-validation.ts    Electron-free: parseInput, checkSender, origin policy, external URL check
-src/main/workspace-fs.ts      Electron-free: file operations confined to the window's folder
-src/main/watcher.ts           @parcel/watcher subscription per window, batched to IPC
 src/main/services.ts          ServiceRegistry for main-process services (zod-validated)
 src/main/vaults.ts            VaultManager (one vault per folder) + backend/vault services routed by window
 src/main/agents.ts            Electron-free: the agents service over the window's vault (chats with agents)
@@ -52,13 +50,9 @@ e2e/                          Playwright-on-Electron tests against the built app
   frame, trusted origin) and parses the input before your code runs. Never call `ipcMain.handle`
   directly and never use `ipcRenderer.send`/`sendSync` from the preload.
 - The preload imports the contract with `import type` only (zod stays out of the sandboxed bundle).
-- File access goes through `WorkspaceFs` of the calling window. A window can only reach its own
-  folder, and only folders the user granted (picker, recent list, command line) can be opened.
-  Workspace paths use forward slashes on every OS (`workspacePathOf` turns watcher paths into
-  them). On Windows, `isInside` ignores case and refuses other drives and shares, a path with a
-  name Windows would read as another file (`:`, `CON`/`nul.md`, a trailing dot or space) is
-  `invalid-path`, and writes, renames and deletes are retried for about a second while another
-  program holds the file. The Windows rules are unit-tested on any OS (`path.win32`, `platform`).
+- The page has no file access of its own: a folder window's files are read, written and watched
+  by its vault in this process (`@lydie/bridge-fs`, below), reached over services. Only folders
+  the user granted (picker, recent list, command line) can be opened (`window:open`).
 - Keep `contextIsolation`, `sandbox`, `nodeIntegration: false`, the CSP, the navigation/window.open
   lock and the deny-by-default permission handlers. Allow a permission only with a reason.
 - Pages cannot download (`will-download` is cancelled). The one way in is `downloads:save`
@@ -157,7 +151,7 @@ canonical path>/` (`chatsDirectory`, mode 0600): on this device, not in the fold
   (Nov 2026); 526 KB in Dec 2026, after a static import had brought the SDK back (760 KB). The entry imports nothing from node_modules but `electron`: the database driver
   (`@lydie/store/node`: PowerSync with undici, better-sqlite3's addon) loads with the first
   folder (`vaults.ts`) or hosted workspace (`hosted-lazy.ts`), `@parcel/watcher` with the first
-  watch (`watcher.ts`). Before that, those were about 230 files read before the entry ran;
+  folder's watch (`@lydie/bridge-fs`). Before that, those were about 230 files read before the entry ran;
   in the packaged app the main script now starts about 30 ms sooner with a folder (whose first
   row then appears about as soon as before: the driver loads while the page does) and about
   120 ms sooner on the start screen, whose first paint comes about 120 ms sooner too.
@@ -231,9 +225,10 @@ bun run typecheck
 Dev ports: web 3000, diagnostic page 5184. Command-line switches: `--open-folder=<path>`,
 `--diagnostics` (unpackaged only), `--new-window` (the Windows jump list's task), a plain folder
 path or `file://` URI (what Explorer's "Open with" and Linux file managers pass; only existing
-directories), `lydie://…` deep links (`lydie://auth/callback` is where a Google sign-in returns
-when the app could not listen, taken by `HostedManager.takeSignInLink`, never routed to
-a window; packaged builds only, where the scheme is registered). macOS delivers links and folders
+directories), `lydie://…` links (packaged builds only, where the scheme is registered):
+`lydie://auth/callback` is where a Google sign-in returns when the app could not listen, taken by
+`HostedManager.takeSignInLink`; any other link only brings Lydie forward, as a plain second start
+does. macOS delivers links and folders
 in `open-url`/`open-file`; Windows and Linux put them on the command line, at launch and in the
 `second-instance` event's argv (with its working directory), both parsed by `main/launch-args.ts`
 (Electron-free: Chromium's switches are skipped wherever they are, `--` ends them, an unpackaged
@@ -281,8 +276,8 @@ releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no fe
 
 ## Global shortcuts, menu actions and routes
 
-- `main/shortcuts.ts` (`ShortcutRegistry`, no Electron import) gives each accelerator one owner: a
-  window (released when its page reloads or closes) or quick capture. The quick-capture accelerator
+- `main/shortcuts.ts` (`ShortcutRegistry`, no Electron import) holds the one system-wide
+  shortcut, quick capture. Its accelerator
   is stored in `state.json` (`quickCapture`, null = off) and registered at startup. Pressing it
   focuses the last focused app window, or reopens the last workspace (below), then sends
   "quick-capture.open". macOS keeps running with no window open, so quick capture works then too;
@@ -292,8 +287,8 @@ releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no fe
   where the app uses them as Notion does: its View menu has zoom and full screen but no Reload
   (Mod+R fills right in a database table); Reload is in the Developer menu on Mod+Shift+R.
   The same menu on every system: macOS's is the application menu; on Windows and Linux each
-  window has it (`applyMenu`, `win.setMenu`) for its accelerators, with the menu bar hidden and
-  not brought back by Alt (`hideMenuBar`; the page draws its own title bar). Electron's default
+  window has it (`applyWindowMenu`, `win.setMenu`) for its accelerators, with the menu bar hidden
+  and not brought back by Alt (the page draws its own title bar). Electron's default
   menu (Reload on Ctrl+R) is never used: `Menu.setApplicationMenu` runs before the first window.
   The View menu's Mod+=, Mod+- and Mod+0 change the documents' text size: they send the settings
   plugin's `settings.textBigger`, `settings.textSmaller` and `settings.textReset` as menu actions

@@ -4,12 +4,12 @@ import { renderToString } from "react-dom/server";
 
 import { usePlatform } from "./react.tsx";
 
-function Kind() {
-  return <span>{usePlatform().capabilities.kind}</span>;
+function Os() {
+  return <span>{usePlatform().capabilities.os}</span>;
 }
 
 describe("PlatformProvider", () => {
   it("throws without a provider", () => {
-    expect(() => renderToString(<Kind />)).toThrow(/PlatformProvider/);
+    expect(() => renderToString(<Os />)).toThrow(/PlatformProvider/);
   });
 });
