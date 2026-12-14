@@ -47,11 +47,7 @@ export type DocPatch = Partial<
 >;
 
 // A link row plus its normalised target key (see `linkKey`), used to resolve dangling links later.
-// The block/heading fields are optional for backends written before they existed.
-export type LinkRow = Omit<Link, "sourceBlockId" | "targetHeading" | "targetBlockId" | "syntax"> &
-  Partial<Pick<Link, "sourceBlockId" | "targetHeading" | "targetBlockId" | "syntax">> & {
-    targetKey: string;
-  };
+export type LinkRow = Link & { targetKey: string };
 
 // Where to insert among siblings: the neighbouring keys of the slot.
 export type SlotAnchor = { afterId: string } | { beforeId: string } | { end: true };

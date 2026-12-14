@@ -111,11 +111,11 @@ export function createMemoryPorts(): MemoryPorts {
   const toBacklink = (link: LinkRow, doc: Document): Backlink => ({
     source: source(doc),
     kind: link.kind,
-    syntax: link.syntax ?? "wikilink",
+    syntax: link.syntax,
     targetRef: link.targetRef,
-    sourceBlockId: link.sourceBlockId ?? null,
-    targetHeading: link.targetHeading ?? null,
-    targetBlockId: link.targetBlockId ?? null,
+    sourceBlockId: link.sourceBlockId,
+    targetHeading: link.targetHeading,
+    targetBlockId: link.targetBlockId,
     sourceProperty: link.sourceProperty ?? null,
   });
   // Binary order by (title, id), like the SQLite store.
@@ -295,7 +295,7 @@ export function createMemoryPorts(): MemoryPorts {
               {
                 source: source(doc),
                 kind: l.kind,
-                syntax: l.syntax ?? "wikilink",
+                syntax: l.syntax,
                 targetRef: l.targetRef,
               },
             ];

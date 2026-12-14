@@ -569,37 +569,6 @@ describe("controller", () => {
     expect(titles(restored.getState())).toEqual([["002", "003*"]]);
   });
 
-  it("upgrades a version 1 layout: route objects become paths", () => {
-    const id = "01933e6f-2284-b878-270f-04d17c6d8001";
-    const tab = {
-      id: "t",
-      route: { kind: "doc", id, heading: "To do" },
-      state: { scrollTop: 3 },
-      back: [{ route: { kind: "view", view: "new-tab" }, state: {} }],
-      forward: [{ route: { kind: "view", view: "trash" }, state: {} }],
-      pinned: true,
-    };
-    const old = {
-      version: 1,
-      windows: [
-        {
-          id: "w",
-          activeGroupId: "g",
-          root: { type: "group", id: "g", tabs: [tab], activeTabId: "t" },
-        },
-      ],
-      activeWindowId: "w",
-    };
-    expect(findTab(parseLayout(old)!, "t")!.tab).toEqual({
-      id: "t",
-      path: `/d/${id}#To%20do`,
-      state: { scrollTop: 3 },
-      back: [{ path: "/", state: {} }],
-      forward: [{ path: "/trash", state: {} }],
-      pinned: true,
-    });
-  });
-
   it("gives a saved window without tabs Home", () => {
     const saved = {
       version: 2,

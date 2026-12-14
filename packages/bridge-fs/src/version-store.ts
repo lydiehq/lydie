@@ -12,7 +12,6 @@
 // memory and written together every `delayMs` (and on `flush`, which closing the vault calls). A
 // crash loses at most those: the note itself is in the folder, and its next save records it as
 // `before_write`.
-import { isUuid, ulidFromUuid, uuidsForUlids } from "@lydie/contract";
 import type { VersionRecord, VersionStore } from "@lydie/runtime";
 
 import type { VaultFiles } from "./files.ts";
@@ -22,12 +21,6 @@ const SAFE_ID = /^[0-9A-Za-z_-]{1,64}$/;
 function safe(id: string): string {
   if (!SAFE_ID.test(id)) throw new Error(`Not a valid id: ${id}`);
   return id;
-}
-
-// Snapshots taken before ids were UUIDs are filed under the ULID spelling of the same id. They
-// are read from there; whatever is written goes under the UUID.
-function older(id: string): string | null {
-  return isUuid(id) ? ulidFromUuid(id) : null;
 }
 
 export type FileVersionStore = VersionStore & {
@@ -76,11 +69,8 @@ export function createFileVersionStore(
     if (cached) return cached;
     let records: VersionRecord[] = [];
     try {
-      const was = older(documentId);
-      const text =
-        (await readText(`${safe(documentId)}.json`)) ??
-        (was ? await readText(`${was}.json`) : null);
-      const parsed: unknown = text === null ? null : JSON.parse(uuidsForUlids(text));
+      const text = await readText(`${safe(documentId)}.json`);
+      const parsed: unknown = text === null ? null : JSON.parse(text);
       const list = (parsed as { records?: unknown } | null)?.records;
       if (Array.isArray(list)) records = list as VersionRecord[];
     } catch (error) {
@@ -145,10 +135,7 @@ export function createFileVersionStore(
     async read(documentId, versionId) {
       const waiting = unwritten.get(documentId)?.contents.get(versionId);
       if (waiting !== undefined) return waiting;
-      const text = await readText(`${safe(documentId)}/${safe(versionId)}.md`);
-      const was = [older(documentId), older(versionId)];
-      if (text !== null || !was[0] || !was[1]) return text;
-      return readText(`${was[0]}/${was[1]}.md`);
+      return readText(`${safe(documentId)}/${safe(versionId)}.md`);
     },
 
     async save(documentId, records, contents) {
@@ -161,11 +148,6 @@ export function createFileVersionStore(
         await serial(documentId, async () => {
           await files.remove(`${folder}.json`);
           await files.remove(folder, { recursive: true });
-          const was = older(documentId);
-          if (was) {
-            await files.remove(`${was}.json`);
-            await files.remove(was, { recursive: true });
-          }
         });
         cache.delete(documentId);
         onDisk.delete(documentId);

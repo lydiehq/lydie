@@ -230,9 +230,8 @@ then `schema_version`, in **one write transaction**; any failure leaves the file
 up-to-date database is two reads (`readMeta`: the store's tables and triggers, and the recorded
 versions); the derived objects are created only when missing or from another version.
 
-Migration 8 rewrote every stored ULID as a UUID (ids changed spelling in November 2026): it walks
-the PowerSync data tables and the plain tables row by row in JavaScript, leaves bodies alone and
-drops `derived_version` so the derived tables are rebuilt.
+The first release (2.0.0-alpha.1) wrote version 10. Migrations 3, 5, 7 and 8 only reshaped data
+from before it and are empty steps now; a database without `schema_version` reads as version 0.
 
 Rules for migration authors (`src/migrations.ts`):
 
@@ -249,9 +248,9 @@ Rules for migration authors (`src/migrations.ts`):
 5. Never flip a table between local-only and synced in place; add a new table and copy (plan §1).
 6. Derived objects: change `derived.ts` and bump `DERIVED_VERSION`; they are rebuilt from the rows inside
    the migration transaction. Do not migrate them by hand.
-7. Add a fixture test: `src/migrations/fixtures/v1.sqlite` is a database written by schema 1 (the first
-   release); keep it, add a new fixture when a migration needs data the old fixtures lack, and assert the
-   upgraded result in `migrations.test.ts`.
+7. Test the upgrade in `migrations.test.ts` from the oldest released version ("upgrade a database
+   as the first release (version 10) left it"): extend that test, or add a fixture written by a
+   released build when a migration needs data the test cannot make.
 
 ## Drivers
 

@@ -193,8 +193,7 @@ type LayoutAction = open (replace | tab | background; a replace of a document or
 // fillEmptyWindows(layout, newId): what parseLayout uses to give older saved empty windows Home
 createLayoutController({ initial?, persist?, debounceMs? (300), newId? }) → { getState, dispatch,
   subscribe, subscribeTab(id), getTab(id), subscribeGroup(id), getGroup(id), flush, close }
-openLayoutController({ persist: { load, save }, ... })   // restores (invalid → empty layout);
-//   a version 1 layout (route objects) is upgraded to paths
+openLayoutController({ persist: { load, save }, ... })   // restores (invalid → empty layout)
 parseLayout(value): Layout | null
 ```
 
