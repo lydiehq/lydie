@@ -33,12 +33,13 @@ export type HandoffProps = {
   move?: { workspaceId: string | null; workspaceName: string };
 };
 
+// `error`: why the step before it came back here.
 type Step =
-  | { kind: "ask" }
+  | { kind: "ask"; error?: string }
   | { kind: "moving" }
-  | { kind: "choose" }
+  | { kind: "choose"; error?: string }
   | { kind: "planning" }
-  | { kind: "review"; plan: HandoffPlanHandle }
+  | { kind: "review"; plan: HandoffPlanHandle; error?: string }
   | { kind: "running"; plan: HandoffPlanHandle; progress: HandoffProgress | null }
   | { kind: "done"; plan: HandoffPlanHandle; outcome: HandoffOutcome };
 
@@ -62,7 +63,6 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
   const [step, setStep] = useState<Step>({ kind: ask ? "ask" : move ? "moving" : "choose" });
   const started = useRef(false);
   const [neverAsk, setNeverAsk] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [workspaces, setWorkspaces] = useState<HostedWorkspaceSummary[] | null>(null);
   // A cloud workspace's id, or "new".
   const [choice, setChoice] = useState("new");
@@ -70,6 +70,8 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
   // The new cloud workspace's name, once the person edits it.
   const [name, setName] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
+  // Nothing keeps writing once the dialog is gone.
+  useEffect(() => () => abort.current?.abort(), []);
 
   useEffect(() => {
     if (!api || state.status !== "signed-in") return;
@@ -141,7 +143,6 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
   };
 
   const plan = async () => {
-    setError(null);
     setStep({ kind: "planning" });
     const found = workspaces?.find((w) => w.id === choice);
     const target: Promise<{ id: string; name: string }> =
@@ -155,20 +156,24 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
     );
     const failed = await failureOf(planning);
     if (failed) {
-      setError(errorMessage(failed.error));
-      setStep({ kind: "choose" });
+      setStep({ kind: "choose", error: errorMessage(failed.error) });
     } else {
       setStep({ kind: "review", plan: await planning });
     }
   };
 
   const run = async (planned: HandoffPlanHandle, auto = false) => {
-    setError(null);
     const { signal } = (abort.current = new AbortController());
     setStep({ kind: "running", plan: planned, progress: null });
     const running = handoff.run(planned, {
       signal,
-      onProgress: (progress) => setStep({ kind: "running", plan: planned, progress }),
+      // Only while this run is the step: a late report after it failed does not bring it back.
+      onProgress: (progress) =>
+        setStep((current) =>
+          current.kind === "running" && current.plan === planned && !signal.aborted
+            ? { kind: "running", plan: planned, progress }
+            : current,
+        ),
     });
     const failed = await failureOf(
       running.then(async (outcome) => {
@@ -180,12 +185,13 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
       }),
     );
     if (failed) {
-      setError(
-        signal.aborted
+      setStep({
+        kind: "review",
+        plan: planned,
+        error: signal.aborted
           ? "Stopped. Nothing is lost: run it again to continue."
           : errorMessage(failed.error),
-      );
-      setStep({ kind: "review", plan: planned });
+      });
     }
   };
 
@@ -195,7 +201,6 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
   const moveNow = async () => {
     if (!move || started.current) return;
     started.current = true;
-    setError(null);
     setStep({ kind: "moving" });
     const target =
       move.workspaceId === null
@@ -207,8 +212,7 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
     const failed = await failureOf(planning);
     if (failed) {
       if (move.workspaceId !== null) setChoice(move.workspaceId);
-      setError(errorMessage(failed.error));
-      setStep({ kind: "choose" });
+      setStep({ kind: "choose", error: errorMessage(failed.error) });
       return;
     }
     const planned = await planning;
@@ -219,7 +223,6 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
   const moveAsked = async () => {
     if (!ask) return;
     if (neverAsk) app.storage.set(NEVER_ASK_KEY, true);
-    setError(null);
     setStep({ kind: "planning" });
     const planning = handoff.plan({
       workspaceId: ask.workspaceId,
@@ -227,8 +230,7 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
     });
     const failed = await failureOf(planning);
     if (failed) {
-      setError(errorMessage(failed.error));
-      setStep({ kind: "ask" });
+      setStep({ kind: "ask", error: errorMessage(failed.error) });
       return;
     }
     const planned = await planning;
@@ -243,6 +245,7 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
   };
 
   const busy = step.kind === "moving" || step.kind === "planning" || step.kind === "running";
+  const error = "error" in step ? step.error : undefined;
   if (step.kind === "ask" && ask) {
     return (
       <Modal isOpen isDismissable onOpenChange={(open) => !open && close()} size="sm">
@@ -425,7 +428,12 @@ export function HandoffDialog({ close, props }: { close: () => void; props: unkn
 
 // Runs `run` once it is on screen: the dialog's hooks cannot follow its early return.
 function OnMount({ run }: { run: () => void }) {
-  useEffect(() => run(), [run]);
+  const ran = useRef(false);
+  useEffect(() => {
+    if (ran.current) return;
+    ran.current = true;
+    run();
+  });
   return null;
 }
 
