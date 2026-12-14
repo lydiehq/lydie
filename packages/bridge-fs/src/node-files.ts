@@ -130,12 +130,11 @@ function shapeOf(info: BigIntStats, file: boolean): { mtime: number; size: numbe
   return { ...shape, id: `${info.dev}:${info.ino}:${info.birthtimeNs}` };
 }
 
-async function exists(path: string): Promise<boolean> {
+async function lstatOrNull(path: string): Promise<BigIntStats | null> {
   try {
-    await lstat(path);
-    return true;
+    return await lstat(path, { bigint: true });
   } catch (error) {
-    if (isMissing(error)) return false;
+    if (isMissing(error)) return null;
     throw error;
   }
 }
@@ -179,11 +178,15 @@ export async function atomicWrite(
 
 async function move(from: string, to: string): Promise<boolean> {
   if (from === to) return true;
-  if (!(await exists(from))) return false;
-  // A case-only rename on a case-insensitive disk: `to` "exists" because it is `from`.
-  if (from.toLowerCase() !== to.toLowerCase() && (await exists(to))) {
-    throw new Error(`Refusing to overwrite ${to}`);
-  }
+  const [source, target] = await Promise.all([lstatOrNull(from), lstatOrNull(to)]);
+  if (!source) return false;
+  // A case-only rename on a case-insensitive disk: `to` "exists" because it is `from`. On a
+  // case-sensitive one it is another file. Ids as bigint: Windows' exceed 2^53.
+  const sameEntry =
+    from.toLowerCase() === to.toLowerCase() &&
+    target?.dev === source.dev &&
+    target.ino === source.ino;
+  if (target && !sameEntry) throw new Error(`Refusing to overwrite ${to}`);
   await mkdir(dirname(to), { recursive: true });
   try {
     await retryLocked(() => rename(from, to));
