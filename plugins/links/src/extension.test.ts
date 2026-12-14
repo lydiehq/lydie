@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { EditorState, getLydieSchema } from "@lydie/plugin-api/editor";
 import type { DecorationSet, ProseMirrorNode, Transaction } from "@lydie/plugin-api/editor";
 
-import { linkDecorations, updateLinkDecorations } from "./extension.ts";
+import { linkDecorations, transition, updateLinkDecorations } from "./extension.ts";
 
 const schema = getLydieSchema();
 const targets = {
@@ -107,5 +107,53 @@ describe("link decorations", () => {
         );
       }
     }
+  });
+});
+
+describe("the link popover's state", () => {
+  const para = schema.node("paragraph", null, [schema.text("hello world")]);
+  const doc = schema.node("doc", null, [para]);
+  const state = EditorState.create({ schema, doc });
+  const editing = {
+    mode: "edit" as const,
+    hit: { kind: "href" as const, from: 7, to: 12, href: "https://x.test", text: "world" },
+    from: 7,
+    to: 12,
+    text: "world",
+  };
+
+  test("the link editor's range follows edits made before it", () => {
+    const tr = state.tr.insertText("abc ", 1);
+    const next = transition(editing, { type: "doc", mapping: tr.mapping });
+    expect(next).toMatchObject({
+      mode: "edit",
+      from: 11,
+      to: 16,
+      hit: { from: 11, to: 16 },
+    });
+    expect(tr.doc.textBetween(11, 16)).toBe("world");
+  });
+
+  test("an edit closes the menu and the preview", () => {
+    const tr = state.tr.insertText("x", 1);
+    const hit = editing.hit;
+    expect(
+      transition(
+        { mode: "menu", hit, anchor: null, focus: false },
+        { type: "doc", mapping: tr.mapping },
+      ),
+    ).toEqual({ mode: "closed" });
+  });
+
+  test("hover and selection are refused while editing", () => {
+    const anchor = {} as HTMLElement;
+    expect(transition(editing, { type: "hover", hit: editing.hit, anchor })).toBe(editing);
+    expect(transition(editing, { type: "selection", hit: null, anchor: null })).toBe(editing);
+    expect(transition(editing, { type: "unhover" })).toBe(editing);
+    const menu = { mode: "menu" as const, hit: editing.hit, anchor: null, focus: true };
+    expect(transition(menu, { type: "hover", hit: editing.hit, anchor })).toBe(menu);
+    expect(transition(menu, { type: "selection", hit: { ...editing.hit }, anchor: null })).toBe(
+      menu,
+    );
   });
 });

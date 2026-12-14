@@ -32,13 +32,64 @@ export type LinkUiState =
   // Edit `hit`, or create a link over `from..to` (the selected text).
   | { mode: "edit"; hit: LinkHit | null; from: number; to: number; text: string };
 
+export type LinkEvent =
+  | { type: "close" }
+  // The pointer rests on a link; refused over the menu or the editor.
+  | { type: "hover"; hit: LinkHit; anchor: HTMLElement }
+  | { type: "unhover" }
+  | { type: "menu"; hit: LinkHit; anchor: HTMLElement | null; focus: boolean }
+  // The selection moved: the menu of the link it is in, or none. Ignored while editing.
+  | { type: "selection"; hit: LinkHit | null; anchor: HTMLElement | null }
+  | { type: "edit"; hit: LinkHit | null; from: number; to: number; text: string }
+  // The document changed: the editor keeps its range (mapped), anything else closes.
+  | { type: "doc"; mapping: Transaction["mapping"] };
+
+const CLOSED: LinkUiState = { mode: "closed" };
+
+function mapHit(hit: LinkHit, mapping: Transaction["mapping"]): LinkHit {
+  if (hit.kind === "wiki") return { ...hit, pos: mapping.map(hit.pos, 1) };
+  const from = mapping.map(hit.from, 1);
+  return { ...hit, from, to: Math.max(from, mapping.map(hit.to, -1)) };
+}
+
+export function transition(state: LinkUiState, event: LinkEvent): LinkUiState {
+  switch (event.type) {
+    case "close":
+      return state.mode === "closed" ? state : CLOSED;
+    case "hover":
+      if (state.mode !== "closed" && state.mode !== "hover") return state;
+      return { mode: "hover", hit: event.hit, anchor: event.anchor };
+    case "unhover":
+      return state.mode === "hover" ? CLOSED : state;
+    case "menu":
+      return { mode: "menu", hit: event.hit, anchor: event.anchor, focus: event.focus };
+    case "selection":
+      if (state.mode === "edit") return state;
+      if (!event.hit) return state.mode === "menu" ? CLOSED : state;
+      if (state.mode === "menu" && sameHit(state.hit, event.hit)) return state;
+      return { mode: "menu", hit: event.hit, anchor: event.anchor, focus: false };
+    case "edit":
+      return { mode: "edit", hit: event.hit, from: event.from, to: event.to, text: event.text };
+    case "doc": {
+      if (state.mode !== "edit") return state.mode === "closed" ? state : CLOSED;
+      const from = event.mapping.map(state.from, 1);
+      return {
+        ...state,
+        hit: state.hit ? mapHit(state.hit, event.mapping) : null,
+        from,
+        to: Math.max(from, event.mapping.map(state.to, -1)),
+      };
+    }
+  }
+}
+
 export type LinkHandlers = {
   follow: (hit: LinkHit, gesture: OpenGesture) => void;
 };
 
 export type LinkStore = {
   get: () => LinkUiState;
-  set: (state: LinkUiState) => void;
+  dispatch: (event: LinkEvent) => void;
   subscribe: (listener: () => void) => () => void;
   // Unresolved targets (link keys) of this document.
   unresolved: Set<string>;
@@ -54,7 +105,9 @@ export function createLinkStore(onUnresolved: () => void): LinkStore {
   const listeners = new Set<() => void>();
   const store: LinkStore = {
     get: () => state,
-    set(next) {
+    dispatch(event) {
+      const next = transition(state, event);
+      if (next === state) return;
       state = next;
       for (const l of [...listeners]) l();
     },
@@ -188,15 +241,9 @@ function sameHit(a: LinkHit, b: LinkHit) {
 // Shows the menu of the link the selection is in, or closes it. A hover preview stays until the
 // pointer leaves.
 function menuForSelection(editor: Editor, store: LinkStore) {
-  const state = store.get();
-  if (state.mode === "edit") return;
+  if (store.get().mode === "edit") return;
   const hit = hitAtSelection(editor);
-  if (!hit) {
-    if (state.mode === "menu") store.set({ mode: "closed" });
-    return;
-  }
-  if (state.mode === "menu" && sameHit(state.hit, hit)) return;
-  store.set({ mode: "menu", hit, anchor: anchorFor(editor, hit), focus: false });
+  store.dispatch({ type: "selection", hit, anchor: hit ? anchorFor(editor, hit) : null });
 }
 
 function isModClick(event: MouseEvent) {
@@ -303,13 +350,8 @@ export const LinkInteractions = Extension.create({
   onTransaction({ transaction }) {
     const store = (this.storage as { store: LinkStore | null }).store;
     if (!store) return;
-    const state = store.get();
-    if (state.mode === "edit") return;
-    if (transaction.docChanged) {
-      if (state.mode !== "closed") store.set({ mode: "closed" });
-      return;
-    }
-    if (transaction.selectionSet) menuForSelection(this.editor, store);
+    if (transaction.docChanged) store.dispatch({ type: "doc", mapping: transaction.mapping });
+    else if (transaction.selectionSet) menuForSelection(this.editor, store);
   },
 
   addKeyboardShortcuts() {
@@ -324,18 +366,18 @@ export const LinkInteractions = Extension.create({
         // A bare caret (in a link or not) leaves Mod-k to the command palette; close the menu or
         // preview so it does not sit over the palette.
         if (empty) {
-          if (store().get().mode !== "closed") store().set({ mode: "closed" });
+          store().dispatch({ type: "close" });
           return false;
         }
         const hit = hitAtSelection(editor);
         if (hit) {
           const anchor = anchorFor(editor, hit);
-          store().set({ mode: "menu", hit, anchor, focus: true });
+          store().dispatch({ type: "menu", hit, anchor, focus: true });
           return true;
         }
         if (editor.isEditable) {
-          store().set({
-            mode: "edit",
+          store().dispatch({
+            type: "edit",
             hit: null,
             from,
             to,
@@ -347,7 +389,7 @@ export const LinkInteractions = Extension.create({
       },
       Escape: () => {
         if (store().get().mode === "closed") return false;
-        store().set({ mode: "closed" });
+        store().dispatch({ type: "close" });
         return true;
       },
     };
@@ -357,7 +399,7 @@ export const LinkInteractions = Extension.create({
     const editor = this.editor;
     const store = () => linkStoreOf(editor);
     const follow = (hit: LinkHit, event: MouseEvent) => {
-      store().set({ mode: "closed" });
+      store().dispatch({ type: "close" });
       store().handlers?.follow(hit, {
         metaKey: event.metaKey,
         ctrlKey: event.ctrlKey,

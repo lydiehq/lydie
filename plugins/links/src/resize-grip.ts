@@ -59,11 +59,16 @@ export function resizeGrip(frame: HTMLElement, options: GripOptions): HTMLElemen
       drag.show(size);
       grip.dataset.size = String(size);
     };
+    let done = false;
     const end = (keep: boolean) => {
+      if (done) return;
+      done = true;
       grip.removeEventListener("pointermove", move);
       grip.removeEventListener("pointerup", up);
       grip.removeEventListener("pointercancel", cancel);
       document.removeEventListener("keydown", key, true);
+      // Fired at the document when the grip is removed mid-drag (the editor redrew the embed).
+      document.removeEventListener("lostpointercapture", lost, true);
       delete frame.dataset.resizing;
       delete grip.dataset.size;
       if (keep && size !== null) commit(size);
@@ -72,14 +77,19 @@ export function resizeGrip(frame: HTMLElement, options: GripOptions): HTMLElemen
     const up = () => end(true);
     const cancel = () => end(false);
     const key = (event: KeyboardEvent) => {
+      if (!grip.isConnected) return end(false);
       if (event.key !== "Escape") return;
       swallow(event);
       end(false);
+    };
+    const lost = (event: PointerEvent) => {
+      if (event.pointerId === down.pointerId) end(false);
     };
     grip.addEventListener("pointermove", move);
     grip.addEventListener("pointerup", up);
     grip.addEventListener("pointercancel", cancel);
     document.addEventListener("keydown", key, true);
+    document.addEventListener("lostpointercapture", lost, true);
   });
 
   frame.append(grip);
