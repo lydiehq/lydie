@@ -28,6 +28,7 @@ export function fakeDirectoryHandle(options: { move?: boolean } = {}): FakeDirec
   const withMove = options.move !== false;
   // Where each node sits, so a handle keeps working after its entry moved.
   const parents = new Map<Node, { dir: DirNode; name: string }>();
+  const nodes = new WeakMap<FileHandle | DirectoryHandle, Node>();
 
   function locate(node: Node): { dir: DirNode; name: string } {
     const at = parents.get(node);
@@ -68,6 +69,7 @@ export function fakeDirectoryHandle(options: { move?: boolean } = {}): FakeDirec
           arrayBuffer: async () => bytes.buffer as ArrayBuffer,
         };
       },
+      isSameEntry: async (other) => nodes.get(other) === node,
       async createWritable(): Promise<WritableFile> {
         locate(node);
         const parts: Uint8Array[] = [];
@@ -99,6 +101,7 @@ export function fakeDirectoryHandle(options: { move?: boolean } = {}): FakeDirec
     if (withMove) {
       handle.move = async (parent, name) => moveTo(node, dirOf(parent), name);
     }
+    nodes.set(handle, node);
     return handle;
   }
 
@@ -148,6 +151,7 @@ export function fakeDirectoryHandle(options: { move?: boolean } = {}): FakeDirec
         }
         node.children.delete(child);
       },
+      isSameEntry: async (other) => nodes.get(other) === node,
       async *entries() {
         live();
         for (const [child, found] of [...node.children]) {
@@ -159,6 +163,7 @@ export function fakeDirectoryHandle(options: { move?: boolean } = {}): FakeDirec
       handle.move = async (parent, newName) => moveTo(node, dirOf(parent), newName);
     }
     dirs.set(handle, node);
+    nodes.set(handle, node);
     return handle;
   }
 
