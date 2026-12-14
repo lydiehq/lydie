@@ -3,7 +3,7 @@
 // width and no more: the ones that do not fit go under "N more…". A view's menu has no button of
 // its own (one appearing on the open tab shifted the bar): it opens on right-click, on a click on
 // the open tab, and with Shift+F10 or the menu key.
-import { useApp, useOps } from "@lydie/plugin-api";
+import { useApp, useInlineEdit, useOps } from "@lydie/plugin-api";
 import { VIEW_ICONS, VIEW_LABELS, VIEW_TYPES } from "@lydie/plugin-api/databases";
 import type { DatabaseDefinition, DatabaseView, ViewType } from "@lydie/plugin-api/databases";
 import { AddRegular, buttonStyles, TextField } from "@lydie/plugin-api/ui";
@@ -53,8 +53,8 @@ export function ViewTabs({
   const app = useApp();
   const views = definition.views;
   const { rootRef, measureRef, addRef, hiddenIds } = useTabFit(views, activeId);
-  // The open menu and the name typed in it, saved as the menu closes.
-  const [menu, setMenu] = useState<{ id: string; name: string } | null>(null);
+  // The view whose menu is open; the name typed in it is saved as the menu closes.
+  const [menuId, setMenuId] = useState<string | null>(null);
   const menuAnchor = useRef<HTMLElement | null>(null);
   const [dropBefore, setDropBefore] = useDragState<string>();
   const databaseId = definition.database.id;
@@ -85,18 +85,28 @@ export function ViewTabs({
       .catch(fail("Could not move the view"));
   };
 
+  const menuView = menuId ? views.find((v) => v.id === menuId) : undefined;
+  const name = useInlineEdit({
+    value: menuView?.name ?? "",
+    commit: (draft) => {
+      const next = draft.trim();
+      if (menuView && next && next !== menuView.name)
+        return ops.database
+          .renameView({ id: menuView.id, name: next })
+          .catch(fail("Could not rename"));
+    },
+  });
   const openMenu = (view: DatabaseView, anchor: HTMLElement) => {
     menuAnchor.current = anchor;
-    setMenu({ id: view.id, name: view.name });
+    setMenuId(view.id);
+    name.start(view.name);
   };
-  const menuView = menu ? views.find((v) => v.id === menu.id) : undefined;
+  // Resolves once the name typed in the menu is saved, so what follows starts from it.
   const closeMenu = () => {
-    if (!menu) return;
-    const name = menu.name.trim();
-    setMenu(null);
+    const renamed = name.finish();
+    setMenuId(null);
     menuAnchor.current?.focus();
-    if (menuView && name && name !== menuView.name)
-      void ops.database.renameView({ id: menuView.id, name }).catch(fail("Could not rename"));
+    return renamed;
   };
 
   const shown = views.filter((v) => !hiddenIds.includes(v.id));
@@ -126,7 +136,7 @@ export function ViewTabs({
               role="tab"
               aria-selected={current}
               aria-haspopup={current ? "dialog" : undefined}
-              aria-expanded={current ? menu?.id === view.id : undefined}
+              aria-expanded={current ? menuId === view.id : undefined}
               data-view-id={view.id}
               data-current={current || undefined}
               // The open view always shows, so on a bar too narrow even for it alone it is the
@@ -211,37 +221,38 @@ export function ViewTabs({
           <span className={moreClass}>{views.length} more…</span>
         </div>
       </div>
-      {menu && menuView && (
+      {menuView && (
         <AnchoredPopover
           anchor={menuAnchor}
           label={`View options for ${menuView.name}`}
-          onClose={closeMenu}
+          onClose={() => void closeMenu()}
         >
           <ViewMenu
             view={menuView}
-            name={menu.name}
-            onName={(name) => setMenu({ ...menu, name })}
-            onDone={closeMenu}
+            name={name.draft}
+            onName={name.setDraft}
+            onDone={() => void closeMenu()}
             canDelete={views.length > 1}
             onDuplicate={() => {
-              closeMenu();
-              void ops.database
-                .duplicateView({ id: menuView.id })
+              const id = menuView.id;
+              void closeMenu()
+                .then(() => ops.database.duplicateView({ id }))
                 .then((copy) => onSelect(copy.id))
                 .catch(fail("Could not duplicate"));
             }}
             onExport={() => {
-              closeMenu();
+              void closeMenu();
               void onExport(menuView);
             }}
             onType={(type) => {
-              closeMenu();
+              void closeMenu();
               void ops.database
                 .updateView({ id: menuView.id, type, config: {} })
                 .catch(fail("Could not change the view type"));
             }}
             onDelete={() => {
-              setMenu(null);
+              name.cancel();
+              setMenuId(null);
               // The open view goes to its neighbour (the next one, or the one before the last)
               // first, so the screen never shows a view that is gone.
               if (menuView.id === activeId) {

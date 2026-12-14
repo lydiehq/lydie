@@ -1,6 +1,14 @@
 // A property's settings (from a column header or a card): name, type with its configuration
 // (options, relation target, rollup, formula, number format), and the view actions on it.
-import { useApp, useOps, useQuery, useQuerySelect, useTab, useWorkspace } from "@lydie/plugin-api";
+import {
+  useApp,
+  useInlineEdit,
+  useOps,
+  useQuery,
+  useQuerySelect,
+  useTab,
+  useWorkspace,
+} from "@lydie/plugin-api";
 import {
   ADDABLE_TYPES,
   formatsNumbers,
@@ -136,28 +144,33 @@ export function PropertyMenu({
   const ops = useOps();
   const app = useApp();
   const { definition, view, updateView } = useViewContext();
-  const [name, setName] = useState(property.name);
   const isTitle = property.type === "title";
   const fail = (title: string) => notifyError(app, title);
-  const rename = () => {
-    const next = name.trim();
-    if (next && next !== property.name)
-      void ops.database
-        .renameProperty({ id: property.id, name: next })
-        .catch(fail("Could not rename"));
-  };
+  const name = useInlineEdit({
+    value: property.name,
+    commit: (draft) => {
+      const next = draft.trim();
+      if (next && next !== property.name)
+        return ops.database
+          .renameProperty({ id: property.id, name: next })
+          .catch(fail("Could not rename"));
+    },
+  });
   const columns = allColumns(definition, view);
   return (
     <div className="flex w-72 flex-col" data-testid="property-menu">
       <div className="p-2">
         <TextField
           aria-label="Property name"
-          value={name}
-          onChange={setName}
-          onBlur={rename}
+          value={name.draft}
+          onChange={(text) => {
+            if (!name.editing) name.start();
+            name.setDraft(text);
+          }}
+          onBlur={() => void name.finish()}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
-              rename();
+              void name.finish();
               close();
             }
           }}
@@ -418,28 +431,30 @@ function PrefixInput({
   onInvalid: () => void;
 }) {
   const saved = property.config.prefix ?? "";
-  const [text, setText] = useState(saved);
-  const commit = () => {
-    const prefix = text.trim();
-    if (prefix === saved) return;
-    if (prefix !== "" && !/^[A-Za-z][A-Za-z0-9]{0,15}$/.test(prefix)) {
-      setText(saved);
-      return onInvalid();
-    }
-    const config: PropertyConfig = { ...property.config, prefix };
-    if (!prefix) delete config.prefix;
-    onSave(config);
-  };
+  const text = useInlineEdit({
+    value: saved,
+    commit: (draft) => {
+      const prefix = draft.trim();
+      if (prefix === saved) return;
+      if (prefix !== "" && !/^[A-Za-z][A-Za-z0-9]{0,15}$/.test(prefix)) return onInvalid();
+      const config: PropertyConfig = { ...property.config, prefix };
+      if (!prefix) delete config.prefix;
+      onSave(config);
+    },
+  });
   return (
     <TextField
       label="Prefix"
-      value={text}
+      value={text.draft}
       placeholder="e.g. LYD"
       maxLength={16}
-      onChange={setText}
-      onBlur={commit}
+      onChange={(next) => {
+        if (!text.editing) text.start();
+        text.setDraft(next);
+      }}
+      onBlur={() => void text.finish()}
       onKeyDown={(event) => {
-        if (event.key === "Enter") commit();
+        if (event.key === "Enter") void text.finish();
       }}
     />
   );

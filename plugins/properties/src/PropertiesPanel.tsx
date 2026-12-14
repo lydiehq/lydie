@@ -7,6 +7,7 @@ import {
   useApp,
   useConnectedPage,
   useDeviceSetting,
+  useInlineEdit,
   useOps,
   useQuery,
   userPropertyEntries,
@@ -440,24 +441,31 @@ function DatabasePropertyMenu({
   close: () => void;
 }) {
   const ops = useOps();
-  const [name, setName] = useState(property.name);
-  const rename = () => {
-    const next = name.trim();
-    if (next && next !== property.name)
-      void ops.database.renameProperty({ id: property.id, name: next });
-  };
+  const app = useApp();
+  const fail = notifyFailure(app);
+  const name = useInlineEdit({
+    value: property.name,
+    commit: (draft) => {
+      const next = draft.trim();
+      if (next && next !== property.name)
+        return ops.database.renameProperty({ id: property.id, name: next }).catch(fail);
+    },
+  });
   return (
     <div className="flex w-72 flex-col">
       <TextField
         aria-label="Property name"
-        value={name}
-        onChange={setName}
-        onBlur={rename}
+        value={name.draft}
+        onChange={(text) => {
+          if (!name.editing) name.start();
+          name.setDraft(text);
+        }}
+        onBlur={() => void name.finish()}
         onKeyDown={(event) => {
           // react-aria stops key events by default; Escape still has to reach the popover.
           event.continuePropagation();
           if (event.key === "Enter") {
-            rename();
+            void name.finish();
             close();
           }
         }}
@@ -479,7 +487,7 @@ function DatabasePropertyMenu({
         onPick={(type) => {
           close();
           if (type !== property.type)
-            void ops.database.changePropertyType({ id: property.id, type });
+            void ops.database.changePropertyType({ id: property.id, type }).catch(fail);
         }}
       />
       <MenuSeparator />
@@ -488,7 +496,7 @@ function DatabasePropertyMenu({
         danger
         onPress={() => {
           close();
-          void ops.database.deleteProperty({ id: property.id });
+          void ops.database.deleteProperty({ id: property.id }).catch(fail);
         }}
       >
         Delete property
@@ -685,26 +693,32 @@ function PagePropertyMenu({
   onType: (type: PropertyType) => void;
   onRemove: () => void;
 }) {
-  const [name, setName] = useState(property.name);
-  const clash = name.trim() !== property.name && keys.includes(name.trim());
-  const rename = () => {
-    const next = name.trim();
-    if (next && next !== property.name && !clash) onRename(next);
-  };
+  const clashes = (draft: string) => draft.trim() !== property.name && keys.includes(draft.trim());
+  const name = useInlineEdit({
+    value: property.name,
+    commit: (draft) => {
+      const next = draft.trim();
+      if (next && next !== property.name && !clashes(draft)) onRename(next);
+    },
+  });
+  const clash = clashes(name.draft);
   return (
     <div className="flex w-72 flex-col">
       <TextField
         aria-label="Property name"
         isInvalid={clash}
         errorMessage="A property with that name exists."
-        value={name}
-        onChange={setName}
-        onBlur={rename}
+        value={name.draft}
+        onChange={(text) => {
+          if (!name.editing) name.start();
+          name.setDraft(text);
+        }}
+        onBlur={() => void name.finish()}
         onKeyDown={(event) => {
           // react-aria stops key events by default; Escape still has to reach the popover.
           event.continuePropagation();
           if (event.key === "Enter") {
-            rename();
+            void name.finish();
             close();
           }
         }}
