@@ -809,14 +809,22 @@ export const githubConnector: Connector<Settings, Config> = {
       async propose(item, info) {
         const ref = `lydie/${slugify(item.rendered.key.replace(/\.[a-z]+$/, ""))}`;
         await git(["checkout", "-q", "-B", ref]);
+        let failure: { error: unknown } | null = null;
         try {
           const paths = await writeFiles(item);
           await git(["add", "--sparse", "--", ...paths]);
           await commitAndPush(`${info.title}\n\n${info.body}`, ref, true);
-        } finally {
-          await git(["checkout", "-q", branch]);
-          if (head) await git(["reset", "-q", "--hard", head]);
+        } catch (error) {
+          failure = { error };
         }
+        // Back to the branch even after a failure, whose error is the one worth reporting.
+        try {
+          await git(["checkout", "-q", "-f", branch]);
+          if (head) await git(["reset", "-q", "--hard", head]);
+        } catch (error) {
+          failure ??= { error };
+        }
+        if (failure) throw failure.error;
         if (!ctx.settings.repository) return { url: ref, ref };
         const [owner] = ctx.settings.repository.split("/");
         const open = await githubApi<Array<{ html_url: string }>>(
