@@ -517,20 +517,21 @@
   }
 
   /* The header row's background follows the rounded top; the corners are a pixel tighter than the
-     table's so they sit inside its border. */
-  table:not([data-editor-widget-table]) tr:first-child > :first-child {
+     table's so they sit inside its border. Named as cells: a rule ending in a bare :last-child
+     restyles the whole editor whenever something is added beside it. */
+  table:not([data-editor-widget-table]) tr:first-child > :is(th, td):first-child {
     border-start-start-radius: calc(var(--table-radius) - 1px);
   }
 
-  table:not([data-editor-widget-table]) tr:first-child > :last-child {
+  table:not([data-editor-widget-table]) tr:first-child > :is(th, td):last-child {
     border-start-end-radius: calc(var(--table-radius) - 1px);
   }
 
-  table:not([data-editor-widget-table]) tr:last-child > :first-child {
+  table:not([data-editor-widget-table]) tr:last-child > :is(th, td):first-child {
     border-end-start-radius: calc(var(--table-radius) - 1px);
   }
 
-  table:not([data-editor-widget-table]) tr:last-child > :last-child {
+  table:not([data-editor-widget-table]) tr:last-child > :is(th, td):last-child {
     border-end-end-radius: calc(var(--table-radius) - 1px);
   }
 
