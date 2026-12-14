@@ -18,10 +18,6 @@ export function isUuid(value: unknown): value is string {
   return typeof value === "string" && UUID.test(value);
 }
 
-export function isUlid(value: unknown): value is string {
-  return typeof value === "string" && ULID.test(value);
-}
-
 export function uuidFromBits(bits: bigint): string {
   const hex = (bits & ((1n << 128n) - 1n)).toString(16).padStart(32, "0");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;

@@ -16,7 +16,7 @@ export type ImageSource =
 
 // What an image address is; null for any other scheme. A bare file name is the caller's to look up
 // among the attachments first.
-export function imageSourceOf(src: string): ImageSource | null {
+function imageSourceOf(src: string): ImageSource | null {
   const text = src.trim();
   if (isUuid(text as unknown)) return { kind: "attachment", id: text };
   const id = attachmentIdIn(text);

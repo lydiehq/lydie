@@ -1,15 +1,7 @@
 // React bindings for plugins. The host provides the values; plugins only call the hooks.
 import type { TabState, WorkspaceRow } from "@lydie/contract";
 import { ImageLoaderContext } from "@lydie/ui";
-import {
-  createContext,
-  use,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useSyncExternalStore,
-} from "react";
+import { createContext, use, useEffect, useRef, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 
@@ -17,7 +9,6 @@ import type {
   Backend,
   BackendOps,
   BackendStatus,
-  HistoryState,
   LiveHandle,
   LiveParams,
   LiveQueryName,
@@ -175,59 +166,25 @@ export function useOps(): BackendOps {
   const backend = useBackend();
   const host = use(HostContext);
   const tabId = useTab()?.id ?? null;
-  return useMemo(() => {
-    const scope = () => tabId ?? host?.app.historyScope() ?? "default";
-    const namespaces = new Map<string, unknown>();
-    const call = (ns: string, method: string) => (input: unknown, opOptions?: OperationOptions) =>
-      backend.execute(`${ns}.${method}` as never, input as never, {
-        scope: scope(),
-        ...opOptions,
-      });
-    return new Proxy({} as BackendOps, {
-      get(_, ns) {
-        if (typeof ns !== "string") return undefined;
-        if (!namespaces.has(ns)) {
-          namespaces.set(
-            ns,
-            new Proxy({}, { get: (_t, m) => (typeof m === "string" ? call(ns, m) : undefined) }),
-          );
-        }
-        return namespaces.get(ns);
-      },
+  const scope = () => tabId ?? host?.app.historyScope() ?? "default";
+  const namespaces = new Map<string, unknown>();
+  const call = (ns: string, method: string) => (input: unknown, opOptions?: OperationOptions) =>
+    backend.execute(`${ns}.${method}` as never, input as never, {
+      scope: scope(),
+      ...opOptions,
     });
-  }, [backend, host, tabId]);
-}
-
-const EMPTY_HISTORY: HistoryState = {
-  canUndo: false,
-  canRedo: false,
-  undoLabel: null,
-  redoLabel: null,
-};
-
-export function useHistory(scope?: string) {
-  const backend = useBackend();
-  const host = use(HostContext);
-  const tab = useTab();
-  const resolved = scope ?? tab?.id ?? host?.app.historyScope() ?? "default";
-  const subscribe = useCallback(
-    (listener: () => void) =>
-      backend.history.subscribe((changed) => {
-        if (changed === resolved) listener();
-      }),
-    [backend, resolved],
-  );
-  const state = useSyncExternalStore(
-    subscribe,
-    () => backend.history.state(resolved) ?? EMPTY_HISTORY,
-    () => EMPTY_HISTORY,
-  );
-  return {
-    ...state,
-    scope: resolved,
-    undo: () => backend.history.undo(resolved),
-    redo: () => backend.history.redo(resolved),
-  };
+  return new Proxy({} as BackendOps, {
+    get(_, ns) {
+      if (typeof ns !== "string") return undefined;
+      if (!namespaces.has(ns)) {
+        namespaces.set(
+          ns,
+          new Proxy({}, { get: (_t, m) => (typeof m === "string" ? call(ns, m) : undefined) }),
+        );
+      }
+      return namespaces.get(ns);
+    },
+  });
 }
 
 // The document tree another plugin registered (`documentTree`), or nothing without one.
@@ -275,21 +232,16 @@ export function useTabState<T>(key: string, initial: T): [T, (value: T) => void]
   const host = useHost();
   const tab = useTab();
   const tabId = tab?.id ?? null;
-  const subscribe = useCallback(
-    (listener: () => void) => (tabId ? host.tabs.subscribe(tabId, listener) : () => {}),
-    [host, tabId],
-  );
+  const subscribe = (listener: () => void) =>
+    tabId ? host.tabs.subscribe(tabId, listener) : () => {};
   const getValue = () => {
     if (!tabId) return undefined;
     return host.tabs.get(tabId)?.state[key] as T | undefined;
   };
   const stored = useSyncExternalStore(subscribe, getValue, getValue);
-  const set = useCallback(
-    (value: T) => {
-      if (tabId) host.tabs.setState(tabId, { [key]: value as unknown });
-    },
-    [host, tabId, key],
-  );
+  const set = (value: T) => {
+    if (tabId) host.tabs.setState(tabId, { [key]: value as unknown });
+  };
   return [stored === undefined ? initial : stored, set];
 }
 
@@ -305,12 +257,9 @@ export function useSetTabTint(): (tint: TabTint | null) => void {
     },
     [host, tabId],
   );
-  return useCallback(
-    (tint: TabTint | null) => {
-      if (tabId) host.tabs.setTint?.(tabId, tint);
-    },
-    [host, tabId],
-  );
+  return (tint: TabTint | null) => {
+    if (tabId) host.tabs.setTint?.(tabId, tint);
+  };
 }
 
 // Reads the tab's state bag once, without subscribing (for restoring on mount). A tab outside the
@@ -331,20 +280,17 @@ export function useTabStateSnapshot(): (key: string) => unknown {
 export function useShortcut(commandId: string): string[][] | null {
   const host = useHost();
   const { app } = host;
-  const subscribe = useCallback(
-    (listener: () => void) => {
-      const offKeymap = app.keymap.subscribe(listener);
-      const offCommands = host.contributions.subscribe("command", listener);
-      return () => {
-        offKeymap();
-        offCommands();
-      };
-    },
-    [app, host],
-  );
+  const subscribe = (listener: () => void) => {
+    const offKeymap = app.keymap.subscribe(listener);
+    const offCommands = host.contributions.subscribe("command", listener);
+    return () => {
+      offKeymap();
+      offCommands();
+    };
+  };
   const get = () => app.keybindings(commandId)[0] ?? null;
   const binding = useSyncExternalStore(subscribe, get, get);
-  return useMemo(() => (binding ? app.keyCaps(binding) : null), [app, binding]);
+  return binding ? app.keyCaps(binding) : null;
 }
 
 // The focused tab (active tab of the active group); re-renders when it or its route changes.
@@ -367,20 +313,17 @@ export function useObservable<T>(observable: Observable<T> | null | undefined): 
 // here or in another window of this device.
 export function useDeviceSetting<T>(key: string, initial: T): [T, (value: T) => void] {
   const app = useApp();
-  const subscribe = useCallback(
-    (listener: () => void) => app.storage.subscribe?.(key, listener) ?? (() => {}),
-    [app, key],
-  );
+  const subscribe = (listener: () => void) => app.storage.subscribe?.(key, listener) ?? (() => {});
   // Storage parses on every read: keep one object per stored value, for useSyncExternalStore.
   const cache = useRef<{ json: string; value: T | null } | null>(null);
-  const read = useCallback(() => {
+  const read = () => {
     const value = app.storage.get<T>(key);
     const json = JSON.stringify(value);
     if (cache.current?.json !== json) cache.current = { json, value };
     return cache.current.value;
-  }, [app, key]);
+  };
   const stored = useSyncExternalStore(subscribe, read, read);
-  const set = useCallback((value: T) => app.storage.set(key, value), [app, key]);
+  const set = (value: T) => app.storage.set(key, value);
   return [stored ?? initial, set];
 }
 
@@ -388,10 +331,7 @@ export function useDeviceSetting<T>(key: string, initial: T): [T, (value: T) => 
 
 export function useContributions<K extends ContributionKind>(kind: K): readonly Contributed<K>[] {
   const host = useHost();
-  const subscribe = useCallback(
-    (listener: () => void) => host.contributions.subscribe(kind, listener),
-    [host, kind],
-  );
+  const subscribe = (listener: () => void) => host.contributions.subscribe(kind, listener);
   const get = () => host.contributions.list(kind);
   return useSyncExternalStore(subscribe, get, get);
 }

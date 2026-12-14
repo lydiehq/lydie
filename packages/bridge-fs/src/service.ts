@@ -89,7 +89,7 @@ export type McpStatus = {
   running: boolean;
   // http://127.0.0.1:<port>/mcp while running.
   url: string | null;
-  // Where the bearer token is stored (inside the vault's `.lydie/`).
+  // Where the bearer token is stored (the user's data folder, not the vault).
   tokenPath: string | null;
   error: string | null;
 };

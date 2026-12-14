@@ -19,7 +19,7 @@ export type ImportEntriesOptions = {
 };
 
 // `.obsidian`, `.git`, `.DS_Store`, macOS's resource forks.
-export const isHiddenPath = (path: string) =>
+const isHiddenPath = (path: string) =>
   path.startsWith("__MACOSX/") || path.split("/").some((part) => part.startsWith("."));
 
 async function addZip(

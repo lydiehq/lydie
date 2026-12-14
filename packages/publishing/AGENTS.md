@@ -7,8 +7,7 @@ noticed, and conflicts become diverged items instead of overwrites. A host provi
 the documents, the credentials and the scheduling: the hosted core over Postgres, a folder
 workspace over its own files.
 
-The hosted core is the first host. `@lydie/publishing/memory` is a host in memory, for tests and
-for running the engine without storage.
+The hosted core is the first host. `src/memory.ts` is a host in memory, for the engine's tests.
 
 Licence: AGPL-3.0-only.
 
@@ -57,7 +56,7 @@ RunOutcome                                       // { status: RunStatus | "retry
 backoffMs(attempt, retryAfterMs, baseMs, random?)
 ```
 
-`src/memory.ts` (`@lydie/publishing/memory`):
+`src/memory.ts` (not exported; `engine.test.ts` imports it):
 
 ```ts
 createMemoryHost({ connectors, clock?, ids?, random?, policy?, fetch?, linkBase? }): MemoryHost

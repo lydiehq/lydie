@@ -20,7 +20,6 @@ export const trashList = defineQuery({
     none: "list_activity shows what was deleted and when; restore_doc brings a document back.",
   },
   cli: { command: ["trash", "ls"], args: ["workspaceId"] },
-  ui: { commandPalette: { title: "Open trash", group: "Navigation" } },
 });
 
 export const trashEmpty = defineOperation({

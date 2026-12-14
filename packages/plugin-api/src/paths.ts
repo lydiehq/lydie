@@ -35,15 +35,6 @@ export async function resolvePath(
   return { id, missing: [] };
 }
 
-// The document at the path, or null when some part of it does not exist.
-export async function findByPath(
-  app: Pick<AppApi, "backend" | "workspace">,
-  path: string,
-): Promise<string | null> {
-  const match = await resolvePath(app, path);
-  return match.missing.length ? null : match.id;
-}
-
 // Creates what `resolvePath` found missing (inside a transaction); returns the path's document.
 export async function createMissing(
   ops: TransactionOps,
