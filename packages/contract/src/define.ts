@@ -74,7 +74,6 @@ type CommonFields<Id extends string, I extends z.ZodType, O extends z.ZodType> =
   rest?: RestProjection;
   mcp?: McpProjection;
   cli?: CliProjection;
-  ui?: UiProjection;
   // Top-level input keys that hold a secret (a token, a password, credentials). Every copy of the
   // input that is kept or sent on (the operation log, the history journal) has them replaced by
   // `redactInput`. Required for keys named like one (SECRET_KEY), unless allow-listed in a test.
@@ -95,6 +94,8 @@ export type OperationConfig<
 > = CommonFields<Id, I, O> & {
   destructive: boolean;
   idempotent: boolean;
+  // Offered in the command palette when no plugin command performs it (`CommandDef.operation`).
+  ui?: UiProjection;
   // Required for every operation in the registry (the parity test enforces it). Optional in the
   // type only so operations defined elsewhere (the core's) keep compiling until they declare it.
   undo?: UndoSpec;
@@ -119,6 +120,7 @@ export type OperationDef<
   K extends OperationKind = OperationKind,
 > = CommonFields<Id, I, O> & {
   kind: K;
+  ui?: UiProjection;
   destructive: boolean;
   idempotent: boolean;
   readOnly: boolean;

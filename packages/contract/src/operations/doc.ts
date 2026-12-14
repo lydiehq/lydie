@@ -68,7 +68,6 @@ export const docCreate = defineOperation({
   rest: { method: "POST", path: "/documents" },
   mcp: { name: "create_doc", title: "Create document" },
   cli: { command: ["doc", "create"], args: ["title"] },
-  ui: { commandPalette: { title: "New document", group: "Document" } },
 });
 
 export const docRename = defineOperation({
@@ -394,7 +393,6 @@ export const docSearch = defineQuery({
   rest: { method: "GET", path: "/workspaces/{workspaceId}/search" },
   mcp: { name: "search", title: "Search documents", outputSchema: true },
   cli: { command: ["search"], args: ["workspaceId", "query"] },
-  ui: { commandPalette: { title: "Search", group: "Navigation" } },
 });
 
 export const docBacklinks = defineQuery({

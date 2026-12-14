@@ -47,7 +47,7 @@ defineOperation({ id, summary, description?, input, output, scopes, destructive,
   composite?: boolean,                     // runs other ops via ctx.exec; only those are logged
   emits?, rest?, mcp?, cli?, ui?, internal?,
   secrets?: string[] }): OperationDef<Id, I, O, "mutation">   // top-level input keys; see Rules
-defineQuery({ id, summary, description?, input, output, scopes, rest?, mcp?, cli?, ui?, internal? })
+defineQuery({ id, summary, description?, input, output, scopes, rest?, mcp?, cli?, internal? })
   : OperationDef<Id, I, O, "query">       // readOnly, idempotent, undo null, never logged
 mcp: { name, title, outputSchema?, destructive?, openWorld? } | { none: reason }   // McpToolSpec | McpNone
 mcpToolOf(op): McpToolSpec | null         // the operation's tool, or null

@@ -1,5 +1,5 @@
-// An in-memory PublishingHost, for tests and for running the engine without a database. Every
-// value goes in and out as a copy, as it would through storage. Not optimised.
+// An in-memory PublishingHost, for the engine's tests. Every value goes in and out as a copy, as
+// it would through storage. Not optimised.
 import type { AnyConnector, AssetRef, ConnectorContext, Credentials } from "@lydie/connectors-sdk";
 import { merge3 } from "@lydie/markdown";
 import { type Clock, type Ids, uuid } from "@lydie/runtime";

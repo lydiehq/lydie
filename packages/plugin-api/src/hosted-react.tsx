@@ -1,12 +1,5 @@
 import { collaborationLoaded, loadCollaboration } from "@lydie/editor";
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { HostedInput, HostedOperationId, HostedOutput } from "./hosted-operations.ts";
 import type { AccountApi, AccountState, CollabSession, Observable } from "./hosted.ts";
@@ -116,7 +109,7 @@ export function useHostedQuery<K extends HostedOperationId>(
   useLayoutEffect(() => {
     latest.current = input;
   });
-  const load = useCallback(async () => {
+  const load = async () => {
     const current = latest.current;
     if (!api || current === null || key === null) return;
     setState((s) => ({ ...s, isLoading: true }));
@@ -128,7 +121,7 @@ export function useHostedQuery<K extends HostedOperationId>(
       const error = caught instanceof Error ? caught : new Error(String(caught));
       setState((s) => (s.key === key ? { ...s, error, isLoading: false } : s));
     }
-  }, [api, id, key]);
+  };
   useEffect(() => {
     setState({
       key,

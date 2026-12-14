@@ -1,4 +1,4 @@
-import { attachmentIdIn } from "@lydie/contract";
+import { attachmentIdIn, slugify } from "@lydie/contract";
 import {
   extract,
   imageWidthOf,
@@ -16,18 +16,7 @@ import type { RenderHelpers, SourceDocument } from "./types";
 // of the source, so remote edits can be mapped back) and → safe HTML for CMSs. Pure, like
 // types.ts.
 
-export function slugify(text: string): string {
-  const slug = text
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/['’]/g, "")
-    .replace(/[^\p{L}\p{N}]+/gu, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 80)
-    .replace(/-+$/, "");
-  return slug || "untitled";
-}
+export { slugify };
 
 export function frontmatter(fields: Record<string, unknown>): string {
   const clean = Object.fromEntries(

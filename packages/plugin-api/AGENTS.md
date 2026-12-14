@@ -211,7 +211,7 @@ useBackend, useApp, useWorkspace, useWorkspaceDetails() (the `workspace.get` row
 loaded, which the host does before the first paint), useWorkspaceName() ("" until then),
 useWorkspaceImage() (null: the generated picture), useQuery(name, params | null),
 useQuerySelect(name, params, select),
-useOps() (records on the tab's / active tab's undo scope), useHistory(scope?), useStatus(),
+useOps() (records on the tab's / active tab's undo scope), useStatus(),
 <Portal container> (render into another element; plugins do not import react-dom),
 useTab(), useActiveTab(), useTabState(key, initial) (the tab's persisted state bag),
 useTabStateSnapshot(), useContributions(kind), <DocumentSlots slot docId tab? fallback? />
@@ -270,7 +270,7 @@ actorRef(actor), types Actor, ActorRef, Activity, HistorySession   // the contra
 ACTIVITY_TYPES, isWorkspaceActivityType(type)   // the contract's: every activity row type; the
 //   ones about the workspace itself (members, sharing, tokens, publishing: hosted workspaces)
 //   `FolderSettings.versionHistory`: "snapshots" | "git" | "off" (what keeps a folder's versions)
-parseKeybinding, matchesKeybinding, formatKeybinding, firesInText; fuzzyScore, fuzzyRanges,
+parseKeybinding, matchesKeybinding, formatKeybinding, firesInText; fuzzyScore,
 fuzzyScoreLower (query and text already lowercased: score many prepared texts per keystroke)
 keySequence("G H") → ["G", "H"], keyCaps(binding, mac), isBareKey(binding)   // sequences and bare
 //   characters ("?" matches whatever Shift the layout needs), as in Linear
@@ -278,7 +278,7 @@ isBrowserShortcut(binding | keydown, mac)   // the browser's own shortcuts, whic
 //   leaves alone (per platform; content keys such as Mod+K, Mod+F, Mod+P are not on the list)
 formatDate(date, "YYYY-MM-DD"), parseDate(text, format), startOfDay, addDays   // Moment-style tokens
 confirmMoveToTrash(app, ids, total?) → Promise<boolean>   // asks (app.confirm) only when one has
-//   content: hasContent(backend, id) = a non-blank body, documents inside, or a database. The
+//   content (a non-blank body, documents inside, or a database). The
 //   palette's "Delete document" and the sidebar tree both use it
 moveToTrash(app, topmost docs, { total?, scope }) → Promise<boolean>   // a document menu's "Move
 //   to trash": asks as above, one step (one undo), then a toast whose Undo restores them
@@ -295,7 +295,7 @@ selectionActions(selection, contributions, app) → DocumentSelectionAction[] { 
 //   contributions with `many` (by `order`), move them to the trash (moveToTrash with `top`, the
 //   total, `scope` or the active tab's; clears the selection when they went). The menu puts the
 //   danger ones last under a separator
-findByPath(app, "Meta/Templates") → id | null; resolvePath(app, path) → { id, missing };
+resolvePath(app, "Meta/Templates") → { id, missing };
 //   createMissing(ops, workspaceId, match) in a transaction   // documents by title path
 atTop(backend, workspaceId, parentId) → { beforeId? }   // spread into doc.create: new pages made
 //   from the UI go first among their siblings (as in Notion); doc.create alone appends (API, MCP, CLI)

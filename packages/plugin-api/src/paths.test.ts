@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import type { TransactionOps } from "./backend.ts";
-import { createMissing, findByPath, pathSegments, resolvePath } from "./paths.ts";
+import { createMissing, pathSegments, resolvePath } from "./paths.ts";
 
 type Row = { id: string; title: string; parentId: string | null };
 
@@ -31,9 +31,8 @@ test("segments ignore extra slashes and dots", () => {
 
 test("a nested path, without case; the top level for an empty path", async () => {
   const app = fakeApp(rows);
-  expect(await findByPath(app, "meta/templates")).toBe("tpl");
-  expect(await findByPath(app, "Templates")).toBe("top-tpl");
-  expect(await findByPath(app, "Meta/Nope")).toBeNull();
+  expect(await resolvePath(app, "meta/templates")).toEqual({ id: "tpl", missing: [] });
+  expect(await resolvePath(app, "Templates")).toEqual({ id: "top-tpl", missing: [] });
   expect(await resolvePath(app, "")).toEqual({ id: null, missing: [] });
   expect(await resolvePath(app, "Meta/Journal/2026")).toEqual({
     id: "meta",

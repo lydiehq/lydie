@@ -2,7 +2,7 @@
 // content comes from a `links.register({ kind: "preview" })` contribution, so a plugin owns what
 // a preview shows and every list gets the same card.
 import { FloatingCard } from "@lydie/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FocusEvent, KeyboardEvent, PointerEvent, ReactNode } from "react";
 
 import { ContributionBoundary } from "./contribution-boundary.tsx";
@@ -59,10 +59,7 @@ export function useHoverPreview(
   };
   useEffect(() => clear, []);
 
-  const anchor = useCallback(
-    () => (anchorEl?.isConnected ? anchorEl.getBoundingClientRect() : null),
-    [anchorEl],
-  );
+  const anchor = () => (anchorEl?.isConnected ? anchorEl.getBoundingClientRect() : null);
 
   const trigger: HoverPreviewTrigger = {
     onPointerEnter: (event) => {
