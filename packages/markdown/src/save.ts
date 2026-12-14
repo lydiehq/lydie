@@ -3,11 +3,13 @@ import type { Node } from "prosemirror-model";
 // Splice-preserving save: re-emit only the blocks that changed and copy every other block's bytes
 // (markers, indentation, line endings, trailing whitespace, blank lines) from the original source.
 import { align } from "./align";
+import { blockLinks, groupLinks } from "./extract";
+import type { BlockLinks } from "./extract";
 import { deepEqual, editYaml, serializeFrontmatter, splitFrontmatter } from "./frontmatter";
 import type { Properties } from "./frontmatter";
 import { fingerprint, importDoc, normalizeForMarkdown } from "./normalize";
 import type { DocInput } from "./normalize";
-import { detectEol, parse, parseFragment, rememberParse } from "./parse";
+import { carriedLinks, detectEol, parse, parseFragment, rememberParse, shiftSpan } from "./parse";
 import type { Fallback, ParseResult, Span } from "./parse";
 import { schema } from "./schema";
 import {
@@ -209,21 +211,25 @@ export function verifyRegions(
 
   const bodyLength = source.length - bodyStart;
   const isEol = (c: string | undefined) => c === "\n" || c === "\r";
-  const parsedRuns = new Map<number, { run: [number, number]; at: number; parse: ParseResult }>();
+  const parsedRuns = new Map<
+    number,
+    { run: [number, number]; at: number; parse: ParseResult; links: BlockLinks | null }
+  >();
   for (const run of runs) {
     const [s, e] = run;
     const from = s === 0 ? 0 : pieces[s]!.from;
     const to = e === n - 1 ? bodyLength : pieces[e]!.to;
     if (from > 0 && !isEol(source[bodyStart + from - 1])) return null;
     if (to < bodyLength && !isEol(source[bodyStart + to])) return null;
-    const fragment = parseFragment(source.slice(bodyStart + from, bodyStart + to));
+    const parsed = parseFragment(source.slice(bodyStart + from, bodyStart + to));
+    const fragment = parsed.result;
     const spans = fragment.body.children;
     if (!spans || spans.length !== e - s + 1) return null;
     const doc = normalized(fragment.doc);
     for (let j = 0; j < doc.childCount; j++) {
       if (fingerprint(doc.child(j)) !== fingerprint(edited.child(s + j))) return null;
     }
-    parsedRuns.set(s, { run, at: bodyStart + from, parse: fragment });
+    parsedRuns.set(s, { run, at: bodyStart + from, parse: fragment, links: groupLinks(parsed) });
   }
 
   // The output's parse: the original's blocks where nothing changed, moved to where they are now.
@@ -232,10 +238,14 @@ export function verifyRegions(
   const blocks: Node[] = [];
   const spans: Span[] = [];
   const fallbacks: Fallback[] = [];
+  const origLinks = blockLinks(original);
+  let links: BlockLinks | null = origLinks ? [] : null;
   for (let i = 0; i < n; i++) {
     const parsedRun = parsedRuns.get(i);
     if (parsedRun) {
       const { run, at, parse: fragment } = parsedRun;
+      if (parsedRun.links) links?.push(...parsedRun.links);
+      else links = null;
       fragment.doc.forEach((child) => blocks.push(child));
       for (const span of fragment.body.children!) spans.push(shiftSpan(span, at));
       for (const f of fragment.fallbacks)
@@ -247,11 +257,12 @@ export function verifyRegions(
     const span = kids[orig]!;
     const by = bodyStart + pieces[i]!.from - span.from;
     blocks.push(original.doc.child(orig));
+    links?.push(origLinks![orig] ?? NO_LINKS);
     spans.push(shiftSpan(span, by));
     for (const f of byBlock[orig] ?? [])
       fallbacks.push(by ? { ...f, from: f.from + by, to: f.to + by } : f);
   }
-  return {
+  const result: ParseResult = {
     source,
     doc: original.doc.type.create(null, blocks),
     properties: frontmatter ? frontmatter.properties : null,
@@ -260,15 +271,11 @@ export function verifyRegions(
     eol: detectEol(source),
     fallbacks,
   };
+  if (links) carriedLinks.set(result, links);
+  return result;
 }
 
-function shiftSpan(span: Span, by: number): Span {
-  if (by === 0) return span;
-  const out: Span = { from: span.from + by, to: span.to + by };
-  if (span.children) out.children = span.children.map((c) => shiftSpan(c, by));
-  if (span.hints) out.hints = span.hints;
-  return out;
-}
+const NO_LINKS: BlockLinks[number] = [];
 
 // The original's fallbacks by the top-level block they are in, in their order; null if one is
 // in none.

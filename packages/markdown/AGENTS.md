@@ -92,9 +92,17 @@ bun --filter=@lydie/markdown run bench         # parse/save/reconcile timings
   `test/fidelity.ts` (`checkSave`) asserts on every corpus edit (help vault too) and in a fuzz
   test that both agree and that the save's `parse` equals a fresh parse of its output. A test
   feeds `verifyRegions` a block that swallows its neighbour. Collab's store page (2,000 blocks
-  with links, 194 KB), one edit: save 105 → 14 ms. The client's save is 54 → 3 ms, but its
-  index `extract` of the saved text now parses it (no tree is kept), so save + extract stays
-  ~52 ms there.
+  with links, 194 KB), one edit: save 105 → 14 ms. The client's save is 54 → 3 ms.
+- **Links carried through a save** (`carriedLinks` in `parse.ts`): a parse built by
+  `verifyRegions` has no mdast tree, which `extract` needs only for the body's links. The save
+  takes them per top-level block (offsets from the block's start) from its original (carried by
+  the save before, or grouped from the tree still in the parse cache: `blockLinks`) and from
+  the runs it parsed, so `extract` of the saved text parses nothing. `rememberParse` also leaves
+  the body without its frontmatter, which is what the file bridge hands to `doc.updateBody`.
+  Without the original's links or tree (evicted, never parsed here), and when a link is in no
+  block, `extract` parses as before. `checkSave` compares both extracts with a fresh parse's on
+  every corpus edit and in the fuzz test. Seed document, one edit, save + extract: 54 → 7 ms
+  (with frontmatter, of the body: 51 → 6 ms); a session of 20 saves 1,088 → 175 ms.
 - **Parse cache** (`parseWithTree`): the last 6 texts of 1 KB or more, with their mdast trees
   (a verified save's parse without one: `parseWithTree` parses such a text again). The text a
   save writes is parsed again right after (the index's `extract`, the next save's `original`,

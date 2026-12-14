@@ -2,8 +2,9 @@
 import { Fragment } from "prosemirror-model";
 import type { Node } from "prosemirror-model";
 
+import { extract } from "../src/extract";
 import { fingerprint, normalizeForMarkdown } from "../src/normalize";
-import { clearParseCache, parse } from "../src/parse";
+import { clearParseCache, parse, parseWithTree } from "../src/parse";
 import type { ParseResult } from "../src/parse";
 import { save, saveVerifiedInFull } from "../src/save";
 import { schema } from "../src/schema";
@@ -67,15 +68,26 @@ export function checkSave(
   original: ParseResult,
   doc: Node,
 ): { result: ReturnType<typeof save>; mismatch: string | null } {
+  // As when the text was just opened: its tree is at hand, so the save can carry its links.
+  parseWithTree(original.source);
   const result = save({ original, doc });
   const full = saveVerifiedInFull({ original, doc });
   if (result.source !== full.source || result.verified !== full.verified) {
     return { result, mismatch: "region verification disagrees with the full one" };
   }
+  // Read before the cache is cleared: from the links the save carried, where it did.
+  const body = result.source.slice(result.parse.body.from);
+  const carried = [extract(result.source), extract(body)];
   clearParseCache();
   const fresh = parseView(parse(result.source));
   if (!Bun.deepEquals(parseView(result.parse), fresh)) {
     return { result, mismatch: "the save's parse is not the output's" };
+  }
+  const extracted = [extract(result.source)];
+  clearParseCache();
+  extracted.push(extract(body));
+  if (!Bun.deepEquals(carried, extracted)) {
+    return { result, mismatch: "the save's extract is not the output's" };
   }
   return { result, mismatch: null };
 }
