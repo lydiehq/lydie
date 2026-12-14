@@ -50,7 +50,9 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   `buttonStyles`, also for plain elements that must look like a button: variant
   primary|secondary|ghost|destructive (primary is flat dark gray, `bg-gray-800 text-surface`,
   no gradient or shadow, pure white in dark mode; destructive is ghost with red text); size xs..xl, icon-2xs..icon-xl, text
-  sizes xs 22px, sm 28px, md 30px, lg 34px, xl 42px, icon sizes icon-2xs 20 to icon-lg 36; rounded;
+  sizes xs 22px, sm 28px, md 30px, lg 34px, xl 42px, icon sizes icon-2xs 20 to icon-lg 36; a pill (an icon size a circle); where the browser has
+  `corner-shape` the pill's curves start 0.7 of the height in and are flattened a little
+  (`superellipse(1.3)`), so the ends meet the sides without a seam; a `rounded-*` class overrides it;
   an icon without a `size-*` class takes the size's icon size, `data-icon="inline-start|end"` on it
   tightens that side's padding; `data-current` marks the selected item of a set, such as the open
   view; Button has isPending, LinkButton navigates; a Button at an icon size shows its `aria-label`

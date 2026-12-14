@@ -12,6 +12,10 @@ import { Loading3Regular } from "../icons/mingcute";
 import { Tooltip, type TooltipOptions, TooltipTrigger } from "./Tooltip";
 import { focusRingClass } from "./utils";
 
+// The smoothed pill's radii only fit a wide box; a square one would come out lopsided.
+const circle =
+  "supports-[corner-shape:squircle]:[--button-radius:50%] supports-[corner-shape:squircle]:[corner-shape:round]";
+
 // The button look, shared by Button, LinkButton and anything that has to be a plain element (a
 // draggable tab, a row action) but should look like a button. An icon without a `size-*` class
 // takes the size's icon size; `data-icon="inline-start"` (or `"inline-end"`) on it pulls the
@@ -19,7 +23,9 @@ import { focusRingClass } from "./utils";
 export const buttonStyles = tv({
   base: [
     "relative isolate inline-flex shrink-0 items-center justify-center font-medium whitespace-nowrap no-underline select-none",
-    "rounded-[var(--button-radius)]",
+    // A pill. Where the browser has `corner-shape`, its curves start 0.7 of the height in from the
+    // ends and flatten a little, so the ends run into the sides without a visible seam.
+    "rounded-[var(--button-radius)] [--button-radius:9999px] supports-[corner-shape:squircle]:[--button-radius:9999px_/_7142px] supports-[corner-shape:squircle]:[corner-shape:superellipse(1.3)]",
     "disabled:cursor-not-allowed disabled:opacity-50",
     "[&_svg]:pointer-events-none [&_svg]:shrink-0",
     focusRingClass,
@@ -42,27 +48,22 @@ export const buttonStyles = tv({
         "border border-transparent bg-transparent text-red-600 hover:bg-red-600/10 pressed:bg-red-600/15",
     },
     size: {
-      xs: "h-5.5 gap-1 px-2 text-xs [--button-radius:var(--radius-md)] has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3.5",
-      sm: "h-7 gap-1 px-2.5 text-sm [--button-radius:var(--radius-md)] has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-4",
-      md: "h-7.5 gap-1.5 px-2.5 text-sm [--button-radius:var(--radius-lg)] has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&_svg:not([class*='size-'])]:size-4",
-      lg: "h-8.5 gap-1.5 px-2.5 text-sm [--button-radius:var(--radius-lg)] has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&_svg:not([class*='size-'])]:size-4",
-      xl: "h-10.5 gap-2.5 px-8 text-sm [--button-radius:var(--radius-xl)] [&_svg:not([class*='size-'])]:size-5",
-      "icon-2xs": "size-5 [--button-radius:var(--radius-sm)] [&_svg:not([class*='size-'])]:size-4",
-      "icon-xs": "size-6 [--button-radius:var(--radius-md)] [&_svg:not([class*='size-'])]:size-4",
-      "icon-sm": "size-7.5 [--button-radius:var(--radius-md)] [&_svg:not([class*='size-'])]:size-4",
-      "icon-md": "size-8 [--button-radius:var(--radius-lg)] [&_svg:not([class*='size-'])]:size-4",
-      "icon-lg": "size-9 [--button-radius:var(--radius-lg)] [&_svg:not([class*='size-'])]:size-4",
-      "icon-xl": "size-11 [--button-radius:var(--radius-xl)] [&_svg:not([class*='size-'])]:size-5",
-    },
-    rounded: {
-      true: "[--button-radius:9999px]",
-      false: "",
+      xs: "h-5.5 gap-1 px-2 text-xs has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3.5",
+      sm: "h-7 gap-1 px-2.5 text-sm has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-4",
+      md: "h-7.5 gap-1.5 px-2.5 text-sm has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&_svg:not([class*='size-'])]:size-4",
+      lg: "h-8.5 gap-1.5 px-2.5 text-sm has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&_svg:not([class*='size-'])]:size-4",
+      xl: "h-10.5 gap-2.5 px-8 text-sm [&_svg:not([class*='size-'])]:size-5",
+      "icon-2xs": `size-5 ${circle} [&_svg:not([class*='size-'])]:size-4`,
+      "icon-xs": `size-6 ${circle} [&_svg:not([class*='size-'])]:size-4`,
+      "icon-sm": `size-7.5 ${circle} [&_svg:not([class*='size-'])]:size-4`,
+      "icon-md": `size-8 ${circle} [&_svg:not([class*='size-'])]:size-4`,
+      "icon-lg": `size-9 ${circle} [&_svg:not([class*='size-'])]:size-4`,
+      "icon-xl": `size-11 ${circle} [&_svg:not([class*='size-'])]:size-5`,
     },
   },
   defaultVariants: {
     variant: "primary",
     size: "md",
-    rounded: false,
   },
 });
 
@@ -88,7 +89,6 @@ export function Button({
   children,
   variant,
   size,
-  rounded,
   tooltip,
   tooltipOptions,
   ...props
@@ -96,7 +96,7 @@ export function Button({
   const button = (
     <RAButton
       {...props}
-      className={buttonStyles({ variant, size, rounded, className })}
+      className={buttonStyles({ variant, size, className })}
       data-variant={variant ?? "primary"}
     >
       <PendingContent isPending={props.isPending} size={size}>
@@ -122,18 +122,11 @@ export type LinkButtonProps = Omit<ReactAriaLinkProps, "className" | "children">
   };
 
 // A link that looks like a button: it navigates, it does not act.
-export function LinkButton({
-  className,
-  children,
-  variant,
-  size,
-  rounded,
-  ...props
-}: LinkButtonProps) {
+export function LinkButton({ className, children, variant, size, ...props }: LinkButtonProps) {
   return (
     <RALink
       {...props}
-      className={buttonStyles({ variant, size, rounded, className })}
+      className={buttonStyles({ variant, size, className })}
       data-variant={variant ?? "primary"}
     >
       {children}

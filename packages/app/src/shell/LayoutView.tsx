@@ -49,7 +49,6 @@ import {
   dragStyle,
   noDragStyle,
   TOP_ROW_HEIGHT,
-  topRowButtonClass,
   topRowPad,
   useTitleBarInset,
 } from "./title-bar.ts";
@@ -881,7 +880,7 @@ function TabBar({
           aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
           tooltipOptions={{ hotkeys: sidebarKeys }}
           // As far in from the card's edge as the first tab is from it.
-          className={clsx("relative z-20 ml-1 shrink-0 text-gray-500", topRowButtonClass)}
+          className="relative z-20 ml-1 shrink-0 text-gray-500"
           style={noDragStyle}
           onPress={() => host.app.panels.toggle("left")}
         >
@@ -977,7 +976,7 @@ function TabBar({
         size="icon-sm"
         aria-label="New tab"
         tooltipOptions={{ hotkeys: newTabKeys }}
-        className={clsx("relative z-20 shrink-0 text-gray-500", topRowButtonClass)}
+        className="relative z-20 shrink-0 text-gray-500"
         style={noDragStyle}
         onPress={openNewTab}
       >
