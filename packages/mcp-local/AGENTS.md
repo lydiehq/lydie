@@ -16,7 +16,7 @@ JSON schemas come from the contract).
 createMcpServer(runtime, { sessionId, onBehalfOf?, workspace? }): Server   // one MCP session
 // workspace: { id, name } of the vault; tools default to it, whoami and the instructions name it
 agentActor(clientName, session): Actor   // { type: "agent", app: <client name>, id: <session>, onBehalfOf }
-startHttpMcp({ runtime, token, port? (0 = free), allowedOrigins?, onBehalfOf?, workspace? })
+startHttpMcp({ runtime, token, port? (0 = free), allowedOrigins?, onBehalfOf?, workspace?, idleMs? })
   : Promise<{ url, port, sessions(), close() }>               // Streamable HTTP on 127.0.0.1, path /mcp
 createMcpControl(vault, { dataDir, port?, allowedOrigins? })   // the desktop toggle (McpControl of bridge-fs)
   : { status(), setEnabled(bool), subscribe(fn), token(), close() }
@@ -35,6 +35,8 @@ process that creates controls (the desktop app, one per folder) does not evaluat
   process) is a history session; every call runs as `agent(app = client name, id = session id,
 onBehalfOf = "local")`, so the session's changes are listed with `list_session_changes` and
   reverted with `undo_session`, and never land on the user's Cmd+Z stack.
+- **Idle sessions.** An HTTP session with no request open for `idleMs` (1 hour) is closed; its
+  client gets 404 "Unknown session" and starts a new one.
 - **HTTP security.** Bound to 127.0.0.1 only. Every request needs `Authorization: Bearer <token>`
   (401 otherwise); a request with an `Origin` not in `allowedOrigins` gets 403 (MCP spec, DNS
   rebinding); the `Host` must be `127.0.0.1:<port>` or `localhost:<port>`.
