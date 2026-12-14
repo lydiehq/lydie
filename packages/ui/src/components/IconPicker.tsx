@@ -313,6 +313,9 @@ export function IconPicker({
                 if (cell) onPick(iconOf(cell));
               }}
               items={sections}
+              // React Aria caches each rendered item by its object, and the cells do not change
+              // with the colour: without these the grid keeps the colour it opened with.
+              dependencies={[color]}
               renderEmptyState={() => (
                 <p className="px-1 py-6 text-center text-sm text-gray-500">
                   {!searching && tab === "icons" && !index
@@ -327,12 +330,16 @@ export function IconPicker({
               {(section) =>
                 section.title === null ? (
                   <ListBoxSection id={section.id} aria-label="Doodles">
-                    <Collection items={section.cells}>{renderCell}</Collection>
+                    <Collection items={section.cells} dependencies={[color]}>
+                      {renderCell}
+                    </Collection>
                   </ListBoxSection>
                 ) : (
                   <ListBoxSection id={section.id}>
                     <Header className={titleClass}>{section.title}</Header>
-                    <Collection items={section.cells}>{renderCell}</Collection>
+                    <Collection items={section.cells} dependencies={[color]}>
+                      {renderCell}
+                    </Collection>
                   </ListBoxSection>
                 )
               }
