@@ -178,14 +178,21 @@ export function ThreadCard({ thread, open, detached, autoFocusReply, onClose }: 
   const members = usePeople();
   const resolved = thread.resolvedAt !== null;
   const author = authorOf(thread.createdBy, members);
-  const run = (action: Promise<unknown>) =>
-    void action.catch((error: unknown) =>
-      app.notify({
-        kind: "error",
-        title: "That did not work",
-        description: error instanceof Error ? error.message : String(error),
-      }),
-    );
+  // Resolve and Delete wait for the one in flight.
+  const [pending, setPending] = useState(false);
+  const run = (action: () => Promise<unknown>) => {
+    if (pending) return;
+    setPending(true);
+    void action()
+      .catch((error: unknown) =>
+        app.notify({
+          kind: "error",
+          title: "That did not work",
+          description: error instanceof Error ? error.message : String(error),
+        }),
+      )
+      .finally(() => setPending(false));
+  };
   const actions = (
     <div
       className={`flex shrink-0 items-center ${open ? "" : "opacity-0 group-focus-within/card:opacity-100 group-hover/card:opacity-100"}`}
@@ -196,7 +203,8 @@ export function ThreadCard({ thread, open, detached, autoFocusReply, onClose }: 
         className="text-gray-500"
         aria-label={resolved ? "Reopen" : "Resolve"}
         aria-pressed={resolved}
-        onPress={() => run(ops.thread.resolve({ id: thread.id, resolved: !resolved }))}
+        isDisabled={pending}
+        onPress={() => run(() => ops.thread.resolve({ id: thread.id, resolved: !resolved }))}
       >
         <CheckRegular />
       </Button>
@@ -205,7 +213,8 @@ export function ThreadCard({ thread, open, detached, autoFocusReply, onClose }: 
         variant="ghost"
         className="text-gray-500"
         aria-label="Delete"
-        onPress={() => run(ops.thread.delete({ id: thread.id }))}
+        isDisabled={pending}
+        onPress={() => run(() => ops.thread.delete({ id: thread.id }))}
       >
         <DeleteRegular />
       </Button>
