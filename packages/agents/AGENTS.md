@@ -48,9 +48,9 @@ chatTitle(message), NEW_CHAT_TITLE, preamble({ workspace, earlier: ChatMessage[]
 `@lydie/agents/service` (`src/service.ts`, no Node; the web bundle imports it): `agentsService`
 ("lydie-agents"), `AgentsServiceContract` (requests `agents`, `chats`, `create`, `rename`,
 `remove`, `messages`, `state`, `send`, `cancel`, `permit`, `setKey`; streams `chats`, `chat`,
-`messages`), `ChatState`, `ChatMessage`, `ChatSummary`, `AgentInfo`, `idleChat(chatId)`.
-`@lydie/plugin-api` repeats these types as `AgentsApi` (it cannot import this package); keep the
-two in step.
+`messages`), `idleChat(chatId)`, and the chat types (`ChatState`, `ChatMessage`, `ChatSummary`,
+`AgentInfo`, …), which live in `@lydie/platform` (`src/agents.ts`) so that `@lydie/plugin-api`'s
+`AgentsApi` uses the same ones.
 
 ## How a chat runs
 
