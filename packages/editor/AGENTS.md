@@ -267,9 +267,10 @@ query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
   mounted or destroyed): TipTap's React node views read the DOM selection in a ref callback on
   mount, a forced layout per block.
 - Math (`react/node-views/math-view.ts`, also plain node views) is typeset with KaTeX, which is
-  large: `react/node-views/katex.ts` (KaTeX and its stylesheet) is imported only by `loadKatex()`,
-  the first time a document shows math, so it lands in its own chunk. Until then the source
-  stands in. The source shows while the caret is in the node: the math plugin (`math.ts`, headless)
+  large: `react/node-views/katex.ts` is imported only by `loadKatex()`, the first time a document
+  shows math, so it lands in its own chunk. Its stylesheet is imported as a URL (`?url`) and
+  linked then, so it is in no page's stylesheets before; `loadKatex()` resolves once it has
+  loaded, so math never shows unstyled. Until then the source stands in. The source shows while the caret is in the node: the math plugin (`math.ts`, headless)
   marks that node `data-editing` with a decoration, and `editor-content.css` swaps the two (a block
   keeps the typeset form under its source as a live preview). A click on the typeset form puts the
   caret at the end of the source; arrow keys that reach a math node from outside go into its

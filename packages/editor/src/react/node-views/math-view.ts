@@ -8,7 +8,10 @@ let katexLoading: Promise<Katex> | null = null;
 
 // KaTeX is large: fetched the first time a document shows math, then shared by every view.
 export function loadKatex(): Promise<Katex> {
-  katexLoading ??= import("./katex").then((m) => (katex = m.default));
+  katexLoading ??= import("./katex").then(async (m) => {
+    await m.ready;
+    return (katex = m.default);
+  });
   return katexLoading;
 }
 
