@@ -192,6 +192,8 @@ describe("WorkspaceFs operations", () => {
   // ids of neighbouring files round to the same number.
   it("does not take another file for the source when their ids round alike", async () => {
     await writeFile(join(root, "notes", "b.md"), "B");
+    // A case-sensitive disk holds a distinct A.md beside a.md; elsewhere the name is a.md's.
+    await writeFile(join(root, "notes", "A.md"), "other", { flag: "wx" }).catch(() => {});
     const realLstat = fsPromises.lstat;
     const ids = new Map([
       [join(root, "notes", "a.md"), 2n ** 60n + 1n],
@@ -210,7 +212,6 @@ describe("WorkspaceFs operations", () => {
     try {
       expect(Number(2n ** 60n + 1n)).toBe(Number(2n ** 60n + 2n));
       expect(await codeOf(fs.rename("notes/a.md", "notes/b.md"))).toBe("exists");
-      // A distinct A.md, as a case-sensitive disk can hold beside a.md.
       expect(await codeOf(fs.rename("notes/a.md", "notes/A.md"))).toBe("exists");
     } finally {
       lstat.mockRestore();
