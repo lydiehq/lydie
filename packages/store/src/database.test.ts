@@ -917,7 +917,7 @@ describe("live views", () => {
         name: "Size",
         type: "number",
       });
-      await runtime.ops.database.updateView({ id: other.views[0]!.id, name: "Everything" });
+      await runtime.ops.database.updateView({ id: other.views[0]!.id, type: "list" });
       await settle();
       expect(runs.n).toBe(base);
       // A property of its own collection: re-run.
