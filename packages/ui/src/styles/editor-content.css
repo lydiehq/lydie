@@ -1369,8 +1369,8 @@ active. */
     }
 
     /* The width while it is dragged. */
-    &[data-width]::after {
-      content: attr(data-width) " px";
+    &[data-size]::after {
+      content: attr(data-size) " px";
       position: absolute;
       right: calc(var(--spacing) * 2);
       bottom: calc(var(--spacing) * 2);
@@ -1397,6 +1397,54 @@ active. */
   [data-image-frame]:is(:hover, [data-resizing]) > [data-image-resize],
   .ProseMirror-selectednode[data-image-frame] > [data-image-resize],
   .ProseMirror-selectednode [data-image-frame] > [data-image-resize] {
+    opacity: 1;
+  }
+
+  /* A PDF's grip: the image's, on the viewer's bottom edge. */
+  [data-pdf-frame] {
+    position: relative;
+  }
+
+  [data-pdf-resize] {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    height: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: row-resize;
+    touch-action: none;
+    opacity: 0;
+    transition: opacity 120ms;
+
+    &::before {
+      content: "";
+      width: 48px;
+      height: 6px;
+      border-radius: 9999px;
+      background-color: rgb(15 15 15 / 0.6);
+      box-shadow: 0 0 0 1px rgb(255 255 255 / 0.9);
+    }
+
+    /* The height while it is dragged, clear of the page counter in the corner. */
+    &[data-size]::after {
+      content: attr(data-size) " px";
+      position: absolute;
+      left: calc(var(--spacing) * 3);
+      bottom: calc(var(--spacing) * 3);
+      border-radius: 6px;
+      padding: calc(var(--spacing) * 2) calc(var(--spacing) * 1.5);
+      font-size: 11px;
+      line-height: 1;
+      white-space: nowrap;
+      color: white;
+      background-color: rgb(15 15 15 / 0.7);
+    }
+  }
+
+  [data-pdf-frame]:is(:hover, [data-resizing]) > [data-pdf-resize],
+  .ProseMirror-selectednode [data-pdf-frame] > [data-pdf-resize] {
     opacity: 1;
   }
 
