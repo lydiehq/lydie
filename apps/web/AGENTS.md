@@ -308,7 +308,8 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   sparkle is `BotAvatar` now), each with the person
   it worked for as a badge, and mocks of a page's top-right "who worked on this" button (built in the versions
   plugin) and its popover, its states (an agent writing, an unreviewed draft, a page an automation keeps) and
-  per-paragraph authorship in the margin. "Scribbles" (`src/playground/scribbles/`) shows only the ten doodles, small; "Draw your
+  per-paragraph authorship in the margin. "Scribbles" (`src/playground/scribbles/`) shows the ten doodles, small, with the
+  hand-drawn gestures (`gestures.tsx`) and monograms (`monograms.tsx`) below them; "Draw your
   own" (`scribbles/DrawPlayground.tsx`) is a pointer canvas on the beige squircle with the six
   pens, undo, clear, the ten as starting points, previews at 64 to 16 px and Copy SVG (kept in
   `app.storage`). "Mac

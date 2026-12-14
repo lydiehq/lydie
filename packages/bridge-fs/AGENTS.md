@@ -12,7 +12,8 @@ Licence: AGPL-3.0-only.
 
 `@lydie/store`, `@lydie/markdown`, `@lydie/contract`, `@lydie/runtime` (createRuntime, resolveLink,
 linkKey, targetKey, uuid). External: `yaml` (reads `lydie.id` of .base files), `@parcel/watcher`
-(the Node files only). `client/scripts/check-boundaries.ts` is authoritative and runs in CI.
+(the Node files only), `fractional-indexing` (sort keys), `prosemirror-model` and
+`prosemirror-transform` (open documents' steps). `client/scripts/check-boundaries.ts` is authoritative and runs in CI.
 
 ## Public API (`src/index.ts`)
 
