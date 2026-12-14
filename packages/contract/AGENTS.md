@@ -343,7 +343,9 @@ case-insensitive, the attachments folder reserved at the top), relation and file
 it), `baseDefinitionOf`, `baseFileFor`, `compareNames`, `titleOf`. Hosted bodies can name a file
 by id (`attachment:<id>`, the API's `…/attachments/<id>/…` URLs; `attachmentIdIn(ref)`):
 `attachmentLink` gives what such a link becomes in the folder (the vault path in a wikilink or
-embed, the path relative to the note in a Markdown link). Pages outside a folder embed a database
+embed, the path relative to the note in a Markdown link), and a wikilink or embed by bare file
+name the page's own file's path when the bare name would mean another file (`attachmentForPage`).
+Pages outside a folder embed a database
 by id (`![[<id>.base]]`): `databaseLink` gives `<Name>.base` instead, unless another note has that
 name (then the id stays, which Lydie still resolves). `sections: { list: [{ id, name }], of(id) }`
 groups top-level documents into a folder per section, in list order, after the top-level
@@ -385,6 +387,10 @@ docUrl? }`). Don't copy this logic into a server.
 - `attachment-types.ts`: which files can be attachments. `ATTACHMENT_CONTENT_TYPES` is the hosted
   core's allowlist (the core imports it), `contentTypeOfFile` types a file by its name when the
   browser does not, and `attachmentRefusal`/`describeSkippedFiles` say what an import skips and how.
+- `attachmentForPage(candidates, documentId)` (`src/attachment-names.ts`): which of the
+  attachments of one file name `![[name]]` on a page means: the page's own, else a workspace file,
+  else another page's, in `candidates` order within each. File names are not unique, so every
+  by-name lookup (embeds, covers, publishing, exports) goes through it.
 - `webDocUrl(webUrl, workspace, { id, title })` (`src/web-url.ts`): a hosted document's link,
   `<webUrl>/w/<slug or id>/d/<title>-<id as 32 hex digits>`; `docUrlSegment(id, title)` is the
   `d/…` part, which @lydie/app's `appUrl` uses too. Build document links with these, never by hand.

@@ -703,3 +703,35 @@ describe("unpublishing", () => {
     expect(t.item("a").state).toBe("unpublished");
   });
 });
+
+describe("assets", () => {
+  test("two pages that each have their own image.png each show their own", async () => {
+    const t = setup();
+    t.doc("a", "Trip", "![[image.png]]");
+    t.doc("b", "Recipe", "![[image.png]]");
+    for (const [attachmentId, documentId, sha256] of [
+      ["att-a", "a", "a".repeat(64)],
+      ["att-b", "b", "b".repeat(64)],
+    ] as const) {
+      t.state.attachments.set(attachmentId, {
+        attachmentId,
+        workspaceId: "w1",
+        documentId,
+        filename: "image.png",
+        contentType: "image/png",
+        sha256,
+        size: 1,
+      });
+      t.state.uploads.set(`c1:${sha256}`, { id: null, url: `https://cdn.test/${attachmentId}` });
+    }
+    const render = t.dest.connector.render;
+    t.dest.connector.render = (doc, config, helpers) => ({
+      ...render(doc, config, helpers),
+      content: `# ${doc.title}\n\n${helpers.assetUrl("image.png")}`,
+    });
+
+    await t.run();
+    expect(t.dest.files.get("trip.md")).toBe("# Trip\n\nhttps://cdn.test/att-a");
+    expect(t.dest.files.get("recipe.md")).toBe("# Recipe\n\nhttps://cdn.test/att-b");
+  });
+});

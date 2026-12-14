@@ -285,11 +285,12 @@ export function coverFillOf(cover: string | null | undefined): CoverFill | null 
   return null;
 }
 
-// A URL for a cover: an http(s) URL as is, or the attachment with that file name (null while it
-// loads, when there is no such attachment, or when the cover is a colour or gradient).
-export function useCoverUrl(cover: string | null): string | null {
+// A URL for page `docId`'s cover: an http(s) URL as is, or the attachment with that file name
+// (null while it loads, when there is no such attachment, or when the cover is a colour or
+// gradient).
+export function useCoverUrl(cover: string | null, docId: string | null): string | null {
   const file = cover && !isUrl(cover) && !coverFillOf(cover) ? cover : null;
-  const match = useAttachmentNamed(file).attachment;
+  const match = useAttachmentNamed(file, docId).attachment;
   const url = useAttachmentUrl(match?.id ?? null);
   if (!cover) return null;
   if (isUrl(cover)) return cover;

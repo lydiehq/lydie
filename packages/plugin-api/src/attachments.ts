@@ -1,21 +1,24 @@
+import { attachmentForPage } from "@lydie/contract";
 import type { Attachment } from "@lydie/contract";
 import { useEffect, useState } from "react";
 
 import type { Backend } from "./backend.ts";
 import { useBackend, useQuerySelect, useWorkspace } from "./react.tsx";
 
-// The workspace's attachments by lowercased file name (the first of a name wins), built once per
+// The workspace's attachments by lowercased file name (newest first, as listed), built once per
 // `attachment.list` result and shared, so a page with many images or covers looks each up rather
 // than scanning the list once per image.
-const byName = new WeakMap<readonly Attachment[], ReadonlyMap<string, Attachment>>();
+const byName = new WeakMap<readonly Attachment[], ReadonlyMap<string, Attachment[]>>();
 
-function attachmentsByName(list: readonly Attachment[]): ReadonlyMap<string, Attachment> {
+function attachmentsByName(list: readonly Attachment[]): ReadonlyMap<string, Attachment[]> {
   let map = byName.get(list);
   if (!map) {
-    const names = new Map<string, Attachment>();
+    const names = new Map<string, Attachment[]>();
     for (const attachment of list) {
       const name = attachment.filename.toLowerCase();
-      if (!names.has(name)) names.set(name, attachment);
+      const same = names.get(name);
+      if (same) same.push(attachment);
+      else names.set(name, [attachment]);
     }
     byName.set(list, (map = names));
   }
@@ -24,9 +27,14 @@ function attachmentsByName(list: readonly Attachment[]): ReadonlyMap<string, Att
 
 const LOADING = Symbol("loading");
 
-// The attachment a file name (or a path ending in one) refers to, matched case-insensitively.
-// Renders only when that attachment changes, not on every upload. `filename` null: none asked.
-export function useAttachmentNamed(filename: string | null): {
+// The attachment a file name (or a path ending in one) refers to on page `documentId`, matched
+// case-insensitively: that page's own file of the name before anyone else's
+// (`attachmentForPage`). Renders only when that attachment changes, not on every upload.
+// `filename` null: none asked.
+export function useAttachmentNamed(
+  filename: string | null,
+  documentId: string | null = null,
+): {
   attachment: Attachment | null;
   isLoading: boolean;
 } {
@@ -36,7 +44,11 @@ export function useAttachmentNamed(filename: string | null): {
     "attachment.list",
     name ? { workspaceId: workspace.workspaceId } : null,
     (state) =>
-      state.isLoading ? LOADING : name ? (attachmentsByName(state.data).get(name) ?? null) : null,
+      state.isLoading
+        ? LOADING
+        : name
+          ? (attachmentForPage(attachmentsByName(state.data).get(name) ?? [], documentId) ?? null)
+          : null,
   );
   return found === LOADING
     ? { attachment: null, isLoading: true }

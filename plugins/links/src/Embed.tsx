@@ -28,8 +28,11 @@ import {
   sectionOf,
 } from "./targets.ts";
 
-function useAttachmentNamedUrl(filename: string): { url: string | null; missing: boolean } {
-  const { attachment, isLoading } = useAttachmentNamed(filename || null);
+function useAttachmentNamedUrl(
+  filename: string,
+  sourceId: string | null,
+): { url: string | null; missing: boolean } {
+  const { attachment, isLoading } = useAttachmentNamed(filename || null, sourceId);
   const url = useAttachmentUrl(attachment?.id ?? null);
   return { url: attachment ? url : null, missing: !isLoading && !attachment };
 }
@@ -40,16 +43,18 @@ const imageHeights = new Map<string, number>();
 
 function ImageEmbed({
   target,
+  sourceId,
   width,
   onResize,
 }: {
   target: string;
+  sourceId: string | null;
   // From the embed's `|300`.
   width: number | null;
   onResize?: (width: number | null) => void;
 }) {
   const external = isExternalHref(target);
-  const local = useAttachmentNamedUrl(external ? "" : target);
+  const local = useAttachmentNamedUrl(external ? "" : target, sourceId);
   const src = external ? target : local.url;
   const height = width === null ? imageHeights.get(target) : undefined;
   const frame = useRef<HTMLSpanElement>(null);
@@ -110,7 +115,7 @@ export function EmbedBlock({
   // A name that may be a file ("spec.pdf", also "Notes 1.2") is looked up among the workspace's
   // files first; it is a page only when no file has it and it is not surely a file name.
   const fileName = !image && mayNameFile(link.target) ? link.target : null;
-  const file = useAttachmentNamed(fileName);
+  const file = useAttachmentNamed(fileName, sourceId ?? null);
   const surely = fileName !== null && surelyFile(fileName);
   const asPage = !image && !(fileName && (file.attachment || file.isLoading || surely));
   const resolved = useResolved(asPage ? link.target : null, sourceId ?? null);
@@ -118,6 +123,7 @@ export function EmbedBlock({
     return (
       <ImageEmbed
         target={link.target}
+        sourceId={sourceId ?? null}
         width={imageWidthOf(link.alias)}
         onResize={
           onTargetChange &&

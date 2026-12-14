@@ -361,11 +361,12 @@ pageColumnClass(fullWidth), PAGE_WIDTH_TRANSITION, PAGE_WIDTH_TRANSITION_MS (300
 PAGE_OPTION_KEYS (the four keys above), isPageOptionKey(key), userPropertyEntries(properties)
   → [key, value][]   // page options are frontmatter but not properties: whatever lists a page's
   // properties (the properties panel) leaves them out; doc.setProperties still sets them
-pageCoverOf(properties) → { cover, position } | null, useCoverUrl(cover) → URL | null (an http(s)
-  URL as is, else the attachment with that file name; null for a colour or gradient)
-useAttachmentNamed(filename | null) → { attachment | null, isLoading }   // by file name (or a path
-  // ending in one), case-insensitive: one shared name map per `attachment.list` result, and a
-  // caller renders only when its own attachment changes
+pageCoverOf(properties) → { cover, position } | null, useCoverUrl(cover, docId) → URL | null (an
+  http(s) URL as is, else the attachment with that file name; null for a colour or gradient)
+useAttachmentNamed(filename | null, documentId?) → { attachment | null, isLoading }   // by file
+  // name (or a path ending in one), case-insensitive, as page `documentId` means it (its own file
+  // first, `attachmentForPage`): one shared name map per `attachment.list` result, and a caller
+  // renders only when its own attachment changes
 useAttachmentUrl(id | url | null) → URL | null   // an http(s) URL as is, else the attachment's URL
   // for this id only (null while it loads); object URLs are revoked on change and unmount
 useAttachmentBytes(id | null) → { bytes: Uint8Array | null | undefined, retry() }   // undefined
