@@ -21,19 +21,21 @@ export function nameMatches(typed: string, name: string): boolean {
 
 type DialogProps = {
   name: string;
+  // It is gone already; what failed was opening another workspace.
+  deleted?: boolean;
   // Rejects with the reason it could not.
   onDelete: () => Promise<void>;
   close: () => void;
 };
 
 // Rendered by the page (an overlay would close Settings).
-export function DeleteWorkspaceDialog({ name, onDelete, close }: DialogProps) {
+export function DeleteWorkspaceDialog({ name, deleted = false, onDelete, close }: DialogProps) {
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!nameMatches(typed, name)) return;
+    if (busy || !nameMatches(typed, name)) return;
     setBusy(true);
     setError(null);
     const failed = await onDelete().then(
@@ -79,7 +81,7 @@ export function DeleteWorkspaceDialog({ name, onDelete, close }: DialogProps) {
               isPending={busy}
               isDisabled={!nameMatches(typed, name)}
             >
-              Delete workspace
+              {deleted ? "Try again" : "Delete workspace"}
             </Button>
           </div>
         </form>
@@ -98,6 +100,20 @@ async function leave(api: AccountApi, deleted: string) {
   );
 }
 
+// A retry after the window failed to move on only moves it: the workspace is gone already.
+export async function deleteThenLeave(steps: {
+  deleted: boolean;
+  remove: () => Promise<unknown>;
+  onDeleted: () => void;
+  leave: () => Promise<void>;
+}) {
+  if (!steps.deleted) {
+    await steps.remove();
+    steps.onDeleted();
+  }
+  await steps.leave();
+}
+
 // A cloud workspace's owner deletes it. Folder and browser workspaces have no such section: a
 // folder is taken off the list in the workspace menu, and this browser's workspace is the only
 // copy of its pages.
@@ -107,6 +123,8 @@ export function DeleteWorkspaceSection() {
   const name = useWorkspaceName();
   const { api, state } = useAccount();
   const [open, setOpen] = useState(false);
+  // Deleted, but the window could not move on yet: trying again only moves it.
+  const [deleted, setDeleted] = useState(false);
   const me = state.status === "signed-out" ? null : state.user.id;
   const hosted = api?.scope.kind === "hosted" && workspace.mode === "synced";
   const role = useQuerySelect(
@@ -131,11 +149,19 @@ export function DeleteWorkspaceSection() {
         <DeleteWorkspaceDialog
           name={name}
           close={() => setOpen(false)}
-          onDelete={async () => {
-            await api.call("workspace.delete", { workspaceId: workspace.workspaceId, name });
-            app.notify({ title: `${name} was deleted` });
-            await leave(api, workspace.workspaceId);
-          }}
+          deleted={deleted}
+          onDelete={() =>
+            deleteThenLeave({
+              deleted,
+              remove: () =>
+                api.call("workspace.delete", { workspaceId: workspace.workspaceId, name }),
+              onDeleted: () => {
+                setDeleted(true);
+                app.notify({ title: `${name} was deleted` });
+              },
+              leave: () => leave(api, workspace.workspaceId),
+            })
+          }
         />
       )}
     </SettingsSection>

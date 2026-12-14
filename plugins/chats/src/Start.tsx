@@ -8,6 +8,8 @@ import { useEffect, useRef, useState } from "react";
 import { boxGlideId, chatPath, LAST_AGENT_KEY, startingAgent } from "./chat.ts";
 import { Composer } from "./Composer.tsx";
 import { mentionItems, mentionsIn } from "./mentions.ts";
+import { startChat } from "./start-chat.ts";
+import type { Started } from "./start-chat.ts";
 
 // Things to ask that work in any workspace, to start from: a click writes one into the box.
 export const STARTERS = [
@@ -36,6 +38,7 @@ function Start({ tab, agents }: { tab: TabInfo; agents: AgentsApi }) {
   );
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [started, setStarted] = useState<Started | null>(null);
   const [mentions, setMentions] = useState<ChatMention[]>([]);
   const field = useRef<HTMLTextAreaElement>(null);
 
@@ -62,17 +65,17 @@ function Start({ tab, agents }: { tab: TabInfo; agents: AgentsApi }) {
     const message = text.trim();
     if (!message || sending) return;
     setSending(true);
-    void agents
-      .create(agentId, chosen)
-      .then(async (chat) => {
-        await agents.send({
-          chatId: chat.id,
-          agentId,
-          text: message,
-          mentions: mentionsIn(message, mentions),
-        });
+    void startChat(agents, {
+      started,
+      onCreated: setStarted,
+      agentId,
+      options: chosen,
+      text: message,
+      mentions: mentionsIn(message, mentions),
+    })
+      .then((chatId) => {
         // The tab becomes the chat, whose box is this one: it glides down to its place there.
-        app.navigateTab(tab.id, chatPath(chat.id));
+        app.navigateTab(tab.id, chatPath(chatId));
       })
       .catch((error: unknown) => {
         setSending(false);
