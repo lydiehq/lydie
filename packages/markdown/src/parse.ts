@@ -12,6 +12,7 @@ import type { Frontmatter, Properties } from "./frontmatter";
 import { reparseFromRecent } from "./reparse";
 import { schema } from "./schema";
 import { parseMdast } from "./syntax";
+import { parseTableWidths } from "./table-widths";
 
 // Markdown trivia of the original block, used when an edited block is re-serialised so that it
 // keeps the author's style (bullet character, fence, emphasis marker, ...).
@@ -352,8 +353,8 @@ function convertBlock(ctx: Ctx, node: M.RootContent): Out {
       if (node.children[0]?.data && "directiveLabel" in node.children[0].data) {
         return raw(ctx, node, "directive-label");
       }
-      const columns = columnLayout(ctx, node, from, to);
-      if (columns) return columns;
+      const layout = columnLayout(ctx, node, from, to) ?? sizedTable(ctx, node, from, to);
+      if (layout) return layout;
       const [children, spans] = blockChildren(ctx, node.children);
       return [
         [
@@ -423,6 +424,19 @@ function columnLayout(ctx: Ctx, node: ContainerDirective, from: number, to: numb
   } finally {
     ctx.depth--;
   }
+}
+
+// `:::table{widths="160 auto"}` around a table alone is that table with its column widths
+// (`table-widths.ts`). Any other shape stays a plain directive.
+function sizedTable(ctx: Ctx, node: ContainerDirective, from: number, to: number): Out | null {
+  const inner = node.children[0];
+  if (node.name !== "table" || node.children.length !== 1 || inner?.type !== "table") return null;
+  const attrs = Object.entries(node.attributes ?? {});
+  if (attrs.length !== 1 || attrs[0]![0] !== "widths") return null;
+  const widths = parseTableWidths(attrs[0]![1] ?? "", inner.children[0]?.children.length ?? 0);
+  if (!widths) return null;
+  const [[sized, span]] = table(ctx, inner, widths) as [[Node, Span]];
+  return [[sized, { from, to, hints: span.hints }]];
 }
 
 // A paragraph made only of `![[embeds]]` separated by whitespace becomes embed blocks.
@@ -627,7 +641,7 @@ function contentArray(node: Node): Node[] {
   return out;
 }
 
-function table(ctx: Ctx, node: M.Table): Out {
+function table(ctx: Ctx, node: M.Table, widths: readonly (number | null)[] = []): Out {
   const from = start(ctx, node);
   const to = end(ctx, node);
   const align = node.align ?? [];
@@ -638,7 +652,7 @@ function table(ctx: Ctx, node: M.Table): Out {
         null,
         row.children.map((cell, c) =>
           (r === 0 ? schema.nodes.tableHeader : schema.nodes.tableCell).create(
-            { align: align[c] ?? null },
+            { align: align[c] ?? null, colwidth: widths[c] ? [widths[c]] : null },
             schema.nodes.paragraph.create(null, inlines(ctx, cell.children)),
           ),
         ),

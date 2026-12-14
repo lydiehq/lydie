@@ -491,6 +491,17 @@
     border-bottom: 1px solid var(--editor-content-td-borders);
   }
 
+  /* A table whose every column has a width (@lydie/editor's table-resize.ts) is laid out by
+     them: as wide as its columns, and a long word wraps rather than widen one. */
+  table[data-column-widths]:not([data-editor-widget-table]) {
+    table-layout: fixed;
+  }
+
+  table[data-column-widths]:not([data-editor-widget-table]) :is(th, td) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
   table:not([data-editor-widget-table]) :is(th, td):last-child {
     border-inline-end: 0;
   }
@@ -1577,6 +1588,27 @@ active. */
 
 /* The gap between two columns, while the pointer is over it: drag to resize. Focused from the
    keyboard, the line turns blue, as the app's other splitters do (`ElasticHandle`). */
+/* The bar on a hovered table column border (@lydie/editor's table-resize.ts), dragged to set
+   the column's width. */
+.lydie-table-resize {
+  position: absolute;
+  z-index: 5;
+  width: 9px;
+  margin-left: -4px;
+  cursor: col-resize;
+  touch-action: none;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    left: 3px;
+    width: 3px;
+    border-radius: 9999px;
+    background-color: color-mix(in oklab, var(--color-blue-500) 75%, transparent);
+  }
+}
+
 .lydie-column-resize {
   position: absolute;
   z-index: 5;

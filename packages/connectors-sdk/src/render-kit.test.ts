@@ -18,6 +18,16 @@ describe("site Markdown", () => {
     );
   });
 
+  test("a table goes without its column widths, and a pull restores its links and widths", () => {
+    const table = "| Who | Page |\n| --- | --- |\n| Ada | [[Other Note]] |";
+    const other = "| A |\n| --- |\n| 1 |";
+    const markdown = `> [!tip] Hi\n> :::table{widths="120 auto"}\n> ${table.replace(/\n/g, "\n> ")}\n> :::\n\n:::table{widths="90"}\n${other}\n:::`;
+    const { text, rewrites } = toSiteMarkdown(markdown, { ...helpers, callouts: "admonitions" });
+    const site = table.replace("[[Other Note]]", "[Other Note](/blog/other-note/)");
+    expect(text).toBe(`:::tip[Hi]\n${site}\n:::\n\n${other}`);
+    expect(fromSiteMarkdown(text, rewrites)).toBe(markdown);
+  });
+
   test("a pull restores links inside a stacked row, and the row", () => {
     const markdown =
       "See [[Other Note]].\n\n::::columns\n:::column\nA [[Other Note]] and [[Missing]]\n\n> [!tip] Hi\n> there, [[Other Note]]\n:::\n:::column\nB\n:::\n::::\n";

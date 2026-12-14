@@ -8,7 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./columns": "./src/columns.ts",
-    "./image-size": "./src/image-size.ts"
+    "./image-size": "./src/image-size.ts",
+    "./table-widths": "./src/table-widths.ts"
   },
   "scripts": {
     "test": "bun test --timeout 30000 ./src",

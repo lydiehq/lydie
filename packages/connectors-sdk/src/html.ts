@@ -1,4 +1,10 @@
-import { columnShares, imageWidthOf, parse, splitImageAlt } from "@lydie/markdown";
+import {
+  columnShares,
+  imageWidthOf,
+  parse,
+  splitImageAlt,
+  tableColumnWidths,
+} from "@lydie/markdown";
 import type { Mark, Node } from "prosemirror-model";
 
 // Markdown → HTML for read-only share pages and for connectors (render-kit.ts's `toHtml`). Built from the parsed document, never from raw
@@ -86,6 +92,21 @@ function columns(node: Node, options: RenderOptions): string {
     out.push(options.wrapBlock ? options.wrapBlock(column, html) : html);
   });
   return `<div class="columns" data-type="column-list">${out.join(options.blockSeparator ?? "")}</div>`;
+}
+
+// Column widths as the editor draws them (@lydie/editor's LydieTableView): a <colgroup>, and the
+// table as wide as its columns, laid out fixed, when all have a width; else at least that wide,
+// a column without a width counted at the editor's minimum.
+function tableOpen(node: Node): string {
+  const widths = tableColumnWidths(node);
+  if (!widths.some((width) => width !== null)) return "<table>";
+  const total = widths.reduce<number>((sum, width) => sum + (width ?? 48), 0);
+  const style = widths.includes(null) ? `min-width: ${total}px` : `width: ${total}px`;
+  const cols = widths.map((width) =>
+    width === null ? "<col>" : `<col style="width: ${width}px">`,
+  );
+  const fixed = widths.includes(null) ? "" : " data-column-widths";
+  return `<table${fixed}${attr("style", style)}><colgroup>${cols.join("")}</colgroup>`;
 }
 
 // A callout is the editor's markup (@lydie/editor's `data-type="callout"`, title and content, and
@@ -185,7 +206,7 @@ function render(node: Node, options: RenderOptions): string {
     }
     case "table":
       // In the editor's wrapper (TipTap's), which editor-content.css scrolls across the page.
-      return `<div class="tableWrapper"><table>${renderChildren(node, options)}</table></div>`;
+      return `<div class="tableWrapper">${tableOpen(node)}${renderChildren(node, options)}</table></div>`;
     case "tableRow":
       return `<tr>${renderChildren(node, options)}</tr>`;
     case "tableHeader":
