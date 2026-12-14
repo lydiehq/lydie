@@ -2,14 +2,13 @@ import { shift } from "@floating-ui/dom";
 import { isMacOS } from "@tiptap/core";
 import type { AnyExtension, Editor, FocusPosition, JSONContent } from "@tiptap/core";
 import type { RuleContext } from "@tiptap/extension-drag-handle";
-import type { NodeRangeSelection } from "@tiptap/extension-node-range";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import type { EditorState } from "@tiptap/pm/state";
 import { CellSelection } from "@tiptap/pm/tables";
 import { EditorContent, ReactNodeViewRenderer, useEditor } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type {
   CSSProperties,
   KeyboardEvent as ReactKeyboardEvent,
@@ -20,7 +19,7 @@ import type {
 import type { Doc as YDoc } from "yjs";
 
 import { contentLineStart } from "../content-layout";
-import { collaborationLoaded, createLydieExtensions, loadCollaboration } from "../extensions";
+import { collaborationChunk, createLydieExtensions } from "../extensions";
 import { filterSlashItems } from "../extensions/slash-commands";
 import type { SlashCommandItem } from "../extensions/slash-commands";
 import { isToggle } from "../extensions/turn-into";
@@ -30,6 +29,7 @@ import type {
   SearchDocuments,
   WikiLinkSuggestion,
 } from "../extensions/wiki-link-suggestion";
+import { lazyChunk } from "../lazy-chunk";
 import { addBlockAt } from "./add-block";
 import { blockMenuFor } from "./block-menu";
 import { LydieEditorSlotsContext } from "./context";
@@ -135,6 +135,8 @@ function firstLineIsParent(parent: ProseMirrorNode | null) {
 // As in Notion, the handle is for the innermost block on the pointer's row, wherever it is across
 // the row, margin included (no edge detection, which hands the row to an outer block left of an
 // indented one, on the way to its handle).
+const noop = () => {};
+
 const DRAG_HANDLE_NESTED = {
   edgeDetection: "none" as const,
   rules: [
@@ -285,21 +287,31 @@ function buildExtensions(
 // TipTap's drag handle imports its Yjs support (y-tiptap, yjs) whether or not the document is
 // collaborative, so it loads on its own, fetched once the editor module is evaluated: it only
 // appears on hover.
-let NodeRange: typeof NodeRangeSelection | null = null;
-const loadDragHandle = () =>
+const dragHandleChunk = lazyChunk(() =>
   Promise.all([
     import("@tiptap/extension-drag-handle-react"),
     import("@tiptap/extension-node-range"),
-  ]).then(([handle, range]) => {
-    NodeRange = range.NodeRangeSelection;
-    return { default: handle.DragHandle };
-  });
-const DragHandle = lazy(loadDragHandle);
+  ]).then(([handle, range]) => ({
+    DragHandle: handle.DragHandle,
+    NodeRange: range.NodeRangeSelection,
+  })),
+);
+type DragHandleModule = NonNullable<ReturnType<typeof dragHandleChunk.value>>;
 if (typeof window !== "undefined") {
   const idle =
     (globalThis as { requestIdleCallback?: (fn: () => void) => void }).requestIdleCallback ??
     ((fn: () => void) => setTimeout(fn, 1000));
-  idle(() => void loadDragHandle().catch(() => {}));
+  idle(() => void dragHandleChunk.load().catch(noop));
+}
+
+// Without the chunk there is no handle. An editor mounted after a failed load tries again.
+function LazyBlockDragHandle(props: Omit<BlockDragHandleProps, "chunk">) {
+  const chunk = useSyncExternalStore(dragHandleChunk.subscribe, dragHandleChunk.get);
+  useEffect(() => {
+    const { status } = dragHandleChunk.get();
+    if (status === "idle" || status === "failed") dragHandleChunk.load().catch(noop);
+  }, []);
+  return chunk.status === "ready" ? <BlockDragHandle {...props} chunk={chunk.value} /> : null;
 }
 
 type HandleState = { block: DragHandleBlock; lineHeight: number | undefined };
@@ -370,19 +382,23 @@ const addHints = (): readonly HandleHint[] => [
 
 // The handle sits at the block's top-left corner; as tall as the block's first line, its content is
 // centred on that line (a heading's is taller than a paragraph's).
+type BlockDragHandleProps = {
+  editor: Editor;
+  content: NonNullable<LydieEditorProps["dragHandle"]>;
+  addButton: ReactNode;
+  renderMenu: LydieEditorProps["renderBlockMenu"];
+  renderHint: LydieEditorProps["renderHandleHint"];
+  chunk: DragHandleModule;
+};
+
 function BlockDragHandle({
   editor,
   content,
   addButton,
   renderMenu,
   renderHint,
-}: {
-  editor: Editor;
-  content: NonNullable<LydieEditorProps["dragHandle"]>;
-  addButton: ReactNode;
-  renderMenu: LydieEditorProps["renderBlockMenu"];
-  renderHint: LydieEditorProps["renderHandleHint"];
-}) {
+  chunk: { DragHandle, NodeRange },
+}: BlockDragHandleProps) {
   const [state, setState] = useState<HandleState | null>(null);
   // Set in onNodeChange, which TipTap calls right before it positions the handle.
   const target = useRef<Element | null>(null);
@@ -463,7 +479,7 @@ function BlockDragHandle({
     const onDragStart = (event: DragEvent) => {
       if (!fromHandle(event)) return;
       const at = hovered.current;
-      if (before && at && NodeRange) dragSelectedBlocks(editor, NodeRange, before, at.pos);
+      if (before && at) dragSelectedBlocks(editor, NodeRange, before, at.pos);
       before = null;
       startBlockDrag(editor, event);
     };
@@ -473,7 +489,7 @@ function BlockDragHandle({
       document.removeEventListener("dragstart", onCapture, true);
       document.removeEventListener("dragstart", onDragStart);
     };
-  }, [editor]);
+  }, [editor, NodeRange]);
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const plugin = dragHandlePointer({
@@ -611,19 +627,30 @@ function replaceContent(editor: Editor, content: JSONContent, atStart: boolean) 
 }
 
 // A collaborative document (a Y.Doc) needs the Yjs binding, loaded on first use: until it is in,
-// an empty placeholder stands in (collab documents load asynchronously anyway).
+// an empty placeholder stands in (collab documents load asynchronously anyway). A failed load
+// offers to try again.
 export function LydieEditor(props: LydieEditorProps) {
   const collaborative = Boolean(props.collab?.ydoc);
-  const [ready, setReady] = useState(collaborationLoaded);
+  const binding = useSyncExternalStore(collaborationChunk.subscribe, collaborationChunk.get);
   useEffect(() => {
-    if (!collaborative || ready) return;
-    let live = true;
-    void loadCollaboration().then(() => live && setReady(true));
-    return () => {
-      live = false;
-    };
-  }, [collaborative, ready]);
-  if (collaborative && !ready) return <div aria-busy="true" data-editor-loading="" />;
+    if (collaborative && collaborationChunk.get().status === "idle")
+      collaborationChunk.load().catch(noop);
+  }, [collaborative]);
+  if (collaborative && binding.status === "failed")
+    return (
+      <div role="alert" data-editor-load-failed="" className="py-4 text-sm text-gray-500">
+        The editor could not load.{" "}
+        <button
+          type="button"
+          className="underline"
+          onClick={() => void collaborationChunk.load().catch(noop)}
+        >
+          Try again
+        </button>
+      </div>
+    );
+  if (collaborative && binding.status !== "ready")
+    return <div aria-busy="true" data-editor-loading="" />;
   return <EditorWithContent {...props} />;
 }
 
@@ -768,15 +795,13 @@ function EditorWithContent(props: LydieEditorProps) {
           </BubbleMenu>
         )}
         {dragHandle && editable && (
-          <Suspense fallback={null}>
-            <BlockDragHandle
-              editor={editor}
-              content={dragHandle}
-              addButton={props.addBlockButton}
-              renderMenu={props.renderBlockMenu}
-              renderHint={props.renderHandleHint}
-            />
-          </Suspense>
+          <LazyBlockDragHandle
+            editor={editor}
+            content={dragHandle}
+            addButton={props.addBlockButton}
+            renderMenu={props.renderBlockMenu}
+            renderHint={props.renderHandleHint}
+          />
         )}
         <EditorContent
           editor={editor}
