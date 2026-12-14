@@ -230,12 +230,12 @@ describe("toggles", () => {
       [
         "closed toggle",
         doc(toggle("closed", p("line"), p("hidden"))),
-        [p(), toggle("closed", p("line"), p("hidden"))],
+        [toggle("closed", p()), toggle("closed", p("line"), p("hidden"))],
       ],
       [
         "open toggle",
         doc(p("before"), toggle("open", p("line"), p("under"))),
-        [p("before"), p(), toggle("open", p("line"), p("under"))],
+        [p("before"), toggle("closed", p()), toggle("open", p("line"), p("under"))],
       ],
       [
         "toggle heading",
@@ -245,7 +245,14 @@ describe("toggles", () => {
       [
         "nested toggle",
         doc(toggle("open", p("outer"), toggle("closed", p("line"), p("hidden")))),
-        [toggle("open", p("outer"), p(), toggle("closed", p("line"), p("hidden")))],
+        [
+          toggle(
+            "open",
+            p("outer"),
+            toggle("closed", p()),
+            toggle("closed", p("line"), p("hidden")),
+          ),
+        ],
       ],
     ];
     for (const [name, content, expected] of cases) {
