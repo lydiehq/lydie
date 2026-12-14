@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { ago, jumpList, rankTitles, recordOpen, snippetParts, withKeys } from "./recents.ts";
+import { jumpList, rankTitles, recordOpen, snippetParts, withKeys } from "./recents.ts";
 
 test("recordOpen moves a document to the front and keeps the list bounded", () => {
   let list = recordOpen([], "a", 1);
@@ -50,13 +50,4 @@ test("snippetParts splits marks without reading HTML", () => {
     { text: "b", mark: true },
     { text: " <i>c</i>", mark: false },
   ]);
-});
-
-test("ago", () => {
-  const now = Date.parse("2026-11-13T12:00:00Z");
-  expect(ago("2026-11-13T11:59:40Z", now)).toBe("just now");
-  expect(ago("2026-11-13T11:15:00Z", now)).toBe("45m ago");
-  expect(ago("2026-11-13T07:00:00Z", now)).toBe("5h ago");
-  expect(ago("2026-11-12T10:00:00Z", now)).toBe("yesterday");
-  expect(ago("2026-11-09T12:00:00Z", now)).toBe("4d ago");
 });

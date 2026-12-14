@@ -34,7 +34,7 @@ and people always create `comment`.
   around it, as in Google Docs. Comments on the page, and ones whose passage is gone (shown with
   the quote and "No longer in the page"), sit at the top. A closed card shows the first message
   (three lines) and the reply count; a click or focus opens it: every reply, the reply field,
-  Resolve and Delete. Messages are a small timeline: the author's avatar (`AuthorAvatar`, the
+  Resolve and Delete. Messages are a small timeline: the author's avatar (`ActorAvatar` from the plugin API, the
   activity log's: `Avatar`, `BotAvatar` with the person an agent acted for, `LydieAvatar`;
   `authorOf` in `people.ts` uses the same seeds) joined by a hairline. Escape closes it.
 - **Room for it** (`marginGeometry`): the margin takes room on the right only while it has

@@ -2,7 +2,14 @@
 // workspace keeps, what one said, and putting it back. Everything goes through the contract's
 // activity.list, doc.listVersions, doc.getVersion and doc.restoreVersion; which backend keeps
 // the versions (snapshots, git, the hosted server) is not this plugin's business.
-import { definePlugin, docIdOf, useApp, useQuerySelect } from "@lydie/plugin-api";
+import {
+  definePlugin,
+  docIdOf,
+  formatDateTime,
+  useApp,
+  usePeople,
+  useQuerySelect,
+} from "@lydie/plugin-api";
 import type { DocumentVersion, TabInfo } from "@lydie/plugin-api";
 import {
   Button,
@@ -14,8 +21,8 @@ import {
 } from "@lydie/plugin-api/ui";
 import { useEffect, useRef, useState } from "react";
 
-import { versionTime, versionTitle } from "./format.ts";
-import { RELOAD_DELAY_MS, useMe, usePeople, WhoWorkedButton } from "./WhoWorked.tsx";
+import { versionTitle } from "./format.ts";
+import { RELOAD_DELAY_MS, useMe, WhoWorkedButton } from "./WhoWorked.tsx";
 
 type Loaded = { id: string; versions: DocumentVersion[] } | { id: string; error: string };
 
@@ -139,7 +146,7 @@ function VersionsPanel({ activeTab }: { activeTab: TabInfo | null }) {
               <span className="w-full truncate text-sm font-medium">
                 {versionTitle(version, people, me)}
               </span>
-              <span className="text-xs text-gray-500">{versionTime(version.createdAt)}</span>
+              <span className="text-xs text-gray-500">{formatDateTime(version.createdAt)}</span>
             </button>
             {expanded && (
               <div className="flex flex-col gap-2 px-2 pb-2">

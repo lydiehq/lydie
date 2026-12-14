@@ -1,37 +1,40 @@
 // Who worked on this page, at its top right: a few faces (people and agents alike) that open the
 // list of everyone, what they did and when. Agents write through MCP, the API and the CLI as much
 // as people do in the editor, so a page says which did, and for whom.
-import { activityPathFor, useApp, useQuery, useQuerySelect, useWorkspace } from "@lydie/plugin-api";
-import type { Activity, AppApi, DocumentSlotProps } from "@lydie/plugin-api";
+import {
+  activityPathFor,
+  ActorAvatar,
+  LOCAL_USER_ID,
+  useApp,
+  usePeople,
+  useQuerySelect,
+  useWorkspace,
+  whoIs,
+} from "@lydie/plugin-api";
+import type { Activity, AppApi, DocumentSlotProps, People, Who } from "@lydie/plugin-api";
 import { useAccount } from "@lydie/plugin-api/hosted";
 import {
   AriaDialog,
-  Avatar,
-  BotAvatar,
   Button,
   DialogTrigger,
   focusRingInsetClass,
   formatTimelineTime,
   HistoryAnticlockwiseRegular,
   LeftRegular,
-  LydieAvatar,
   Popover,
   RightRegular,
 } from "@lydie/plugin-api/ui";
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   aboutOf,
   contributorsOf,
-  LOCAL_USER_ID,
   othersWorkedOn,
-  whoIs,
   workedOnLabel,
   workOf,
   writingUntil,
 } from "./contributors.ts";
-import type { About, Contributor, People, Who } from "./contributors.ts";
+import type { About, Contributor } from "./contributors.ts";
 
 // After an edit, the list is read again once changes pause for this long, not on every save.
 export const RELOAD_DELAY_MS = 2000;
@@ -100,26 +103,8 @@ function useContributors(
       clearTimeout(timer);
     };
   }, [app, workspaceId, docId, updatedAt, me, paused]);
-  const contributors = useMemo(
-    () => (loaded?.docId === docId ? contributorsOf(loaded.items) : null),
-    [loaded, docId],
-  );
+  const contributors = loaded?.docId === docId ? contributorsOf(loaded.items) : null;
   return contributors && loaded ? { contributors, at: loaded.at } : null;
-}
-
-export function usePeople(): People {
-  const { workspaceId } = useWorkspace();
-  const { data } = useQuery("workspace.members", { workspaceId });
-  return useMemo(
-    () =>
-      new Map(
-        data.map((m) => [
-          m.userId,
-          { name: m.userName, email: m.userEmail, image: m.userImage, role: m.role },
-        ]),
-      ),
-    [data],
-  );
 }
 
 export function useMe(): string | null {
@@ -436,20 +421,6 @@ function Face({
   writing: boolean;
   pile?: boolean;
 }) {
-  const { avatar } = who;
-  let face: ReactNode;
-  if (avatar.kind === "person")
-    face = <Avatar seed={avatar.seed} image={avatar.image} size={size} />;
-  else if (avatar.kind === "agent") {
-    face = (
-      <BotAvatar
-        seed={avatar.seed}
-        mark={avatar.mark}
-        behalf={pile ? null : avatar.behalf}
-        size={size}
-      />
-    );
-  } else face = <LydieAvatar size={size} />;
   return (
     <span
       className={`relative flex shrink-0 rounded-full ${
@@ -457,7 +428,7 @@ function Face({
       }`}
       data-writing={writing || undefined}
     >
-      {face}
+      <ActorAvatar avatar={who.avatar} size={size} behalf={!pile} />
       {writing && <Pen size={size} />}
     </span>
   );

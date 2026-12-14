@@ -1,15 +1,6 @@
 // Words for the import dialog: what a plan brings in and what step a run is at.
+import { formatBytes, plural } from "@lydie/plugin-api";
 import type { ImportPhase, ImportPlan } from "@lydie/plugin-api/import";
-
-export function plural(n: number, one: string, many = `${one}s`): string {
-  return `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
-}
-
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-  return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`;
-}
 
 // "120 pages, 3 collections with 80 pages in them, and 40 files (12.3 MB)."
 export function describePlan(plan: ImportPlan): string {

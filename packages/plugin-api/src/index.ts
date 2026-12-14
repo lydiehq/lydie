@@ -23,6 +23,7 @@ export * from "./link-style.ts";
 export * from "./keys.ts";
 export * from "./fuzzy.ts";
 export * from "./dates.ts";
+export * from "./format.ts";
 export * from "./paths.ts";
 export * from "./entities.ts";
 export * from "./routes.ts";
@@ -30,6 +31,8 @@ export * from "./placement.ts";
 export * from "./trash.ts";
 export * from "./document-menu.ts";
 export * from "./actors.ts";
+export * from "./who.ts";
+export * from "./actor-avatar.tsx";
 // What `AppApi` names; the services in depth are `@lydie/plugin-api/hosted`, importing is
 // `@lydie/plugin-api/import`.
 export type { AboutInfo, HostServices, Observable, PluginInfo, PluginsApi } from "./hosted.ts";

@@ -7,6 +7,7 @@ import {
   DocIcon,
   docPath,
   documentMenuItems,
+  formatRelativeTime,
   gettingStartedId,
   moveToTrash,
   pageIconOf,
@@ -33,10 +34,12 @@ import type { KeyboardEvent, ReactNode, Ref } from "react";
 
 import { AssistantSuggestion } from "./AssistantSuggestion.tsx";
 import { ImportSuggestions } from "./ImportSuggestions.tsx";
-import { ago, forget, jumpList, rankTitles, recentKey, snippetParts, withKeys } from "./recents.ts";
+import { forget, jumpList, rankTitles, recentKey, snippetParts, withKeys } from "./recents.ts";
 import type { Candidate, Opened } from "./recents.ts";
 
 const JUMP_LIMIT = 8;
+// Older than a week, a row says the date.
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const TITLE_LIMIT = 6;
 const TEXT_LIMIT = 5;
 
@@ -579,7 +582,7 @@ function RecentRow({
           <span
             className={`ml-auto shrink-0 pl-3 text-xs text-gray-400 ${menuOpen ? "invisible" : "group-hover:invisible group-focus-within:invisible pointer-coarse:invisible"}`}
           >
-            {ago(doc.updatedAt, now)}
+            {formatRelativeTime(doc.updatedAt, { now, style: "narrow", dateAfter: WEEK_MS })}
           </span>
         </PageLink>
       )}

@@ -1,43 +1,11 @@
-import { useApp, useOps } from "@lydie/plugin-api";
+import { ActorAvatar, formatDateTime, useApp, useOps, usePeople } from "@lydie/plugin-api";
 import type { Thread } from "@lydie/plugin-api";
-import { useMembers } from "@lydie/plugin-api/databases";
-import {
-  Avatar,
-  BotAvatar,
-  Button,
-  CheckRegular,
-  DeleteRegular,
-  LydieAvatar,
-  TextArea,
-} from "@lydie/plugin-api/ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Button, CheckRegular, DeleteRegular, TextArea } from "@lydie/plugin-api/ui";
+import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 
-import { authorOf, timeOf } from "./people.ts";
-import type { Author, Members } from "./people.ts";
-
-export function useAuthors(): Members {
-  const members = useMembers();
-  return useMemo(
-    () =>
-      new Map(
-        [...members].map(([id, m]) => [id, { name: m.userName ?? null, image: m.userImage }]),
-      ),
-    [members],
-  );
-}
-
-// A person on paper, an agent on a screen (with whom it worked for), Lydie in its green: the
-// activity log's avatars.
-export function AuthorAvatar({ author, size = 20 }: { author: Author; size?: number }) {
-  const { avatar } = author;
-  if (avatar.kind === "person")
-    return <Avatar seed={avatar.seed} image={avatar.image} size={size} />;
-  if (avatar.kind === "agent") {
-    return <BotAvatar seed={avatar.seed} mark={avatar.mark} behalf={avatar.behalf} size={size} />;
-  }
-  return <LydieAvatar size={size} />;
-}
+import { authorOf } from "./people.ts";
+import type { Author } from "./people.ts";
 
 // Focuses the field once it is on screen. The selection toolbar's button that opened it still
 // has focus as it goes away, which leaves focus on the page: take it again a moment later
@@ -170,7 +138,7 @@ function Message({
           className="absolute top-6 -bottom-2 left-1/2 w-px -translate-x-1/2 bg-gray-950/10 group-last/message:hidden"
         />
         <div className="relative flex size-5 items-center justify-center">
-          <AuthorAvatar author={author} />
+          <ActorAvatar avatar={author.avatar} />
         </div>
       </div>
       <div className="min-w-0 pb-3 group-last/message:pb-0">
@@ -178,7 +146,7 @@ function Message({
           <p className="flex min-w-0 grow items-baseline gap-1.5 text-xs">
             <span className="min-w-0 truncate font-medium text-gray-900">{author.name}</span>
             <time dateTime={at} className="shrink-0 text-gray-500">
-              {timeOf(at)}
+              {formatDateTime(at)}
             </time>
           </p>
           {actions}
@@ -207,7 +175,7 @@ type Props = {
 export function ThreadCard({ thread, open, detached, autoFocusReply, onClose }: Props) {
   const app = useApp();
   const ops = useOps();
-  const members = useAuthors();
+  const members = usePeople();
   const resolved = thread.resolvedAt !== null;
   const author = authorOf(thread.createdBy, members);
   const run = (action: Promise<unknown>) =>

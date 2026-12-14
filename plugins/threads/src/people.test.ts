@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { authorOf } from "./people.ts";
-import type { Member } from "./people.ts";
+import type { Person } from "@lydie/plugin-api";
 
-const one = new Map<string, Member>([["u1", { name: "Lars", image: "https://x/lars.png" }]]);
-const two = new Map<string, Member>([...one, ["u2", { name: "Maya", image: null }]]);
+import { authorOf } from "./people.ts";
+
+const one = new Map<string, Person>([
+  ["u1", { name: "Lars", email: null, image: "https://x/lars.png" }],
+]);
+const two = new Map<string, Person>([...one, ["u2", { name: "Maya", email: null, image: null }]]);
 
 describe("authorOf", () => {
   test("names people, agents with their person, and the one person of a folder", () => {

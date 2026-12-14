@@ -1,7 +1,7 @@
 // At the top right of a connected collection, before its •••: the source's name, and a menu to
 // sync, add, fill in, change or disconnect. A feed also syncs by itself when its collection opens
 // (at most every AUTO_SYNC_MS, per device).
-import { useApp, useDeviceSetting, useQuery } from "@lydie/plugin-api";
+import { formatRelativeTime, useApp, useDeviceSetting, useQuery } from "@lydie/plugin-api";
 import type { DocumentSlotProps } from "@lydie/plugin-api";
 import { useDatabase } from "@lydie/plugin-api/databases";
 import { sourceAvailable } from "@lydie/plugin-api/sources";
@@ -37,22 +37,6 @@ import {
 } from "./run.ts";
 import type { SyncStatus } from "./run.ts";
 import { sourceById } from "./sources/index.ts";
-
-export function ago(iso: string, now = Date.now()): string {
-  const seconds = Math.round((new Date(iso).getTime() - now) / 1000);
-  if (!Number.isFinite(seconds)) return "";
-  if (Math.abs(seconds) < 45) return "just now";
-  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-  for (const [unit, size] of [
-    ["day", 86400],
-    ["hour", 3600],
-    ["minute", 60],
-  ] as const) {
-    if (Math.abs(seconds) >= size || unit === "minute")
-      return rtf.format(Math.round(seconds / size), unit);
-  }
-  return "";
-}
 
 // Whether a feed should sync by itself now.
 export function dueForSync(status: SyncStatus | null, now = Date.now()): boolean {
@@ -130,7 +114,7 @@ export function SourceButton({ docId }: DocumentSlotProps) {
         <MenuSection
           title={
             status
-              ? `${line} · ${status.ok ? `synced ${ago(status.at)}` : "last sync failed"}`
+              ? `${line} · ${status.ok ? `synced ${formatRelativeTime(status.at)}` : "last sync failed"}`
               : line
           }
         >

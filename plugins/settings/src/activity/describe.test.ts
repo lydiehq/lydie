@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
 import { ACTIVITY_TYPES, isWorkspaceActivityType } from "@lydie/plugin-api";
+import type { Person } from "@lydie/plugin-api";
 
-import { appName, describeActor } from "./actors.ts";
-import type { Person } from "./actors.ts";
+import { describeActor } from "./actors.ts";
 import { describeActivity, formatRange, propertyList, sentenceText } from "./describe.ts";
 import { activity } from "./fixtures.ts";
 
@@ -112,7 +112,7 @@ describe("describeActor", () => {
     expect(describeActor({ type: "user", id: "u1" }, members, false).name).toBe("Maya");
     expect(describeActor({ type: "user", id: "u2" }, members, false)).toMatchObject({
       name: "sam@example.com",
-      image: "https://x/y.png",
+      avatar: { image: "https://x/y.png" },
     });
     expect(describeActor({ type: "user", id: "gone" }, members, false).name).toBe(
       "A former member",
@@ -125,7 +125,7 @@ describe("describeActor", () => {
     expect(agent).toMatchObject({
       name: "Claude Code",
       onBehalfOf: "Maya",
-      behalf: { userId: "u1" },
+      avatar: { behalf: { seed: "u1" } },
       key: "agent:claude-code",
     });
     // Alone in the workspace: who asked goes without saying.
@@ -139,12 +139,5 @@ describe("describeActor", () => {
     expect(describeActor({ type: "system", id: "file-bridge" }, members, true).name).toBe(
       "File sync",
     );
-  });
-
-  it("turns client names into app names", () => {
-    expect(appName("claude-code")).toBe("Claude Code");
-    expect(appName("my_tool")).toBe("My Tool");
-    expect(appName("api-token")).toBe("API token");
-    expect(appName("")).toBe("An agent");
   });
 });
