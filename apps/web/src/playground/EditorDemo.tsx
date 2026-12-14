@@ -5,7 +5,6 @@ import {
   getBlockTypeLabel,
   LydieEditor,
   markActions,
-  setLinkHref,
   useEditorState,
 } from "@lydie/editor";
 import type { Editor, JSONContent, SlashCommandItem, WikiLinkSuggestion } from "@lydie/editor";
@@ -22,22 +21,18 @@ import {
   DocumentThumbnailIcon,
   DragHandleGrip,
   EditorBubbleToolbar,
-  EditorToolbar,
   FormulaRegular,
   Heading1Regular,
   Heading2Regular,
   Heading3Regular,
   Home2Regular,
   ItalicRegular,
-  LinkField,
   LinkRegular,
   ListCheck2Regular,
   ListCheckRegular,
   ListOrderedRegular,
   MarkPenRegular,
   MinimizeRegular,
-  More2Regular,
-  PicRegular,
   QuoteLeftRegular,
   Search2Regular,
   sidebarItemStyles,
@@ -124,13 +119,7 @@ function useFormattingState(editor: Editor) {
   });
 }
 
-type BubbleProps = {
-  editor: Editor;
-  editingLink: boolean;
-  setEditingLink: (value: boolean) => void;
-};
-
-function BubbleMenuContent({ editor, editingLink, setEditingLink }: BubbleProps) {
+function BubbleMenuContent({ editor }: { editor: Editor }) {
   const state = useFormattingState(editor);
   if (!state) return null;
 
@@ -159,7 +148,7 @@ function BubbleMenuContent({ editor, editingLink, setEditingLink }: BubbleProps)
       hotkeys: ["⌘", "K"],
       isActive: state.link,
       isDisabled: state.empty,
-      onPress: () => setEditingLink(true),
+      onPress: () => editor.commands.openLinkEditor(),
     },
   ];
 
@@ -171,108 +160,6 @@ function BubbleMenuContent({ editor, editingLink, setEditingLink }: BubbleProps)
       activeBlockType={state.blockType}
       blockTypeLabel={state.blockTypeLabel}
       onBlockTypeChange={(id) => blockTypeActions.find((a) => a.id === id)?.run(editor)}
-    >
-      {editingLink ? (
-        <LinkField
-          defaultValue={(editor.getAttributes("link").href as string | undefined) ?? ""}
-          onSubmit={(href) => {
-            setLinkHref(editor, href);
-            setEditingLink(false);
-          }}
-          onRemove={
-            state.link
-              ? () => {
-                  setLinkHref(editor, "");
-                  setEditingLink(false);
-                }
-              : undefined
-          }
-          onCancel={() => {
-            setEditingLink(false);
-            editor.commands.focus();
-          }}
-        />
-      ) : undefined}
-    </EditorBubbleToolbar>
-  );
-}
-
-function TopToolbar({ editor }: { editor: Editor }) {
-  const state = useFormattingState(editor);
-  if (!state) return null;
-  const chain = () => editor.chain().focus();
-  const items: EditorToolbarItem[] = [
-    ...markActions.map((action) => ({
-      id: action.id,
-      label: action.label,
-      icon: MARK_ICONS[action.id],
-      isActive: state.marks[action.id],
-      onPress: () => action.run(editor),
-    })),
-    "separator",
-    ...([1, 2, 3] as const).map((level) => ({
-      id: `h${level}`,
-      label: `Heading ${level}`,
-      icon: [<Heading1Regular key={1} />, <Heading2Regular key={2} />, <Heading3Regular key={3} />][
-        level - 1
-      ],
-      isActive: state.heading[level - 1],
-      onPress: () => chain().toggleHeading({ level }).run(),
-    })),
-    "separator",
-    {
-      id: "bullet",
-      label: "Bullet List",
-      icon: <ListCheckRegular />,
-      isActive: state.bulletList,
-      onPress: () => chain().toggleBulletList().run(),
-    },
-    {
-      id: "ordered",
-      label: "Ordered List",
-      icon: <ListOrderedRegular />,
-      isActive: state.orderedList,
-      onPress: () => chain().toggleOrderedList().run(),
-    },
-    "separator",
-    {
-      id: "link",
-      label: "Link",
-      icon: <LinkRegular />,
-      isActive: state.link,
-      isDisabled: state.empty && !state.link,
-      onPress: () => editor.commands.openLinkEditor(),
-    },
-    "separator",
-    {
-      id: "image",
-      label: "Image",
-      icon: <PicRegular />,
-      onPress: () =>
-        chain().setImage({ src: "https://placehold.co/600x200/png", alt: "Placeholder" }).run(),
-    },
-    "separator",
-    {
-      id: "table",
-      label: "Table",
-      icon: <TableRegular />,
-      isActive: state.table,
-      onPress: () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
-    },
-  ];
-  return (
-    <EditorToolbar
-      items={items}
-      end={
-        <div className="flex items-center gap-1">
-          <Button variant="ghost" size="icon-sm" aria-label="Document options">
-            <More2Regular className="size-3.5 text-gray-600" />
-          </Button>
-          <Button variant="secondary" size="sm">
-            Publish
-          </Button>
-        </div>
-      }
     />
   );
 }
@@ -331,7 +218,6 @@ function Counts({ editor }: { editor: Editor }) {
 
 export function EditorDemo() {
   const [editor, setEditor] = useState<Editor | null>(null);
-  const [editingLink, setEditingLink] = useState(false);
   const [content, setContent] = useState<JSONContent>(sampleContent);
   const blockCount = content.content?.length ?? 0;
   // `?full` drops the fixed frame height so a screenshot can show the whole document.
@@ -343,12 +229,7 @@ export function EditorDemo() {
     >
       <Sidebar />
       <div className="flex min-w-0 grow flex-col">
-        {editor ? (
-          <TopToolbar editor={editor} />
-        ) : (
-          <div className="h-[37px] shrink-0 border-b border-gray-200" />
-        )}
-        <div className="flex grow overflow-y-auto scrollbar scrollbar-thumb-gray-200 scrollbar-track-white">
+        <div className="flex grow overflow-y-auto">
           <div className="mx-auto flex w-full shrink-0 grow flex-col pt-12">
             <div className="mx-auto w-full max-w-[720px] px-4">
               <h1 className="my-2 py-4 text-[1.75rem] leading-[calc(2/1.75)] font-medium tracking-[-0.05rem] text-gray-950">
@@ -376,14 +257,7 @@ export function EditorDemo() {
                   }))}
                 />
               )}
-              onOpenLink={() => setEditingLink(true)}
-              bubbleMenu={(current) => (
-                <BubbleMenuContent
-                  editor={current}
-                  editingLink={editingLink}
-                  setEditingLink={setEditingLink}
-                />
-              )}
+              bubbleMenu={(current) => <BubbleMenuContent editor={current} />}
               dragHandle={(block) => <DragHandleGrip label={block?.label} />}
               addBlockButton={<AddBlockGlyph />}
               renderHandleHint={(hint) => <BlockHandleHint {...hint} />}

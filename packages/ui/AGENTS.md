@@ -44,7 +44,7 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
 
 ## Public API (`src/index.ts`)
 
-- **Components** (`src/components`, react-aria wrappers): AlertDialog, Autocomplete (React Aria's: a SearchField and a ListBox after it, focus
+- **Components** (`src/components`, react-aria wrappers): Autocomplete (React Aria's: a SearchField and a ListBox after it, focus
   kept in the field while the arrow keys move a highlight through the list and Enter acts on it;
   no `filter` for results from a query) and AutocompleteItem (a row of it, laid out by the caller), Breadcrumbs/Breadcrumb, Button and LinkButton (one look,
   `buttonStyles`, also for plain elements that must look like a button: variant
@@ -66,14 +66,13 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   (`"2026-11-15"`, `"2026-11-15T09:30"`; a range `{ start, end }`), so callers never handle
   `@internationalized/date`; DateField reports a part-typed date only once it is whole, and null
   when every segment is cleared. Use these, never the browser's `type="date"` input),
-  Checkbox/CheckboxGroup, ComboBox(+Item, Section), ConfirmDialog (on Modal + Dialog, laid out
-  16 px padding, 4 px under the title, 32 px above the buttons, the same
-  in AlertDialog; controlled `request` + `onResolve(confirmed)`, type ConfirmOptions
+  Checkbox/CheckboxGroup, ConfirmDialog (on Modal + Dialog, laid out
+  16 px padding, 4 px under the title, 32 px above the buttons; controlled `request` + `onResolve(confirmed)`, type ConfirmOptions
   { message, detail?, confirmLabel?, cancelLabel?, destructive? (red button, warning tile) };
   keeps the last request rendered while it animates out; a click outside, Escape or Cancel
   cancels; the dialog takes focus and Enter confirms, so no button shows a focus ring until Tab;
   what `app.confirm` shows), ContextMenu (a menu at a point; items take an `icon` as MenuItem does), Dialog,
-  Disclosure(+Header, Panel, Group), Field parts (Label, Description, FieldError, FieldGroup,
+  Disclosure(+Header, Panel), Field parts (Label, Description, FieldError, FieldGroup,
   Input, TextArea; every field, Select's field variant and SearchField included, has one
   input look, `fieldSurfaceClass`: `surface-depth`'s hairline border and soft
   drop on `bg-surface`, the border stronger (`gray-950/12`) with focus and a soft red halo
@@ -92,7 +91,7 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   `breadcrumbs`; `height="fixed"` keeps the list one height while typing; `onHighlight(item)` when the item
   Enter would choose changes, which the palette and quick switcher use to fetch a page ahead;
   `onBack`: Escape runs it instead of closing, for a nested page such as a command's choices), Popover
-  (Select, ComboBox and Menu open in it; the same motion on HoverCard: fades and
+  (Select and Menu open in it; the same motion on HoverCard: fades and
   scales from 97 % at the trigger, 150 ms both ways on `ease-out-strong`),
   FloatingCard (non-modal card anchored to a rect: hover previews, inline editors; placement
   bottom/top/right, `data-placed` once positioned for gliding between anchors), HoverCard +
@@ -104,12 +103,12 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   tooltips in `hover-card-state.ts`, so neither makes the other instant or closes it; `pause`/
   `resume` for controls inside the trigger that have tooltips), ProgressBar,
   RadioGroup/Radio (after shadcn's: a 16 px circle with a hairline edge, filled with
-  the primary button's flat gray when selected, its dot in the button's label colour), SearchField, Select/SelectItem/SelectSection (`variant="field"`, the form
+  the primary button's flat gray when selected, its dot in the button's label colour), SearchField, Select/SelectItem (`variant="field"`, the form
   control, or `"ghost"`, a ghost `sm` or `xs` Button with a chevron, for toolbars and rows of
   buttons), Switch (on, the track is the primary button's flat gray; the handle is raised,
   `surface-depth` on `bg-elevated`, but round, in both states;
   disabled is `opacity-50`, on or off),
-  Tabs/TabList/Tab/TabPanels/TabPanel, TagGroup/Tag, TextField, Toolbar, Tooltip/TooltipTrigger
+  Tabs/TabList/Tab/TabPanel, TextField, Toolbar, Tooltip/TooltipTrigger
   (fades and slides 4 px in and out, as in React Aria's docs; closes at once when its trigger stops
   being drawn, such as hover-only row actions, instead of jumping to the window's top left),
   WithTooltip (`label` + one plain element such as a `<button>`; a Button takes `tooltip` instead),
@@ -122,9 +121,8 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
 - **Layout** (`src/layout`): `useElasticPanel` + `ElasticHandle` (a panel whose edge is dragged
   with rubber-banding and springs and collapses past its minimum: the sidebar, the right panel,
   the collections page drawer; motion in `layout/elastic.ts`), `sidebarSectionTitleClass` (every sidebar section title: sentence case,
-  `text-xs font-medium`, never uppercase), `sidebarItemStyles`/`sidebarItemIconStyles` (the `h-[30px]
-rounded-lg` recipe), Separator, CollaborationCaret + `renderCollaborationCaret`/
-  `renderCollaborationSelection`/`useUserColor`.
+  `text-xs font-medium`, never uppercase), `sidebarItemStyles` (the `h-[30px]
+rounded-lg` recipe), Separator.
 - **Identity** (`src/identity`): the shape says what kind of thing it is (a person is a circle,
   a place a squircle), the drawing who it is (people and places get doodles, agents a sparkle,
   Lydie its mark in its green). Pictures load through `useImageUrl` (`image-url.ts`: the
@@ -239,8 +237,7 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
   VersionsIllustration, NoHeadingsIllustration, BacklinksIllustration, SyncIllustration,
   BoardIllustration, NoAccessIllustration, NotFoundIllustration, FirstDocumentIllustration,
   TemplatesIllustration; FolderWorkspaceIllustration and CloudWorkspaceIllustration, the desktop
-  start screen's two ways (a folder and a page, a cloud behind a page); MarkIllustration, the mark's two pieces lying flat, one dropped after
-  the other, not used yet). `views.tsx`: one per collection view type (TableViewIllustration,
+  start screen's two ways (a folder and a page, a cloud behind a page)). `views.tsx`: one per collection view type (TableViewIllustration,
   BoardViewIllustration, ListViewIllustration, CalendarViewIllustration, ChartViewIllustration), one or two plain objects each in the shape of the view, for the "New view" menu.
   `size` is `md` on a page, `sm` in a side panel, `xs` beside a label in a menu (36 px, its
   strokes at 60 %: they are in screen pixels, so the kit's pieces scale them through `useLine`,
@@ -275,7 +272,7 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
   | "date", the full date in a tooltip), details?, now? }; `formatTimelineTime`,
   `formatTimelineDate`. The settings plugin's Activity page uses it.
 - **Editor chrome** (`src/editor`, props only): EditorBubbleToolbar (v1's dark selection bar),
-  EditorToolbar (light top bar), BlockTypeSelect, LinkField, CommandList (the `/` and `[[` menus),
+  BlockTypeSelect, CommandList (the `/` and `[[` menus),
   CodeLanguagePicker, DragHandleGrip (`label` shows e.g. "H2" in place of the grip until the
   handle is hovered), AddBlockGlyph (the `+` beside it; fills `@lydie/editor`'s
   `addBlockButton`; both are 24 px squares that take a ghost button's tint on hover), BlockHandleHint (their tooltips, Notion's "**Drag** to move" lines; fills
@@ -388,6 +385,10 @@ Removed on 2026-11-13 because the app shell and its virtualised tree replace the
 them: SidebarShell, Drawer, GridList, Tree (react-aria's, not virtualised), ToggleButton,
 ToggleButtonGroup, Eyebrow, SectionHeader, DocumentIcon. (v1's CollapseArrow is back, as the
 filled caret of the document tree and the properties panel.)
+
+Removed in Dec 2026 because only the dev playground used them: AlertDialog (ConfirmDialog is the
+app's), ComboBox, TagGroup, DisclosureGroup, TabPanels, SelectSection, CollaborationCaret (the
+editor draws Tiptap's), EditorToolbar, LinkField, MarkIllustration and Popover's arrow.
 
 Collections (CollectionItemIcon, MetadataTabsShell), the marketing ShowcaseSidebar, the
 `.editor-content-sm` variant (only used by AI chat previews) and the template-field placeholder

@@ -8,7 +8,6 @@ import {
   EmptyState,
   FirstDocumentIllustration,
   ListViewIllustration,
-  MarkIllustration,
   NoAccessIllustration,
   NoDocumentIllustration,
   NoHeadingsIllustration,
@@ -41,14 +40,6 @@ type Illustration = {
 
 // The drawings live in @lydie/ui; the text is what each state says in the app.
 const ILLUSTRATIONS: Illustration[] = [
-  {
-    id: "mark",
-    name: "Mark",
-    where: "not used yet",
-    title: "Nothing here yet",
-    description: "Your notes will show up here.",
-    component: MarkIllustration,
-  },
   {
     id: "first-document",
     name: "First document",

@@ -2,7 +2,6 @@
 // `EmptyState`'s `illustration`.
 import { useId } from "react";
 
-import { MARK_PIECES } from "../identity/cut";
 import {
   BAR,
   BoxEdge,
@@ -459,30 +458,6 @@ export function NotFoundIllustration(props: IllustrationProps) {
             {...ink}
           />
         </g>
-      </Enter>
-    </Drawing>
-  );
-}
-
-// The mark's two pieces (drawn in a 100 box) at the drawing's scale. Turned 45° so the box's sides
-// run across and down the screen once on the floor: the mark lies the way the logo stands.
-const MARK = 48;
-const MARK_DEPTH = 4;
-const markPiece =
-  (d: string): Shape =>
-  (props) => <path d={d} transform={`scale(${MARK / 100}) rotate(-45 50 50)`} {...props} />;
-const [MARK_BODY, MARK_CRESCENT] = MARK_PIECES.map(markPiece) as [Shape, Shape];
-
-/** Lydie itself, nothing in it yet: the mark's two pieces lying flat, one dropped after the other. */
-export function MarkIllustration(props: IllustrationProps) {
-  const at: P3 = [0, 0, MARK_DEPTH];
-  return (
-    <Drawing {...props} top={reach("floor", at, MARK, MARK, MARK_DEPTH)}>
-      <Enter delay={0} drop={18}>
-        <Solid plane="floor" at={at} depth={MARK_DEPTH} shape={MARK_BODY} />
-      </Enter>
-      <Enter delay={0.6} drop={18}>
-        <Solid plane="floor" at={at} depth={MARK_DEPTH} shape={MARK_CRESCENT} />
       </Enter>
     </Drawing>
   );

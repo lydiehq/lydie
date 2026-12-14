@@ -1,7 +1,6 @@
 import React from "react";
 import {
   composeRenderProps,
-  OverlayArrow,
   Popover as AriaPopover,
   PopoverContext,
   type PopoverProps as AriaPopoverProps,
@@ -10,7 +9,6 @@ import {
 import { tv } from "tailwind-variants";
 
 export interface PopoverProps extends Omit<AriaPopoverProps, "children"> {
-  showArrow?: boolean;
   children: React.ReactNode;
 }
 
@@ -27,31 +25,17 @@ const styles = tv({
   },
 });
 
-export function Popover({ children, showArrow, className, ...props }: PopoverProps) {
+export function Popover({ children, className, ...props }: PopoverProps) {
   let popoverContext = useSlottedContext(PopoverContext)!;
   let isSubmenu = popoverContext?.trigger === "SubmenuTrigger";
-  let offset = showArrow ? 12 : 8;
-  offset = isSubmenu ? offset - 6 : offset;
   return (
     <AriaPopover
-      offset={offset}
+      offset={isSubmenu ? 2 : 8}
       {...props}
       className={composeRenderProps(className, (className, renderProps) =>
         styles({ ...renderProps, className }),
       )}
     >
-      {showArrow && (
-        <OverlayArrow className="group">
-          <svg
-            width={12}
-            height={12}
-            viewBox="0 0 12 12"
-            className="block fill-elevated forced-colors:fill-[Canvas] stroke-1 stroke-gray-950/10  forced-colors:stroke-[ButtonBorder] group-placement-bottom:rotate-180 group-placement-left:-rotate-90 group-placement-right:rotate-90"
-          >
-            <path d="M0 0 L6 6 L12 0" />
-          </svg>
-        </OverlayArrow>
-      )}
       {children}
     </AriaPopover>
   );

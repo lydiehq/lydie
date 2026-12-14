@@ -2,7 +2,7 @@
  * @lydie/ui/styles.css: the single stylesheet an app imports.
  *
  * It brings in Tailwind 4, the Lydie theme (tokens ported from v1's tailwind.css), the self-hosted
- * Inter variable font, the react-aria and scrollbar plugins and the document typography
+ * Inter variable font, the react-aria plugin and the document typography
  * (editor-content.css). The @source below makes Tailwind scan this package's components, so an app
  * needs nothing else to get their classes. See the package AGENTS.md.
  */
@@ -16,7 +16,6 @@
 @source "../";
 @source not "../**/*.test.{ts,tsx}";
 
-@plugin "tailwind-scrollbar";
 @plugin "tailwindcss-react-aria-components";
 
 @custom-variant dark (&:where(.dark, .dark *));
@@ -104,7 +103,6 @@
     0px 0px 8px -4px rgba(0, 0, 0, 0.2), 0 1px 1.5px 0 rgba(0, 0, 0, 0.1),
     0 0 1px 0 rgba(0, 0, 0, 0.45);
 
-  --animate-float-up-down: float-up-down 2s ease-in-out infinite;
   /* Skeleton: hidden for the first 150 ms, so a load that finishes at once shows no placeholder,
      then fades in and pulses. */
   --animate-skeleton:
@@ -154,21 +152,6 @@
   25% {
     opacity: 1;
     background-color: color-mix(in srgb, var(--color-green-500) 22%, transparent);
-  }
-}
-
-@keyframes float-up-down {
-  0% {
-    transform: translateY(0px);
-  }
-  30% {
-    transform: translateY(-3px);
-  }
-  60% {
-    transform: translateY(0px);
-  }
-  100% {
-    transform: translateY(0px);
   }
 }
 

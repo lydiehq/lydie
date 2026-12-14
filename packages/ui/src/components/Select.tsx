@@ -13,7 +13,7 @@ import { tv } from "tailwind-variants";
 import { DownRegular } from "../icons/mingcute";
 import { buttonStyles } from "./Button";
 import { Description, FieldError, fieldSurfaceClass, Label } from "./Field";
-import { DropdownItem, DropdownSection, type DropdownSectionProps } from "./ListBox";
+import { DropdownItem } from "./ListBox";
 import { Popover } from "./Popover";
 import { compose, composeTailwindRenderProps, focusRing } from "./utils";
 
@@ -99,8 +99,4 @@ export function Select<T extends object>({
 
 export function SelectItem(props: ListBoxItemProps) {
   return <DropdownItem {...props} />;
-}
-
-export function SelectSection<T extends object>(props: DropdownSectionProps<T>) {
-  return <DropdownSection {...props} />;
 }
