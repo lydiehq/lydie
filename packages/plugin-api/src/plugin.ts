@@ -442,8 +442,12 @@ export type DocumentOutline = { headings: OutlineHeading[]; blocks: OutlineBlock
 
 export type EditorFacilities = {
   fromMarkdown(markdown: string): ParsedDocument;
-  // Splice-preserving save: only changed blocks are re-serialised.
-  toMarkdown(original: ParsedDocument | string, content: JSONContent): string;
+  // Splice-preserving save: only changed blocks are re-serialised. Given the editor's document
+  // (`editor.state.doc`), a save also converts only the blocks that changed since the last one.
+  toMarkdown(
+    original: ParsedDocument | string,
+    content: JSONContent | Editor["state"]["doc"],
+  ): string;
   outline(markdown: string): DocumentOutline;
   // Gives top-level block `index` a `^id` (Obsidian style) if it has none, touching only that block.
   assignBlockId(markdown: string, index: number): { markdown: string; id: string };
