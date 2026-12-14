@@ -347,8 +347,9 @@ export const accountPlugin = definePlugin({
     // The list changes with the account, and from other windows and devices.
     const switching = switchWorkspaceCommands(ctx, api);
     void switching.refresh();
-    api.state.subscribe(() => void switching.refresh());
-    window.addEventListener("focus", () => void switching.refresh());
+    const unsubscribe = api.state.subscribe(() => void switching.refresh());
+    const onFocus = () => void switching.refresh();
+    window.addEventListener("focus", onFocus);
     // Back from signing in with Google (web): finish what the sign-in was for, or say why not.
     const returned = api.takeProviderReturn();
     if (returned) {
@@ -384,6 +385,10 @@ export const accountPlugin = definePlugin({
         } satisfies SignInProps),
       );
     }
+    return () => {
+      unsubscribe();
+      window.removeEventListener("focus", onFocus);
+    };
   },
 });
 
