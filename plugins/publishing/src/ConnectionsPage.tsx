@@ -373,14 +373,18 @@ function Connections({
   const open = list.find((c) => c.id === path) ?? null;
   const byId = new Map((connectors.data?.connectors ?? []).map((c) => [c.id, c]));
 
-  // Back from an OAuth provider: `/settings/connections?connection=…` or `?error=…`.
+  // Back from an OAuth provider: `/settings/connections?connection=…` or `?error=…`. Said once,
+  // then removed: the window's query string stays in every URL of the app.
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
+    const url = new URL(window.location.href);
+    const params = url.searchParams;
     const error = params.get("error");
+    const connected = params.get("connection") || params.get("status") === "connected";
     if (error) app.notify({ title: "Could not connect", description: error, kind: "error" });
-    else if (params.get("connection") || params.get("status") === "connected") {
-      app.notify({ title: "Connected" });
-    }
+    else if (connected) app.notify({ title: "Connected" });
+    else return;
+    for (const key of ["error", "connection", "status"]) params.delete(key);
+    window.history.replaceState(window.history.state, "", url);
   }, [app]);
 
   return (

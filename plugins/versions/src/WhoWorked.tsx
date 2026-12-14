@@ -34,7 +34,7 @@ import {
 import type { About, Contributor, People, Who } from "./contributors.ts";
 
 // After an edit, the list is read again once changes pause for this long, not on every save.
-const RELOAD_DELAY_MS = 2000;
+export const RELOAD_DELAY_MS = 2000;
 // Activity rows are coalesced (per person, session and kind of change), so a page rarely has
 // more than one page of them; a very busy one is read this far back.
 const MAX_PAGES = 5;
@@ -107,7 +107,7 @@ function useContributors(
   return contributors && loaded ? { contributors, at: loaded.at } : null;
 }
 
-function usePeople(): People {
+export function usePeople(): People {
   const { workspaceId } = useWorkspace();
   const { data } = useQuery("workspace.members", { workspaceId });
   return useMemo(
@@ -122,7 +122,7 @@ function usePeople(): People {
   );
 }
 
-function useMe(): string | null {
+export function useMe(): string | null {
   const app = useApp();
   const { state } = useAccount();
   if (app.workspace.mode !== "synced") return LOCAL_USER_ID;

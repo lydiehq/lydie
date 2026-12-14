@@ -39,6 +39,7 @@ export * from "./components/TextField";
 export * from "./components/Toolbar";
 export * from "./components/Tooltip";
 export * from "./components/Triggers";
+export { DropZone } from "react-aria-components";
 export * from "./components/utils";
 export * from "./components/WorkStatus";
 export * from "./emoji/emoji";

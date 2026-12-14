@@ -12,10 +12,10 @@ import {
   NoDocumentIllustration,
   VersionsIllustration,
 } from "@lydie/plugin-api/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { versionTime, versionTitle } from "./format.ts";
-import { WhoWorkedButton } from "./WhoWorked.tsx";
+import { RELOAD_DELAY_MS, useMe, usePeople, WhoWorkedButton } from "./WhoWorked.tsx";
 
 type Loaded = { id: string; versions: DocumentVersion[] } | { id: string; error: string };
 
@@ -33,16 +33,26 @@ function VersionsPanel({ activeTab }: { activeTab: TabInfo | null }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [open, setOpen] = useState<{ versionId: string; markdown: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
+  const people = usePeople();
+  const me = useMe();
 
+  // A document not listed yet at once; the listed one after an edit, once the edits pause.
+  const listed = useRef<string | null>(null);
   useEffect(() => {
     if (!id) return;
     let live = true;
-    app.backend
-      .execute("doc.listVersions", { id, limit: 50 })
-      .then(({ versions }) => live && setLoaded({ id, versions }))
-      .catch((error: unknown) => live && setLoaded({ id, error: message(error) }));
+    const load = () =>
+      app.backend
+        .execute("doc.listVersions", { id, limit: 50 })
+        .then(({ versions }) => {
+          listed.current = id;
+          if (live) setLoaded({ id, versions });
+        })
+        .catch((error: unknown) => live && setLoaded({ id, error: message(error) }));
+    const timer = setTimeout(load, listed.current === id ? RELOAD_DELAY_MS : 0);
     return () => {
       live = false;
+      clearTimeout(timer);
     };
   }, [app, id, updatedAt]);
 
@@ -126,7 +136,9 @@ function VersionsPanel({ activeTab }: { activeTab: TabInfo | null }) {
               className={`${focusRingInsetClass} flex w-full flex-col items-start rounded-lg px-2 py-1 text-left text-gray-600 hover:bg-gray-950/3 aria-expanded:bg-gray-950/5`}
               onClick={() => show(version)}
             >
-              <span className="w-full truncate text-sm font-medium">{versionTitle(version)}</span>
+              <span className="w-full truncate text-sm font-medium">
+                {versionTitle(version, people, me)}
+              </span>
               <span className="text-xs text-gray-500">{versionTime(version.createdAt)}</span>
             </button>
             {expanded && (

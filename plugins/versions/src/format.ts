@@ -1,19 +1,16 @@
 import { parseActorRef } from "@lydie/plugin-api";
 import type { DocumentVersion } from "@lydie/plugin-api";
 
-// Who an actor ref is, in words. Folder workspaces have one person ("local"); agents are named by
-// their app; the file bridge stands for whatever other program changed the file.
-export function authorName(ref: string): string {
-  const actor = parseActorRef(ref);
-  if (actor.type === "agent") {
-    return actor.app ? actor.app.charAt(0).toUpperCase() + actor.app.slice(1) : "An agent";
-  }
-  if (actor.type === "system") return actor.id === "file-bridge" ? "Another program" : "Lydie";
-  return "You";
+import { whoIs } from "./contributors.ts";
+import type { People } from "./contributors.ts";
+
+// Who an actor ref is, in words, as the rest of the history names them.
+export function authorName(ref: string, people: People, me: string | null): string {
+  return whoIs(parseActorRef(ref), people, me).name;
 }
 
-export function versionTitle(version: DocumentVersion): string {
-  const authors = [...new Set(version.authors.map(authorName))];
+export function versionTitle(version: DocumentVersion, people: People, me: string | null): string {
+  const authors = [...new Set(version.authors.map((ref) => authorName(ref, people, me)))];
   const by = authors.length > 0 ? authors.join(", ") : null;
   switch (version.kind) {
     case "restore":
