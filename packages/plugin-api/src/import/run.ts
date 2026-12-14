@@ -41,12 +41,27 @@ const PAGES_PER_STEP = 100;
 const BODY_BYTES_PER_STEP = 512 * 1024;
 const ROWS_PER_STEP = 200;
 const TITLE_MAX = 255;
+const NAME_MAX = 200;
 const LABEL = "Import";
+
+// One line of at most `max` UTF-16 units (the contract's limit), never ending in half an emoji.
+function clip(text: string, max: number): string {
+  let out = text.replace(/\s+/g, " ").trim();
+  if (out.length <= max) return out;
+  out = out.slice(0, max);
+  if (/[\uD800-\uDBFF]$/.test(out)) out = out.slice(0, -1);
+  return out.trim();
+}
 
 // Titles as documents take them: one line, at most 255 characters, never empty.
 export function importTitle(title: string): string {
-  const clean = title.replace(/\s+/g, " ").trim();
-  return clean ? clean.slice(0, TITLE_MAX).trim() : "Untitled";
+  return clip(title, TITLE_MAX) || "Untitled";
+}
+
+// Names of properties and options as collections take them: one line, at most 200 characters.
+// An export's are free text (a Notion column can be named with a paragraph).
+export function importName(name: string, fallback = "Property"): string {
+  return clip(name, NAME_MAX) || fallback;
 }
 
 const keyOf = (text: string) => text.normalize("NFC").toLowerCase();
@@ -264,7 +279,7 @@ export async function runImport(
           }
           const definition = await ops.database.create({ workspaceId, documentId: page.id });
           const title = definition.properties.find((p) => p.type === "title");
-          const name = database.titleName?.trim();
+          const name = database.titleName?.trim() ? importName(database.titleName) : null;
           if (title && name && name !== title.name) {
             await ops.database.renameProperty({ id: title.id, name });
           }
@@ -300,7 +315,7 @@ export async function runImport(
           {
             databaseId: page.id,
             id: property.id,
-            name: property.name,
+            name: importName(property.name),
             type: property.type,
             ...(property.key ? { key: property.key } : {}),
             config: oneWay(property.config ?? {}),
