@@ -49,6 +49,7 @@ import {
   baseDefinitionOf,
   baseFileFor,
   baseIdOf,
+  baseTargetOf,
   obsidianTypes,
   sameDefinition,
 } from "./databases.ts";
@@ -249,6 +250,11 @@ export class Bridge {
   private readonly schemas = new Map<string, DatabaseProperty[]>();
   // Databases whose .base file must be (re)written, with the file name it had before a move.
   private readonly baseDirty = new Map<string, string | undefined>();
+  // Databases whose .base file is not `<Folder>/<Folder>.base` but one found elsewhere whose
+  // filter names the folder: it is read and written where it is. Found again on every open.
+  private readonly basePaths = new Map<string, string>();
+  // The .base files at the top of the vault, as the last scan of the whole folder found them.
+  private rootBases: string[] = [];
   // `lydie.id`s whose relations are being followed (`retargetTo`), so two databases that relate to
   // each other are read again once.
   private readonly retargeting = new Set<string>();
@@ -485,6 +491,9 @@ export class Bridge {
       e.trashed = isTrashKey(e.key);
       this.keyed(e);
     }
+    for (const [id, path] of this.basePaths) {
+      if (isUnder(path, from)) this.basePaths.set(id, rebase(path, from, to));
+    }
     return moved;
   }
 
@@ -611,7 +620,14 @@ export class Bridge {
     const started = performance.now();
     this.setStatus({ state: "indexing", indexed: 0, total: 0 });
     const ws = this.workspaceId;
-    const scanFolder = () => scan(this.files, "", { excluded: this.excluded, cleanTemp: true });
+    const scanFolder = () => {
+      this.rootBases = [];
+      return scan(this.files, "", {
+        excluded: this.excluded,
+        cleanTemp: true,
+        rootBases: this.rootBases,
+      });
+    };
     const [firstScan, trashDisk, rows, docs] = await Promise.all([
       scanFolder(),
       scan(this.files, TRASH_DIR, { excluded: () => false }),
@@ -1160,18 +1176,26 @@ export class Bridge {
       }
     ).databases;
     const found = new Set<string>();
-    for (const [key, d] of disk) {
-      if (!d.bases?.length) continue;
-      const entry = this.entryAt(key);
-      if (!entry || entry.trashed) continue;
-      const name = await this.pickBase(entry, d.bases);
-      if (!name) continue;
+    const apply = async (entry: Entry, path: string) => {
       found.add(entry.id);
       try {
-        await this.baseFromDisk(entry, name);
+        await this.baseFromDisk(entry, path);
       } catch (error) {
         this.onError(error);
       }
+    };
+    this.basePaths.clear();
+    const strays = [...this.rootBases];
+    for (const [key, d] of disk) {
+      if (!d.bases?.length) continue;
+      const entry = this.entryAt(key);
+      const own = entry && !entry.trashed ? await this.pickBase(entry, d.bases) : null;
+      for (const name of d.bases) if (name !== own) strays.push(joinKey(key, name));
+      if (entry && own) await apply(entry, joinKey(key, own));
+    }
+    for (const path of strays.sort()) {
+      const entry = await this.adoptBase(path, found);
+      if (entry) await apply(entry, path);
     }
     for (const { id } of listed) {
       const entry = this.entries.get(id);
@@ -1375,7 +1399,7 @@ export class Bridge {
       if (!deletedAt) continue;
       await this.store.ports.db.write((tx) => tx.docs.update(entry.id, { deletedAt: null }));
       try {
-        await this.baseFromDisk(entry, name);
+        await this.baseFromDisk(entry, joinKey(entry.key, name));
       } catch (error) {
         this.onError(error);
       } finally {
@@ -1386,14 +1410,41 @@ export class Bridge {
     }
   }
 
-  // The .base file of a database folder: `<Folder>.base`, or (after the folder was renamed by
-  // another program) a .base file naming this document in `lydie.id`.
+  // The .base file of a database folder among the names in it: `<Folder>.base`, or (after the
+  // folder was renamed by another program) the file named after the folder it still names, with
+  // this document in `lydie.id`. Any other file is one to adopt where it is (`adoptBase`).
   private async pickBase(entry: Entry, names: readonly string[]): Promise<string | null> {
     const canonical = baseFileFor(entry.key);
     if (names.includes(canonical)) return canonical;
     for (const name of names) {
       const text = await this.readText(joinKey(entry.key, name));
-      if (text !== null && baseIdOf(text) === entry.id) return name;
+      if (text === null) continue;
+      const { id, folder } = baseTargetOf(text);
+      if (id === entry.id && (folder === null || baseFileFor(folder) === name)) return name;
+    }
+    return null;
+  }
+
+  private basePathOf(entry: Entry): string {
+    return this.basePaths.get(entry.id) ?? joinKey(entry.key, baseFileFor(entry.key));
+  }
+
+  // The folder a .base file outside its place is the database of, if it may be: the live folder
+  // its `lydie.id` names, else the one its filter names, whichever has no file yet (`claimed`:
+  // found in this pass). The file is not moved or renamed.
+  private async adoptBase(
+    path: string,
+    claimed: { has(id: string): boolean },
+  ): Promise<Entry | null> {
+    const text = await this.readText(path);
+    if (text === null) return null;
+    const { id, folder } = baseTargetOf(text);
+    for (const entry of [id ? this.entries.get(id) : undefined, folder && this.entryAt(folder)]) {
+      if (!entry || entry.trashed || !entry.dir || claimed.has(entry.id)) continue;
+      const home = this.basePathOf(entry);
+      if (home !== path && (await exists(this.files, home))) continue;
+      this.basePaths.set(entry.id, path);
+      return entry;
     }
     return null;
   }
@@ -1431,15 +1482,15 @@ export class Bridge {
   // Applies a database folder's .base file (the file wins for what Obsidian understands). A file
   // seen for the first time gets ids derived from the document id, so a rebuild gives the same
   // ones without writing to the file; ids minted for things added later are written back.
-  private async baseFromDisk(entry: Entry, name: string, force = false): Promise<void> {
-    const text = await this.readText(joinKey(entry.key, name));
+  private async baseFromDisk(entry: Entry, path: string, force = false): Promise<void> {
+    const text = await this.readText(path);
     if (text === null) return;
-    const canonical = baseFileFor(entry.key);
+    const home = this.basePathOf(entry);
     const current = await this.databaseDef(entry.id);
     if (
       !force &&
       current &&
-      name === canonical &&
+      path === home &&
       toBase(baseDefinitionOf(current), this.baseOptions(entry.key)) === text
     ) {
       this.agreedBases.set(entry.id, { text, definition: definitionKey(current) });
@@ -1466,7 +1517,7 @@ export class Bridge {
       idFor: (link) => this.idForLink(link),
     });
     for (const warning of read.warnings) {
-      this.onError(new Error(`${entry.key}/${name}: ${warning}`));
+      this.onError(new Error(`${path}: ${warning}`));
     }
     const retargeted = await this.retargetRelations(read.definition.properties);
     if (!current) {
@@ -1496,10 +1547,12 @@ export class Bridge {
       this.baseAliases.set(read.id, entry.id);
       await this.retargetTo(read.id);
     }
-    // Persist ids minted for an edit made elsewhere and relation targets found under another id, and
-    // move a renamed folder's file into place.
-    if ((current && minted > 0) || retargeted || name !== canonical) {
-      this.baseDirty.set(entry.id, name === canonical ? undefined : name);
+    // Persist ids minted for an edit made elsewhere and relation targets found under another id,
+    // move a renamed folder's file into place, and name the folder where a file Lydie wrote
+    // still names the one it was moved from.
+    const stale = read.id !== null && read.folder !== null && read.folder !== entry.key;
+    if ((current && minted > 0) || retargeted || path !== home || stale) {
+      this.baseDirty.set(entry.id, path === home ? undefined : baseName(path));
     }
   }
 
@@ -1532,10 +1585,8 @@ export class Bridge {
         }
         const entry = this.entries.get(id);
         if (!entry || entry.trashed) continue;
-        const name = baseFileFor(entry.key);
-        if (await exists(this.files, joinKey(entry.key, name))) {
-          await this.baseFromDisk(entry, name, true);
-        }
+        const path = this.basePathOf(entry);
+        if (await exists(this.files, path)) await this.baseFromDisk(entry, path, true);
       }
     } finally {
       this.retargeting.delete(baseId);
@@ -1549,7 +1600,7 @@ export class Bridge {
     if (alias && this.entries.get(alias)?.trashed === false) return alias;
     for (const e of this.entries.values()) {
       if (e.trashed || !e.dir) continue;
-      const text = await this.readText(joinKey(e.key, baseFileFor(e.key)));
+      const text = await this.readText(this.basePathOf(e));
       if (text !== null && baseIdOf(text) === baseId) return e.id;
     }
     return null;
@@ -1572,18 +1623,19 @@ export class Bridge {
     const entry = this.entries.get(id);
     if (!entry || entry.trashed) return;
     const dir = entry.key;
-    const canonical = joinKey(dir, baseFileFor(entry.key));
+    const home = this.basePathOf(entry);
     const def = await this.databaseDef(id);
     if (!def) {
       this.schemas.delete(id);
-      for (const name of [baseFileFor(entry.key), previousName]) {
-        if (!name || !(await exists(this.files, joinKey(dir, name)))) continue;
+      for (const path of [home, previousName && joinKey(dir, previousName)]) {
+        if (!path || !(await exists(this.files, path))) continue;
+        const name = baseName(path);
         const trashDir = joinKey(TRASH_DIR, entry.key);
         let target = joinKey(trashDir, name);
         for (let i = 1; await exists(this.files, target); i++) {
           target = joinKey(trashDir, `${name.slice(0, -BASE_EXT.length)} ${i}${BASE_EXT}`);
         }
-        await this.files.move(joinKey(dir, name), target);
+        await this.files.move(path, target);
       }
       return;
     }
@@ -1594,12 +1646,12 @@ export class Bridge {
       await this.persist([entry]);
     }
     const text = toBase(baseDefinitionOf(def), this.baseOptions(entry.key));
-    const current = await this.readText(canonical);
-    if (current !== text) await this.files.write(canonical, text);
+    const current = await this.readText(home);
+    if (current !== text) await this.files.write(home, text);
     this.agreedBases.set(id, { text, definition: definitionKey(def) });
     // Files from before a rename that still name this database.
     for (const name of await this.listNames(dir)) {
-      if (!name.endsWith(BASE_EXT) || joinKey(dir, name) === canonical) continue;
+      if (!name.endsWith(BASE_EXT) || joinKey(dir, name) === home) continue;
       const other = await this.readText(joinKey(dir, name));
       if (name === previousName || (other !== null && baseIdOf(other) === id)) {
         await this.files.remove(joinKey(dir, name));
@@ -1896,7 +1948,7 @@ export class Bridge {
       }
       if (path.split("/").some(isHiddenName)) continue;
       if (path.endsWith(BASE_EXT)) {
-        if (path.includes("/")) baseFolders.add(parentKey(path));
+        baseFolders.add(parentKey(path));
         continue;
       }
       const key = path.endsWith(MD) ? path.slice(0, -MD.length) : path;
@@ -1912,7 +1964,9 @@ export class Bridge {
     const knownIds = new Set<string>();
     for (const top of tops) {
       // A file event names `<key>.md`, a folder event `<key>`: rescanning the key covers both.
-      for (const [k, d] of await scan(this.files, top, { excluded: this.excluded })) {
+      if (top === "") this.rootBases = [];
+      const options = { excluded: this.excluded, rootBases: this.rootBases };
+      for (const [k, d] of await scan(this.files, top, options)) {
         observed.set(k, d);
       }
       for (const e of top === "" ? this.entries.values() : this.subtree(top)) {
@@ -1938,6 +1992,7 @@ export class Bridge {
       if (item.obs.bases?.length) baseFolders.add(item.obs.key);
     }
     if (tops.includes("")) {
+      if (this.rootBases.length) baseFolders.add("");
       for (const [key, d] of observed) if (d.bases?.length) baseFolders.add(key);
       for (const id of this.schemas.keys()) {
         const entry = this.entries.get(id);
@@ -1991,25 +2046,61 @@ export class Bridge {
     return gone.size > before;
   }
 
-  // Re-reads the .base files of these folders: a new or edited file is applied, a database whose
-  // file is gone becomes a page again.
+  // Re-reads the .base files of these folders ("": the top): a new or edited file is applied, a
+  // database whose file is gone becomes a page again. Every file is placed before any database is
+  // given up, so a file moved between two of the folders keeps its database.
   private async syncBases(folders: ReadonlySet<string>): Promise<string[]> {
-    const changed: string[] = [];
+    if (folders.size === 0) return [];
+    const lost = new Set<string>();
+    for (const [id, path] of [...this.basePaths]) {
+      const entry = this.entries.get(id);
+      if (!entry || entry.trashed || !this.schemas.has(id)) continue;
+      if (!isTrashKey(path) && (await exists(this.files, path))) continue;
+      this.basePaths.delete(id);
+      lost.add(id);
+    }
+    const claims = new Map<string, string>();
+    const strays: string[] = [];
     for (const folder of folders) {
-      const entry = this.entryAt(folder);
-      if (!entry || entry.trashed) continue;
       const names = (await this.listNames(folder)).filter((n) => n.endsWith(BASE_EXT));
+      const at = folder === "" ? undefined : this.entryAt(folder);
+      const entry = at && !at.trashed ? at : null;
+      let own: string | null = null;
       try {
-        const name = await this.pickBase(entry, names);
-        if (name) {
-          await this.baseFromDisk(entry, name);
-        } else if (this.schemas.has(entry.id)) {
-          await this.exec("database.delete", { id: entry.id });
-          this.schemas.delete(entry.id);
-        } else {
-          continue;
-        }
-        changed.push(entry.id);
+        own = entry ? await this.pickBase(entry, names) : null;
+      } catch (error) {
+        this.onError(error);
+      }
+      for (const name of names) if (name !== own) strays.push(joinKey(folder, name));
+      if (!entry) continue;
+      if (own) {
+        // A file in its own place replaces one adopted from elsewhere.
+        if (own === baseFileFor(entry.key)) this.basePaths.delete(entry.id);
+        claims.set(entry.id, joinKey(folder, own));
+      } else if (this.schemas.has(entry.id) && !this.basePaths.has(entry.id)) {
+        lost.add(entry.id);
+      }
+    }
+    for (const path of strays.sort()) {
+      const entry = await this.adoptBase(path, claims);
+      if (entry) claims.set(entry.id, path);
+    }
+    const changed: string[] = [];
+    for (const [id, path] of claims) {
+      lost.delete(id);
+      try {
+        await this.baseFromDisk(this.entries.get(id)!, path);
+        changed.push(id);
+      } catch (error) {
+        this.onError(error);
+      }
+    }
+    for (const id of lost) {
+      if (!this.schemas.has(id)) continue;
+      try {
+        await this.exec("database.delete", { id });
+        this.schemas.delete(id);
+        changed.push(id);
       } catch (error) {
         this.onError(error);
       }
@@ -2976,7 +3067,9 @@ export class Bridge {
     );
     // Moved databases: their .base file takes the folder's new name and membership filter.
     for (const e of moved) {
-      if (this.schemas.has(e.id)) this.baseDirty.set(e.id, baseFileFor(oldKeys.get(e.id)!));
+      if (!this.schemas.has(e.id)) continue;
+      const adopted = this.basePaths.has(e.id);
+      this.baseDirty.set(e.id, adopted ? undefined : baseFileFor(oldKeys.get(e.id)!));
     }
     // Rows whose values were links to nothing may name the new path (Obsidian's rules).
     await this.resolveRowLinks(moved);
@@ -3152,6 +3245,8 @@ export class Bridge {
         if (!targetId) return undefined;
         const targetEntry = this.entries.get(targetId);
         if (!targetEntry || targetEntry.trashed) return undefined;
+        // An embed of a database by a file kept elsewhere names that file, which did not move.
+        if (this.basePaths.has(targetId) && /\.base$/i.test(link.target.trim())) return undefined;
         const relative = syntax === "markdown" && /^\.\.?\//.test(link.target);
         if (!moved.has(targetId) && !(sourceMoved && relative)) return undefined;
         const ref = newLinkTarget(

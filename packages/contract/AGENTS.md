@@ -103,7 +103,9 @@ InverseStep { op, input }, HistoryEntry, HistorySession, Warning, BodyEdit
 // FilterNode (condition | expression | group and/or/not, 3 levels), FilterOp, FilterValue, RelativeDate,
 // MeValue, DatabaseDefinition, DefinitionInput, PropertyInput, ViewInput, ViewWindow, ViewResult,
 // ViewRow, ViewGroup, RelatedRow, STORED_TYPES, LIST_TYPES, isStoredType, DatabaseRows, isSheet
-// .base files: toBaseObject, fromBaseObject, effectiveColumns, BASE_FORMAT_VERSION; the text
+// .base files: toBaseObject, fromBaseObject, effectiveColumns, BASE_FORMAT_VERSION,
+//   baseMembership(filters) → { folder, rest } (the folder `file.inFolder("…")` names, as the whole
+//   top-level filter or at the top of its `and`; slashes at the ends dropped); the text
 //   (toBase / fromBase) is in `@lydie/contract/files`, below
 // Bases expressions: parseExpression, tryParseExpression, printExpression, refOf, refsIn, refExpr,
 //   refString, parseRefString, quote, ExpressionError, type Expr (+ node types), PropertyRef.

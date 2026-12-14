@@ -199,7 +199,8 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
 
 ## Databases (`databases.ts`)
 
-- A database is a folder plus `<Folder>/<Folder>.base` (contract's `toBase`/`fromBase`). A database
+- A database is a folder plus `<Folder>/<Folder>.base` (contract's `toBase`/`fromBase`), which is
+  where Lydie writes one, or a file kept elsewhere (below). A database
   created in Lydie is a folder only (no `<Folder>.md` unless it gets a body); its id goes to
   `.lydie/ids.json` and to `lydie.id` in the .base file.
 - **Write:** on every `database.changed` (and when the folder moves or is restored), the bridge
@@ -207,14 +208,27 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   `config.extra`. Renaming the folder renames the file, rewrites `file.inFolder(…)`, rewrites
   `![[X.base]]` embeds in other files, and the rows whose relation/file values point into it.
   `database.delete` moves the file to `.trash/<Folder>/`; `database.restore` writes it again.
+- **Files kept elsewhere** (`basePaths`, `adoptBase`): a `.base` file anywhere else, under any
+  name, whose filter names a folder (`baseTargetOf`: the contract's `baseMembership`) makes that
+  folder a database when it has no file of its own; the first by path wins. The target is the
+  live folder its `lydie.id` names, else the one its filter names. The bridge reads and writes
+  it where it is and never moves, renames or duplicates it: `basePathOf(entry)` is the one place
+  that says where a database's file is. The map is in memory (every open finds the files
+  again) and follows moves made in Lydie (`rekey`). `<Folder>/<Folder>.base` appearing replaces
+  it. `syncBases` places every file of a rescan before giving a database up, so a file moved
+  between folders keeps its database. Embeds of such a database (`![[Books.base]]`) are not
+  rewritten when its folder is renamed, since they name the file; one whose file name is not the
+  folder's title does not resolve in Lydie (links resolve by title).
 - **Read** (open, watcher, full rescan): a folder whose `<Folder>.base` exists (or, after a rename by
-  another program, a .base naming the folder's document in `lydie.id`) is a database. The file is
+  another program, the file named after the folder it still names, with the folder's document
+  in `lydie.id`) is a database. The file is
   applied with `fromBase` (+ `.obsidian/types.json`) and `database.setDefinition` when it differs
   from the database; native keys win. A file seen for the first time gets property/view ids derived
   from the document id (no write, so a pristine Obsidian vault stays byte-identical and a rebuild
   gives the same ids); ids minted for things added later in Obsidian are written back. A database
-  whose file is gone becomes a page again (`database.delete`). `.base` files outside such folders are
-  ignored.
+  whose file is gone becomes a page again (`database.delete`). A `.base` file that names no folder
+  (a base over tags) is ignored. A file Lydie wrote whose filter names another folder than its
+  database's (the folder moved in another program) is written again.
 - **Row values:** frontmatter ⇄ `properties` through `fromFileValue`/`toFileValue` for relation and
   files properties (`"[[Path/Title]]"` ⇄ ids; unresolved links stay as written). Other types are the
   frontmatter values as they are (option names, numbers, dates, lists). After a rescan that adds
@@ -397,6 +411,8 @@ watcher) and checks that every edit is on disk and that database and folder agre
 - Rows in the trash are not relinked when their targets move; restoring one writes its values
   again. A rebuild (database deleted) can only read relation paths as the files have them.
 - A trashed database comes back from a rebuild as a database (`indexTrashedDatabases`, LYD-214).
+  One whose .base file is kept outside its folder comes back as a page, and restoring a
+  trashed one after a restart writes `<Folder>/<Folder>.base` beside the file kept elsewhere.
 - The bridge no longer trims the upload queue: local stores keep none (LYD-169).
 - A first index parses Markdown on up to 4 threads, but the database writes stay in one: the full
   multilingual help vault (6.5k files, 35 MB) takes ~8 s cold; 10k small notes ~2.2 s; warm

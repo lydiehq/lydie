@@ -17,6 +17,8 @@ export type ScanOptions = {
   excluded: (key: string) => boolean;
   // Delete leftover temp files of interrupted writes while walking.
   cleanTemp?: boolean;
+  // Receives the names of the `.base` files at the top of the vault, which no folder carries.
+  rootBases?: string[];
 };
 
 // Lists the documents at and under `start` ("" for the whole vault). `start` itself is included
@@ -58,8 +60,9 @@ export async function scan(
         if (options.excluded(key)) continue;
         entry(key).dir = true;
         subdirs.push(key);
-      } else if (d.kind === "file" && d.name.endsWith(".base") && dirKey !== "") {
-        (entry(dirKey).bases ??= []).push(d.name);
+      } else if (d.kind === "file" && d.name.endsWith(".base")) {
+        if (dirKey === "") options.rootBases?.push(d.name);
+        else (entry(dirKey).bases ??= []).push(d.name);
       } else if (d.kind === "file" && d.name.endsWith(MD) && d.name.length > MD.length) {
         const key = joinKey(dirKey, d.name.slice(0, -MD.length));
         if (options.excluded(key)) continue;

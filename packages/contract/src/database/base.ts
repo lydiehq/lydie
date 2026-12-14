@@ -130,6 +130,27 @@ function refProperties(properties: readonly PropertyInput[]): RefProperty[] {
   return properties.map((p) => ({ id: p.id, type: p.type, key: p.key }));
 }
 
+const IN_FOLDER = /^file\.inFolder\(\s*(["'])(.*)\1\s*\)$/;
+
+// The folder a .base file takes its rows from, and its filter without that: `file.inFolder("…")`
+// as the whole top-level filter or at the top of its `and`.
+export function baseMembership(filters: unknown): { folder: string | null; rest: unknown } {
+  const folderOf = (statement: unknown) => {
+    const match = typeof statement === "string" ? IN_FOLDER.exec(statement.trim()) : null;
+    return match ? match[2]!.replace(/^\/+|\/+$/g, "") : null;
+  };
+  const whole = folderOf(filters);
+  if (whole !== null) return { folder: whole, rest: null };
+  if (!isObj(filters) || !Array.isArray(filters.and))
+    return { folder: null, rest: filters ?? null };
+  const conjuncts = [...filters.and];
+  const at = conjuncts.findIndex((c) => folderOf(c) !== null);
+  if (at === -1) return { folder: null, rest: conjuncts.length > 0 ? filters : null };
+  const folder = folderOf(conjuncts[at]);
+  conjuncts.splice(at, 1);
+  return { folder, rest: conjuncts.length > 0 ? { and: conjuncts } : null };
+}
+
 // ---- Writing
 
 export function toBaseObject(def: BaseDefinition, options: ToBaseOptions = {}): Obj {
@@ -451,25 +472,7 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
       ? (byRef.get(refString(parseRefString(refText)))?.id ?? null)
       : null;
 
-  // Top-level filters: membership (file.inFolder at the top of an `and`) and the database filter.
-  let folder: string | null = null;
-  let dbFilterNative: unknown = null;
-  if (base.filters !== undefined) {
-    const top = base.filters;
-    const conjuncts = isObj(top) && Array.isArray(top.and) ? [...top.and] : null;
-    if (conjuncts) {
-      const at = conjuncts.findIndex(
-        (c) => typeof c === "string" && /^file\.inFolder\(\s*(["']).*\1\s*\)$/.test(c.trim()),
-      );
-      if (at !== -1) {
-        folder = String(conjuncts[at])
-          .trim()
-          .replace(/^file\.inFolder\(\s*(["'])(.*)\1\s*\)$/, "$2");
-        conjuncts.splice(at, 1);
-      }
-      dbFilterNative = conjuncts.length > 0 ? { and: conjuncts } : null;
-    } else dbFilterNative = top;
-  }
+  const { folder, rest: dbFilterNative } = baseMembership(base.filters);
   const dbFilter = readFilter(dbFilterNative, lydie.filter, mapping);
 
   const extra: Obj = {};
