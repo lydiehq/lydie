@@ -1,6 +1,6 @@
 // Indexing and write-path benchmarks: bun scripts/bench.ts [--notes=10000] [--only=write|index]
 //   - N generated notes (frontmatter, headings, lists, links) in 100 folders: cold open, warm
-//     reopen with nothing changed, reopen after 1% changed.
+//     reopen with nothing changed, reopen after 1% changed, a rescan after many outside edits.
 //   - the Obsidian help vault (all languages) if @lydie/markdown's corpus cache is downloaded.
 //   - write path: an editor save of a 2,000-block note, a value set on 500 database rows, a burst
 //     of renames, body saves of a small note (version history).
@@ -222,6 +222,14 @@ async function indexing(): Promise<void> {
   }
   vault = await time("reopen, 1% changed", () => openVault({ folder, databasePath, watch: false }));
   console.log("  ", vault.index);
+  // Another program changes many files while the folder is open (a git checkout, a sync client).
+  for (let i = 0; i < 500; i++) {
+    writeFileSync(join(folder, `Folder ${i % 100}`, `Note ${i}.md`), `${note(i)}\nedited\n`);
+  }
+  for (let i = 0; i < 200; i++) {
+    writeFileSync(join(folder, `Folder ${i % 100}`, `Added ${i}.md`), note(notes + i));
+  }
+  await time("rescan, 500 edited + 200 added elsewhere", () => vault.bridge.rescan());
   await vault.close();
 
   // As the desktop app opens folders: the database serves windows while the folder is indexed.

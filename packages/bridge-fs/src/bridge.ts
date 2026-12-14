@@ -39,7 +39,7 @@ import {
   uuid,
 } from "@lydie/runtime";
 import type { BlobEntry, DbRead, Extracted, LinkRow, Runtime } from "@lydie/runtime";
-import type { FileIndexEntry, Store } from "@lydie/store";
+import type { DocWithBody, FileIndexEntry, Store } from "@lydie/store";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 
 import { dominantEol, extractBody, fitBody, mergeFrontmatter, readContent } from "./content.ts";
@@ -2158,6 +2158,10 @@ export class Bridge {
     // document deletes its subtree.
     const removals = [...plan.removed].sort((a, b) => a.key.length - b.key.length);
     const kept = new Set<string>();
+    // The file index is recorded once, at the end: a crash before then re-reads these files on
+    // the next open, which finds their documents by id.
+    const forgotten: string[] = [];
+    const touched = new Map<string, Entry>();
     for (const entry of removals) {
       if (this.entries.get(entry.id) !== entry) continue;
       // Changed by an operation whose file is not written yet: writing it recreates the file.
@@ -2190,8 +2194,8 @@ export class Bridge {
         this.sessions.delete(e.id);
         if (this.meta.files.ids[e.key] === e.id) delete this.meta.files.ids[e.key];
         changed.push(e.id);
+        forgotten.push(e.id);
       }
-      await this.forget(gone.map((e) => e.id));
     }
 
     if (kept.size > 0) {
@@ -2254,12 +2258,13 @@ export class Bridge {
           });
         } else {
           const doc = await this.store.getDoc(id, { includeBody: true });
-          if (doc && doc.document.parentId !== parentId) {
-            await this.execPlaced(entry, parentId, "doc.move", { id, parentId });
-          }
-          if (doc && doc.document.title !== title) await this.exec("doc.rename", { id, title });
+          const moved = doc !== null && doc.document.parentId !== parentId;
+          const renamed = doc !== null && doc.document.title !== title;
+          if (moved) await this.execPlaced(entry, parentId, "doc.move", { id, parentId });
+          if (renamed) await this.exec("doc.rename", { id, title });
           if (doc && read && (item.changed || doc.body?.markdown !== read.content.body)) {
-            applied = await this.contentFromDisk(id, item.obs);
+            // The row read above is current unless this moved or renamed it.
+            applied = await this.contentFromDisk(id, item.obs, moved || renamed ? undefined : doc);
           }
         }
       } catch (error) {
@@ -2268,7 +2273,7 @@ export class Bridge {
       if (applied) this.applyObserved(entry, item.obs);
       else this.observedOnly(entry, item.obs);
       this.noteId(entry);
-      await this.persist([entry]);
+      touched.set(entry.id, entry);
       changed.push(id);
     }
 
@@ -2278,7 +2283,7 @@ export class Bridge {
       if (!contentChanged && !dirChanged) {
         if (obs.file && obs.file.mtime !== entry.mtime) {
           entry.mtime = obs.file.mtime;
-          await this.persist([entry]);
+          touched.set(entry.id, entry);
         }
         continue;
       }
@@ -2289,18 +2294,24 @@ export class Bridge {
       }
       if (applied) this.applyObserved(entry, obs);
       else this.observedOnly(entry, obs);
-      await this.persist([entry]);
+      touched.set(entry.id, entry);
       if (applied && contentChanged && obs.read) await this.notifySession(entry.id, obs.read.text);
     }
+    await this.forget(forgotten);
+    await this.persist(touched.values());
     return changed;
   }
 
   // Applies a file's content to its document, unless an operation changed the document and its
   // file is not written yet: writing that operation will merge the two (its base is the entry's
   // last agreed text, which is therefore left as it is). Returns whether it was applied.
-  private async contentFromDisk(id: string, obs: Observed): Promise<boolean> {
+  private async contentFromDisk(
+    id: string,
+    obs: Observed,
+    read?: DocWithBody | null,
+  ): Promise<boolean> {
     if (this.pending.has(id)) return false;
-    const doc = await this.store.getDoc(id, { includeBody: true });
+    const doc = read !== undefined ? read : await this.store.getDoc(id, { includeBody: true });
     if (!doc) return true;
     const content = obs.read ? obs.read.content : readContent("");
     const body = doc.body?.markdown ?? null;

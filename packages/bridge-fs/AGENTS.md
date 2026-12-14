@@ -294,7 +294,8 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
 - **Watch** (the port's `watch`, debounced; delete-only batches wait `renameWindowMs` for the other half
   of a rename): rescan the reported paths, pair renames by hash, then by id, folders by their
   contents, and apply the difference as operations by `BRIDGE_ACTOR` (`history: false`: journaled
-  for session undo, never on an undo stack).
+  for session undo, never on an undo stack). The file index is recorded once per batch, after
+  the operations.
   One half of a move can be reported long before the other, and a scan lists folders one after
   another, so a file moved meanwhile can be found nowhere or twice. A document is purged, or a file
   that matches one becomes a new document, only after a scan of the whole folder that began when the
