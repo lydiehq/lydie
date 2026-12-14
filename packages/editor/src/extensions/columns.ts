@@ -3,12 +3,12 @@ import { Fragment } from "@tiptap/pm/model";
 import type { Node as ProseMirrorNode, Slice } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
-import { dropPoint } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
 
 import { sideHit } from "./column-layout";
 import type { Box, LayoutBlock, Point, Side } from "./column-layout";
 import { columnResize, columnsStacked, columnStacking, columnWidths } from "./column-resize";
+import { dropTargetAt } from "./drop-target";
 
 // Blocks side by side, as in Notion: a `columnList` row of `column`s, stored in Markdown as
 // `::::columns` / `:::column{width="40%"}` directives (@lydie/markdown). Rows are made by dropping
@@ -107,7 +107,8 @@ export function canDropBeside(doc: ProseMirrorNode, source: BlockRange, target: 
   return list.childCount < MAX_COLUMNS;
 }
 
-// Deletes whole blocks; a column (or row) they were all of goes with them.
+// Deletes whole blocks; a column (or row), a list or another container they were all of goes
+// with them.
 export function removeBlocks(tr: Transaction, from: number, to: number) {
   const $from = tr.doc.resolve(from);
   for (let depth = $from.depth; depth > 0; depth--) {
@@ -117,7 +118,7 @@ export function removeBlocks(tr: Transaction, from: number, to: number) {
     from = $from.before(depth);
     to = $from.after(depth);
   }
-  tr.delete(from, to);
+  tr.deleteRange(from, to);
 }
 
 // A row down to one column becomes that column's blocks.
@@ -193,14 +194,35 @@ export function dropBeside(tr: Transaction, source: BlockRange, target: SideTarg
   return true;
 }
 
-// Moves `source` to `insert` (a drop between blocks), clearing up a column it leaves empty.
-export function moveBlocks(tr: Transaction, source: BlockRange, insert: number): boolean {
+// Moves `source` to `insert` (a drop between blocks), clearing up a column it leaves empty. With
+// `wrap` the blocks go in a copy of their parent (list items outside a list); with `split` the
+// list around `insert` is cut in two there and the blocks go between the halves.
+export function moveBlocks(
+  tr: Transaction,
+  source: BlockRange,
+  insert: number,
+  how: { wrap?: boolean; split?: boolean } = {},
+): boolean {
   if (insert >= source.from && insert <= source.to) return false;
   const { doc } = tr;
-  const content = doc.slice(source.from, source.to).content;
+  let content = doc.slice(source.from, source.to).content;
   if (containsColumns(content) && columnDepth(doc, insert) > 0) return false;
+  if (how.wrap) {
+    const parent = doc.resolve(source.from).parent;
+    content = Fragment.from(parent.type.create(parent.attrs, content));
+  }
   const sourceRow = rowOf(doc, source.from);
   const start = tr.steps.length;
+  if (how.split) {
+    const $insert = doc.resolve(insert);
+    const list = $insert.parent;
+    tr.split(insert, 1);
+    insert += 1;
+    // An ordered list's numbering goes on after the blocks.
+    if (typeof list.attrs.start === "number") {
+      tr.setNodeAttribute(insert, "start", list.attrs.start + $insert.index());
+    }
+  }
   tr.insert(insert, content);
   const inserted = tr.mapping.slice(start).map(insert, -1);
   const afterInsert = tr.steps.length;
@@ -273,10 +295,9 @@ export function sideTargetAt(
   return canDropBeside(view.state.doc, source, target) ? { target, box: hit.box } : null;
 }
 
-// Drops from the block handle: beside a block (columns), or between blocks when columns are
-// involved (a column left empty goes, a row cannot go inside a column). Other drops are
-// ProseMirror's own.
-const columnDrops = () =>
+// Drops from the block handle: beside a block (columns) or between blocks (`dropTargetAt`).
+// Drops of anything else are ProseMirror's own.
+const blockDrops = () =>
   new Plugin({
     key: new PluginKey("columnDrops"),
     props: {
@@ -290,16 +311,10 @@ const columnDrops = () =>
         if (side) {
           if (!dropBeside(tr, source, side.target)) return false;
         } else {
-          const hit = view.posAtCoords({ left: point.x, top: point.y });
-          if (!hit) return false;
-          const insert = dropPoint(doc, hit.pos, slice) ?? hit.pos;
-          // Back among themselves: nothing moves. ProseMirror would delete and insert them again,
-          // which leaves an empty paragraph where they were a container's whole content.
-          if (insert >= source.from && insert <= source.to) return true;
-          const fromColumn = columnDepth(doc, source.from) > 0;
-          if (!fromColumn && !containsColumns(slice.content)) return false;
-          if (refusesDrop(doc, insert, slice)) return true;
-          if (!moveBlocks(tr, source, insert)) return true;
+          // Nowhere to go, or back among themselves: nothing moves.
+          const target = dropTargetAt(view, source, point);
+          if (!target || refusesDrop(doc, target.pos, slice)) return true;
+          if (!moveBlocks(tr, source, target.pos, target)) return true;
         }
         view.focus();
         view.dispatch(tr.scrollIntoView().setMeta("uiEvent", "drop"));
@@ -352,7 +367,7 @@ export const ColumnList = Node.create({
   },
 
   addProseMirrorPlugins() {
-    return [columnWidths(), columnStacking(), columnDrops(), columnResize()];
+    return [columnWidths(), columnStacking(), blockDrops(), columnResize()];
   },
 });
 
