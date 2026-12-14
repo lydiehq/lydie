@@ -5,6 +5,7 @@ import type * as M from "mdast";
 import type { ContainerDirective } from "mdast-util-directive";
 import type { Mark, Node } from "prosemirror-model";
 
+import type { BlockLinks } from "./extract";
 import { splitFrontmatter } from "./frontmatter";
 import type { Frontmatter, Properties } from "./frontmatter";
 import { schema } from "./schema";
@@ -84,7 +85,7 @@ export function parse(source: string): ParseResult {
   return hit ? hit.result : parseWithTree(source).result;
 }
 
-type Parsed = { result: ParseResult; tree: M.Root; bodyStart: number };
+export type Parsed = { result: ParseResult; tree: M.Root; bodyStart: number };
 // A save's output is verified block by block and its parse built from the original's, so it
 // comes without an mdast tree; `parseWithTree` parses such a text again when it needs one.
 type Entry = Omit<Parsed, "tree"> & { tree: M.Root | null };
@@ -95,8 +96,13 @@ type Entry = Omit<Parsed, "tree"> & { tree: M.Root | null };
 // and the index extracts. Small texts parse in well under a millisecond and are not kept.
 const CACHE_MIN_LENGTH = 1024;
 const CACHE_SIZE = 6;
-// A body is converted from the file's tree only when it is asked for.
-const recent = new Map<string, Entry | (() => Parsed)>();
+// A body is converted from the file's parse only when it is asked for.
+const recent = new Map<string, Entry | (() => Entry)>();
+
+// The body links of a parse that has no tree, by top-level block: a verified save's, taken from
+// its original's and from the runs it parsed, so the index's `extract` of the saved text does not
+// parse it again.
+export const carriedLinks = new WeakMap<ParseResult, BlockLinks>();
 
 // For benchmarks, which time parsing itself.
 export function clearParseCache(): void {
@@ -128,7 +134,7 @@ export function parseWithTree(source: string): Parsed {
 }
 
 // A cache entry, made the most recent.
-function cached(source: string): Entry | null {
+export function cached(source: string): Entry | null {
   const hit = recent.get(source);
   if (!hit) return null;
   const entry = typeof hit === "function" ? hit() : hit;
@@ -139,18 +145,55 @@ function cached(source: string): Entry | null {
 
 // Keeps a parse that was not made by parsing its source (a verified save's), for later reads.
 export function rememberParse(result: ParseResult): void {
-  if (result.source.length >= CACHE_MIN_LENGTH && !recent.has(result.source)) {
-    remember(result.source, { result, tree: null, bodyStart: result.body.from });
+  const { source } = result;
+  const bodyStart = result.body.from;
+  if (source.length >= CACHE_MIN_LENGTH && !recent.has(source)) {
+    remember(source, { result, tree: null, bodyStart });
   }
+  const body = source.slice(bodyStart);
+  if (
+    bodyStart > 0 &&
+    body.length >= CACHE_MIN_LENGTH &&
+    !body.startsWith("\uFEFF") &&
+    !splitFrontmatter(body) &&
+    !recent.has(body)
+  ) {
+    remember(body, () => {
+      const alone: ParseResult = {
+        source: body,
+        doc: result.doc,
+        properties: null,
+        frontmatter: null,
+        body: shiftSpan(result.body, -bodyStart),
+        eol: detectEol(body),
+        fallbacks: result.fallbacks.map((f) => ({
+          ...f,
+          from: f.from - bodyStart,
+          to: f.to - bodyStart,
+        })),
+      };
+      const links = carriedLinks.get(result);
+      if (links) carriedLinks.set(alone, links);
+      return { result: alone, tree: null, bodyStart: 0 };
+    });
+  }
+}
+
+export function shiftSpan(span: Span, by: number): Span {
+  if (by === 0) return span;
+  const out: Span = { from: span.from + by, to: span.to + by };
+  if (span.children) out.children = span.children.map((c) => shiftSpan(c, by));
+  if (span.hints) out.hints = span.hints;
+  return out;
 }
 
 // A body on its own, as `parse` would read it after frontmatter: nothing at its start is taken
 // for a BOM or frontmatter. Not cached (a part of a document, to verify it).
-export function parseFragment(text: string): ParseResult {
-  return fromTree(text, null, 0, parseMdast(text)).result;
+export function parseFragment(text: string): Parsed {
+  return fromTree(text, null, 0, parseMdast(text));
 }
 
-function remember(source: string, parsed: Entry | (() => Parsed)) {
+function remember(source: string, parsed: Entry | (() => Entry)) {
   recent.set(source, parsed);
   while (recent.size > CACHE_SIZE) recent.delete(recent.keys().next().value!);
 }
