@@ -1,9 +1,11 @@
 // What a folder window sends main while typing: the blocks that changed since the last update.
 import { describe, expect, test } from "bun:test";
 
+import type { DocumentSession } from "@lydie/plugin-api";
 import { getLydieSchema } from "@lydie/plugin-api/editor";
+import type { Editor } from "@lydie/plugin-api/editor";
 
-import { patchFrom } from "./file-session.tsx";
+import { OpenFile, patchFrom } from "./file-session.tsx";
 
 const schema = getLydieSchema();
 const para = (text: string) => schema.node("paragraph", null, [schema.text(text)]);
@@ -46,5 +48,76 @@ describe("document patches", () => {
   test("a document rebuilt from scratch is sent whole", () => {
     const rebuilt = docOf(para("one"), para("two"), para("three"));
     expect(patchFrom({ seq: 1, doc: sent }, rebuilt)).toMatchObject({ from: 0, to: 3, count: 3 });
+  });
+});
+
+describe("an open file", () => {
+  function setup(answers: { stale?: boolean }[] = []) {
+    const calls: string[] = [];
+    const pending: (() => void)[] = [];
+    let seq = 0;
+    const session: DocumentSession = {
+      source: "",
+      update: () => ++seq,
+      save: () => {
+        calls.push("save");
+        const answer = answers.shift() ?? {};
+        const s = ++seq;
+        return new Promise((resolve) => {
+          pending.push(() => resolve({ changed: true, seq: s, ...answer }));
+        });
+      },
+      subscribe: () => () => {},
+      close: () => calls.push("close"),
+    };
+    const doc = docOf(para("one"));
+    const editor = { isDestroyed: false, state: { doc } } as unknown as Editor;
+    const open = new OpenFile(
+      session,
+      () => editor,
+      () => true,
+      () => {},
+      1,
+    );
+    const answer = async () => {
+      for (let i = 0; i < 10 && pending.length === 0; i++) await Promise.resolve();
+      pending.shift()!();
+    };
+    return { open, calls, answer };
+  }
+
+  test("closing waits for a save started in the same tick", async () => {
+    const { open, calls, answer } = setup();
+    const closed = open.close();
+    const saved = open.save();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(calls).toEqual(["save"]);
+    await answer();
+    await saved;
+    await closed;
+    expect(calls).toEqual(["save", "close"]);
+  });
+
+  test("a save after the close is refused", async () => {
+    const { open } = setup();
+    await open.close();
+    await expect(open.save()).rejects.toThrow();
+  });
+
+  test("a save that stays stale fails instead of ending quietly", async () => {
+    const { open, answer } = setup([
+      { stale: true },
+      { stale: true },
+      { stale: true },
+      { stale: true },
+    ]);
+    const saved = open.save();
+    const failed = expect(saved).rejects.toThrow("kept changing");
+    for (let i = 0; i < 4; i++) {
+      await answer();
+      await Bun.sleep(5);
+    }
+    await failed;
   });
 });
