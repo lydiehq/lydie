@@ -9,6 +9,7 @@ import {
   numberConfig,
   todayIso,
   useDatabaseView,
+  useViewRows,
 } from "@lydie/plugin-api/databases";
 import type {
   ChartSettings,
@@ -35,7 +36,6 @@ import {
   heatmapStart,
   isDateGrouping,
   MAX_WEEKS,
-  MEASURE_LIMIT,
   measureProperty,
   measureRows,
   series,
@@ -91,20 +91,24 @@ export function ChartView({ size = "page" }: Props) {
       ...params.view,
       config: { ...params.view?.config, groupBy, subGroupBy: null },
     },
-    window:
-      kind === "heatmap" && dateProperty && needsRows
-        ? {
-            offset: 0,
-            limit: MEASURE_LIMIT,
+    ...(kind === "heatmap" && dateProperty && needsRows
+      ? {
+          window: {
             range: {
               propertyId: dateProperty.id,
               start: heatmapStart(today, weeks),
               end: addDays(today, 1),
             },
-          }
-        : { offset: 0, limit: needsRows ? MEASURE_LIMIT : 0 },
+          },
+        }
+      : {}),
   };
-  const result = useDatabaseView(kind === "heatmap" && !dateProperty ? null : query);
+  const drawable = kind !== "heatmap" || dateProperty !== undefined;
+  const counted = useDatabaseView(
+    drawable && !needsRows ? { ...query, window: { offset: 0, limit: 0 } } : null,
+  );
+  const every = useViewRows(drawable && needsRows ? query : null);
+  const result = needsRows ? every : counted;
   const { ref, width } = useWidth();
   const height = size === "card" ? 200 : 320;
 

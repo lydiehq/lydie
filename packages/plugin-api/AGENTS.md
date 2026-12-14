@@ -401,7 +401,9 @@ app.editor.outline(markdown) → { headings, blocks }, app.editor.assignBlockId(
 // "@lydie/plugin-api/databases" (src/databases/)
 useDatabase(id | null) → { definition, isLoading, error }
 useDatabaseView(DatabaseViewParams | null) → ViewWindowState { rows, offset, total, groups, viewType,
-  isLoading, isFetching, error }   // keeps the previous result while a new window/query loads
+  isLoading, error }   // keeps the previous result while a new window/query loads
+useViewRows(DatabaseViewParams | null) → ViewRowsState { rows, total, groups, isLoading, error }
+  // every row of the view, live, in windows of 1,000 (an edit to any row arrives): summaries, charts
 pageRowViewParams(definition, { title }) → DatabaseViewParams | null   // the view a page's own row
   // (computed values: relation titles, rollups, formulas) is read from: the properties panel's,
   // and what prefetchDoc starts

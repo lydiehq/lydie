@@ -18,8 +18,6 @@ import type {
 
 // A heatmap without a number of weeks shows as many as fit, up to a year.
 export const MAX_WEEKS = 53;
-// The most pages a measure other than count reads (one window).
-export const MEASURE_LIMIT = 1000;
 
 export type ChartPoint = {
   key: string | null;

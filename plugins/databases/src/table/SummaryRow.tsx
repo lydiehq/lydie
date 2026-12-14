@@ -1,12 +1,10 @@
 // Per-column summaries in a footer that sticks to the bottom while the body is taller than the
-// viewport. Values are over every page of the view, read in pages when any summary is set.
-import { useBackend } from "@lydie/plugin-api";
-import { useDatabaseView } from "@lydie/plugin-api/databases";
+// viewport. Values are over every page of the view, read live when any summary is set.
+import { useViewRows } from "@lydie/plugin-api/databases";
 import type { ViewRow } from "@lydie/plugin-api/databases";
 import { useStoreSelector } from "@lydie/plugin-api/grid";
 import type { GridStore } from "@lydie/plugin-api/grid";
 import { DownRegular } from "@lydie/plugin-api/ui";
-import { useEffect, useState } from "react";
 
 import { useViewContext } from "../context.tsx";
 import { MenuButtonItem, PopoverButton } from "../ui.tsx";
@@ -27,43 +25,23 @@ type Props = {
 
 export function SummaryRow({ store, columns, frozen, frozenLefts, spacerFor }: Props) {
   const { view, updateView, params } = useViewContext();
-  const backend = useBackend();
   const colStart = useStoreSelector(store, (s) => s.viewport.colStart);
   const colEnd = useStoreSelector(store, (s) => s.viewport.colEnd);
   const summaries = view.config.summaries;
   const active = Object.keys(summaries).length > 0;
-  const [rows, setRows] = useState<readonly ViewRow[] | null>(null);
-  // Re-read when the view's rows change (any emission of its first window).
-  const probe = useDatabaseView(active ? { ...params, window: { offset: 0, limit: 1 } } : null);
-  useEffect(() => {
-    if (!active) return;
-    let stopped = false;
-    const timer = setTimeout(async () => {
-      const out: ViewRow[] = [];
-      const seen = new Set<string>();
-      for (let offset = 0; offset < Math.max(probe.total, 1); offset += 1000) {
-        const page = await backend.query("database.view", {
+  const all = useViewRows(
+    active
+      ? {
           ...params,
           view: {
             ...params.view,
             config: { ...params.view?.config, groupBy: null, subGroupBy: null },
           },
-          window: { offset, limit: 1000 },
-        });
-        for (const item of page) {
-          if (item.kind === "row" && !seen.has(item.row.id)) {
-            seen.add(item.row.id);
-            out.push(item.row);
-          }
         }
-      }
-      if (!stopped) setRows(out);
-    }, 150);
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [active, backend, params, probe]);
+      : null,
+  );
+  // A row that moves between two windows while both re-read can show in both for a moment.
+  const rows = all.isLoading ? null : uniqueRows(all.rows);
 
   const cell = (column: Column, col: number) => {
     const name = summaries[column.property.id];
@@ -159,4 +137,15 @@ export function SummaryRow({ store, columns, frozen, frozenLefts, spacerFor }: P
       {cells.slice(frozen)}
     </div>
   );
+}
+
+function uniqueRows(rows: readonly ViewRow[]): ViewRow[] {
+  const seen = new Set<string>();
+  const out: ViewRow[] = [];
+  for (const row of rows) {
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
+    out.push(row);
+  }
+  return out;
 }
