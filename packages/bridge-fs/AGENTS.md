@@ -309,7 +309,11 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
 - **Writing over an external change** the bridge has not processed yet: three-way merge with the last
   agreed text (`merge3`); a true conflict keeps the disk version in the file, writes the other one to
   `<name>.conflict-<UTC time>.md` (indexed as a new document), and flags the document with
-  `store.conflicts.set({ kind: "file", details: FileConflict })`.
+  `store.conflicts.set({ kind: "file", details: FileConflict })`. The merge is written back to
+  the database (`landed`) through `unlessPending`, not counting the batch being written: if
+  another operation committed on the document meanwhile, nothing is written back, the entry's
+  agreed text goes back to what the database stood for, and that operation's write merges the
+  file with it three ways.
 - **Rename/move** rewrites links in other files (and relative links in the moved file) with
   `rewriteLinks`, touching only link bytes, after rows' relation values were written from their
   ids (see "Databases"). Body links are not rewritten after a move by another program (as in

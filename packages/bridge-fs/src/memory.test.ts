@@ -683,6 +683,23 @@ describe("external changes", () => {
     expect(await titles(vault)).toEqual(["B", "Folder", "  Stays", "  A"]);
   });
 
+  // Starts an operation and resolves once it committed; `running` is the rest of it.
+  async function committed(
+    vault: Vault,
+    operation: () => Promise<unknown>,
+  ): Promise<{ running: Promise<unknown> }> {
+    const told = Promise.withResolvers<void>();
+    const handle = vault.bridge.handleEvents.bind(vault.bridge);
+    const spy = spyOn(vault.bridge, "handleEvents").mockImplementation((events) => {
+      spy.mockRestore();
+      told.resolve();
+      return handle(events);
+    });
+    const running = operation();
+    await told.promise;
+    return { running };
+  }
+
   // Operations that commit while a rescan is applying a change, before their own files are written.
   describe("an operation that commits during a rescan", () => {
     // Runs `operation` right before the bridge's next transaction, up to its commit (its files wait
@@ -702,23 +719,6 @@ describe("external changes", () => {
         await op!.running;
         await vault.bridge.idle();
       };
-    }
-
-    // Starts an operation and resolves once it committed; `running` is the rest of it.
-    async function committed(
-      vault: Vault,
-      operation: () => Promise<unknown>,
-    ): Promise<{ running: Promise<unknown> }> {
-      const told = Promise.withResolvers<void>();
-      const handle = vault.bridge.handleEvents.bind(vault.bridge);
-      const spy = spyOn(vault.bridge, "handleEvents").mockImplementation((events) => {
-        spy.mockRestore();
-        told.resolve();
-        return handle(events);
-      });
-      const running = operation();
-      await told.promise;
-      return { running };
     }
 
     test("keeps its edit of a note another program changed", async () => {
@@ -900,6 +900,54 @@ describe("external changes", () => {
     expect((await vault.store.getDoc(id))?.body?.markdown).toBe(
       "Top, edited on disk.\n\nBottom, by an agent.\n",
     );
+  });
+
+  test("an operation that commits while a merged file is written keeps its edit", async () => {
+    const files = memoryVaultFiles({
+      "Note.md": "---\na: 1\nb: 1\n---\nTop.\n\nMiddle.\n\nBottom.\n",
+    });
+    let during: (() => Promise<void>) | null = null;
+    const vault = await openMemoryVault({
+      ...files,
+      async write(path, data) {
+        const written = await files.write(path, data);
+        const run = path === "Note.md" ? during : null;
+        if (run) {
+          during = null;
+          await run();
+        }
+        return written;
+      },
+    } as MemoryVaultFiles);
+    const id = (await idOf(vault, "Note"))!;
+    let op: { running: Promise<unknown> } | null = null;
+    during = async () => {
+      op = await committed(vault, () =>
+        vault.runtime.transaction("Edit", async (ops) => {
+          await ops.doc.updateBody({
+            id,
+            edits: [{ oldStr: "Middle.", newStr: "Middle, by someone else." }],
+          });
+          await ops.doc.setProperties({ id, set: { b: 2 } });
+        }),
+      );
+    };
+    await files.write(
+      "Note.md",
+      "---\na: 2\nb: 1\n---\nTop, edited on disk.\n\nMiddle.\n\nBottom.\n",
+    );
+    await vault.runtime.ops.doc.updateBody({
+      id,
+      edits: [{ oldStr: "Bottom.", newStr: "Bottom, by an agent." }],
+    });
+    expect(op).not.toBeNull();
+    await op!.running;
+    await vault.bridge.idle();
+    const body = "Top, edited on disk.\n\nMiddle, by someone else.\n\nBottom, by an agent.\n";
+    expect(files.snapshot()).toEqual({ "Note.md": `---\na: 2\nb: 2\n---\n${body}` });
+    const row = await vault.store.getDoc(id);
+    expect(row?.body?.markdown).toBe(body);
+    expect(row?.document.properties).toEqual({ a: 2, b: 2 });
   });
 
   test("a conflicting edit keeps both versions and flags the document", async () => {

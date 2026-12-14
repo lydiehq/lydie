@@ -255,6 +255,8 @@ export class Bridge {
   private readonly pendingBases = new Map<string, number>();
   // Operations' writes waiting for the queue; later operations join them.
   private waiting: WriteBatch | null = null;
+  // The `pending` counts of the batch being written: what goes beyond them committed after it.
+  private writing: Map<string, number> | null = null;
   private readonly unpersisted = new Set<Entry>();
   // Counts syncPaths runs: what was read before one may be out of date.
   private rescans = 0;
@@ -1995,12 +1997,15 @@ export class Bridge {
   // (its events are published in the same turn its commit resolves) before the next transaction's
   // first statement returns. It asks what happened, and compares nothing: what a file says and what
   // the database holds differ in too many rightful ways to tell an operation's change from them.
+  // `written`: operations per document that the caller is writing, which do not count.
   private async unlessPending(
     ids: readonly string[],
     run: (exec: Exec, check: (ids: readonly string[]) => void) => Promise<void>,
+    written: ReadonlyMap<string, number> = new Map(),
   ): Promise<boolean> {
     const check = (changing: readonly string[]) => {
-      if (changing.some((id) => this.pending.has(id))) throw PENDING;
+      const ahead = (id: string) => (this.pending.get(id) ?? 0) > (written.get(id) ?? 0);
+      if (changing.some(ahead)) throw PENDING;
     };
     try {
       await this.runtime.transaction(
@@ -2378,9 +2383,13 @@ export class Bridge {
         async () => {
           // Operations from now on wait for the next batch.
           if (this.waiting === next) this.waiting = null;
+          const counts = new Map<string, number>();
+          for (const id of next.ids) counts.set(id, (counts.get(id) ?? 0) + 1);
+          this.writing = counts;
           try {
             await this.writeEvents(next.events, idsOf(next.events));
           } finally {
+            this.writing = null;
             for (const [ids, pending] of [
               [next.ids, this.pending],
               [next.bases, this.pendingBases],
@@ -2607,7 +2616,9 @@ export class Bridge {
       try {
         if (w.conflicts) await this.saveConflict(w.entry, w.source, w.conflicts);
         // Nothing but what the database holds went into the file: it needs no second look.
-        await this.landed(w.entry, w.final, w.final === w.source && !w.external ? w.from : null);
+        await this.landed(w.entry, w.final, w.final === w.source && !w.external ? w.from : null, {
+          lca: w.source,
+        });
         // A document with a file has a body, if only an empty one (as a rebuild would read it).
         if (w.emptyBody) await this.exec("doc.updateBody", { id: w.entry.id, markdown: "" });
         this.noteId(w.entry);
@@ -2723,9 +2734,10 @@ export class Bridge {
 
   // Writes a document's file and brings the database to what landed (see writeFile).
   private async writeDocument(entry: Entry, source: string, state: FileRead | null) {
+    const agreed = { lca: entry.lca, hash: entry.hash };
     const { final, conflicts } = await this.writeFile(entry, source, state);
     if (conflicts) await this.saveConflict(entry, source, conflicts);
-    await this.landed(entry, final, null);
+    await this.landed(entry, final, null, agreed);
   }
 
   // Writes a document's file (`state`: what is on disk now), unless another program changed it
@@ -2767,8 +2779,14 @@ export class Bridge {
 
   // The database follows what landed on disk (a merge, or line endings fitted to the file).
   // `from`: the database state the file was written from, when nothing else went into it; then
-  // the database is read only if the file holds something else.
-  private async landed(entry: Entry, final: string, from: Written["from"] | null) {
+  // the database is read only if the file holds something else. `agreed`: the file text the
+  // database stood for before this write (`hash` of `lca` unless given).
+  private async landed(
+    entry: Entry,
+    final: string,
+    from: Written["from"] | null,
+    agreed: { lca: string | null; hash?: string },
+  ) {
     const landed = readContent(final);
     const same =
       from !== null &&
@@ -2784,15 +2802,32 @@ export class Bridge {
           JSON.stringify(document.properties) !==
             JSON.stringify(this.dbProperties(document.parentId, landed, document.properties))
         ) {
-          await this.applyContent(
-            entry.id,
-            document,
-            row.body?.markdown ?? null,
-            landed,
-            undefined,
-            undefined,
-            true,
+          // An operation that committed after this write read the database is not in `final`, and
+          // writing `final` back would undo it. Its own write comes next: it merges the file with
+          // it three ways from `agreed`, and brings the database to the result.
+          const ran = await this.unlessPending(
+            [entry.id],
+            async (exec) => {
+              await this.applyContent(
+                entry.id,
+                document,
+                row.body?.markdown ?? null,
+                landed,
+                undefined,
+                exec,
+                true,
+              );
+            },
+            this.writing ?? undefined,
           );
+          if (!ran) {
+            entry.hash = agreed.hash ?? (agreed.lca === null ? "" : await hashOf(agreed.lca));
+            entry.lca = agreed.lca;
+            entry.seen = await hashOf(final);
+            // Read again on the next open if that write never happens: the folder wins.
+            entry.mtime = 0;
+            return;
+          }
         }
         if (this.staleLinks(document.parentId, landed, document.properties)) {
           await this.writeContents(
