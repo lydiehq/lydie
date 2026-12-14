@@ -286,7 +286,7 @@ export async function httpError(response: Response, what: string): Promise<Conne
 }
 
 export function parseRetryAfter(value: string | null): number | undefined {
-  if (!value) return undefined;
+  if (!value?.trim()) return undefined;
   const seconds = Number(value);
   if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
   const date = Date.parse(value);

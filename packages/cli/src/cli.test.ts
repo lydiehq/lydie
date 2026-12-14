@@ -134,3 +134,17 @@ async function workspaceOf(vault: string): Promise<string> {
   return JSON.parse(readFileSync(join(vault, ".lydie/workspace.json"), "utf8"))
     .workspaceId as string;
 }
+
+test("lydie mcp reports a bad port or a vault that does not open, and exits 1", async () => {
+  const env = setup();
+  const dbIsAFolder = { ...env, db: env.base };
+  for (const [args, target, message] of [
+    [["mcp", "--port", "abc"], env, "--port needs a number from 0 to 65535."],
+    [["mcp", "--port"], env, "--port needs a number from 0 to 65535."],
+    [["mcp"], dbIsAFolder, "error: "],
+  ] as const) {
+    const run = await lydie([...args], target);
+    expect(run.code).toBe(1);
+    expect(run.err).toStartWith(message);
+  }
+});
