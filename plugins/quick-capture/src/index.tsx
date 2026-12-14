@@ -3,8 +3,8 @@
 // the desktop shell to register one and send the command id "quick-capture.open" through
 // `platform.menus` (as menu items do); the handler is this command.
 import { definePlugin, useApp } from "@lydie/plugin-api";
-import { Button, FlashRegular } from "@lydie/plugin-api/ui";
-import { useEffect, useRef, useState } from "react";
+import { Button, Dialog, FlashRegular, Modal } from "@lydie/plugin-api/ui";
+import { useState } from "react";
 
 import { capture } from "./capture.ts";
 
@@ -12,8 +12,6 @@ function CaptureBox({ close }: { close: () => void; props: unknown }) {
   const app = useApp();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const ref = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => ref.current?.focus(), []);
 
   const submit = async () => {
     if (!text.trim() || busy) return;
@@ -29,54 +27,46 @@ function CaptureBox({ close }: { close: () => void; props: unknown }) {
   };
 
   return (
-    // A light non-modal box at the top of the window; Escape or a click outside closes it.
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-gray-950/10 pt-[15vh]"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) close();
-      }}
-    >
-      <form
-        role="dialog"
-        aria-label="Quick capture"
-        className="flex w-[520px] max-w-[calc(100vw-32px)] flex-col gap-2 rounded-xl bg-elevated p-3 shadow-popover"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void submit();
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.preventDefault();
-            e.stopPropagation();
-            close();
-          } else if (e.key === "Enter" && !e.shiftKey) {
-            // Enter adds; Shift+Enter makes a new line.
+    // Escape or a click outside closes it.
+    <Modal isOpen isDismissable onOpenChange={(open) => !open && close()} size="lg">
+      <Dialog aria-label="Quick capture" className="p-3">
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(e) => {
             e.preventDefault();
             void submit();
-          }
-        }}
-      >
-        {/* Borderless: the box around it is the field. */}
-        <textarea
-          ref={ref}
-          aria-label="Capture"
-          rows={3}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Write something to keep… (Enter adds, Shift+Enter for a new line)"
-          className="resize-none rounded-md px-1 text-sm text-gray-900 outline-none"
-        />
-        <div className="flex items-center gap-2">
-          <span className="grow px-1 text-xs text-gray-500">Adds to the inbox</span>
-          <Button size="sm" variant="ghost" onPress={close}>
-            Cancel
-          </Button>
-          <Button size="sm" variant="primary" type="submit" isDisabled={!text.trim() || busy}>
-            Add
-          </Button>
-        </div>
-      </form>
-    </div>
+          }}
+        >
+          {/* Borderless: the box around it is the field. */}
+          <textarea
+            aria-label="Capture"
+            // oxlint-disable-next-line jsx-a11y/no-autofocus -- the box is for typing at once
+            autoFocus
+            rows={3}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter adds; Shift+Enter makes a new line. Not while an input method composes.
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void submit();
+              }
+            }}
+            placeholder="Write something to keep… (Enter adds, Shift+Enter for a new line)"
+            className="resize-none rounded-md px-1 text-sm text-gray-900 outline-none"
+          />
+          <div className="flex items-center gap-2">
+            <span className="grow px-1 text-xs text-gray-500">Adds to the inbox</span>
+            <Button size="sm" variant="ghost" onPress={close}>
+              Cancel
+            </Button>
+            <Button size="sm" variant="primary" type="submit" isDisabled={!text.trim() || busy}>
+              Add
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+    </Modal>
   );
 }
 

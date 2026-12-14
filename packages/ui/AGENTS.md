@@ -113,7 +113,8 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   (fades and slides 4 px in and out, as in React Aria's docs; closes at once when its trigger stops
   being drawn, such as hover-only row actions, instead of jumping to the window's top left),
   WithTooltip (`label` + one plain element such as a `<button>`; a Button takes `tooltip` instead),
-  react-aria triggers for plugins: DialogTrigger, MenuTrigger, SubmenuTrigger, AriaDialog, Pressable.
+  react-aria triggers for plugins: DialogTrigger, MenuTrigger, SubmenuTrigger, AriaDialog, Pressable;
+  and React Aria's DropZone (style the drop with `drop-target:`).
   Helpers: `focusRing`/`focusRingClass` (the one focus ring: 2 px blue-600, 2 px out),
   `focusRingInsetClass` (drawn inside, for rows and cells in clipping containers), `focusRingFor`
   (for the box of a control whose focus is on a hidden input), `composeTailwindRenderProps`,
