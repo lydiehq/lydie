@@ -41,15 +41,23 @@ type Drag = {
 
 export type ActiveTabDrag = Pick<Drag, "tabId" | "width" | "height" | "grabX">;
 
-let drag: Drag | null = null;
+// starting: from dragstart until the next frame, the tab still in the row (rows already know a
+// tab is being dragged). dragging: the tab drawn where the drag has it.
+type Phase =
+  | { kind: "idle" }
+  | { kind: "starting"; drag: Drag; frame: number }
+  | { kind: "dragging"; drag: Drag; frame: number };
+
+let phase: Phase = { kind: "idle" };
+const current = () => (phase.kind === "idle" ? null : phase.drag);
 let strip: TabDragStrip | null = null;
 let position: TabDragPosition | null = null;
-let frame = 0;
 // The tab whose drag just ended: where it lands it is not a newly opened tab.
 let landed: string | null = null;
 const listeners = new Set<() => void>();
 
 function emit() {
+  const drag = phase.kind === "dragging" ? phase.drag : null;
   if (!drag) {
     strip = null;
     position = null;
@@ -80,6 +88,7 @@ function emit() {
 }
 
 function onDragOver(event: globalThis.DragEvent) {
+  const drag = current();
   if (!drag) return;
   drag.x = event.clientX;
   drag.y = event.clientY;
@@ -87,23 +96,27 @@ function onDragOver(event: globalThis.DragEvent) {
 }
 
 // After the drop's own handlers, which end the drag together with the layout change. This also
-// covers a drag that ends outside every target.
+// covers a drag that ends outside every target. Drop and dragend both come: the drag they end is
+// ended once, and a drag started meanwhile is not theirs.
 function onDragDone() {
-  setTimeout(end, 0);
+  const drag = current();
+  setTimeout(() => {
+    if (drag && current() === drag) end();
+  }, 0);
 }
 
 function end() {
-  cancelAnimationFrame(frame);
   document.removeEventListener("dragover", onDragOver, true);
   document.removeEventListener("drop", onDragDone, true);
   document.removeEventListener("dragend", onDragDone, true);
-  if (!drag) return;
-  const tabId = drag.tabId;
+  if (phase.kind === "idle") return;
+  cancelAnimationFrame(phase.frame);
+  const tabId = phase.drag.tabId;
   landed = tabId;
   setTimeout(() => {
     if (landed === tabId) landed = null;
   }, 500);
-  drag = null;
+  phase = { kind: "idle" };
   emit();
 }
 
@@ -116,7 +129,7 @@ export const tabDrag = {
   },
   strip: () => strip,
   position: () => position,
-  active: (): ActiveTabDrag | null => drag,
+  active: (): ActiveTabDrag | null => current(),
   landed: (tabId: string) => landed === tabId,
 
   // From the tab's dragstart. The tab is taken out of the row a frame later: changing the drag
@@ -134,34 +147,38 @@ export const tabDrag = {
     document.addEventListener("dragover", onDragOver, true);
     document.addEventListener("drop", onDragDone, true);
     document.addEventListener("dragend", onDragDone, true);
-    frame = requestAnimationFrame(() => {
-      drag = {
-        tabId: init.tabId,
-        sourceGroupId: init.groupId,
-        width: init.rect.width,
-        height: init.rect.height,
-        grabX: init.x - init.rect.left,
-        grabY: init.y - init.rect.top,
-        origin: init.origin,
-        x: init.x,
-        y: init.y,
-        overGroupId: init.groupId,
-        index: init.index,
-        dockLeft: init.rect.left,
-        dockTop: init.rect.top,
-        settled: false,
-      };
-      emit();
-      frame = requestAnimationFrame(() => {
-        if (!drag) return;
+    const drag: Drag = {
+      tabId: init.tabId,
+      sourceGroupId: init.groupId,
+      width: init.rect.width,
+      height: init.rect.height,
+      grabX: init.x - init.rect.left,
+      grabY: init.y - init.rect.top,
+      origin: init.origin,
+      x: init.x,
+      y: init.y,
+      overGroupId: init.groupId,
+      index: init.index,
+      dockLeft: init.rect.left,
+      dockTop: init.rect.top,
+      settled: false,
+    };
+    const frame = requestAnimationFrame(() => {
+      if (current() !== drag) return;
+      const settle = requestAnimationFrame(() => {
+        if (current() !== drag) return;
         drag.settled = true;
         emit();
       });
+      phase = { kind: "dragging", drag, frame: settle };
+      emit();
     });
+    phase = { kind: "starting", drag, frame };
   },
 
   // The pointer is over a tab row: the tab sits in it at `index`, drawn at `left`, `top`.
   dock(groupId: string, place: { index: number; left: number; top: number }) {
+    const drag = current();
     if (!drag) return;
     drag.overGroupId = groupId;
     drag.index = place.index;
@@ -172,6 +189,7 @@ export const tabDrag = {
 
   // The pointer left that row.
   undock(groupId: string) {
+    const drag = current();
     if (!drag || drag.overGroupId !== groupId) return;
     drag.overGroupId = null;
     emit();

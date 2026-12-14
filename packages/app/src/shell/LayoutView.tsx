@@ -25,7 +25,16 @@ import {
 } from "@lydie/ui";
 import type { ContextMenuItem } from "@lydie/ui";
 import clsx from "clsx";
-import { memo, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  memo,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { CSSProperties, DragEvent, KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { flushSync } from "react-dom";
 
@@ -634,6 +643,18 @@ function TabBar({
   const sidebarKeys = useShortcut("core.toggleSidebar");
   const newTabKeys = useShortcut("core.newTab");
   const [dropIndex, setDropIndex] = useState<number | null>(null);
+  // A drag cancelled over the row ends without a dragleave that says it left.
+  const dropping = dropIndex !== null;
+  useEffect(() => {
+    if (!dropping) return;
+    const clear = () => setDropIndex(null);
+    document.addEventListener("dragend", clear, true);
+    document.addEventListener("drop", clear, true);
+    return () => {
+      document.removeEventListener("dragend", clear, true);
+      document.removeEventListener("drop", clear, true);
+    };
+  }, [dropping]);
   const list = useRef<HTMLDivElement>(null);
   const drag = useSyncExternalStore(tabDrag.subscribe, tabDrag.strip, tabDrag.strip);
   // The slot the dragged tab holds in this row, among the row's other tabs.
@@ -651,7 +672,9 @@ function TabBar({
   const [shown, setShown] = useState(tabIds);
   if (seen.join() !== tabIds.join()) {
     setSeen(tabIds);
-    const added = tabIds.filter((id) => !seen.includes(id) && !tabDrag.landed(id));
+    const added = prefersReducedMotion()
+      ? []
+      : tabIds.filter((id) => !seen.includes(id) && !tabDrag.landed(id));
     if (added.length > 0) setOpening([...opening.filter((id) => tabIds.includes(id)), ...added]);
     const closed = seen.filter((id) => !tabIds.includes(id) && !host.layout.getTab(id));
     const stay = prefersReducedMotion()
@@ -1068,6 +1091,20 @@ function TabButton({
   onContextMenu: (x: number, y: number) => void;
 }) {
   const host = useHostInternal();
+  // The transitions' ends are the way out of opening and leaving; these are for transitions
+  // that never run (a row out of view, a hidden window).
+  const opened = useEffectEvent(onOpened);
+  const left = useEffectEvent(onLeft);
+  useEffect(() => {
+    if (!opening) return;
+    const timer = setTimeout(opened, TAB_TRANSITION_FALLBACK_MS);
+    return () => clearTimeout(timer);
+  }, [opening]);
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = setTimeout(left, TAB_TRANSITION_FALLBACK_MS);
+    return () => clearTimeout(timer);
+  }, [leaving]);
   const getPosition = () => (dragging ? tabDrag.position() : null);
   const position = useSyncExternalStore(tabDrag.subscribe, getPosition, getPosition);
   // Docked in a row the tab is part of the card as ever; between rows it is a card of its own.
@@ -1321,6 +1358,7 @@ const TINT_INK = {
 // side quickly and running a long way along the card's edge.
 const TAB_GAP = 6; // the tab list's gap-1.5
 const TAB_SETTLE = { duration: 350, easing: "ease" }; // back from a frozen width
+const TAB_TRANSITION_FALLBACK_MS = 400; // longer than opening's 160ms and leaving's 200ms
 const TAB_HEIGHT = 40; // ActiveTabShape: the tab's 30px, 3 above, 7 below
 const TAB_CORNER = 10;
 const TAB_FOOT_WIDTH = 16; // also the tab list's side padding
