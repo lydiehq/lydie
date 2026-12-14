@@ -41,15 +41,15 @@ export type LinkStore = {
   set: (state: LinkUiState) => void;
   subscribe: (listener: () => void) => () => void;
   // Unresolved targets (link keys) of this document.
-  unresolved: Set<string>;
-  setUnresolved: (keys: Set<string>) => void;
+  unresolved: ReadonlySet<string>;
   // Page icons of resolved targets (link key → icon), drawn before wiki links.
   icons: ReadonlyMap<string, string>;
-  setIcons: (icons: ReadonlyMap<string, string>) => void;
+  // Both at once: a change redraws every link.
+  setTargets: (targets: LinkTargets) => void;
   handlers: LinkHandlers | null;
 };
 
-export function createLinkStore(onUnresolved: () => void): LinkStore {
+export function createLinkStore(onTargets: () => void): LinkStore {
   let state: LinkUiState = { mode: "closed" };
   const listeners = new Set<() => void>();
   const store: LinkStore = {
@@ -63,20 +63,17 @@ export function createLinkStore(onUnresolved: () => void): LinkStore {
       return () => listeners.delete(listener);
     },
     unresolved: new Set(),
-    setUnresolved(keys) {
-      const same =
-        keys.size === store.unresolved.size && [...keys].every((k) => store.unresolved.has(k));
-      if (same) return;
-      store.unresolved = keys;
-      onUnresolved();
-    },
     icons: new Map(),
-    setIcons(icons) {
+    setTargets({ unresolved, icons }) {
       const same =
-        icons.size === store.icons.size && [...icons].every(([k, v]) => store.icons.get(k) === v);
+        unresolved.size === store.unresolved.size &&
+        [...unresolved].every((k) => store.unresolved.has(k)) &&
+        icons.size === store.icons.size &&
+        [...icons].every(([k, v]) => store.icons.get(k) === v);
       if (same) return;
+      store.unresolved = unresolved;
       store.icons = icons;
-      onUnresolved();
+      onTargets();
     },
     handlers: null,
   };
@@ -91,7 +88,7 @@ export function linkStoreOf(editor: Editor): LinkStore {
     .lydieLinks!;
   storage.store ??= createLinkStore(() => {
     if (!editor.isDestroyed)
-      editor.view.dispatch(editor.state.tr.setMeta(linksPluginKey, "unresolved"));
+      editor.view.dispatch(editor.state.tr.setMeta(linksPluginKey, "targets"));
   });
   return storage.store;
 }

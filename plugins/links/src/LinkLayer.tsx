@@ -93,25 +93,32 @@ function useLinkState(store: LinkStore) {
 export function LinkLayer(props: EditorOverlayProps) {
   return (
     <>
-      <LinkIcons {...props} />
+      <LinkTargets {...props} />
       <LinkPopovers {...props} />
     </>
   );
 }
 
-// Page icons of the documents this one links to, drawn on its wiki links (LYD-253). `doc.links`
-// carries each target's icon (`target.icon`): one query for all of them.
-function LinkIcons({ editor, docId }: EditorOverlayProps) {
+// What the decoration draws on this document's links: its unresolved targets, from its own links,
+// live (creating or renaming a target resolves them), not the workspace's unresolved list; and the
+// page icons of resolved ones, which `doc.links` carries (`target.icon`): one query for all.
+function LinkTargets({ editor, docId }: EditorOverlayProps) {
   const store = linkStoreOf(editor);
   const links = useQuery("doc.links", { id: docId });
   useEffect(() => {
+    const unresolved = new Set<string>();
     const icons = new Map<string, string>();
     for (const { target, sourceProperty, syntax, targetRef } of links.data) {
-      if (!target || sourceProperty != null || syntax !== "wikilink") continue;
+      if (sourceProperty != null) continue;
+      if (target === null) {
+        unresolved.add(linkKey(targetRef));
+        continue;
+      }
+      if (syntax !== "wikilink") continue;
       const icon = pageIconOf({ [PAGE_ICON_KEY]: target.icon });
       if (icon) icons.set(linkKey(targetRef), icon);
     }
-    store.setIcons(icons);
+    store.setTargets({ unresolved, icons });
   }, [links.data, store]);
   return null;
 }
@@ -126,17 +133,6 @@ function LinkPopovers({ editor, docId }: EditorOverlayProps) {
   const store = linkStoreOf(editor);
   const state = useLinkState(store);
   const hover = useLinkHover(editor, store);
-
-  // Unresolved targets of this document, for the decoration: its own links, live (creating or
-  // renaming a target resolves them), not the workspace's unresolved list.
-  const links = useQuery("doc.links", { id: docId });
-  useEffect(() => {
-    const keys = new Set<string>();
-    for (const link of links.data) {
-      if (link.target === null && link.sourceProperty == null) keys.add(linkKey(link.targetRef));
-    }
-    store.setUnresolved(keys);
-  }, [links.data, store]);
 
   const followHit = (hit: LinkHit, mode: OpenOptions["mode"]) => {
     void follow(app, followTargetOf(hit), docId, mode, (part) => scrollToPart(editor, part)).catch(

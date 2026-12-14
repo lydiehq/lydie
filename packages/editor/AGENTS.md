@@ -263,7 +263,8 @@ query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
 - The view is created empty; the content goes in after `EditorContent` has installed the node views
   (a layout effect, before the host's `onCreate`), with `addToHistory: false` and `preventUpdate`:
   TipTap re-sets node views on mount and ProseMirror redraws everything when they change.
-- Code blocks and callouts are plain ProseMirror node views (`codeBlockView`, `calloutView`; the
+- Code blocks, callouts and raw sources (`rawBlockView`, `rawInlineView`: an MDX or HTML file is
+  mostly these) are plain ProseMirror node views (`codeBlockView`, `calloutView`; the
   code language picker alone is React, a portal that `CodeLanguagePickers` in `<LydieEditor>` draws
   for every code block at once: TipTap's `ReactRenderer` copies its whole renderer map per picker
   mounted or destroyed): TipTap's React node views read the DOM selection in a ref callback on

@@ -48,7 +48,7 @@ import { calloutView } from "./node-views/callout-view";
 import { codeBlockView, CodeLanguagePickers } from "./node-views/CodeBlockView";
 import { EmbedView } from "./node-views/EmbedView";
 import { mathBlockView, mathInlineView } from "./node-views/math-view";
-import { RawBlockView, RawInlineView } from "./node-views/RawViews";
+import { rawBlockView, rawInlineView } from "./node-views/raw-view";
 import { createSuggestionStore } from "./suggestion-store";
 import type { SuggestionMenuProps, SuggestionStore } from "./suggestion-store";
 import { SuggestionPopup } from "./SuggestionPopup";
@@ -274,8 +274,8 @@ function buildExtensions(
       codeBlock: codeBlockView,
       mathBlock: mathBlockView,
       mathInline: mathInlineView,
-      rawBlock: ReactNodeViewRenderer(RawBlockView),
-      rawInline: ReactNodeViewRenderer(RawInlineView, { as: "span" }),
+      rawBlock: rawBlockView,
+      rawInline: rawInlineView,
       ...(options.hasEmbed ? { embed: ReactNodeViewRenderer(EmbedView) } : {}),
     },
     extensions: options.extensions,
