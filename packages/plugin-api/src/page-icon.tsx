@@ -286,7 +286,7 @@ export function coverFillOf(cover: string | null | undefined): CoverFill | null 
   return null;
 }
 
-// A URL for page `docId`'s cover: an http(s) URL as is, or the attachment with that file name
+// A URL for page `docId`'s cover: an http(s) URL through `useImageUrl`, or the attachment with that file name
 // (null while it loads, when there is no such attachment, or when the cover is a colour or
 // gradient).
 export function useCoverUrl(cover: string | null, docId: string | null): string | null {
