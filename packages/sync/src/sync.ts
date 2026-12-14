@@ -48,6 +48,8 @@ export type SyncStatus = {
   // PowerSync's connect has not returned: its workers are stuck, often behind another tab of
   // this browser that stopped answering. Reloading the browser's tabs frees them.
   stalled: boolean;
+  // The core refuses this build as too old. Changes stay queued here until the app is updated.
+  outdated: boolean;
 };
 
 // `BackendStatus` from @lydie/plugin-api, which has no "signed-out"/"auth-expired" states yet:
@@ -89,7 +91,11 @@ type EngineFacts = {
   stalled?: boolean;
   // When the engine was created (ms). A `lastSyncedAt` from before it is an earlier session's.
   openedAt: number;
+  outdated?: boolean;
 };
+
+export const OUTDATED_MESSAGE =
+  "This version of Lydie is too old to sync. Update Lydie to send your changes; they are kept on this device until then.";
 
 export const STALLED_MESSAGE =
   "Sync is not starting. Another Lydie tab in this browser may have stopped responding.";
@@ -102,7 +108,10 @@ export function deriveStatus(facts: EngineFacts): SyncStatus {
   if (facts.session === "signed-out") state = "signed-out";
   else if (facts.session === "expired") state = "auth-expired";
   else if (!facts.started) state = "offline";
-  else if (facts.uploadError) {
+  else if (facts.outdated) {
+    state = "error";
+    error = OUTDATED_MESSAGE;
+  } else if (facts.uploadError) {
     state = facts.uploadError.offline ? "offline" : "error";
     error = facts.uploadError.message;
   } else if (store.sync === "error") {
@@ -142,6 +151,7 @@ export function deriveStatus(facts: EngineFacts): SyncStatus {
       state !== "error" &&
       !syncedSince(store.lastSyncedAt, facts.openedAt),
     stalled,
+    outdated: facts.session === "signed-in" && facts.started && facts.outdated === true,
   };
 }
 
@@ -168,6 +178,8 @@ export type HostedSyncOptions = {
     { retryDelayMs?: number; crudUploadThrottleMs?: number; connectTimeoutMs?: number } | false;
   // Keep at most this many rejected changes for the UI. Default 200.
   rejectedLimit?: number;
+  // The session's `outdated` (the core refuses this build).
+  outdated?: Observable<boolean>;
 };
 
 export type HostedSync = {
@@ -220,6 +232,7 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
     rejected: 0,
     started: false,
     openedAt: Date.now(),
+    outdated: options.outdated?.get() ?? false,
   };
   const status = createObservable<SyncStatus>(deriveStatus(facts), jsonEqual);
   const update = (patch: Partial<EngineFacts>) => {
@@ -354,6 +367,7 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
 
   let offStore: (() => void) | null = null;
   let offSession: (() => void) | null = null;
+  let offOutdated: (() => void) | null = null;
   let lastPending = -1;
 
   // Which connect call is current: a stuck one that returns after a later one must not clear
@@ -414,6 +428,11 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
           if (options.powersync !== false) void store.db.disconnect();
         }
       });
+      offOutdated =
+        options.outdated?.subscribe((outdated) => {
+          update({ outdated });
+          if (!outdated) pump();
+        }) ?? null;
       if (facts.session === "signed-in") {
         // Uploads go to the API, not through PowerSync: they need not wait for it to connect.
         pump();
@@ -428,7 +447,8 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
       retryTimer = null;
       offStore?.();
       offSession?.();
-      offStore = offSession = null;
+      offOutdated?.();
+      offStore = offSession = offOutdated = null;
       await pumping?.catch(() => {});
       connecting++;
       if (options.powersync !== false) await store.db.disconnect();

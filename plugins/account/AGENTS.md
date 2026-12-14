@@ -48,7 +48,9 @@ when the account's state changes and on window focus, not bindable),
 and `HostedBanner` (signed out / no longer a member: the workspace is missing from the
 account's list, checked on open, focus, every minute and when a change is refused; sync stuck
 behind another tab, `SyncDetails.stuck`, with "Reload Lydie tabs" where `sync.reloadTabs`
-exists, which the status popover also offers in place of Retry now), which the web app renders
+exists, which the status popover also offers in place of Retry now; an app too old for the
+server, `SyncDetails.outdated`, with "Reload Lydie" on the web and "update Lydie" on desktop,
+whose update offer is the changelog plugin's), which the web app renders
 under the content. Offline has no banner: nothing is at risk, and the status item
 says so (the shell shows it in the tab row while the sidebar is collapsed).
 

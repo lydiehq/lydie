@@ -183,12 +183,16 @@ export type SessionOptions = {
   secrets: SecretStorage;
   fetch?: FetchLike;
   version?: string;
+  // This app and its version, e.g. "desktop/2.0.0-alpha.12" (`Lydie-Client`).
+  client?: string;
   // How long `check` waits for the server. Default CHECK_TIMEOUT_MS.
   checkTimeoutMs?: number;
 };
 
 export type Session = {
   readonly state: Observable<SessionState>;
+  // The core refuses this build as too old: nothing syncs until the app is updated.
+  readonly outdated: Observable<boolean>;
   readonly baseUrl: string;
   // Authenticated client for the core's API (`/v1/...`). A 401 marks the session expired, and
   // while it is expired authenticated requests fail at once (an "auth" ApiError) without the
@@ -269,6 +273,7 @@ export function createSession(options: SessionOptions): Session {
   const baseUrl = options.baseUrl.replace(/\/+$/, "");
   const key = storageKey(baseUrl);
   const state = createObservable<SessionState>({ status: "signed-out" }, jsonEqual);
+  const outdated = createObservable(false);
 
   const token = () => {
     const current = state.get();
@@ -284,6 +289,8 @@ export function createSession(options: SessionOptions): Session {
     token,
     ...(options.fetch ? { fetch: options.fetch } : {}),
     ...(options.version ? { version: options.version } : {}),
+    ...(options.client ? { client: options.client } : {}),
+    onOutdated: (value) => outdated.set(value),
     onUnauthorized: () => markExpired(),
     // Refused once: nothing more goes to the server with it until the next sign-in.
     ended: () => state.get().status === "expired",
@@ -373,6 +380,7 @@ export function createSession(options: SessionOptions): Session {
 
   return {
     state,
+    outdated,
     baseUrl,
     api,
     token,

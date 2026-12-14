@@ -140,7 +140,7 @@ function LocalNotice() {
 }
 
 // Under the content of a hosted window, only for what needs the person: signed out, a refused
-// session, or no longer a member of the workspace. Being offline is not here: nothing is at risk,
+// session, no longer a member of the workspace, or an app too old for the server. Being offline is not here: nothing is at risk,
 // and the sync item says so (in the tab row while the sidebar is collapsed).
 export function HostedBanner() {
   const app = useApp();
@@ -172,6 +172,27 @@ export function HostedBanner() {
       >
         You no longer have access to {workspaceName}. Changes made here are not saved to it. Pick
         another workspace from the workspace menu.
+      </StatusBanner>
+    );
+  }
+  if (details.outdated) {
+    // Only the web can update itself here: a reload loads the new version. The desktop app's
+    // update offer is in the sidebar footer.
+    const reloadTabs = api?.sync?.reloadTabs;
+    return (
+      <StatusBanner
+        kind="warning"
+        action={
+          reloadTabs ? (
+            <Button size="xs" variant="secondary" onPress={() => reloadTabs()}>
+              Reload Lydie
+            </Button>
+          ) : undefined
+        }
+      >
+        This version of Lydie is too old for Lydie Cloud.{" "}
+        {reloadTabs ? "Reload to get the new one." : "Update Lydie to keep syncing."} Your changes
+        are kept on this device until then.
       </StatusBanner>
     );
   }

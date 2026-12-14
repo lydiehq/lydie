@@ -62,6 +62,7 @@ import {
   createHandoff,
   localKv,
   rememberWorkspaceNames,
+  WEB_CLIENT,
   webBase,
 } from "./hosted.ts";
 import type { ProviderReturn } from "./hosted.ts";
@@ -350,6 +351,7 @@ export async function composeBrowser(
     baseUrl: apiUrl(),
     secrets: platform.secrets,
     version: LYDIE_VERSION,
+    client: WEB_CLIENT,
   });
   const scopes = createScopePreference(localKv);
   // Back from signing in with Google: sign in before choosing the scope.

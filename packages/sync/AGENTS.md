@@ -31,7 +31,11 @@ built by the app and injected (`createRuntime` option).
 
 ```ts
 // Session and scope
-createSession({ baseUrl, secrets, fetch?, version?, checkTimeoutMs? }): Session
+createSession({ baseUrl, secrets, fetch?, version?, client?, checkTimeoutMs? }): Session
+  // client: "desktop/<version>" or "web/<version>", sent as `Lydie-Client` on every request. The
+  // core answers a build below its floor with 426 `client_outdated` (CLIENT_OUTDATED in
+  // @lydie/contract); session.outdated (Observable<boolean>) is true from that answer until any
+  // request succeeds. The sync engine then keeps every queued change and reports `outdated`.
   // signIn rejects with an ApiError coded TWO_FACTOR_REQUIRED when the account has two-step
   // verification; verifySignIn({ code, method: "app" | "backup" }) finishes it (the challenge from the
   // `lydie-two-factor` header, ten minutes). twoFactor.{ hasPassword(), enable(password) → { uri,
@@ -82,7 +86,7 @@ createHostedSearch(api, { timeoutMs? (8 s) }): HostedSearch   // parts.search: G
   // throws SignInRequiredError when signed out
 
 // Sync engine
-createHostedSync({ store, api, session, blob?, put?, backoff?, powersync? }): HostedSync
+createHostedSync({ store, api, session, outdated?, blob?, put?, backoff?, powersync? }): HostedSync
   // powersync: { retryDelayMs?, crudUploadThrottleMs?, connectTimeoutMs? (30 s) } | false
   // start() starts uploading before PowerSync connects (uploads go to the API). A connect that
   // has not returned after connectTimeoutMs means PowerSync's workers are stuck (it does not
@@ -95,6 +99,7 @@ createHostedSync({ store, api, session, blob?, put?, backoff?, powersync? }): Ho
   // until dismissed (LYD-188)
 SyncStatus { state: signed-out|auth-expired|offline|connecting|syncing|synced|error, pendingOperations,
   pendingUploads, uploading, conflicts, rejected, lastSyncedAt, error, retryAt, stalled,
+  outdated /* the core refuses this build: "error" with OUTDATED_MESSAGE, nothing is dropped */,
   awaitingFirstSync /* signed in, not "error", and no full sync since the engine was created
     (PowerSync's lastSyncedAt is older): the window's data may not be here yet */ }
 toBackendStatus(status) -> plugin-api BackendStatus shape; deriveStatus(facts)
@@ -171,8 +176,9 @@ accountService, AccountServiceContract { state, scope, setScope, signIn, signUp,
   createWorkspace, request, collabToken, sync, retrySync; streams state, sync }, toWire(run) → Wire<T>
 
 // HTTP
-createApiClient({ baseUrl, token, fetch?, version?, onUnauthorized?, ended? }), ApiError (kind: network | server
-  | auth | client; retryable; code from `{ error: { code } }` or Better Auth's `{ code }`),
+createApiClient({ baseUrl, token, fetch?, version?, client?, onOutdated?, onUnauthorized?, ended? }),
+  ApiError (kind: network | server | auth | client; retryable; outdated (426 client_outdated); code
+  from `{ error: { code } }` or Better Auth's `{ code }`),
   request options keepSessionOn401 (a 401 refusing the request, not the session) and timeoutMs
   (gives up with a "network" error, as if offline; for requests something waits on). `ended()`
   true (the session's state is "expired"): authenticated requests fail at once as a 401 "auth"
