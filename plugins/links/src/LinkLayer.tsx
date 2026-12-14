@@ -28,6 +28,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore }
 import { applyLink, copyTextOf, currentHit, labelOf, targetTextOf, unlink } from "./actions.ts";
 import { anchorFor, hitAt, linkStoreOf } from "./extension.ts";
 import type { LinkHit, LinkStore, LinkUiState } from "./extension.ts";
+
+const CLOSED: LinkUiState = { mode: "closed" };
 import {
   DocPreview,
   ExternalOpenButton,
@@ -41,8 +43,6 @@ import { LinkEditor } from "./LinkEditor.tsx";
 import { createNoteFor, follow } from "./open.ts";
 import type { FollowTarget } from "./open.ts";
 import { headingMatches, hrefToTarget, isExternalHref, linkKey, pageOfAppUrl } from "./targets.ts";
-
-const CLOSED: LinkUiState = { mode: "closed" };
 
 export function followTargetOf(hit: LinkHit): FollowTarget {
   if (hit.kind === "wiki") return hit.attrs;
@@ -157,7 +157,7 @@ function LinkPopovers({ editor, docId }: EditorOverlayProps) {
   }, [store, app, followHit]);
 
   const close = (refocus: boolean) => {
-    store.set(CLOSED);
+    store.dispatch({ type: "close" });
     if (refocus && !editor.isDestroyed) editor.view.focus();
   };
 
@@ -190,9 +190,12 @@ function LinkPopovers({ editor, docId }: EditorOverlayProps) {
           initialTarget={hit ? targetTextOf(hit) : ""}
           onCancel={() => close(true)}
           onApply={(value) => {
+            // Read now: the editor may have written a block id (or someone else an edit) since.
+            const now = store.get();
+            if (now.mode !== "edit") return;
             applyLink(
               editor,
-              { hit, from: state.from, to: state.to },
+              { hit: now.hit, from: now.from, to: now.to },
               value,
               linkStyleOf(app)?.format ?? "wiki",
             );
@@ -236,7 +239,7 @@ function useLinkHover(editor: Editor, store: LinkStore): Hover {
   const leave = useCallback(() => {
     clear();
     timer.current = setTimeout(() => {
-      if (store.get().mode === "hover") store.set(CLOSED);
+      store.dispatch({ type: "unhover" });
     }, PREVIEW_CLOSE_DELAY);
   }, [clear, store]);
 
@@ -244,7 +247,7 @@ function useLinkHover(editor: Editor, store: LinkStore): Hover {
     const dom = editor.view.dom;
     const show = (el: HTMLElement) => {
       const found = el.isConnected && !editor.isDestroyed ? hitAt(editor.view, el) : null;
-      if (found) store.set({ mode: "hover", hit: found.hit, anchor: found.el });
+      if (found) store.dispatch({ type: "hover", hit: found.hit, anchor: found.el });
     };
     const onOver = (event: PointerEvent) => {
       if (event.pointerType === "touch" || event.buttons !== 0) return;
@@ -274,7 +277,7 @@ function useLinkHover(editor: Editor, store: LinkStore): Hover {
     };
     const onDown = () => {
       clear();
-      if (store.get().mode === "hover") store.set(CLOSED);
+      store.dispatch({ type: "unhover" });
     };
     // Keys close it too (Mod+K's palette must not get a card on top), but not a bare modifier,
     // which may be the start of a Mod-click.
@@ -455,8 +458,8 @@ function LinkMenu({
             const live = currentHit(editor, hit);
             if (!live) return onClose(true);
             const range = live.kind === "wiki" ? { from: live.pos, to: live.pos + 1 } : live;
-            store.set({
-              mode: "edit",
+            store.dispatch({
+              type: "edit",
               hit: live,
               from: range.from,
               to: range.to,
