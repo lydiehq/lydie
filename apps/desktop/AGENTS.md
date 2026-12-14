@@ -208,6 +208,9 @@ bun scripts/check-release.ts [--arch arm64,x64] [--signed]   # checks dist/ afte
 bun run measure           # S6 baseline against dist/mac-<arch>/Lydie.app (run package:dir first):
                           # first paint, workspace ready (`lydie:ready`), first sidebar row, memory;
                           # each run opens a new folder of 20 notes (--start-screen: no folder)
+bun run check:core        # signs in to the hosted API as the packaged app does (LYDIE_API_URL, default
+                          # https://api.lydie.co); fails when the core refuses the app itself. The
+                          # release workflow's `core` job, before the draft release
 bun run typecheck
 ```
 

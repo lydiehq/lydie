@@ -18,6 +18,7 @@
     "test": "bun test ./src",
     "test:e2e": "bun --filter=@lydie/web run build:e2e:desktop && bun run build:native && electron-vite build && bun test --timeout 60000 ./e2e/*.e2e.ts",
     "measure": "bun scripts/measure.ts",
+    "check:core": "bun scripts/check-core.ts",
     "typecheck": "bun check",
     "dist:mac": "bun run build && electron-builder --config electron-builder.config.ts --mac dir --arm64",
     "build:native": "bun scripts/build-native.ts"
