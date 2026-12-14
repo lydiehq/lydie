@@ -4,6 +4,7 @@ import { WorkStatus } from "@lydie/plugin-api/ui";
 import { useEffect } from "react";
 
 import { useWriting } from "./Follow.tsx";
+import { forgetWriting, writingKeyOf } from "./follow.ts";
 
 const LINES = ["w-11/12", "w-full", "w-4/5", "w-full", "w-3/5", "w-10/12", "w-2/3"];
 
@@ -12,13 +13,16 @@ const LINES = ["w-11/12", "w-full", "w-4/5", "w-full", "w-3/5", "w-10/12", "w-2/
 export function WritingView({ tab }: ViewProps) {
   const app = useApp();
   const writing = useWriting(tab.path);
-  const docId = writing?.docId ?? null;
+  const docId = writing?.status === "landed" ? writing.docId : null;
 
   useEffect(() => {
-    if (docId) app.navigateTab(tab.id, docPath(docId));
-  }, [app, docId, tab.id]);
+    if (!docId) return;
+    app.navigateTab(tab.id, docPath(docId));
+    const key = writingKeyOf(tab.path);
+    if (key) forgetWriting(key);
+  }, [app, docId, tab.id, tab.path]);
 
-  if (!writing || writing.failed) {
+  if (!writing || writing.status === "failed") {
     return (
       <div className={`${pageColumnClass(false)} pt-[5.25rem] text-sm text-gray-500`}>
         {writing

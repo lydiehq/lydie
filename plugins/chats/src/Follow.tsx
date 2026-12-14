@@ -11,9 +11,10 @@ import {
   changedBlocks,
   revealDecorations,
   revealedViews,
-  revealKey,
   revealPosition,
   revealRuns,
+  startReveal,
+  stopReveal,
 } from "./reveal.ts";
 import type { RevealRun } from "./reveal.ts";
 
@@ -58,12 +59,9 @@ export function RevealOverlay({ editor, docId }: EditorOverlayProps) {
       const { set, run: begun } = revealDecorations(editor.state.doc);
       revealRuns.set(editor.view, begun);
       setRun(begun);
-      editor.view.dispatch(editor.state.tr.setMeta(revealKey, set).setMeta("addToHistory", false));
+      startReveal(editor.view, begun, set);
       timer = setTimeout(() => {
-        if (editor.isDestroyed) return;
-        editor.view.dispatch(
-          editor.state.tr.setMeta(revealKey, "stop").setMeta("addToHistory", false),
-        );
+        if (!editor.isDestroyed) stopReveal(editor.view, begun);
       }, begun.totalMs);
     };
     editor.on("update", start);
@@ -111,17 +109,14 @@ export function RevealOverlay({ editor, docId }: EditorOverlayProps) {
       const { set, run: begun } = revealDecorations(editor.state.doc, landed.new, hold);
       revealRuns.set(editor.view, begun);
       setRun(begun);
-      editor.view.dispatch(editor.state.tr.setMeta(revealKey, set).setMeta("addToHistory", false));
+      startReveal(editor.view, begun, set);
       // The passage comes into view.
       const at = editor.view.domAtPos(Math.min(landed.new.from + 1, editor.state.doc.content.size));
       const block = at.node instanceof HTMLElement ? at.node : at.node.parentElement;
       block?.scrollIntoView({ block: "nearest", behavior: smoothScroll() });
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
-        if (editor.isDestroyed) return;
-        editor.view.dispatch(
-          editor.state.tr.setMeta(revealKey, "stop").setMeta("addToHistory", false),
-        );
+        if (!editor.isDestroyed) stopReveal(editor.view, begun);
       }, hold + begun.totalMs);
     };
     editor.on("beforeTransaction", before);
