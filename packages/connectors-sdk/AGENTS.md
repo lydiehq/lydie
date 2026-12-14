@@ -46,7 +46,8 @@ fromSiteMarkdown(text, rewrites): string          // undoes the rewrites that ar
 toHtml(markdown, options): string
 
 // html.ts
-renderMarkdown(markdown, options?): string       // safe HTML, RenderOptions
+renderMarkdown(markdown, options?): string       // safe HTML, RenderOptions (`imageSrc`: where
+  // images load from, for share pages; connectors leave it out so destinations get the originals)
 escapeHtml(text), safeUrl(url, image?)
 
 // content-disposition.ts
