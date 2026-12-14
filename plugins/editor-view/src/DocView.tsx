@@ -685,7 +685,7 @@ function DocEditor({
       });
       return;
     }
-    const next = app.editor.toMarkdown(parsed.current, editor.getJSON());
+    const next = app.editor.toMarkdown(parsed.current, editor.state.doc);
     if (next === lastSaved.current) return;
     lastSaved.current = next;
     // The next save splices into this text, so it re-serialises only what changes from here on.

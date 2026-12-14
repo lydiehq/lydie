@@ -114,5 +114,11 @@ bun --filter=@lydie/markdown run bench         # parse/save/reconcile timings
   normalised original per parsed document (a `WeakMap`), and verifies block by block, so the next
   save from the result fingerprints only the edited document. Seed document, one edit: save +
   extract 99 → 57 ms, no-op save 4.9 → 0.5 ms.
+- **Blocks converted once** (`normalize.ts`): `importDoc` of an editor's node and
+  `normalizeForMarkdown` remember each top-level block's result by node (`WeakMap`). Documents
+  share the blocks an edit left alone (the editor's with its last state, a save's parse with its
+  original), so a save converts, normalises and fingerprints only what changed. That needs the
+  editor's node, not its JSON (`toMarkdown(original, editor.state.doc)`); `checkSave` asserts both
+  give the same text. Session of 20 saves, each with its extract: 120 → 45 ms.
 - Seed document (2,000 blocks, 205 KB): parse 77 → 46 ms, first (cold) parse 102 → 67 ms. Help vault:
   parse all 13.0 → 9.0 s. `bun run bench` (package) or `bun run bench:markdown` (client root).

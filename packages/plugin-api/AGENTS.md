@@ -182,7 +182,7 @@ AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, si
   notify({ title, description?, kind?: info|success|warning|error, action?: { label, onPress },
     duration? /* ms; 4 s, errors 6 s; Infinity stays */ }),
   setColorScheme("light" | "dark" | "system"),   // native menus and dialogs (desktop)
-  editor: { fromMarkdown(md) → { content, source }, toMarkdown(original, content), extensions(), slashItems(),
+  editor: { fromMarkdown(md) → { content, source }, toMarkdown(original, content: JSON | editor.state.doc), extensions(), slashItems(),
     fromHtml(html) → Lydie Markdown (the editor's parse rules; for importers),
     splitFrontmatter(md) → { properties | null, body } },
   storage: { get, set, subscribe?, shared? },   // per device, the plugin's own (stored as
