@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 
 import { loadEmoji } from "../emoji/emoji";
 import { loadIconSet, loadSetIcon } from "../icon-sets/icon-sets";
+import { DOODLE_COLORS } from "../identity/doodles";
 import { IconPicker } from "../index";
 
 // happy-dom lays nothing out: without a size the virtualized list would render no cells.
@@ -61,11 +62,13 @@ describe("IconPicker", () => {
     fireEvent.click(screen.getByRole("option", { name: "Archive" }));
     expect(onPick).toHaveBeenLastCalledWith("mingcute:archive");
     fireEvent.click(screen.getByRole("radio", { name: "Colour blue" }));
+    await settle();
+    // The grid shows the colour chosen, not the one it opened with.
+    const drawn = document.querySelector("svg[data-icon=archive]");
+    expect(drawn?.getAttribute("class")).toContain(DOODLE_COLORS.blue);
+    expect(drawn?.innerHTML).toContain("<path");
     fireEvent.click(screen.getByRole("option", { name: "Archive" }));
     expect(onPick).toHaveBeenLastCalledWith("mingcute:archive:blue");
-    await settle();
-    const drawn = document.querySelector("svg[data-icon=archive]");
-    expect(drawn?.innerHTML).toContain("<path");
   });
 
   it("keeps the doodles on their own tab", async () => {
