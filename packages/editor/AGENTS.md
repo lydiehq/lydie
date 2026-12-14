@@ -174,7 +174,8 @@ stacked)`, `STACK_BELOW_REM` (40).
 React:
 
 - `<LydieEditor>`: `content` (ProseMirror JSON; re-applied when it changes to something the editor did
-  not emit), `onUpdate(json, editor)` (the document is serialised per change only when this is
+  not emit, replacing only the blocks that differ: the selection, the undo history and the other
+  blocks stay, and the change itself is no undo step), `onUpdate(json, editor)` (the document is serialised per change only when this is
   set), `onCreate(editor)`, `editable`, `autofocus`, `ydoc`/`ydocField`,
   `collab: { ydoc, awareness?, readOnly?, field?, user?, renderCaret?, renderSelection? }` (hosted
   mode: binds the Yjs document, shows other people's carets through

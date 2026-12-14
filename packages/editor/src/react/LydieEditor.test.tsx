@@ -175,6 +175,37 @@ describe("<LydieEditor>", () => {
     );
   });
 
+  it("an outside change keeps the selection, the history and the blocks it did not touch", async () => {
+    let editor: Editor | undefined;
+    const doc = (texts: string[]): JSONContent => ({
+      type: "doc",
+      content: texts.map((text) => ({ type: "paragraph", content: [{ type: "text", text }] })),
+    });
+    const { rerender } = render(
+      <LydieEditor content={doc(["One", "Two", "Three"])} onCreate={(e) => (editor = e)} />,
+    );
+    await waitFor(() => expect(editor).toBeDefined());
+    act(() => {
+      editor!.commands.insertContentAt(4, "!");
+      editor!.commands.setTextSelection(3);
+    });
+    const first = editor!.state.doc.child(0);
+    rerender(
+      <LydieEditor
+        content={doc(["One!", "Two", "Three changed"])}
+        onCreate={(e) => (editor = e)}
+      />,
+    );
+    await waitFor(() => expect(editor!.state.doc.child(2).textContent).toBe("Three changed"));
+    expect(editor!.state.doc.child(0)).toBe(first);
+    expect(editor!.state.selection.from).toBe(3);
+    act(() => {
+      editor!.commands.undo();
+    });
+    expect(editor!.state.doc.child(0).textContent).toBe("One");
+    expect(editor!.state.doc.child(2).textContent).toBe("Three changed");
+  });
+
   it("binds to a Yjs document", async () => {
     const ydoc = new Y.Doc();
     let editor: Editor | undefined;
