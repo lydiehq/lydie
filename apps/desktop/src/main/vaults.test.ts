@@ -200,3 +200,84 @@ test("a window is served once the database is open; its writes wait for the inde
   await creating;
   expect(created).toBe(true);
 });
+
+// A vault whose index ends as the test says: `failIndex` rejects `indexed` with this status state.
+function controlledIndex(dataDir: string) {
+  const indexing = Promise.withResolvers<void>();
+  indexing.promise.catch(() => {});
+  let state: "error" | "ready" | null = null;
+  const manager = new VaultManager({
+    dataDir,
+    open: async (options) => {
+      const vault = await openVault(options);
+      const indexed = vault.indexed.then(() => indexing.promise);
+      indexed.catch(() => {});
+      return new Proxy(vault, {
+        get: (target, key) => {
+          if (key === "indexed") return indexed;
+          if (key === "status") return () => ({ ...target.status(), ...(state ? { state } : {}) });
+          const value = Reflect.get(target, key, target) as unknown;
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) as Vault;
+    },
+  });
+  return {
+    manager,
+    failIndex(as: "error" | "ready") {
+      state = as;
+      indexing.reject(new Error("disk gone"));
+    },
+  };
+}
+
+test("a folder whose index failed refuses writes instead of comparing with half of it", async () => {
+  const { folder, dataDir } = setup();
+  const controlled = controlledIndex(dataDir);
+  manager = controlled.manager;
+  const services = new ServiceRegistry();
+  registerVaultServices(services, async (caller) =>
+    manager!.acquireServing(folder, caller.windowId),
+  );
+  const caller = { windowId: "w1" };
+  const info = (await services.request(backendService.name, "info", null, caller)) as {
+    workspaceId: string;
+  };
+  const creating = services.request(
+    backendService.name,
+    "execute",
+    { id: "doc.create", input: { workspaceId: info.workspaceId, title: "Note" } },
+    caller,
+  );
+  controlled.failIndex("error");
+  await expect(creating).rejects.toThrow(/could not be read/);
+  await expect(manager.acquire(folder, "w1")).rejects.toThrow(/could not be read/);
+  expect(readdirSync(folder).sort()).toEqual([".lydie", "Note.md"]);
+});
+
+test("a folder that was indexed but cannot be watched still takes writes", async () => {
+  const { folder, dataDir } = setup();
+  const controlled = controlledIndex(dataDir);
+  manager = controlled.manager;
+  controlled.failIndex("ready");
+  const host = await manager.acquire(folder, "w1");
+  expect(host.folder).toBe(folder);
+});
+
+test("a folder opened again while its vault closes gets a new vault after the close", async () => {
+  const { folder, manager } = setup();
+  const first = await manager.acquire(folder, "w1");
+  const closing = manager.release("w1");
+  const second = await manager.acquire(folder, "w2");
+  await closing;
+  expect(second).not.toBe(first);
+  expect(first.vault.status().state).toBe("closed");
+  expect(second.vault.status().state).toBe("ready");
+});
+
+test("no vault opens once the app is quitting", async () => {
+  const { folder, manager } = setup();
+  await manager.closeAll();
+  await expect(manager.acquireServing(folder, "late-window")).rejects.toThrow(/quitting/);
+  expect(manager.busy()).toBe(false);
+});

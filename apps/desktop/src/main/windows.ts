@@ -398,7 +398,12 @@ export class WindowManager {
     // On Wayland a hidden window may never paint, depending on the graphics driver, and then this
     // event never comes and Lydie runs without a window (electron/electron#48859).
     if (process.platform === "linux") win.webContents.once("did-finish-load", show);
-    await win.loadURL(this.env.urlFor(kind));
+    try {
+      await win.loadURL(this.env.urlFor(kind));
+    } catch (error) {
+      // Closed before its page loaded: nothing went wrong.
+      if (!win.isDestroyed()) throw error;
+    }
     return context;
   }
 }
