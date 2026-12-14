@@ -112,12 +112,16 @@ describe("an open file", () => {
       { stale: true },
       { stale: true },
     ]);
-    const saved = open.save();
-    const failed = expect(saved).rejects.toThrow("kept changing");
+    // Not `expect(...).rejects` held across the sleeps: Bun 1.4.4 hangs on that.
+    const failed = open.save().then(
+      () => null,
+      (error: unknown) => error,
+    );
     for (let i = 0; i < 4; i++) {
       await answer();
       await Bun.sleep(5);
     }
-    await failed;
+    expect(await failed).toBeInstanceOf(Error);
+    expect(String(await failed)).toContain("kept changing");
   });
 });
