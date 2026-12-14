@@ -63,6 +63,7 @@ export function createVaultDocuments(channel: ServiceChannel): BackendDocuments 
           return tagged.seq;
         },
         async save(doc) {
+          if (closed) throw new Error("Document session is not open");
           const tagged = tags();
           const result = await client.request("saveDocument", { session, doc, ...tagged });
           return {
@@ -72,7 +73,9 @@ export function createVaultDocuments(channel: ServiceChannel): BackendDocuments 
           };
         },
         subscribe(listener) {
+          if (closed) return () => {};
           return client.subscribe("document", { session }, (event) => {
+            if (closed) return;
             if (event.type === "conflict") {
               listener({ type: "conflict", conflict: toConflict(event.conflict as WireConflict) });
               return;

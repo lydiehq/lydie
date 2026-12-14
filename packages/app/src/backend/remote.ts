@@ -228,7 +228,8 @@ export async function createRemoteBackend(
         try {
           value = await fn(ops);
         } catch (error) {
-          await client.request("txEnd", { tx, ok: false });
+          // The person's error is the one to report, not a failed rollback.
+          await client.request("txEnd", { tx, ok: false }).catch(() => {});
           throw error;
         }
         unwrap(await client.request("txEnd", { tx, ok: true }));

@@ -46,11 +46,18 @@ export function encodeRows(previous: readonly unknown[], next: readonly unknown[
   return out;
 }
 
-type OpenTransaction = {
-  ops: TransactionOps;
-  finish(ok: boolean): Promise<void>;
-  timer: ReturnType<typeof setTimeout>;
-};
+// A transaction the renderer began. Closed ones stay a while so a late txExec or txEnd hears why.
+type Transaction =
+  | {
+      kind: "open";
+      ops: TransactionOps;
+      release(ok: boolean): void;
+      // The transaction's commit, which only finishes after `release`.
+      done(): Promise<unknown>;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  | { kind: "closing" }
+  | { kind: "closed"; reason: Error; timer: ReturnType<typeof setTimeout> };
 
 // Request and stream handlers serving `backend` to `createRemoteBackend` over a ServiceChannel.
 // Register them with the host: `channel.register(backendService, serveBackend(backend))`.
@@ -58,8 +65,22 @@ export function serveBackend(
   backend: LocalBackend,
   options: { transactionTimeoutMs?: number } = {},
 ): ServiceHandlers<BackendContract> {
-  const transactions = new Map<string, OpenTransaction>();
+  const transactions = new Map<string, Transaction>();
   const timeoutMs = options.transactionTimeoutMs ?? 30_000;
+  const close = (id: string, reason: Error) => {
+    const tx = transactions.get(id);
+    if (tx?.kind !== "open") return;
+    clearTimeout(tx.timer);
+    const forget = setTimeout(() => {
+      if (transactions.get(id)?.kind === "closed") transactions.delete(id);
+    }, timeoutMs);
+    transactions.set(id, { kind: "closed", reason, timer: forget });
+    tx.release(false);
+  };
+  const notOpen = (id: string) => {
+    const tx = transactions.get(id);
+    return tx?.kind === "closed" ? tx.reason : new Error("Transaction is not open");
+  };
   const progress = new Map<string, (event: { done: number; total: number }) => void>();
 
   return {
@@ -82,44 +103,36 @@ export function serveBackend(
           () =>
             new Promise<string>((resolveBegin, rejectBegin) => {
               const id = crypto.randomUUID();
-              let release!: (ok: boolean) => void;
-              const done = backend.transaction(
+              const done: Promise<unknown> = backend.transaction(
                 label,
                 (ops) =>
                   new Promise<null>((resolve, reject) => {
-                    release = (ok) => (ok ? resolve(null) : reject(new Error("Rolled back")));
-                    const timer = setTimeout(() => {
-                      transactions.delete(id);
-                      release(false);
-                    }, timeoutMs);
+                    const timer = setTimeout(
+                      () => close(id, new Error(`Transaction timed out after ${timeoutMs} ms`)),
+                      timeoutMs,
+                    );
                     transactions.set(id, {
+                      kind: "open",
                       ops,
+                      done: () => done,
                       timer,
-                      async finish(ok) {
-                        clearTimeout(timer);
-                        transactions.delete(id);
-                        release(ok);
-                        try {
-                          await done;
-                        } catch (error) {
-                          if (ok) throw error;
-                        }
-                      },
+                      release: (ok) => (ok ? resolve(null) : reject(new Error("Rolled back"))),
                     });
                     resolveBegin(id);
                   }),
                 opOptions,
               );
+              // Before the callback ran this fails the begin; while open it closes the transaction.
               done.catch((error: unknown) => {
-                if (!transactions.has(id)) return;
                 rejectBegin(error);
+                close(id, error instanceof Error ? error : new Error(String(error)));
               });
             }),
         ),
       txExec: ({ tx, id, input }) =>
         result(() => {
           const open = transactions.get(tx);
-          if (!open) throw new Error("Transaction is not open");
+          if (open?.kind !== "open") throw notOpen(tx);
           const [ns, method] = id.split(".") as [string, string];
           const fn = (open.ops as unknown as Record<string, Record<string, unknown>>)[ns]?.[
             method
@@ -130,8 +143,25 @@ export function serveBackend(
       txEnd: ({ tx, ok }) =>
         result(async () => {
           const open = transactions.get(tx);
-          if (!open) throw new Error("Transaction is not open");
-          await open.finish(ok);
+          if (open?.kind !== "open") {
+            const reason = notOpen(tx);
+            if (open?.kind === "closed") {
+              clearTimeout(open.timer);
+              transactions.delete(tx);
+            }
+            if (ok) throw reason;
+            return null;
+          }
+          clearTimeout(open.timer);
+          transactions.set(tx, { kind: "closing" });
+          open.release(ok);
+          try {
+            await open.done();
+          } catch (error) {
+            if (ok) throw error;
+          } finally {
+            transactions.delete(tx);
+          }
           return null;
         }),
       undo: ({ scope }) => result(() => backend.history.undo(scope)),
