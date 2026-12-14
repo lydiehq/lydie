@@ -51,11 +51,11 @@ import {
   resolveWindow,
   rowResolver,
 } from "../database/refs.ts";
-import { queryContext, queryRelated, resolveSchemas } from "../database/related.ts";
+import { queryContext, queryRelated, viewQueryOf } from "../database/related.ts";
 import { reconcileTwoWay } from "../database/two-way.ts";
 import { bucketOf, runView } from "../database/view.ts";
 import type { ViewContext } from "../database/view.ts";
-import type { DatabasesRead, DatabasesWrite, DbRead, DbTx, ViewQuery } from "../ports.ts";
+import type { DatabasesRead, DatabasesWrite, DbRead, DbTx } from "../ports.ts";
 import { placeKey } from "../position.ts";
 import type { Handlers, MutationContext, QueryContext } from "../runtime.ts";
 import { linkKey } from "../text.ts";
@@ -2449,36 +2449,19 @@ export async function queryView(
   today: string,
 ) {
   const { database } = def;
-  const targets: DatabaseProperty[] = [];
-  for (const p of def.properties) {
-    const id = p.config.rollup?.targetPropertyId;
-    if (p.type !== "rollup" || !id) continue;
-    const target = await dbs(ctx.tx).property(id);
-    if (target && !target.deletedAt) targets.push(target);
-  }
-  // The collections whose formulas or rollups those targets are (LYD-487), hop by hop.
-  const schemas = await resolveSchemas(def.properties, targets, async (ids) => {
-    const out: DatabaseProperty[] = [];
-    for (const id of ids) out.push(...(await dbs(ctx.tx).properties(id)));
-    return out;
-  });
   const now = Date.now();
-  const me = userOf(ctx);
   const port = dbs(ctx.tx);
-  const query: ViewQuery = {
-    workspaceId: database.workspaceId,
-    databaseId: database.id,
-    properties: def.properties,
-    targets,
-    schemas,
-    databaseFilter: database.config.filter,
-    templateIds: database.config.templateIds,
-    config,
-    window,
-    me,
-    now: new Date(now).toISOString(),
-    today,
-  };
+  const query = await viewQueryOf(
+    def,
+    { config, window, me: userOf(ctx), now: new Date(now).toISOString(), today },
+    {
+      byId: async (ids) =>
+        (await Promise.all(ids.map((id) => port.property(id)))).filter(
+          (p): p is DatabaseProperty => p !== null && !p.deletedAt,
+        ),
+      ofDatabases: async (ids) => (await Promise.all(ids.map((id) => port.properties(id)))).flat(),
+    },
+  );
   if (port.query) return port.query(query);
   const rows = await ctx.tx.docs.children(database.workspaceId, database.id);
   const related = await queryRelated(query, rows, async (ids) =>
