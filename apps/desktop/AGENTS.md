@@ -215,6 +215,8 @@ bun run test:e2e          # trackpad addon + electron-vite build, then bun test 
 bun run dist:mac          # unsigned (ad-hoc) arm64 Lydie.app in dist/mac-arm64/, no dmg/zip
 bun scripts/check-release.ts [--arch arm64,x64] [--signed]   # checks dist/ after packaging and
                           # copies the release files to dist/release/ (used by the release workflow)
+bun scripts/win-channel-file.ts [--arch x64,arm64]   # alpha.yml and the blockmaps from the Windows
+                          # installers in dist/ as they are (after signing; RELEASING.md)
 bun run measure           # S6 baseline against dist/mac-<arch>/Lydie.app (run package:dir first):
                           # first paint, workspace ready (`lydie:ready`), first sidebar row, memory;
                           # each run opens a new folder of 20 notes (--start-screen: no folder)
