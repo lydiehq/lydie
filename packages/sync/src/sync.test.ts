@@ -7,7 +7,13 @@ import { closeTestStores, createDoc, openTestStore } from "../test/store.ts";
 import { waitFor } from "../test/wait.ts";
 import { createApiClient } from "./http.ts";
 import type { SessionState } from "./session.ts";
-import { createHostedSync, deriveStatus, STALLED_MESSAGE, toBackendStatus } from "./sync.ts";
+import {
+  createHostedSync,
+  deriveStatus,
+  OUTDATED_MESSAGE,
+  STALLED_MESSAGE,
+  toBackendStatus,
+} from "./sync.ts";
 import { createObservable } from "./types.ts";
 
 const stops: Array<() => Promise<void>> = [];
@@ -123,10 +129,12 @@ async function engine(existing?: Store) {
     user: { id: "user-1", email: "", name: "", image: null },
     token: "token-1",
   });
+  const outdated = createObservable(false);
   const api = createApiClient({
     baseUrl: "http://core.test",
     token: () => "token-1",
     fetch: core.fetch,
+    onOutdated: (value) => outdated.set(value),
     onUnauthorized: () => {
       const current = session.get();
       if (current.status === "signed-in") session.set({ status: "expired", user: current.user });
@@ -139,6 +147,7 @@ async function engine(existing?: Store) {
     backoff: { baseMs: 5, maxMs: 20, jitter: false },
     // No PowerSync Service here; the PowerSync side is covered by connector.test.ts and the live suite.
     powersync: false,
+    outdated,
   });
   stops.push(() => sync.stop());
   return { store, core, session, sync };
@@ -288,6 +297,32 @@ describe("hosted sync engine", () => {
     });
     await waitFor(() => core.applied.length === 1, { what: "eventual upload" });
     await waitFor(() => sync.status.get().error === null, { what: "error cleared" });
+  });
+
+  test("a build the core refuses as too old keeps its changes and says to update", async () => {
+    const { store, core, sync } = await engine();
+    let refusing = true;
+    core.hook = ({ path }) =>
+      refusing && path === "/v1/sync/upload"
+        ? new Response(
+            JSON.stringify({ error: { code: "client_outdated", message: "Update Lydie" } }),
+            { status: 426, headers: { "content-type": "application/json" } },
+          )
+        : undefined;
+    await sync.start();
+    await createDoc(store, { workspaceId: "ws-1", title: "Written offline" });
+    await waitFor(() => sync.status.get().outdated, { what: "outdated" });
+    expect(sync.status.get()).toMatchObject({ state: "error", error: OUTDATED_MESSAGE });
+    expect(sync.rejected.get()).toEqual([]);
+    expect(await store.oplog.list()).toHaveLength(1);
+    expect(core.applied).toHaveLength(0);
+
+    refusing = false;
+    await waitFor(() => core.applied.length === 1, {
+      what: "upload once the core takes the build",
+    });
+    expect(core.applied[0]?.operation).toBe("doc.create");
+    await waitFor(() => !sync.status.get().outdated, { what: "outdated cleared" });
   });
 
   test("a 401 stops uploads (auth-expired); a new sign-in resumes them", async () => {

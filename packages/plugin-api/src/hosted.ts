@@ -136,6 +136,9 @@ export type SyncDetails = {
   // Sync cannot start: another window of this app in the same browser has probably stopped
   // responding and holds what sync needs. `sync.reloadTabs` frees it where there is one.
   stuck?: boolean;
+  // Lydie Cloud no longer takes this version of the app: changes stay on this device until it is
+  // updated (on the web, reloaded).
+  outdated?: boolean;
 };
 
 export type HostedApiError = Error & {

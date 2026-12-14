@@ -15,13 +15,14 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import type { FormEvent } from "react";
 
 import { ForgotPasswordForm } from "./ForgotPassword.tsx";
-import { apiUrl, toHostedError } from "./hosted.ts";
+import { apiUrl, toHostedError, WEB_CLIENT } from "./hosted.ts";
 import { createWebPlatform } from "./platform.ts";
 
 export const session = createSession({
   baseUrl: apiUrl(),
   secrets: createWebPlatform().secrets,
   version: LYDIE_VERSION,
+  client: WEB_CLIENT,
 });
 
 // Back from signing in with Google on this page: the token becomes the session (the page then

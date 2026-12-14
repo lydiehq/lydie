@@ -105,6 +105,7 @@ function toDetails(wire: SyncWire): SyncDetails {
     lastSyncedAt: wire.lastSyncedAt,
     error: wire.error,
     retryAt: wire.retryAt,
+    outdated: wire.outdated,
   };
 }
 

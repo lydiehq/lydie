@@ -35,8 +35,12 @@ import type {
   SyncStatus,
 } from "@lydie/sync";
 
+import { version } from "../package.json";
 import { reloadAllTabs } from "./reload-tabs.ts";
 import { rememberWelcome } from "./welcome.ts";
+
+// Sent as `Lydie-Client`, so the core can refuse a web build too old for it.
+export const WEB_CLIENT = `web/${version}`;
 
 // Where the hosted API is. A relative value (e.g. "/__core") is resolved against the page, so a
 // same-origin proxy works.
@@ -172,6 +176,7 @@ export function syncDetails(sync: HostedSync): Observable<SyncDetails> {
       error: status.error,
       retryAt: status.retryAt,
       stuck: status.stalled,
+      outdated: status.outdated,
     };
     last = { status, rejected, value };
     return value;
