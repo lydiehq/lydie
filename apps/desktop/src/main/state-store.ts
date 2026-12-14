@@ -2,7 +2,6 @@
 // atomically and debounced.
 import { readFileSync } from "node:fs";
 
-import { uuidsForUlids } from "@lydie/contract";
 import type { RecentFolder } from "@lydie/platform";
 import { z } from "zod";
 
@@ -63,7 +62,7 @@ export class StateStore {
     this.writer = fileWriter(file);
     let raw: unknown = {};
     try {
-      raw = JSON.parse(uuidsForUlids(readFileSync(file, "utf8")));
+      raw = JSON.parse(readFileSync(file, "utf8"));
     } catch {
       // First run or unreadable: start fresh.
     }
