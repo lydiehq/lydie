@@ -23,12 +23,15 @@ type Child = { node: ProseMirrorNode; pos: number; box: Box };
 const touches = (a: Box, b: Box) =>
   a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 
-// A block's box without the page's gutter, which is padding on both sides of a top-level block.
+// The page's gutter: padding on both sides of a top-level block, which is not the block.
+const gutterOf = (dom: Element) => Number.parseFloat(getComputedStyle(dom).paddingRight) || 0;
+
+// A block's box without the gutter.
 function boxOf(dom: unknown): Box | null {
   if (!(dom instanceof HTMLElement)) return null;
   const box = dom.getBoundingClientRect();
   if (box.height <= 0) return null;
-  const gutter = Number.parseFloat(getComputedStyle(dom).paddingRight) || 0;
+  const gutter = gutterOf(dom);
   return { left: box.left + gutter, right: box.right - gutter, top: box.top, bottom: box.bottom };
 }
 
@@ -116,8 +119,9 @@ class Marquee {
   // Where the press was, in the scrolled content: the corner stays on the page while it scrolls.
   private readonly origin: Point;
   // The top-level blocks' boxes in the scrolled content, read once: selecting moves no block,
-  // and a long page would otherwise be measured on every frame.
-  private page: { doc: ProseMirrorNode; children: Child[] } | null = null;
+  // and a long page would otherwise be measured on every frame. With the gutter still in them
+  // until a block is on the area's rows (`trimmed`): its style is read only then.
+  private page: { doc: ProseMirrorNode; children: (Child & { trimmed?: true })[] } | null = null;
 
   constructor(
     private readonly view: EditorView,
@@ -230,13 +234,23 @@ class Marquee {
     const { view } = this;
     const { doc } = view.state;
     if (this.page?.doc !== doc) {
-      const children = childrenOf(view, doc, 0);
-      for (const { box } of children) {
-        box.left += scroll.x;
-        box.right += scroll.x;
-        box.top += scroll.y;
-        box.bottom += scroll.y;
-      }
+      const children: Child[] = [];
+      doc.forEach((node, pos) => {
+        const dom = view.nodeDOM(pos);
+        if (!(dom instanceof HTMLElement)) return;
+        const box = dom.getBoundingClientRect();
+        if (box.height <= 0) return;
+        children.push({
+          node,
+          pos,
+          box: {
+            left: box.left + scroll.x,
+            right: box.right + scroll.x,
+            top: box.top + scroll.y,
+            bottom: box.bottom + scroll.y,
+          },
+        });
+      });
       this.page = { doc, children };
     }
     const { children } = this.page;
@@ -255,7 +269,15 @@ class Marquee {
     }
     const hit: Child[] = [];
     for (let i = low; i < children.length && children[i]!.box.top < inPage.bottom; i++) {
-      if (touches(children[i]!.box, inPage)) hit.push(children[i]!);
+      const child = children[i]!;
+      if (!child.trimmed) {
+        const dom = view.nodeDOM(child.pos);
+        const gutter = dom instanceof Element ? gutterOf(dom) : 0;
+        child.box.left += gutter;
+        child.box.right -= gutter;
+        child.trimmed = true;
+      }
+      if (touches(child.box, inPage)) hit.push(child);
     }
     return hit;
   }
