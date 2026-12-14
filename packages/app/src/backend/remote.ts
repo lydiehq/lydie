@@ -291,6 +291,14 @@ export async function createRemoteBackend(
       async read(id) {
         return unwrap(await client.request("attachmentRead", { id }))?.data ?? null;
       },
+      ...(info.mode === "synced"
+        ? {
+            async remoteImageUrl(url: string) {
+              const answer = await client.request("remoteImageUrl", { url });
+              return answer ? unwrap(answer) : null;
+            },
+          }
+        : {}),
     },
     layouts: {
       load: async (id) => unwrap(await client.request("layoutLoad", { id })),

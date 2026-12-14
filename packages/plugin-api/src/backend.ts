@@ -283,6 +283,11 @@ export type BackendAttachments = {
   // The bytes when they are on this device, else null (then `url` gives the server's link). For
   // viewers that read the file themselves (PDFs): a page may not fetch `blob:` URLs under the CSP.
   read?(attachmentId: string): Promise<Uint8Array | null>;
+  // Cloud workspaces: where to load a remote (https) image from content, a URL on the server's
+  // image proxy, so the viewer's browser never contacts the image's host; null when it cannot be
+  // shown. Absent (local workspaces): remote images load as they are. Use `loadImageUrl` or
+  // `useImageUrl` rather than calling it.
+  remoteImageUrl?(url: string): Promise<string | null>;
 };
 
 // ---- Layout persistence (the reducer runs in the renderer; only load/save cross processes)

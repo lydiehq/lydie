@@ -127,7 +127,8 @@ rounded-lg` recipe), Separator, CollaborationCaret + `renderCollaborationCaret`/
   `renderCollaborationSelection`/`useUserColor`.
 - **Identity** (`src/identity`): the shape says what kind of thing it is (a person is a circle,
   a place a squircle), the drawing who it is (people and places get doodles, agents a sparkle,
-  Lydie its mark in its green). `Avatar` (a person: `seed` = their user id; their `image` if they have one (always pass it, lint
+  Lydie its mark in its green). Pictures load through `useImageUrl` (`image-url.ts`: the
+  `ImageLoaderContext` plugin-api provides; without one, as is). `Avatar` (a person: `seed` = their user id; their `image` if they have one (always pass it, lint
   rule `lydie/person-avatar`; plugins draw people with plugin-api's `PersonAvatar`, which finds it),
   else `ScribbleIcon` on a circle; takes `style`), `SpaceIcon` (a workspace, teamspace or app:
   its `image` cut to the squircle in SVG if it has one, else `ScribbleIcon` on a squircle;

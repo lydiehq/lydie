@@ -57,7 +57,9 @@ type Backend = {
   status: { get, subscribe, dismissRejected? };   // BackendStatus below
   attachments: { add({ workspaceId, documentId?, filename, contentType, data }), url(id),
     read?(id) /* the bytes when on this device, else null: for viewers that read the file, since
-    a page's CSP does not let it fetch `blob:` URLs */ };
+    a page's CSP does not let it fetch `blob:` URLs */,
+    remoteImageUrl?(url) /* cloud workspaces: the image proxy's URL for a remote image; call it
+    through useImageUrl / loadImageUrl */ };
   layouts: { load(id), save(id, layout) };
   documents?: { open(id) → DocumentSession, conflicts(), resolveConflict(id) };  // Electron folder
   //   windows only: the file bridge's editing sessions. DocumentSession { source, update(doc),
@@ -362,13 +364,18 @@ pageColumnClass(fullWidth), PAGE_WIDTH_TRANSITION, PAGE_WIDTH_TRANSITION_MS (300
 PAGE_OPTION_KEYS (the four keys above), isPageOptionKey(key), userPropertyEntries(properties)
   → [key, value][]   // page options are frontmatter but not properties: whatever lists a page's
   // properties (the properties panel) leaves them out; doc.setProperties still sets them
+useImageUrl(src | null) → URL | null, loadImageUrl(backend.attachments, src, onUrl) → cancel
+  // every image whose address comes from content (pages, properties, profiles, lookups): an
+  // attachment (id, `attachment:<id>`, API URL) its file, data:/blob:/relative as is, a remote one
+  // through the image proxy in a cloud workspace (null until signed), as is in a local one.
+  // client/scripts/image-sources.test.ts fails on code that draws an image without them
 pageCoverOf(properties) → { cover, position } | null, useCoverUrl(cover) → URL | null (an http(s)
-  URL as is, else the attachment with that file name; null for a colour or gradient)
+  URL through useImageUrl, else the attachment with that file name; null for a colour or gradient)
 useAttachmentNamed(filename | null) → { attachment | null, isLoading }   // by file name (or a path
   // ending in one), case-insensitive: one shared name map per `attachment.list` result, and a
   // caller renders only when its own attachment changes
-useAttachmentUrl(id | url | null) → URL | null   // an http(s) URL as is, else the attachment's URL
-  // for this id only (null while it loads); object URLs are revoked on change and unmount
+useAttachmentUrl(id | null) → URL | null   // the attachment's URL (links, viewers; images take
+  // useImageUrl) for this id only (null while it loads); object URLs are revoked on change and unmount
 useAttachmentBytes(id | null) → { bytes: Uint8Array | null | undefined, retry() }   // undefined
   // while loading; null when they cannot be had, asked for again when the browser is back online
   // or on retry();

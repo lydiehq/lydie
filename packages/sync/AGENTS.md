@@ -75,7 +75,10 @@ createHostedVersions(api, { timeoutMs? (15 s) }): HostedVersions { list, get, re
   // and message. Tests: src/versions.test.ts against the fake core (its `bodies`, `versions`,
   // `addVersion`: list, get and a restore that keeps the replaced body as before_write)
 whenServerHas(store, docId, signal)   // resolves once the page's access row has synced down
-  // { user, session, store, runtime, sync, collab, search, status, backendStatus, needsReopen, start(), close() }
+  // { user, session, store, runtime, sync, collab, search, images, status, backendStatus, needsReopen, start(), close() }
+createImageProxy(api, workspaceId): ImageProxy   // parts.images: url → the core's image-proxy URL
+  // (POST /v1/workspaces/{id}/images/proxy-urls, the images asked for in one tick together,
+  // kept 6 h); the apps pass it to createLocalBackend's `resolveRemoteImage`
 createHostedSearch(api, { timeoutMs? (8 s) }): HostedSearch   // parts.search: GET
   // /v1/workspaces/{id}/search; a device has every title but only the bodies it opened, so the
   // apps pass it to createLocalBackend's `remoteSearch`
