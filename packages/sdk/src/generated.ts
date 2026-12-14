@@ -385,6 +385,7 @@ export type DatabaseConfig = {
   filter: FilterNode | null;
   source: DatabaseSource | null;
   templateIds: Uuid[];
+  defaultTemplateId?: Uuid;
   extra: Record<string, unknown>;
 };
 
@@ -395,6 +396,7 @@ export type DatabaseConfigInput = {
   filter?: FilterNode | null;
   source?: DatabaseSourceInput | null;
   templateIds?: Uuid[];
+  defaultTemplateId?: Uuid;
   extra?: Record<string, unknown>;
 };
 
@@ -880,6 +882,18 @@ export type RelativeDate = {
   relative: "today" | "now";
   amount?: number;
   unit?: "minute" | "hour" | "day" | "week" | "month" | "year";
+};
+
+export type Reminder = {
+  id: Uuid;
+  workspaceId: WorkspaceId;
+  documentId: Uuid;
+  at: Timestamp;
+  ref: string;
+  text: string;
+  blockId: string | null;
+  dismissedAt: Timestamp | null;
+  createdAt: Timestamp;
 };
 
 export type RollupConfig = {
@@ -1560,6 +1574,7 @@ export type ApiOperations = {
     input: { id: Uuid } & {
       filter?: FilterNode | null;
       templateIds?: Uuid[];
+      defaultTemplateId?: Uuid | null;
       source?: DatabaseSourceInput | null;
       pageLayouts?: PageLayoutsInput | null;
       automations?: AutomationInput[] | null;
@@ -1633,6 +1648,11 @@ export type ApiOperations = {
   "doc.delete": {
     input: { id: Uuid };
     output: { id: Uuid; deletedAt: Timestamp; deletedIds: Uuid[] };
+  };
+  // POST /workspaces/{workspaceId}/property-values/delete: Delete a property value from every page
+  "doc.deletePropertyValue": {
+    input: { workspaceId: WorkspaceId } & { key: string; value: string };
+    output: { updated: Uuid[] };
   };
   // GET /documents/{id}: Get a document
   "doc.get": {
@@ -1872,6 +1892,13 @@ export type ApiOperations = {
       autoPublish?: boolean;
     };
     output: { publication: Publication };
+  };
+  // PUT /reminders/{id}/dismissed: Dismiss a reminder
+  "reminder.dismiss": { input: { id: Uuid } & { dismissed?: boolean }; output: Reminder };
+  // GET /workspaces/{workspaceId}/reminders: List reminders
+  "reminder.list": {
+    input: { workspaceId: WorkspaceId; includeDismissed?: boolean };
+    output: { reminders: Reminder[] };
   };
   // GET /documents/{documentId}/sharing: Get a page's sharing settings
   "share.get": { input: { documentId: Uuid }; output: SharingInfo };
@@ -2185,6 +2212,11 @@ export const apiRoutes = {
   },
   "doc.create": { method: "POST", path: "/documents", query: [] },
   "doc.delete": { method: "DELETE", path: "/documents/{id}", query: [] },
+  "doc.deletePropertyValue": {
+    method: "POST",
+    path: "/workspaces/{workspaceId}/property-values/delete",
+    query: [],
+  },
   "doc.get": { method: "GET", path: "/documents/{id}", query: ["includeBody"] },
   "doc.getVersion": { method: "GET", path: "/documents/{id}/versions/{versionId}", query: [] },
   "doc.listChildren": {
@@ -2283,6 +2315,12 @@ export const apiRoutes = {
   "publication.runs": { method: "GET", path: "/publications/{id}/runs", query: ["runId", "limit"] },
   "publication.unpublish": { method: "POST", path: "/publications/{id}/unpublish", query: [] },
   "publication.update": { method: "PATCH", path: "/publications/{id}", query: [] },
+  "reminder.dismiss": { method: "PUT", path: "/reminders/{id}/dismissed", query: [] },
+  "reminder.list": {
+    method: "GET",
+    path: "/workspaces/{workspaceId}/reminders",
+    query: ["includeDismissed"],
+  },
   "share.get": { method: "GET", path: "/documents/{documentId}/sharing", query: [] },
   "share.grant": { method: "POST", path: "/documents/{documentId}/grants", query: [] },
   "share.invite": { method: "POST", path: "/documents/{documentId}/invite", query: [] },

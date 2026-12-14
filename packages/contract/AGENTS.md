@@ -76,6 +76,7 @@ Operations (mutations marked M; `undo` none marked ✗):
 | attachment | create M, delete M (to trash), restore M, purge M✗, get, list                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | history    | listSessions, listBySession, undoSession M (composite)                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | favorite   | add M, remove M, list                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| reminder   | list, dismiss M                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | activity   | list                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | workspace  | rename M, export                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | template   | install M (composite)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -472,6 +473,23 @@ actors?: ActorRef[], types?: ActivityType[], targetId?, sessionId?, search? }`, 
   (`{ workspaceId }`, trashed documents included). REST `PUT`/`DELETE
 /documents/{documentId}/favorite`, `GET /workspaces/{workspaceId}/favorites`; CLI `lydie
 favorite add|rm|ls`; not MCP tools. No events, so nothing in the activity log.
+
+## Reminders (LYD-306)
+
+- A reminder is written in a body as a link, `[Fri 20 Dec 2026, 09:00](lydie:remind/2026-12-20T09:00+01:00)`
+  (`src/reminder.ts`): the target is the instant with its offset (a time without one is read in the
+  zone of whoever indexes it; a day alone is 09:00), `?for=<userId>` names who it is for in a
+  shared workspace, and people mentioned in the same block are reminded too. Setting, moving and
+  removing one are edits to the document.
+- `parseReminderHref`, `reminderHref`, `reminderLabel` (the saved link text, the same in every
+  locale), `remindersOf(extracted)` (the `ReminderMention`s in what `@lydie/markdown`'s `extract`
+  returns), `mergeReminders` (a reminder whose time is unchanged keeps its id and dismissal).
+- `Reminder { id, workspaceId, documentId, at, ref, text, blockId, dismissedAt, createdAt }`: one
+  person's row, derived from the text. `reminder.list` (`{ workspaceId, includeDismissed }`,
+  soonest first, pages in the trash left out) and `reminder.dismiss` M (`{ id, dismissed }`,
+  undoable). REST `GET /workspaces/{workspaceId}/reminders`, `PUT /reminders/{id}/dismissed`; CLI
+  `lydie reminder ls|dismiss`; not MCP tools (an agent edits the text; `mcpInstructions` says
+  how). No events.
 
 ## Threads (LYD-109, plan §3 "Threads")
 

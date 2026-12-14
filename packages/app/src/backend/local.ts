@@ -186,6 +186,8 @@ const storeQueries: StoreBacked = {
     }),
   "thread.list": (p) => queries.threads(p.documentId),
   "favorite.list": (p) => queries.favorites(p.workspaceId),
+  "reminder.list": (p) =>
+    queries.reminders(p.workspaceId, p.includeDismissed ? { includeDismissed: true } : {}),
   "database.list": (p) => queries.databases(p.workspaceId),
   "database.properties": (p) => queries.databaseProperties(p.databaseId),
   "database.templates": (p) => queries.databaseTemplates(p.databaseId),

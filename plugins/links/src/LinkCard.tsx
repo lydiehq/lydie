@@ -6,6 +6,7 @@ import { Button, buttonStyles, ExternalLinkRegular } from "@lydie/plugin-api/ui"
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
+import { isReminderHref, ReminderPreview } from "./Reminder.tsx";
 import { resolveTarget, savedResolution } from "./resolve.ts";
 import { hostOf, sectionOf } from "./targets.ts";
 
@@ -66,6 +67,7 @@ export function DocPreview({
 }
 
 export function ExternalPreview({ href, text }: { href: string; text?: string }) {
+  if (isReminderHref(href)) return <ReminderPreview href={href} />;
   if (href.startsWith("lydie:user/"))
     return (
       <div className="flex flex-col gap-1 px-3.5 py-3" data-testid="person-preview">

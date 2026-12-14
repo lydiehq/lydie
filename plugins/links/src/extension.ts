@@ -1,4 +1,4 @@
-import { fillPageIcon } from "@lydie/plugin-api";
+import { fillPageIcon, parseReminderHref, REMIND_SCHEME } from "@lydie/plugin-api";
 import type { OpenGesture } from "@lydie/plugin-api";
 // Link behaviour inside the editor: the link menu on the selection, modifier clicks, Mod+K, Escape,
 // and the unresolved-link decoration. The hover preview is the overlay's (LinkLayer). State lives in a small per-editor store the overlay (LinkLayer)
@@ -251,7 +251,16 @@ function decorateTextblock(
     if (node.isText) {
       const mark = node.marks.find((m) => m.type.name === "link");
       const href = mark ? String(mark.attrs.href ?? "") : "";
-      if (href && !isExternalHref(href) && unresolved.has(linkKey(hrefToTarget(href).target))) {
+      if (href.startsWith(REMIND_SCHEME)) {
+        const at = parseReminderHref(href)?.at;
+        if (at && Date.parse(at) <= Date.now()) {
+          decorations.push(Decoration.inline(pos, pos + node.nodeSize, { "data-due": "true" }));
+        }
+      } else if (
+        href &&
+        !isExternalHref(href) &&
+        unresolved.has(linkKey(hrefToTarget(href).target))
+      ) {
         decorations.push(
           Decoration.inline(pos, pos + node.nodeSize, { "data-unresolved": "true" }),
         );
@@ -262,7 +271,6 @@ function decorateTextblock(
 }
 
 export function linkDecorations(doc: ProseMirrorNode, targets: LinkTargets): DecorationSet {
-  if (targets.unresolved.size === 0 && targets.icons.size === 0) return DecorationSet.empty;
   const decorations: Decoration[] = [];
   doc.descendants((node, pos) => {
     if (node.isTextblock) decorateTextblock(node, pos, targets, decorations);
@@ -277,7 +285,6 @@ export function updateLinkDecorations(
   old: DecorationSet,
   targets: LinkTargets,
 ): DecorationSet {
-  if (targets.unresolved.size === 0 && targets.icons.size === 0) return DecorationSet.empty;
   let set = old.map(tr.mapping, tr.doc);
   const removed: Decoration[] = [];
   const added: Decoration[] = [];
@@ -370,7 +377,10 @@ export const LinkInteractions = Extension.create({
       new Plugin({
         key: linksPluginKey,
         state: {
-          init: () => DecorationSet.empty,
+          // The store is made later; what is known from the text alone (a due reminder) is drawn
+          // from the start.
+          init: (_config, state) =>
+            linkDecorations(state.doc, { unresolved: new Set(), icons: new Map() }),
           apply: (tr, old, _oldState, newState) => {
             if (tr.getMeta(linksPluginKey)) return linkDecorations(newState.doc, store());
             return tr.docChanged ? updateLinkDecorations(tr, old, store()) : old;
@@ -394,8 +404,12 @@ export const LinkInteractions = Extension.create({
             },
             // The browser's own handling of `<a href>` (Mod-click opens a browser tab).
             click: (view, event) => {
-              if (!hitAt(view, event.target as Element)) return false;
+              const found = hitAt(view, event.target as Element);
+              if (!found) return false;
               if (isModClick(event) || !view.editable) event.preventDefault();
+              // A reminder is a chip: a press anywhere on it, its icon and edges too, opens it.
+              else if (found.hit.kind === "href" && found.hit.href.startsWith(REMIND_SCHEME))
+                store().set({ mode: "menu", hit: found.hit, anchor: found.el, focus: false });
               // Clicking a link that is already selected sets no new selection; reopen it here.
               else menuForSelection(editor, store());
               return false;

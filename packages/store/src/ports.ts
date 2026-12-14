@@ -28,6 +28,8 @@ import type {
   LinksWrite,
   OperationLog,
   PropertyPatch,
+  RemindersRead,
+  RemindersWrite,
   Search,
   ThreadPatch,
   ThreadsRead,
@@ -60,6 +62,8 @@ import {
   FAVORITE_COLUMNS,
   HISTORY_COLUMNS,
   PROPERTY_COLUMNS,
+  REMINDER_COLUMNS,
+  REMINDER_SELECT,
   THREAD_COLUMNS,
   toActivity,
   toAttachment,
@@ -72,6 +76,7 @@ import {
   toHistorySession,
   toLinkRow,
   toProperty,
+  toReminder,
   toThreadRow,
   toTreeEntry,
   toView,
@@ -777,6 +782,62 @@ function favorites(tx: LockContext): FavoritesRead & FavoritesWrite {
   };
 }
 
+// As favorites: the table holds one person's reminders. `derive`: this device keeps them in step
+// with the text (a local workspace); otherwise the core does and they arrive by sync.
+function reminders(tx: LockContext, derive: boolean): RemindersRead & RemindersWrite {
+  const api: RemindersRead & RemindersWrite = {
+    async get(id) {
+      const row = await tx.getOptional<Row>(
+        `SELECT ${REMINDER_COLUMNS} FROM reminders WHERE id = ?`,
+        [id],
+      );
+      return row ? toReminder(row) : null;
+    },
+    async list(workspaceId, options) {
+      const rows = await tx.getAll<Row>(
+        `SELECT ${REMINDER_SELECT} FROM reminders r
+         JOIN documents d ON d.id = r.document_id AND d.deleted_at IS NULL
+         WHERE r.workspace_id = ?${options?.includeDismissed ? "" : " AND r.dismissed_at IS NULL"}
+         ORDER BY r.remind_at, r.id`,
+        [workspaceId],
+      );
+      return rows.map(toReminder);
+    },
+    async listFor(documentId) {
+      const rows = await tx.getAll<Row>(
+        `SELECT ${REMINDER_COLUMNS} FROM reminders WHERE document_id = ? ORDER BY remind_at, id`,
+        [documentId],
+      );
+      return rows.map(toReminder);
+    },
+    async setDismissed(id, at) {
+      await tx.execute("UPDATE reminders SET dismissed_at = ? WHERE id = ?", [at, id]);
+    },
+    async purgeFor(documentIds) {
+      if (documentIds.length === 0) return;
+      await tx.execute(
+        "DELETE FROM reminders WHERE document_id IN (SELECT value FROM json_each(?))",
+        [json(documentIds)],
+      );
+    },
+  };
+  if (derive) {
+    api.replaceFor = async (documentId, rows) => {
+      await tx.execute("DELETE FROM reminders WHERE document_id = ?", [documentId]);
+      if (rows.length === 0) return;
+      await tx.execute(
+        `INSERT INTO reminders (${REMINDER_COLUMNS})
+         SELECT value ->> 'id', value ->> 'workspaceId', value ->> 'documentId', value ->> 'at',
+                value ->> 'ref', value ->> 'text', value ->> 'blockId', value ->> 'dismissedAt',
+                value ->> 'createdAt'
+         FROM json_each(?)`,
+        [json(rows)],
+      );
+    };
+  }
+  return api;
+}
+
 const DATABASE_PATCH: Record<keyof DatabasePatch, string> = {
   config: "config",
   updatedAt: "updated_at",
@@ -1143,7 +1204,7 @@ function operationLog(tx: LockContext, enabled: boolean): OperationLog {
   };
 }
 
-function readApi(tx: LockContext): DbRead {
+function readApi(tx: LockContext, derive: boolean): DbRead {
   return {
     docs: docsRead(tx),
     bodies: bodiesRead(tx),
@@ -1152,6 +1213,7 @@ function readApi(tx: LockContext): DbRead {
     attachments: attachments(tx),
     threads: threads(tx),
     favorites: favorites(tx),
+    reminders: reminders(tx, derive),
     history: history(tx),
     activity: activity(tx),
     databases: databases(tx),
@@ -1169,7 +1231,7 @@ export type DbPortOptions = {
 export function createDbPort(db: CommonPowerSyncDatabase, options: DbPortOptions = {}): Db {
   const uploadQueue = options.uploadQueue ?? true;
   return {
-    read: (fn) => db.readTransaction((tx) => fn(readApi(tx))),
+    read: (fn) => db.readTransaction((tx) => fn(readApi(tx, !uploadQueue))),
     write: (fn) =>
       db.writeTransaction((tx) => {
         let savepoints = 0;
@@ -1181,6 +1243,7 @@ export function createDbPort(db: CommonPowerSyncDatabase, options: DbPortOptions
           attachments: attachments(tx),
           threads: threads(tx),
           favorites: favorites(tx),
+          reminders: reminders(tx, !uploadQueue),
           history: history(tx),
           activity: activity(tx),
           databases: databases(tx),

@@ -1,7 +1,7 @@
 // What a Markdown file means to the database: its frontmatter (properties), its body, and the index
 // data extracted from the body. In the database a body never contains the frontmatter: properties
 // live in `documents.properties`, and the file is `prefix + body`.
-import { normalizeId } from "@lydie/contract";
+import { normalizeId, remindersOf } from "@lydie/contract";
 import type { Properties, PropertyValue } from "@lydie/contract";
 import { extract as extractMarkdown } from "@lydie/markdown";
 import type { Extract, Extracted, ExtractedLink } from "@lydie/runtime";
@@ -194,6 +194,7 @@ export const extractBody: Extract = (markdown) => {
     headings: x.headings.map((h) => ({ level: h.level, text: h.text })),
     tags: x.tags,
     text: x.text,
+    reminders: remindersOf(x),
   };
   return out;
 };

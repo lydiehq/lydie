@@ -1,5 +1,5 @@
-import { LydieError } from "@lydie/contract";
-import type { LinkKind, LinkSyntax, Warning } from "@lydie/contract";
+import { LydieError, remindersIn } from "@lydie/contract";
+import type { LinkKind, LinkSyntax, ReminderLink, ReminderMention, Warning } from "@lydie/contract";
 
 // Opaque body version for optimistic concurrency (`expectedVersion`). cyrb53, not cryptographic.
 export function bodyVersion(markdown: string): string {
@@ -105,6 +105,8 @@ export type Extracted = {
   tags: string[];
   // Plain text, for search and previews.
   text: string;
+  // `lydie:remind/` links. Absent from an extractor that does not look for them.
+  reminders?: ReminderMention[];
 };
 
 export type Extract = (markdown: string) => Extracted;
@@ -200,6 +202,8 @@ export function extract(markdown: string): Extracted {
   const blocks: ExtractedBlock[] = [];
   const headings: ExtractedHeading[] = [];
   const tags = new Set<string>();
+  const reminderLinks: ReminderLink[] = [];
+  const blockAt: { text: string; id: string | null }[] = [];
   const add = (link: ExtractedLink) => {
     const key = [
       link.kind,
@@ -217,6 +221,7 @@ export function extract(markdown: string): Extracted {
   chunks(text).forEach((chunk, order) => {
     const body = chunk.lines.join("\n");
     const id = BLOCK_ID.exec(chunk.lines.at(-1)!)?.[1] ?? null;
+    blockAt[order] = { text: chunk.lines.map(plain).filter(Boolean).join(" "), id };
     if (id) {
       blocks.push({
         id,
@@ -243,6 +248,13 @@ export function extract(markdown: string): Extracted {
     }
     for (const m of body.matchAll(MD_LINK)) {
       const href = m[2]!;
+      if (href.startsWith("lydie:")) {
+        reminderLinks.push({
+          target: href,
+          alias: m[0].replace(/^!?\[/, "").split("](")[0] ?? null,
+          block: order,
+        });
+      }
       if (href.startsWith("#") || SCHEME.test(href)) continue;
       const { target, heading, blockId } = splitTarget(safeDecode(href));
       if (!target || NON_MARKDOWN_FILE.test(target)) continue;
@@ -262,6 +274,7 @@ export function extract(markdown: string): Extracted {
     headings,
     tags: [...tags],
     text: text.split("\n").map(plain).filter(Boolean).join("\n"),
+    reminders: remindersIn(reminderLinks, (index) => blockAt[index] ?? null),
   };
 }
 

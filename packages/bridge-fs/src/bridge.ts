@@ -11,7 +11,14 @@
 //   write   handleEvents(): for every document an operation touched, make the file match the
 //           database (create, write, rename/move with link rewriting, trash, restore, purge).
 //   merge   open documents (S2): external edits are reconciled with the editor's state.
-import { fromFileValue, isLydieError, isUuid, toFileValue } from "@lydie/contract";
+import {
+  fromFileValue,
+  isLydieError,
+  isUuid,
+  mergeReminders,
+  sameReminders,
+  toFileValue,
+} from "@lydie/contract";
 import type {
   Actor,
   Attachment,
@@ -23,6 +30,7 @@ import type {
   OperationId,
   Properties,
   PropertyInput,
+  Reminder,
 } from "@lydie/contract";
 import { fromBase, frontmatterBlock, toBase } from "@lydie/contract/files";
 import { merge3, parse, reconcile, rewriteLinks, save } from "@lydie/markdown";
@@ -38,7 +46,7 @@ import {
   targetKey,
   uuid,
 } from "@lydie/runtime";
-import type { BlobEntry, DbRead, Extracted, LinkRow, Runtime } from "@lydie/runtime";
+import type { BlobEntry, DbRead, DbTx, Extracted, LinkRow, Runtime } from "@lydie/runtime";
 import type { FileIndexEntry, Store } from "@lydie/store";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 
@@ -835,6 +843,7 @@ export class Bridge {
             order: b.order,
           }));
         await this.store.ports.db.write(async (tx) => {
+          await indexReminders(tx, ws, prepared, uuid);
           // A chunk in a few statements where the store can: per-row statements are round trips to
           // the database worker, which dominated a first open.
           const { bodies: b, links: l, blocks: k } = tx;
@@ -3355,6 +3364,30 @@ export class Bridge {
 }
 
 // ---- Helpers
+
+// What `doc.updateBody` does for one body, for a chunk of indexed files. The workspace's reminders
+// are read once: a query per file is a round trip each to the database worker.
+async function indexReminders(
+  tx: DbTx,
+  workspaceId: string,
+  prepared: readonly { id: string; x: Extracted }[],
+  id: () => string,
+): Promise<void> {
+  const reminders = tx.reminders;
+  if (!reminders?.replaceFor) return;
+  const byDoc = new Map<string, Reminder[]>();
+  for (const r of await reminders.list(workspaceId, { includeDismissed: true })) {
+    byDoc.set(r.documentId, [...(byDoc.get(r.documentId) ?? []), r]);
+  }
+  const now = new Date().toISOString();
+  for (const { id: documentId, x } of prepared) {
+    const found = x.reminders ?? [];
+    const existing = byDoc.get(documentId) ?? [];
+    if (existing.length === 0 && found.length === 0) continue;
+    const next = mergeReminders(existing, found, { workspaceId, documentId, now, id });
+    if (!sameReminders(existing, next)) await reminders.replaceFor(documentId, next);
+  }
+}
 
 function exclusions(attachmentsFolder: string, exclude: readonly string[]) {
   const attachments = attachmentsFolder.replace(/^\/+|\/+$/g, "");

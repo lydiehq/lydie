@@ -24,6 +24,7 @@ import type {
   Properties,
   PublicAccess,
   PublicPageRow,
+  Reminder,
   SearchHit,
   TeamspaceMemberRow,
   TeamspaceRow,
@@ -249,6 +250,27 @@ export function toFavorite(row: Row): Favorite {
     id: String(row.id),
     workspaceId: String(row.workspace_id),
     documentId: String(row.document_id),
+    createdAt: String(row.created_at),
+  };
+}
+
+export const REMINDER_COLUMNS =
+  "id, workspace_id, document_id, remind_at, ref, text, block_id, dismissed_at, created_at";
+
+export const REMINDER_SELECT = REMINDER_COLUMNS.split(", ")
+  .map((c) => `r.${c}`)
+  .join(", ");
+
+export function toReminder(row: Row): Reminder {
+  return {
+    id: String(row.id),
+    workspaceId: String(row.workspace_id),
+    documentId: String(row.document_id),
+    at: String(row.remind_at),
+    ref: String(row.ref ?? ""),
+    text: String(row.text ?? ""),
+    blockId: str(row.block_id),
+    dismissedAt: str(row.dismissed_at),
     createdAt: String(row.created_at),
   };
 }

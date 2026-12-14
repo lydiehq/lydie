@@ -82,4 +82,11 @@ export type { AnyExtension, Editor, JSONContent, SlashCommandItem } from "@lydie
 // Threads: rows to threads, authorship, and finding a quoted passage in a text.
 export { assembleThreads, describeQuote, findQuote, sameAuthor } from "@lydie/contract";
 export type { Thread, ThreadAnchor, ThreadKind, ThreadReply, ThreadRow } from "@lydie/contract";
-export type { Favorite } from "@lydie/contract";
+export type { Favorite, Reminder } from "@lydie/contract";
+export {
+  parseReminderHref,
+  REMIND_SCHEME,
+  REMINDER_DEFAULT_TIME,
+  reminderHref,
+  reminderLabel,
+} from "@lydie/contract";

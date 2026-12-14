@@ -601,6 +601,18 @@ hosted core (which runs these handlers).
   `favorite.add` with the old id, so undo puts it back in its place. Purges remove them.
 - Tests: `favorites.test.ts`, undo scenarios in `undo.test.ts`.
 
+## Reminders (`handlers/reminder.ts`)
+
+- `Extracted.reminders` (optional): the `lydie:remind/` links of a body. `indexBody` reconciles
+  them with the document's rows (`indexReminders`, `mergeReminders`): unchanged times keep their id
+  and dismissal, a new time is a new row, a removed link removes its row.
+- Port: `reminders?: RemindersRead (& RemindersWrite)`: `get`, `list(workspaceId, {
+includeDismissed })` (soonest first, live documents only), `listFor(documentId)`,
+  `replaceFor?`, `setDismissed`, `purgeFor`. A backend without `replaceFor` derives the rows
+  itself (the hosted service, for every person the text names; a synced store receives them).
+- `reminder.dismiss` records itself with the opposite flag. Purges remove the rows.
+- Tests: `reminders.test.ts`.
+
 ## Threads (`handlers/thread.ts`)
 
 - Ports: `threads?: ThreadsRead (& ThreadsWrite)` on `DbRead`/`DbTx`: `get`, `list(documentId,

@@ -1,10 +1,11 @@
-import { isUuid, LydieError } from "@lydie/contract";
+import { isUuid, LydieError, mergeReminders, sameReminders } from "@lydie/contract";
 import type {
   Attachment,
   Document,
   DocumentVersion,
   Operations,
   Properties,
+  ReminderMention,
   Warning,
 } from "@lydie/contract";
 
@@ -237,6 +238,7 @@ export async function indexBody(
   options?: { fresh?: boolean },
 ): Promise<void> {
   await indexLinks(ctx, doc, extracted.links, options);
+  await indexReminders(ctx, doc, extracted.reminders ?? [], options);
   if (options?.fresh && extracted.blocks.length === 0) return;
   await ctx.tx.blocks?.replaceFor(
     doc.id,
@@ -250,6 +252,25 @@ export async function indexBody(
     })),
     options,
   );
+}
+
+export async function indexReminders(
+  ctx: MutationContext,
+  doc: Document,
+  found: readonly ReminderMention[],
+  options?: { fresh?: boolean },
+): Promise<void> {
+  const reminders = ctx.tx.reminders;
+  if (!reminders?.replaceFor || (options?.fresh && found.length === 0)) return;
+  const existing = options?.fresh ? [] : await reminders.listFor(doc.id);
+  if (existing.length === 0 && found.length === 0) return;
+  const next = mergeReminders(existing, found, {
+    workspaceId: doc.workspaceId,
+    documentId: doc.id,
+    now: ctx.now,
+    id: () => ctx.ids.uuid(),
+  });
+  if (!sameReminders(existing, next)) await reminders.replaceFor(doc.id, next);
 }
 
 // Every document in a deleted document's subtree (they are all deleted: nothing live can sit under
@@ -279,6 +300,7 @@ export async function purgeDocuments(
   }
   await ctx.tx.threads?.purgeFor(docIds);
   await ctx.tx.favorites?.purgeFor(docIds);
+  await ctx.tx.reminders?.purgeFor(docIds);
   await ctx.tx.docs.purge(docIds);
   ctx.emit(
     "doc.purged",

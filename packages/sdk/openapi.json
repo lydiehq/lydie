@@ -1059,7 +1059,7 @@
       "patch": {
         "operationId": "database.updateProperty",
         "summary": "Update a database property",
-        "description": "Replaces the property's configuration and/or its key. A new key moves every row's value to it (one undo step).",
+        "description": "Replaces the property's configuration and/or its key. A new key moves every row's value to it (one undo step). Making a relation two-way creates the synced property on the related database, or takes config.relation.reversePropertyId (a relation of that database to this one) as it, and fills both sides with every link either side holds.",
         "tags": ["database"],
         "parameters": [
           {
@@ -1310,6 +1310,7 @@
       "post": {
         "operationId": "database.restoreProperty",
         "summary": "Restore a database property",
+        "description": "Brings a deleted property back. Restoring one side of a two-way relation pairs it again: both sides then hold every link either side holds.",
         "tags": ["database"],
         "parameters": [
           {
@@ -2412,7 +2413,7 @@
       "post": {
         "operationId": "database.addProperty",
         "summary": "Add a database property",
-        "description": "Adds a property. key defaults to the name (the frontmatter key in a folder). A two-way relation also adds the synced property on the related database (config.relation.reversePropertyId is its id). A uniqueId (config.prefix, e.g. LYD) numbers the existing rows in creation order; its key may not be \"id\".",
+        "description": "Adds a property. key defaults to the name (the frontmatter key in a folder). A relation turns values rows already hold under its key that are [[links]] to pages of the related database into those pages. A two-way relation also adds the synced property on the related database (config.relation.reversePropertyId is its id) and fills both sides with every link either side holds. A uniqueId (config.prefix, e.g. LYD) numbers the existing rows in creation order; its key may not be \"id\".",
         "tags": ["database"],
         "parameters": [
           {
@@ -2733,7 +2734,7 @@
       "patch": {
         "operationId": "database.setValues",
         "summary": "Set row values",
-        "description": "Sets property values on one or many rows in one step: rowIds with set/unset applies the same values to every row; updates gives each row its own. Values are checked against the property type; unknown select options are added. Relation changes update the two-way side. uniqueId values are positive whole numbers: pass 12 or \"LYD-12\".",
+        "description": "Sets property values on one or many rows in one step: rowIds with set/unset applies the same values to every row; updates gives each row its own. Values are checked against the property type; unknown select options are added. A two-way relation's other side gets the links added and loses the ones removed, and a page this writes that the other side lacks is added there too (writing the same value repairs it). uniqueId values are positive whole numbers: pass 12 or \"LYD-12\".",
         "tags": ["database"],
         "parameters": [
           {
@@ -3650,7 +3651,7 @@
       "patch": {
         "operationId": "database.update",
         "summary": "Update database settings",
-        "description": "Sets the filter applied to every view, the row templates, the connector rows are synced from (source; null disconnects, the rows stay) and the page layouts (which properties a page pins, shows and hides, picked by a select or status value; null: every property shown) and the automations (when a page is added or a value changes, set values or add a page; run inside the operation that set them off, by whoever made it).",
+        "description": "Sets the filter applied to every view, the row templates and the default one (used by the app's New; null clears it; it must be one of the templates, and leaving it out of templateIds clears it), the connector rows are synced from (source; null disconnects, the rows stay) and the page layouts (which properties a page pins, shows and hides, picked by a select or status value; null: every property shown) and the automations (when a page is added or a value changes, set values or add a page; run inside the operation that set them off, by whoever made it).",
         "tags": ["database"],
         "parameters": [
           {
@@ -3687,6 +3688,16 @@
                     "items": {
                       "$ref": "#/components/schemas/Uuid"
                     }
+                  },
+                  "defaultTemplateId": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/Uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "source": {
                     "anyOf": [
@@ -3852,7 +3863,7 @@
       "put": {
         "operationId": "database.setDefinition",
         "summary": "Replace a database's schema and views",
-        "description": "Applies a whole definition (what fromBase reads from a .base file): properties and views with a known id are updated, new ones created, live ones missing from it deleted. Row values are not touched.",
+        "description": "Applies a whole definition (what fromBase reads from a .base file): properties and views with a known id are updated, new ones created, live ones missing from it deleted. Row values are not touched, except by a relation it adds or makes two-way (as database.addProperty).",
         "tags": ["database"],
         "parameters": [
           {
@@ -4021,7 +4032,7 @@
       "post": {
         "operationId": "doc.create",
         "summary": "Create a document",
-        "description": "Creates a document in a workspace, optionally under a parent and with an initial Markdown body. Without afterId/beforeId it is appended as the last child.",
+        "description": "Creates a document in a workspace, optionally under a parent and with an initial Markdown body. Without afterId/beforeId it is appended as the last child. Two-way relation values reach their other side.",
         "tags": ["doc"],
         "parameters": [
           {
@@ -4387,7 +4398,7 @@
       "post": {
         "operationId": "share.invite",
         "summary": "Share a page with someone by email",
-        "description": "Members get a grant. Someone with an account who is not a member is added as a guest. Anyone else is emailed an invitation that makes them a guest with this access.",
+        "description": "Members get a grant. Someone with an account and a verified address who is not a member is added as a guest. Anyone else is emailed an invitation that makes them a guest with this access.",
         "tags": ["share"],
         "parameters": [
           {
@@ -5638,7 +5649,7 @@
       "patch": {
         "operationId": "doc.setProperties",
         "summary": "Set document properties",
-        "description": "Merges `set` into the document's properties and removes the keys in `unset`.",
+        "description": "Merges `set` into the document's properties and removes the keys in `unset`. On a row of a database, a two-way relation's change reaches its other side, as in database.setValues.",
         "tags": ["doc"],
         "parameters": [
           {
@@ -7423,6 +7434,70 @@
         "x-lydie-destructive": true,
         "x-lydie-idempotent": true,
         "x-lydie-undoable": false
+      }
+    },
+    "/reminders/{id}/dismissed": {
+      "put": {
+        "operationId": "reminder.dismiss",
+        "summary": "Dismiss a reminder",
+        "description": "Marks one of the caller's reminders as dealt with, or brings it back with `dismissed: false`. The document is not changed.",
+        "tags": ["reminder"],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LydieVersion"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "dismissed": {
+                    "default": true,
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reminder"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-lydie-kind": "mutation",
+        "x-lydie-scopes": ["docs:write"],
+        "x-lydie-destructive": false,
+        "x-lydie-idempotent": true,
+        "x-lydie-undoable": true
       }
     },
     "/share-links/{shareLinkId}": {
@@ -10424,6 +10499,87 @@
         "x-lydie-idempotent": true
       }
     },
+    "/workspaces/{workspaceId}/property-values/delete": {
+      "post": {
+        "operationId": "doc.deletePropertyValue",
+        "summary": "Delete a property value from every page",
+        "description": "Removes value from the property key on every live page of the workspace that has it, in one step: from a list, or the whole property when it holds only that value. Pages in a collection with a property of that key are left alone (database.deleteOption deletes their option).",
+        "tags": ["doc"],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LydieVersion"
+          },
+          {
+            "name": "workspaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "value": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  }
+                },
+                "required": ["key", "value"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "updated": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Uuid"
+                      }
+                    }
+                  },
+                  "required": ["updated"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-lydie-kind": "mutation",
+        "x-lydie-scopes": ["docs:write"],
+        "x-lydie-destructive": true,
+        "x-lydie-idempotent": true,
+        "x-lydie-undoable": true
+      }
+    },
     "/workspaces/{workspaceId}/publications": {
       "get": {
         "operationId": "publication.list",
@@ -10467,6 +10623,72 @@
                     }
                   },
                   "required": ["publications"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-lydie-kind": "query",
+        "x-lydie-scopes": ["docs:read"],
+        "x-lydie-destructive": false,
+        "x-lydie-idempotent": true
+      }
+    },
+    "/workspaces/{workspaceId}/reminders": {
+      "get": {
+        "operationId": "reminder.list",
+        "summary": "List reminders",
+        "description": "The caller's reminders in a workspace, soonest first. A reminder is written in a document as a link, `[Fri 20 Dec 2026, 09:00](lydie:remind/2026-12-20T09:00+01:00)`: to set, move or remove one, edit the document. One that is past and not dismissed is due.",
+        "tags": ["reminder"],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LydieVersion"
+          },
+          {
+            "name": "workspaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "name": "includeDismissed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "reminders": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Reminder"
+                      }
+                    }
+                  },
+                  "required": ["reminders"],
                   "additionalProperties": false
                 }
               }
@@ -12797,6 +13019,9 @@
               "$ref": "#/components/schemas/Uuid"
             }
           },
+          "defaultTemplateId": {
+            "$ref": "#/components/schemas/Uuid"
+          },
           "extra": {
             "default": {},
             "type": "object",
@@ -12853,6 +13078,9 @@
             "items": {
               "$ref": "#/components/schemas/Uuid"
             }
+          },
+          "defaultTemplateId": {
+            "$ref": "#/components/schemas/Uuid"
           },
           "extra": {
             "default": {},
@@ -15090,6 +15318,60 @@
           }
         },
         "required": ["relative"],
+        "additionalProperties": false
+      },
+      "Reminder": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "workspaceId": {
+            "$ref": "#/components/schemas/WorkspaceId"
+          },
+          "documentId": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "ref": {
+            "type": "string",
+            "description": "The link target as written in the document."
+          },
+          "text": {
+            "type": "string",
+            "description": "The text of the block the reminder is in."
+          },
+          "blockId": {
+            "description": "The block's ^id, when it has one.",
+            "type": ["string", "null"]
+          },
+          "dismissedAt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        },
+        "required": [
+          "id",
+          "workspaceId",
+          "documentId",
+          "at",
+          "ref",
+          "text",
+          "blockId",
+          "dismissedAt",
+          "createdAt"
+        ],
         "additionalProperties": false
       },
       "RollupConfig": {

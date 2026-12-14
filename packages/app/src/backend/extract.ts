@@ -1,3 +1,4 @@
+import { remindersOf } from "@lydie/contract";
 import { extract as extractMarkdown } from "@lydie/markdown";
 import type { Extract, ExtractedLink } from "@lydie/runtime";
 
@@ -42,5 +43,6 @@ export const markdownExtract: Extract = (markdown) => {
     headings: x.headings.map((h) => ({ level: h.level, text: h.text })),
     tags: x.tags,
     text: x.text,
+    reminders: remindersOf(x),
   };
 };

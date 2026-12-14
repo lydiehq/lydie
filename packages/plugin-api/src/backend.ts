@@ -21,6 +21,7 @@ import type {
   OutputOf,
   PublicAccess,
   PublicPageRow,
+  Reminder,
   SearchHit,
   TeamspaceMemberRow,
   TeamspaceRow,
@@ -135,6 +136,8 @@ export type LiveQueries = {
   // The person's favorites, in the order added (trashed documents included). Synced in a hosted
   // workspace; this device's elsewhere.
   "favorite.list": { params: { workspaceId: string }; row: Favorite };
+  // The person's reminders of pages that are not in the trash, soonest first.
+  "reminder.list": { params: { workspaceId: string; includeDismissed?: boolean }; row: Reminder };
   // Zero or one row: the database's settings, live properties and views, in order (none when the
   // document is not a live database).
   "database.get": { params: { id: string }; row: DatabaseDefinition };

@@ -79,6 +79,7 @@ import {
   historyUndoSession,
 } from "./operations/history.ts";
 import { inboxCapture } from "./operations/inbox.ts";
+import { reminderDismiss, reminderList } from "./operations/reminder.ts";
 import { templateInstall } from "./operations/template.ts";
 import {
   threadCreate,
@@ -165,6 +166,8 @@ export const operations = createRegistry(
   favoriteAdd,
   favoriteRemove,
   favoriteList,
+  reminderList,
+  reminderDismiss,
   historyListSessions,
   historyListBySession,
   historyUndoSession,
