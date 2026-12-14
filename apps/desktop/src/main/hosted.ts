@@ -17,7 +17,7 @@ import {
   serveBackend,
 } from "@lydie/app/backend";
 import type { BackendContract } from "@lydie/app/backend";
-import { LYDIE_VERSION, uuidsForUlids } from "@lydie/contract";
+import { LYDIE_VERSION } from "@lydie/contract";
 import type { Operations } from "@lydie/contract";
 import type { ServiceHandlers, WorkspaceScope as PlatformScope } from "@lydie/platform";
 import { createRuntime } from "@lydie/runtime";
@@ -104,8 +104,7 @@ class SignInWithError extends Error {
 export function createFileKv(file: string): KeyValueStorage & { flush(): Promise<void> } {
   let values: Record<string, string> = {};
   try {
-    // A preference saved before ids were UUIDs names the workspace as a ULID: the same id.
-    values = JSON.parse(uuidsForUlids(readFileSync(file, "utf8"))) as Record<string, string>;
+    values = JSON.parse(readFileSync(file, "utf8")) as Record<string, string>;
   } catch {
     // first run
   }
