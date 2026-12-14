@@ -72,7 +72,10 @@ export function nodeVaultFiles(root: string, options: NodeVaultFilesOptions = {}
     async read(path) {
       try {
         const full = abs(path);
-        const [bytes, info] = await Promise.all([readFile(full), stat(full, { bigint: true })]);
+        // Stat before reading: a file replaced in between then has a newer mtime than the one
+        // recorded with its content, so the next mtime+size check reads it again.
+        const info = await stat(full, { bigint: true });
+        const bytes = await readFile(full);
         return { bytes, ...shapeOf(info, true) };
       } catch (error) {
         if (isMissing(error)) return null;
