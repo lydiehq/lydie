@@ -7,6 +7,7 @@ import type {
   OperationId,
   Operations,
   OutputOf,
+  SearchHit,
 } from "@lydie/contract";
 import type {
   Backend,
@@ -59,6 +60,12 @@ export type LocalBackendOptions = {
   };
   // Hosted mode: a URL for attachment bytes that are not on this device yet.
   resolveRemoteUrl?: (attachmentId: string) => Promise<string | null>;
+  // Hosted mode: full-text search on the server. A device has every page's title but only the
+  // bodies of pages opened here, so `doc.search` adds the server's hits after its own.
+  remoteSearch?: (
+    input: { workspaceId: string; query: string; limit: number },
+    signal?: AbortSignal,
+  ) => Promise<readonly SearchHit[]>;
 };
 
 // The in-process backend has two extras the transport needs.
@@ -362,6 +369,60 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
       };
     };
 
+  // Hosted: the device's hits at once, the server's added when they come.
+  const searchSource =
+    (params: LiveParams<"doc.search">): LiveSource<SearchHit> =>
+    (emit) => {
+      const limit = params.limit ?? 20;
+      let local: LiveState<SearchHit> | null = null;
+      let remote: readonly SearchHit[] | null = null;
+      let stopped = false;
+      let latest = 0;
+      const publish = async () => {
+        const base = local;
+        if (!base) return;
+        if (!remote || base.isLoading || base.error) return emit(base);
+        const mine = ++latest;
+        const data = await withRemoteHits(store, params.workspaceId, base.data, remote, limit);
+        if (!stopped && mine === latest) emit({ ...base, data });
+      };
+      const offLocal = storeSource(
+        storeQueries["doc.search"]!(params),
+        patcherFor("doc.search", params, noContext) as Patcher<SearchHit> | undefined,
+        throttleFor("doc.search"),
+      )((state) => {
+        local = state;
+        void publish();
+      });
+      const controller = new AbortController();
+      const query = params.text.trim().slice(0, 500);
+      // Every keystroke settles into a query of its own and closes the one before: waiting a
+      // moment sends only the one the person stopped at.
+      const timer =
+        options.remoteSearch && query
+          ? setTimeout(() => {
+              options.remoteSearch!(
+                { workspaceId: params.workspaceId, query, limit },
+                controller.signal,
+              ).then(
+                (hits) => {
+                  if (stopped) return;
+                  remote = hits;
+                  void publish();
+                },
+                // Offline or refused: the device's own hits stand.
+                () => {},
+              );
+            }, REMOTE_SEARCH_DELAY_MS)
+          : undefined;
+      return () => {
+        stopped = true;
+        clearTimeout(timer);
+        controller.abort();
+        offLocal();
+      };
+    };
+
   const backend: LocalBackend = {
     info,
     runtime,
@@ -417,6 +478,11 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
               patcherFor(name, params, noContext) as Patcher<DatabaseDefinition>,
             ) as unknown as LiveSource<LiveRow<N>>;
           }
+          if (name === "doc.search" && options.remoteSearch) {
+            return searchSource(params as LiveParams<"doc.search">) as unknown as LiveSource<
+              LiveRow<N>
+            >;
+          }
           if (name === "database.view") {
             const p = params as LiveParams<"database.view">;
             const index: PropertyIndex = { byId: new Map() };
@@ -449,6 +515,29 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
       if (name === "database.get") {
         const { id } = params as LiveParams<"database.get">;
         return (await queryDefinition(store, id)) as unknown as readonly LiveRow<N>[];
+      }
+      if (name === "doc.search" && options.remoteSearch) {
+        const p = params as LiveParams<"doc.search">;
+        const limit = p.limit ?? 20;
+        const query = p.text.trim().slice(0, 500);
+        const [local, remote] = await Promise.all([
+          store.query(storeQueries["doc.search"]!(p)),
+          query
+            ? options
+                .remoteSearch(
+                  { workspaceId: p.workspaceId, query, limit },
+                  AbortSignal.timeout(ONE_SHOT_SEARCH_TIMEOUT_MS),
+                )
+                .catch(() => [])
+            : [],
+        ]);
+        return (await withRemoteHits(
+          store,
+          p.workspaceId,
+          local,
+          remote,
+          limit,
+        )) as unknown as readonly LiveRow<N>[];
       }
       if (name === "database.view") {
         const result = await store.queryView(params as LiveParams<"database.view">);
@@ -582,6 +671,34 @@ function collectReleasedBlobs(
       await gc?.stop();
     },
   };
+}
+
+const REMOTE_SEARCH_DELAY_MS = 200;
+const ONE_SHOT_SEARCH_TIMEOUT_MS = 3000;
+
+// The device's hits, then the server's for pages it did not find (their text is not here, or
+// changed elsewhere), as this device knows them: pages trashed here or not synced down yet are
+// left out, and the title is the one shown everywhere else. A real match comes before a title
+// that only looks like the query (the typo fallback, without <mark>), from either side.
+async function withRemoteHits(
+  store: Pick<Store, "query">,
+  workspaceId: string,
+  local: readonly SearchHit[],
+  remote: readonly SearchHit[],
+  limit: number,
+): Promise<SearchHit[]> {
+  const seen = new Set(local.map((hit) => hit.id));
+  const added: SearchHit[] = [];
+  for (const hit of remote) {
+    if (seen.has(hit.id)) continue;
+    seen.add(hit.id);
+    const [row] = await store.query(queries.getDoc(hit.id, { includeBody: false }));
+    const doc = row?.document;
+    if (!doc || doc.deletedAt || doc.workspaceId !== workspaceId) continue;
+    added.push({ ...hit, title: doc.title });
+  }
+  const marked = (hit: SearchHit) => Number(hit.snippet.includes("<mark>"));
+  return [...local, ...added].sort((a, b) => marked(b) - marked(a)).slice(0, limit);
 }
 
 // Windows of a database view come and go as a list scrolls; each live one re-runs on every

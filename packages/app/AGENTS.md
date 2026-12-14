@@ -26,7 +26,12 @@ is authoritative and runs in CI.
 
 ```ts
 // "@lydie/app/backend"
-createLocalBackend({ store, runtime, info, blob?, events?, status?, resolveRemoteUrl?, lingerMs? }): LocalBackend
+createLocalBackend({ store, runtime, info, blob?, events?, status?, resolveRemoteUrl?, remoteSearch?,
+  lingerMs? }): LocalBackend
+// remoteSearch (hosted): doc.search shows this device's hits at once, then adds the server's for
+// pages it did not find (bodies never fetched here, or edited elsewhere), asked 200 ms after the
+// query settles; pages trashed here or not synced down are left out, and offline keeps the
+// device's hits
 // LocalBackend: Backend + readAttachment, remoteAttachmentUrl, runtime, settled() (every operation
 // and layout save started so far has finished)
 createEventHub(next?) → { port /* runtime events port */, subscribe }
