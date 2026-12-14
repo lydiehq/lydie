@@ -72,7 +72,8 @@ function ConnectDialog({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!method) return;
+    // Enter in a field submits too: not again while connecting.
+    if (!method || busy) return;
     const problems = {
       ...validate(credentialFields, credentials),
       ...validate(settingFields, settings),
@@ -205,7 +206,9 @@ function ConnectionDetails({
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState<"save" | "test" | null>(null);
 
+  // Save, Test and Remove one at a time: their answers would overwrite each other's message.
   const save = async () => {
+    if (busy) return;
     const problems = validate(settingFields, settings);
     setErrors(problems);
     if (Object.keys(problems).length) return;
@@ -223,6 +226,7 @@ function ConnectionDetails({
     setBusy(null);
   };
   const test = async () => {
+    if (busy) return;
     setBusy("test");
     try {
       const result = await api.call("connection.test", { id: connection.id });
@@ -241,12 +245,18 @@ function ConnectionDetails({
       onClose={close}
       footer={
         <>
-          <Button size="sm" onPress={() => void test()} isPending={busy === "test"}>
+          <Button
+            size="sm"
+            onPress={() => void test()}
+            isPending={busy === "test"}
+            isDisabled={busy !== null}
+          >
             Test connection
           </Button>
           <Button
             size="sm"
             variant="destructive"
+            isDisabled={busy !== null}
             onPress={async () => {
               if (
                 !(await app.confirm({
@@ -303,6 +313,7 @@ function ConnectionDetails({
             className="self-end"
             onPress={() => void save()}
             isPending={busy === "save"}
+            isDisabled={busy !== null}
           >
             Save settings
           </Button>
