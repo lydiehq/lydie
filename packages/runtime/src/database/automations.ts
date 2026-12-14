@@ -79,8 +79,6 @@ export function automationMarkOf(input: unknown): AutomationMark | null {
   };
 }
 
-// ---- Resolving rules
-
 type Prop = Pick<DatabaseProperty, "id" | "name" | "key" | "type" | "config" | "databaseId">;
 
 // Properties of another collection, by its id (addPage, relations).
@@ -258,8 +256,6 @@ export async function resolveAutomations(
   return out;
 }
 
-// ---- Triggers
-
 // Whether a change sets an automation off.
 export function triggers(
   automation: Automation,
@@ -292,8 +288,6 @@ export function triggers(
     targets: new Map(),
   });
 }
-
-// ---- Actions as operations
 
 export type ActionContext = {
   tx: DbRead;
@@ -450,7 +444,7 @@ export async function runActions(
     if (action.type === "setValues") {
       let databaseId = source.row.parentId!;
       let properties = source.properties;
-      let targets: Document[] = [source.row];
+      let targets: Document[];
       if (action.on && action.on !== "page") {
         const { relationPropertyId } = action.on;
         const relation = source.properties.find((p) => p.id === relationPropertyId);

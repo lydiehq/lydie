@@ -304,7 +304,6 @@ export function buildDatabase(input: DatabaseInput, ctx: SchemaContext): BuiltDa
     }
 
     // Relations need to know which database they point at: the one the linked rows belong to.
-    let relationTarget: string | null = null;
     if (type === "relation") {
       const counts = new Map<string, number>();
       for (const cell of column.cells) {
@@ -313,7 +312,7 @@ export function buildDatabase(input: DatabaseInput, ctx: SchemaContext): BuiltDa
           if (db) counts.set(db, (counts.get(db) ?? 0) + 1);
         }
       }
-      relationTarget = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+      let relationTarget = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
       // Without links only its name can say: Notion names a relation after its database.
       const empty = !present.some((c) => c.text || c.links.length);
       if (empty) relationTarget = ctx.databaseNamed(column.name);
@@ -333,9 +332,8 @@ export function buildDatabase(input: DatabaseInput, ctx: SchemaContext): BuiltDa
     }
     if (type === "number") Object.assign(config, numberConfig(present.map((c) => c.text)));
 
-    let prefix: string | null = null;
     if (type === "uniqueId") {
-      prefix =
+      const prefix =
         present
           .map((c) => /^([A-Za-z][A-Za-z0-9]*)-\d+$/.exec(c.text.trim())?.[1])
           .find(Boolean)

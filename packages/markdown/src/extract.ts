@@ -201,9 +201,6 @@ function childTexts(node: Node): string[] {
   return out;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Links
-
 function frontmatterLinks(result: ParseResult): LinkRef[] {
   const fm = result.frontmatter;
   if (!fm) return [];

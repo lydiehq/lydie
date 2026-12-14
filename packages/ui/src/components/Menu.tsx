@@ -46,7 +46,7 @@ export interface MenuItemProps extends AriaMenuItemProps {
 }
 
 export function MenuItem({ icon, danger, indicator = "check", ...props }: MenuItemProps) {
-  let textValue =
+  const textValue =
     props.textValue || (typeof props.children === "string" ? props.children : undefined);
   return (
     <AriaMenuItem

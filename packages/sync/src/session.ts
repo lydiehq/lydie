@@ -595,7 +595,7 @@ function toUser(raw: Record<string, unknown>): SessionUser {
   };
 }
 
-// ---- Window scope (plan §4): an immutable startup choice per window.
+// Window scope (plan §4): an immutable startup choice per window.
 
 // "local": the browser's private database or a folder; "hosted": a workspace in the core, synced
 // for one signed-in user. A window never changes scope while open: signing in, out or handing a

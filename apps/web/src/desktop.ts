@@ -141,7 +141,9 @@ async function replaceWithFolder(platform: Platform, folder: FolderRef) {
   try {
     await platform.windows.open({ scope: { kind: "local", folder }, replace: true });
   } catch (error) {
-    throw new Error(`Could not open ${folder.name}: ${toPlatformError(error).detail}`);
+    throw new Error(`Could not open ${folder.name}: ${toPlatformError(error).detail}`, {
+      cause: error,
+    });
   }
 }
 

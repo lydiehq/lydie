@@ -218,8 +218,6 @@ export function convertValue(
   }
 }
 
-// ---- Files on disk
-
 const WIKILINK = /^\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]$/;
 
 export type FileValueContext = {

@@ -44,7 +44,7 @@ async function folderSettings(
         update(await client.request("setSettings", patch));
         return current;
       } catch (error) {
-        throw new Error(toPlatformError(error).detail);
+        throw new Error(toPlatformError(error).detail, { cause: error });
       }
     },
     subscribe(listener) {

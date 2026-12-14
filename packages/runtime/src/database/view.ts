@@ -191,8 +191,6 @@ export function dateKey(v: unknown, withTime: boolean): string | null {
 
 const hasTime = (v: unknown) => typeof v === "string" && v.length > 10;
 
-// ---- Computed cells (relations, rollups, formulas)
-
 export type Computed = Map<string, Value>;
 
 // How far rollups reach: a rollup of a rollup of a rollup reads rows three relations away. Past
@@ -502,8 +500,6 @@ function readValue(row: RowDoc, p: PropertyLike, ctx: ViewContext): unknown {
   return cellValue(row, p);
 }
 
-// ---- Filters
-
 // A filter value as the number a number or uniqueId cell is compared with: unique ids may be
 // written as the property shows them ("LYD-12"). NaN matches nothing.
 export function filterNumber(p: PropertyLike, x: unknown): number {
@@ -646,8 +642,6 @@ export function matchFilter(row: RowDoc, node: FilterNode, ctx: ViewContext): bo
   }
 }
 
-// ---- Sorting and grouping
-
 export type Rank = [number, number | string];
 
 const optionIndex = (p: PropertyLike, name: unknown) => {
@@ -777,8 +771,6 @@ export function allGroupKeys(g: GroupBy, p: PropertyLike, present: Iterable<Grou
     .sort((a, b) => groupCmp(a.r, b.r, g))
     .map((x) => x.k);
 }
-
-// ---- The view
 
 // `database.templateIds`: row templates, left out of every view (rows, counts, groups) (LYD-209).
 export type ViewSpec = {
@@ -951,8 +943,6 @@ export function toViewRow(
     computed: computeCells(row, ctx),
   };
 }
-
-// ---- What SQL can compute (LYD-486)
 
 // How the SQL engines compute a rollup, or null when only `rollupValue` can. Both SQL engines
 // compile from this, so they agree on what they take.

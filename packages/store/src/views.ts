@@ -120,8 +120,6 @@ function dateKey(p: DatabaseProperty, withTime: boolean): Frag {
   return sql`(CASE WHEN typeof(${v}) = 'text' AND ${v} <> '' THEN ${cut} END)`;
 }
 
-// ---- Rollups (LYD-486)
-
 // A rollup the view filters, sorts or groups by: its plan (runtime's rollupPlan) and the column of
 // the `ru` CTE that holds its value for each row.
 type Rollup = { plan: RollupPlan; v: Frag };

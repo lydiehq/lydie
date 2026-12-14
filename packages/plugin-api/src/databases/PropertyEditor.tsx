@@ -136,8 +136,6 @@ function closeKeys(
   }
 }
 
-// ---- Text, URL, email, phone, title
-
 function TextEditor({ property, value, initialText, onChange, onClose }: PropertyEditorProps) {
   const original = value === null || value === undefined ? "" : String(value);
   // A new row's "Untitled" is a placeholder: typing replaces it.
@@ -208,8 +206,6 @@ function TextEditor({ property, value, initialText, onChange, onClose }: Propert
   );
 }
 
-// ---- Number
-
 function NumberEditor({ property, value, initialText, onChange, onClose }: PropertyEditorProps) {
   const original = typeof value === "number" ? String(value) : "";
   const [text, setText] = useState(initialText ?? original);
@@ -249,8 +245,6 @@ function NumberEditor({ property, value, initialText, onChange, onClose }: Prope
   );
 }
 
-// ---- Checkbox
-
 function CheckboxEditor({ property, value, onChange, onClose }: PropertyEditorProps) {
   return (
     <Checkbox
@@ -273,7 +267,7 @@ function CheckboxEditor({ property, value, onChange, onClose }: PropertyEditorPr
   );
 }
 
-// ---- A filterable list with keyboard selection (options, people, relations)
+// A filterable list with keyboard selection (options, people, relations)
 
 type ListItem = {
   id: string;
@@ -386,8 +380,6 @@ function PickList({
     </div>
   );
 }
-
-// ---- Select, status, multi-select
 
 function OptionsEditor({ property, value, initialText, onChange, onClose }: PropertyEditorProps) {
   const multi = property.type === "multiSelect";
@@ -515,7 +507,7 @@ function OptionsEditor({ property, value, initialText, onChange, onClose }: Prop
   );
 }
 
-// ---- Date (optional end and time)
+// Date (optional end and time)
 
 function DateEditor({ property, value, onChange, onClose }: PropertyEditorProps) {
   const ops = useOps();
@@ -649,8 +641,6 @@ const switchRow =
   "w-full flex-row-reverse justify-between rounded-md py-1 pr-1 pl-2 text-gray-900 hover:bg-gray-950/3";
 const menuRow = "w-full justify-start px-2 font-normal text-gray-900";
 
-// ---- Person
-
 function PersonEditor({ property, value, onChange, onClose }: PropertyEditorProps) {
   const members = useMembers();
   const workspace = useWorkspace();
@@ -690,7 +680,7 @@ function PersonEditor({ property, value, onChange, onClose }: PropertyEditorProp
   );
 }
 
-// ---- Files (attachment ids or URLs)
+// Files (attachment ids or URLs)
 
 function FilesEditor({ property, value, onChange, onClose }: PropertyEditorProps) {
   const backend = useBackend();
@@ -795,8 +785,6 @@ function FilesEditor({ property, value, onChange, onClose }: PropertyEditorProps
     </div>
   );
 }
-
-// ---- Relation
 
 function RelationEditor({
   property,

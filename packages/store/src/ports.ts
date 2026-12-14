@@ -348,7 +348,9 @@ function docsWrite(tx: LockContext): DocsWrite {
       const groups = new Map<string, { id: string; patch: DocPatch }[]>();
       for (const u of updates) {
         const key = Object.keys(u.patch).sort().join(",");
-        groups.set(key, [...(groups.get(key) ?? []), u]);
+        const group = groups.get(key);
+        if (group) group.push(u);
+        else groups.set(key, [u]);
       }
       for (const group of groups.values()) {
         const columns = Object.keys(group[0]!.patch) as (keyof DocPatch)[];

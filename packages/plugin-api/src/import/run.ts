@@ -223,7 +223,6 @@ export async function runImport(
     return result.stopped;
   };
 
-  // ---- Pages
   report("pages", 0);
   await backend.ops.doc.create(
     { workspaceId, id: rootId, parentId: null, title: rootTitle },
@@ -255,7 +254,7 @@ export async function runImport(
     report("pages", (done += chunk.length));
   }
 
-  // ---- Databases: all of them first, so relations can point at any of them.
+  // Databases: all of them first, so relations can point at any of them.
   report("databases", 0);
   const added = new Map<string, Map<string, { name: string; type: PropertyType }>>();
   const schemas = new Map<string, Map<string, ImportProperty>>();
@@ -346,7 +345,6 @@ export async function runImport(
     report("databases", index + 1);
   }
 
-  // ---- Bodies
   report("bodies", 0);
   let bodies = 0;
   let batch: { id: string; markdown: string }[] = [];
@@ -375,7 +373,6 @@ export async function runImport(
   }
   await flush();
 
-  // ---- Files
   report("files", 0);
   const attachmentIds = new Map<string, string>();
   for (const [index, file] of plan.files.entries()) {
@@ -401,7 +398,6 @@ export async function runImport(
     report("files", index + 1);
   }
 
-  // ---- Row values
   report("values", 0);
   let valuesDone = 0;
   const byDatabase = new Map<string, ImportPage[]>();
@@ -460,7 +456,7 @@ export async function runImport(
     }
   }
 
-  // ---- Two-way relations: connected once both sides have their values, which keeps the order of
+  // Two-way relations: connected once both sides have their values, which keeps the order of
   // each and writes every row once. A definition's are connected when it is applied.
   if (stopped()) return result;
   const sides = new Map<string, { page: ImportPage; property: ImportProperty }>();

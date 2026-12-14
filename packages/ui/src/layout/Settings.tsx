@@ -221,7 +221,7 @@ export function SettingsListItem({
   );
 }
 
-// ---- Escape: the innermost layer (a details panel) closes first, then the settings.
+// Escape: the innermost layer (a details panel) closes first, then the settings.
 
 type EscapeStack = { push(handler: () => void): () => void };
 
@@ -309,8 +309,6 @@ export function SettingsDetailsList({ children }: { children: ReactNode }) {
     </dl>
   );
 }
-
-// ---- Saving
 
 export type SettingsSaveState = {
   status: "idle" | "saving" | "saved" | "error";

@@ -386,7 +386,8 @@ export async function composeBrowser(
     signedIn: async () => (await stored).status !== "signed-out",
     resolve: (ref) => resolveWorkspace(session, ref),
   });
-  let { scope, wanted } = decision;
+  const { scope } = decision;
+  let { wanted } = decision;
   const notice = decision.notice ?? undefined;
   if (scope.kind === "hosted") {
     try {
@@ -421,7 +422,6 @@ export async function composeBrowser(
       const { SignInRequiredError } = await import("./hosted-lazy.ts");
       if (!(error instanceof SignInRequiredError)) throw error;
       wanted = scope;
-      scope = { kind: "local", workspaceId: null };
     }
   }
 

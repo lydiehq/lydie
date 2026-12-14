@@ -51,7 +51,7 @@ export async function createAgentsApi(channel: ServiceChannel): Promise<AgentsAp
     try {
       return await request;
     } catch (error) {
-      throw new Error(toPlatformError(error).detail);
+      throw new Error(toPlatformError(error).detail, { cause: error });
     }
   };
   const quiet = () => {};
