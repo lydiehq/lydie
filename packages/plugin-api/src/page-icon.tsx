@@ -25,11 +25,10 @@ import {
   setIconMarkup,
   useImageUrl,
 } from "@lydie/ui";
-import { useMemo } from "react";
 
 import { useAttachmentNamed, useAttachmentUrl } from "./attachments.ts";
+import { useDatabaseIndex, useIsDatabaseKind } from "./database-index.ts";
 import { useDocumentMark } from "./doc-marks.ts";
-import { useQuery, useWorkspace } from "./react.tsx";
 
 export const PAGE_ICON_KEY = "icon";
 export const PAGE_COVER_KEY = "cover";
@@ -301,16 +300,11 @@ export function useCoverUrl(cover: string | null, docId: string | null): string 
 
 // The workspace's database ids (one shared live query), for database icons.
 export function useDatabaseIds(enabled = true): ReadonlySet<string> {
-  const workspace = useWorkspace();
-  const { data } = useQuery(
-    "database.list",
-    enabled ? { workspaceId: workspace.workspaceId } : null,
-  );
-  return useMemo(() => new Set(data.map((d) => d.id)), [data]);
+  return useDatabaseIndex(enabled).all;
 }
 
 export function useIsDatabase(id: string | null | undefined): boolean {
-  return useDatabaseIds(Boolean(id)).has(id ?? "");
+  return useIsDatabaseKind(id, "any");
 }
 
 // A page icon (emoji, a set's icon or a doodle) when set; otherwise a page with lines of text, a shorter page with another
