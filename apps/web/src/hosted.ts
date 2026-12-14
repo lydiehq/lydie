@@ -9,6 +9,7 @@ import type {
   CollabApi,
   CollabSession,
   HandoffApi,
+  HandoffOutcome,
   HandoffPlanHandle,
   HostedApiError,
   LocalWorkspaceSummary,
@@ -36,6 +37,7 @@ import type {
 } from "@lydie/sync";
 
 import { version } from "../package.json";
+import { handoffPlans } from "./handoff-plans.ts";
 import { reloadAllTabs } from "./reload-tabs.ts";
 import { rememberWelcome } from "./welcome.ts";
 
@@ -428,7 +430,7 @@ export function createHandoff(options: {
   changedSince: NonNullable<HandoffApi["changedSince"]>;
   discard: NonNullable<HandoffApi["discard"]>;
 }): HandoffApi {
-  const plans = new WeakMap<HandoffPlanHandle, HandoffPlan>();
+  const plans = handoffPlans<HandoffPlan, HandoffOutcome>();
   return {
     changedSince: options.changedSince,
     discard: options.discard,
@@ -453,41 +455,40 @@ export function createHandoff(options: {
           { bodies: true },
         );
         const handle: HandoffPlanHandle = { summary: plan.summary, target };
-        plans.set(handle, plan);
+        plans.add(handle, plan);
         return handle;
       } catch (error) {
         throw toHostedError(error);
       }
     },
-    async run(handle, runOptions = {}) {
-      const plan = plans.get(handle);
-      if (!plan) throw new Error("Unknown hand-off plan");
-      try {
-        const { markdownToYjs, runHandoff } = await import("./hosted-lazy.ts");
-        const result = await runHandoff(plan, {
-          bodies: { toYjs: markdownToYjs },
-          storage: localKv,
-          ...(runOptions.onProgress ? { onProgress: runOptions.onProgress } : {}),
-          ...(runOptions.signal ? { signal: runOptions.signal } : {}),
-        });
-        return {
-          ok: result.ok,
-          applied: result.applied,
-          duplicates: result.duplicates,
-          rejected: result.rejected.map((r) => ({
-            operationId: r.operationId,
-            operation: r.operation,
-            reason: r.reason,
-            rejectedAt: r.rejectedAt,
-          })),
-          bodies: result.bodies,
-          attachments: result.attachments,
-          renamed: result.renamed,
-        };
-      } catch (error) {
-        throw toHostedError(error);
-      }
-    },
+    run: (handle, runOptions = {}) =>
+      plans.run(handle, async (plan) => {
+        try {
+          const { markdownToYjs, runHandoff } = await import("./hosted-lazy.ts");
+          const result = await runHandoff(plan, {
+            bodies: { toYjs: markdownToYjs },
+            storage: localKv,
+            ...(runOptions.onProgress ? { onProgress: runOptions.onProgress } : {}),
+            ...(runOptions.signal ? { signal: runOptions.signal } : {}),
+          });
+          return {
+            ok: result.ok,
+            applied: result.applied,
+            duplicates: result.duplicates,
+            rejected: result.rejected.map((r) => ({
+              operationId: r.operationId,
+              operation: r.operation,
+              reason: r.reason,
+              rejectedAt: r.rejectedAt,
+            })),
+            bodies: result.bodies,
+            attachments: result.attachments,
+            renamed: result.renamed,
+          };
+        } catch (error) {
+          throw toHostedError(error);
+        }
+      }),
   };
 }
 
