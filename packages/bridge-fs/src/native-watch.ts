@@ -110,8 +110,8 @@ export function createNativeWatch(
   const delays = options.retryDelays ?? RETRY_DELAYS;
 
   // After an error the library may have ended the subscription (it does for a failed backend), so
-  // a new one replaces it. The error reaches `listener` once the new one listens, so the rescan
-  // it asks for covers what changed meanwhile.
+  // a new one replaces it. The error reaches `listener` at once, and again once the new one
+  // listens, so a rescan also covers what changed in between.
   return async function watch(
     dir: string,
     ignore: string[],
@@ -133,6 +133,7 @@ export function createNativeWatch(
           return;
         }
         generation++;
+        listener(error, []);
         retry(error);
       };
 

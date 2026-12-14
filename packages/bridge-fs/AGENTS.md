@@ -196,8 +196,9 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   @parcel/watcher's `windows` backend there, so it never probes for Watchman, and keeps a folder's
   subscription until the process ends: ending one can crash it (parcel-bundler/watcher#262). Never
   call the library's `unsubscribe` directly. After the library reports an error (it may have
-  ended the subscription), the watcher subscribes again, backing off to one try every 30 s while
-  that fails, and then passes the error on, which asks the bridge for a rescan.
+  ended the subscription), the watcher passes the error on, which asks the bridge for a rescan,
+  and subscribes again, backing off to one try every 30 s while that fails. Once it listens again
+  it passes the error on once more, so a rescan covers what changed in between.
 
 ## Databases (`databases.ts`)
 
