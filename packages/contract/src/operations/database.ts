@@ -52,8 +52,6 @@ const write = {
   emits: ["database.changed"] as const,
 };
 
-// ---- Databases
-
 export const databaseCreate = defineOperation({
   id: "database.create",
   summary: "Create a database",
@@ -257,8 +255,6 @@ export const databaseQuery = defineQuery({
   cli: { command: ["db", "query"], args: ["databaseId"] },
 });
 
-// ---- Properties
-
 export const databaseAddProperty = defineOperation({
   id: "database.addProperty",
   summary: "Add a database property",
@@ -397,8 +393,6 @@ export const databaseRestoreProperty = defineOperation({
   cli: { command: ["db", "prop", "restore"], args: ["id"] },
 });
 
-// ---- Select, multi-select and status options
-
 const OptionInput = SelectOption.extend({ id: Uuid.optional() });
 
 export const databaseAddOption = defineOperation({
@@ -469,8 +463,6 @@ export const databaseDeleteOption = defineOperation({
   mcp: { none: "change_database_schema sets a property's options." },
   cli: { command: ["db", "option", "rm"], args: ["propertyId", "optionId"] },
 });
-
-// ---- Views
 
 export const databaseCreateView = defineOperation({
   id: "database.createView",
@@ -584,7 +576,7 @@ export const databaseRestoreView = defineOperation({
   cli: { command: ["db", "view", "restore"], args: ["id"] },
 });
 
-// ---- Rows (rows are documents; these run doc.* operations and database.setValues)
+// Rows (rows are documents; these run doc.* operations and database.setValues)
 
 // Values by property id. Each type's encoding is in the docs (`docs` of @lydie/contract,
 // "Database values"); relation values are document ids, person values user ids.
@@ -773,7 +765,7 @@ export const databaseRestoreRows = defineOperation({
   cli: { command: ["db", "row", "restore"], args: ["databaseId"] },
 });
 
-// ---- Agent-level tools: each runs the fine-grained operations above in one step (composite), so
+// Agent-level tools: each runs the fine-grained operations above in one step (composite), so
 // undo, history and events are theirs. Properties and views are named by id, key or name.
 
 const PropertyRef = PropertyReference;

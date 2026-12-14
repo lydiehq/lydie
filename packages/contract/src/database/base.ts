@@ -151,8 +151,6 @@ export function baseMembership(filters: unknown): { folder: string | null; rest:
   return { folder, rest: conjuncts.length > 0 ? { and: conjuncts } : null };
 }
 
-// ---- Writing
-
 export function toBaseObject(def: BaseDefinition, options: ToBaseOptions = {}): Obj {
   const mapping: FilterMapping = {
     properties: refProperties(def.properties),
@@ -328,8 +326,6 @@ export function effectiveColumns(
     ...properties.filter((p) => !seen.has(p.id)).map((p) => ({ propertyId: p.id, visible: true })),
   ];
 }
-
-// ---- Reading
 
 const OBSIDIAN_TYPES: Record<string, PropertyType> = {
   text: "text",

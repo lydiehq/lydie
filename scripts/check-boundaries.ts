@@ -316,7 +316,7 @@ function listWorkspacePackages(clientRoot: string): PackageInfo[] {
   const out: PackageInfo[] = [];
   for (const [group, kind] of groups) {
     const base = join(clientRoot, group);
-    let entries: string[] = [];
+    let entries: string[];
     try {
       entries = readdirSync(base);
     } catch {

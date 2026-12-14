@@ -328,27 +328,21 @@ function wikiInner(node: Node, inTable: boolean): string {
   return out;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Lines inside paragraphs and setext headings
-
 function escapeLineStarts(lines: string[]): string[] {
   return lines.map((line, i) => {
     let m: RegExpExecArray | null;
-    if ((m = /^(#{1,6})(?=[ \t]|$)/.exec(line))) return "\\" + line;
-    if (/^>/.test(line)) return "\\" + line;
+    if (/^#{1,6}(?=[ \t]|$)/.test(line)) return "\\" + line;
+    if (line.startsWith(">")) return "\\" + line;
     if (/^[-+*](?=[ \t]|$)/.test(line)) return "\\" + line;
     if ((m = /^(\d{1,9})([.)])(?=[ \t]|$)/.exec(line)))
       return `${m[1]}\\${line.slice(m[1]!.length)}`;
     if (/^([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(line)) return "\\" + line;
     if (i > 0 && /^(?:=+|-+)[ \t]*$/.test(line)) return "\\" + line;
     if (/^`{3,}[^`]*$/.test(line) || /^(?:~~~|:::|\$\$)/.test(line)) return "\\" + line;
-    if (/^\+/.test(line) && /^\+(?=[ \t]|$)/.test(line)) return "\\" + line;
+    if (/^\+(?=[ \t]|$)/.test(line)) return "\\" + line;
     return line;
   });
 }
-
-// ---------------------------------------------------------------------------------------------
-// Inline content
 
 const ASCII_PUNCT = /[!-/:-@[-`{-~]/;
 

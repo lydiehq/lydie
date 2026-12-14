@@ -124,8 +124,6 @@ export const ROLLUP_FUNCTIONS = [
 export const RollupFunction = z.enum(ROLLUP_FUNCTIONS).meta({ id: "RollupFunction" });
 export type RollupFunction = z.infer<typeof RollupFunction>;
 
-// ---- Filters
-
 export const FILTER_OPS = [
   "eq",
   "neq",
@@ -251,7 +249,7 @@ export const RollupConfig = z
   .meta({ id: "RollupConfig" });
 export type RollupConfig = z.infer<typeof RollupConfig>;
 
-// ---- Automations and buttons
+// Automations and buttons
 //
 // Rules a collection keeps: when a page is added or a value changes (automations), or when a
 // button is pressed, do these actions. An action is carried out as the operations it stands for
@@ -421,8 +419,6 @@ export const DatabaseProperty = z
   })
   .meta({ id: "DatabaseProperty" });
 export type DatabaseProperty = z.infer<typeof DatabaseProperty>;
-
-// ---- Views
 
 export const VIEW_TYPES = ["table", "board", "list", "calendar", "chart"] as const;
 export const ViewType = z.enum(VIEW_TYPES).meta({ id: "ViewType" });
@@ -769,8 +765,6 @@ export const DefinitionInput = z.object({
   views: z.array(ViewInput),
 });
 export type DefinitionInput = z.infer<typeof DefinitionInput>;
-
-// ---- Query results
 
 // A cell of a computed column for one row: relation targets with titles, rollup and formula
 // results. Stored values are read from `row.properties[property.key]`.

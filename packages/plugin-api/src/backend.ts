@@ -38,8 +38,6 @@ import type {
   WorkspaceRow,
 } from "@lydie/contract";
 
-// ---- Operations
-
 export type OperationOptions = {
   // Undo stack to record on (the active tab's scope, see `historyScope`). Default "default".
   scope?: string;
@@ -75,8 +73,6 @@ export type BackendOps = {
 
 // Inside `transaction`, run operations through the `ops` it receives.
 export type TransactionOps = BackendOps;
-
-// ---- Live queries
 
 export type DocWithBody = { document: Document; body: DocumentBody | null };
 
@@ -164,7 +160,7 @@ export type LiveQueries = {
   "doc.publicAccess": { params: { id: string }; row: PublicAccess };
 };
 
-// ---- Databases (shapes of @lydie/store's view queries)
+// Databases (shapes of @lydie/store's view queries)
 
 export type DatabaseSummaryRow = Database & { title: string; parentId: string | null };
 
@@ -207,7 +203,7 @@ export type LiveHandle<T> = {
   subscribe: (listener: () => void) => () => void;
 };
 
-// ---- History (the operation undo stack; editor text keeps its own)
+// History (the operation undo stack; editor text keeps its own)
 
 export type HistoryState = {
   canUndo: boolean;
@@ -228,8 +224,6 @@ export type BackendHistory = {
   // Called with the scope whose stacks changed.
   subscribe(listener: (scope: string) => void): () => void;
 };
-
-// ---- Status
 
 export type SyncState =
   | "local-only"
@@ -265,8 +259,6 @@ export type BackendStatus = {
   awaitingFirstSync?: boolean;
 };
 
-// ---- Attachments
-
 export type AddAttachmentInput = {
   workspaceId: string;
   documentId?: string | null;
@@ -290,14 +282,14 @@ export type BackendAttachments = {
   remoteImageUrl?(url: string): Promise<string | null>;
 };
 
-// ---- Layout persistence (the reducer runs in the renderer; only load/save cross processes)
+// Layout persistence (the reducer runs in the renderer; only load/save cross processes)
 
 export type BackendLayouts = {
   load(id: string): Promise<unknown>;
   save(id: string, layout: unknown): Promise<void>;
 };
 
-// ---- Open documents (a folder vault: the file bridge's editing sessions)
+// Open documents (a folder vault: the file bridge's editing sessions)
 
 // Both versions of a file were kept: the editor's went to `conflictPath` (document `conflictId`).
 export type FileConflictInfo = {
@@ -355,8 +347,6 @@ export type BackendDocuments = {
   // The user dealt with a conflict: clear its flag.
   resolveConflict(id: string): Promise<void>;
 };
-
-// ---- The backend
 
 // What cannot change while the window is open. What can (the workspace's name, picture and
 // address) is the `workspace.get` row: `useWorkspaceDetails`.

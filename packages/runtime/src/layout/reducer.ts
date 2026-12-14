@@ -104,8 +104,6 @@ export function fillEmptyWindows(layout: Layout, newId: () => string): Layout {
   return changed ? { ...layout, windows } : layout;
 }
 
-// ---- Lookup
-
 export type TabLocation = { window: LayoutWindow; group: TabGroup; tab: Tab; index: number };
 
 export function* groupsOf(node: LayoutNode): Generator<TabGroup> {
@@ -137,8 +135,6 @@ export function activeGroup(layout: Layout): TabGroup {
   const window = layout.windows.find((w) => w.id === layout.activeWindowId) ?? layout.windows[0]!;
   return findGroup(layout, window.activeGroupId)?.group ?? groupsOf(window.root).next().value!;
 }
-
-// ---- Tree editing with structural sharing
 
 function mapNode(node: LayoutNode, fn: (node: LayoutNode) => LayoutNode): LayoutNode {
   const mapped = fn(node);
@@ -327,8 +323,6 @@ function splitBeside(
     return { ...w, root: replace(w.root) };
   });
 }
-
-// ---- The reducer
 
 export function reduceLayout(layout: Layout, action: LayoutAction, newId: () => string): Layout {
   return normalize(apply(layout, action, newId), newId);
@@ -629,8 +623,6 @@ function resized(split: LayoutSplit, sizes: readonly number[]): number[] | null 
   out = out.map((s) => s / clampedTotal);
   return out;
 }
-
-// ---- Invariants
 
 // Returns what is wrong with a layout; empty when it is valid. The reducer keeps these true; the
 // controller checks restored layouts with it.
