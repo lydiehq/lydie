@@ -10,6 +10,7 @@ import { AddRegular, buttonStyles, TextField } from "@lydie/plugin-api/ui";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
 
+import { useDragState } from "./drag-state.ts";
 import { notifyError } from "./notify.ts";
 import { fitTabs } from "./tabs-model.ts";
 import { AnchoredPopover, MenuButtonItem, PanelSection, PopoverButton } from "./ui.tsx";
@@ -55,7 +56,7 @@ export function ViewTabs({
   // The open menu and the name typed in it, saved as the menu closes.
   const [menu, setMenu] = useState<{ id: string; name: string } | null>(null);
   const menuAnchor = useRef<HTMLElement | null>(null);
-  const [dropBefore, setDropBefore] = useState<string | null>(null);
+  const [dropBefore, setDropBefore] = useDragState<string>();
   const databaseId = definition.database.id;
   const fail = (title: string) => notifyError(app, title);
 

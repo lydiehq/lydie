@@ -46,7 +46,8 @@ import {
   measureProperty,
 } from "./chart/chart-model.ts";
 import { useDraft, useViewContext } from "./context.tsx";
-import { useFilterUi } from "./filter-ui.tsx";
+import { useDragState } from "./drag-state.ts";
+import { FILTER_MENU, useFilterUi } from "./filter-ui.tsx";
 import { groupEntries, moveGroup, showGroup, withOrder } from "./group-order.ts";
 import { NewButton } from "./NewButton.tsx";
 import { PopoverButton } from "./ui.tsx";
@@ -92,8 +93,8 @@ export function Toolbar({
           </>
         }
         size={narrow ? "icon-sm" : "sm"}
-        isOpen={ui.menuOpen}
-        onOpenChange={ui.setMenuOpen}
+        isOpen={ui.open.kind === "menu"}
+        onOpenChange={(open) => (open ? ui.show(FILTER_MENU) : ui.hide(FILTER_MENU))}
       >
         {(close) => <FilterMenu close={close} />}
       </PopoverButton>
@@ -497,7 +498,7 @@ function GroupOrderList({
 }) {
   const order = value.order ?? [];
   const entries = groupEntries(value, automatic);
-  const [over, setOver] = useState<string | null>(null);
+  const [over, setOver] = useDragState<string>();
   const set = (next: GroupKey[]) => onChange(withOrder(value, next));
   return (
     <div className="-mx-2 flex flex-col">
@@ -599,7 +600,7 @@ const COLUMN_MIME = "application/x-lydie-db-column";
 function PropertiesMenu() {
   const { definition, view, updateView } = useViewContext();
   const columns = allColumns(definition, view);
-  const [over, setOver] = useState<string | null>(null);
+  const [over, setOver] = useDragState<string>();
   const drop = (event: DragEvent, beforeId: string | null) => {
     const id = event.dataTransfer.getData(COLUMN_MIME);
     setOver(null);
