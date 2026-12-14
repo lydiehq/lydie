@@ -304,9 +304,8 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
   JavaScript (`element.animate`, `requestAnimationFrame`, `motion`) asks `prefersReducedMotion()` or
   `useReducedMotion()`, and a gliding scroll takes `behavior: smoothScroll()`; never the media query
   alone or `motion/react`'s hook, which miss the setting.
-- **Autosize** (`src/autosize.ts`): `useAutosize(ref, value, max?)` grows a one-row textarea to its
-  text, and again when its width changes (a panel resized or sized after it mounts), so a
-  textarea that grows never measures its own height by hand.
+- **Growing textareas**: a textarea that grows with its text takes `[field-sizing:content]` (with a
+  `max-h-*` and `overflow-y-auto` where it should stop), never a script that measures its height.
 - **State** (`src/state.ts`): `useAsyncAction(fn)` → `{ run, pending, error, reset }`: `run`
   resolves `undefined` without calling `fn` while a run is pending (two calls in one tick
   included) or when it fails, records the error, calls the latest `fn` and sets no state after
