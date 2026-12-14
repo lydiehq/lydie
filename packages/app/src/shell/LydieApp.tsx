@@ -22,9 +22,6 @@ import { Toasts } from "./Toasts.tsx";
 
 type Props = {
   host: Host;
-  // Bottom of the sidebar, e.g. the account entry point ("Sign in to Lydie Cloud" or the sync
-  // state).
-  sidebarFooter?: ReactNode;
   // Under the content cards, for states that need the person (a session that ended, lost access).
   banner?: ReactNode;
   // The app fills a box on a page that is not its own instead of the window: what is fixed to the
@@ -62,7 +59,7 @@ function useMediaQuery(query: string): boolean {
 // background over a content card, and the right panel as a card of its own. Sidebar and right
 // panel resize and collapse elastically (use-elastic-panel.ts). Owns window-wide keyboard handling
 // (commands, global undo).
-export function LydieApp({ host, sidebarFooter, banner, framed = false }: Props) {
+export function LydieApp({ host, banner, framed = false }: Props) {
   const shell = useSyncExternalStore(host.shell.subscribe, host.shell.get);
   const narrow = useMediaQuery(NARROW);
   const noHover = useMediaQuery(NO_HOVER);
@@ -299,7 +296,7 @@ export function LydieApp({ host, sidebarFooter, banner, framed = false }: Props)
                     )}
                     style={peeking ? { top: topRow + 5, width: shell.sidebarWidth } : undefined}
                   >
-                    <Sidebar footer={sidebarFooter} />
+                    <Sidebar />
                   </div>
                 </div>
               </div>

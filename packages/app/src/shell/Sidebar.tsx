@@ -27,11 +27,6 @@ import { useHostInternal } from "./context.ts";
 import { dragStyle, TOP_ROW_HEIGHT, topRowPad, useTitleBarInset } from "./title-bar.ts";
 import { WorkspaceMenu } from "./WorkspaceMenu.tsx";
 
-type Props = {
-  // Rendered at the bottom (e.g. the app's account entry point: "Sign in to Lydie Cloud").
-  footer?: ReactNode;
-};
-
 // A row that runs a command, laid out as the plugins' own rows (Home, Trash), with the command's
 // shortcut at its end (Search shows ⌘K).
 function ActionRow({
@@ -144,7 +139,7 @@ function groupRows<T extends { title?: string; fill?: boolean }>(sections: T[]):
   return groups;
 }
 
-export function Sidebar({ footer }: Props) {
+export function Sidebar() {
   const host = useHostInternal();
   const inset = useTitleBarInset(host.platform);
   const contributed = useContributions("sidebar");
@@ -272,7 +267,6 @@ export function Sidebar({ footer }: Props) {
       </div>
       <BetaNotice />
       <div className="flex shrink-0 flex-col gap-1 px-3 py-2">
-        {footer}
         {/* One row of icons, lined up with the sidebar's own (the sync state is an icon too, its
             label in a tooltip). Wraps rather than squeezing: on a narrow sidebar the right-hand
             status items take a line of their own, still on the right. */}

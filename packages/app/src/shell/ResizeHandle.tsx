@@ -16,7 +16,6 @@ type Props = {
   onStep?: (delta: number) => void;
   onReset?: () => void;
   value?: number;
-  className?: string;
 };
 
 // A focusable separator that resizes by pointer drag or arrow keys (WAI-ARIA window splitter).
@@ -29,7 +28,6 @@ export function ResizeHandle({
   onStep,
   onReset,
   value,
-  className,
 }: Props) {
   const start = useRef<number | null>(null);
   const frame = useRef<number | null>(null);
@@ -98,7 +96,6 @@ export function ResizeHandle({
         "group relative z-10 shrink-0 outline-none",
         // The gap between two panes' cards.
         orientation === "vertical" ? "w-1.5 cursor-col-resize" : "h-1.5 cursor-row-resize",
-        className,
       )}
     >
       <div
