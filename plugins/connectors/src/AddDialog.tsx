@@ -57,7 +57,6 @@ export function AddDialog({ close, props }: { close: () => void; props: unknown 
     const id = ++latest.current;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      setSearch({ state: "searching", query: q });
       source.search!(q, settings, sourceContext(app, source, controller.signal)).then(
         (items) => id === latest.current && setSearch({ state: "done", query: q, items }),
         (error: unknown) =>
@@ -73,8 +72,14 @@ export function AddDialog({ close, props }: { close: () => void; props: unknown 
   }, [app, query, settings, source]);
 
   if (!source) return null;
-  // An emptied field shows the start again, whatever the last search found.
-  const shown: Search = query.trim() ? search : { state: "idle" };
+  // An emptied field shows the start again, whatever the last search found; a changed one is
+  // searching from the first keystroke, not showing the results of what it said before.
+  const q = query.trim();
+  const shown: Search = !q
+    ? { state: "idle" }
+    : search.state !== "idle" && search.query === q
+      ? search
+      : { state: "searching", query: q };
 
   // A promise chain, not try/finally: the React Compiler skips components with try blocks.
   const add = (item: SourceItem) => {
