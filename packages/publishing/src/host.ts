@@ -5,6 +5,7 @@ import type { Blob, Clock, Ids } from "@lydie/runtime";
 import type {
   Connection,
   ItemPatch,
+  ItemState,
   NewItem,
   Publication,
   PublicationItem,
@@ -39,6 +40,9 @@ export type RunFinish = {
   error: Record<string, unknown> | null;
   steps: readonly RunStep[];
   at: string;
+  // When the run read the documents: edits made after it are the next run's. Null when it
+  // stopped before reading them.
+  readAt: string | null;
 };
 
 export type RunRetry = {
@@ -68,19 +72,25 @@ export type NewDocument = {
 };
 
 export type PublishingHost = {
+  // Run statuses move only as `runTransitions` allows. `saveSteps`, `finish` and `retry` apply
+  // only while the run is running under the claim that handed out `run` (its `attempt`, the
+  // lease); otherwise they change nothing and return false: the run was claimed again, cancelled
+  // or finished by someone else.
   runs: {
-    // Atomic: a queued or running run becomes running with attempt + 1, error cleared, startedAt
-    // kept if set. A run whose publication is gone becomes cancelled, and null is returned; a
-    // missing or finished run also returns null. Runs of one publication never execute at the
-    // same time: that is the host's scheduler's job, not claim's.
+    // Atomic: a queued run whose runAt has come, or a running run (its worker stopped), becomes
+    // running with attempt + 1, error cleared, startedAt kept if set. A run whose publication or
+    // workspace is gone becomes cancelled, and null is returned; a missing, finished or not yet
+    // due run also returns null. Runs of one publication never execute at the same time: that is
+    // the host's scheduler's job, not claim's.
     claim(runId: string): Promise<{ run: Run; publication: Publication } | null>;
-    saveSteps(runId: string, steps: readonly RunStep[]): Promise<void>;
+    saveSteps(run: Run, steps: readonly RunStep[]): Promise<boolean>;
     // Atomic: the run's end (status, summary, error, steps, finishedAt = at), the publication's
-    // lastRunAt and its activity record, which a run gets once (a retry does not finish).
-    finish(input: RunFinish): Promise<void>;
+    // lastRunAt (readAt, or at without it) and its activity record, which a run gets once (a
+    // retry does not finish).
+    finish(input: RunFinish): Promise<boolean>;
     // Atomic: the run back to queued at `retryAt` with these steps and error, and the request to
     // execute it then.
-    retry(input: RunRetry): Promise<void>;
+    retry(input: RunRetry): Promise<boolean>;
   };
 
   connector(id: string): AnyConnector | null;
@@ -91,8 +101,10 @@ export type PublishingHost = {
     // The only way to the secrets. Refreshes an OAuth token about to expire first, and keeps the
     // new one.
     credentials(connection: Connection, connector: AnyConnector): Promise<Credentials>;
+    // Only while the connection still has the credentials this run used: a status found with
+    // older credentials says nothing about the ones it has now.
     setStatus(
-      id: string,
+      connection: Connection,
       status: { status: "active" } | { status: "error"; lastError: string },
     ): Promise<void>;
     // The context a connector runs with: the guarded fetch with the connection's throttle,
@@ -141,11 +153,16 @@ export type PublishingHost = {
     // calls return the same row.
     ensure(publication: Publication, documentId: string): Promise<PublicationItem>;
     insert(item: NewItem): Promise<void>;
-    // Durable when it resolves (the publish markers rely on it). Stamps updatedAt.
-    update(id: string, patch: ItemPatch): Promise<void>;
-    // Several updates, durable together when it resolves. Without it: update() one by one.
-    updateMany?(updates: ReadonlyArray<{ id: string; patch: ItemPatch }>): Promise<void>;
-    // Items still draft, scheduled or publishing become failed with this error.
+    // Durable when it resolves (the publish markers rely on it). Stamps updatedAt. A compare and
+    // set: only while the item's state is one of `from` (any, without it), and a patch with a
+    // state only where `canMoveItem` allows it. Returns whether it wrote.
+    update(id: string, patch: ItemPatch, from?: readonly ItemState[]): Promise<boolean>;
+    // Several updates, durable together when it resolves, each as update() would. Without it:
+    // update() one by one.
+    updateMany?(
+      updates: ReadonlyArray<{ id: string; patch: ItemPatch; from?: readonly ItemState[] }>,
+    ): Promise<boolean[]>;
+    // Items still in an `openItemStates` state become failed with this error.
     failOpen(publicationId: string, error: Record<string, unknown>): Promise<void>;
   };
 
