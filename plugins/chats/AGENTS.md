@@ -34,7 +34,7 @@ can run. Keep what the entry imports small.
 - **The home page leads with the box** (`Start.tsx`, a `home` contribution where agents can
   run): "What should Claude Code do in your notes?" and the box, with the home page's "Jump back
   in" under it. Nothing exists until something is said: the first message makes the chat
-  (`create`, with the model last picked for that agent), sends it, and the tab becomes the chat
+  (`create`, with the model last picked for that agent), sends it (`startChat`: a retry after a failed send reuses the chat it made; the ask box does the same), and the tab becomes the chat
   with the box gliding down to where a chat's box is (`GlideBox` from @lydie/ui: the two boxes share a
   `glideId` per tab, `boxGlideId`, and differ in `place`, so motion hands the one over to the
   other as a layout animation; the chat's scroller is a `GlideScroller`). "New chat" (`chats.new`,
