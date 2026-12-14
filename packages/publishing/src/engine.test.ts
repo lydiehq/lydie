@@ -4,6 +4,7 @@ import {
   type AnyConnector,
   type Capabilities,
   ConnectorError,
+  type Credentials,
   type PublishItem,
   type RemoteState,
   type Session,
@@ -25,6 +26,8 @@ function fakeDestination(options: FakeOptions = {}) {
   const publishes: string[][] = [];
   const proposals: PublishItem[] = [];
   const failures = { open: [] as Error[], publish: [] as Error[] };
+  // Documents whose writes are made but left out of publish()'s results.
+  const unconfirmed = new Set<string>();
   const capabilities: Capabilities = {
     format: "markdown",
     remoteState: true,
@@ -50,15 +53,18 @@ function fakeDestination(options: FakeOptions = {}) {
       publishes.push(items.map((i) => i.externalId ?? i.rendered.key));
       const failure = failures.publish.shift();
       if (failure) throw failure;
-      return items.map((item) => {
+      return items.flatMap((item) => {
         const externalId = item.externalId ?? item.rendered.key;
         files.set(externalId, item.rendered.content);
-        return {
-          documentId: item.documentId,
-          externalId,
-          url: `https://dest.test/${externalId}`,
-          remoteHash: hash(item.rendered.content),
-        };
+        if (unconfirmed.has(item.documentId)) return [];
+        return [
+          {
+            documentId: item.documentId,
+            externalId,
+            url: `https://dest.test/${externalId}`,
+            remoteHash: hash(item.rendered.content),
+          },
+        ];
       });
     },
     async unpublish(items) {
@@ -117,7 +123,7 @@ function fakeDestination(options: FakeOptions = {}) {
       return session;
     },
   };
-  return { connector, files, publishes, proposals, failures };
+  return { connector, files, publishes, proposals, failures, unconfirmed };
 }
 
 function setup(options: FakeOptions & { includeSubpages?: boolean; maxAttempts?: number } = {}) {
@@ -227,6 +233,7 @@ function setup(options: FakeOptions & { includeSubpages?: boolean; maxAttempts?:
     doc,
     edit,
     run,
+    queue,
     execute,
     resolve,
     item,
@@ -294,7 +301,7 @@ describe("publishing", () => {
       t.edit("a", "Hi again.");
       // What a host does when it queues a run for later (auto-publish delay, scheduledAt).
       for (const item of t.state.items.values()) {
-        t.state.items.set(item.id, { ...item, state: "scheduled" });
+        if (item.state === "draft") t.state.items.set(item.id, { ...item, state: "scheduled" });
       }
 
       const { run } = await t.run("publish", {}, "auto");
@@ -332,6 +339,7 @@ describe("publishing", () => {
     expect(t.item("root").pendingHash).not.toBeNull();
     expect(first.run.status).toBe("queued");
 
+    t.advance(1_000);
     const second = await t.execute(first.run.id);
     expect(second.outcome).toEqual({ status: "succeeded" });
     expect(names(second.run).slice(-3)).toEqual(["open", "adopt", "in_sync"]);
@@ -358,6 +366,7 @@ describe("publishing", () => {
     const first = await t.run();
     t.edit("root", "Welcome back.");
 
+    t.advance(1_000);
     await t.execute(first.run.id);
     expect(t.dest.publishes).toEqual([["home.md"], ["home.md"]]);
     expect([...t.dest.files.keys()]).toEqual(["home.md"]);
@@ -612,9 +621,11 @@ describe("failures", () => {
     });
     expect(t.state.queue).toEqual([{ runId: first.run.id, runAt: "2026-11-24T10:00:30.000Z" }]);
 
+    t.advance(30_000);
     const second = await t.execute(first.run.id);
-    expect(second.outcome.retryAt).toEqual(new Date("2026-11-24T10:00:02.000Z"));
+    expect(second.outcome.retryAt).toEqual(new Date("2026-11-24T10:00:32.000Z"));
     expect(second.run.attempt).toBe(2);
+    t.advance(2_000);
 
     t.state.items.set("i1", {
       ...(await t.host.items.ensure(t.state.publications.get("p1")!, "root")),
@@ -763,5 +774,213 @@ describe("assets", () => {
     await t.run();
     expect(t.dest.files.get("trip.md")).toBe("# Trip\n\nhttps://cdn.test/att-a");
     expect(t.dest.files.get("recipe.md")).toBe("# Recipe\n\nhttps://cdn.test/att-b");
+  });
+});
+
+// A promise the test settles.
+function gate<T = void>() {
+  let open!: (value: T) => void;
+  const opened = new Promise<T>((resolve) => (open = resolve));
+  return { opened, open };
+}
+
+describe("run lifecycle", () => {
+  test("a run claimed again ends once: the earlier claim's end is ignored", async () => {
+    const t = setup({ includeSubpages: false });
+    const credentials = t.host.connections.credentials.bind(t.host.connections);
+    const held = gate();
+    let calls = 0;
+    t.host.connections.credentials = async (connection, connector): Promise<Credentials> => {
+      if (++calls === 1) await held.opened;
+      return credentials(connection, connector);
+    };
+    const runId = t.queue("publish", {}, "manual");
+
+    const stale = runPublication(t.host, runId);
+    await Bun.sleep(0);
+    const current = await t.execute(runId);
+    expect(current.outcome).toEqual({ status: "succeeded" });
+    expect(current.run.attempt).toBe(2);
+    held.open();
+
+    expect(await stale).toEqual({ status: "skipped" });
+    expect(t.state.runs.get(runId)).toMatchObject({ status: "succeeded", attempt: 2 });
+    expect(t.state.finished).toHaveLength(1);
+  });
+
+  test("a run that fails for good after it was claimed again leaves the items alone", async () => {
+    const t = setup({ includeSubpages: false, maxAttempts: 1 });
+    const credentials = t.host.connections.credentials.bind(t.host.connections);
+    const held = gate();
+    let calls = 0;
+    t.host.connections.credentials = async (connection, connector): Promise<Credentials> => {
+      if (++calls === 1) {
+        await held.opened;
+        throw new ConnectorError("network", "Unreachable");
+      }
+      return credentials(connection, connector);
+    };
+    const runId = t.queue("publish", {}, "manual");
+    const stale = runPublication(t.host, runId);
+    await Bun.sleep(0);
+    await t.execute(runId);
+    held.open();
+
+    expect(await stale).toEqual({ status: "skipped" });
+    expect(t.item("root").state).toBe("published");
+    expect(t.state.runs.get(runId)!.status).toBe("succeeded");
+  });
+
+  test("a retried run is not claimed before its time", async () => {
+    const t = setup({ includeSubpages: false });
+    t.dest.failures.open.push(new ConnectorError("network", "Unreachable"));
+    const first = await t.run();
+    expect(first.outcome.status).toBe("retry");
+
+    const early = await t.execute(first.run.id);
+    expect(early.outcome).toEqual({ status: "skipped" });
+    expect(early.run).toMatchObject({ status: "queued", attempt: 1 });
+
+    t.advance(1_000);
+    expect((await t.execute(first.run.id)).outcome).toEqual({ status: "succeeded" });
+  });
+
+  test("a run cancelled while it runs is not queued again", async () => {
+    const t = setup({ includeSubpages: false });
+    const credentials = t.host.connections.credentials.bind(t.host.connections);
+    const held = gate();
+    t.host.connections.credentials = async (connection, connector) => {
+      await held.opened;
+      return credentials(connection, connector);
+    };
+    t.dest.failures.open.push(new ConnectorError("network", "Unreachable"));
+    const runId = t.queue("publish", {}, "manual");
+    const running = runPublication(t.host, runId);
+    await Bun.sleep(0);
+    const run = t.state.runs.get(runId)!;
+    t.state.runs.set(runId, { ...run, status: "cancelled" });
+    held.open();
+
+    expect(await running).toEqual({ status: "skipped" });
+    expect(t.state.runs.get(runId)!.status).toBe("cancelled");
+    expect(t.state.queue).toEqual([]);
+  });
+
+  test("a status found with credentials replaced since is not recorded", async () => {
+    const t = setup({ includeSubpages: false });
+    const connection = t.state.connections.get("c1")!;
+    t.state.connections.set("c1", { ...connection, status: "error", lastError: "Bad token" });
+    const credentials = t.host.connections.credentials.bind(t.host.connections);
+    t.host.connections.credentials = async (c, connector) => {
+      const used = await credentials(c, connector);
+      const row = t.state.connections.get("c1")!;
+      t.state.connections.set("c1", { ...row, credentials: { token: "newer" } });
+      return used;
+    };
+
+    expect((await t.run()).outcome).toEqual({ status: "succeeded" });
+    expect(t.state.connections.get("c1")).toMatchObject({
+      status: "error",
+      lastError: "Bad token",
+    });
+  });
+});
+
+describe("item lifecycle", () => {
+  test("published as of the read: an edit made during the run is newer", async () => {
+    const t = setup({ includeSubpages: false });
+    const bodies = t.host.documents.bodies.bind(t.host.documents);
+    t.host.documents.bodies = async (ids) => {
+      const read = await bodies(ids);
+      t.advance(5_000);
+      return read;
+    };
+
+    await t.run();
+    expect(t.item("root").lastPublishedAt).toBe("2026-11-24T10:00:00.000Z");
+    expect(t.state.publications.get("p1")!.lastRunAt).toBe("2026-11-24T10:00:00.000Z");
+  });
+
+  test("an item someone else moved since the run read it is left to them", async () => {
+    const t = setup({ includeSubpages: false, capabilities: { remoteState: false } });
+    await t.run();
+    t.edit("root", "Changed.");
+    const list = t.host.items.list.bind(t.host.items);
+    t.host.items.list = async (publicationId) => {
+      const items = await list(publicationId);
+      const root = t.item("root");
+      t.state.items.set(root.id, { ...root, state: "unpublished" });
+      return items;
+    };
+
+    const { run } = await t.run();
+    expect(names(run)).toEqual(["attempt", "open", "item_changed"]);
+    expect(t.dest.publishes).toHaveLength(1);
+    expect(t.item("root").state).toBe("unpublished");
+  });
+
+  test("a write the destination did not confirm fails its item and keeps the marker", async () => {
+    const t = setup({ includeSubpages: false });
+    t.dest.unconfirmed.add("root");
+
+    const { outcome } = await t.run();
+    expect(outcome).toEqual({ status: "failed" });
+    expect(t.item("root")).toMatchObject({ state: "failed", externalId: null });
+    expect(t.item("root").pendingSince).not.toBeNull();
+
+    t.dest.unconfirmed.clear();
+    const again = await t.run();
+    expect(names(again.run).slice(-2)).toEqual(["adopt", "in_sync"]);
+    expect(t.dest.publishes).toHaveLength(1);
+    expect(t.item("root")).toMatchObject({ state: "published", lastError: null });
+  });
+
+  test("a run that fails for good fails what was not out yet, not what is published", async () => {
+    const t = setup();
+    await t.run();
+    t.doc("a", "Hello", "Hi.");
+    await t.host.items.ensure(t.state.publications.get("p1")!, "a");
+    t.dest.failures.open.push(new ConnectorError("invalid", "Rejected"));
+
+    expect((await t.run()).outcome).toEqual({ status: "failed" });
+    expect(t.item("root").state).toBe("published");
+    expect(t.item("a")).toMatchObject({ state: "failed", lastError: { kind: "invalid" } });
+  });
+
+  test("a divergence found again as it was is not proposed again", async () => {
+    const t = setup({ includeSubpages: false, capabilities: { conflicts: "pullRequest" } });
+    await t.run();
+    t.dest.files.set("home.md", "# Home\n\nTheirs.");
+    t.edit("root", "Ours.");
+    await t.run();
+    const divergence = t.item("root").divergence;
+    expect(t.dest.proposals).toHaveLength(1);
+
+    t.advance(60_000);
+    const { run } = await t.run("publish", {}, "poll");
+    expect(stepsOf(run, "diverged")[0]!.status).toBe("skipped");
+    expect(run.summary).toMatchObject({ diverged: 1 });
+    expect(t.dest.proposals).toHaveLength(1);
+    expect(t.item("root").divergence).toEqual(divergence);
+  });
+
+  test("one resolve run settles each document as chosen", async () => {
+    const t = setup();
+    t.doc("a", "Hello", "Hi.");
+    t.doc("b", "Bye", "Bye.");
+    await t.run();
+    t.dest.files.set("hello.md", "# Hello\n\nTheirs.");
+    t.dest.files.set("bye.md", "# Bye\n\nTheirs.");
+    t.edit("a", "Ours.");
+    t.edit("b", "Ours.");
+    await t.run();
+    expect([t.item("a").state, t.item("b").state]).toEqual(["diverged", "diverged"]);
+
+    const { run } = await t.run("resolve", { resolutions: { a: "overwrite", b: "keepRemote" } });
+    expect(run.status).toBe("succeeded");
+    expect(t.dest.files.get("hello.md")).toBe("# Hello\n\nOurs.");
+    expect(t.dest.files.get("bye.md")).toBe("# Bye\n\nTheirs.");
+    expect([t.item("a").state, t.item("b").state]).toEqual(["published", "published"]);
+    expect(t.item("root").state).toBe("published");
   });
 });

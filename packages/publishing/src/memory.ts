@@ -5,7 +5,18 @@ import { merge3 } from "@lydie/markdown";
 import { type Clock, type Ids, uuid } from "@lydie/runtime";
 
 import type { ConnectionContextInput, PublishingHost } from "./host";
-import type { Connection, Publication, PublicationItem, Run, RunStatus, ScopeDoc } from "./rows";
+import {
+  canMoveItem,
+  canMoveRun,
+  type Connection,
+  type ItemState,
+  openItemStates,
+  type Publication,
+  type PublicationItem,
+  type Run,
+  type RunStatus,
+  type ScopeDoc,
+} from "./rows";
 
 export type MemoryDocument = {
   id: string;
@@ -121,6 +132,14 @@ export function createMemoryHost(options: MemoryHostOptions): MemoryHost {
   };
   let sortKey = 0;
   const nextSortKey = () => String(++sortKey).padStart(8, "0");
+  const leased = (run: Run, to?: RunStatus) => {
+    const stored = state.runs.get(run.id);
+    if (!stored || stored.status !== "running" || stored.attempt !== run.attempt) return null;
+    if (to && !canMoveRun(stored.status, to)) return null;
+    return stored;
+  };
+  // The credentials each handed-out connection was read with.
+  const readWith = new WeakMap<Connection, string>();
 
   const host: MemoryHost = {
     state,
@@ -128,7 +147,8 @@ export function createMemoryHost(options: MemoryHostOptions): MemoryHost {
     runs: {
       async claim(runId) {
         const run = state.runs.get(runId);
-        if (!run || (run.status !== "queued" && run.status !== "running")) return null;
+        if (!run || !canMoveRun(run.status, "running")) return null;
+        if (run.status === "queued" && Date.parse(run.runAt) > clock.now().getTime()) return null;
         const publication = state.publications.get(run.publicationId);
         if (!publication) {
           state.runs.set(runId, { ...run, status: "cancelled", finishedAt: now() });
@@ -144,38 +164,40 @@ export function createMemoryHost(options: MemoryHostOptions): MemoryHost {
         state.runs.set(runId, claimed);
         return { run: copy(claimed), publication: copy(publication) };
       },
-      async saveSteps(runId, steps) {
-        const run = state.runs.get(runId);
-        if (run) state.runs.set(runId, { ...run, steps: copy([...steps]) });
+      async saveSteps(run, steps) {
+        const stored = leased(run);
+        if (!stored) return false;
+        state.runs.set(run.id, { ...stored, steps: copy([...steps]) });
+        return true;
       },
-      async finish({ run, publication, status, summary, error, steps, at }) {
-        const stored = state.runs.get(run.id);
-        if (stored) {
-          state.runs.set(run.id, {
-            ...stored,
-            status,
-            summary: copy(summary),
-            error: copy(error),
-            steps: copy([...steps]),
-            finishedAt: at,
-          });
-        }
+      async finish({ run, publication, status, summary, error, steps, at, readAt }) {
+        const stored = leased(run, status);
+        if (!stored) return false;
+        state.runs.set(run.id, {
+          ...stored,
+          status,
+          summary: copy(summary),
+          error: copy(error),
+          steps: copy([...steps]),
+          finishedAt: at,
+        });
         const pub = state.publications.get(publication.id);
-        if (pub) state.publications.set(pub.id, { ...pub, lastRunAt: at });
+        if (pub) state.publications.set(pub.id, { ...pub, lastRunAt: readAt ?? at });
         state.finished.push({ runId: run.id, status, summary: copy(summary) });
+        return true;
       },
       async retry({ run, retryAt, steps, error }) {
-        const stored = state.runs.get(run.id);
-        if (stored) {
-          state.runs.set(run.id, {
-            ...stored,
-            status: "queued",
-            runAt: retryAt,
-            steps: copy([...steps]),
-            error: copy(error),
-          });
-        }
+        const stored = leased(run, "queued");
+        if (!stored) return false;
+        state.runs.set(run.id, {
+          ...stored,
+          status: "queued",
+          runAt: retryAt,
+          steps: copy([...steps]),
+          error: copy(error),
+        });
         state.queue.push({ runId: run.id, runAt: retryAt });
+        return true;
       },
     },
 
@@ -185,18 +207,22 @@ export function createMemoryHost(options: MemoryHostOptions): MemoryHost {
       async get(id) {
         const row = state.connections.get(id);
         if (!row) return null;
-        const { credentials: _, ...connection } = row;
-        return copy(connection);
+        const { credentials, ...connection } = row;
+        const handed = copy(connection);
+        readWith.set(handed, JSON.stringify(credentials));
+        return handed;
       },
       async credentials(connection) {
         const row = state.connections.get(connection.id);
         if (!row) throw new Error(`Connection ${connection.id} is gone`);
         return copy(row.credentials);
       },
-      async setStatus(id, status) {
-        const row = state.connections.get(id);
+      async setStatus(connection, status) {
+        const row = state.connections.get(connection.id);
         if (!row) return;
-        state.connections.set(id, {
+        const read = readWith.get(connection);
+        if (read !== undefined && read !== JSON.stringify(row.credentials)) return;
+        state.connections.set(connection.id, {
           ...row,
           status: status.status,
           lastError: status.status === "error" ? status.lastError : null,
@@ -358,14 +384,18 @@ export function createMemoryHost(options: MemoryHostOptions): MemoryHost {
         if (taken) throw new Error(`Document ${row.documentId} already has an item`);
         state.items.set(row.id, newItem(copy(row)));
       },
-      async update(id, patch) {
-        state.items.set(id, { ...item(id), ...copy(patch), updatedAt: now() });
+      async update(id, patch, from) {
+        const row = item(id);
+        if (from && !from.includes(row.state)) return false;
+        if (patch.state && !canMoveItem(row.state, patch.state)) return false;
+        state.items.set(id, { ...row, ...copy(patch), updatedAt: now() });
+        return true;
       },
       async failOpen(publicationId, error) {
         for (const row of state.items.values()) {
           if (
             row.publicationId === publicationId &&
-            (row.state === "publishing" || row.state === "scheduled" || row.state === "draft")
+            (openItemStates as readonly ItemState[]).includes(row.state)
           ) {
             state.items.set(row.id, {
               ...row,
