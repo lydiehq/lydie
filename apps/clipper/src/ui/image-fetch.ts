@@ -43,11 +43,18 @@ async function fromTab(tabId: number, url: string, signal: AbortSignal): Promise
     func: fetchInTab,
     args: [url, MAX_IMAGE_BYTES],
   });
+  let onAbort = () => {};
   const aborted = new Promise<never>((_, reject) => {
-    if (signal.aborted) reject(signal.reason);
-    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    onAbort = () => reject(signal.reason);
+    if (signal.aborted) onAbort();
+    signal.addEventListener("abort", onAbort, { once: true });
   });
-  const [injection] = await Promise.race([run, aborted]);
+  let injection: Awaited<typeof run>[number] | undefined;
+  try {
+    [injection] = await Promise.race([run, aborted]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
   const result = injection?.result as TabResult | undefined;
   if (!result || "error" in result) throw new Error(result?.error ?? "No result");
   const binary = atob(result.base64);
