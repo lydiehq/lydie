@@ -698,7 +698,9 @@ function EditorWithContent(props: LydieEditorProps) {
       const tr = editor.state.tr
         .replaceWith(0, editor.state.doc.content.size, doc.content)
         .setMeta("addToHistory", false)
-        .setMeta("preventUpdate", true);
+        .setMeta("preventUpdate", true)
+        // Opening a page is not typing: its bare URLs stay as the file has them.
+        .setMeta("preventAutolink", true);
       editor.view.dispatch(tr.setSelection(TextSelection.atStart(tr.doc)));
     } catch {
       editor.commands.setContent(content, { emitUpdate: false });
