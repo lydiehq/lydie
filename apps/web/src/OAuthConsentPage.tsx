@@ -10,13 +10,20 @@ import {
   SelectItem,
   SpaceIcon,
 } from "@lydie/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { decide, describeScope, loadRequest, safeLogo } from "./oauth-consent.ts";
 import type { ConsentRequest, LoadResult } from "./oauth-consent.ts";
 import { api, AuthForm, session, useSessionState } from "./standalone.tsx";
 
 const NEW_WORKSPACE = "My notes";
+
+type ConsentPhase =
+  | { kind: "idle" }
+  | { kind: "creating"; approve: true }
+  | { kind: "deciding"; approve: boolean }
+  | { kind: "redirecting"; approve: boolean }
+  | { kind: "failed"; error: string };
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -81,8 +88,9 @@ export function OAuthConsentPage() {
 function Consent({ request: req, email }: { request: ConsentRequest; email: string }) {
   const [workspaces, setWorkspaces] = useState<HostedWorkspaceSummary[] | null>(null);
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"approve" | "deny" | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [phase, setPhase] = useState<ConsentPhase>({ kind: "idle" });
+  // Two calls in one tick would both see the same render's phase.
+  const deciding = useRef(false);
   const logo = safeLogo(req.client.logoUri);
 
   useEffect(() => {
@@ -92,7 +100,7 @@ function Consent({ request: req, email }: { request: ConsentRequest; email: stri
         setWorkspaces(list);
         setWorkspaceId(list[0]?.id ?? null);
       })
-      .catch((e: unknown) => setError(message(e)));
+      .catch((e: unknown) => setPhase({ kind: "failed", error: message(e) }));
   }, []);
 
   // Someone who signed up to connect an app has no workspace yet: approving makes one for it.
@@ -107,20 +115,31 @@ function Consent({ request: req, email }: { request: ConsentRequest; email: stri
   };
 
   const send = async (approve: boolean) => {
-    setBusy(approve ? "approve" : "deny");
-    setError(null);
-    const chosen = approve ? target() : Promise.resolve(null);
-    const to = chosen.then((id) =>
-      decide(api, req.id, { approve, ...(id ? { workspaceId: id } : {}) }),
-    );
-    to.then(
-      (url) => window.location.assign(url),
-      (e: unknown) => {
-        setError(message(e));
-        setBusy(null);
-      },
-    );
+    if (deciding.current) return;
+    deciding.current = true;
+    setPhase(approve && none ? { kind: "creating", approve } : { kind: "deciding", approve });
+    // Not `try`: the React Compiler skips a component with a condition inside one.
+    const decided = await (approve ? target() : Promise.resolve(null))
+      .then((chosen) => {
+        setPhase({ kind: "deciding", approve });
+        return decide(api, req.id, { approve, ...(chosen ? { workspaceId: chosen } : {}) });
+      })
+      .then(
+        (url) => ({ url }),
+        (e: unknown) => ({ error: message(e) }),
+      );
+    if ("error" in decided) {
+      deciding.current = false;
+      setPhase({ kind: "failed", error: decided.error });
+      return;
+    }
+    setPhase({ kind: "redirecting", approve });
+    window.location.assign(decided.url);
   };
+  const busy =
+    phase.kind === "creating" || phase.kind === "deciding" || phase.kind === "redirecting";
+  const pressed = busy ? (phase.approve ? "approve" : "deny") : null;
+  const error = phase.kind === "failed" ? phase.error : null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -173,12 +192,17 @@ function Consent({ request: req, email }: { request: ConsentRequest; email: stri
         </p>
       )}
       <div className="flex justify-end gap-2">
-        <Button variant="secondary" isPending={busy === "deny"} onPress={() => void send(false)}>
+        <Button
+          variant="secondary"
+          isPending={pressed === "deny"}
+          isDisabled={busy}
+          onPress={() => void send(false)}
+        >
           Deny
         </Button>
         <Button
-          isPending={busy === "approve"}
-          isDisabled={(!workspaceId && !none) || busy !== null}
+          isPending={pressed === "approve"}
+          isDisabled={(!workspaceId && !none) || busy}
           onPress={() => void send(true)}
         >
           Approve

@@ -118,8 +118,9 @@ Licence: AGPL-3.0-only.
   scroll that container, and a hit is tested against where the table is now. The header does not
   stay in view there. A board keeps a height (420 px), since its columns scroll inside themselves;
   events kept inside the embed (Cmd+Z runs the app's undo).
-- Commands: "New collection" (`databases.new`, bound to `database.create`: asks what to start from,
-  then top level, unique titles, opened with its title selected for naming); "Import CSV as collection…" (`databases.importCsv`: a
+- Commands: "New collection" (`databases.new`, bound to `database.create`: blank, right away, as in
+  Notion; top level, unique titles, opened with its title selected for naming); "New collection
+  from template…" (`databases.newFromTemplate`: the same from a starter, see "Starters"); "Import CSV as collection…" (`databases.importCsv`: a
   file picker for .csv/.tsv/.txt, then a top-level collection titled after the file, unique, made
   by `database.create`, `database.changeSchema` and `database.writeRows` in one
   `backend.transaction`, one undo step, and opened); "Export view as CSV" (`databases.exportCsv`,
@@ -140,8 +141,8 @@ Licence: AGPL-3.0-only.
   (a "Collections" list beside it was removed as redundant).
 - Document menu: "Edit description" (`databases.describe`) on a collection of pages. No "Turn
   into collection" / "Turn back into page" (removed: collections are made, not converted).
-- Slash items (`slash.ts`): "Collection" (a child collection of this page, blank or from a starter, embedded here) and
-  "View of a collection…" (overlay `databases.pick`, then an embed). "database" still finds them,
+- Slash items (`slash.ts`): "Collection" (a blank child collection of this page, embedded here),
+  "Collection from template…" (the same from a starter) and "View of a collection…" (overlay `databases.pick`, then an embed). "database" still finds them,
   as do "kanban", "calendar", "spreadsheet" and "tracker".
   The embed they write (`embed-target.ts`, tested) names the collection by title in a folder window
   (`services.vault`, hence the `vault` permission: the file bridge rewrites embeds on rename, and
@@ -154,7 +155,8 @@ Licence: AGPL-3.0-only.
   `config.templateIds`, left out of every view, count and relation picker; one may be
   `config.defaultTemplateId`. The UI says "Templates for {Collection}". `NewButton.tsx` is the
   toolbar's split "New": the main part makes a page, the chevron lists "Empty page" and the
-  templates, then "New template" and "Edit templates…" (open, rename, duplicate, default, delete).
+  templates under "Templates for {Collection}" (with none, the heading stays with a line saying
+  what a template is, as in Notion), then "New template" and "Edit templates…" (open, rename, duplicate, default, delete).
   `ctx.createRow` applies the default everywhere the UI adds a page (toolbar, table, board, list,
   calendar; what the group, filter or day implies wins over the template's values); pass
   `templateId: null` for an empty page. `ctx.rowInput` (paste) and API/MCP calls apply none.
@@ -168,8 +170,9 @@ Licence: AGPL-3.0-only.
 - In a folder a template is an ordinary Markdown file in the collection's folder, and Obsidian's
   Bases list it as a row (a known difference). A native filter by file name is not written: it
   would go stale when a template is renamed, and be read back as a filter the user set.
-- Starters (LYD-499): "New collection" and the slash item "Collection" open `StarterPicker.tsx`
-  (overlay `databases.starters`, Blank focused). `starters.ts` is the data (pure, tested: names
+- Starters (LYD-499): "New collection from template…" and the slash item "Collection from
+  template…" open `StarterPicker.tsx` (overlay `databases.starters`). Never put the picker in front
+  of "New collection" or "Collection": making a collection is one step, blank. `starters.ts` is the data (pure, tested: names
   only, 3 to 8 properties, 2 or 3 views, at most 3 pages and 2 templates per collection);
   `start-collection.ts` makes it from existing operations in one `backend.transaction`.
 - The collection-wide filter (`database.update({ filter })`) has no UI on purpose: it exists for

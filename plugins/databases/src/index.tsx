@@ -39,12 +39,27 @@ function currentDocId(app: AppApi): string | null {
   return docIdOf(app.activeTab()?.path);
 }
 
-// Asks what to start from (`StarterPicker.tsx`), makes it under `parentId` and hands over the
-// collection to show.
+type Created = { id: string; title: string };
+
 async function newCollection(
   app: AppApi,
   parentId: string | null,
-  onCreated: (created: { id: string; title: string }) => void,
+  onCreated: (created: Created) => void,
+) {
+  const title = await uniqueTitle(app, "Untitled collection");
+  const created = await app.backend.ops.database.create(
+    { workspaceId: app.workspace.workspaceId, parentId, title },
+    { scope: app.historyScope(), label: "New collection" },
+  );
+  onCreated({ id: created.database.id, title });
+}
+
+// Asks which starter (`StarterPicker.tsx`), makes it under `parentId` and hands over the
+// collection to show.
+async function newCollectionFromTemplate(
+  app: AppApi,
+  parentId: string | null,
+  onCreated: (created: Created) => void,
 ) {
   const [{ starters }, { startCollection }] = await Promise.all([
     import("./starters.ts"),
@@ -95,6 +110,13 @@ function selectTitle(title: string, tries = 30) {
     else if (tries > 0) selectTitle(title, tries - 1);
   });
 }
+
+const openToName =
+  (app: AppApi) =>
+  ({ id, title }: Created) => {
+    app.openDoc(id, { state: { focusTitle: true } });
+    selectTitle(title);
+  };
 
 function pickFile(accept: string): Promise<File | null> {
   return new Promise((resolve) => {
@@ -228,6 +250,11 @@ export const databasesPlugin = definePlugin({
             embed(app, editor, created),
           ).catch(notifyError(app, "Could not create the collection"));
         },
+        newCollectionFromTemplate: (editor) => {
+          void newCollectionFromTemplate(app, currentDocId(app), (created) =>
+            embed(app, editor, created),
+          ).catch(notifyError(app, "Could not create the collection"));
+        },
         viewOfCollection: (editor) => {
           app.overlays.open("databases.pick", {
             onPick: (collection: { id: string; title: string }) => embed(app, editor, collection),
@@ -244,10 +271,22 @@ export const databasesPlugin = definePlugin({
       newMenu: "Collection",
       operation: "database.create",
       async run({ app }) {
-        await newCollection(app, null, ({ id, title }) => {
-          app.openDoc(id, { state: { focusTitle: true } });
-          selectTitle(title);
-        }).catch(notifyError(app, "Could not create the collection"));
+        await newCollection(app, null, openToName(app)).catch(
+          notifyError(app, "Could not create the collection"),
+        );
+      },
+    });
+    ctx.commands.register({
+      id: "databases.newFromTemplate",
+      title: "New collection from template…",
+      icon: <Table2Regular />,
+      group: "Collection",
+      keywords: [...COLLECTION_WORDS, "template", "starter", "tasks", "projects", "crm"],
+      operation: "database.create",
+      async run({ app }) {
+        await newCollectionFromTemplate(app, null, openToName(app)).catch(
+          notifyError(app, "Could not create the collection"),
+        );
       },
     });
 
@@ -328,11 +367,7 @@ export const databasesPlugin = definePlugin({
       group: "new",
       // A collection's sub-pages are its pages, so a collection in one would be a page of it.
       when: (doc) => databases.get(doc.id) === undefined,
-      run: (doc, app) =>
-        newCollection(app, doc.id, ({ id, title }) => {
-          app.openDoc(id, { state: { focusTitle: true } });
-          selectTitle(title);
-        }),
+      run: (doc, app) => newCollection(app, doc.id, openToName(app)),
     });
     // The page's text above the views: no placeholder holds its place, so this opens it.
     ctx.documentMenu.register({

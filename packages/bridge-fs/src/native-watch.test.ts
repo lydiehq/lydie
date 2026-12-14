@@ -105,20 +105,21 @@ describe("native watching", () => {
 
   // The library ends a subscription after an error; watching must not stop silently.
   describe.each([false, true])("keep: %p", (keep) => {
-    it("subscribes again after an error, then reports it", async () => {
+    it("reports an error at once, subscribes again, and reports it once more", async () => {
       const { made, watch } = setup(keep);
       const a = recorder();
       await watch("/a", [], a.listener);
       made[0]!.callback(new Error("overflow"), []);
+      expect(a.seen).toEqual(["error overflow"]);
       await waitFor(
         () => a.seen,
-        (seen) => seen.length > 0,
+        (seen) => seen.length > 1,
       );
-      expect(a.seen).toEqual(["error overflow"]);
+      expect(a.seen).toEqual(["error overflow", "error overflow"]);
       expect(made).toHaveLength(2);
       expect(made[0]!.ended).toBe(!keep);
       made[1]!.callback(null, [event("x")]);
-      expect(a.seen).toEqual(["error overflow", "x"]);
+      expect(a.seen).toEqual(["error overflow", "error overflow", "x"]);
     });
 
     it("keeps trying a folder it cannot subscribe to, and stops once closed", async () => {
@@ -128,12 +129,13 @@ describe("native watching", () => {
       fail(new Error("gone"));
       made[0]!.callback(new Error("gone"), []);
       await waitFor(attempts, (n) => n >= 4);
+      expect(a.seen).toEqual(["error gone"]);
       fail(null);
       await waitFor(
         () => a.seen,
-        (seen) => seen.length > 0,
+        (seen) => seen.length > 1,
       );
-      expect(a.seen).toEqual(["error gone"]);
+      expect(a.seen).toEqual(["error gone", "error gone"]);
       expect(made).toHaveLength(2);
 
       made[1]!.callback(new Error("gone"), []);

@@ -85,7 +85,7 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   (section titles in menus and dropdowns: `sectionHeaderClass`),
   Menu/MenuItem/MenuSeparator/MenuSection (MenuItem: `icon` before the label, `danger` in red,
   `indicator="switch"` shows a checkable item's state as a switch at the end instead of a check;
-  Menu `popoverClassName`), Modal (motion: backdrop fades 150 ms, dialog
+  Menu `popoverClassName`; MenuSection `description`, a muted line under its title), Modal (motion: backdrop fades 150 ms, dialog
   scales from 95 % over 200 ms on `ease-out-strong`, both ways, via react-aria's isEntering/isExiting;
   `@starting-style` does not work inside react-aria's overlay), NumberField, PickerDialog (modal search over a
   list: the command palette and quick switcher; ARIA combobox; items may carry an `icon` and
