@@ -24,8 +24,12 @@ export function lazyPlugin(
   let loading: Promise<PluginDef> | null = null;
   const start = () => {
     if (!loading) {
-      loading = load();
-      loading.catch(() => {});
+      const attempt = load();
+      loading = attempt;
+      // A chunk that failed to load is tried again at the next activation.
+      attempt.catch(() => {
+        if (loading === attempt) loading = null;
+      });
     }
     return loading;
   };
@@ -50,7 +54,9 @@ export function lazyPlugin(
             ctx.fail(error);
           }
         },
-        (error: unknown) => ctx.fail(error),
+        (error: unknown) => {
+          if (!stopped) ctx.fail(error);
+        },
       );
       return () => {
         stopped = true;
