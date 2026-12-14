@@ -10,6 +10,12 @@ else it is not started and not listed in Settings → Plugins.
 
 Licence: AGPL-3.0-only.
 
+The entry (`index.tsx`) registers everything at once (the editor's reveal extension and overlay,
+views, commands, the dock, the sidebar section); the screens themselves (`ChatView`, `Writing`,
+`Ask`, `Start`, `SettingsPage`, the docked `Chat`) load on first use through `lazy.tsx`, since
+they bring motion and the Markdown renderer, and are fetched once the app is idle where agents
+can run. Keep what the entry imports small.
+
 ## May depend on
 
 `@lydie/plugin-api` only (plus `react`, `react/jsx-runtime` and files inside this plugin).
