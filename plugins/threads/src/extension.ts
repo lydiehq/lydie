@@ -11,13 +11,18 @@ import type { DocText, Range } from "./text.ts";
 
 export type Marked = { id: string; kind: ThreadKind; anchor: ThreadAnchor };
 
+// The open card, or the comment being written: one at a time. A draft is about a passage
+// (`anchor`, with `range` following it through edits, null once it is gone) or the page (`anchor`
+// null). `seq` tells one draft from the next.
+export type Focus =
+  | { kind: "none" }
+  | { kind: "open"; id: string }
+  | { kind: "drafting"; seq: number; anchor: ThreadAnchor | null; range: Range | null };
+
 export type ThreadsState = {
   threads: readonly Marked[];
   ranges: ReadonlyMap<string, Range>;
-  // The thread whose card is open.
-  active: string | null;
-  // The passage a thread is being written about.
-  draft: Range | null;
+  focus: Focus;
   // Threads whose passage was looked for and not found. Not looked for again on every edit (it
   // reads the whole document's text), only once typing pauses (RETRY_DELAY).
   missing: ReadonlySet<string>;
@@ -26,8 +31,11 @@ export type ThreadsState = {
 
 export type ThreadsMeta = {
   threads?: readonly Marked[];
-  active?: string | null;
-  draft?: Range | null;
+  // Open a thread's card (a draft gives way to it), or close the open one.
+  open?: string | null;
+  draft?: Extract<Focus, { kind: "drafting" }>;
+  // Ends that draft, and no newer one.
+  closeDraft?: number;
   // Look for the missing passages again.
   retry?: true;
 };
@@ -47,15 +55,16 @@ function decorate(doc: ProseMirrorNode, state: Omit<ThreadsState, "decorations" 
     if (!range) continue;
     decorations.push(
       Decoration.inline(range.from, range.to, {
-        class: thread.id === state.active ? ACTIVE : PASSAGE,
+        class: state.focus.kind === "open" && thread.id === state.focus.id ? ACTIVE : PASSAGE,
         "data-thread": thread.id,
         "data-thread-kind": thread.kind,
       }),
     );
   }
-  if (state.draft) {
+  if (state.focus.kind === "drafting" && state.focus.range) {
+    const { from, to } = state.focus.range;
     decorations.push(
-      Decoration.inline(state.draft.from, state.draft.to, {
+      Decoration.inline(from, to, {
         class: ACTIVE,
         "data-thread-draft": "",
       }),
@@ -67,8 +76,7 @@ function decorate(doc: ProseMirrorNode, state: Omit<ThreadsState, "decorations" 
 const EMPTY: ThreadsState = {
   threads: [],
   ranges: new Map(),
-  active: null,
-  draft: null,
+  focus: { kind: "none" },
   missing: new Set(),
   decorations: DecorationSet.empty,
 };
@@ -78,6 +86,36 @@ const sameAnchor = (a: ThreadAnchor, b: ThreadAnchor) =>
 
 export function threadsState(state: EditorState): ThreadsState {
   return threadsKey.getState(state) ?? EMPTY;
+}
+
+export const NO_FOCUS: Focus = EMPTY.focus;
+
+export const activeOf = (focus: Focus) => (focus.kind === "open" ? focus.id : null);
+
+function nextFocus(
+  previous: Focus,
+  meta: ThreadsMeta | undefined,
+  tr: Transaction,
+  threads: readonly Marked[],
+): Focus {
+  let focus = previous;
+  if (meta?.draft) focus = meta.draft;
+  else if (meta?.closeDraft !== undefined) {
+    if (focus.kind === "drafting" && focus.seq === meta.closeDraft) focus = NO_FOCUS;
+  } else if (meta && "open" in meta) {
+    if (meta.open) focus = { kind: "open", id: meta.open };
+    else if (focus.kind === "open") focus = NO_FOCUS;
+  }
+  if (focus.kind === "drafting" && focus.range && tr.docChanged && focus === previous) {
+    const from = tr.mapping.map(focus.range.from, 1);
+    const to = tr.mapping.map(focus.range.to, -1);
+    focus = { ...focus, range: from < to ? { from, to } : null };
+  }
+  if (focus.kind === "open") {
+    const id = focus.id;
+    if (!threads.some((t) => t.id === id)) return NO_FOCUS;
+  }
+  return focus;
 }
 
 // The innermost thread at a document position, if any.
@@ -120,15 +158,7 @@ export function applyThreads(
     if (range) ranges.set(thread.id, range);
     else missing.add(thread.id);
   }
-  const wanted = meta && "active" in meta ? (meta.active ?? null) : previous.active;
-  const active = wanted && threads.some((t) => t.id === wanted) ? wanted : null;
-  let draft = meta && "draft" in meta ? (meta.draft ?? null) : previous.draft;
-  if (draft && tr.docChanged && !(meta && "draft" in meta)) {
-    const from = tr.mapping.map(draft.from, 1);
-    const to = tr.mapping.map(draft.to, -1);
-    draft = from < to ? { from, to } : null;
-  }
-  const state = { threads, ranges, active, draft };
+  const state = { threads, ranges, focus: nextFocus(previous.focus, meta, tr, threads) };
   return { ...state, missing, decorations: decorate(doc, state) };
 }
 
@@ -162,15 +192,14 @@ export const ThreadsExtension = Extension.create({
         },
         props: {
           decorations: (state) => threadsKey.getState(state)?.decorations,
-          // A click on a passage opens its thread; a click elsewhere closes the open one. The
-          // click still places the cursor.
+          // A click on a passage opens its thread; a click elsewhere closes the open one (a
+          // draft stays). The click still places the cursor.
           handleClick(view, pos) {
             const state = threadsState(view.state);
             const id = threadAt(state, pos);
-            if (id !== state.active) {
-              view.dispatch(
-                view.state.tr.setMeta(threadsKey, { active: id }).setMeta("addToHistory", false),
-              );
+            if (id !== activeOf(state.focus)) {
+              const meta: ThreadsMeta = { open: id };
+              view.dispatch(view.state.tr.setMeta(threadsKey, meta).setMeta("addToHistory", false));
             }
             return false;
           },

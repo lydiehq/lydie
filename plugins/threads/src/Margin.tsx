@@ -11,6 +11,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { ReactNode } from "react";
 
 import { threadsState } from "./extension.ts";
+import type { ThreadsState } from "./extension.ts";
 import { CARD_WIDTH, marginGeometry, stack } from "./margin.ts";
 import type { MarginGeometry } from "./margin.ts";
 import { authorOf } from "./people.ts";
@@ -50,6 +51,9 @@ function columnOf(editor: Editor): number | null {
   if (text.endsWith("%")) return null;
   return (Number.parseFloat(text) || 688) + 32;
 }
+
+const draftRange = (state: ThreadsState) =>
+  state.focus.kind === "drafting" ? state.focus.range : null;
 
 function rectOf(editor: Editor, range: Range): DOMRect | null {
   if (editor.isDestroyed) return null;
@@ -127,7 +131,7 @@ export function Margin({ editor, items, active, draft, open }: Props) {
     const state = threadsState(editor.state);
     const wanted = [
       ...(draft && mode === "cards"
-        ? [{ id: "draft", range: draft.onPage ? null : state.draft }]
+        ? [{ id: "draft", range: draft.onPage ? null : draftRange(state) }]
         : []),
       ...items.map((item) => ({ id: item.thread.id, range: state.ranges.get(item.thread.id) })),
     ]
@@ -197,7 +201,7 @@ export function Margin({ editor, items, active, draft, open }: Props) {
   const draftKey = draft?.key;
   const draftAnchor = useCallback(() => {
     if (draftKey === undefined || editor.isDestroyed) return null;
-    const range = threadsState(editor.state).draft;
+    const range = draftRange(threadsState(editor.state));
     if (range) return rectOf(editor, range);
     const top = root?.getBoundingClientRect();
     return top ? new DOMRect(top.left + top.width / 2 - 150, top.top, 1, 1) : null;

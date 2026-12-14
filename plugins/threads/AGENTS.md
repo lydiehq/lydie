@@ -49,7 +49,8 @@ and people always create `comment`.
   comment": the selection, else the page), or the top bar's "Comment on this page". The field
   (`section aria-label="New comment"` in the margin) takes focus as soon as it shows, and again a
   moment later if the toolbar's button took it as it went away. A new draft replaces an open one,
-  with an empty field. An anchor is taken from the editor's text and sent with `exact: true`.
+  with an empty field, and opening a card ends it (one card is open or one draft is written, in
+  the editor's plugin state, `Focus`). The anchor sent is the passage as it reads at that moment. An anchor is taken from the editor's text and sent with `exact: true`.
 - **Anchors follow edits** (`text.ts`): a passage is mapped through every transaction; a thread
   whose passage is unknown is found by its quote (`findQuote` over `docText`, the document as one
   text with the position of every character). One looked for and not found is not looked for
