@@ -1,7 +1,17 @@
 import { stat } from "node:fs/promises";
-import { extname, join, resolve } from "node:path";
+import path, { extname, join, resolve } from "node:path";
 
-import { isInside } from "./workspace-fs.ts";
+// Whether `target` is `root` or below it, both absolute. The same rule as @lydie/bridge-fs's
+// `isInside`. On Windows the comparison ignores case (path.win32.relative does), another drive
+// or share is outside, and a `\\?\` prefix is read as the plain path it stands for.
+export function isInside(root: string, target: string, paths: typeof path.posix = path): boolean {
+  const plain = (p: string) =>
+    paths.sep === "\\" ? p.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^\\\\\?\\/, "") : p;
+  const rel = paths.relative(plain(root), plain(target));
+  return (
+    rel === "" || (!rel.startsWith(`..${paths.sep}`) && rel !== ".." && !paths.isAbsolute(rel))
+  );
+}
 
 // Resolves a request path to a file under `root`, or null when it escapes. Paths without an
 // extension fall back to index.html so client-side routes survive a reload.

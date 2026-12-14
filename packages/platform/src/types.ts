@@ -2,33 +2,15 @@ import type { ServiceChannel } from "./services.ts";
 
 export type Unsubscribe = () => void;
 
-export type PlatformKind = "web" | "desktop";
-
 export type OperatingSystem = "macos" | "windows" | "linux" | "other";
 
-// What the shell can do. UI code branches on these flags, never on `kind` alone, so a new shell (or a
-// browser without the File System Access API) only has to report what it supports.
+// What the shell can do. UI code branches on these flags, so a new shell only has to report what
+// it supports.
 export type Capabilities = {
-  readonly kind: PlatformKind;
   readonly os: OperatingSystem;
-  // A real folder on disk can be picked and opened (desktop, Chromium with FSA).
-  readonly canOpenFolder: boolean;
-  // Folder changes made by other programs are reported (natively or by polling).
-  readonly canWatchFolder: boolean;
-  // Several windows, each with its own scope.
-  readonly multipleWindows: boolean;
-  // The application menu and context menus are native.
-  readonly nativeMenus: boolean;
   // The app draws its own title bar and must leave room for `TitleBar` insets.
   readonly customTitleBar: boolean;
-  // `secrets` encrypts at rest with an OS-backed key.
-  readonly secureStorage: boolean;
   readonly updater: boolean;
-  readonly deepLinks: boolean;
-  // `services` reaches backend services in another process or worker.
-  readonly services: boolean;
-  // `shortcuts` registers system-wide shortcuts (desktop). Absent means false.
-  readonly globalShortcuts?: boolean;
   // The page runs in a browser tab: the browser's own shortcuts (Mod+T, Mod+L, Ctrl+Shift+I…)
   // stay the browser's. Absent means false.
   readonly browserTab?: boolean;
@@ -94,64 +76,6 @@ export type WorkspaceScope =
   | { readonly kind: "local"; readonly folder: FolderRef }
   | { readonly kind: "hosted"; readonly serverUrl: string; readonly accountId: string };
 
-// Workspace paths are relative, POSIX-separated and never escape the folder (see `normalizePath`).
-export type WorkspacePath = string;
-
-export type FileKind = "file" | "directory";
-
-export type FileStat = {
-  readonly path: WorkspacePath;
-  readonly kind: FileKind;
-  readonly size: number;
-  // Milliseconds since the epoch.
-  readonly mtime: number;
-};
-
-export type FileEntry = FileStat & { readonly name: string };
-
-export type ListOptions = {
-  readonly recursive?: boolean;
-};
-
-export type WriteOptions = {
-  // Create missing parent directories. Defaults to true.
-  readonly createParents?: boolean;
-  // Fail with `conflict` if the file's mtime differs, so an external edit is not overwritten blindly.
-  readonly expectedMtime?: number;
-};
-
-export type DeleteOptions = {
-  readonly recursive?: boolean;
-  // Move to the OS trash where available instead of deleting.
-  readonly toTrash?: boolean;
-};
-
-export type FileChangeType = "create" | "update" | "delete";
-
-export type FileChange =
-  | { readonly type: FileChangeType; readonly path: WorkspacePath }
-  // The watcher lost events (overflow, sleep, permission change): rescan the folder.
-  | { readonly type: "rescan" };
-
-// Files of the window's local folder. Implementable over Node `fs` (desktop) and over File System
-// Access directory handles (web), which is why it has no streams, no file descriptors and no
-// absolute paths.
-export type WorkspaceFiles = {
-  readonly folder: FolderRef;
-  stat(path: WorkspacePath): Promise<FileStat | null>;
-  list(dir?: WorkspacePath, options?: ListOptions): Promise<FileEntry[]>;
-  readText(path: WorkspacePath): Promise<string>;
-  readBytes(path: WorkspacePath): Promise<Uint8Array>;
-  writeText(path: WorkspacePath, content: string, options?: WriteOptions): Promise<FileStat>;
-  writeBytes(path: WorkspacePath, content: Uint8Array, options?: WriteOptions): Promise<FileStat>;
-  mkdir(path: WorkspacePath): Promise<void>;
-  rename(from: WorkspacePath, to: WorkspacePath, options?: { overwrite?: boolean }): Promise<void>;
-  delete(path: WorkspacePath, options?: DeleteOptions): Promise<void>;
-  // Changes arrive in batches. Changes made through this object are reported too; callers dedupe by
-  // content. Every listener shares one underlying watcher.
-  watch(listener: (changes: FileChange[]) => void): Unsubscribe;
-};
-
 export type Folders = {
   // Shows the OS folder picker. Resolves null when cancelled.
   pick(options?: { title?: string }): Promise<FolderRef | null>;
@@ -161,29 +85,7 @@ export type Folders = {
 
 export type FileFilter = { name: string; extensions: string[] };
 
-export type PickedFile = { readonly name: string; readonly data: Uint8Array };
-
-export type MessageDialogOptions = {
-  type?: "none" | "info" | "warning" | "error" | "question";
-  title?: string;
-  message: string;
-  detail?: string;
-  // Defaults to ["OK"].
-  buttons?: string[];
-  defaultId?: number;
-  cancelId?: number;
-};
-
 export type Dialogs = {
-  // Resolves the index of the chosen button.
-  message(options: MessageDialogOptions): Promise<number>;
-  confirm(options: { message: string; detail?: string; confirmLabel?: string }): Promise<boolean>;
-  // Files outside the workspace, for importing. Resolves [] when cancelled.
-  openFiles(options?: {
-    title?: string;
-    multiple?: boolean;
-    filters?: FileFilter[];
-  }): Promise<PickedFile[]>;
   // Saves outside the workspace (export). On the web this is a download. Resolves false when cancelled.
   saveFile(options: {
     defaultName: string;
@@ -256,9 +158,6 @@ export type Windows = {
   state(): WindowState;
   onStateChange(listener: (state: WindowState) => void): Unsubscribe;
   setTitle(title: string): void;
-  minimize(): void;
-  toggleMaximize(): void;
-  toggleFullscreen(): void;
   close(): void;
   // Opens (or focuses, when one exists) a window bound to `scope`.
   open(options: OpenWindowOptions): Promise<void>;
@@ -266,68 +165,15 @@ export type Windows = {
   readonly initialRoute?: WindowRoute | null;
 };
 
-// Built-in behaviours a menu item can have instead of an `id` the app handles.
-export type MenuRole =
-  | "undo"
-  | "redo"
-  | "cut"
-  | "copy"
-  | "paste"
-  | "pasteAndMatchStyle"
-  | "selectAll"
-  | "delete"
-  | "minimize"
-  | "close"
-  | "quit"
-  | "about"
-  | "hide"
-  | "hideOthers"
-  | "unhide"
-  | "front"
-  | "zoom"
-  | "togglefullscreen"
-  | "toggleDevTools"
-  | "reload"
-  | "resetZoom"
-  | "zoomIn"
-  | "zoomOut"
-  | "appMenu"
-  | "fileMenu"
-  | "editMenu"
-  | "viewMenu"
-  | "windowMenu";
-
-export type MenuItem =
-  | { type: "separator" }
-  | {
-      type?: "normal" | "checkbox";
-      // Reported to `onAction` when chosen. Items with a role need none.
-      id?: string;
-      label?: string;
-      role?: MenuRole;
-      // Electron accelerator syntax, e.g. "CmdOrCtrl+Shift+P".
-      accelerator?: string;
-      enabled?: boolean;
-      checked?: boolean;
-      submenu?: MenuItem[];
-    };
-
 export type Menus = {
-  // Replaces this window's application menu (shown while the window is focused on macOS).
-  setApplicationMenu(items: MenuItem[]): void;
-  // Fires with the `id` of an application menu item the user chose.
+  // Fires with the `id` of a menu action: an application menu item the user chose, or one the
+  // shell sends (quick capture, swipes).
   onAction(listener: (id: string) => void): Unsubscribe;
-  // Shows a context menu at the pointer (or `position`) and resolves the chosen `id`, or null.
-  showContextMenu(items: MenuItem[], position?: { x: number; y: number }): Promise<string | null>;
 };
 
-// System-wide keyboard shortcuts that fire while the app is in the background. Accelerators use
+// The system-wide shortcut that fires while the app is in the background. Accelerators use
 // Electron's syntax ("CommandOrControl+Shift+Space").
 export type GlobalShortcuts = {
-  // Registers `accelerator` for this window until it closes or `unregister`. Resolves false when
-  // the system, another app or another window holds it.
-  register(accelerator: string, listener: () => void): Promise<boolean>;
-  unregister(accelerator: string): Promise<void>;
   // The quick-capture shortcut (owned by the shell): it focuses a window, opening one if needed,
   // and sends it the menu action "quick-capture.open". null when turned off.
   quickCapture(): Promise<string | null>;
@@ -402,19 +248,6 @@ export type AppLock = {
   unlockWithTouchId(): Promise<boolean>;
 };
 
-export type DeepLinks = {
-  // The URL scheme the app is registered for, e.g. "lydie".
-  readonly scheme: string | null;
-  // Links received before a listener was attached are replayed to the first listener.
-  onOpen(listener: (url: string) => void): Unsubscribe;
-};
-
-export type Clipboard = {
-  readText(): Promise<string>;
-  writeText(text: string): Promise<void>;
-  write(data: { text: string; html?: string }): Promise<void>;
-};
-
 // Small secrets such as auth tokens. Values are encrypted with an OS-backed key on desktop.
 export type SecretStorage = {
   get(key: string): Promise<string | null>;
@@ -463,14 +296,10 @@ export type Platform = {
   readonly app: AppInfo;
   // Fixed for the lifetime of the window.
   readonly scope: WorkspaceScope;
-  // The window's local folder; null unless `scope.kind === "local"`.
-  readonly files: WorkspaceFiles | null;
   readonly folders: Folders;
   readonly dialogs: Dialogs;
   readonly windows: Windows;
   readonly menus: Menus;
-  readonly deepLinks: DeepLinks;
-  readonly clipboard: Clipboard;
   readonly secrets: SecretStorage;
   readonly updater: Updater;
   // Backend services hosted outside the UI thread (desktop main process, a web worker); null when

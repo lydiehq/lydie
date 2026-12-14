@@ -55,7 +55,7 @@ beforeAll(async () => {
     env: launchEnv({ LYDIE_USER_DATA: join(base, "user-data") }),
   });
   page = await app.firstWindow();
-  await page.getByTestId("files").waitFor();
+  await page.getByTestId("folders").waitFor();
   const info = (await page.evaluate(() =>
     window.lydiePlatform.services!.request("lydie-backend", "info", null),
   )) as { workspaceId: string; mode: string };
