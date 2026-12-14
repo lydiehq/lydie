@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { extract } from "./extract";
-import { clearParseCache, parse, parseWithTree } from "./parse";
+import { clearParseCache, parse } from "./parse";
 
 function first(source: string) {
   return parse(source).doc.firstChild!.toJSON() as Record<string, unknown>;
@@ -188,6 +188,5 @@ describe("parse cache", () => {
     parse(file);
     const text = file.slice(parse(file).body.from);
     expect(parse(text)).toBe(parse(text));
-    expect(parseWithTree(text).tree).toBe(parseWithTree(file).tree);
   });
 });

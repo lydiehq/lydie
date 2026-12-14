@@ -5,9 +5,11 @@ import type * as M from "mdast";
 import type { ContainerDirective } from "mdast-util-directive";
 import type { Mark, Node } from "prosemirror-model";
 
-import type { BlockLinks } from "./extract";
+import { bodyLinks } from "./extract";
+import type { LinkRef } from "./extract";
 import { splitFrontmatter } from "./frontmatter";
 import type { Frontmatter, Properties } from "./frontmatter";
+import { reparseFromRecent } from "./reparse";
 import { schema } from "./schema";
 import { parseMdast } from "./syntax";
 
@@ -79,16 +81,13 @@ export function detectEol(source: string): "\n" | "\r\n" | "\r" {
   return "\n";
 }
 
-// Results are shared (see `parseWithTree`): never mutate one.
+// Results are shared with later parses of the same text: never mutate one.
 export function parse(source: string): ParseResult {
   const hit = cached(source);
-  return hit ? hit.result : parseWithTree(source).result;
+  if (hit) return hit;
+  const near = source.length >= CACHE_MIN_LENGTH ? reparseFromRecent(source) : null;
+  return near ?? parseAll(source);
 }
-
-export type Parsed = { result: ParseResult; tree: M.Root; bodyStart: number };
-// A save's output is verified block by block and its parse built from the original's, so it
-// comes without an mdast tree; `parseWithTree` parses such a text again when it needs one.
-type Entry = Omit<Parsed, "tree"> & { tree: M.Root | null };
 
 // Recent parses by text. A save parses its output to verify it, and that text is parsed again
 // right after: the index's `extract`, the next save's `original`, the file bridge's last agreed
@@ -96,60 +95,49 @@ type Entry = Omit<Parsed, "tree"> & { tree: M.Root | null };
 // and the index extracts. Small texts parse in well under a millisecond and are not kept.
 const CACHE_MIN_LENGTH = 1024;
 const CACHE_SIZE = 6;
-// A body is converted from the file's parse only when it is asked for.
-const recent = new Map<string, Entry | (() => Entry)>();
+// A body is made from the file's parse only when it is asked for.
+const recent = new Map<string, ParseResult | (() => ParseResult)>();
 
-// The body links of a parse that has no tree, by top-level block: a verified save's, taken from
-// its original's and from the runs it parsed, so the index's `extract` of the saved text does not
-// parse it again.
-export const carriedLinks = new WeakMap<ParseResult, BlockLinks>();
+// The links in a parse's body, in order, which is all `extract` and `rewriteLinks` need of the
+// syntax tree. A parse put together from another (`assemble`) has none when that one's cannot be
+// told apart by block.
+export const bodyLinksOf = new WeakMap<ParseResult, LinkRef[]>();
 
 // For benchmarks, which time parsing itself.
 export function clearParseCache(): void {
   recent.clear();
 }
 
-// The parse plus the mdast tree of the body (positions relative to `bodyStart`), for helpers that
-// need inline source positions.
-export function parseWithTree(source: string): Parsed {
-  const hit = cached(source);
-  if (hit?.tree) return hit as Parsed;
+export function recentTexts(): Iterable<string> {
+  return recent.keys();
+}
+
+// Parses the whole text, whatever is known of it.
+export function parseAll(source: string): ParseResult {
   const frontmatter = splitFrontmatter(source);
   const bodyStart = frontmatter ? frontmatter.to : source.startsWith("\uFEFF") ? 1 : 0;
-  const body = source.slice(bodyStart);
-  const tree = parseMdast(body);
-  const parsed = fromTree(source, frontmatter, bodyStart, tree);
-  if (source.length >= CACHE_MIN_LENGTH) remember(source, parsed);
-  // The body alone parses into the same tree, unless its own start reads as a BOM or frontmatter.
-  if (
-    bodyStart > 0 &&
-    body.length >= CACHE_MIN_LENGTH &&
-    !body.startsWith("\uFEFF") &&
-    !splitFrontmatter(body) &&
-    !recent.has(body)
-  ) {
-    remember(body, () => fromTree(body, null, 0, tree));
-  }
-  return parsed;
+  const result = fromTree(source, frontmatter, bodyStart, parseMdast(source.slice(bodyStart)));
+  recent.delete(source);
+  rememberParse(result);
+  return result;
 }
 
 // A cache entry, made the most recent.
-export function cached(source: string): Entry | null {
+export function cached(source: string): ParseResult | null {
   const hit = recent.get(source);
   if (!hit) return null;
-  const entry = typeof hit === "function" ? hit() : hit;
+  const result = typeof hit === "function" ? hit() : hit;
   recent.delete(source);
-  recent.set(source, entry);
-  return entry;
+  recent.set(source, result);
+  return result;
 }
 
-// Keeps a parse that was not made by parsing its source (a verified save's), for later reads.
+// Keeps a parse for later reads of its text, and of its body alone: that reads the same, unless
+// its own start reads as a BOM or frontmatter.
 export function rememberParse(result: ParseResult): void {
   const { source } = result;
   const bodyStart = result.body.from;
-  if (source.length >= CACHE_MIN_LENGTH && !recent.has(source)) {
-    remember(source, { result, tree: null, bodyStart });
-  }
+  if (source.length >= CACHE_MIN_LENGTH && !recent.has(source)) remember(source, result);
   const body = source.slice(bodyStart);
   if (
     bodyStart > 0 &&
@@ -172,9 +160,14 @@ export function rememberParse(result: ParseResult): void {
           to: f.to - bodyStart,
         })),
       };
-      const links = carriedLinks.get(result);
-      if (links) carriedLinks.set(alone, links);
-      return { result: alone, tree: null, bodyStart: 0 };
+      const links = bodyLinksOf.get(result);
+      if (links) {
+        bodyLinksOf.set(
+          alone,
+          links.map((l) => ({ ...l, from: l.from - bodyStart, to: l.to - bodyStart })),
+        );
+      }
+      return alone;
     });
   }
 }
@@ -189,11 +182,11 @@ export function shiftSpan(span: Span, by: number): Span {
 
 // A body on its own, as `parse` would read it after frontmatter: nothing at its start is taken
 // for a BOM or frontmatter. Not cached (a part of a document, to verify it).
-export function parseFragment(text: string): Parsed {
+export function parseFragment(text: string): ParseResult {
   return fromTree(text, null, 0, parseMdast(text));
 }
 
-function remember(source: string, parsed: Entry | (() => Entry)) {
+function remember(source: string, parsed: ParseResult | (() => ParseResult)) {
   recent.set(source, parsed);
   while (recent.size > CACHE_SIZE) recent.delete(recent.keys().next().value!);
 }
@@ -205,7 +198,7 @@ function fromTree(
   frontmatter: Frontmatter | null,
   bodyStart: number,
   tree: M.Root,
-): Parsed {
+): ParseResult {
   const ctx: Ctx = { source, offset: bodyStart, depth: 0, fallbacks: [] };
   const blocks: Node[] = [];
   const spans: Span[] = [];
@@ -216,7 +209,7 @@ function fromTree(
       const out = convertBlock(ctx, child);
       for (const [node, span] of out) {
         blocks.push(node);
-        spans.push(withIndent(source, clampSpan(source, span, spans[spans.length - 1])));
+        spans.push(withIndent(source, bodyStart, clampSpan(source, span, spans[spans.length - 1])));
       }
     } catch (e) {
       if (!(e instanceof Escalate)) throw e;
@@ -241,15 +234,16 @@ function fromTree(
     eol: detectEol(source),
     fallbacks: ctx.fallbacks,
   };
-  return { result, tree, bodyStart };
+  bodyLinksOf.set(result, bodyLinks(result, tree));
+  return result;
 }
 
 // A top-level block indented by up to three spaces owns that indentation, so a re-serialised block
 // (e.g. a fence, whose indentation decides how much is stripped from its content) replaces it too.
-function withIndent(source: string, span: Span): Span {
+function withIndent(source: string, bodyStart: number, span: Span): Span {
   let from = span.from;
-  while (from > 0 && (source[from - 1] === " " || source[from - 1] === "\t")) from--;
-  if (from > 0 && source[from - 1] !== "\n" && source[from - 1] !== "\r") return span;
+  while (from > bodyStart && (source[from - 1] === " " || source[from - 1] === "\t")) from--;
+  if (from > bodyStart && source[from - 1] !== "\n" && source[from - 1] !== "\r") return span;
   return from === span.from ? span : { ...span, from };
 }
 
