@@ -27,17 +27,14 @@
     "@powersync/react": "2.3.1",
     "@powersync/react-native": "2.4.4",
     "@powersync/web": "2.7.2",
-    "better-sqlite3": "13.2.0",
-    "zod": "catalog:"
+    "better-sqlite3": "13.2.0"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "21.0.4",
-    "@testing-library/react": "catalog:",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
-    "react": "catalog:",
-    "react-dom": "catalog:"
+    "react": "catalog:"
   },
   "peerDependencies": {
     "react": "catalog:"

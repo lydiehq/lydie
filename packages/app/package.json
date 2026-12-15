@@ -23,8 +23,7 @@
     "@lydie/runtime": "workspace:*",
     "@lydie/store": "workspace:*",
     "@lydie/ui": "workspace:*",
-    "clsx": "^2.1.1",
-    "react-aria-components": "catalog:"
+    "clsx": "^2.1.1"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "21.0.4",
