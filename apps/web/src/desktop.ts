@@ -14,6 +14,7 @@ import type {
   AccountApi,
   AccountState,
   HandoffApi,
+  HandoffOutcome,
   HandoffPlanHandle,
   HostedApiError,
   LocalWorkspaceSummary,
@@ -38,6 +39,7 @@ import type {
   Wire,
 } from "@lydie/sync";
 
+import { handoffPlans } from "./handoff-plans.ts";
 import { localKv } from "./hosted.ts";
 import { rememberWelcome } from "./welcome.ts";
 
@@ -265,31 +267,30 @@ export async function desktopAccount(
 // "Copy to cloud" from a folder window: the main process reads the folder's database and
 // copies it into the hosted workspace; the folder itself is not changed.
 function desktopHandoff(client: AccountClient): HandoffApi {
-  const plans = new WeakMap<HandoffPlanHandle, string>();
+  const plans = handoffPlans<string, HandoffOutcome>();
   return {
     async plan(target) {
       const { planId, summary } = unwrap(
         await client.request("handoffPlan", { workspaceId: target.workspaceId }),
       );
       const handle: HandoffPlanHandle = { summary, target };
-      plans.set(handle, planId);
+      plans.add(handle, planId);
       return handle;
     },
-    async run(handle, options = {}) {
-      const planId = plans.get(handle);
-      if (!planId) throw new Error("Unknown hand-off plan");
-      const off = options.onProgress
-        ? client.subscribe("handoff", { planId }, options.onProgress)
-        : () => {};
-      const onAbort = () => void client.request("handoffCancel", { planId });
-      options.signal?.addEventListener("abort", onAbort);
-      try {
-        return unwrap(await client.request("handoffRun", { planId }));
-      } finally {
-        off();
-        options.signal?.removeEventListener("abort", onAbort);
-      }
-    },
+    run: (handle, options = {}) =>
+      plans.run(handle, async (planId) => {
+        const off = options.onProgress
+          ? client.subscribe("handoff", { planId }, options.onProgress)
+          : () => {};
+        const onAbort = () => void client.request("handoffCancel", { planId });
+        options.signal?.addEventListener("abort", onAbort);
+        try {
+          return unwrap(await client.request("handoffRun", { planId }));
+        } finally {
+          off();
+          options.signal?.removeEventListener("abort", onAbort);
+        }
+      }),
   };
 }
 

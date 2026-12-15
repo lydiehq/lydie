@@ -25,7 +25,7 @@ import { ChartView } from "./chart/ChartView.tsx";
 import { useViewContext, useViewOverlay, ViewProvider } from "./context.tsx";
 import { setExportTarget } from "./export-target.ts";
 import { withSearch } from "./filter-model.ts";
-import { FilterUiProvider, isFilterKey, useFilterUi } from "./filter-ui.tsx";
+import { FILTER_MENU, FilterUiProvider, isFilterKey, useFilterUi } from "./filter-ui.tsx";
 import { FoldedTitle } from "./FoldedTitle.tsx";
 import { ListView } from "./ListView.tsx";
 import { overlayStorageKey, pruneOverlay } from "./overlay.ts";
@@ -244,7 +244,7 @@ function Screen({
       onKeyDown={(event) => {
         if (!isFilterKey(event)) return;
         event.preventDefault();
-        ui.setMenuOpen(true);
+        ui.show(FILTER_MENU);
       }}
     >
       <div ref={start} aria-hidden />

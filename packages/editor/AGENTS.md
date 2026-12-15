@@ -264,7 +264,9 @@ React:
   TipTap's node view keeps drag events from ProseMirror, so the browser's own drag used to drop
   a copy, an `image` with a `blob:` URL, beside it), `filterSlashItems(items,
 query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
-  (`items, query, selectedIndex, onSelect, onHighlight`); keys and positioning are handled here.
+  (`items, query, loading, selectedIndex, onSelect, onHighlight`); keys and positioning are
+  handled here. While the next results load the last ones stay on screen (the menu first shows
+  once results arrive), and Enter or Tab waits for them and takes the first; Escape is TipTap's.
 - Building blocks for plugin extensions (plugins reach TipTap/ProseMirror only through here):
   `Extension`, `getMarkRange`, `EditorState` (for headless tests), `Plugin`, `PluginKey`,
   `NodeSelection`, `TextSelection`, `Decoration`, `DecorationSet`, `Step`, `StepMap`, `Mapping`,
@@ -294,7 +296,8 @@ query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
 - The view is created empty; the content goes in after `EditorContent` has installed the node views
   (a layout effect, before the host's `onCreate`), with `addToHistory: false` and `preventUpdate`:
   TipTap re-sets node views on mount and ProseMirror redraws everything when they change.
-- Code blocks and callouts are plain ProseMirror node views (`codeBlockView`, `calloutView`; the
+- Code blocks, callouts and raw sources (`rawBlockView`, `rawInlineView`: an MDX or HTML file is
+  mostly these) are plain ProseMirror node views (`codeBlockView`, `calloutView`; the
   code language picker alone is React, a portal that `CodeLanguagePickers` in `<LydieEditor>` draws
   for every code block at once: TipTap's `ReactRenderer` copies its whole renderer map per picker
   mounted or destroyed): TipTap's React node views read the DOM selection in a ref callback on
@@ -338,7 +341,9 @@ Notion's shortcuts (`notion-shortcuts.ts`, priority 110, above TipTap's own bind
   6 numbered list (these replace TipTap's H4–H6; type `####` for those), 7 toggle = turn into a
   toggle / unwrap the toggle (a foldable callout is lifted out of), 8 code block (Mod-Alt-c too),
   9 turn the line into a page (needs `createSubPage`; the paragraph or heading becomes a paragraph
-  holding a link to the new child page titled with its text). Off macOS also Notion's
+  holding a link to the new child page titled with its text, in place of that text: what was
+  typed around it meanwhile stays; pressed again before the page is in, nothing; the host
+  reports a page it could not create and returns null). Off macOS also Notion's
   Mod-Shift-0…6; Mod-Shift-7/8/9 stay TipTap's ordered/bullet/task list (macOS reserves
   Cmd-Shift-3/4/5 for screenshots, Ctrl-Alt is AltGr on many Windows layouts).
 - Mod-Enter: toggles the task the caret is in, else follows the wiki link at the caret
@@ -387,7 +392,10 @@ dragging blocks with the handle beside another block:
   move it by `COLUMN_RESIZE_STEP` (2%), Shift by `COLUMN_RESIZE_STEP_LARGE` (10%), Home/End to the
   minimum; Tab/Shift-Tab go to the next/previous gap and past the last/first back into the text;
   Escape returns to the end of the column left of the bar. The presses preview like a drag and
-  are written once, when the bar loses focus: one undo step.
+  are written once, when the bar loses focus: one undo step. The bar is in one mode at a time
+  (hidden, hover, drag, keyboard): a press during a keyboard run writes the run and starts a
+  drag, and an editor that turns read-only during a drag or run writes nothing (also for a
+  table's column border).
 - Narrow (LYD-373): below `STACK_BELOW_REM` (40rem) of the editor's own width (a ResizeObserver on
   the root, so a narrow pane stacks too, not only a phone) the root gets `data-columns="stacked"`
   and editor-content.css stacks every row, as share pages do below a 40rem viewport. Stacked,

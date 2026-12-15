@@ -39,6 +39,7 @@ function VersionsPanel({ activeTab }: { activeTab: TabInfo | null }) {
   );
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [open, setOpen] = useState<{ versionId: string; markdown: string | null } | null>(null);
+  const showing = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
   const people = usePeople();
   const me = useMe();
@@ -89,9 +90,11 @@ function VersionsPanel({ activeTab }: { activeTab: TabInfo | null }) {
 
   const show = (version: DocumentVersion) => {
     if (open?.versionId === version.id) {
+      showing.current = null;
       setOpen(null);
       return;
     }
+    showing.current = version.id;
     setOpen({ versionId: version.id, markdown: null });
     app.backend
       .execute("doc.getVersion", { id, versionId: version.id })
@@ -101,6 +104,9 @@ function VersionsPanel({ activeTab }: { activeTab: TabInfo | null }) {
         ),
       )
       .catch((error: unknown) => {
+        // Another version opened meanwhile, or none: this failure is not on screen.
+        if (showing.current !== version.id) return;
+        showing.current = null;
         setOpen(null);
         app.notify({
           title: "Could not open the version",
@@ -123,6 +129,7 @@ function VersionsPanel({ activeTab }: { activeTab: TabInfo | null }) {
         { id, versionId: version.id },
         { scope: app.historyScope(), label: "Restore version" },
       );
+      showing.current = null;
       setOpen(null);
       app.notify({ title: "Version restored", kind: "success" });
     } catch (error) {

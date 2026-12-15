@@ -188,6 +188,52 @@ describe("column resize from the keyboard", () => {
   });
 });
 
+// A pointer on `el`; happy-dom has no layout, so the columns get boxes of their own.
+function pointer(el: Element, type: string, clientX: number) {
+  el.dispatchEvent(
+    new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX }),
+  );
+}
+function giveColumnsWidth(width: number) {
+  for (const el of host!.querySelectorAll<HTMLElement>('[data-type="column"]'))
+    el.getBoundingClientRect = () => new DOMRect(0, 0, width, 20);
+}
+
+describe("column resize with the pointer", () => {
+  it("a press on a keyboard-focused bar ends the keyboard run", () => {
+    const target = createEditor(column("a"), column("b"));
+    selectRow(target);
+    press(target.view.dom, "Tab");
+    const handle = bar()!;
+    press(handle, "ArrowRight");
+    pointer(handle, "pointerdown", 100);
+    expect(widths(target)).toEqual([50 + COLUMN_RESIZE_STEP, 50 - COLUMN_RESIZE_STEP]);
+    pointer(handle, "pointerup", 100);
+    // No longer a keyboard run: arrows do nothing, and leaving writes nothing more.
+    expect(press(handle, "ArrowRight")).toBe(false);
+    handle.blur();
+    expect(widths(target)).toEqual([50 + COLUMN_RESIZE_STEP, 50 - COLUMN_RESIZE_STEP]);
+  });
+
+  it("a drag the editor turns read-only during writes nothing", async () => {
+    const target = createEditor(column("a"), column("b"));
+    giveColumnsWidth(200);
+    selectRow(target);
+    press(target.view.dom, "Tab");
+    const handle = bar()!;
+    pointer(handle, "pointerdown", 100);
+    pointer(handle, "pointermove", 140);
+    expect(target.view.dom.querySelector<HTMLElement>('[data-type="column"]')!.style.flexGrow).toBe(
+      "60",
+    );
+    target.setEditable(false);
+    await Promise.resolve();
+    pointer(handle, "pointerup", 140);
+    expect(widths(target)).toEqual([null, null]);
+    expect(handle.hidden).toBe(true);
+  });
+});
+
 describe("stacked columns (a narrow editor)", () => {
   let observed: (() => void)[] = [];
   let restore: (() => void) | undefined;

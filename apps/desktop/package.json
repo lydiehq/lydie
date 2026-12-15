@@ -15,7 +15,7 @@
     "package": "bun run build && electron-builder --config electron-builder.config.ts",
     "package:dir": "bun run build && electron-builder --config electron-builder.config.ts --dir",
     "start": "electron .",
-    "test": "bun test --timeout 30000 ./src",
+    "test": "bun test --timeout 30000 ./src ./scripts",
     "test:e2e": "bun --filter=@lydie/web run build:e2e:desktop && bun run build:native && electron-vite build && bun test --timeout 60000 ./e2e/*.e2e.ts",
     "measure": "bun scripts/measure.ts",
     "check:core": "bun scripts/check-core.ts",

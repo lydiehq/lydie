@@ -200,6 +200,12 @@ const BUSY = [
 
 type Entry = { version: DocumentVersion; path: string };
 
+// What the next checkpoint's message says. A commit takes the batch when it starts, so changes
+// recorded while it runs go to the next one.
+type Batch = { actors: Set<string>; documents: Set<string>; restored: { from: string } | null };
+
+const emptyBatch = (): Batch => ({ actors: new Set(), documents: new Set(), restored: null });
+
 export async function openGitVersions(options: GitVersionsOptions): Promise<GitVersions> {
   const { folder } = options;
   const idleMs = options.idleMs ?? 60_000;
@@ -233,9 +239,7 @@ export async function openGitVersions(options: GitVersionsOptions): Promise<GitV
   let dirty = false;
   let firstChange = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  const actors = new Set<string>();
-  const documents = new Set<string>();
-  let restored: { from: string } | null = null;
+  let batch = emptyBatch();
 
   function schedule(): void {
     if (closed) return;
@@ -252,7 +256,7 @@ export async function openGitVersions(options: GitVersionsOptions): Promise<GitV
     timer.unref?.();
   }
 
-  function message(): string[] {
+  function message({ actors, documents, restored }: Batch): string[] {
     const paths = [...documents].map((id) => options.pathOf(id)).filter((p) => p !== null);
     const what =
       paths.length === 1 ? paths[0]! : paths.length > 1 ? `${paths.length} notes` : "the workspace";
@@ -270,30 +274,39 @@ export async function openGitVersions(options: GitVersionsOptions): Promise<GitV
     if (BUSY.some((name) => existsSync(join(gitDir, name)))) return null;
     const branch = await git(folder, ["symbolic-ref", "-q", "HEAD"], { ok: [0, 1] });
     if (branch.code !== 0) return null;
-    const filters = await filterOverrides(folder);
-    await git(folder, [...filters, "add", "-A", "--", ...pathspec]);
-    const staged = await git(
-      folder,
-      ["diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", "--", ...pathspec],
-      { ok: [0, 1] },
-    );
-    if (staged.code === 1) {
-      // Hooks are for the user's own commits; `--` keeps anything staged outside the folder out.
-      await git(folder, [
-        ...identity,
-        ...filters,
-        "commit",
-        "-q",
-        "--no-verify",
-        ...message(),
-        "--",
-        ...pathspec,
-      ]);
-    }
+    const taken = batch;
+    batch = emptyBatch();
     dirty = false;
-    actors.clear();
-    documents.clear();
-    restored = null;
+    let staged: { code: number };
+    try {
+      const filters = await filterOverrides(folder);
+      await git(folder, [...filters, "add", "-A", "--", ...pathspec]);
+      staged = await git(
+        folder,
+        ["diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", "--", ...pathspec],
+        { ok: [0, 1] },
+      );
+      if (staged.code === 1) {
+        // Hooks are for the user's own commits; `--` keeps anything staged outside the folder out.
+        await git(folder, [
+          ...identity,
+          ...filters,
+          "commit",
+          "-q",
+          "--no-verify",
+          ...message(taken),
+          "--",
+          ...pathspec,
+        ]);
+      }
+    } catch (error) {
+      // Not committed: the next checkpoint carries these changes.
+      for (const actor of taken.actors) batch.actors.add(actor);
+      for (const id of taken.documents) batch.documents.add(id);
+      batch.restored ??= taken.restored;
+      dirty = true;
+      throw error;
+    }
     if (staged.code === 0) return null;
     return (await git(folder, ["rev-parse", "HEAD"])).stdout.trim();
   }
@@ -401,11 +414,12 @@ export async function openGitVersions(options: GitVersionsOptions): Promise<GitV
     },
 
     record(change: BodyChange) {
-      actors.add(change.actor);
-      documents.add(change.documentId);
+      if (closed) return;
+      batch.actors.add(change.actor);
+      batch.documents.add(change.documentId);
       if (change.restoredFrom) {
         // A restore is its own commit, so the version it makes says what it restored.
-        restored = { from: change.restoredFrom };
+        batch.restored = { from: change.restoredFrom };
         dirty = true;
         return flush().then(
           () => {},
@@ -434,20 +448,22 @@ export async function openGitVersions(options: GitVersionsOptions): Promise<GitV
     },
 
     touch(by = []) {
-      for (const actor of by) actors.add(actor);
+      if (closed) return;
+      for (const actor of by) batch.actors.add(actor);
       schedule();
     },
 
     flush: () => flush(),
 
+    // Nothing is recorded or scheduled from here on; the last checkpoint takes what was.
     async close() {
       if (closed) return;
+      closed = true;
       try {
         await flush();
       } catch (error) {
         onError(error);
       }
-      closed = true;
     },
   };
 }

@@ -108,7 +108,6 @@ export interface MenuSectionProps<T> extends AriaMenuSectionProps<T> {
   title?: string;
   // A muted line under the title, e.g. what the section is for while it is empty.
   description?: string;
-  items?: any;
 }
 
 // Without a title: a plain group, e.g. to give part of a menu its own selection mode.

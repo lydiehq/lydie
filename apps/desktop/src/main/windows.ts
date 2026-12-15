@@ -1,17 +1,18 @@
 import { randomUUID } from "node:crypto";
-import { basename, join } from "node:path";
+import { realpath, stat } from "node:fs/promises";
+import { basename, isAbsolute, join } from "node:path";
 
+import { PlatformError } from "@lydie/platform";
 import type {
   AppInfo,
   Capabilities,
-  MenuItem,
   TitleBar,
   UpdateState,
   WindowRoute,
   WindowState,
   WorkspaceScope,
 } from "@lydie/platform";
-import { app, BrowserWindow, nativeTheme, screen, shell } from "electron";
+import { app, BrowserWindow, nativeTheme, screen } from "electron";
 
 import { encodeBootstrap } from "../shared/bootstrap.ts";
 import type { WindowBootstrap } from "../shared/bootstrap.ts";
@@ -19,7 +20,6 @@ import type { EventChannel, EventContract } from "../shared/ipc-contract.ts";
 import type { StateStore, WindowBounds } from "./state-store.ts";
 import { toTrackpadScroll } from "./trackpad.ts";
 import type { TrackpadAddon } from "./trackpad.ts";
-import { WorkspaceFs } from "./workspace-fs.ts";
 
 // "app" windows load the web app; "diagnostics" windows load the dev-only diagnostic page.
 export type WindowKind = "app" | "diagnostics";
@@ -30,11 +30,7 @@ export type WindowContext = {
   readonly win: BrowserWindow;
   readonly scope: WorkspaceScope;
   readonly key: string;
-  readonly fs: WorkspaceFs | null;
-  menu: MenuItem[] | null;
-  // Stops the folder watcher; set while one runs.
-  stopWatching: (() => void) | null;
-  // Per-document resources (service subscriptions, the watcher); released when the page
+  // Per-document resources (service subscriptions); released when the page
   // navigates or reloads, since the new document starts with no listeners.
   readonly documentCleanups: Set<() => void>;
   // Menu actions wait here until the page listens (`menu:take-pending`), so an action sent to a
@@ -46,8 +42,6 @@ export type WindowContext = {
 export type OpenOptions = {
   // Always a new window, showing this first (see `windows.initialRoute`).
   route?: WindowRoute;
-  // The folder of a local scope, already opened with `localScope`.
-  fs?: WorkspaceFs;
 };
 
 const MAX_PENDING_ACTIONS = 20;
@@ -61,7 +55,6 @@ export type WindowEnvironment = {
   capabilities: Capabilities;
   appInfo: AppInfo;
   updateState(): UpdateState;
-  deepLinkScheme: string | null;
   // Windows appear without taking focus and keep rendering while covered (LYDIE_BACKGROUND, e2e).
   background?: boolean;
   onFocus(context: WindowContext): void;
@@ -221,11 +214,16 @@ export class WindowManager {
     return context.pendingActions.splice(0);
   }
 
-  // Resolves a folder to a local scope, or throws if it cannot be opened.
-  async localScope(folder: string): Promise<{ scope: WorkspaceScope; fs: WorkspaceFs }> {
-    const fs = await WorkspaceFs.open(folder, { trash: (path) => shell.trashItem(path) });
-    const ref = { id: fs.root, name: basename(fs.root), path: fs.root };
-    return { scope: { kind: "local", folder: ref }, fs };
+  // Resolves a folder to a local scope (its real path), or throws if it cannot be opened.
+  async localScope(folder: string): Promise<WorkspaceScope & { kind: "local" }> {
+    if (!isAbsolute(folder)) throw new PlatformError("invalid-path", "Folder must be absolute");
+    const root = await realpath(folder).catch((error: NodeJS.ErrnoException) => {
+      throw error.code === "ENOENT"
+        ? new PlatformError("not-found", `No such folder: ${folder}`)
+        : error;
+    });
+    if (!(await stat(root)).isDirectory()) throw new PlatformError("not-a-directory", folder);
+    return { kind: "local", folder: { id: root, name: basename(root), path: root } };
   }
 
   // Opens a window bound to `scope`, or focuses the one already bound to it.
@@ -234,15 +232,7 @@ export class WindowManager {
     kind: WindowKind,
     options: OpenOptions = {},
   ): Promise<WindowContext> {
-    let fs: WorkspaceFs | null = null;
-    if (scope.kind === "local") {
-      const local =
-        options.fs?.root === scope.folder.id
-          ? { fs: options.fs, scope }
-          : await this.localScope(scope.folder.id);
-      fs = local.fs;
-      scope = local.scope;
-    }
+    if (scope.kind === "local") scope = await this.localScope(scope.folder.id);
     const key = scopeKey(scope);
     const siblings = this.all().filter((c) => c.key === key && c.kind === kind);
     if (scope.kind !== "none" && !options.route) {
@@ -271,7 +261,6 @@ export class WindowManager {
       app: this.env.appInfo,
       window: windowState(null),
       update: this.env.updateState(),
-      deepLinkScheme: this.env.deepLinkScheme,
       route: options.route ?? null,
     };
     const win = new BrowserWindow({
@@ -314,9 +303,6 @@ export class WindowManager {
       win,
       scope,
       key,
-      fs,
-      menu: null,
-      stopWatching: null,
       documentCleanups: new Set(),
       pendingActions: [],
       listening: false,
@@ -398,7 +384,12 @@ export class WindowManager {
     // On Wayland a hidden window may never paint, depending on the graphics driver, and then this
     // event never comes and Lydie runs without a window (electron/electron#48859).
     if (process.platform === "linux") win.webContents.once("did-finish-load", show);
-    await win.loadURL(this.env.urlFor(kind));
+    try {
+      await win.loadURL(this.env.urlFor(kind));
+    } catch (error) {
+      // Closed before its page loaded: nothing went wrong.
+      if (!win.isDestroyed()) throw error;
+    }
     return context;
   }
 }

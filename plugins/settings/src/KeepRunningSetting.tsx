@@ -1,6 +1,6 @@
 // Whether the desktop app stays in the system tray once its windows are closed (Windows and Linux).
 // Nothing elsewhere: macOS keeps apps in the Dock, and the browser has no app to keep.
-import { useApp } from "@lydie/plugin-api";
+import { useApp, useAsyncAction } from "@lydie/plugin-api";
 import { SettingsCard, SettingsRow, SettingsSection, Switch } from "@lydie/plugin-api/ui";
 import { useEffect, useState } from "react";
 
@@ -17,15 +17,18 @@ export function KeepRunningSection() {
       live = false;
     };
   }, [control]);
-  if (!control || !state) return null;
-  const change = async (enabled: boolean) => {
+  // One change at a time, so a failure puts back what was there before it.
+  const change = useAsyncAction(async (enabled: boolean) => {
+    if (!control || !state) return;
+    const before = state;
     setProblem(false);
-    setState({ ...state, enabled });
+    setState({ ...before, enabled });
     const applied = await control.setEnabled(enabled).catch(() => false);
     if (applied) return;
-    setState(state);
+    setState(before);
     setProblem(true);
-  };
+  });
+  if (!control || !state) return null;
   return (
     <SettingsSection title="Desktop app" description="Applies to this device.">
       <SettingsCard>
@@ -48,7 +51,7 @@ export function KeepRunningSection() {
           <Switch
             aria-label="Keep Lydie running when its windows are closed"
             isSelected={state.enabled}
-            onChange={(enabled) => void change(enabled)}
+            onChange={(enabled) => void change.run(enabled)}
           />
         </SettingsRow>
       </SettingsCard>

@@ -27,6 +27,7 @@ import type { DragEvent } from "react";
 import { Card } from "../Card.tsx";
 import { useViewContext } from "../context.tsx";
 import { OBJECT_COVER_HEIGHT } from "../CoverObject.tsx";
+import { useDragState } from "../drag-state.ts";
 import { moveGroup, showGroup, withOrder } from "../group-order.ts";
 import { notifyError } from "../notify.ts";
 import { usePageScroll } from "../page-scroll.tsx";
@@ -297,19 +298,11 @@ function BoardColumn({
   const { view, params } = ctx;
   const app = useApp();
   const [limit, setLimit] = useState(PAGE);
-  const [dropAt, setDropAt] = useState<number | null>(null);
+  const [dropAt, setDropAt] = useDragState<number>();
   // Which side of this column a dragged column would land on.
-  const [columnSide, setColumnSide] = useState<"before" | "after" | null>(null);
+  const [columnSide, setColumnSide] = useDragState<"before" | "after">();
   // The card being dragged from this column, faded in its place.
-  const [dragging, setDragging] = useState<string | null>(null);
-  useEffect(() => {
-    if (!dragging) return;
-    // A card dropped in another column has left this one before its dragend fires, so that
-    // never arrives here: any drop ends the drag too.
-    const end = () => setDragging(null);
-    window.addEventListener("drop", end, true);
-    return () => window.removeEventListener("drop", end, true);
-  }, [dragging]);
+  const [dragging, setDragging] = useDragState<string>();
   const list = useRef<HTMLDivElement>(null);
   // Only the cards near the list's viewport are rendered (a column can hold 1,000): measured as
   // they render, so the rest are placed by their heights, or an estimate before they have been.

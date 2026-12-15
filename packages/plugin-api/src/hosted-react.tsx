@@ -1,5 +1,12 @@
 import { collaborationLoaded, loadCollaboration } from "@lydie/editor";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import type { HostedInput, HostedOperationId, HostedOutput } from "./hosted-operations.ts";
 import type { AccountApi, AccountState, CollabSession, Observable } from "./hosted.ts";
@@ -109,38 +116,57 @@ export function useHostedQuery<K extends HostedOperationId>(
   useLayoutEffect(() => {
     latest.current = input;
   });
+  // Only the newest load applies its result: one started before another, before a `setData` or
+  // before the key changed is dropped when it lands.
+  const request = useRef(0);
   const load = async () => {
     const current = latest.current;
     if (!api || current === null || key === null) return;
-    setState((s) => ({ ...s, isLoading: true }));
+    const mine = ++request.current;
+    setState((s) => (s.key === key && !s.isLoading ? { ...s, isLoading: true } : s));
     try {
       const data = await api.call(id, current);
+      if (mine !== request.current) return;
       hostedCache.set(key, data);
       setState((s) => (s.key === key ? { key, data, error: null, isLoading: false } : s));
     } catch (caught) {
+      if (mine !== request.current) return;
       const error = caught instanceof Error ? caught : new Error(String(caught));
       setState((s) => (s.key === key ? { ...s, error, isLoading: false } : s));
     }
   };
+  // Runs for each key, whatever the identity of `load`.
+  const loadForKey = useEffectEvent(() => void load());
   useEffect(() => {
-    setState({
-      key,
-      data: key ? (hostedCache.get(key) as HostedOutput<K> | undefined) : undefined,
-      error: null,
-      isLoading: key !== null,
-    });
-    void load();
-  }, [key, load]);
+    setState((s) =>
+      s.key === key
+        ? s
+        : {
+            key,
+            data: key ? (hostedCache.get(key) as HostedOutput<K> | undefined) : undefined,
+            error: null,
+            isLoading: key !== null,
+          },
+    );
+    loadForKey();
+    const requests = request;
+    return () => {
+      requests.current++;
+    };
+  }, [key, api]);
   return {
     data: state.key === key ? state.data : undefined,
     error: state.key === key ? state.error : null,
     isLoading: state.key === key ? state.isLoading : key !== null,
     reload: load,
-    setData: (update) =>
+    setData: (update) => {
+      request.current++;
       setState((s) => {
+        if (s.key !== key) return s;
         const data = update(s.data);
         if (key) hostedCache.set(key, data);
-        return { ...s, data };
-      }),
+        return { ...s, data, isLoading: false };
+      });
+    },
   };
 }

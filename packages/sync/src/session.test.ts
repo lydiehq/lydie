@@ -172,6 +172,45 @@ describe("session", () => {
     expect(fetches).toEqual(["http://core.test/auth/get-session"]);
   });
 
+  test("a sign-out while the picture is being set stays signed out", async () => {
+    const core = createFakeCore();
+    const secrets = memorySecrets();
+    const session = createSession({ baseUrl: "http://core.test", secrets, fetch: core.fetch });
+    await session.signIn({ email: "ada@x.dev", password: "password1234" });
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    let asked!: () => void;
+    const reached = new Promise<void>((resolve) => (asked = resolve));
+    core.hook = async ({ path }) => {
+      if (path === "/auth/update-user") return Response.json({ status: true });
+      if (path !== "/auth/get-session") return undefined;
+      asked();
+      await held;
+      return undefined;
+    };
+    const setting = session.setImage("https://example.com/me.png");
+    let failed: unknown = null;
+    void setting.catch((error: unknown) => (failed = error));
+    await reached;
+    await session.signOut();
+    answer();
+    await setting.catch(() => {});
+    expect(failed).not.toBeNull();
+    expect(session.state.get().status).toBe("signed-out");
+    expect(secrets.data.size).toBe(0);
+  });
+
+  test("load does not bring back a token the server refused", async () => {
+    const core = createFakeCore();
+    const secrets = memorySecrets();
+    const session = createSession({ baseUrl: "http://core.test", secrets, fetch: core.fetch });
+    await session.signIn({ email: "ada@x.dev", password: "password1234" });
+    core.sessions.clear();
+    await session.workspaces().catch(() => {});
+    expect(session.state.get().status).toBe("expired");
+    expect((await session.load()).status).toBe("expired");
+  });
+
   test("sign-out forgets the token", async () => {
     const core = createFakeCore();
     const secrets = memorySecrets();

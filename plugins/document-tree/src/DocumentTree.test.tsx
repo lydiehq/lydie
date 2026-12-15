@@ -919,3 +919,54 @@ describe("collections in the tree", () => {
     ]);
   });
 });
+
+describe("ending a drag or a rename", () => {
+  function show() {
+    const folder = { ...doc("F1", "Projects", null), childCount: 2 };
+    const setupResult = setup([folder, doc("P1", "Plain", null)]);
+    render(
+      <BackendProvider backend={setupResult.backend}>
+        <HostProvider host={setupResult.host}>
+          <DocumentTree label="Docs" scroll="parent" />
+        </HostProvider>
+      </BackendProvider>,
+    );
+    return setupResult;
+  }
+
+  test("a cancelled drag does not open the folder it rested on later", async () => {
+    jest.useFakeTimers();
+    try {
+      const { queried } = show();
+      await act(async () => {});
+      const transfer = dataTransfer();
+      fireEvent.dragStart(row("Docs", "Plain"), { dataTransfer: transfer });
+      fireEvent.dragOver(row("Docs", "Projects"), { dataTransfer: transfer, clientY: 0 });
+      fireEvent.dragEnd(row("Docs", "Plain"), { dataTransfer: transfer });
+      act(() => {
+        jest.advanceTimersByTime(1000);
+      });
+      await act(async () => {});
+      expect(queried).not.toContainEqual({ workspaceId: "ws", parentId: "F1" });
+      expect(row("Docs", "Projects").getAttribute("aria-expanded")).toBe("false");
+    } finally {
+      cleanup();
+      jest.useRealTimers();
+    }
+  });
+
+  test("Enter and the blur after it rename once", async () => {
+    const { executed } = show();
+    await act(async () => {});
+    const tree = screen.getByRole("tree", { name: "Docs" });
+    fireEvent.click(link("Docs", "Plain"));
+    await act(async () => void fireEvent.keyDown(tree, { key: "F2" }));
+    const input = screen.getByRole("textbox", { name: "Document title" });
+    fireEvent.change(input, { target: { value: "Renamed" } });
+    await act(async () => {
+      fireEvent.keyDown(input, { key: "Enter" });
+      fireEvent.blur(input);
+    });
+    expect(executed.filter((e) => e.id === "doc.rename")).toHaveLength(1);
+  });
+});

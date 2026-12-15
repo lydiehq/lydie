@@ -21,11 +21,14 @@ import type { Exports } from "@lydie/runtime";
 import { z } from "zod";
 
 import type { ServiceCaller, ServiceImplementation, ServiceRegistry } from "./services.ts";
+import { Slots } from "./slots.ts";
 
 export type VaultHost = {
   readonly folder: string;
   readonly vault: Vault;
-  // Resolves when the folder is indexed (`vault.indexed`), also when indexing failed.
+  // Resolves when the folder is indexed (`vault.indexed`); rejects when indexing failed, so writes
+  // are refused instead of comparing against a half-read folder. A folder that was indexed but
+  // cannot be watched resolves (its status says so).
   readonly indexed: Promise<void>;
   readonly backend: LocalBackend;
   readonly backendHandlers: ServiceHandlers<BackendContract>;
@@ -53,153 +56,115 @@ export type VaultManagerOptions = {
   extractWorker?: ExtractWorker;
 };
 
-type Slot = {
-  holders: Set<string>;
-  // The database is open: windows are served (writes wait for the index).
-  ready: Promise<VaultHost>;
-  // The folder is indexed too.
-  indexed: Promise<VaultHost>;
-  close: () => Promise<void>;
-};
-
 export class VaultManager {
-  private readonly slots = new Map<string, Slot>();
-  private readonly holderFolder = new Map<string, string>();
-  // Vaults being closed (the last window went away); quitting waits for them.
-  private readonly closing = new Set<Promise<void>>();
+  private readonly slots: Slots<VaultHost>;
+  private readonly onError: (error: unknown) => void;
 
-  constructor(private readonly options: VaultManagerOptions) {}
+  constructor(private readonly options: VaultManagerOptions) {
+    this.onError = options.onError ?? ((error: unknown) => console.error("[vault]", error));
+    this.slots = new Slots({
+      open: (folder) => this.openHost(folder),
+      close: (folder, host) => this.closeHost(folder, host),
+    });
+  }
 
   // The vault of `folder`, opened on first use and indexed; `holder` (a window id) keeps it open
   // until released.
   async acquire(folder: string, holder: string): Promise<VaultHost> {
-    return this.slotFor(folder, holder).indexed;
+    const host = await this.slots.acquire(folder, holder);
+    await host.indexed;
+    return host;
   }
 
   // The same once its database is open, which can be long before the folder is indexed (a first
   // open, notes changed while the app was closed): windows are served from the database while
   // indexing runs, and their writes wait for it.
   acquireServing(folder: string, holder: string): Promise<VaultHost> {
-    return this.slotFor(folder, holder).ready;
+    return this.slots.acquire(folder, holder);
   }
 
-  private slotFor(folder: string, holder: string): Slot {
-    const previous = this.holderFolder.get(holder);
-    if (previous && previous !== folder) void this.release(holder);
-    let slot = this.slots.get(folder);
-    if (!slot) {
-      slot = this.openSlot(folder);
-      this.slots.set(folder, slot);
-    }
-    slot.holders.add(holder);
-    this.holderFolder.set(holder, folder);
-    return slot;
-  }
-
-  async release(holder: string): Promise<void> {
-    const folder = this.holderFolder.get(holder);
-    if (!folder) return;
-    this.holderFolder.delete(holder);
-    const slot = this.slots.get(folder);
-    if (!slot) return;
-    slot.holders.delete(holder);
-    if (slot.holders.size > 0) return;
-    this.slots.delete(folder);
-    await this.track(slot.close());
-  }
-
-  private track(done: Promise<void>): Promise<void> {
-    this.closing.add(done);
-    return done.finally(() => this.closing.delete(done));
+  release(holder: string): Promise<void> {
+    return this.slots.release(holder);
   }
 
   // Whether vaults are open or still closing.
   busy(): boolean {
-    return this.slots.size > 0 || this.closing.size > 0;
+    return this.slots.busy();
   }
 
   open(): string[] {
-    return [...this.slots.keys()];
+    return this.slots.keys();
   }
 
-  async closeAll(): Promise<void> {
-    const slots = [...this.slots.values()];
-    this.slots.clear();
-    this.holderFolder.clear();
-    await Promise.all([...slots.map((s) => this.track(s.close())), ...this.closing]);
+  // Closes every vault; none opens after this (the app is quitting).
+  closeAll(): Promise<void> {
+    return this.slots.closeAll();
   }
 
-  private openSlot(folder: string): Slot {
-    const onError = this.options.onError ?? ((error: unknown) => console.error("[vault]", error));
-    const ready = (async (): Promise<VaultHost> => {
-      // The file bridge (with the Markdown parser) and the database driver (PowerSync, undici,
-      // better-sqlite3) load when the first folder opens, not before the app is ready.
-      const [{ openVault, serveVault }, { unpackedAsar }] = await Promise.all([
-        import("@lydie/bridge-fs"),
-        import("@lydie/store/node"),
-      ]);
-      const vault = await (this.options.open ?? openVault)({
-        folder,
-        dataDir: this.options.dataDir,
-        // In a packaged app PowerSync's worker runs from app.asar.unpacked (its SQLite extension
-        // must be a real file); elsewhere this changes nothing.
-        store: { workerUrl: unpackedAsar },
-        onError,
-        gettingStarted: true,
-        indexInBackground: true,
-        extractWorker: this.options.extractWorker ?? null,
-        ...(this.options.exports ? { exports: this.options.exports(folder) } : {}),
-      });
-      const indexed = vault.indexed.then(
-        () => {},
-        () => {},
-      );
-      const backend = createLocalBackend({
-        store: vault.store,
-        runtime: vault.runtime,
-        blob: vault.blob,
-        info: {
-          workspaceId: vault.workspaceId,
-          persistent: true,
-          welcomeDocId: vault.gettingStartedId ?? null,
-        },
-        events: { port: { publish() {} }, subscribe: (listener) => vault.subscribe(listener) },
-      });
-      const mcp = (await this.options.mcp?.(vault)) ?? null;
-      return {
-        folder,
-        vault,
-        indexed,
-        backend,
-        backendHandlers: afterIndex(serveBackend(backend), indexed),
-        vaultHandlers: serveVault(vault, mcp ? { mcp } : {}),
-        mcp,
-      };
-    })();
-    return {
-      holders: new Set(),
-      ready,
-      indexed: ready.then(async (host) => {
-        await host.indexed;
-        return host;
-      }),
-      close: async () => {
-        try {
-          const host = await ready;
-          await this.options.onClose?.(folder);
-          host.vaultHandlers.close();
-          await host.mcp?.close();
-          await host.backend.close();
-          await host.vault.close();
-        } catch (error) {
-          onError(error);
-        }
+  private async openHost(folder: string): Promise<VaultHost> {
+    const onError = this.onError;
+    // The file bridge (with the Markdown parser) and the database driver (PowerSync, undici,
+    // better-sqlite3) load when the first folder opens, not before the app is ready.
+    const [{ openVault, serveVault }, { unpackedAsar }] = await Promise.all([
+      import("@lydie/bridge-fs"),
+      import("@lydie/store/node"),
+    ]);
+    const vault = await (this.options.open ?? openVault)({
+      folder,
+      dataDir: this.options.dataDir,
+      // In a packaged app PowerSync's worker runs from app.asar.unpacked (its SQLite extension
+      // must be a real file); elsewhere this changes nothing.
+      store: { workerUrl: unpackedAsar },
+      onError,
+      gettingStarted: true,
+      indexInBackground: true,
+      extractWorker: this.options.extractWorker ?? null,
+      ...(this.options.exports ? { exports: this.options.exports(folder) } : {}),
+    });
+    const indexed = vault.indexed.then(
+      () => {},
+      (error: unknown) => {
+        if (vault.status().state === "ready") return;
+        const message = error instanceof Error ? error.message : String(error);
+        throw new PlatformError("unavailable", `The folder could not be read: ${message}`);
       },
+    );
+    indexed.catch(() => {});
+    const backend = createLocalBackend({
+      store: vault.store,
+      runtime: vault.runtime,
+      blob: vault.blob,
+      info: {
+        workspaceId: vault.workspaceId,
+        persistent: true,
+        welcomeDocId: vault.gettingStartedId ?? null,
+      },
+      events: { port: { publish() {} }, subscribe: (listener) => vault.subscribe(listener) },
+    });
+    const mcp = (await this.options.mcp?.(vault)) ?? null;
+    return {
+      folder,
+      vault,
+      indexed,
+      backend,
+      backendHandlers: afterIndex(serveBackend(backend), indexed),
+      vaultHandlers: serveVault(vault, mcp ? { mcp } : {}),
+      mcp,
     };
   }
-}
 
-// ---- Serving to windows
+  private async closeHost(folder: string, host: VaultHost): Promise<void> {
+    try {
+      await this.options.onClose?.(folder);
+      host.vaultHandlers.close();
+      await host.mcp?.close();
+      await host.backend.close();
+      await host.vault.close();
+    } catch (error) {
+      this.onError(error);
+    }
+  }
+}
 
 // Writes from windows wait for the folder's index: indexing compares the database with the folder,
 // and a change committed meanwhile could read as out of date and be undone. Reads (queries, live

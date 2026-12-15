@@ -1,8 +1,12 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 
+import { useDocumentMark } from "@lydie/plugin-api";
+import type { AppApi } from "@lydie/plugin-api";
 import type { Publication } from "@lydie/plugin-api/hosted";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
 
-import { folderMarks, pageMarks } from "./folder-marks.ts";
+import { folderMarks, pageMarks, refreshFolderMarks, watchFolderMarks } from "./folder-marks.ts";
 
 const publication = (patch: Partial<Publication>) =>
   ({
@@ -35,4 +39,39 @@ test("only connected folders get a mark, named after their destination", () => {
     ["a", { connector: "github", label: "Connected to GitHub" }],
     ["c", { connector: "gitea", label: "Connected to gitea" }],
   ]);
+});
+
+function Probe({ id }: { id: string }) {
+  return createElement("i", null, useDocumentMark(id)?.label ?? "none");
+}
+const shown = (id: string) => renderToString(createElement(Probe, { id }));
+
+let stop = () => {};
+afterEach(() => {
+  stop();
+  delete (globalThis as { window?: unknown }).window;
+});
+
+test("an older refresh answering last does not replace the newer marks", async () => {
+  (globalThis as { window?: unknown }).window = new EventTarget();
+  const replies: ((value: { publications: Publication[] }) => void)[] = [];
+  const app = {
+    workspace: { workspaceId: "w" },
+    services: {
+      account: {
+        scope: { kind: "hosted" },
+        state: { get: () => ({ status: "signed-in" }), subscribe: () => () => {} },
+        call: () => new Promise((resolve) => replies.push(resolve)),
+      },
+    },
+  } as unknown as AppApi;
+  stop = watchFolderMarks(app);
+  refreshFolderMarks();
+  expect(replies).toHaveLength(2);
+  replies[1]!({ publications: [publication({ documentId: "new", folder: true })] });
+  await Promise.resolve();
+  replies[0]!({ publications: [publication({ documentId: "old", folder: true })] });
+  await Promise.resolve();
+  expect(shown("new")).toContain("Connected to GitHub");
+  expect(shown("old")).toContain("none");
 });

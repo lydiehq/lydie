@@ -4,9 +4,9 @@ import { useDatabase } from "@lydie/plugin-api/databases";
 import { LINK_FIELD, resolveFields, sourceAvailable } from "@lydie/plugin-api/sources";
 import type { SourceDef } from "@lydie/plugin-api/sources";
 import { Button, Dialog, Heading, Modal, Radio, RadioGroup, TextField } from "@lydie/plugin-api/ui";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
-import { connectAndSync, errorText } from "./run.ts";
+import { connectAndSync, errorText, runningLabel, subscribeRunning } from "./run.ts";
 import { sourceById, SOURCES } from "./sources/index.ts";
 
 export type ConnectProps = { databaseId: string; title: string };
@@ -27,6 +27,8 @@ export function ConnectDialog({ close, props }: { close: () => void; props: unkn
   const [values, setValues] = useState<Record<string, string>>(current?.settings ?? {});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Something already running for the collection (a sync); Connect waits for it.
+  const running = useSyncExternalStore(subscribeRunning, () => runningLabel(databaseId));
   const source = sourceById(picked) ?? SOURCES[0]!;
   const adds = definition
     ? resolveFields(definition.properties, source.fields)
@@ -37,6 +39,7 @@ export function ConnectDialog({ close, props }: { close: () => void; props: unkn
 
   // A promise chain, not try/catch: the React Compiler skips components with try blocks.
   const submit = () => {
+    if (busy) return;
     setBusy(true);
     setError(null);
     const settings = Object.fromEntries(
@@ -87,6 +90,9 @@ export function ConnectDialog({ close, props }: { close: () => void; props: unkn
         <p className="text-xs text-gray-500" data-testid="connect-adds">
           {addsLine(adds)} {source.kind === "feed" ? "Syncs when you open the collection." : ""}
         </p>
+        {running && !busy && (
+          <p className="text-sm text-gray-600">{running} Connect once it is done.</p>
+        )}
         {error && (
           <p role="alert" className="text-sm text-red-600">
             {error}
@@ -100,7 +106,9 @@ export function ConnectDialog({ close, props }: { close: () => void; props: unkn
             size="sm"
             onPress={submit}
             isPending={busy}
-            isDisabled={missing || !sourceAvailable(app, source) || !definition}
+            isDisabled={
+              missing || !sourceAvailable(app, source) || !definition || (running !== null && !busy)
+            }
           >
             Connect
           </Button>

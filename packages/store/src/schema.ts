@@ -157,7 +157,7 @@ export function createSchema(mode: StoreMode = "local") {
         source_block_id: column.text,
         // The frontmatter property a link comes from (a [[link]] or relation value); null in the body.
         source_property: column.text,
-        // "link" | "embed" (older rows: "wikilink" | "markdown" | "embed", read as links).
+        // "link" | "embed"
         kind: column.text,
         // "wikilink" | "markdown"
         syntax: column.text,

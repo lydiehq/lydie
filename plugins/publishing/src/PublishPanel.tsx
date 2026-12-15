@@ -12,11 +12,13 @@ import {
   SelectItem,
   Switch,
 } from "@lydie/plugin-api/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { AdminsOnly, errorText } from "./ConnectionsPage.tsx";
 import { deletionKept, divergenceView, type Resolution } from "./divergence.ts";
 import { refreshFolderMarks } from "./folder-marks.ts";
+import { applyRunEvent, IDLE, watchedRuns } from "./run-state.ts";
+import type { RunEvent, RunState } from "./run-state.ts";
 import { fieldsOf, initialValues, toValue, validate } from "./schema-form.ts";
 import type { FormValues, JsonSchema } from "./schema-form.ts";
 import { SchemaForm } from "./SchemaForm.tsx";
@@ -77,48 +79,51 @@ function Publications({ documentId }: { documentId: string }) {
   const connectors = useHostedQuery("connector.list", {});
   const api = app.services!.account!;
   const [adding, setAdding] = useState(false);
-  // Runs the person started here, until they finish (publication id → run id).
-  const [watching, setWatching] = useState<ReadonlyMap<string, string>>(new Map());
-  const watch = (run: PublicationRun | null) => {
-    if (run) setWatching((m) => new Map(m).set(run.publicationId, run.id));
-  };
+  const [runs, setRuns] = useState<ReadonlyMap<string, RunState>>(new Map());
+  const dispatch = (publicationId: string, event: RunEvent) =>
+    setRuns((m) => applyRunEvent(m, publicationId, event));
   const list = publications.data?.publications ?? [];
-  // Runs are queued and finish in the background: refresh quickly while one is in flight (a new
-  // publication has no items until its first run), and now and then otherwise, since the server
-  // marks edited documents, publishes them automatically and finds edits at the destination on
-  // its own schedule.
+  const watched = watchedRuns(
+    runs,
+    list.map((p) => p.id),
+  );
+  // Runs are queued and finish in the background: refresh quickly while one is in flight, and
+  // now and then otherwise, since the server marks edited documents, publishes them
+  // automatically and finds edits at the destination on its own schedule.
   const busy =
-    watching.size > 0 ||
-    list.some(
-      (p) =>
-        p.items.length === 0 ||
-        p.items.some((i) => i.state === "publishing" || i.state === "scheduled"),
-    );
+    watched.length > 0 ||
+    list.some((p) => p.items.some((i) => i.state === "publishing" || i.state === "scheduled"));
   const any = list.length > 0;
+  const following = useRef(watched);
+  useLayoutEffect(() => {
+    following.current = watched;
+  });
+  const reload = publications.reload;
   useEffect(() => {
     if (!busy && !any) return;
-    const timer = setInterval(
-      async () => {
-        for (const [publicationId, runId] of watching) {
-          const { runs } = await api
-            .call("publication.runs", { id: publicationId, runId })
-            .catch(() => ({ runs: [] as PublicationRun[] }));
-          const run = runs[0];
-          if (!run || FINISHED.has(run.status)) {
-            setWatching((m) => {
-              const next = new Map(m);
-              next.delete(publicationId);
-              return next;
-            });
-          }
-        }
-        await publications.reload();
-        refreshFolderMarks();
-      },
-      busy ? 1500 : 10_000,
-    );
-    return () => clearInterval(timer);
-  }, [busy, any, watching, publications, api]);
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      for (const [publicationId, runId] of following.current) {
+        const { runs } = await api
+          .call("publication.runs", { id: publicationId, runId })
+          .catch(() => ({ runs: [] as PublicationRun[] }));
+        if (stopped) return;
+        const run = runs[0];
+        if (!run || FINISHED.has(run.status))
+          setRuns((m) => applyRunEvent(m, publicationId, { type: "finished", runId }));
+      }
+      await reload();
+      if (stopped) return;
+      refreshFolderMarks();
+      timer = setTimeout(() => void tick(), busy ? 1500 : 10_000);
+    };
+    timer = setTimeout(() => void tick(), busy ? 1500 : 10_000);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [busy, any, reload, api]);
 
   return (
     <div className="flex flex-col gap-3 p-3 text-sm" data-testid="publish-panel">
@@ -141,8 +146,8 @@ function Publications({ documentId }: { documentId: string }) {
             connectors.data?.connectors.find((c) => c.id === p.connector)?.capabilities.pull ??
             false
           }
-          running={watching.has(p.id)}
-          watch={watch}
+          run={runs.get(p.id) ?? IDLE}
+          dispatch={(event) => dispatch(p.id, event)}
           reload={publications.reload}
         />
       ))}
@@ -153,8 +158,9 @@ function Publications({ documentId }: { documentId: string }) {
         <NewPublication
           documentId={documentId}
           close={() => setAdding(false)}
-          created={(run) => {
-            watch(run);
+          created={(publicationId, run) => {
+            dispatch(publicationId, { type: "submit" });
+            dispatch(publicationId, { type: "submitted", runId: run?.id ?? null });
             void publications.reload();
           }}
         />
@@ -179,7 +185,7 @@ function NewPublication({
 }: {
   documentId: string;
   close: () => void;
-  created: (run: PublicationRun | null) => void;
+  created: (publicationId: string, run: PublicationRun | null) => void;
 }) {
   const app = useApp();
   const api = app.services!.account!;
@@ -229,7 +235,7 @@ function NewPublication({
         config: toValue(fields, shown),
         publishNow: true,
       });
-      created(result.run);
+      created(result.publication.id, result.run);
       close();
     } catch (e) {
       setError(errorText(e));
@@ -288,22 +294,21 @@ function PublicationCard({
   documentId,
   name,
   canPull,
-  running,
-  watch,
+  run,
+  dispatch,
   reload,
 }: {
   publication: Publication;
   documentId: string;
   name: string;
   canPull: boolean;
-  running: boolean;
-  watch: (run: PublicationRun | null) => void;
+  run: RunState;
+  dispatch: (event: RunEvent) => void;
   reload: () => Promise<void>;
 }) {
   const app = useApp();
   const api = app.services!.account!;
   const [showRuns, setShowRuns] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   // A connected folder's own document is not a page at the destination: it has no item, and
   // the card speaks for the folder instead of borrowing its first page's state.
   const isFolderRoot = publication.folder && publication.documentId === documentId;
@@ -311,14 +316,25 @@ function PublicationCard({
     ? undefined
     : (publication.items.find((i) => i.documentId === documentId) ?? publication.items[0]);
   const pages = publication.items.filter((i) => i.state !== "unpublished").length;
-  const act = async (label: string, fn: () => Promise<unknown>) => {
-    setError(null);
-    try {
-      watch(runOf(await fn()));
-      await reload();
-    } catch (e) {
-      setError(`Could not ${label}: ${errorText(e)}`);
-    }
+  // Guards the clicks that land before the submitting state has rendered.
+  const sending = useRef(false);
+  const submitting = run.kind === "submitting";
+  // A promise chain, not try/finally: the React Compiler skips components with try blocks.
+  const act = (label: string, fn: () => Promise<unknown>): Promise<void> => {
+    if (sending.current || submitting) return Promise.resolve();
+    sending.current = true;
+    dispatch({ type: "submit" });
+    return fn().then(
+      (result) => {
+        sending.current = false;
+        dispatch({ type: "submitted", runId: runOf(result)?.id ?? null });
+        return reload();
+      },
+      (e: unknown) => {
+        sending.current = false;
+        dispatch({ type: "failed", message: `Could not ${label}: ${errorText(e)}` });
+      },
+    );
   };
   return (
     <section
@@ -335,7 +351,7 @@ function PublicationCard({
               ? STATES[item.state]
               : "Not published yet"}
         </span>
-        {running && (
+        {run.kind !== "idle" && run.kind !== "failed" && (
           <span className="text-xs text-gray-400" data-testid="publication-running">
             · Working…
           </span>
@@ -360,6 +376,7 @@ function PublicationCard({
         <Diverged
           divergence={item.divergence}
           canPull={canPull}
+          disabled={submitting}
           resolve={(resolution) =>
             void act("resolve it", () =>
               api.call("publication.resolve", { id: publication.id, documentId, resolution }),
@@ -370,6 +387,7 @@ function PublicationCard({
       <div className="flex flex-wrap items-center gap-1">
         <Button
           size="xs"
+          isDisabled={submitting}
           onPress={() =>
             void act("publish", () => api.call("publication.run", { id: publication.id }))
           }
@@ -381,6 +399,7 @@ function PublicationCard({
           // what it already has, and those files stay as they are until their documents change.
           <Button
             size="xs"
+            isDisabled={submitting}
             variant="secondary"
             onPress={() =>
               void act("bring them in", () =>
@@ -393,6 +412,7 @@ function PublicationCard({
         )}
         <Button
           size="xs"
+          isDisabled={submitting}
           variant="secondary"
           onPress={() =>
             void act("unpublish", () => api.call("publication.unpublish", { id: publication.id }))
@@ -405,6 +425,7 @@ function PublicationCard({
         </Button>
         <Button
           size="xs"
+          isDisabled={submitting}
           variant="ghost"
           onPress={async () => {
             if (
@@ -424,6 +445,7 @@ function PublicationCard({
       </div>
       <Switch
         isSelected={publication.autoPublish}
+        isDisabled={submitting}
         onChange={(autoPublish) =>
           void act("change it", () =>
             api.call("publication.update", { id: publication.id, autoPublish }),
@@ -432,9 +454,9 @@ function PublicationCard({
       >
         Publish changes automatically
       </Switch>
-      {error && (
+      {run.kind === "failed" && (
         <p role="alert" className="text-xs text-red-600">
-          {error}
+          {run.message}
         </p>
       )}
       {showRuns && (
@@ -451,10 +473,12 @@ function PublicationCard({
 function Diverged({
   divergence,
   canPull,
+  disabled,
   resolve,
 }: {
   divergence: Record<string, unknown> | null;
   canPull: boolean;
+  disabled: boolean;
   resolve: (resolution: Resolution) => void;
 }) {
   const view = divergenceView(divergence, canPull);
@@ -491,6 +515,7 @@ function Diverged({
             key={resolution}
             size="xs"
             variant="secondary"
+            isDisabled={disabled}
             onPress={() => resolve(resolution)}
           >
             {label}

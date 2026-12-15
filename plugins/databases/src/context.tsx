@@ -22,6 +22,7 @@ import {
   changesRows,
   isEmptyOverlay,
   mergeOverlay,
+  overlayAfterSave,
   overlayStorageKey,
   patchOverlay,
   pruneOverlay,
@@ -160,12 +161,15 @@ export function ViewProvider({
       ? "You can view this collection but not change it for everyone"
       : null;
   // The saved config a "Save for everyone" was made on top of, until the new one arrives.
-  const [savedFrom, setSavedFrom] = useState<ViewConfig | null>(null);
+  const savingFrom = useRef<ViewConfig | null>(null);
   useEffect(() => {
-    if (!savedFrom || savedFrom === savedView.config) return;
-    app.storage.set(overlayKey, null);
-    setSavedFrom(null);
-  }, [app, overlayKey, savedFrom, savedView.config]);
+    const from = savingFrom.current;
+    if (!from) return;
+    const next = overlayAfterSave(from, savedView.config, app.storage.get(overlayKey));
+    if (!next) return;
+    savingFrom.current = null;
+    app.storage.set(overlayKey, isEmptyOverlay(next) ? null : next);
+  }, [app, overlayKey, savedView.config]);
   const templates = useQuery("database.templates", { databaseId }).data;
   const defaultTemplateId = effectiveDefault(
     templates,
@@ -307,16 +311,17 @@ export function ViewProvider({
       edited: !isEmptyOverlay(overlay),
       saveView: async () => {
         const next = currentOverlay();
-        if (isEmptyOverlay(next) || saveBlockedReason) return;
+        if (isEmptyOverlay(next) || saveBlockedReason || savingFrom.current) return;
+        // The overlay goes once the saved view has arrived (above): clearing it now would show
+        // the view without these changes for a moment.
+        savingFrom.current = savedView.config;
         try {
           await ops.database.updateView(
             { id: savedView.id, config: next },
             { label: "Save view for everyone" },
           );
-          // The overlay goes once the saved view has arrived (below): clearing it now would
-          // show the view without these changes for a moment.
-          setSavedFrom(savedView.config);
         } catch (error) {
+          savingFrom.current = null;
           fail("Could not save the view")(error);
         }
       },

@@ -1,4 +1,4 @@
-import { PersonAvatar, useApp } from "@lydie/plugin-api";
+import { PersonAvatar, useApp, useAsyncAction } from "@lydie/plugin-api";
 import { useHostedQuery } from "@lydie/plugin-api/hosted";
 import type { Teamspace, TeamspaceRole, TeamspaceVisibility } from "@lydie/plugin-api/hosted";
 import {
@@ -40,31 +40,34 @@ function CreateTeamspaceDialog({
   const app = useApp();
   const [name, setName] = useState("");
   const [visibility, setVisibility] = useState<TeamspaceVisibility>("open");
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!name.trim()) return;
-    setBusy(true);
+  // Enter in the name field submits the form too: a second submit while creating is refused.
+  const creating = useAsyncAction(() => {
     setError(null);
-    try {
-      created(
-        await app.services!.account!.call("teamspace.create", {
-          workspaceId: app.workspace.workspaceId,
-          name: name.trim(),
-          visibility,
-        }),
+    return app
+      .services!.account!.call("teamspace.create", {
+        workspaceId: app.workspace.workspaceId,
+        name: name.trim(),
+        visibility,
+      })
+      .then(
+        (teamspace) => {
+          created(teamspace);
+          close();
+        },
+        (e: unknown) => setError(errorText(e)),
       );
-      close();
-    } catch (e) {
-      setError(errorText(e));
-      setBusy(false);
-    }
-  };
+  });
   return (
     <Modal isOpen isDismissable onOpenChange={(open) => !open && close()} size="sm">
       <Dialog aria-label="New teamspace" className="p-5">
-        <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-3">
+        <form
+          onSubmit={(event: FormEvent) => {
+            event.preventDefault();
+            if (name.trim()) void creating.run();
+          }}
+          className="flex flex-col gap-3"
+        >
           <Heading slot="title" className="text-base font-medium text-gray-900">
             New teamspace
           </Heading>
@@ -97,7 +100,7 @@ function CreateTeamspaceDialog({
             <Button variant="secondary" size="sm" onPress={close}>
               Cancel
             </Button>
-            <Button type="submit" size="sm" isPending={busy} isDisabled={!name.trim()}>
+            <Button type="submit" size="sm" isPending={creating.pending} isDisabled={!name.trim()}>
               Create teamspace
             </Button>
           </div>
@@ -122,7 +125,7 @@ function TeamspaceDetails({
   deleted?: () => void;
 }) {
   const app = useApp();
-  const run = useRun();
+  const { run, pending } = useRun();
   const api = app.services!.account!;
   const workspace = useMembers();
   const members = useHostedQuery("teamspace.listMembers", { teamspaceId: teamspace.id });
@@ -136,6 +139,7 @@ function TeamspaceDetails({
   const teamspaceId = teamspace.id;
 
   const update = async (changes: { name?: string; visibility?: TeamspaceVisibility }) => {
+    if (pending) return;
     patch(changes);
     const ok = await run("update the teamspace", () =>
       api.call("teamspace.update", { teamspaceId, ...changes }),
@@ -154,6 +158,7 @@ function TeamspaceDetails({
           {teamspace.myRole === null && teamspace.visibility === "open" && (
             <Button
               size="sm"
+              isDisabled={pending}
               onPress={async () => {
                 patch({ myRole: "member" });
                 if (
@@ -170,6 +175,7 @@ function TeamspaceDetails({
             <Button
               size="sm"
               variant="secondary"
+              isDisabled={pending}
               onPress={async () => {
                 patch({ myRole: null });
                 if (
@@ -188,6 +194,7 @@ function TeamspaceDetails({
             <Button
               size="sm"
               variant="destructive"
+              isDisabled={pending}
               onPress={async () => {
                 if (
                   !(await app.confirm({
@@ -231,6 +238,7 @@ function TeamspaceDetails({
               aria-label="Visibility"
               className="w-32"
               selectedKey={teamspace.visibility}
+              isDisabled={pending}
               onSelectionChange={(key) => void update({ visibility: key as TeamspaceVisibility })}
             >
               {Object.entries(VISIBILITY).map(([id, v]) => (
@@ -262,6 +270,7 @@ function TeamspaceDetails({
                     aria-label={`Role of ${m.name || m.email}`}
                     variant="ghost"
                     selectedKey={m.role}
+                    isDisabled={pending}
                     onSelectionChange={async (key) => {
                       const role = key as TeamspaceRole;
                       members.setData(
@@ -291,6 +300,7 @@ function TeamspaceDetails({
                     size="sm"
                     variant="ghost"
                     aria-label={`Remove ${m.name || m.email} from the teamspace`}
+                    isDisabled={pending}
                     onPress={async () => {
                       members.setData(
                         (d) => d && { members: d.members.filter((x) => x.userId !== m.userId) },
@@ -331,7 +341,7 @@ function TeamspaceDetails({
             </Select>
             <Button
               size="sm"
-              isDisabled={!adding}
+              isDisabled={!adding || pending}
               onPress={async () => {
                 if (!adding) return;
                 const userId = adding;
@@ -371,7 +381,7 @@ export function TeamspacesPage({
 // Teamspaces in the trash, for admins: restore brings back the teamspace and its pages.
 function DeletedTeamspaces({ restored }: { restored: () => void }) {
   const app = useApp();
-  const run = useRun();
+  const { run, pending } = useRun();
   const deleted = useHostedQuery("teamspace.list", {
     workspaceId: app.workspace.workspaceId,
     deleted: true,
@@ -392,6 +402,7 @@ function DeletedTeamspaces({ restored }: { restored: () => void }) {
               size="xs"
               variant="secondary"
               aria-label={`Restore ${t.name}`}
+              isDisabled={pending}
               onPress={async () => {
                 deleted.setData(
                   (d) => d && { teamspaces: d.teamspaces.filter((x) => x.id !== t.id) },

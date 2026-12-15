@@ -9,8 +9,8 @@ const local = { mode: "local", persistent: true } as const;
 function platform(os: "macos" | "windows", folder: boolean) {
   return {
     capabilities: { os },
-    files: folder ? { folder: { id: "f", name: "Notes" } } : null,
-  } as unknown as Pick<Platform, "capabilities" | "files">;
+    scope: folder ? { kind: "local", folder: { id: "f", name: "Notes" } } : { kind: "none" },
+  } as unknown as Pick<Platform, "capabilities" | "scope">;
 }
 
 test("where a workspace is kept, and none for a window that keeps nothing", () => {

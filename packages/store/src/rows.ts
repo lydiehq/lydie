@@ -111,15 +111,11 @@ export function toDocWithBody(row: Row): DocWithBody {
   };
 }
 
-// Rows written before the kind/syntax split (or synced from a peer that still writes them) say
-// "wikilink" or "markdown" in `kind`.
 export function linkKindOf(row: Row): { kind: LinkKind; syntax: LinkSyntax } {
-  const kind = String(row.kind);
-  const syntax = str(row.syntax);
-  if (kind === "embed")
-    return { kind: "embed", syntax: syntax === "markdown" ? "markdown" : "wikilink" };
-  if (kind === "markdown") return { kind: "link", syntax: "markdown" };
-  return { kind: "link", syntax: syntax === "markdown" ? "markdown" : "wikilink" };
+  return {
+    kind: row.kind === "embed" ? "embed" : "link",
+    syntax: row.syntax === "markdown" ? "markdown" : "wikilink",
+  };
 }
 
 const sourceOf = (row: Row) => ({

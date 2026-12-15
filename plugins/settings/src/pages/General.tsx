@@ -26,8 +26,8 @@ import { useState } from "react";
 
 import { DeleteWorkspaceSection } from "../DeleteWorkspace.tsx";
 import { KeepRunningSection } from "../KeepRunningSetting.tsx";
-import { DEFAULTS, FONT_SIZES, LINE_WIDTHS, PREFS } from "../preferences.ts";
-import type { LineWidth, Theme } from "../preferences.ts";
+import { DEFAULTS, EDITOR_FONTS, FONT_SIZES, LINE_WIDTHS, PREFS } from "../preferences.ts";
+import type { EditorFont, LineWidth, Theme } from "../preferences.ts";
 import { PrivacySection } from "../PrivacySetting.tsx";
 
 // Whoever has the workspace on their own device may change its name; in a cloud workspace, its
@@ -101,6 +101,7 @@ export function GeneralPage() {
     PREFS.reduceMotion,
     DEFAULTS.reduceMotion,
   );
+  const [font, setFont] = useDeviceSetting<EditorFont>(PREFS.font, DEFAULTS.font);
   const [fontSize, setFontSize] = useDeviceSetting(PREFS.fontSize, DEFAULTS.fontSize);
   const [lineWidth, setLineWidth] = useDeviceSetting<LineWidth>(
     PREFS.lineWidth,
@@ -190,6 +191,20 @@ export function GeneralPage() {
 
       <SettingsSection title="Editor" description="Applies to this device.">
         <SettingsCard>
+          <SettingsRow label="Font" description="For the text and headings of every page.">
+            <RadioGroup
+              aria-label="Font"
+              orientation="horizontal"
+              value={font}
+              onChange={(value) => setFont(value as EditorFont)}
+            >
+              {Object.entries(EDITOR_FONTS).map(([id, option]) => (
+                <Radio key={id} value={id} style={{ fontFamily: option.family }}>
+                  {option.label}
+                </Radio>
+              ))}
+            </RadioGroup>
+          </SettingsRow>
           <SettingsRow
             label="Font size"
             description={

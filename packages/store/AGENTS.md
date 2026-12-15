@@ -64,7 +64,9 @@ type Store = {
   oplog: { list({ limit? }), remove(ids), isEmpty() };   // the upload queue (AppliedOperation, oldest first)
   meta: { get(key), set(key, value) };              // small local values (lydie_meta, keys stored as
                                                     // `app:<key>`, apart from the store's own; never synced)
-  uploads: { get(id), list({ state? }), set(id, state, error?) };   // attachment byte upload state
+  uploads: { get(id), list({ state? }), set(id, state, error?), remove(id) };   // attachment byte
+    // upload state: local | uploading | uploaded | failed (retried) | rejected (never retried, not
+    // pending; stored as failed with a "rejected: " error until the table's CHECK allows it)
   conflicts: { list(ws), set({ id, workspaceId, kind, details? }), clear(id) };
   layouts: { load(id), save(id, json), remove(id) };   // device-only; see @lydie/runtime/layout
   workspaces: { put({ id, name, slug? }) };   // a local workspace's own row (see Schema)
@@ -77,7 +79,7 @@ type Store = {
   maintenance: Promise<void>;   // pruning the journal and the activity log, emptying a local
                                 // upload queue: started `maintenanceDelayMs` (2000) after open,
                                 // off the first paint; settles when done or at close, never rejects
-  close();
+  close();   // idempotent; live queries and guard reads after it are refused
 }
 StoreStatus = { sync: "local-only" | "offline" | "connecting" | "syncing" | "synced" | "error",
   pendingOperations, pendingUploads, conflicts, lastSyncedAt, error }   // counts 0 in local mode
@@ -230,9 +232,8 @@ then `schema_version`, in **one write transaction**; any failure leaves the file
 up-to-date database is two reads (`readMeta`: the store's tables and triggers, and the recorded
 versions); the derived objects are created only when missing or from another version.
 
-Migration 8 rewrote every stored ULID as a UUID (ids changed spelling in November 2026): it walks
-the PowerSync data tables and the plain tables row by row in JavaScript, leaves bodies alone and
-drops `derived_version` so the derived tables are rebuilt.
+The first release (2.0.0-alpha.1) wrote version 10. Migrations 3, 5, 7 and 8 only reshaped data
+from before it and are empty steps now; a database without `schema_version` reads as version 0.
 
 Rules for migration authors (`src/migrations.ts`):
 
@@ -249,9 +250,9 @@ Rules for migration authors (`src/migrations.ts`):
 5. Never flip a table between local-only and synced in place; add a new table and copy (plan §1).
 6. Derived objects: change `derived.ts` and bump `DERIVED_VERSION`; they are rebuilt from the rows inside
    the migration transaction. Do not migrate them by hand.
-7. Add a fixture test: `src/migrations/fixtures/v1.sqlite` is a database written by schema 1 (the first
-   release); keep it, add a new fixture when a migration needs data the old fixtures lack, and assert the
-   upgraded result in `migrations.test.ts`.
+7. Test the upgrade in `migrations.test.ts` from the oldest released version ("upgrade a database
+   as the first release (version 10) left it"): extend that test, or add a fixture written by a
+   released build when a migration needs data the test cannot make.
 
 ## Drivers
 

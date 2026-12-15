@@ -24,25 +24,25 @@ function code(run: () => unknown) {
 
 describe("parseInput", () => {
   it.each([
-    ["fs:read-text", { path: 42 }],
-    ["fs:read-text", { path: "a", extra: true }],
-    ["fs:read-text", "notes/a.md"],
-    ["fs:write-bytes", { path: "a", content: [1, 2] }],
-    ["fs:write-text", { path: "a", content: "x", expectedMtime: Number.NaN }],
-    ["menu:set-application", { items: [{ role: "eval" }] }],
-    ["menu:set-application", { items: [{ label: "x", click: "alert(1)" }] }],
+    ["folders:forget", { id: 42 }],
+    ["folders:forget", { id: "a", extra: true }],
+    ["folders:forget", "a"],
+    ["dialogs:save-file", { defaultName: "a", content: [1, 2] }],
     ["window:open", { scope: { kind: "hosted", serverUrl: "file:///etc", accountId: "a" } }],
     ["window:open", { scope: { kind: "local" } }],
     ["window:open", { scope: { kind: "none" }, route: "doc" }],
     ["window:open", { scope: { kind: "none" }, route: { big: "x".repeat(20_000) } }],
     ["window:open", { scope: { kind: "none" }, route: { f: () => 1 } }],
-    ["shortcuts:register", { accelerator: "Space" }],
-    ["shortcuts:register", { accelerator: "Ctrl+Shift+K; rm -rf" }],
+    ["shortcuts:set-quick-capture", { accelerator: "Space" }],
+    ["shortcuts:set-quick-capture", { accelerator: "Ctrl+Shift+K; rm -rf" }],
     ["shortcuts:set-quick-capture", { accelerator: "" }],
     ["secrets:get", { key: "../../etc" }],
     ["services:request", { service: "Diagnostics!", method: "echo", input: {} }],
     ["services:request", { service: "diagnostics", method: "__proto__", input: {} }],
-    ["dialogs:open-files", { filters: [{ name: "x", extensions: ["*.exe;rm"] }] }],
+    [
+      "dialogs:save-file",
+      { defaultName: "x", content: "", filters: [{ name: "x", extensions: ["*.exe;rm"] }] },
+    ],
   ] as const)("rejects %s %j", (channel, input) => {
     expect(code(() => parseInput(channel, input))).toBe("invalid-argument");
   });

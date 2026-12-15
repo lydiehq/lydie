@@ -3,12 +3,13 @@ import {
   PageLink,
   useActiveTab,
   useApp,
+  useAsyncAction,
   useOps,
   useQuery,
   useShortcut,
   useWorkspace,
 } from "@lydie/plugin-api";
-import type { TrashItem } from "@lydie/plugin-api";
+import type { AppApi, TrashItem } from "@lydie/plugin-api";
 import {
   Button,
   Delete2Regular,
@@ -20,9 +21,23 @@ import {
   WithTooltip,
 } from "@lydie/plugin-api/ui";
 
+// One action at a time per row (and for Empty trash); a failure says why.
+function useTrashAction(app: AppApi) {
+  return useAsyncAction((task: () => Promise<unknown>) =>
+    task().catch((error: unknown) =>
+      app.notify({
+        kind: "error",
+        title: "That did not work",
+        description: error instanceof Error ? error.message : String(error),
+      }),
+    ),
+  );
+}
+
 function Item({ item }: { item: TrashItem }) {
   const app = useApp();
   const ops = useOps();
+  const action = useTrashAction(app);
   const restore = async () => {
     if (item.kind === "document") {
       await ops.doc.restore({ id: item.id });
@@ -52,14 +67,20 @@ function Item({ item }: { item: TrashItem }) {
           {item.descendantCount > 0 && ` · with ${item.descendantCount} inside`}
         </div>
       </div>
-      <Button size="xs" variant="secondary" onPress={() => void restore()}>
+      <Button
+        size="xs"
+        variant="secondary"
+        isDisabled={action.pending}
+        onPress={() => void action.run(restore)}
+      >
         Restore
       </Button>
       <Button
         size="xs"
         variant="ghost"
         aria-label={`Delete ${item.title || "Untitled"} forever`}
-        onPress={() => void purge()}
+        isDisabled={action.pending}
+        onPress={() => void action.run(purge)}
       >
         Delete forever
       </Button>
@@ -76,6 +97,7 @@ function TrashView() {
   const workspace = useWorkspace();
   const hosted = workspace.mode === "synced";
   const { data, isLoading, error } = useQuery("trash.list", { workspaceId: workspace.workspaceId });
+  const action = useTrashAction(app);
   const empty = async () => {
     const ok = await app.confirm({
       message: "Empty the trash?",
@@ -93,7 +115,12 @@ function TrashView() {
       <div className="flex items-center gap-2">
         <h1 className="grow text-lg font-medium text-gray-900">Trash</h1>
         {data.length > 0 && (
-          <Button size="sm" variant="secondary" onPress={() => void empty()}>
+          <Button
+            size="sm"
+            variant="secondary"
+            isDisabled={action.pending}
+            onPress={() => void action.run(empty)}
+          >
             Empty trash
           </Button>
         )}

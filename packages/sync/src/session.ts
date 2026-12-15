@@ -301,15 +301,54 @@ export function createSession(options: SessionOptions): Session {
     ended: () => state.get().status === "expired",
   });
 
+  // The token the server refused: `load` does not bring it back as signed in.
+  let refused: string | null = null;
+
   function markExpired() {
     const current = state.get();
-    if (current.status === "signed-in") state.set({ status: "expired", user: current.user });
+    if (current.status === "signed-in") {
+      refused = current.token;
+      state.set({ status: "expired", user: current.user });
+    }
   }
 
   async function persist(stored: Stored | null) {
     if (stored) await options.secrets.set(key, JSON.stringify(stored));
     else await options.secrets.delete(key);
   }
+
+  // Stores a session and moves to it, in the order they were asked for, so the stored session
+  // always ends as the state does. `still`: checked when its turn comes and after the write; when
+  // it fails (signed out, or someone else signed in meanwhile), nothing changes.
+  let saving: Promise<unknown> = Promise.resolve();
+  function save(
+    stored: Stored | null,
+    next: SessionState,
+    still: () => boolean = () => true,
+  ): Promise<boolean> {
+    const run = saving.then(async () => {
+      if (!still()) return false;
+      const before = await options.secrets.get(key);
+      await persist(stored);
+      if (!still()) {
+        // Moved on during the write: put back what was stored.
+        if (before === null) await options.secrets.delete(key);
+        else await options.secrets.set(key, before);
+        return false;
+      }
+      if (next.status === "signed-in") refused = null;
+      state.set(next);
+      return true;
+    });
+    saving = run.catch(() => {});
+    return run;
+  }
+
+  // Still the session of this user (signed in or expired), not signed out or someone else.
+  const sameUser = (userId: string) => () => {
+    const now = state.get();
+    return now.status !== "signed-out" && now.user.id === userId;
+  };
 
   // A password sign-in waiting for its second factor.
   let challenge: { value: string; expiresAt: number } | null = null;
@@ -325,8 +364,10 @@ export function createSession(options: SessionOptions): Session {
     state.set({ status: "signed-in", user: current.user, token: issued });
     const data = await api.get<{ user?: Record<string, unknown> } | null>("/auth/get-session");
     const fresh = data?.user ? toUser(data.user) : current.user;
-    await persist({ token: issued, user: fresh });
-    state.set({ status: "signed-in", user: fresh, token: issued });
+    const next = { status: "signed-in", user: fresh, token: issued } as const;
+    if (!(await save({ token: issued, user: fresh }, next, sameUser(current.user.id)))) {
+      throw new ApiError("auth", "Signed out meanwhile", 401);
+    }
     return fresh;
   }
 
@@ -337,8 +378,11 @@ export function createSession(options: SessionOptions): Session {
       throw new Error("The server did not return a session (is email verification required?)");
     }
     const signedIn = toUser(body.user);
-    await persist({ token: issued, user: signedIn });
-    state.set({ status: "signed-in", user: signedIn, token: issued });
+    challenge = null;
+    await save(
+      { token: issued, user: signedIn },
+      { status: "signed-in", user: signedIn, token: issued },
+    );
     return signedIn;
   }
 
@@ -352,11 +396,14 @@ export function createSession(options: SessionOptions): Session {
     try {
       stored = JSON.parse(raw) as Stored;
     } catch {
-      await persist(null);
-      state.set({ status: "signed-out" });
+      await save(null, { status: "signed-out" });
       return state.get();
     }
-    state.set({ status: "signed-in", user: stored.user, token: stored.token });
+    state.set(
+      stored.token === refused
+        ? { status: "expired", user: stored.user }
+        : { status: "signed-in", user: stored.user, token: stored.token },
+    );
     return state.get();
   }
 
@@ -370,11 +417,17 @@ export function createSession(options: SessionOptions): Session {
       // Signed in or out meanwhile: that is newer than this answer.
       if (state.get() !== current) return state.get();
       if (!data?.user) {
+        refused = current.token;
         state.set({ status: "expired", user: current.user });
       } else {
         const fresh = toUser(data.user);
-        if (!jsonEqual(fresh, current.user)) await persist({ token: current.token, user: fresh });
-        state.set({ status: "signed-in", user: fresh, token: current.token });
+        if (!jsonEqual(fresh, current.user)) {
+          await save(
+            { token: current.token, user: fresh },
+            { status: "signed-in", user: fresh, token: current.token },
+            () => state.get() === current,
+          );
+        }
       }
     } catch {
       // Offline, slow or the server is down: keep working from the stored session. A 401 has
@@ -463,8 +516,11 @@ export function createSession(options: SessionOptions): Session {
       const issued = body?.session?.token;
       if (!issued || !body?.user) throw new Error("The server did not return a session");
       const signedIn = toUser(body.user);
-      await persist({ token: issued, user: signedIn });
-      state.set({ status: "signed-in", user: signedIn, token: issued });
+      challenge = null;
+      await save(
+        { token: issued, user: signedIn },
+        { status: "signed-in", user: signedIn, token: issued },
+      );
       return signedIn;
     },
 
@@ -472,8 +528,8 @@ export function createSession(options: SessionOptions): Session {
       if (token()) {
         await api.post("/auth/sign-out").catch(() => {});
       }
-      await persist(null);
-      state.set({ status: "signed-out" });
+      challenge = null;
+      await save(null, { status: "signed-out" });
     },
 
     async deleteAccount(input) {
@@ -488,8 +544,8 @@ export function createSession(options: SessionOptions): Session {
           code: reason,
         });
       }
-      await persist(null);
-      state.set({ status: "signed-out" });
+      challenge = null;
+      await save(null, { status: "signed-out" });
     },
 
     async requestPasswordReset(email) {
@@ -526,8 +582,13 @@ export function createSession(options: SessionOptions): Session {
         "/auth/get-session?disableCookieCache=true",
       );
       const fresh = data?.user ? toUser(data.user) : { ...current.user, image };
-      await persist({ token: current.token, user: fresh });
-      state.set({ status: "signed-in", user: fresh, token: current.token });
+      const next = { status: "signed-in", user: fresh, token: current.token } as const;
+      // Only onto the same session: a sign-out, a new sign-in or a refused token meanwhile wins.
+      if (
+        !(await save({ token: current.token, user: fresh }, next, () => token() === current.token))
+      ) {
+        throw new ApiError("auth", "Signed out meanwhile", 401);
+      }
       return fresh;
     },
 

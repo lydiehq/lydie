@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 
 import type { AppApi } from "@lydie/plugin-api";
 import type { DatabaseDefinition } from "@lydie/plugin-api/databases";
-import type { SourceItem } from "@lydie/plugin-api/sources";
+import type { SourceDef, SourceItem } from "@lydie/plugin-api/sources";
 
-import { bestMatch, connect } from "./run.ts";
+import { bestMatch, BusyError, connect, disconnect, runningLabel, syncNow } from "./run.ts";
 import { letterboxd } from "./sources/letterboxd.ts";
 import { openLibrary } from "./sources/open-library.ts";
 import { rss } from "./sources/rss.ts";
@@ -262,5 +262,56 @@ describe("helpers", () => {
       "Blade Runner 2049",
     );
     expect(bestMatch("1917", [item("1917", 2019)])!.title).toBe("1917");
+  });
+});
+
+describe("one task per collection", () => {
+  // A feed whose pull waits until the test answers it, in an app that records what is written.
+  function pending() {
+    let answer!: (items: SourceItem[]) => void;
+    const source = {
+      id: "test-feed",
+      name: "Test feed",
+      kind: "feed",
+      fields: [],
+      settings: [],
+      pull: () => new Promise<SourceItem[]>((resolve) => (answer = resolve)),
+    } as unknown as SourceDef;
+    const written: string[] = [];
+    const toasts: { kind?: string; title: string }[] = [];
+    const app = {
+      backend: {
+        execute: async (op: string) => void written.push(op),
+        query: async (op: string) => void written.push(op),
+        transaction: async (label: string) => void written.push(label),
+      },
+      storage: { set: (key: string) => void written.push(key) },
+      notify: (toast: { kind?: string; title: string }) => void toasts.push(toast),
+      historyScope: () => "default",
+    } as unknown as AppApi;
+    return { source, app, written, toasts, answer: (items: SourceItem[]) => answer(items) };
+  }
+
+  test("while a sync runs, disconnecting and a second sync are refused and nothing is written", async () => {
+    const { source, app, written, toasts, answer } = pending();
+    const sync = syncNow(app, "busy-db", source, {}, { quiet: true });
+    expect(runningLabel("busy-db")).toBe("Syncing…");
+    await expect(disconnect(app, "busy-db", source)).rejects.toBeInstanceOf(BusyError);
+    expect(await syncNow(app, "busy-db", source, {})).toBeNull();
+    expect(toasts).toEqual([{ kind: "info", title: "Wait until “Syncing” finishes." }]);
+    expect(written).toEqual([]);
+    answer([]);
+    await sync;
+    expect(runningLabel("busy-db")).toBeNull();
+  });
+
+  test("a sync cancelled while its feed was read writes nothing", async () => {
+    const { source, app, written, answer } = pending();
+    const controller = new AbortController();
+    const sync = syncNow(app, "aborted-db", source, {}, { quiet: true, signal: controller.signal });
+    controller.abort();
+    answer([{ link: "https://x/1", title: "One", values: {} }]);
+    expect(await sync).toBeNull();
+    expect(written).toEqual([]);
   });
 });

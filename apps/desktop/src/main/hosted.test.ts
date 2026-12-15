@@ -415,6 +415,57 @@ describe("sign in with Google from the desktop app", () => {
     expect(await second).toBe("access_denied");
   });
 
+  // Listeners that start when the test says so, in any order.
+  function slowListeners() {
+    const starts: { url: string; open: () => void; closed: boolean }[] = [];
+    const listen = () => {
+      const gate = Promise.withResolvers<void>();
+      const start = {
+        url: `http://127.0.0.1:${4000 + starts.length}/auth/callback`,
+        open: () => gate.resolve(),
+        closed: false,
+      };
+      starts.push(start);
+      return gate.promise.then(() => ({ url: start.url, close: () => (start.closed = true) }));
+    };
+    return { starts, listen };
+  }
+
+  test("a cancel while the app starts to listen ends the attempt before the browser opens", async () => {
+    const opened: string[] = [];
+    const { starts, listen } = slowListeners();
+    const m = googleManager(opened, RETURN, { listenForReturn: listen });
+    const attempt = m.signInWith("google").catch((error: { code?: string }) => error.code);
+    await until(() => starts.length === 1);
+    m.cancelSignInWith();
+    expect(await attempt).toBe("cancelled");
+    starts[0]!.open();
+    await Bun.sleep(0);
+    expect(starts[0]!.closed).toBe(true);
+    expect(opened).toEqual([]);
+  });
+
+  test("an older attempt that finishes listening last does not replace the newer one", async () => {
+    const opened: string[] = [];
+    const { starts, listen } = slowListeners();
+    const m = googleManager(opened, RETURN, { listenForReturn: listen });
+    const first = m.signInWith("google").catch((error: { code?: string }) => error.code);
+    await until(() => starts.length === 1);
+    const second = m.signInWith("google");
+    await until(() => starts.length === 2);
+    starts[1]!.open();
+    await until(() => opened.length === 1);
+    starts[0]!.open();
+    expect(await first).toBe("superseded");
+    await Bun.sleep(0);
+    expect(starts[0]!.closed).toBe(true);
+    expect(starts[1]!.closed).toBe(false);
+    expect(opened).toHaveLength(1);
+    expect(returnTo(opened).port).toBe("4001");
+    m.cancelSignInWith();
+    await second.catch(() => {});
+  });
+
   test("an app that cannot listen is sent its deep link instead", async () => {
     const opened: string[] = [];
     const m = googleManager(opened, RETURN, {

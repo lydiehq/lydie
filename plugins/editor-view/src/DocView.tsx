@@ -45,6 +45,7 @@ import {
   BlockHandleHint,
   BlockHandleMenu,
   Button,
+  CodeLanguagePicker,
   CommandList,
   DocumentThumbnailIcon,
   DragHandleGrip,
@@ -55,11 +56,11 @@ import {
   NotFoundIllustration,
   StatusBanner,
   TableHandleMenu,
-  useAutosize,
 } from "@lydie/plugin-api/ui";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, KeyboardEvent, RefObject } from "react";
 
+import { BodySaver } from "./body-save.ts";
 import { Breadcrumbs } from "./Breadcrumbs.tsx";
 import { BubbleMenu } from "./BubbleMenu.tsx";
 import { ConflictBanner, EXTERNAL, useFileSession } from "./file-session.tsx";
@@ -595,6 +596,43 @@ async function wikiLinkTarget(
   }
 }
 
+// Mod-Alt-9 and the `+` menu: a child of `parentId`, first among its children, linked as the
+// folder's settings say. Outside the component: the React Compiler cannot compile conditionals
+// inside a try/catch.
+async function createChildPage(
+  app: AppApi,
+  ops: ReturnType<typeof useOps>,
+  backend: Backend,
+  parentId: string,
+  title: string,
+): Promise<WikiLinkSuggestion | null> {
+  const workspaceId = backend.info.workspaceId;
+  const name = title.trim().slice(0, 255) || "Untitled";
+  try {
+    const created = await ops.doc.create({
+      workspaceId,
+      parentId,
+      title: name,
+      ...(await atTop(backend, workspaceId, parentId)),
+    });
+    const style = linkStyleOf(app);
+    if (!style) return { target: name, title: name };
+    const target = await linkTargetFor(backend, parentId, created.id, style.path);
+    return {
+      target,
+      title: name,
+      ...(style.format === "markdown" ? { href: markdownHref(target) } : {}),
+    };
+  } catch (error) {
+    app.notify({
+      title: "Could not create the page",
+      description: error instanceof Error ? error.message : String(error),
+      kind: "error",
+    });
+    return null;
+  }
+}
+
 function DocEditor({
   entry,
   tabId,
@@ -638,7 +676,6 @@ function DocEditor({
   // went out; an echo is not someone else's change (taking it would reset the content and the
   // selection under the user's hands).
   const ours = useRef<string[]>([markdown]);
-  const dirty = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const editorRef = useRef<Editor | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -664,41 +701,41 @@ function DocEditor({
   const scroller = useRef<HTMLDivElement>(null);
   const scrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Folder vaults in Electron: edits go through the file bridge's session (LYD-196).
-  const file = useFileSession(id, editorRef, dirty, !binding);
+  const [saver] = useState(() => new BodySaver());
+  const file = useFileSession(id, editorRef, () => saver.unsaved, !binding);
   const [dismissedConflict, setDismissedConflict] = useState<string | null>(null);
 
-  const save = () => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    if (binding) return;
+  const write = (): Promise<void> | null => {
+    if (binding) return null;
     const editor = editorRef.current;
-    if (!editor || editor.isDestroyed || !dirty.current || !parsed.current) return;
-    dirty.current = false;
-    if (file.active) {
-      // Main has the document through the session's block patches: nothing to serialise here.
-      void file.save().catch((error: unknown) => {
-        app.notify({
-          title: "Could not save",
-          description: (error as Error).message,
-          kind: "error",
-        });
-      });
-      return;
-    }
+    if (!editor || editor.isDestroyed || !parsed.current) return null;
+    // Main has the document through the session's block patches: nothing to serialise here.
+    if (file.active) return file.save();
     const next = app.editor.toMarkdown(parsed.current, editor.state.doc);
-    if (next === lastSaved.current) return;
-    lastSaved.current = next;
+    if (next === lastSaved.current) return null;
     // The next save splices into this text, so it re-serialises only what changes from here on.
     // The save parsed it to verify it: this finds that parse (its content is never read).
     parsed.current = app.editor.fromMarkdown(next);
     ours.current = [...ours.current.slice(-9), next];
-    void ops.doc.updateBody({ id, markdown: next }, { history: false }).catch((error: unknown) => {
-      app.notify({ title: "Could not save", description: (error as Error).message, kind: "error" });
+    return ops.doc.updateBody({ id, markdown: next }, { history: false }).then(() => {
+      lastSaved.current = next;
     });
+  };
+  const save = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    void saver.flush();
   };
   const saveRef = useRef(save);
   const fileRef = useRef(file);
   useLayoutEffect(() => {
+    saver.connect(write, (error) =>
+      app.notify({
+        title: "Could not save",
+        description: error instanceof Error ? error.message : String(error),
+        kind: "error",
+      }),
+    );
     saveRef.current = save;
     fileRef.current = file;
   });
@@ -711,13 +748,14 @@ function DocEditor({
     // With a file session, changes on disk arrive as steps instead; a collaborative editor has
     // the Yjs document as its content.
     if (live || file.active || !active) return;
-    if (markdown === lastSaved.current || dirty.current) return;
+    if (markdown === lastSaved.current || saver.unsaved) return;
     if (ours.current.includes(markdown)) return;
+    saver.reset();
     lastSaved.current = markdown;
     ours.current = [markdown];
     parsed.current = app.editor.fromMarkdown(markdown);
     setContent(parsed.current.content);
-  }, [markdown, app, file.active, live, active]);
+  }, [markdown, app, file.active, live, active, saver]);
 
   useEffect(() => {
     const flush = () => saveRef.current();
@@ -751,7 +789,7 @@ function DocEditor({
       if (!transaction.docChanged) return;
       fileRef.current.track(transaction);
       if (transaction.getMeta(EXTERNAL)) return;
-      dirty.current = true;
+      saver.edit();
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => saveRef.current(), SAVE_DELAY);
     });
@@ -829,26 +867,7 @@ function DocEditor({
     );
   };
 
-  // Mod-Alt-9 and the `+` menu: a child of this page, first among its children, linked as the
-  // folder's settings say.
-  const createSubPage = async (title: string): Promise<WikiLinkSuggestion> => {
-    const workspaceId = backend.info.workspaceId;
-    const name = title.trim().slice(0, 255) || "Untitled";
-    const created = await ops.doc.create({
-      workspaceId,
-      parentId: id,
-      title: name,
-      ...(await atTop(backend, workspaceId, id)),
-    });
-    const style = linkStyleOf(app);
-    if (!style) return { target: name, title: name };
-    const target = await linkTargetFor(backend, id, created.id, style.path);
-    return {
-      target,
-      title: name,
-      ...(style.format === "markdown" ? { href: markdownHref(target) } : {}),
-    };
-  };
+  const createSubPage = (title: string) => createChildPage(app, ops, backend, id, title);
 
   const openWikiLink = async (attrs: { target: string; heading?: string | null }) => {
     // Without the links plugin: Mod-click follows.
@@ -963,6 +982,7 @@ function DocEditor({
                   content={content}
                   editable={false}
                   extensions={app.editor.extensions()}
+                  renderCodeLanguagePicker={(picker) => <CodeLanguagePicker {...picker} />}
                   renderEmbed={({ target, onTargetChange }) => (
                     <EmbedSlot target={target} sourceId={id} onTargetChange={onTargetChange} />
                   )}
@@ -1014,6 +1034,7 @@ function DocEditor({
                   addBlockButton={<AddBlockGlyph />}
                   renderHandleHint={(hint) => <BlockHandleHint {...hint} />}
                   renderTableHandle={(handle) => <TableHandleMenu {...handle} />}
+                  renderCodeLanguagePicker={(picker) => <CodeLanguagePicker {...picker} />}
                   renderBlockMenu={(menu) => <BlockMenu app={app} menu={menu} />}
                   extensions={[...app.editor.extensions(), titleShortcut]}
                   renderEmbed={({ target, onTargetChange }) => (
@@ -1069,12 +1090,20 @@ function TitleField({
   // What was typed since the last rename; null when it is written.
   const pending = useRef<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latest = useRef({ title, value, mounted: true });
+  useLayoutEffect(() => {
+    latest.current = { title, value, mounted: true };
+  });
+  useEffect(
+    () => () => {
+      latest.current.mounted = false;
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!focused.current) setValue(shown(title));
   }, [title]);
-
-  useAutosize(ref, value);
 
   useEffect(() => {
     if (autoFocus) ref.current?.focus();
@@ -1094,13 +1123,18 @@ function TitleField({
     }
     void ops.doc
       .rename({ id, title: trimmed }, { coalesce: `title:${id}`, label: "Rename document" })
-      .catch((error: unknown) =>
+      .catch((error: unknown) => {
         app.notify({
           title: "Could not rename",
           description: error instanceof Error ? error.message : String(error),
           kind: "error",
-        }),
-      )
+        });
+        // Back to the stored title, unless typing has moved on since.
+        const now = latest.current;
+        if (now.mounted && pending.current === null && cleanTitle(now.value) === trimmed) {
+          setValue(shown(now.title));
+        }
+      })
       .finally(() => clearTitleDraft(id, trimmed));
   };
   const flushRef = useRef(flush);
@@ -1150,7 +1184,7 @@ function TitleField({
         timer.current = setTimeout(() => flushRef.current(), RENAME_DELAY);
       }}
       onKeyDown={onKeyDown}
-      className="my-[calc(var(--doc-rem)*0.5)] w-full resize-none overflow-hidden bg-transparent py-[calc(var(--doc-rem)*0.5)] text-[length:calc(var(--doc-rem)*1.75)] leading-tight font-medium tracking-[calc(var(--doc-rem)*-0.05)] text-gray-950 outline-none placeholder:text-gray-300 in-data-collection:my-0 in-data-collection:text-[1.375rem] in-data-collection:tracking-[-0.03rem]"
+      className="my-[calc(var(--doc-rem)*0.5)] w-full resize-none overflow-hidden [field-sizing:content] bg-transparent py-[calc(var(--doc-rem)*0.5)] text-[length:calc(var(--doc-rem)*1.75)] leading-tight font-medium tracking-[calc(var(--doc-rem)*-0.05)] [font-family:var(--editor-font,inherit)] in-data-[editor-font=mono]:tracking-normal text-gray-950 outline-none placeholder:text-gray-300 in-data-collection:my-0 in-data-collection:text-[1.375rem] in-data-collection:tracking-[-0.03rem]"
     />
   );
 }

@@ -61,28 +61,33 @@ class DropIndicatorView {
   private element: HTMLElement | null = null;
   private timeout: ReturnType<typeof setTimeout> | undefined;
   private lastDragEvent: DragEvent | null = null;
-  private readonly handlers: { name: string; handler: (event: Event) => void }[];
+  private readonly listeners = new AbortController();
 
   constructor(private readonly view: EditorView) {
-    const on = {
-      dragover: (event: DragEvent) => this.dragover(event),
-      dragend: () => this.scheduleRemoval(20),
-      drop: () => this.scheduleRemoval(20),
-      dragleave: (event: DragEvent) => {
+    const { signal } = this.listeners;
+    // The drag ends before ProseMirror's drop handler (capture): its transaction would otherwise
+    // redraw the line from the last dragover, at a place that no longer exists.
+    const end = () => {
+      clearTimeout(this.timeout);
+      this.setPos(null);
+      this.lastDragEvent = null;
+    };
+    view.dom.addEventListener("dragover", (event) => this.dragover(event), { signal });
+    view.dom.addEventListener("drop", end, { signal, capture: true });
+    view.dom.addEventListener("dragend", end, { signal, capture: true });
+    view.dom.addEventListener(
+      "dragleave",
+      (event) => {
         if (!view.dom.contains(event.relatedTarget as Node | null)) this.setPos(null);
       },
-    };
-    this.handlers = Object.entries(on).map(([name, handler]) => {
-      const listener = handler as (event: Event) => void;
-      view.dom.addEventListener(name, listener);
-      return { name, handler: listener };
-    });
+      { signal },
+    );
   }
 
   destroy() {
     clearTimeout(this.timeout);
     this.setPos(null);
-    for (const { name, handler } of this.handlers) this.view.dom.removeEventListener(name, handler);
+    this.listeners.abort();
   }
 
   update(view: EditorView, prev: EditorState) {

@@ -2,13 +2,21 @@
  * @lydie/ui/styles.css: the single stylesheet an app imports.
  *
  * It brings in Tailwind 4, the Lydie theme (tokens ported from v1's tailwind.css), the self-hosted
- * Inter variable font, the react-aria plugin and the document typography
+ * fonts (Inter, and the document's serif and mono), the react-aria plugin and the document typography
  * (editor-content.css). The @source below makes Tailwind scan this package's components, so an app
  * needs nothing else to get their classes. See the package AGENTS.md.
  */
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "@fontsource-variable/inter";
+/* The document fonts (editor-content.css). A face is only downloaded once text uses it. */
+@import "@fontsource-variable/source-serif-4/opsz.css";
+@import "@fontsource-variable/source-serif-4/opsz-italic.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/400-italic.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+@import "@fontsource/ibm-plex-mono/600.css";
+@import "@fontsource/ibm-plex-mono/600-italic.css";
 @import "./editor-content.css";
 @import "./dark.css";
 @import "./scroll-fade.css";

@@ -10,7 +10,9 @@
 //   `lydie.signed` in each app's package.json, which decides whether the updater installs; the code
 //   signature (valid for every build; with --signed also Developer ID, Gatekeeper and a stapled
 //   notarisation ticket, on the app and on the dmg);
-// - win: an NSIS installer per arch with its blockmap, named "-unsigned" unless --signed;
+// - win: an NSIS installer per arch with a blockmap of its bytes, named "-unsigned" unless
+//   --signed; the publisher in app-update.yml only with --signed, and then (on Windows) a valid,
+//   timestamped Authenticode signature by that publisher on each installer and each Lydie.exe;
 // - linux: an AppImage and a .deb per arch; the .deb's desktop entry (lydie.desktop: Exec,
 //   the lydie:// handler, StartupWMClass, category, the New Window action) and icons.
 //
@@ -29,6 +31,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { gunzipSync } from "node:zlib";
 
 import {
   channelFileName,
@@ -204,6 +207,56 @@ function checkNativeBinaries(arch: string, resources: string) {
   );
 }
 
+// What the updater checks an update's signature against (electron-updater's publisherName).
+function winPublisherOf(arch: string, resources: string): string | undefined {
+  const updateYml = join(resources, "app-update.yml");
+  if (!existsSync(updateYml)) return undefined;
+  const { publisherName } = Bun.YAML.parse(readFileSync(updateYml, "utf8")) as {
+    publisherName?: string[];
+  };
+  if (signed) {
+    check(!!publisherName?.[0], `${arch}: app-update.yml names no publisher`);
+  } else {
+    check(!publisherName, `${arch}: an unsigned build names a publisher, so it would never update`);
+  }
+  return publisherName?.[0];
+}
+
+function checkBlockmap(file: string) {
+  const path = join(dist, file);
+  if (!existsSync(path) || !existsSync(`${path}.blockmap`)) return;
+  const blockmap = JSON.parse(gunzipSync(readFileSync(`${path}.blockmap`)).toString()) as {
+    files?: { sizes?: number[] }[];
+  };
+  const size = (blockmap.files?.[0]?.sizes ?? []).reduce((sum, block) => sum + block, 0);
+  check(size === readFileSync(path).length, `${file}.blockmap does not describe ${file}`);
+}
+
+function checkAuthenticode(path: string, publisher: string | undefined) {
+  const script =
+    `Get-AuthenticodeSignature -LiteralPath '${path.replaceAll("'", "''")}' | ForEach-Object { ` +
+    `[pscustomobject]@{ Status = [string]$_.Status; Subject = $_.SignerCertificate.Subject; ` +
+    `Timestamped = $null -ne $_.TimeStamperCertificate } } | ConvertTo-Json`;
+  const result = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], {
+    encoding: "utf8",
+  });
+  if (result.status !== 0) {
+    problems.push(`${path}: Get-AuthenticodeSignature failed: ${result.stderr}`);
+    return;
+  }
+  const signature = JSON.parse(result.stdout) as {
+    Status: string;
+    Subject: string | null;
+    Timestamped: boolean;
+  };
+  check(signature.Status === "Valid", `${path}: signature is ${signature.Status}`);
+  check(
+    !!publisher && (signature.Subject ?? "").split(/,\s*/).includes(`CN=${publisher}`),
+    `${path}: signed by ${signature.Subject}, not ${publisher}`,
+  );
+  check(signature.Timestamped, `${path}: the signature has no timestamp`);
+}
+
 function checkMacSignature(arch: string) {
   const app = join(dist, arch === "x64" ? "mac" : `mac-${arch}`, "Lydie.app");
   const verify = run("codesign", "--verify", "--deep", "--strict", app);
@@ -310,6 +363,7 @@ for (const arch of arches) {
     expectFiles(arch, [setup, `${setup}.blockmap`], setup);
     // electron-updater picks the installer whose name contains its arch.
     check(setup.includes(arch), `${setup}: the name must contain ${arch}`);
+    checkBlockmap(setup);
   } else {
     const appImage = `Lydie-${version}-${arch === "x64" ? "x86_64" : arch}.AppImage`;
     const deb = `Lydie-${version}-${arch === "x64" ? "amd64" : arch}.deb`;
@@ -328,6 +382,13 @@ for (const arch of arches) {
   if (platform === "mac") {
     checkSignedMark(arch, resources);
     checkMacSignature(arch);
+  }
+  if (platform === "win") {
+    const publisher = winPublisherOf(arch, resources);
+    if (signed && process.platform === "win32") {
+      checkAuthenticode(join(dist, `Lydie-Setup-${version}-${arch}${suffix}.exe`), publisher);
+      checkAuthenticode(join(resources, "..", "Lydie.exe"), publisher);
+    }
   }
 }
 

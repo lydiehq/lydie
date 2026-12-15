@@ -60,6 +60,25 @@ describe("<LydieEditor>", () => {
     });
   });
 
+  it("a raw block's source is edited in its field, and follows changes from outside", async () => {
+    let editor: Editor | undefined;
+    const { container } = render(<LydieEditor content={content} onCreate={(e) => (editor = e)} />);
+    await waitFor(() => expect(editor).toBeDefined());
+    const field = container.querySelector<HTMLTextAreaElement>('[data-type="raw-block"] textarea')!;
+    const source = () =>
+      (editor!.getJSON() as JSONContent).content?.find((n) => n.type === "rawBlock")?.attrs?.source;
+    act(() => {
+      field.value = "<i>raw</i>";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(source()).toBe("<i>raw</i>");
+    act(() => {
+      editor!.commands.undo();
+    });
+    expect(source()).toBe("<b>raw</b>");
+    expect(field.value).toBe("<b>raw</b>");
+  });
+
   it("the initial content is not an edit: nothing to undo, no update", async () => {
     let editor: Editor | undefined;
     const updates: JSONContent[] = [];

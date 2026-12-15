@@ -63,15 +63,18 @@ export function FilesAndLinksPage() {
     setSettings(await vault.settings.set(patch));
   };
   const editable = Boolean(vault.settings && settings);
-  // Git can refuse (not installed on this device): say so, the setting stays.
-  const saveVersionHistory = (versionHistory: FolderSettings["versionHistory"]) =>
-    void save({ versionHistory }).catch((e: unknown) =>
+  // A setting that could not be written says so and stays as it was (Git can refuse to start:
+  // not installed on this device).
+  const change = (patch: FolderSettingsPatch, what: string) =>
+    void save(patch).catch((e: unknown) =>
       app.notify({
-        title: "Could not change version history",
+        title: `Could not change ${what}`,
         description: e instanceof Error ? e.message : String(e),
         kind: "error",
       }),
     );
+  const saveVersionHistory = (versionHistory: FolderSettings["versionHistory"]) =>
+    change({ versionHistory }, "version history");
 
   return (
     <SettingsSections>
@@ -117,7 +120,6 @@ export function FilesAndLinksPage() {
         <SettingsCard>
           <SettingsCardBlock>
             <ExcludedFolders
-              key={(settings?.exclude ?? []).join("\n")}
               value={settings?.exclude ?? []}
               disabled={!editable}
               onSave={(exclude) => save({ exclude })}
@@ -144,7 +146,9 @@ export function FilesAndLinksPage() {
               aria-label="Link format"
               isDisabled={!editable}
               value={settings?.linkFormat ?? "wiki"}
-              onChange={(value) => void save({ linkFormat: value as FolderSettings["linkFormat"] })}
+              onChange={(value) =>
+                change({ linkFormat: value as FolderSettings["linkFormat"] }, "the link format")
+              }
             >
               <Radio value="wiki">Wiki links: [[Note]]</Radio>
               <Radio value="markdown">Markdown links: [Note](Note.md)</Radio>
@@ -157,7 +161,7 @@ export function FilesAndLinksPage() {
               isDisabled={!editable}
               selectedKey={settings?.linkPath ?? "shortest"}
               onSelectionChange={(key) =>
-                void save({ linkPath: key as FolderSettings["linkPath"] })
+                change({ linkPath: key as FolderSettings["linkPath"] }, "the link path")
               }
             >
               {Object.entries(LINK_PATHS).map(([id, label]) => (
@@ -237,11 +241,18 @@ function ExcludedFolders({
   onSave: (exclude: string[]) => Promise<unknown>;
 }) {
   const state = useSettingsSave();
-  const [draft, setDraft] = useState(value.join("\n"));
+  const saved = value.join("\n");
+  const [draft, setDraft] = useState(saved);
   const parsed = draft
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
+  // A new saved value (loaded, or from another window) replaces the draft unless it has edits.
+  const [seen, setSeen] = useState(saved);
+  if (seen !== saved) {
+    setSeen(saved);
+    if (parsed.join("\n") === seen) setDraft(saved);
+  }
   const changed = parsed.join("\n") !== value.join("\n");
   const submit = () => void state.save(() => onSave(parsed));
   return (

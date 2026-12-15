@@ -1,10 +1,9 @@
-import { readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { realpath, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
 import { PlatformError, toPlatformError } from "@lydie/platform";
 import type { FolderRef } from "@lydie/platform";
-import { app, clipboard, ClipboardItem, dialog, ipcMain, nativeTheme, shell } from "electron";
-import type { MenuItemConstructorOptions } from "electron";
+import { app, dialog, ipcMain, nativeTheme, shell } from "electron";
 
 import type { InvokeChannel, InvokeOutput } from "../shared/ipc-contract.ts";
 import type { AppLock } from "./app-lock.ts";
@@ -19,14 +18,12 @@ import {
 } from "./ipc-validation.ts";
 import type { OriginPolicy, ParsedInput } from "./ipc-validation.ts";
 import type { KeepRunning } from "./keep-running.ts";
-import { applyMenu, popupMenu } from "./menus.ts";
 import { netGetText } from "./net-get.ts";
 import type { SecretStore } from "./secrets.ts";
 import type { ServiceRegistry } from "./services.ts";
 import type { ShortcutRegistry } from "./shortcuts.ts";
 import type { StateStore } from "./state-store.ts";
 import type { UpdaterController } from "./updater.ts";
-import { watchFolder } from "./watcher.ts";
 import type { WindowContext, WindowManager } from "./windows.ts";
 
 export type HandlerDeps = {
@@ -39,17 +36,13 @@ export type HandlerDeps = {
   // Folders the user chose (picker, recent list, command line). A page can only open a window on
   // one of these, so a compromised page cannot bind itself to an arbitrary directory.
   grantedFolders: Set<string>;
-  takeDeepLinks(): string[];
   shortcuts: ShortcutRegistry;
   keepRunning: KeepRunning;
-  defaultMenu: MenuItemConstructorOptions[];
   // The hosted API, the only origin `downloads:save` fetches from.
   apiUrl: string;
   downloads: DownloadTracker;
   appLock: AppLock;
 };
-
-const MAX_PICKED_BYTES = 200 * 1024 * 1024;
 
 export function registerHandlers(deps: HandlerDeps) {
   const { windows, policy } = deps;
@@ -81,11 +74,6 @@ export function registerHandlers(deps: HandlerDeps) {
     });
   }
 
-  const files = (context: WindowContext) => {
-    if (!context.fs) throw new PlatformError("no-workspace", "This window has no local folder");
-    return context.fs;
-  };
-
   handle("folders:pick", async ({ title }, context) => {
     const result = await dialog.showOpenDialog(context.win, {
       title,
@@ -103,63 +91,6 @@ export function registerHandlers(deps: HandlerDeps) {
     deps.grantedFolders.delete(id);
   });
 
-  handle("fs:stat", ({ path }, c) => files(c).stat(path));
-  handle("fs:list", ({ path, recursive }, c) => files(c).list(path, recursive));
-  handle("fs:read-text", ({ path }, c) => files(c).readText(path));
-  handle("fs:read-bytes", ({ path }, c) => files(c).readBytes(path));
-  handle("fs:write-text", ({ path, content, ...options }, c) =>
-    files(c).write(path, content, options),
-  );
-  handle("fs:write-bytes", ({ path, content, ...options }, c) =>
-    files(c).write(path, content, options),
-  );
-  handle("fs:mkdir", ({ path }, c) => files(c).mkdir(path));
-  handle("fs:rename", ({ from, to, overwrite }, c) => files(c).rename(from, to, overwrite));
-  handle("fs:delete", ({ path, ...options }, c) => files(c).delete(path, options));
-  handle("fs:watch", async (_input, context) => {
-    const fs = files(context);
-    if (context.stopWatching) return;
-    const watch = watchFolder(fs, (changes) => windows.send(context, "workspace:changes", changes));
-    const stop = () => {
-      if (context.stopWatching !== stop) return;
-      context.stopWatching = null;
-      context.documentCleanups.delete(stop);
-      void watch.then((handle) => handle.close()).catch(() => {});
-    };
-    context.stopWatching = stop;
-    context.documentCleanups.add(stop);
-    try {
-      await watch;
-    } catch (error) {
-      stop();
-      throw error;
-    }
-  });
-  handle("fs:unwatch", (_input, context) => context.stopWatching?.());
-
-  handle("dialogs:message", async (options, context) => {
-    const result = await dialog.showMessageBox(context.win, {
-      ...options,
-      buttons: options.buttons ?? ["OK"],
-    });
-    return result.response;
-  });
-  handle("dialogs:open-files", async ({ title, multiple, filters }, context) => {
-    const result = await dialog.showOpenDialog(context.win, {
-      title,
-      filters,
-      properties: multiple ? ["openFile", "multiSelections"] : ["openFile"],
-    });
-    if (result.canceled) return [];
-    let total = 0;
-    const picked = [];
-    for (const path of result.filePaths) {
-      total += (await stat(path)).size;
-      if (total > MAX_PICKED_BYTES) throw new PlatformError("invalid-argument", "Files too large");
-      picked.push({ name: basename(path), data: new Uint8Array(await readFile(path)) });
-    }
-    return picked;
-  });
   handle("dialogs:save-file", async ({ defaultName, content, filters }, context) => {
     const result = await dialog.showSaveDialog(context.win, { defaultPath: defaultName, filters });
     if (result.canceled || !result.filePath) return false;
@@ -186,11 +117,6 @@ export function registerHandlers(deps: HandlerDeps) {
     );
   });
 
-  handle("window:minimize", (_input, c) => c.win.minimize());
-  handle("window:toggle-maximize", (_input, c) =>
-    c.win.isMaximized() ? c.win.unmaximize() : c.win.maximize(),
-  );
-  handle("window:toggle-fullscreen", (_input, c) => c.win.setFullScreen(!c.win.isFullScreen()));
   handle("window:close", (_input, c) => c.win.close());
   handle("window:set-title", ({ title }, c) => c.win.setTitle(title));
   handle("window:open", async ({ scope, replace, route }, context) => {
@@ -205,27 +131,12 @@ export function registerHandlers(deps: HandlerDeps) {
     if (replace && opened !== context) context.win.close();
   });
 
-  const onMenuAction = (context: WindowContext, id: string) => windows.deliverAction(context, id);
-  handle("menu:set-application", ({ items }, context) => {
-    context.menu = items;
-    if (process.platform !== "darwin" || windows.focused() === context) {
-      applyMenu(context, deps.defaultMenu, onMenuAction);
-    }
-  });
-  handle("menu:popup", ({ items, position }, context) => popupMenu(context.win, items, position));
-
   handle("shell:open-external", ({ url }) => shell.openExternal(checkExternalUrl(url).toString()));
   handle("net:get-text", ({ url }) => netGetText(url));
   // App-wide: native menus and dialogs, and new windows' background, follow the app's theme.
   handle("app:set-color-scheme", ({ scheme }) => {
     nativeTheme.themeSource = scheme;
   });
-  handle("clipboard:read-text", () => clipboard.readText());
-  handle("clipboard:write", ({ text, html }) =>
-    clipboard.write([
-      new ClipboardItem(html ? { "text/plain": text, "text/html": html } : { "text/plain": text }),
-    ]),
-  );
 
   const secrets = rendererSecrets(deps.secrets);
   handle("secrets:get", ({ key }) => secrets.get(key));
@@ -236,20 +147,8 @@ export function registerHandlers(deps: HandlerDeps) {
   handle("updater:download", () => deps.updater.download());
   handle("updater:restart", () => deps.updater.restart());
 
-  handle("deep-links:take", () => deps.takeDeepLinks());
   handle("menu:take-pending", (_input, context) => windows.takeActions(context));
 
-  handle("shortcuts:register", ({ accelerator }, context) => {
-    const ok = deps.shortcuts.register(context.id, accelerator, () =>
-      windows.send(context, "shortcuts:triggered", accelerator),
-    );
-    // A reloaded page has no listener: its shortcuts go with the old document.
-    if (ok) context.documentCleanups.add(() => deps.shortcuts.unregister(context.id, accelerator));
-    return ok;
-  });
-  handle("shortcuts:unregister", ({ accelerator }, context) =>
-    deps.shortcuts.unregister(context.id, accelerator),
-  );
   const lock = deps.appLock;
   handle("app-lock:state", () => lock.state());
   handle("app-lock:set-up", (input) => lock.setUp(input));

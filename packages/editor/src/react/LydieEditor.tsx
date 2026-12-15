@@ -49,7 +49,7 @@ import { calloutView } from "./node-views/callout-view";
 import { codeBlockView, CodeLanguagePickers } from "./node-views/CodeBlockView";
 import { EmbedView } from "./node-views/EmbedView";
 import { mathBlockView, mathInlineView } from "./node-views/math-view";
-import { RawBlockView, RawInlineView } from "./node-views/RawViews";
+import { rawBlockView, rawInlineView } from "./node-views/raw-view";
 import { createSuggestionStore } from "./suggestion-store";
 import type { SuggestionMenuProps, SuggestionStore } from "./suggestion-store";
 import { SuggestionPopup } from "./SuggestionPopup";
@@ -281,8 +281,8 @@ function buildExtensions(
       codeBlock: codeBlockView,
       mathBlock: mathBlockView,
       mathInline: mathInlineView,
-      rawBlock: ReactNodeViewRenderer(RawBlockView),
-      rawInline: ReactNodeViewRenderer(RawInlineView, { as: "span" }),
+      rawBlock: rawBlockView,
+      rawInline: rawInlineView,
       ...(options.hasEmbed ? { embed: ReactNodeViewRenderer(EmbedView) } : {}),
     },
     extensions: options.extensions,
@@ -406,6 +406,16 @@ function BlockDragHandle({
   // The block the handle is on, for the menu.
   const hovered = useRef<{ node: ProseMirrorNode; pos: number } | null>(null);
   const [menu, setMenu] = useState<BlockMenuProps | null>(null);
+  // The menu locks the handle on its block; a handle that goes while it is open (the editor
+  // turned read-only) unlocks it, or the handle would stay frozen on that block.
+  const menuShown = menu !== null;
+  useEffect(() => {
+    if (!menuShown) return;
+    return () => {
+      if (!editor.isDestroyed)
+        editor.view.dispatch(editor.state.tr.setMeta("hideDragHandle", true));
+    };
+  }, [menuShown, editor]);
   const addBlock = (above: boolean) => {
     const at = hovered.current;
     if (!at || !editor.isEditable || editor.state.doc.nodeAt(at.pos) !== at.node) return;

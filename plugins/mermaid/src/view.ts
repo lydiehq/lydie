@@ -69,9 +69,16 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, te
   return node;
 }
 
-// Heights of the diagrams drawn so far, by source: drawing is asynchronous, and a page opened
+// Heights of the diagrams drawn lately, by source: drawing is asynchronous, and a page opened
 // again would otherwise grow under the reader as each diagram lands.
 const heights = new Map<string, number>();
+const HEIGHTS_KEPT = 200;
+
+function rememberHeight(source: string, height: number) {
+  heights.delete(source);
+  heights.set(source, height);
+  if (heights.size > HEIGHTS_KEPT) heights.delete(heights.keys().next().value!);
+}
 
 function diagramWidget(
   block: DiagramBlock,
@@ -100,9 +107,11 @@ function diagramWidget(
   const known = heights.get(block.source);
   if (known) canvas.style.minHeight = `${known}px`;
   void mountDiagram(canvas, block.source).then((outcome) => {
+    // Drawn after the widget was replaced (an edit, a toggle) or the editor closed.
+    if (!frame.isConnected) return;
     canvas.style.minHeight = "";
     if (outcome.ok) {
-      if (canvas.offsetHeight > 0) heights.set(block.source, canvas.offsetHeight);
+      if (canvas.offsetHeight > 0) rememberHeight(block.source, canvas.offsetHeight);
       return;
     }
     frame.dataset.diagramError = "";
@@ -137,6 +146,7 @@ export function build(
         block.from,
         (view, getPos) =>
           diagramWidget(drawing, shown, (show) => {
+            if (view.isDestroyed) return;
             const at = getPos();
             if (at === undefined) return;
             view.dispatch(view.state.tr.setMeta(mermaidKey, { toggle: at, show }));

@@ -55,6 +55,9 @@ export class AppLock {
   private locked: boolean;
   private failures = 0;
   private retryAt: number | null = null;
+  // Tries take turns, so the wait is checked for each one after the one before it counted: tries
+  // sent together cannot all start before the first wrong one is counted.
+  private tries: Promise<unknown> = Promise.resolve();
   private readonly listeners = new Set<(state: AppLockState) => void>();
   private readonly now: () => number;
   private readonly writer: FileWriter;
@@ -150,7 +153,13 @@ export class AppLock {
     if (minutes && idleSeconds >= minutes * 60) this.lock();
   }
 
-  async unlock(secret: string): Promise<boolean> {
+  unlock(secret: string): Promise<boolean> {
+    const turn = this.tries.then(() => this.tryUnlock(secret));
+    this.tries = turn.catch(() => {});
+    return turn;
+  }
+
+  private async tryUnlock(secret: string): Promise<boolean> {
     if (!this.stored || !this.locked) return true;
     if (this.retryAt !== null && this.retryAt > this.now()) return false;
     if (!(await this.matches(secret))) {

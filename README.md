@@ -62,7 +62,8 @@ internally, not yet a way to extend it:
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
 [SignPath Foundation](https://signpath.org).
 
-Signing is being set up. Windows releases up to and including 2.0.0-alpha.9 are not signed.
+Signing is being set up: Windows releases are not signed yet, and their file names end in
+"-unsigned".
 
 The Windows installers on the [releases page](https://github.com/lydiehq/lydie/releases) and the
 `Lydie.exe` inside them are built from this repository by `.github/workflows/release.yml` on

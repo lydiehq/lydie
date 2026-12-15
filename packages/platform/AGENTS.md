@@ -1,8 +1,9 @@
 # AGENTS.md - @lydie/platform
 
-The interface between the React app and the shell it runs in (browser, Electron, later Capacitor):
-workspace folder access and watching, dialogs, windows and title bar, menus, deep links, clipboard,
-secure storage, updater, app info, and a typed channel to backend services in another process.
+The interface between the React app and the shell it runs in (browser, Electron): folders, the save
+dialog, windows and title bar, menu actions, secure storage, updater, app info, and a typed channel
+to backend services in another process (on desktop the folder's database and file bridge run
+there, so the page never touches files).
 Shells (`apps/*`) implement it. Licence: AGPL-3.0-only.
 
 ## May depend on
@@ -14,8 +15,7 @@ optional peer dependency, used only by the `./react` entry.
 ## Rules
 
 - Types and tiny helpers only. Shell implementations live in the shells.
-- UI code branches on `capabilities`, never on `capabilities.kind` alone.
-- Workspace paths are relative POSIX strings. Run them through `normalizePath` before use.
+- UI code branches on `capabilities` and on which optional members a shell fills.
 - The `scope` of a window never changes. Switching folder or account opens another window
   (`windows.open({ scope, replace: true })`).
 - Errors that cross a process boundary lose their class. Use `toPlatformError(error)` to get the
@@ -25,8 +25,9 @@ optional peer dependency, used only by the `./react` entry.
 
 `@lydie/platform` (`src/index.ts`):
 
-- `type Platform`: `capabilities`, `app`, `scope`, `files` (`WorkspaceFiles | null`), `folders`,
-  `dialogs`, `windows`, `menus`, `deepLinks`, `clipboard`, `secrets`, `updater`,
+- `type Platform`: `capabilities` (`os`, `customTitleBar`, `updater`, `browserTab?`, `trackpad?`),
+  `app`, `scope`, `folders`, `dialogs` (`saveFile`), `windows`, `menus` (`onAction`), `secrets`,
+  `updater`,
   `services` (`ServiceChannel | null`), `openExternal(url)`, `setColorScheme?(scheme)` (desktop: native
   menus and dialogs follow the app's theme), `downloads?` (`Downloads | null`: `save({ url, filename,
 onProgress? })` → `DownloadResult` `saved` { name } | `started` | `cancelled`; a file from a
@@ -34,15 +35,12 @@ onProgress? })` → `DownloadResult` `saved` { name } | `started` | `cancelled`;
   total: number | null }. Both shells have it (the browser's falls back to a plain link where it
   cannot write the file, `started`); without it the app hands the link to the browser). All member types are exported: `ColorScheme`,
   `Capabilities`, `AppInfo`, `WorkspaceScope` (`none` | `local` | `hosted`), `FolderRef`,
-  `RecentFolder`, `WorkspaceFiles`, `FileStat`, `FileEntry`, `FileChange`, `WriteOptions`,
-  `DeleteOptions`, `Folders`, `Dialogs`, `Windows`, `WindowState`, `TitleBar`, `Menus`, `MenuItem`,
-  `MenuRole`, `DeepLinks`, `Clipboard`, `SecretStorage`, `Updater`, `UpdateState`, `Unsubscribe`.
+  `RecentFolder`, `Folders`, `Dialogs`, `Windows`, `WindowState`, `TitleBar`, `Menus`,
+  `SecretStorage`, `Updater`, `UpdateState`, `Unsubscribe`.
 - Chats with coding agents (`src/agents.ts`, types only): `AgentInfo`, `ChatOption`, `ChatTool`,
   `ChatToolStatus`, `ChatPage`, `ChatPermission`, `ChatPermissionKind`, `ChatErrorKind`,
   `ChatMessage`, `ChatWork`, `ChatMention`, `ChatSummary`, `ChatState`: what `@lydie/agents`'
   service answers and `@lydie/plugin-api`'s `AgentsApi` hands to plugins, defined once here.
-- Paths: `normalizePath(path)` (throws `invalid-path` for `..`, absolute paths, drive letters,
-  backslashes, NUL), `isPortableName(name)`, `joinPath`, `parentPath`, `baseName`, `isWithin`.
 - Errors: `PlatformError` (`code: PlatformErrorCode`, `detail`), `toPlatformError`,
   `isPlatformError`.
 - Services: `defineService<Contract>(name)`, `serviceClient(channel, service)` (typed `request` and
@@ -55,11 +53,8 @@ onProgress? })` → `DownloadResult` `saved` { name } | `started` | `cancelled`;
 `usePlatform()`.
 
 `@lydie/platform/testing` (`src/testing.ts`): `createTestPlatform(options?)`, an in-memory
-`Platform` with the same path rules, error codes and batched watcher as the desktop shell. Its
-`test` member drives it from a test: `external.write/delete` (simulates another program),
-`flush()`, `dialogAnswers`, `menuAction(id)`, `deepLink(url)`, `setWindowState`, `setUpdateState`,
-and records of `openedExternal`, `openedWindows`, `applicationMenu`, `clipboard`, `secrets`,
-`updaterCalls`.
+`Platform` (`scope`, `capabilities`, `pickFolder`, `recent`, `initialRoute`). Its `test` member:
+`trackpadScroll(event)` and the last `title` set.
 
 `UpdateState`'s "available" carries `releaseUrl` (the release's page, or null) and `installable`
 (false for a build that cannot install in place, such as an unsigned macOS build: it does not
@@ -69,8 +64,6 @@ download, and the UI links to the release instead).
 
 - A shell builds one `Platform` per window. The desktop shell builds it in its preload and exposes it
   under `INJECTED_PLATFORM_KEY`, so the web bundle picks it up with `getInjectedPlatform()`.
-- `WorkspaceFiles` must reject paths that escape the folder, including through symlinks, and must
-  report its own writes through `watch` (consumers dedupe by content).
 - `services` is a request/response + subscription transport. The host validates every input.
 - `TitleBar.style`: `native` (the system's frame; the app draws no title bar), `hidden-inset`
   (macOS: traffic lights over the top left, `insetLeft`) or `overlay` (Windows and Linux: the
@@ -113,13 +106,12 @@ url }`, an https GET made by the shell, outside the page's CORS rules (feeds suc
   `isPublicHttpsUrl(url)` and `isPrivateAddress(host)` (`src/net.ts`, tested) are the rules a shell
   applies before the request, after resolving the name, and on every redirect. The browser has none.
 
-- `Platform.shortcuts?: GlobalShortcuts | null` (`capabilities.globalShortcuts?`). `register(accelerator, listener)`
-  and `unregister` hold system-wide shortcuts for the calling window. `quickCapture()` and
-  `setQuickCapture(accelerator | null)` manage the quick-capture shortcut. That one is owned by the shell
-  and defaults to `DEFAULT_QUICK_CAPTURE`; pressing it sends the menu action `QUICK_CAPTURE_ACTION`
-  ("quick-capture.open"). `isAccelerator` checks Electron syntax (at least one modifier). The browser has none.
+- `Platform.shortcuts?: GlobalShortcuts | null`: `quickCapture()` and
+  `setQuickCapture(accelerator | null)` manage the system-wide quick-capture shortcut. It is owned by
+  the shell and defaults to `DEFAULT_QUICK_CAPTURE`; pressing it sends the menu action
+  `QUICK_CAPTURE_ACTION` ("quick-capture.open"). `isAccelerator` checks Electron syntax (at least
+  one modifier). The browser has none.
 - `windows.open({ scope, route })` always opens a new window, even for a scope that already has one. The
   new window reads the route as `windows.initialRoute` (a JSON object the app defines). The app
   does not use it at present ("Open in new window" was removed on 2026-11-13).
-- `createTestPlatform` implements both: `test.globalShortcut(accelerator)`, `test.takenShortcuts` and
-  the `initialRoute` option.
+- `createTestPlatform` implements both (the `initialRoute` option).

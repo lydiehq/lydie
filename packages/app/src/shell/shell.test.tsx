@@ -1,6 +1,6 @@
 // The host with real backends (SQLite through the Node driver) in happy-dom: tab pooling, render
 // isolation, global undo and layout restore.
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
 import { operations } from "@lydie/contract";
 import { createTestPlatform } from "@lydie/platform/testing";
@@ -385,8 +385,7 @@ describe("shell", () => {
   });
 
   test("app.confirm shows an in-app dialog, one request at a time, and pauses keybindings", async () => {
-    const { host, platform } = await setup();
-    const native = spyOn(platform.dialogs, "confirm");
+    const { host } = await setup();
     render(<LydieApp host={host} />);
     let first: Promise<boolean> | undefined;
     let second: Promise<boolean> | undefined;
@@ -405,7 +404,6 @@ describe("shell", () => {
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Cancel" })));
     expect(await second).toBe(false);
     expect(host.confirms.get()).toEqual([]);
-    expect(native).not.toHaveBeenCalled();
     await modK();
     expect(host.overlay.get()?.id).toBe("core.palette");
   });

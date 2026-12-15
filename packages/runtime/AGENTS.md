@@ -139,6 +139,8 @@ rollupTarget(relation, targetId, ctx), isComputed(type), MAX_HOPS
 planRelated(properties, { targets, schemas }) → RelatedPlan   // relations each hop follows, from
 //   the relations themselves, rollups and what formulas read (refsIn)
 resolveSchemas(properties, targets, loadProperties) → DatabaseProperty[]  // ViewQuery.schemas
+viewQueryOf({ database, properties }, { config, window, me, now, today }, { byId, ofDatabases })
+  → ViewQuery   // a view's query with its rollup targets and schemas; database.query and liveView
 loadRelated(rows, plan, load) → Map<id, RowDoc>   // one load (live docs among ids) per hop
 queryRelated(q: ViewQuery, rows, load), queryContext(q, related): ViewContext, schemaMap(props)
 // What SQL computes (LYD-486): rollupPlan(p, ctx) → RollupPlan | null (null: JavaScript only),
@@ -193,8 +195,7 @@ type LayoutAction = open (replace | tab | background; a replace of a document or
 // fillEmptyWindows(layout, newId): what parseLayout uses to give older saved empty windows Home
 createLayoutController({ initial?, persist?, debounceMs? (300), newId? }) → { getState, dispatch,
   subscribe, subscribeTab(id), getTab(id), subscribeGroup(id), getGroup(id), flush, close }
-openLayoutController({ persist: { load, save }, ... })   // restores (invalid → empty layout);
-//   a version 1 layout (route objects) is upgraded to paths
+openLayoutController({ persist: { load, save }, ... })   // restores (invalid → empty layout)
 parseLayout(value): Layout | null
 ```
 

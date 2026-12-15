@@ -1,4 +1,4 @@
-import { useApp, useQuery } from "@lydie/plugin-api";
+import { useApp, useAsyncAction, useQuery } from "@lydie/plugin-api";
 import { useAccount, useHostedQuery } from "@lydie/plugin-api/hosted";
 import type { HostedApiError, Member, WorkspaceRole } from "@lydie/plugin-api/hosted";
 import { Button, EmptyState, SyncIllustration } from "@lydie/plugin-api/ui";
@@ -38,18 +38,23 @@ export function errorText(error: unknown): string {
   return e instanceof Error ? e.message : String(error);
 }
 
-// Runs a hosted change and reports a failure as a toast; resolves whether it worked.
+// Runs a hosted change and reports a failure as a toast; resolves whether it worked. One change at
+// a time per panel (its controls are disabled while `pending`), so optimistic updates cannot be
+// answered out of order; a call while one runs is refused and resolves false.
 export function useRun() {
   const app = useApp();
-  return async (label: string, fn: () => Promise<unknown>): Promise<boolean> => {
-    try {
-      await fn();
-      return true;
-    } catch (error) {
-      app.notify({ title: `Could not ${label}`, description: errorText(error), kind: "error" });
-      return false;
-    }
-  };
+  const action = useAsyncAction((label: string, fn: () => Promise<unknown>) =>
+    fn().then(
+      () => true,
+      (error: unknown) => {
+        app.notify({ title: `Could not ${label}`, description: errorText(error), kind: "error" });
+        return false;
+      },
+    ),
+  );
+  const run = (label: string, fn: () => Promise<unknown>): Promise<boolean> =>
+    action.run(label, fn).then((ok) => ok === true);
+  return { run, pending: action.pending };
 }
 
 // Fetches a hosted list again when the synced member rows change (someone accepted an invitation

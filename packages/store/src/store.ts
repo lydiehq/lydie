@@ -43,7 +43,13 @@ export type FileIndexEntry = {
   indexedAt: string;
 };
 
-export type UploadState = "local" | "uploading" | "uploaded" | "failed";
+// "failed" is retried; "rejected" (the server will never take these bytes) is not, and does not
+// count as pending.
+export type UploadState = "local" | "uploading" | "uploaded" | "failed" | "rejected";
+
+// The table's CHECK predates "rejected": it is stored as "failed" with this prefix on the error.
+const REJECTED_PREFIX = "rejected: ";
+const IS_REJECTED = `(state = 'failed' AND error LIKE '${REJECTED_PREFIX}%')`;
 
 export type AttachmentUpload = {
   id: string;
@@ -145,6 +151,7 @@ export type Store = {
     get(id: string): Promise<AttachmentUpload | null>;
     list(options?: { state?: UploadState }): Promise<AttachmentUpload[]>;
     set(id: string, state: UploadState, error?: string | null): Promise<void>;
+    remove(id: string): Promise<void>;
   };
 
   // Per-document conflict flags raised by the sync peer or the file bridge.
@@ -200,10 +207,12 @@ function toFileIndexEntry(row: Record<string, unknown>): FileIndexEntry {
 }
 
 function toUpload(row: Record<string, unknown>): AttachmentUpload {
+  const error = (row.error as string | null) ?? null;
+  const rejected = row.state === "failed" && error?.startsWith(REJECTED_PREFIX) === true;
   return {
     id: String(row.id),
-    state: row.state as UploadState,
-    error: (row.error as string | null) ?? null,
+    state: rejected ? "rejected" : (row.state as UploadState),
+    error: rejected ? error!.slice(REJECTED_PREFIX.length) : error,
     attempts: Number(row.attempts),
     updatedAt: String(row.updated_at),
   };
@@ -414,7 +423,8 @@ export async function createStore(
   const counts: StatusSource["counts"] = async () => {
     const row = await db.get<{ ops: number; files: number; conflicts: number }>(
       `SELECT (SELECT count(*) FROM operation_log) AS ops,
-              (SELECT count(*) FROM attachment_uploads WHERE state != 'uploaded') AS files,
+              (SELECT count(*) FROM attachment_uploads
+                 WHERE state != 'uploaded' AND NOT ${IS_REJECTED}) AS files,
               (SELECT count(*) FROM doc_conflicts) AS conflicts`,
     );
     return { ops: Number(row.ops), files: Number(row.files), conflicts: Number(row.conflicts) };
@@ -434,6 +444,7 @@ export async function createStore(
 
   const views = createViews(db);
 
+  let closing: Promise<void> | null = null;
   const store: Store = {
     db,
     mode,
@@ -543,10 +554,19 @@ export async function createStore(
         return row ? toUpload(row) : null;
       },
       async list(listOptions) {
+        const state = listOptions?.state;
+        const where =
+          state === undefined
+            ? ""
+            : state === "rejected"
+              ? `WHERE ${IS_REJECTED}`
+              : state === "failed"
+                ? `WHERE state = 'failed' AND NOT ${IS_REJECTED}`
+                : "WHERE state = ?";
         const rows = await db.getAll<Record<string, unknown>>(
           `SELECT id, state, error, attempts, updated_at FROM attachment_uploads
-           WHERE ? IS NULL OR state = ? ORDER BY updated_at, id`,
-          [listOptions?.state ?? null, listOptions?.state ?? null],
+           ${where} ORDER BY updated_at, id`,
+          where === "WHERE state = ?" ? [state] : [],
         );
         return rows.map(toUpload);
       },
@@ -559,8 +579,18 @@ export async function createStore(
            VALUES (?, ?, ?, ?, ?)
            ON CONFLICT (id) DO UPDATE SET state = excluded.state, error = excluded.error,
              updated_at = excluded.updated_at, attempts = attempts + ?`,
-          [id, state, error, started, now, started],
+          [
+            id,
+            state === "rejected" ? "failed" : state,
+            state === "rejected" ? `${REJECTED_PREFIX}${error ?? ""}` : error,
+            started,
+            now,
+            started,
+          ],
         );
+      },
+      async remove(id) {
+        await db.execute("DELETE FROM attachment_uploads WHERE id = ?", [id]);
       },
     },
 
@@ -637,16 +667,19 @@ export async function createStore(
 
     maintenance,
 
-    async close() {
-      if (maintenanceTimer) {
-        clearTimeout(maintenanceTimer);
-        maintenanceTimer = null;
-        skipMaintenance();
-      }
-      await maintenance;
-      changes.close();
-      status.close();
-      await db.close();
+    close() {
+      closing ??= (async () => {
+        if (maintenanceTimer) {
+          clearTimeout(maintenanceTimer);
+          maintenanceTimer = null;
+          skipMaintenance();
+        }
+        await maintenance;
+        changes.close();
+        status.close();
+        await db.close();
+      })();
+      return closing;
     },
   };
   return store;

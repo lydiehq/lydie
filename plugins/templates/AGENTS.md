@@ -26,8 +26,9 @@ Licence: AGPL-3.0-only.
   and opens the page. An unknown slug says so.
 - Another workspace, or a sign-in, reloads the window: the request is kept in the plugin's storage
   (`pending.ts`, `PENDING_MS` 30 min). On activation, and when the account signs in without a
-  reload, a request for this workspace (`target`) is added at once; any other opens the dialog.
-  Cancel forgets it.
+  reload, a request for this workspace (`target`) is added at once, one for another workspace is
+  left for that one's window, and one waiting for a sign-in opens the dialog once signed in or is
+  forgotten if the window is still signed out (`resumeOf`). Cancel forgets it.
 - Signed out (web): "Sign in or create an account" opens `account.signIn`; the dialog comes back
   once signed in.
 - Commands "Add template: <title>", one per template.

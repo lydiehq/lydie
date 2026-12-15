@@ -57,6 +57,7 @@ import { DEEP_LINK_SCHEME } from "../shared/bootstrap.ts";
 import { fileWriter } from "./file-writer.ts";
 import type { ServiceImplementation, ServiceRegistry } from "./services.ts";
 import type { ListenForReturn, ReturnListener, ReturnOutcome } from "./sign-in-return.ts";
+import { Slots } from "./slots.ts";
 
 type HostedHost = {
   parts: HostedParts<ReturnType<typeof createRuntime<Operations>>>;
@@ -64,7 +65,23 @@ type HostedHost = {
   close(): Promise<void>;
 };
 
-type Slot = { holders: Set<string>; ready: Promise<HostedHost>; host: HostedHost | null };
+type PendingSignIn = {
+  resolve: (user: SessionUser) => void;
+  reject: (error: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+  // Carried in the return address: only the browser this attempt opened can bring it back.
+  nonce: string;
+  // Null while the attempt starts to listen.
+  listener: ReturnListener | null;
+};
+
+type HandoffEntry = {
+  windowId: string;
+  plan: HandoffPlan;
+  listeners: Set<(progress: HandoffProgress) => void>;
+  abort: AbortController;
+  running: boolean;
+};
 
 export type HostedManagerOptions = {
   // userData: hosted databases go to `<dataDir>/hosted/`, attachment bytes to `<dataDir>/attachments`.
@@ -99,6 +116,12 @@ class SignInWithError extends Error {
     super(message);
   }
 }
+
+const signInUnavailable = () =>
+  new SignInWithError(
+    "unavailable",
+    "Signing in with Google needs the installed app (this build cannot receive the sign-in).",
+  );
 
 // Plain JSON key/value file (the scope preference).
 export function createFileKv(file: string): KeyValueStorage & { flush(): Promise<void> } {
@@ -195,27 +218,11 @@ export class HostedManager {
   readonly session: Session;
   private readonly scopes: ReturnType<typeof createScopePreference>;
   private readonly windowScopes = new Map<string, WindowScopeInfo>();
-  private readonly slots = new Map<string, Slot>();
-  private readonly holderWorkspace = new Map<string, string>();
-  // Workspaces being closed (the last window went away); quitting waits for them.
-  private readonly closing = new Set<Promise<void>>();
-  private readonly plans = new Map<
-    string,
-    {
-      plan: HandoffPlan;
-      listeners: Set<(progress: HandoffProgress) => void>;
-      abort: AbortController;
-    }
-  >();
+  // By workspace id.
+  private readonly slots: Slots<HostedHost>;
+  private readonly plans = new Map<string, HandoffEntry>();
   private readonly kv: KeyValueStorage;
-  private pendingSignIn: {
-    resolve: (user: SessionUser) => void;
-    reject: (error: Error) => void;
-    timer: ReturnType<typeof setTimeout>;
-    // Carried in the return address: only the browser this attempt opened can bring it back.
-    nonce: string;
-    listener: ReturnListener | null;
-  } | null = null;
+  private pendingSignIn: PendingSignIn | null = null;
   readonly ready: Promise<SessionState>;
   // Removing the copies of accounts signed out here; opening a workspace waits for it.
   private forgetting: Promise<void> = Promise.resolve();
@@ -230,6 +237,10 @@ export class HostedManager {
     });
     this.kv = options.kv ?? createFileKv(join(options.dataDir, "account.json"));
     this.scopes = createScopePreference(this.kv);
+    this.slots = new Slots({
+      open: (workspaceId) => this.open({ kind: "hosted", workspaceId }),
+      close: (_, host) => host.close(),
+    });
     // Windows open from the stored session: the server's answer (fresh details, or that the
     // session expired) arrives later through `session.state`, which the renderer follows. Offline
     // or no keychain: the window opens signed out (or from the stored session).
@@ -259,7 +270,7 @@ export class HostedManager {
   // Removes the databases of accounts signed out here once no workspace is open, unless they hold
   // changes the server does not have (`forgetSignedOutUsers`). Resolves when done.
   forgetWhenIdle(): Promise<void> {
-    if (this.slots.size > 0 || this.closing.size > 0) return this.forgetting;
+    if (this.slots.busy()) return this.forgetting;
     this.forgetting = this.forgetting
       .then(async () => {
         const state = this.session.state.get();
@@ -301,34 +312,41 @@ export class HostedManager {
   // supersedes a waiting one.
   async signInWith(provider: AuthProvider): Promise<SessionUser> {
     const { openExternal, signInReturn, listenForReturn } = this.options;
-    const unavailable = () =>
-      new SignInWithError(
-        "unavailable",
-        "Signing in with Google needs the installed app (this build cannot receive the sign-in).",
-      );
-    if (!openExternal || (!signInReturn && !listenForReturn)) throw unavailable();
+    if (!openExternal || (!signInReturn && !listenForReturn)) throw signInUnavailable();
     this.cancelSignInWith("superseded");
-    const listener =
-      (await listenForReturn?.((url) => this.acceptReturn(url)).catch(() => null)) ?? null;
-    const address = listener?.url ?? signInReturn;
-    if (!address) throw unavailable();
-    // Another attempt may have started while this one began to listen.
-    this.cancelSignInWith("superseded");
-    const nonce = randomBytes(32).toString("hex");
+    // Pending from the start, so a cancel or a newer attempt ends this one while it listens.
+    let attempt!: PendingSignIn;
     const done = new Promise<SessionUser>((resolve, reject) => {
       const timer = setTimeout(() => this.cancelSignInWith("timeout"), SIGN_IN_TIMEOUT_MS);
-      this.pendingSignIn = { resolve, reject, timer, nonce, listener };
+      attempt = { resolve, reject, timer, nonce: randomBytes(32).toString("hex"), listener: null };
     });
-    const returnTo = new URL(address);
-    returnTo.searchParams.set(PROVIDER_STATE_PARAM, nonce);
-    try {
-      await openExternal(this.session.socialUrl(provider, returnTo.toString()));
-    } catch (error) {
-      this.cancelSignInWith("failed");
-      done.catch(() => {});
-      throw error;
-    }
+    this.pendingSignIn = attempt;
+    void this.startSignIn(attempt, provider, openExternal).catch((error: Error) => {
+      if (this.pendingSignIn !== attempt) return;
+      this.takePendingSignIn();
+      attempt.reject(error);
+    });
     return done;
+  }
+
+  private async startSignIn(
+    attempt: PendingSignIn,
+    provider: AuthProvider,
+    openExternal: (url: string) => Promise<void>,
+  ): Promise<void> {
+    const { signInReturn, listenForReturn } = this.options;
+    const listener =
+      (await listenForReturn?.((url) => this.acceptReturn(url)).catch(() => null)) ?? null;
+    if (this.pendingSignIn !== attempt) {
+      listener?.close();
+      return;
+    }
+    attempt.listener = listener;
+    const address = listener?.url ?? signInReturn;
+    if (!address) throw signInUnavailable();
+    const returnTo = new URL(address);
+    returnTo.searchParams.set(PROVIDER_STATE_PARAM, attempt.nonce);
+    await openExternal(this.session.socialUrl(provider, returnTo.toString()));
   }
 
   cancelSignInWith(code = "cancelled") {
@@ -440,23 +458,7 @@ export class HostedManager {
   async backendFor(windowId: string): Promise<ServiceHandlers<BackendContract> | null> {
     const scope = this.hostedScopeOf(windowId);
     if (!scope) return null;
-    return (await this.acquire(scope, windowId)).handlers;
-  }
-
-  private acquire(scope: WindowScope & { kind: "hosted" }, holder: string): Promise<HostedHost> {
-    let slot = this.slots.get(scope.workspaceId);
-    if (!slot) {
-      const created: Slot = { holders: new Set(), ready: this.open(scope), host: null };
-      created.ready.then(
-        (host) => (created.host = host),
-        () => this.slots.delete(scope.workspaceId),
-      );
-      slot = created;
-      this.slots.set(scope.workspaceId, slot);
-    }
-    slot.holders.add(holder);
-    this.holderWorkspace.set(holder, scope.workspaceId);
-    return slot.ready;
+    return (await this.slots.acquire(scope.workspaceId, windowId)).handlers;
   }
 
   private async open(scope: WindowScope & { kind: "hosted" }): Promise<HostedHost> {
@@ -534,45 +536,38 @@ export class HostedManager {
 
   // A window closed or reloads into another scope.
   async release(holder: string): Promise<void> {
-    const workspaceId = this.holderWorkspace.get(holder);
-    if (!workspaceId) return;
-    this.holderWorkspace.delete(holder);
-    const slot = this.slots.get(workspaceId);
-    if (!slot) return;
-    slot.holders.delete(holder);
-    if (slot.holders.size > 0) return;
-    this.slots.delete(workspaceId);
-    await this.close(slot);
+    await this.slots.release(holder);
     void this.forgetWhenIdle();
   }
 
-  private close(slot: Slot): Promise<void> {
-    const done = (async () => (await slot.ready.catch(() => null))?.close())();
-    this.closing.add(done);
-    return done.finally(() => this.closing.delete(done));
-  }
-
+  // A window closed: its scope, its workspace and its hand-off plans go.
   forget(windowId: string) {
     this.windowScopes.delete(windowId);
+    for (const [planId, entry] of this.plans) {
+      if (entry.windowId !== windowId) continue;
+      entry.abort.abort();
+      if (!entry.running) this.plans.delete(planId);
+    }
     return this.release(windowId);
   }
 
   // Whether workspaces are open or still closing.
   busy(): boolean {
-    return this.slots.size > 0 || this.closing.size > 0;
+    return this.slots.busy();
   }
 
-  async closeAll(): Promise<void> {
-    const slots = [...this.slots.values()];
-    this.slots.clear();
-    this.holderWorkspace.clear();
-    await Promise.all([...slots.map((s) => this.close(s)), ...this.closing]);
+  // Closes every workspace; none opens after this (the app is quitting).
+  closeAll(): Promise<void> {
+    return this.slots.closeAll();
+  }
+
+  private hostOf(windowId: string): HostedHost | null {
+    const scope = this.hostedScopeOf(windowId);
+    return scope ? this.slots.current(scope.workspaceId) : null;
   }
 
   private syncOf(windowId: string): SyncWire | null {
-    const scope = this.hostedScopeOf(windowId);
-    const slot = scope ? this.slots.get(scope.workspaceId) : undefined;
-    const host = slot?.host;
+    const host = this.hostOf(windowId);
     if (!host) return null;
     return {
       ...host.parts.sync.status.get(),
@@ -761,16 +756,30 @@ export class HostedManager {
                 version: LYDIE_VERSION,
               });
               const planId = randomUUID();
-              this.plans.set(planId, { plan, listeners: new Set(), abort: new AbortController() });
+              // A window plans one hand-off at a time: a new plan replaces one not started.
+              for (const [id, entry] of this.plans) {
+                if (entry.windowId === caller.windowId && !entry.running) this.plans.delete(id);
+              }
+              this.plans.set(planId, {
+                windowId: caller.windowId,
+                plan,
+                listeners: new Set(),
+                abort: new AbortController(),
+                running: false,
+              });
               return { planId, summary: plan.summary };
             }),
         },
         handoffRun: {
           input: z.object({ planId: z.string() }),
-          handle: ({ planId }) =>
+          handle: ({ planId }, caller) =>
             toWire(async () => {
               const entry = this.plans.get(planId);
-              if (!entry) throw new Error("Unknown hand-off plan");
+              if (!entry || entry.windowId !== caller.windowId || entry.abort.signal.aborted) {
+                throw new Error("Unknown hand-off plan");
+              }
+              if (entry.running) throw new Error("This hand-off is already running");
+              entry.running = true;
               try {
                 // Bodies go up as Markdown with each page; the server builds the documents.
                 const { runHandoff } = await import("./hosted-lazy.ts");
@@ -797,8 +806,12 @@ export class HostedManager {
         },
         handoffCancel: {
           input: z.object({ planId: z.string() }),
-          handle: ({ planId }) => {
-            this.plans.get(planId)?.abort.abort();
+          handle: ({ planId }, caller) => {
+            const entry = this.plans.get(planId);
+            if (!entry || entry.windowId !== caller.windowId) return null;
+            entry.abort.abort();
+            // One not started yet cannot be run any more; a running one ends through its signal.
+            if (!entry.running) this.plans.delete(planId);
             return null;
           },
         },
@@ -813,9 +826,9 @@ export class HostedManager {
         retrySync: {
           input: z.null(),
           handle: async (_, caller) => {
-            const scope = this.hostedScopeOf(caller.windowId);
-            const slot = scope ? this.slots.get(scope.workspaceId) : undefined;
-            void slot?.host?.parts.sync.flush().catch(() => {});
+            void this.hostOf(caller.windowId)
+              ?.parts.sync.flush()
+              .catch(() => {});
             return null;
           },
         },
@@ -841,18 +854,21 @@ export class HostedManager {
             let stopped = false;
             const scope = this.hostedScopeOf(caller.windowId);
             if (scope) {
-              void this.acquire(scope, caller.windowId).then((host) => {
-                if (stopped) return;
-                const send = () => {
-                  const wire = this.syncOf(caller.windowId);
-                  if (wire) emit(wire);
-                };
-                offs = [
-                  host.parts.sync.status.subscribe(send),
-                  host.parts.sync.rejected.subscribe(send),
-                ];
-                send();
-              });
+              void this.slots.acquire(scope.workspaceId, caller.windowId).then(
+                (host) => {
+                  if (stopped) return;
+                  const send = () => {
+                    const wire = this.syncOf(caller.windowId);
+                    if (wire) emit(wire);
+                  };
+                  offs = [
+                    host.parts.sync.status.subscribe(send),
+                    host.parts.sync.rejected.subscribe(send),
+                  ];
+                  send();
+                },
+                (error: unknown) => console.warn("[hosted] sync status:", error),
+              );
             }
             return () => {
               stopped = true;

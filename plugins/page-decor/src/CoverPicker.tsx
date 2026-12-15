@@ -113,16 +113,28 @@ function Upload({ docId, onDone }: { docId: string; onDone: (cover: string) => v
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
   const take = (file: File | null | undefined) => {
     if (!file || busy) return;
     const refused = coverFileProblem(file, app.workspace.mode === "synced");
     setProblem(refused);
     if (refused) return;
     setBusy(true);
-    uploadCover(app, docId, file).then(onDone, (error: unknown) => {
-      setBusy(false);
-      setProblem(error instanceof Error ? error.message : String(error));
-    });
+    uploadCover(app, docId, file).then(
+      // Closed meanwhile: the person moved on.
+      (cover) => live.current && onDone(cover),
+      (error: unknown) => {
+        if (!live.current) return;
+        setBusy(false);
+        setProblem(error instanceof Error ? error.message : String(error));
+      },
+    );
   };
   return (
     <div

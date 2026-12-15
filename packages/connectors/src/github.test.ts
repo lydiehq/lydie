@@ -184,6 +184,41 @@ describe("github connector", () => {
     expect(await fake.read("docs/a.md")).toBeNull();
   });
 
+  test("a proposal that fails reports its own error and leaves the session on its branch", async () => {
+    const config = githubConnector.configSchema.parse({ preset: "plain" });
+    const a = githubConnector.render(
+      sampleDoc({ id: "A", title: "A", properties: {} }),
+      config,
+      helpers,
+    );
+    const session = await githubConnector.open(ctx(), config);
+    await session.publish([{ documentId: "A", externalId: null, rendered: a, files: [] }]);
+    const commits = await fake.commitCount();
+
+    await expect(
+      session.propose!(
+        {
+          documentId: "A",
+          externalId: "docs/a.md",
+          rendered: { ...a, content: "Changed.\n" },
+          files: [{ path: "../outside.png", bytes: new Uint8Array([1]) }],
+        },
+        { title: "Update A", body: "conflict" },
+      ),
+    ).rejects.toThrow("Refusing to write ../outside.png");
+
+    const b = githubConnector.render(
+      sampleDoc({ id: "B", title: "B", properties: {} }),
+      config,
+      helpers,
+    );
+    await session.publish([{ documentId: "B", externalId: null, rendered: b, files: [] }]);
+    await session.close();
+    expect(await fake.commitCount()).toBe(commits + 1);
+    expect(await fake.read("docs/a.md")).toBe(a.content);
+    expect(await fake.read("docs/b.md")).toBe(b.content);
+  });
+
   test("as a source: lists the content folder's files and turns each into a document that renders back to its path", async () => {
     await fake.edit(
       "docs/hand-written.md",
