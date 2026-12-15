@@ -84,6 +84,33 @@ Headless:
   not its padded border box; and `setDragSource(view, range | null)` decorates the dragged blocks
   with `.lydie-drag-source`; beside a block, where a drop makes columns, the line stands upright,
   `data-kind="column"`; looks in `@lydie/ui`'s editor-content.css).
+- Blocks selected as blocks (`block-selection.ts`, Notion's): `BlockSelection`, whole sibling
+  blocks of one parent (`create(doc, from, to, backward?)`; JSON type `blocks`; invisible, so no
+  caret or text highlight), tinted through `.lydie-block-selected` decorations kept in plugin
+  state (rebuilt only when the selection or document changes; a text block selected with Escape,
+  a NodeSelection, gets the tint too). `BlockSelect` (priority 120) binds, while blocks are
+  selected: Shift-ArrowUp/Down grow the selection from its anchor block and shrink it back
+  (also from an Escape-selected block; past the first or last block of a list or other container
+  the container becomes the selected block, `extendBlocks`), ArrowUp/Down select the block next
+  to the head alone, Enter puts the caret at the end of the anchor block, Backspace/Delete remove
+  the blocks (`deleteRange`: a list left empty goes), Tab/Shift-Tab nest and lift selected list
+  items and do nothing otherwise, typed text is dropped (none of these may replace the blocks),
+  Escape goes to the host. Shift-click with blocks selected reaches to the clicked block
+  (`blocksBetween(doc, a, b)`: the sibling blocks covering a to b; rows, cells and columns stand
+  for the block they are in). Mod-d, Mod-Shift-Arrow, copy and paste act on the blocks; the
+  handle on one of them drags all. Not yet: blocks of different parents in one selection (an
+  area over a paragraph and part of a list takes the whole list), and a collaborator's edit
+  turns the selection into a text selection (y-tiptap restores selections as text).
+- Area selection (`marquee.ts`): a press beside the text (left or right of the block on its row,
+  in the page's margin or a top-level block's gutter, or below the last block) and a drag of 4 px
+  draws `.lydie-marquee` in the editor's offset parent and selects the blocks it touches
+  (`blocksInArea(view, area)`: top-level blocks; over a single list its touched items, an item by
+  its own line, else the items nested in it; over a single row of columns the blocks of the one
+  column touched; a quote, callout, toggle or table is one block); a press in text still selects
+  text. The press is prevented (no text selection by the browser), so a click there sets the caret
+  itself, through `posAtCoords`. One update per animation frame; the top-level boxes are read
+  once per drag (per document) in page coordinates and searched by bisection, the pointer near
+  the scroller's top or bottom edge scrolls it, and the area's corner stays on the page.
 - Where dragged blocks land (`drop-target.ts`, Notion's rules, for drags from the block handle;
   ProseMirror's own choice follows the text position under the pointer, so the left half of a
   one-line block meant "above" and the right half "below"): `dropTargetAt(view, source, point)`
@@ -206,8 +233,7 @@ React:
   replacing TipTap's bare clone), dims them in place and hides the handle until it ends, then
   forgets the block it was on, so the next hover shows it (TipTap re-targets it on the drop and only
   shows it for a different block); a handle on a block inside a selection of several sibling
-  blocks drags all of them, as in Notion (`selectedBlocksAt`, a TipTap `NodeRangeSelection`
-  loaded with the handle's chunk; a selection ending at a block's very start leaves that block
+  blocks drags all of them, as in Notion (`selectedBlocksAt`, then a `BlockSelection`; a selection ending at a block's very start leaves that block
   out), and a drop among the dragged blocks moves nothing; it never
   targets a table cell's content, the table moves as one block; blocks in a column have their own
   handles, a column and a row of columns none, as in Notion),
@@ -385,7 +411,8 @@ controlled content, editable, Yjs, the drag handle after a drop and which block 
 stubbed block boxes and `posAtCoords`, its `+`), `react/block-handle.test.ts` (headless: what the
 `+` adds where, which blocks a selection drags), `extensions/columns.test.ts` (insert, drop beside, move out,
 refusals, undo, HTML round trip, and `handleDrop` with stubbed block boxes since happy-dom has no
-layout), `extensions/drop-target.test.ts` (where a drop between blocks lands: halves, levels by how
+layout), `extensions/block-selection.test.ts` (selected blocks and the keys, that no key replaces them,
+mapping and undo, which blocks an area touches, with stubbed boxes), `extensions/drop-target.test.ts` (where a drop between blocks lands: halves, levels by how
 far right, lists split and items wrapped, also with stubbed boxes), `extensions/column-layout.test.ts` (zones and widths), `extensions/column-resize.test.ts`
 (the resize bar from the keyboard, with real keydown events on an editor mounted in the document;
 stacking in a narrow editor). Note: TipTap 3 runs input-rule handlers after the typed character

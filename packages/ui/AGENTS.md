@@ -336,7 +336,7 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
   (`[data-embed-bare]`, across the editor's whole width when they are a block of the page; their
   parts start at the text column, `--embed-start`: `[data-embed-inset]`, and `[data-embed-column]`
   (title, bar of views), which is also capped at the text column (`--editor-text-width`, none on
-  full-width pages); a part without either, a table, spans the width), and block dragging (the blue drop line gliding between gaps, the dimmed source, the
+  full-width pages); a part without either, a table, spans the width), selected blocks (`.lydie-block-selected`: Notion's blue tint, 6 px wider than the text, a list item's over its marker too) and the area drawn to select them (`.lydie-marquee`), and block dragging (the blue drop line gliding between gaps, the dimmed source, the
   lifted preview card), typeset math (`[data-math-view]`, source only while `[data-editing]`) and
   to-do checkboxes drawn as CheckboxMark (`[data-checkbox-mark]`, from the editor's input
   `:checked`; keep it in step with `boxStyles` in `Checkbox.tsx`); `dark.css`, the dark theme).
