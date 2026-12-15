@@ -23,7 +23,6 @@
     "@tiptap/core": "catalog:",
     "@tiptap/extension-code": "3.35.2",
     "@tiptap/extension-code-block": "3.35.2",
-    "@tiptap/extension-code-block-lowlight": "3.35.2",
     "@tiptap/extension-collaboration": "3.35.2",
     "@tiptap/extension-collaboration-caret": "3.35.2",
     "@tiptap/extension-drag-handle": "3.35.2",
