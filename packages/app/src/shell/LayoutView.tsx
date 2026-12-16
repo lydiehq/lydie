@@ -1126,6 +1126,12 @@ function TabButton({
   );
   // Only the active tab is drawn as part of the card, and only that runs on into the view.
   const tint = active && !floating ? tintOf : null;
+  // A fill's end coming down through the tab takes the tint's ink with it once it passes the
+  // label's middle, as the page bar's does.
+  const tone =
+    tint?.fill && tint.fill.y + tint.fill.height < TAB_SEAM + TAB_LABEL_RISE
+      ? undefined
+      : tint?.tone;
   if (!path) return null;
   const view = findView(views, path);
   const Title = view?.tabTitle;
@@ -1224,10 +1230,7 @@ function TabButton({
                 pinned ? "max-w-[190px]" : frozen ? "w-(--tab-frozen-width)" : "w-[190px]",
               ),
           active
-            ? clsx(
-                "z-10",
-                tint?.tone ? TINT_INK[tint.tone] : groupFocused ? "text-gray-900" : "text-gray-700",
-              )
+            ? clsx("z-10", tone ? TINT_INK[tone] : groupFocused ? "text-gray-900" : "text-gray-700")
             : "text-gray-600 hover:bg-gray-950/3",
           floating && "surface-depth bg-surface opacity-90",
           opening &&
@@ -1366,10 +1369,11 @@ function ActiveTabShape({ atEdge, tint }: { atEdge: boolean; tint: TabTint | nul
 // A gradient at the view's top, painted over the whole tab, feet included: one element masked to
 // the tab's shape (the sides' outlines as SVG, the middle below its 1px top edge), so the
 // gradient runs on unbroken. It is the view's top mirrored in the tab's bottom edge: where the two
-// meet they show the same row, also while the view scrolls (past the gradient's end, the card's
-// colour), and a gradient that changes downwards (aurora) has no step there. Laid out against the
-// card, which the view fills, so it lines up with the view's; measured again when the card
-// resizes or the tab moves along the row.
+// meet they show the same row, also while the view scrolls, and a gradient that changes downwards
+// (aurora) has no step there. As the image leaves the view's top its end comes down through the
+// tab, the card's colour above it, as the page bar's surface follows a cover's edge (a fade
+// stood pale over the strip still showing). Laid out against the card, which the view fills, so
+// it lines up with the view's; measured again when the card resizes or the tab moves along the row.
 function TabGradient({
   fill,
   leftFoot,
@@ -1391,15 +1395,10 @@ function TabGradient({
     if (!el || !card || !image.current) return;
     const own = el.getBoundingClientRect();
     const edge = card.getBoundingClientRect();
-    const bottom = own.bottom - edge.top - card.clientTop;
-    // The image is flipped about its middle, so laid out as if it stood just under the tab. Its
-    // end never comes into the tab, which would cut across the label: it stops short of it, and
-    // over the last few px of the image the tab fades to the card's colour.
+    // The image is flipped about its middle, so laid out as if it stood just under the tab.
     const x = fill.x - (own.left - edge.left - card.clientLeft);
-    const y = Math.max(fill.y - bottom, own.height - fill.height);
-    const below = fill.y + fill.height - bottom;
+    const y = fill.y - (own.bottom - edge.top - card.clientTop);
     image.current.style.backgroundPosition = `${x}px ${y}px`;
-    image.current.style.opacity = String(Math.min(1, Math.max(0, below / TAB_FILL_FADE)));
   });
   useLayoutEffect(() => align(), [fill]);
   useLayoutEffect(() => {
@@ -1464,8 +1463,9 @@ const TAB_SETTLE = { duration: 350, easing: "ease" }; // back from a frozen widt
 const TAB_TRANSITION_FALLBACK_MS = 400; // longer than opening's 160ms and leaving's 200ms
 const TAB_HEIGHT = 40; // ActiveTabShape: the tab's 30px, 3 above, 7 below
 const TAB_INTO_CARD = 2; // of those 7, how far into the card
+const TAB_SEAM = TAB_INTO_CARD - 1; // the tab's bottom below the top of the view, inside the card's 1px border
+const TAB_LABEL_RISE = 22; // the label's middle above the tab's bottom: 7, and half the tab's 30
 const TAB_CORNER = 10;
-const TAB_FILL_FADE = 12; // as a colour cover's (editor-view's TINT_FADE)
 const TAB_FOOT_WIDTH = 16; // also the tab list's side padding
 const TAB_FOOT_HEIGHT = 14;
 const CORNER_HANDLE = 0.5523; // a circle's

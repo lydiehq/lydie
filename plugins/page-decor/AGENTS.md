@@ -33,7 +33,7 @@ Licence: AGPL-3.0-only.
   out when it cannot be read (an image from another origin: a link, an attachment the server
   sends), where the ink is white and the image is darkened under the bar. A gradient counts as its
   `color` for the tone, and has no `data-cover-color`: the doc view gives the tab the gradient
-  itself (its computed `background-image`).
+  itself (its computed `background-image`), as it gives it a colour.
 - The cover is 210 px tall; on a cover the icon sits across its bottom edge, half on it (the edge
   through the middle of the icon's 60 px box: 58 px up; change the two together). The icon, its
   room above the title and the title follow the text size (in `--doc-rem`, 16px at the default);
