@@ -306,6 +306,10 @@ type CoverGeometry = {
   tone: "light" | "dark";
   // The cover's computed background when it is a colour (`data-cover-color`), else null.
   color: string | null;
+  // A gradient cover's computed background image, and the cover's left and width in the view.
+  gradient: { image: string; left: number; width: number; height: number } | null;
+  // The scroll container's top in the view.
+  scrollerTop: number;
 };
 
 // When the page opens on a cover (page-decor's `data-page-cover` at the very top of the scroll
@@ -316,8 +320,8 @@ type CoverGeometry = {
 // layer under its controls) moves with the cover's bottom edge as it passes through the bar, so
 // the bar is the page's colour exactly where the cover has gone; the ink turns once the edge
 // passes the bar's middle; and a colour cover's tab takes the cover's colour while the cover still
-// reaches the top, fading to the card's over its last few px (`setTint`); over an image or gradient
-// it stops at the card's edge. The editor's own changes
+// reaches the top, fading to the card's over its last few px (`setTint`); a gradient's tab shows the
+// gradient (`fill`), and over an image it stops at the card's edge. The editor's own changes
 // are skipped: they never move the cover.
 //
 // Pulled past the top (macOS rubber-banding), the scroll container's content moves down and what is
@@ -343,7 +347,10 @@ function useCoverBar(
     let geometry: CoverGeometry | null = null;
     let painted = "";
     const tint = (next: TabTint | null) => {
-      const key = next ? `${next.color} ${next.tone ?? ""}` : "";
+      const fill = next?.fill;
+      const key = next
+        ? `${next.color} ${next.tone ?? ""} ${fill ? `${fill.image} ${fill.x} ${fill.y} ${fill.width} ${fill.height}` : ""}`
+        : "";
       if (key === painted) return;
       painted = key;
       setTint(next);
@@ -361,7 +368,7 @@ function useCoverBar(
         under.style.backgroundColor = geometry?.color ?? "";
       }
       if (!geometry || !scroller || !b) return tint(null);
-      const { bottom, barTop, barHeight, tone, color } = geometry;
+      const { bottom, barTop, barHeight, tone, color, gradient, scrollerTop } = geometry;
       // How far down the bar the cover still reaches.
       const edge = Math.min(barHeight, Math.max(0, bottom - scroller.scrollTop - barTop));
       if (surface.current) surface.current.style.transform = `translateY(${edge}px)`;
@@ -373,6 +380,20 @@ function useCoverBar(
       // it stood dimmed over a strip of the full colour.
       const reach = bottom - scroller.scrollTop;
       if (reach <= 0) return tint(null);
+      // The shell fades the gradient over the same last TINT_FADE px.
+      if (gradient) {
+        return tint({
+          color: null,
+          ...(reach > TINT_FADE / 2 ? { tone } : {}),
+          fill: {
+            image: gradient.image,
+            x: gradient.left,
+            y: scrollerTop + reach - gradient.height,
+            width: gradient.width,
+            height: gradient.height,
+          },
+        });
+      }
       if (!color) return tint({ color: null });
       const share = Math.round(Math.min(1, reach / TINT_FADE) * 100);
       tint({
@@ -391,12 +412,24 @@ function useCoverBar(
         const box = cover.getBoundingClientRect();
         if (box.top - view.top + scroller.scrollTop < 1) {
           const barBox = bar.current.getBoundingClientRect();
+          const own = el.getBoundingClientRect();
+          const style = getComputedStyle(cover);
           geometry = {
             bottom: box.bottom - view.top + scroller.scrollTop,
             barTop: barBox.top - view.top,
             barHeight: barBox.height,
             tone: cover.dataset.coverTone === "light" ? "light" : "dark",
-            color: cover.dataset.coverColor ? getComputedStyle(cover).backgroundColor : null,
+            color: cover.dataset.coverColor ? style.backgroundColor : null,
+            gradient:
+              style.backgroundImage === "none"
+                ? null
+                : {
+                    image: style.backgroundImage,
+                    left: box.left - own.left,
+                    width: box.width,
+                    height: box.height,
+                  },
+            scrollerTop: view.top - own.top,
           };
         }
       }
@@ -416,8 +449,14 @@ function useCoverBar(
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ["data-cover-tone", "data-cover-color"],
+      // data-cover: one gradient for another, which can leave the tone as it was.
+      attributeFilter: ["data-cover", "data-cover-tone", "data-cover-color"],
     });
+    // A gradient's tab is laid out to the cover's width.
+    const resize = new ResizeObserver(() => {
+      if (!measureFrame) measureFrame = requestAnimationFrame(measure);
+    });
+    resize.observe(el);
     // Scroll does not bubble: caught on the way down, and only the page's own.
     const onScroll = (event: Event) => {
       if (event.target === scroller && !paintFrame) paintFrame = requestAnimationFrame(paint);
@@ -427,6 +466,7 @@ function useCoverBar(
     measure();
     return () => {
       observer.disconnect();
+      resize.disconnect();
       el.removeEventListener("scroll", onScroll, { capture: true });
       if (measureFrame) cancelAnimationFrame(measureFrame);
       if (paintFrame) cancelAnimationFrame(paintFrame);

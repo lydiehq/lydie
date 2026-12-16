@@ -8,7 +8,7 @@ import {
   useShortcut,
   useStatus,
 } from "@lydie/plugin-api";
-import type { TabInfo } from "@lydie/plugin-api";
+import type { TabFill, TabInfo, TabTint } from "@lydie/plugin-api";
 import { groupsOf } from "@lydie/runtime/layout";
 import type { Side } from "@lydie/runtime/layout";
 import {
@@ -1256,13 +1256,7 @@ function TabButton({
               : undefined
         }
       >
-        {active && !floating && (
-          <ActiveTabShape
-            atEdge={atEdge && !dragging}
-            tint={tint?.color ?? null}
-            detached={tint?.color === null}
-          />
-        )}
+        {active && !floating && <ActiveTabShape atEdge={atEdge && !dragging} tint={tint} />}
         {/* The title runs to the tab's padding and fades out instead of an ellipsis (also a
             plugin's `tabTitle`); where the close button shows, it fades out before it, so the
             button lies over the end of the title instead of taking its room. A mask, so it
@@ -1332,19 +1326,17 @@ function TabButton({
 // around it and its feet flare out into the card's top edge. It reaches 7px below the tab, to the
 // bottom of the tab list (2px into the card), and 3px above it so the label sits near its middle.
 // As in Dia, its top edge catches the light (`--depth-shine`, dark mode only), fading down the sides.
-// `tint`: the colour its view has at the top (`useSetTabTint`: a page's cover), in place of the card's.
-// `detached`: the view's top is no one colour (an image or gradient cover), which the tab's feet
-// would lie over: it stops at the card's edge, on its hairline, without feet.
-function ActiveTabShape({
-  atEdge,
-  tint,
-  detached,
-}: {
-  atEdge: boolean;
-  tint: string | null;
-  detached: boolean;
-}) {
+// `tint`: what its view has at the top (`useSetTabTint`: a page's cover). A colour takes the
+// card's place; a gradient (`fill`) is mirrored in the card's edge (`TabGradient`); anything else
+// (an image), which the feet would lie over, has the tab stop at the card's edge, on its hairline,
+// without feet.
+function ActiveTabShape({ atEdge, tint }: { atEdge: boolean; tint: TabTint | null }) {
+  const detached = tint !== null && tint.color === null && !tint.fill;
   const height = detached ? TAB_HEIGHT - TAB_INTO_CARD : TAB_HEIGHT;
+  const leftFoot = !atEdge && !detached;
+  const rightFoot = !detached;
+  // Under a gradient the parts draw only their edges.
+  const color = tint?.fill ? "transparent" : (tint?.color ?? null);
   return (
     <span
       aria-hidden
@@ -1353,15 +1345,108 @@ function ActiveTabShape({
         detached ? "-bottom-[5px]" : "-bottom-[7px]",
       )}
     >
-      <TabSide foot={!atEdge && !detached} height={height} tint={tint} />
+      {tint?.fill && (
+        <TabGradient fill={tint.fill} leftFoot={leftFoot} rightFoot={rightFoot} height={height} />
+      )}
+      <TabSide foot={leftFoot} height={height} tint={color} />
       {/* bg-clip-padding: the top edge over the canvas, as the sides' (`TabSide`). */}
       <span
         className="absolute inset-y-0 border-t border-(--depth-shine) bg-surface bg-clip-padding"
-        style={{ left: TAB_CORNER, right: TAB_CORNER, ...(tint ? { backgroundColor: tint } : {}) }}
+        style={{
+          left: TAB_CORNER,
+          right: TAB_CORNER,
+          ...(color ? { backgroundColor: color } : {}),
+        }}
       />
-      <TabSide foot={!detached} right height={height} tint={tint} />
+      <TabSide foot={rightFoot} right height={height} tint={color} />
     </span>
   );
+}
+
+// A gradient at the view's top, painted over the whole tab, feet included: one element masked to
+// the tab's shape (the sides' outlines as SVG, the middle below its 1px top edge), so the
+// gradient runs on unbroken. It is the view's top mirrored in the tab's bottom edge: where the two
+// meet they show the same row, also while the view scrolls (past the gradient's end, the card's
+// colour), and a gradient that changes downwards (aurora) has no step there. Laid out against the
+// card, which the view fills, so it lines up with the view's; measured again when the card
+// resizes or the tab moves along the row.
+function TabGradient({
+  fill,
+  leftFoot,
+  rightFoot,
+  height,
+}: {
+  fill: TabFill;
+  leftFoot: boolean;
+  rightFoot: boolean;
+  height: number;
+}) {
+  const box = useRef<HTMLSpanElement>(null);
+  const image = useRef<HTMLSpanElement>(null);
+  const align = useEffectEvent(() => {
+    const el = box.current;
+    const card = el
+      ?.closest("section")
+      ?.querySelector<HTMLElement>('[data-testid="tab-group-card"]');
+    if (!el || !card || !image.current) return;
+    const own = el.getBoundingClientRect();
+    const edge = card.getBoundingClientRect();
+    const bottom = own.bottom - edge.top - card.clientTop;
+    // The image is flipped about its middle, so laid out as if it stood just under the tab. Its
+    // end never comes into the tab, which would cut across the label: it stops short of it, and
+    // over the last few px of the image the tab fades to the card's colour.
+    const x = fill.x - (own.left - edge.left - card.clientLeft);
+    const y = Math.max(fill.y - bottom, own.height - fill.height);
+    const below = fill.y + fill.height - bottom;
+    image.current.style.backgroundPosition = `${x}px ${y}px`;
+    image.current.style.opacity = String(Math.min(1, Math.max(0, below / TAB_FILL_FADE)));
+  });
+  useLayoutEffect(() => align(), [fill]);
+  useLayoutEffect(() => {
+    const el = box.current;
+    const card = el?.closest("section")?.querySelector('[data-testid="tab-group-card"]');
+    const row = el?.closest('[role="tablist"]');
+    const resize = new ResizeObserver(() => align());
+    if (card) resize.observe(card);
+    row?.addEventListener("transitionend", align);
+    row?.addEventListener("scroll", align, { passive: true });
+    return () => {
+      resize.disconnect();
+      row?.removeEventListener("transitionend", align);
+      row?.removeEventListener("scroll", align);
+    };
+  }, []);
+  const left = leftFoot ? TAB_FOOT_WIDTH : 0;
+  const right = rightFoot ? TAB_FOOT_WIDTH : 0;
+  const leftWidth = left + TAB_CORNER;
+  const rightWidth = right + TAB_CORNER;
+  return (
+    <span
+      ref={box}
+      className="absolute inset-y-0 bg-surface"
+      style={{
+        left: -left,
+        right: -right,
+        maskImage: `${sideMask(leftFoot, height)}, linear-gradient(#000 0 0), ${sideMask(rightFoot, height, true)}`,
+        maskPosition: `0 0, ${leftWidth}px 1px, 100% 0`,
+        maskSize: `${leftWidth}px ${height}px, calc(100% - ${leftWidth + rightWidth}px) calc(100% - 1px), ${rightWidth}px ${height}px`,
+        maskRepeat: "no-repeat",
+      }}
+    >
+      <span
+        ref={image}
+        className="absolute inset-0 -scale-y-100 bg-no-repeat"
+        style={{ backgroundImage: fill.image, backgroundSize: `${fill.width}px ${fill.height}px` }}
+      />
+    </span>
+  );
+}
+
+function sideMask(foot: boolean, height: number, right = false): string {
+  const { width, area } = tabSidePaths(foot, height);
+  const flip = right ? ` transform="matrix(-1 0 0 1 ${width} 0)"` : "";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><path${flip} d="${area}"/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 }
 
 // The ink of a tinted tab, by how light the tint is; literal white and black, as the bar's over a
@@ -1380,27 +1465,17 @@ const TAB_TRANSITION_FALLBACK_MS = 400; // longer than opening's 160ms and leavi
 const TAB_HEIGHT = 40; // ActiveTabShape: the tab's 30px, 3 above, 7 below
 const TAB_INTO_CARD = 2; // of those 7, how far into the card
 const TAB_CORNER = 10;
+const TAB_FILL_FADE = 12; // as a colour cover's (editor-view's TINT_FADE)
 const TAB_FOOT_WIDTH = 16; // also the tab list's side padding
 const TAB_FOOT_HEIGHT = 14;
 const CORNER_HANDLE = 0.5523; // a circle's
 const FOOT_SIDE_HANDLE = 0.35;
 const FOOT_BASE_HANDLE = 0.7;
 
-// One side of the active tab as a single path, so the hairline runs unbroken from the card's top
-// edge, round the foot, up the side and round the top corner. Coordinates are hairline centres;
-// the right side is the left one mirrored.
-function TabSide({
-  foot,
-  right,
-  height: h,
-  tint,
-}: {
-  foot: boolean;
-  right?: boolean;
-  height: number;
-  tint: string | null;
-}) {
-  const shine = useId();
+// One side of the active tab: its outline as a single path, so the hairline runs unbroken from
+// the card's top edge, round the foot, up the side and round the top corner, and the area inside
+// it. Coordinates are hairline centres, for the left side.
+function tabSidePaths(foot: boolean, h: number) {
   const f = foot ? TAB_FOOT_WIDTH : 0;
   const width = f + TAB_CORNER;
   const x = f + 0.5; // the side
@@ -1415,6 +1490,23 @@ function TabSide({
     `C${x} ${r + 0.5 - CORNER_HANDLE * r} ${x + r - CORNER_HANDLE * r} 0.5 ${x + r} 0.5`,
     `L${width} 0.5`,
   ].join("");
+  return { f, width, top, outline, area: `${outline}L${width} ${h}L0.5 ${h}Z` };
+}
+
+// The right side is the left one mirrored.
+function TabSide({
+  foot,
+  right,
+  height: h,
+  tint,
+}: {
+  foot: boolean;
+  right?: boolean;
+  height: number;
+  tint: string | null;
+}) {
+  const shine = useId();
+  const { f, width, top, outline, area } = tabSidePaths(foot, h);
   return (
     <svg
       viewBox={`0 0 ${width} ${h}`}
@@ -1428,11 +1520,7 @@ function TabSide({
         <stop offset="0" style={{ stopColor: "var(--depth-shine)" }} />
         <stop offset="1" style={{ stopColor: "var(--depth-border)" }} />
       </linearGradient>
-      <path
-        d={`${outline}L${width} ${h}L0.5 ${h}Z`}
-        className="fill-surface"
-        style={tint ? { fill: tint } : undefined}
-      />
+      <path d={area} className="fill-surface" style={tint ? { fill: tint } : undefined} />
       {/* The card's hairline is a translucent border over the window's canvas (its background
           stops inside it), so this one is laid over the canvas too: over the tab's fill, and over
           the card's own hairline where the foot meets it, it would come out lighter and doubled,
