@@ -9,6 +9,7 @@ import { documentTreePlugin } from "@lydie/plugin-document-tree";
 import { editorViewPlugin } from "@lydie/plugin-editor-view";
 import { feedbackPlugin } from "@lydie/plugin-feedback";
 import { homePlugin } from "@lydie/plugin-home";
+import { importEvernotePlugin } from "@lydie/plugin-import-evernote";
 import { importMarkdownPlugin } from "@lydie/plugin-import-markdown";
 import { importNotionPlugin } from "@lydie/plugin-import-notion";
 import { linksPlugin } from "@lydie/plugin-links";
@@ -121,6 +122,7 @@ export const plugins: PluginDef[] = [
   mentionsPlugin,
   settingsPlugin,
   importNotionPlugin,
+  importEvernotePlugin,
   importMarkdownPlugin,
   accountPlugin,
   teamPlugin,
@@ -144,6 +146,7 @@ const NOT_IN_TRY = new Set([
   "feedback",
   "changelog",
   "import-notion",
+  "import-evernote",
   "import-markdown",
   "playground",
 ]);
