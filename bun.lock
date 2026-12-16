@@ -157,6 +157,7 @@
         "@lydie/plugin-editor-view": "workspace:*",
         "@lydie/plugin-feedback": "workspace:*",
         "@lydie/plugin-home": "workspace:*",
+        "@lydie/plugin-import-evernote": "workspace:*",
         "@lydie/plugin-import-markdown": "workspace:*",
         "@lydie/plugin-import-notion": "workspace:*",
         "@lydie/plugin-links": "workspace:*",
@@ -194,6 +195,7 @@
       "devDependencies": {
         "@babel/core": "catalog:",
         "@dimforge/rapier3d-compat": "^0.21.0",
+        "@happy-dom/global-registrator": "21.0.4",
         "@rolldown/plugin-babel": "catalog:",
         "@tailwindcss/vite": "catalog:",
         "@types/bun": "catalog:",
@@ -735,6 +737,23 @@
       },
       "devDependencies": {
         "@testing-library/react": "catalog:",
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+      },
+      "peerDependencies": {
+        "react": "catalog:",
+      },
+    },
+    "plugins/import-evernote": {
+      "name": "@lydie/plugin-import-evernote",
+      "version": "0.0.0",
+      "dependencies": {
+        "@lydie/plugin-api": "workspace:*",
+      },
+      "devDependencies": {
         "@types/bun": "catalog:",
         "@types/react": "catalog:",
         "@types/react-dom": "catalog:",
@@ -1546,6 +1565,8 @@
     "@lydie/plugin-feedback": ["@lydie/plugin-feedback@workspace:plugins/feedback"],
 
     "@lydie/plugin-home": ["@lydie/plugin-home@workspace:plugins/home"],
+
+    "@lydie/plugin-import-evernote": ["@lydie/plugin-import-evernote@workspace:plugins/import-evernote"],
 
     "@lydie/plugin-import-markdown": ["@lydie/plugin-import-markdown@workspace:plugins/import-markdown"],
 

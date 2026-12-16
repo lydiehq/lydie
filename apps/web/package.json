@@ -45,6 +45,7 @@
     "@lydie/plugin-editor-view": "workspace:*",
     "@lydie/plugin-feedback": "workspace:*",
     "@lydie/plugin-home": "workspace:*",
+    "@lydie/plugin-import-evernote": "workspace:*",
     "@lydie/plugin-import-markdown": "workspace:*",
     "@lydie/plugin-import-notion": "workspace:*",
     "@lydie/plugin-links": "workspace:*",
@@ -80,6 +81,7 @@
     "yjs": "catalog:"
   },
   "devDependencies": {
+    "@happy-dom/global-registrator": "21.0.4",
     "@babel/core": "catalog:",
     "@dimforge/rapier3d-compat": "^0.21.0",
     "@rolldown/plugin-babel": "catalog:",

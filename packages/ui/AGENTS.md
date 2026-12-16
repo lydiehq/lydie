@@ -293,8 +293,8 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
   CollapseArrow: v1's filled caret (the tree's and the properties panel's expand/collapse).
   Plus ~100 vendored MingCute icons (`src/icons/mingcute.tsx`,
   `AddRegular`, `FileRegular`, `Search2Regular`, `Heading1Regular`, …; types `Icon`, `IconProps`).
-  Brand marks, filled in `currentColor` at 1em: `GitHubIcon` (connected folders), `NotionIcon`
-  and `MarkdownIcon` (the importers; paths from Simple Icons, CC0). `GoogleIcon` keeps Google's
+  Brand marks, filled in `currentColor` at 1em: `GitHubIcon` (connected folders), `NotionIcon`,
+  `EvernoteIcon` and `MarkdownIcon` (the importers; paths from Simple Icons, CC0). `GoogleIcon` keeps Google's
   colours ("Continue with Google").
   The drag grip is `DotsVerticalRegular` turned 90°. `@lydie/editor`'s callout inlines MingCute's
   "information" and "right" paths (it cannot import this package).
