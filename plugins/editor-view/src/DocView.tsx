@@ -316,7 +316,8 @@ type CoverGeometry = {
 // layer under its controls) moves with the cover's bottom edge as it passes through the bar, so
 // the bar is the page's colour exactly where the cover has gone; the ink turns once the edge
 // passes the bar's middle; and a colour cover's tab takes the cover's colour while the cover still
-// reaches the top, fading to the card's over its last few px (`setTint`). The editor's own changes
+// reaches the top, fading to the card's over its last few px (`setTint`); over an image or gradient
+// it stops at the card's edge. The editor's own changes
 // are skipped: they never move the cover.
 //
 // Pulled past the top (macOS rubber-banding), the scroll container's content moves down and what is
@@ -371,7 +372,8 @@ function useCoverBar(
       // is there, fading only over its last TINT_FADE px. Faded by the edge's way through the bar,
       // it stood dimmed over a strip of the full colour.
       const reach = bottom - scroller.scrollTop;
-      if (!color || reach <= 0) return tint(null);
+      if (reach <= 0) return tint(null);
+      if (!color) return tint({ color: null });
       const share = Math.round(Math.min(1, reach / TINT_FADE) * 100);
       tint({
         color:

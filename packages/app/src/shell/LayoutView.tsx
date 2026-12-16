@@ -1257,7 +1257,11 @@ function TabButton({
         }
       >
         {active && !floating && (
-          <ActiveTabShape atEdge={atEdge && !dragging} tint={tint?.color ?? null} />
+          <ActiveTabShape
+            atEdge={atEdge && !dragging}
+            tint={tint?.color ?? null}
+            detached={tint?.color === null}
+          />
         )}
         {/* The title runs to the tab's padding and fades out instead of an ellipsis (also a
             plugin's `tabTitle`); where the close button shows, it fades out before it, so the
@@ -1329,19 +1333,33 @@ function TabButton({
 // bottom of the tab list (2px into the card), and 3px above it so the label sits near its middle.
 // As in Dia, its top edge catches the light (`--depth-shine`, dark mode only), fading down the sides.
 // `tint`: the colour its view has at the top (`useSetTabTint`: a page's cover), in place of the card's.
-function ActiveTabShape({ atEdge, tint }: { atEdge: boolean; tint: string | null }) {
+// `detached`: the view's top is no one colour (an image or gradient cover), which the tab's feet
+// would lie over: it stops at the card's edge, on its hairline, without feet.
+function ActiveTabShape({
+  atEdge,
+  tint,
+  detached,
+}: {
+  atEdge: boolean;
+  tint: string | null;
+  detached: boolean;
+}) {
+  const height = detached ? TAB_HEIGHT - TAB_INTO_CARD : TAB_HEIGHT;
   return (
     <span
       aria-hidden
-      className="pointer-events-none absolute inset-x-0 -top-[3px] -bottom-[7px] -z-10"
+      className={clsx(
+        "pointer-events-none absolute inset-x-0 -top-[3px] -z-10",
+        detached ? "-bottom-[5px]" : "-bottom-[7px]",
+      )}
     >
-      <TabSide foot={!atEdge} tint={tint} />
+      <TabSide foot={!atEdge && !detached} height={height} tint={tint} />
       {/* bg-clip-padding: the top edge over the canvas, as the sides' (`TabSide`). */}
       <span
         className="absolute inset-y-0 border-t border-(--depth-shine) bg-surface bg-clip-padding"
         style={{ left: TAB_CORNER, right: TAB_CORNER, ...(tint ? { backgroundColor: tint } : {}) }}
       />
-      <TabSide foot right tint={tint} />
+      <TabSide foot={!detached} right height={height} tint={tint} />
     </span>
   );
 }
@@ -1360,6 +1378,7 @@ const TAB_GAP = 6; // the tab list's gap-1.5
 const TAB_SETTLE = { duration: 350, easing: "ease" }; // back from a frozen width
 const TAB_TRANSITION_FALLBACK_MS = 400; // longer than opening's 160ms and leaving's 200ms
 const TAB_HEIGHT = 40; // ActiveTabShape: the tab's 30px, 3 above, 7 below
+const TAB_INTO_CARD = 2; // of those 7, how far into the card
 const TAB_CORNER = 10;
 const TAB_FOOT_WIDTH = 16; // also the tab list's side padding
 const TAB_FOOT_HEIGHT = 14;
@@ -1370,11 +1389,20 @@ const FOOT_BASE_HANDLE = 0.7;
 // One side of the active tab as a single path, so the hairline runs unbroken from the card's top
 // edge, round the foot, up the side and round the top corner. Coordinates are hairline centres;
 // the right side is the left one mirrored.
-function TabSide({ foot, right, tint }: { foot: boolean; right?: boolean; tint: string | null }) {
+function TabSide({
+  foot,
+  right,
+  height: h,
+  tint,
+}: {
+  foot: boolean;
+  right?: boolean;
+  height: number;
+  tint: string | null;
+}) {
   const shine = useId();
   const f = foot ? TAB_FOOT_WIDTH : 0;
   const width = f + TAB_CORNER;
-  const h = TAB_HEIGHT;
   const x = f + 0.5; // the side
   const base = h - 1.5; // the card's top hairline, with the highlight row under it
   const top = base - TAB_FOOT_HEIGHT; // where the foot leaves the side

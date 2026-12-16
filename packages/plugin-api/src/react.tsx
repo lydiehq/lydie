@@ -77,8 +77,9 @@ export type HostBridge = {
 
 // A colour for the active tab, so it runs on into what its view shows at the top (a page's
 // cover); any CSS colour. `tone`: how light it is, so the tab's ink contrasts with it; without
-// one the ink stays the tab's own (a colour on its way to the card's).
-export type TabTint = { color: string; tone?: "light" | "dark" };
+// one the ink stays the tab's own (a colour on its way to the card's). `color: null`: the top
+// is no one colour (an image, a gradient), so the tab stops at the card's edge instead.
+export type TabTint = { color: string | null; tone?: "light" | "dark" };
 
 export function HostProvider({ host, children }: { host: HostBridge; children: ReactNode }) {
   return <HostContext value={host}>{children}</HostContext>;

@@ -98,7 +98,9 @@ Loads the body with `useQuery("doc.get", { includeBody })`, converts with `app.e
   (`data-cover-color`) tints the tab (`useSetTabTint`, not in a host's panel) with its computed
   background while any of the cover still reaches the card's top, mixed toward the card's colour
   only over its last 12 px (`TINT_FADE`), so the tab is always the colour that touches it (faded
-  by the edge's way through the bar, it stood dimmed over a strip of the full colour). Pulled past the top (macOS rubber-banding), the gap above a colour
+  by the edge's way through the bar, it stood dimmed over a strip of the full colour). Over an
+  image or gradient cover the tint has no colour (`{ color: null }`): the tab stops at the card's
+  edge instead of putting its feet on the cover. Pulled past the top (macOS rubber-banding), the gap above a colour
   cover shows its colour: an underlay behind the scroll container (content above the top is not
   drawn, so the cover cannot run on upward), as tall as the cover is on screen less
   `UNDERLAY_SLACK`, so it stays behind the cover when it follows scrolling a frame late. It sets `--page-bar-overlay` (the bar's height) meanwhile, which the
