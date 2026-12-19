@@ -15,7 +15,7 @@ concurrency:
 
 env:
   # Keep in step with the Bun used locally (`bun --version`).
-  BUN_VERSION: "1.4.4"
+  BUN_VERSION: "1.5.0"
 
 jobs:
   checks:
@@ -70,16 +70,9 @@ jobs:
       - name: Generated files are up to date
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run check:generated
-
-      # `bun lint` is only in Bun's canary builds, so the lint steps come last, on canary. Once
-      # BUN_VERSION has it, they run with the rest and this setup step goes.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        with:
-          bun-version: canary
       - name: Lint
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: bun --revision && bun run lint:types
+        run: bun run lint:types
       - name: Lint rule tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun test ./scripts/lint-plugin.test.ts
