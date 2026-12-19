@@ -340,6 +340,15 @@ clicked wiki link, inline math), End/Home/PageUp/PageDown, Up/Down and modified 
 collapse to the side they head to (the far side with Shift) and then let the browser move: the
 browser alone kept the node selected, so typing replaced it (`keyboard-shortcuts.ts`).
 
+Below a container's last block there is always somewhere to type, as in Notion (`caret-below.ts`,
+priority 115, ahead of the table, code block, math and toggle bindings). A table, code or math
+block, atom (embed, image, divider) or folded callout ends in no line that Enter leads out of, so
+ArrowDown or ArrowRight out of it, when it is the last block of a toggle, callout, quote, column,
+list item, footnote, directive or table cell, stops in an empty paragraph added at the container's
+end instead of skipping past it; so does a click inside the container below that block. The
+paragraph is no undo step and goes again when the caret leaves it unused (Markdown cannot store
+it); once typed in, it stays. Lists, quotes and open callouts end in a line, and are left alone.
+
 Notion's shortcuts (`notion-shortcuts.ts`, priority 110, above TipTap's own bindings):
 
 - Block types: Mod-Alt-0 text (also lifts out of lists), 1–3 H1–H3, 4 to-do, 5 bullet list,

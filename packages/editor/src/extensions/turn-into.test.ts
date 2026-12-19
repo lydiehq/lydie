@@ -314,6 +314,129 @@ describe("toggles", () => {
   });
 });
 
+describe("below the last block of a container", () => {
+  const cell = (type: string, value: string): JSONContent => ({ type, content: [p(value)] });
+  const table: JSONContent = {
+    type: "table",
+    content: [
+      { type: "tableRow", content: [cell("tableHeader", "h1"), cell("tableHeader", "h2")] },
+      { type: "tableRow", content: [cell("tableCell", "a"), cell("tableCell", "b")] },
+    ],
+  };
+  const code: JSONContent = { type: "codeBlock", attrs: { language: null }, content: [text("x")] };
+  const embed: JSONContent = { type: "embed", attrs: { target: "Page" } };
+  const quote = (...content: JSONContent[]): JSONContent => ({ type: "blockquote", content });
+
+  // Through the schema: tables and embeds gain their default attributes.
+  const same = (target: Editor, expected: JSONContent[]) =>
+    expect(target.state.doc.toJSON()).toEqual(
+      target.schema.nodeFromJSON(doc(...expected)).toJSON(),
+    );
+
+  // happy-dom has no layout: every caret is on its textblock's last line.
+  function editorAt(content: JSONContent, at: string, offset: number) {
+    const target = createEditor(content);
+    target.view.endOfTextblock = () => true;
+    caretIn(target, at, offset);
+    return target;
+  }
+
+  const cases: [string, JSONContent, string, number, string, JSONContent[]][] = [
+    [
+      "ArrowDown from any cell of a table's last row",
+      doc(toggle("open", p("line"), table), p("after")),
+      "a",
+      0,
+      "ArrowDown",
+      [toggle("open", p("line"), table, p()), p("after")],
+    ],
+    [
+      "ArrowRight at the end of a table's last cell",
+      doc(quote(p("q"), table), p("after")),
+      "b",
+      1,
+      "ArrowRight",
+      [quote(p("q"), table, p()), p("after")],
+    ],
+    [
+      "ArrowRight at the end of a code block",
+      doc(toggle("open", p("line"), code), p("after")),
+      "x",
+      1,
+      "ArrowRight",
+      [toggle("open", p("line"), code, p()), p("after")],
+    ],
+    [
+      "ArrowDown from a closed toggle's line",
+      doc(toggle("open", p("line"), toggle("closed", p("inner"), p("hidden"))), p("after")),
+      "inner",
+      5,
+      "ArrowDown",
+      [toggle("open", p("line"), toggle("closed", p("inner"), p("hidden")), p()), p("after")],
+    ],
+  ];
+  for (const [name, content, at, offset, key, expected] of cases) {
+    it(`${name} stops in a new paragraph inside the container`, () => {
+      const target = editorAt(content, at, offset);
+      expect(press(target, key)).toBe(true);
+      same(target, expected);
+      const { $from } = target.state.selection;
+      expect($from.parent.type.name).toBe("paragraph");
+      expect($from.node(1).type.name).toBe(expected[0]!.type!);
+      expect($from.depth).toBe(2);
+    });
+  }
+
+  it("ArrowDown from a selected embed stops below it", () => {
+    const target = createEditor(doc(toggle("open", p("line"), embed), p("after")));
+    target.commands.setNodeSelection(1 + "line".length + 2);
+    expect(press(target, "ArrowDown")).toBe(true);
+    same(target, [toggle("open", p("line"), embed, p()), p("after")]);
+  });
+
+  it("goes to the next block inside the container when the table is not last", () => {
+    const content = doc(toggle("open", p("line"), table, p("next")), p("after"));
+    const target = editorAt(content, "b", 1);
+    press(target, "ArrowDown");
+    same(target, content.content!);
+    expect(target.state.selection.$from.parent.textContent).toBe("next");
+  });
+
+  it("removes the paragraph when the caret leaves it unused, and keeps it once typed in", () => {
+    const content = doc(toggle("open", p("line"), table), p("after"));
+    const left = editorAt(content, "b", 1);
+    press(left, "ArrowDown");
+    caretIn(left, "after");
+    same(left, content.content!);
+    // Neither the paragraph nor its removal was an undo step.
+    expect(left.can().undo()).toBe(false);
+    left.destroy();
+
+    const typed = editorAt(content, "b", 1);
+    press(typed, "ArrowDown");
+    type(typed, "new");
+    caretIn(typed, "after");
+    same(typed, [toggle("open", p("line"), table, p("new")), p("after")]);
+  });
+
+  it("a click below the last block inside the container stops there too", () => {
+    const target = createEditor(doc(toggle("open", p("line"), table), p("after")));
+    const tablePos = 1 + "line".length + 2;
+    const box = (top: number, bottom: number) => () => new DOMRect(0, top, 600, bottom - top);
+    (target.view.nodeDOM(0) as HTMLElement).getBoundingClientRect = box(0, 140);
+    (target.view.nodeDOM(tablePos) as HTMLElement).getBoundingClientRect = box(30, 120);
+    const click = (y: number) =>
+      target.view.someProp("handleClick", (f) =>
+        f(target.view, tablePos + 5, new MouseEvent("click", { clientX: 40, clientY: y })),
+      ) ?? false;
+    // On the table itself: left alone.
+    expect(click(100)).toBe(false);
+    expect(click(125)).toBe(true);
+    same(target, [toggle("open", p("line"), table, p()), p("after")]);
+    expect(target.state.selection.$from.depth).toBe(2);
+  });
+});
+
 describe("block menu", () => {
   const embed: JSONContent = { type: "embed", attrs: { target: "Tasks.base" } };
 

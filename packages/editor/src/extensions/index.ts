@@ -9,6 +9,7 @@ import type { Doc as YDoc } from "yjs";
 import { lazyChunk } from "../lazy-chunk";
 import { BlockSelect } from "./block-selection";
 import { Callout } from "./callout";
+import { CaretBelow } from "./caret-below";
 import { Column, ColumnList } from "./columns";
 import { Code, CodeBlock, Image, Link, OrderedList } from "./core-overrides";
 import { Directive } from "./directive";
@@ -168,6 +169,7 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
       onOpenWikiLink: options.onOpenWikiLink ?? null,
     }),
     Toggle,
+    CaretBelow,
     PasteIntoLine,
     EscapeSelectsBlock,
     BlockSelect,
