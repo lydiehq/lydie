@@ -27,7 +27,8 @@ never TipTap. `@lydie/markdown` is for tests: Lydie's schema and fixture documen
   binding applies a remote change) still keeps the keys and objects of what did not change.
 - A block's key never changes while the block exists. A split or join keeps the first block's key.
 - Schema-agnostic: `standardPreset` goes by TipTap's StarterKit names and leaves out what a schema
-  lacks. Lydie's own nodes are in `test/lydie.ts` until an adapter needs them.
+  lacks. `lydiePreset` adds Lydie's own nodes, also by name; it moves out with the first adapter
+  that is not Lydie's.
 
 ## Public API (`src/index.ts`)
 
@@ -72,8 +73,10 @@ it sends none.
 
 ## iOS proof (`native/ios`)
 
-A Swift app without an Xcode project: one `UITextView` on TextKit 2, the bundle in a JavaScriptCore
-context on the main thread. `./build.sh` builds it with `swiftc`, installs it on the booted simulator
+`Sources/PlumeKit` is the adapter: one `UITextView` on TextKit 2, the bundle in a JavaScriptCore
+context on the main thread, and nothing of React Native. It is a pod (`PlumeKit.podspec`) that
+Lydie's phone app wraps in an Expo module (`apps/mobile/modules/plume`). `Sources/Proof` is a Swift
+app around it without an Xcode project. `./build.sh` builds it with `swiftc`, installs it on the booted simulator
 and starts it; `./build.sh -selftest` drives the real text view the way the keyboard does (typing,
 Return, Backspace, input rules, bold, marked text, a remote change) and prints the result;
 `-selftest -long` times a 5,000-block document. It never opens the Simulator window.

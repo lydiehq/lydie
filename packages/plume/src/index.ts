@@ -6,6 +6,7 @@ export type { CommandFactory, Preset, SessionConfig } from "./session";
 export { TextModel } from "./model";
 export { editNatively } from "./patch";
 export { standardPreset } from "./preset";
+export { lydiePreset } from "./lydie";
 export { markRule, textblockTypeRule, wrappingRule } from "./input-rules";
 export type { InputRule } from "./input-rules";
 export { normalizeKey } from "./keys";

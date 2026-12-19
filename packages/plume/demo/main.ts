@@ -1,8 +1,7 @@
 import { parse, schema } from "@lydie/markdown";
 
-import { Session } from "../src/index";
+import { lydiePreset, Session } from "../src/index";
 import type { FormatState, Patch } from "../src/index";
-import { lydiePreset } from "../test/lydie";
 import { DomView } from "./view";
 import type { Exchange } from "./view";
 
@@ -42,7 +41,7 @@ session.dispatch({ type: "split" });
 The last paragraph. Start the collaborator and keep typing somewhere else.
 `;
 
-const preset = lydiePreset();
+const preset = lydiePreset(schema);
 const editor = document.querySelector<HTMLElement>("#editor")!;
 const toolbar = document.querySelector<HTMLElement>("#toolbar")!;
 const log = document.querySelector<HTMLElement>("#log")!;

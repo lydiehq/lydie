@@ -1,11 +1,11 @@
 import UIKit
 
-final class PlumeTextView: UITextView {
+public final class PlumeTextView: UITextView {
     var onBackspaceAtStart: (() -> Void)?
 
     // UIKit asks no delegate when there is nothing before the caret to delete, but the
     // engine may still have something to do: lift a list item, turn a heading into a paragraph.
-    override func deleteBackward() {
+    public override func deleteBackward() {
         if selectedRange.location == 0 && selectedRange.length == 0 {
             onBackspaceAtStart?()
             return
@@ -18,31 +18,36 @@ final class PlumeTextView: UITextView {
 // The text view changes text inside a block by itself and the adapter reports what the text
 // storage became. Anything that crosses a block is refused where UIKit asks first, and
 // reconciled from the text storage where it does not.
-final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDelegate {
+public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDelegate {
     static let step: CGFloat = 24
 
-    let textView: PlumeTextView
-    let engine: Engine
-    private(set) var blocks: [Block] = []
+    public let textView: PlumeTextView
+    public let engine: Engine
+    public private(set) var blocks: [Block] = []
     private var lengths: [Int] = []
     private var selection: SelectionRange?
-    private(set) var format: FormatState?
+    public private(set) var format: FormatState?
     private var applying = false
     private var composing = false
     private var deferred = Set<String>()
     private var pending: [(location: Int, oldLength: Int, text: String)] = []
     private var flushScheduled = false
     private var gutter: [UIView] = []
-    var onChange: (() -> Void)?
+    // After anything the toolbar shows may have changed.
+    public var onChange: (() -> Void)?
+    // After the document changed, from the keyboard or from a command.
+    public var onDocumentChange: (() -> Void)?
+    public var onScroll: ((CGFloat) -> Void)?
+    public var hasSelection: Bool { textView.selectedRange.length > 0 }
 
-    private(set) var resyncs = 0
-    private(set) var patchesApplied = 0
-    private(set) var quietEdits = 0
-    private(set) var edits = 0
-    private(set) var openEngineMs = 0.0
-    private(set) var openViewMs = 0.0
+    public private(set) var resyncs = 0
+    public private(set) var patchesApplied = 0
+    public private(set) var quietEdits = 0
+    public private(set) var edits = 0
+    public private(set) var openEngineMs = 0.0
+    public private(set) var openViewMs = 0.0
 
-    init(engine: Engine) {
+    public init(engine: Engine) {
         self.engine = engine
         textView = PlumeTextView(usingTextLayoutManager: true)
         super.init()
@@ -58,13 +63,18 @@ final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDelegate {
         }
     }
 
-    func load(doc: Any?) {
+    public func load(doc: Any?) {
         var start = CFAbsoluteTimeGetCurrent()
         let snapshot = engine.open(doc: doc)
         openEngineMs = (CFAbsoluteTimeGetCurrent() - start) * 1000
         start = CFAbsoluteTimeGetCurrent()
         show(snapshot)
         openViewMs = (CFAbsoluteTimeGetCurrent() - start) * 1000
+    }
+
+    // `json` is the document as ProseMirror JSON.
+    public func load(json: String) {
+        show(engine.open(json: json))
     }
 
     private func show(_ snapshot: Snapshot) {
@@ -83,19 +93,19 @@ final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDelegate {
 
     // MARK: Commands from outside the text view
 
-    func command(_ name: String, args: [String: Any]? = nil) {
+    public func command(_ name: String, args: [String: Any]? = nil) {
         syncSelection()
         var intent: [String: Any] = ["type": "command", "name": name]
         if let args { intent["args"] = args }
         send(intent)
     }
 
-    func remote(_ text: String) {
+    public func remote(_ text: String) {
         apply(engine.remote(text), setSelection: false)
     }
 
     @discardableResult
-    func send(_ intent: [String: Any], setSelection: Bool = true) -> Update {
+    public func send(_ intent: [String: Any], setSelection: Bool = true) -> Update {
         let update = engine.dispatch(intent)
         apply(update, setSelection: setSelection)
         return update
@@ -154,24 +164,68 @@ final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDelegate {
     }
 
     private func attributed(_ block: Block) -> NSAttributedString {
+        let base = self.base(block)
         if block.kind == "atom" {
-            let attachment = NSTextAttachment()
-            let size = CGSize(width: 280, height: 13)
-            attachment.image = UIGraphicsImageRenderer(size: size).image { context in
-                UIColor.separator.setFill()
-                context.fill(CGRect(x: 0, y: 6, width: size.width, height: 1))
-            }
-            let string = NSMutableAttributedString(attachment: attachment)
-            string.addAttributes(base(block), range: NSRange(location: 0, length: string.length))
+            let rule = block.view?["kind"]?.string == "rule"
+            let image = rule ? Self.rule() : Self.card(block.label ?? block.type, font: .systemFont(ofSize: 15))
+            let string = NSMutableAttributedString(attachment: attachment(image, font: base[.font] as! UIFont))
+            string.addAttributes(base, range: NSRange(location: 0, length: string.length))
             return string
         }
-        let string = NSMutableAttributedString(string: block.text, attributes: base(block))
+        let string = NSMutableAttributedString(string: block.text, attributes: base)
         for run in block.runs where run.to <= string.length {
             string.setAttributes(
                 attributes(block, marks: run.marks.map(\.type)),
                 range: NSRange(location: run.from, length: run.to - run.from))
         }
+        // An inline object stays one character, drawn as a pill.
+        for atom in block.atoms where atom.at < string.length {
+            let range = NSRange(location: atom.at, length: 1)
+            let font = string.attribute(.font, at: atom.at, effectiveRange: nil) as? UIFont ?? .systemFont(ofSize: 17)
+            let text = atom.view["text"]?.string ?? atom.label
+            string.addAttribute(.attachment, value: attachment(Self.pill(text, font: font), font: font), range: range)
+        }
         return string
+    }
+
+    private func attachment(_ image: UIImage, font: UIFont) -> NSTextAttachment {
+        let attachment = NSTextAttachment()
+        attachment.image = image
+        attachment.bounds = CGRect(x: 0, y: font.descender, width: image.size.width, height: image.size.height)
+        return attachment
+    }
+
+    private static func rule() -> UIImage {
+        let size = CGSize(width: 280, height: 13)
+        return UIGraphicsImageRenderer(size: size).image { context in
+            UIColor.separator.setFill()
+            context.fill(CGRect(x: 0, y: 6, width: size.width, height: 1))
+        }
+    }
+
+    private static func pill(_ text: String, font: UIFont) -> UIImage {
+        let label = NSAttributedString(
+            string: text, attributes: [.font: font.withSize(font.pointSize * 0.92), .foregroundColor: UIColor.link])
+        let measured = label.size()
+        let size = CGSize(width: ceil(measured.width) + 14, height: ceil(font.lineHeight))
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            let box = UIBezierPath(roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 1), cornerRadius: size.height / 2)
+            UIColor.secondarySystemBackground.setFill()
+            box.fill()
+            label.draw(at: CGPoint(x: 7, y: (size.height - measured.height) / 2))
+        }
+    }
+
+    private static func card(_ text: String, font: UIFont) -> UIImage {
+        let label = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: UIColor.secondaryLabel])
+        let measured = label.size()
+        let size = CGSize(width: min(ceil(measured.width) + 24, 320), height: ceil(measured.height) + 16)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            let box = UIBezierPath(roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 0.5), cornerRadius: 8)
+            UIColor.secondarySystemBackground.setFill()
+            box.fill()
+            label.draw(in: CGRect(x: 12, y: 8, width: size.width - 24, height: measured.height))
+        }
     }
 
     private func separator(after block: Block) -> NSAttributedString {
@@ -239,7 +293,7 @@ final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDelegate {
         return (a.anchor == b.anchor && a.head == b.head) || (a.anchor == b.head && a.head == b.anchor)
     }
 
-    func syncSelection(_ range: NSRange? = nil) {
+    public func syncSelection(_ range: NSRange? = nil) {
         guard !blocks.isEmpty else { return }
         let range = range ?? textView.selectedRange
         let read = SelectionRange(anchor: point(range.location), head: point(range.location + range.length))
@@ -296,6 +350,7 @@ final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDelegate {
         typingAttributes()
         refreshGutter()
         onChange?()
+        if update.reset != nil || !update.patches.isEmpty { onDocumentChange?() }
     }
 
     private func splice(_ patch: Patch) {
@@ -354,7 +409,7 @@ final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDelegate {
 
     // MARK: What the text view did
 
-    func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+    public func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
         if applying || textView.markedTextRange != nil || blocks.isEmpty { return true }
         let from = point(range.location)
         let to = point(range.location + range.length)
@@ -376,7 +431,7 @@ final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDelegate {
         return false
     }
 
-    func textStorage(
+    public func textStorage(
         _ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorage.EditActions,
         range editedRange: NSRange, changeInLength delta: Int
     ) {
@@ -392,22 +447,23 @@ final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDelegate {
         }
     }
 
-    func textViewDidChange(_ textView: UITextView) {
+    public func textViewDidChange(_ textView: UITextView) {
         flush()
     }
 
-    func textViewDidChangeSelection(_ textView: UITextView) {
+    public func textViewDidChangeSelection(_ textView: UITextView) {
         guard !applying, pending.isEmpty else { return }
         if textView.markedTextRange != nil { return }
         compositionEnded()
         syncSelection()
     }
 
-    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    public func scrollViewDidScroll(_ scrollView: UIScrollView) {
         refreshGutter()
+        onScroll?(scrollView.contentOffset.y)
     }
 
-    func flush() {
+    public func flush() {
         flushScheduled = false
         let changes = pending
         pending = []
@@ -442,7 +498,10 @@ final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDelegate {
                 "to": Point(block: block.key, offset: inside + change.oldLength).json,
                 "text": change.text, "applied": true, "composing": marked,
             ])
-            if update.patches.isEmpty && update.reset == nil { quietEdits += 1 }
+            if update.patches.isEmpty && update.reset == nil {
+                quietEdits += 1
+                onDocumentChange?()
+            }
             let moved = update.patches.contains { $0.text != nil || $0.type == "splice" }
             if moved && number < changes.count - 1 {
                 resyncs += 1
@@ -508,7 +567,7 @@ final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDelegate {
 
     // MARK: Markers and bars, drawn over the text for the blocks on screen
 
-    func refreshGutter() {
+    public func refreshGutter() {
         gutter.forEach { $0.removeFromSuperview() }
         gutter = []
         guard !blocks.isEmpty, textView.bounds.height > 0 else { return }
@@ -579,7 +638,7 @@ final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDelegate {
 
     // A key press the way the keyboard delivers it: the delegate is asked, then the text
     // view changes its own text.
-    func press(_ text: String) {
+    public func press(_ text: String) {
         for character in text {
             let key = String(character)
             if textView(textView, shouldChangeTextIn: textView.selectedRange, replacementText: key) {
@@ -589,7 +648,7 @@ final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDelegate {
         }
     }
 
-    func backspace() {
+    public func backspace() {
         var range = textView.selectedRange
         if range.length == 0 {
             if range.location == 0 { return textView.deleteBackward() }
@@ -599,22 +658,22 @@ final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDelegate {
         flush()
     }
 
-    func caret(block index: Int, offset: Int, length: Int = 0) {
+    public func caret(block index: Int, offset: Int, length: Int = 0) {
         textView.selectedRange = NSRange(location: start(index) + offset, length: length)
         syncSelection()
     }
 
-    func caretAtEnd(of index: Int) {
+    public func caretAtEnd(of index: Int) {
         caret(block: index, offset: lengths[index])
     }
 
-    func bold(at offset: Int, in index: Int) -> Bool {
+    public func bold(at offset: Int, in index: Int) -> Bool {
         let font = textView.textStorage.attribute(.font, at: start(index) + offset, effectiveRange: nil) as? UIFont
         return font?.fontDescriptor.symbolicTraits.contains(.traitBold) ?? false
     }
 
     // Whether the text on screen, the blocks the adapter holds and the engine agree.
-    func mismatch() -> String? {
+    public func mismatch() -> String? {
         let engineBlocks = engine.snapshot().blocks
         if engineBlocks.count != blocks.count {
             return "\(blocks.count) blocks held, \(engineBlocks.count) in the engine"

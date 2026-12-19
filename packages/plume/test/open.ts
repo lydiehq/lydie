@@ -2,12 +2,11 @@ import { expect } from "bun:test";
 
 import { parse, schema } from "@lydie/markdown";
 
-import { Session, TextModel } from "../src/index";
+import { lydiePreset, Session, TextModel } from "../src/index";
 import type { Block, Point } from "../src/index";
-import { lydiePreset } from "./lydie";
 import { ReferenceView } from "./view";
 
-export const preset = lydiePreset();
+export const preset = lydiePreset(schema);
 
 export function open(markdown: string) {
   const session = new Session({ ...preset, schema, doc: parse(markdown).doc, mac: true });

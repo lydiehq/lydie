@@ -3,16 +3,16 @@ import JavaScriptCore
 
 // The engine bundle (dist/plume.js) in a JavaScriptCore context on the main thread, which is
 // the thread the text view lives on. Every call is synchronous.
-final class Engine {
+public final class Engine {
     private let context = JSContext()!
     private let plume: JSValue
     private var session = 0
-    private(set) var rev = 0
-    private(set) var lastDispatch = 0.0
-    private(set) var slowestDispatch = 0.0
-    var failure: String?
+    public private(set) var rev = 0
+    public private(set) var lastDispatch = 0.0
+    public private(set) var slowestDispatch = 0.0
+    public var failure: String?
 
-    init(script: String) {
+    public init(script: String) {
         context.evaluateScript(script)
         plume = context.objectForKeyedSubscript("Plume")
         context.exceptionHandler = { [weak self] _, exception in
@@ -21,10 +21,14 @@ final class Engine {
         }
     }
 
-    func open(doc: Any?) -> Snapshot {
-        var config: [String: Any] = ["mac": true]
-        if let doc { config["doc"] = doc }
-        let result = plume.invokeMethod("open", withArguments: [string(config)])!
+    public func open(doc: Any?) -> Snapshot {
+        open(json: doc.map { String(data: try! JSONSerialization.data(withJSONObject: $0), encoding: .utf8)! })
+    }
+
+    // `json` is the document as ProseMirror JSON, passed on as text without being decoded here.
+    public func open(json: String?) -> Snapshot {
+        let config = "{\"mac\":true\(json.map { ",\"doc\":\($0)" } ?? "")}"
+        let result = plume.invokeMethod("open", withArguments: [config])!
         let data = Data(result.toString().utf8)
         session = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["id"] as? Int ?? 0
         let snapshot: Snapshot = decode(result)
@@ -33,7 +37,11 @@ final class Engine {
         return snapshot
     }
 
-    func dispatch(_ intent: [String: Any]) -> Update {
+    public func document() -> String {
+        plume.invokeMethod("document", withArguments: [session])!.toString()
+    }
+
+    public func dispatch(_ intent: [String: Any]) -> Update {
         var sent = intent
         sent["rev"] = rev
         let start = CFAbsoluteTimeGetCurrent()
@@ -45,13 +53,13 @@ final class Engine {
         return update
     }
 
-    func remote(_ text: String) -> Update {
+    public func remote(_ text: String) -> Update {
         let update: Update = decode(plume.invokeMethod("remote", withArguments: [session, text])!)
         rev = update.rev
         return update
     }
 
-    func snapshot() -> Snapshot {
+    public func snapshot() -> Snapshot {
         let snapshot: Snapshot = decode(plume.invokeMethod("snapshot", withArguments: [session])!)
         rev = snapshot.rev
         return snapshot

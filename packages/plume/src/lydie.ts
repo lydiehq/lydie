@@ -1,13 +1,13 @@
-import { schema } from "@lydie/markdown";
+import type { Schema } from "prosemirror-model";
 
-import { standardPreset } from "../src/index";
-import type { Preset } from "../src/index";
+import { standardPreset } from "./preset";
+import type { Preset } from "./session";
 
 const FILLS = { note: "info", tip: "success", warning: "warning", danger: "danger" } as const;
 
-// Lydie's own nodes on top of the standard ones. This belongs with the schema once an
-// adapter uses it.
-export function lydiePreset(): Preset {
+// Lydie's own nodes on top of the standard ones, by name: it works with any schema that has
+// them. It moves out with the first adapter that is not Lydie's.
+export function lydiePreset(schema: Schema): Preset {
   const preset = standardPreset(schema);
   return {
     ...preset,

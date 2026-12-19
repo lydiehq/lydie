@@ -4,6 +4,7 @@ import type { MarkSpec, NodeSpec } from "prosemirror-model";
 import { standardPreset } from "./preset";
 import { standardSchema } from "./schema";
 import { Session } from "./session";
+import type { Preset } from "./session";
 import type { Intent } from "./types";
 
 export type HostConfig = {
@@ -14,8 +15,9 @@ export type HostConfig = {
 };
 
 // The engine for a host in another language: strings of JSON in, strings of JSON out, and
-// sessions by number. This is what the bundle puts on `globalThis.Plume`.
-export function createHost() {
+// sessions by number. This is what a bundle puts on `globalThis.Plume`. An app with its own
+// schema builds its own bundle and passes the schema and preset here.
+export function createHost(own?: { schema: Schema; preset: Preset }) {
   const sessions = new Map<number, Session>();
   let next = 1;
   const get = (id: number) => {
@@ -26,9 +28,10 @@ export function createHost() {
   return {
     open(config: string): string {
       const { schema: spec, doc, mac } = JSON.parse(config) as HostConfig;
-      const schema = spec ? new Schema(spec) : standardSchema;
+      const schema = spec ? new Schema(spec) : (own?.schema ?? standardSchema);
+      const preset = !spec && own ? own.preset : standardPreset(schema);
       const session = new Session({
-        ...standardPreset(schema),
+        ...preset,
         schema,
         doc: doc ?? undefined,
         mac,

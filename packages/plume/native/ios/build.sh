@@ -11,7 +11,7 @@ APP=build/PlumeProof.app
 ID=co.lydie.plume.proof
 rm -rf build && mkdir -p "$APP"
 xcrun -sdk iphonesimulator swiftc -O -target arm64-apple-ios17.0-simulator \
-  -module-name PlumeProof -parse-as-library Sources/*.swift -o "$APP/PlumeProof"
+  -module-name PlumeProof -parse-as-library Sources/PlumeKit/*.swift Sources/Proof/*.swift -o "$APP/PlumeProof"
 cp Info.plist ../../dist/plume.js "$APP/"
 codesign --force --sign - "$APP" >/dev/null 2>&1
 xcrun simctl install booted "$APP"
