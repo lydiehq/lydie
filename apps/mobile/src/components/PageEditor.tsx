@@ -3,7 +3,7 @@ import * as Haptics from "expo-haptics";
 import { useNavigation } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Alert, Animated, Linking, StyleSheet, View } from "react-native";
+import { Alert, Animated, Linking, Platform, StyleSheet, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -12,7 +12,12 @@ import { linkedPage, saveBody } from "@/core/pages";
 import { useCore } from "@/core/react";
 import { EDITOR_TOOLBAR_HEIGHT, EditorToolbar, EditorWebView, externalUrl } from "@/editor";
 import type { EditorFormatState, EditorLink, EditorWebViewRef } from "@/editor";
+import { plumeDraws } from "@/editor/plume-session";
+import { PlumeEditorView } from "@/editor/PlumeEditorView";
 import { useTheme } from "@/theme";
+
+// The native editor (experiment, iOS): pages it can draw open in it, the rest in the WebView.
+const PLUME = process.env.EXPO_PUBLIC_PLUME === "1" && Platform.OS === "ios";
 
 type Props = {
   page: Document;
@@ -68,7 +73,24 @@ export function PageEditor({ page, markdown, head, onScrolled }: Props) {
   return (
     <View style={styles.page}>
       {/* The text starts below the title, so its height comes first. */}
-      {headHeight > 0 ? (
+      {headHeight > 0 && PLUME && plumeDraws(markdown) ? (
+        <PlumeEditorView
+          ref={editor}
+          docId={page.id}
+          markdown={markdown}
+          insets={{
+            top: headHeight,
+            bottom: safe.bottom + (editing ? EDITOR_TOOLBAR_HEIGHT : 0),
+          }}
+          onChange={save}
+          onState={setFormat}
+          onError={(message) => console.error("Editor:", message)}
+          onScrolled={(y) => {
+            offset.setValue(-y);
+            onScrolled(y);
+          }}
+        />
+      ) : headHeight > 0 ? (
         <EditorWebView
           ref={editor}
           docId={page.id}

@@ -85,6 +85,7 @@
         "@expo/metro-runtime": "~57.0.18",
         "@lydie/contract": "workspace:*",
         "@lydie/markdown": "workspace:*",
+        "@lydie/plume": "workspace:*",
         "@lydie/runtime": "workspace:*",
         "@lydie/store": "workspace:*",
         "@op-engineering/op-sqlite": "18.2.5",

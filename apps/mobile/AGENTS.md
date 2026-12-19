@@ -5,7 +5,7 @@ Commands and setup: `README.md`. Licence: AGPL-3.0-only.
 
 ## May depend on
 
-`@lydie/contract`, `runtime`, `store`, `markdown`, `sync`, `sdk`, `platform`; `@lydie/editor` only from
+`@lydie/contract`, `runtime`, `store`, `markdown`, `sync`, `sdk`, `platform`, `plume`; `@lydie/editor` only from
 `editor-web/` (it is DOM code). `client/scripts/check-boundaries.ts` is authoritative and runs in CI, but
 does not tell `editor-web/` from the rest: keep the editor out of `src/` yourself.
 
@@ -23,6 +23,7 @@ src/core/live-cache.ts    shared live queries that linger; a press starts the pa
 src/core/pages.ts         what the screens do, each one contract operation
 src/editor/               the editor's native side: WebView, toolbar, protocol
 editor-web/               the editor's page (Vite, one HTML file), the only web code
+modules/plume/            the native editor as an Expo module (iOS): a thin wrapper around PlumeKit
 plugins/                  Expo config plugins
 ```
 
@@ -56,6 +57,16 @@ plugins/                  Expo config plugins
   flushes to a dead page resolve at once). A document the page has not said it rendered is shown
   after 5 s anyway. Edits whose save failed stay in the page (`document-session.ts`) and come back,
   still unsaved, when their document is opened again.
+
+- Native editor (experiment, iOS, off by default): `EXPO_PUBLIC_PLUME=1` opens a page in a
+  `UITextView` driven by `@lydie/plume` instead of the WebView, when every node on it is one the view
+  draws (`plumeDraws` in `src/editor/plume-session.ts`); any other page stays in the WebView. The
+  Swift code that edits is PlumeKit (`packages/plume/native/ios`), with no React Native in it;
+  `modules/plume` wraps it and `plugins/with-plume-kit.js` adds its pod. The engine runs in
+  JavaScriptCore inside the view from `modules/plume/ios/plume-engine.js`, built by
+  `bun run build:plume` (not committed; `install:ios:simulator` and EAS builds build it). The view
+  reports the document as ProseMirror JSON 0.4 s after the last edit and on `flush`; the save is
+  `@lydie/markdown`'s `save` into the text the page was loaded from, as in the WebView.
 
 ## Not done yet
 

@@ -25,6 +25,7 @@
     },
     "plugins": [
       "./plugins/with-sqlite-fts5",
+      "./plugins/with-plume-kit",
       "expo-router",
       [
         "expo-splash-screen",
