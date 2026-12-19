@@ -36,7 +36,7 @@ import { blockMenuFor } from "./block-menu";
 import { LydieEditorSlotsContext } from "./context";
 import type {
   BlockMenuProps,
-  CodeLanguagePickerProps,
+  CodeBlockToolbarProps,
   EmbedRenderProps,
   HandleHint,
   HandleHintProps,
@@ -46,7 +46,7 @@ import { DefaultSuggestionList } from "./DefaultSuggestionList";
 import { dragHandleKey, dragHandlePointer, dragHandlePointerKey } from "./drag-handle-pointer";
 import { dragSelectedBlocks, startBlockDrag } from "./drag-preview";
 import { calloutView } from "./node-views/callout-view";
-import { codeBlockView, CodeLanguagePickers } from "./node-views/CodeBlockView";
+import { CodeBlockToolbars, codeBlockView } from "./node-views/CodeBlockView";
 import { EmbedView } from "./node-views/EmbedView";
 import { mathBlockView, mathInlineView } from "./node-views/math-view";
 import { rawBlockView, rawInlineView } from "./node-views/raw-view";
@@ -106,7 +106,9 @@ export type LydieEditorProps = {
   addBlockButton?: ReactNode;
   // Wraps the `+` and the grip in the host's tooltip, with Notion's hints ("Drag to move").
   renderHandleHint?: (props: HandleHintProps) => ReactNode;
-  renderCodeLanguagePicker?: (props: CodeLanguagePickerProps) => ReactNode;
+  // A code block's corner (language and copy), shown while the block is hovered or holds the
+  // caret. Without it a plain fallback shows.
+  renderCodeBlockToolbar?: (props: CodeBlockToolbarProps) => ReactNode;
   // The grip on a hovered table's row or column and its menu (the editor positions it and
   // supplies the actions). Without it a plain fallback shows.
   renderTableHandle?: (props: TableHandleProps) => ReactNode;
@@ -792,7 +794,7 @@ function EditorWithContent(props: LydieEditorProps) {
   return (
     <LydieEditorSlotsContext.Provider
       value={{
-        renderCodeLanguagePicker: props.renderCodeLanguagePicker,
+        renderCodeBlockToolbar: props.renderCodeBlockToolbar,
         renderEmbed: props.renderEmbed,
       }}
     >
@@ -829,7 +831,7 @@ function EditorWithContent(props: LydieEditorProps) {
           }
           style={{ "--editor-content-line-start": lineStart } as CSSProperties}
         />
-        <CodeLanguagePickers editor={editor} />
+        <CodeBlockToolbars editor={editor} editable={editable} />
         {editable && (
           <TableControls editor={editor} container={root} renderHandle={props.renderTableHandle} />
         )}

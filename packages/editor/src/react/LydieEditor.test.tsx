@@ -159,6 +159,13 @@ describe("<LydieEditor>", () => {
     let editor: Editor | undefined;
     const { container } = render(<LydieEditor content={content} onCreate={(e) => (editor = e)} />);
     await waitFor(() => expect(editor).toBeDefined());
+    // The toolbar mounts once the block is first hovered.
+    act(() => {
+      container
+        .querySelector("pre")!
+        .closest('[class~="group/code"]')!
+        .dispatchEvent(new Event("pointerenter"));
+    });
     const select = await waitFor(() => {
       const found = container.querySelector<HTMLSelectElement>(
         'select[aria-label="Code language"]',
@@ -176,6 +183,30 @@ describe("<LydieEditor>", () => {
       (editor!.getJSON() as JSONContent).content?.find((n) => n.type === "codeBlock");
     expect(block()?.attrs?.language).toBe("python");
     await waitFor(() => expect(select.value).toBe("python"));
+  });
+
+  it("a code block's copy button copies its text as it is now, not as it was drawn", async () => {
+    const writeText = spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    let editor: Editor | undefined;
+    const { container } = render(<LydieEditor content={content} onCreate={(e) => (editor = e)} />);
+    await waitFor(() => expect(editor).toBeDefined());
+    // The caret in the block mounts its toolbar.
+    act(() => {
+      let end = 0;
+      editor!.state.doc.forEach((node, offset) => {
+        if (node.type.name === "codeBlock") end = offset + node.nodeSize - 1;
+      });
+      editor!.commands.setTextSelection(end);
+      editor!.commands.insertContent(" = 2");
+    });
+    const button = await waitFor(() => {
+      const found = [...container.querySelectorAll("button")].find((b) => b.textContent === "Copy");
+      expect(found).toBeDefined();
+      return found!;
+    });
+    act(() => button.click());
+    expect(writeText).toHaveBeenCalledWith("let a = 2");
+    writeText.mockRestore();
   });
 
   it("applies new content from props but not its own echoes", async () => {

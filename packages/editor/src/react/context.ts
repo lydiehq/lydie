@@ -1,11 +1,15 @@
 import { createContext, useContext } from "react";
 import type { ReactElement, ReactNode } from "react";
 
-export type CodeLanguagePickerProps = {
+// A code block's corner: its language and a copy button.
+export type CodeBlockToolbarProps = {
   language: string | null;
   languages: string[];
-  onChange: (language: string | null) => void;
-  isDisabled: boolean;
+  onLanguageChange: (language: string | null) => void;
+  // False in a read-only editor: the language shows but cannot change; copying still works.
+  isEditable: boolean;
+  // Puts the block's text, as it is when called, on the clipboard.
+  copy: () => Promise<void>;
 };
 
 // Render slots that node views read. Node views render inside EditorContent, so context reaches
@@ -90,7 +94,7 @@ export type HandleHintProps = {
 };
 
 export type LydieEditorSlots = {
-  renderCodeLanguagePicker?: (props: CodeLanguagePickerProps) => ReactNode;
+  renderCodeBlockToolbar?: (props: CodeBlockToolbarProps) => ReactNode;
   renderEmbed?: (props: EmbedRenderProps) => ReactNode;
 };
 
