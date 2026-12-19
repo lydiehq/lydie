@@ -458,6 +458,23 @@
         "react-dom": "catalog:",
       },
     },
+    "packages/plume": {
+      "name": "@lydie/plume",
+      "version": "0.0.0",
+      "dependencies": {
+        "prosemirror-commands": "^1.7.2",
+        "prosemirror-history": "^1.5.1",
+        "prosemirror-model": "1.25.13",
+        "prosemirror-schema-list": "^1.6.0",
+        "prosemirror-state": "1.4.4",
+        "prosemirror-transform": "1.12.8",
+      },
+      "devDependencies": {
+        "@lydie/markdown": "workspace:*",
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "packages/publishing": {
       "name": "@lydie/publishing",
       "version": "0.0.0",
@@ -1614,6 +1631,8 @@
     "@lydie/plugin-vim": ["@lydie/plugin-vim@workspace:plugins/vim"],
 
     "@lydie/plugin-widgets": ["@lydie/plugin-widgets@workspace:plugins/widgets"],
+
+    "@lydie/plume": ["@lydie/plume@workspace:packages/plume"],
 
     "@lydie/publishing": ["@lydie/publishing@workspace:packages/publishing"],
 

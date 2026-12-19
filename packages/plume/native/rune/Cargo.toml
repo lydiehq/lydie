@@ -1,0 +1,12 @@
+[package]
+name = "plume-rune"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "6db8fa971c57e4c96ce616f6e4f9d0ba340b5864" }
+rquickjs = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

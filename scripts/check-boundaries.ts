@@ -36,6 +36,8 @@ export const ALLOWED_INTERNAL: Record<string, readonly string[]> = {
   "@lydie/store": ["@lydie/contract", "@lydie/runtime"],
   "@lydie/markdown": [],
   "@lydie/editor": ["@lydie/markdown"],
+  // Tests only: Lydie's schema and Markdown fixtures as documents.
+  "@lydie/plume": ["@lydie/markdown"],
   "@lydie/ui": [],
   "@lydie/platform": [],
   "@lydie/plugin-api": ["@lydie/contract", "@lydie/platform", "@lydie/ui", "@lydie/editor"],

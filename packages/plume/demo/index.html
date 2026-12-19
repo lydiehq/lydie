@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Plume demo</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header>
+      <strong>Plume</strong>
+      <span class="muted"
+        >ProseMirror's state, without prosemirror-view. The browser only takes input and shows
+        text.</span
+      >
+    </header>
+    <main>
+      <section class="page">
+        <div id="toolbar" class="toolbar"></div>
+        <div id="editor" class="editor" contenteditable="true" spellcheck="true"></div>
+      </section>
+      <aside>
+        <div class="controls">
+          <button id="collaborator">Start a collaborator</button>
+          <button id="long">Load a long document</button>
+          <button id="sample">Load the sample</button>
+        </div>
+        <dl id="stats"></dl>
+        <h2>Intents in, patches out</h2>
+        <ol id="log"></ol>
+      </aside>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
