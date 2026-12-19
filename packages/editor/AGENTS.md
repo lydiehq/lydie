@@ -248,7 +248,12 @@ React:
   held over the handle does not hide it, as other keys do), `renderHandleHint({ trigger, hints })`
   (wraps the `+` and the grip in the host's tooltip with Notion's hints, "Drag to move" / "Click to
   open menu" and "Click to add below" / "Option-click to add a block above"; `@lydie/ui`'s
-  `BlockHandleHint`), `renderCodeLanguagePicker`,
+  `BlockHandleHint`), `renderCodeBlockToolbar(props: CodeBlockToolbarProps)` (a code block's
+  corner, `{ language, languages, onLanguageChange, isEditable, copy }`: the language picker,
+  a label when read-only, and a copy button; `copy()` writes the node's text as it is when
+  called to the clipboard, and changes nothing in the document; the editor shows it while the
+  block is hovered, holds the caret or focus or its menu is open, always on screens without
+  hover; `@lydie/ui`'s `CodeBlockToolbar`; a native select and a "Copy" button otherwise),
   `renderBlockMenu(props: BlockMenuProps)` (a click on the drag handle, Notion's ⋮⋮ menu: the
   block is selected and the handle stays on it while the menu is open; `blockMenuFor(editor, pos)`
   in `react/block-menu.ts` builds `{ label, embed, turnInto, actions }`: the kinds the block can
@@ -303,10 +308,13 @@ query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
   TipTap re-sets node views on mount and ProseMirror redraws everything when they change.
 - Code blocks, callouts and raw sources (`rawBlockView`, `rawInlineView`: an MDX or HTML file is
   mostly these) are plain ProseMirror node views (`codeBlockView`, `calloutView`; the
-  code language picker alone is React, a portal that `CodeLanguagePickers` in `<LydieEditor>` draws
-  for every code block at once: TipTap's `ReactRenderer` copies its whole renderer map per picker
-  mounted or destroyed): TipTap's React node views read the DOM selection in a ref callback on
-  mount, a forced layout per block.
+  code block toolbar alone is React, a portal that `CodeBlockToolbars` in `<LydieEditor>` draws
+  for every code block at once: TipTap's `ReactRenderer` copies its whole renderer map per
+  toolbar mounted or destroyed): TipTap's React node views read the DOM selection in a ref
+  callback on mount, a forced layout per block. A block's toolbar mounts only when it is first
+  hovered, focused or holds the caret (LYD-664: React Aria's Select draws a hidden native
+  `<select>` of every language), and in a read-only editor all of them at idle, so Tab reaches
+  the copy buttons.
 - Math (`react/node-views/math-view.ts`, also plain node views) is typeset with KaTeX, which is
   large: `react/node-views/katex.ts` is imported only by `loadKatex()`, the first time a document
   shows math, so it lands in its own chunk. Its stylesheet is imported as a URL (`?url`) and

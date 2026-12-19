@@ -113,7 +113,7 @@ export type {
   BlockMenuAction,
   BlockMenuItem,
   BlockMenuProps,
-  CodeLanguagePickerProps,
+  CodeBlockToolbarProps,
   EmbedRenderProps,
   HandleHint,
   HandleHintProps,

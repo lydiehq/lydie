@@ -325,7 +325,8 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   no light, always facing the viewer. Rapier moves them in the plane and turns them only within
   it; three.js draws them. Both are dev dependencies of this app only.
 - Pages outside the app, lazy-loaded (`App.tsx`), sharing one session and an inline sign-in form
-  (`src/standalone.tsx`): `/invite?token=` (accept an invitation), `/s/<slug>` (a public page) and
+  (`src/standalone.tsx`): `/invite?token=` (accept an invitation), `/s/<slug>` (a public page: the server's HTML, whose code blocks `ShareCodeBlocks.tsx` frames
+  as the editor does, with `@lydie/ui`'s `CodeBlockToolbar` for copying) and
   `/oauth/consent?request=` (an app asks to use the hosted MCP server: client, scopes in plain
   words, workspace picker, Approve / Deny; logic in `src/oauth-consent.ts`, unit-tested). An
   account with no workspace yet (signed up to connect the app) gets "My notes", with the Getting

@@ -76,7 +76,7 @@ export * from "./identity/scribbles";
 export * from "./identity/ScribbleCanvas";
 export * from "./editor/BlockHandleMenu";
 export * from "./editor/BlockTypeSelect";
-export * from "./editor/CodeLanguagePicker";
+export * from "./editor/CodeBlockToolbar";
 export * from "./editor/CommandList";
 export * from "./editor/DragHandleGrip";
 export * from "./editor/EditorBubbleToolbar";

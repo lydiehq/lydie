@@ -276,7 +276,9 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
   `formatTimelineDate`. The settings plugin's Activity page uses it.
 - **Editor chrome** (`src/editor`, props only): EditorBubbleToolbar (v1's dark selection bar),
   BlockTypeSelect, CommandList (the `/` and `[[` menus),
-  CodeLanguagePicker, DragHandleGrip (`label` shows e.g. "H2" in place of the grip until the
+  CodeBlockToolbar (a code block's corner: the searchable language picker, or the language as a
+  label when not `isEditable`, and a copy button that says "Copied"; fills `@lydie/editor`'s
+  `renderCodeBlockToolbar`, and the web app's share pages draw it over their code blocks), DragHandleGrip (`label` shows e.g. "H2" in place of the grip until the
   handle is hovered), AddBlockGlyph (the `+` beside it; fills `@lydie/editor`'s
   `addBlockButton`; both are 24 px squares that take a ghost button's tint on hover), BlockHandleHint (their tooltips, Notion's "**Drag** to move" lines; fills
   `renderHandleHint`), TableHandleMenu (the grip pill on a table's row or column and its Menu,

@@ -41,7 +41,7 @@ Loads the body with `useQuery("doc.get", { includeBody })`, converts with `app.e
   (Mod+G) and `find-previous` (Mod+Shift+G, enabled while the bar is open) step with wraparound;
   Escape closes, clears and selects the current match in the editor. Bars register per tab id in
   a module map that the commands read for `app.activeTab()`.
-- **Code blocks** get the design system's searchable `CodeLanguagePicker` (`renderCodeLanguagePicker`), disabled in a read-only editor; e2e "code blocks" in `apps/web/e2e/flows.e2e.ts`.
+- **Code blocks** get the design system's `CodeBlockToolbar` (`renderCodeBlockToolbar`): the searchable language picker (a label in a read-only editor) and a copy button; e2e "code blocks" in `apps/web/e2e/flows.e2e.ts`.
 - **Slash menu**: the editor's blocks plus every plugin's items, ranked by `slash-ranking.ts` (fuzzy title > keyword, recently used first, registry commands (the slash-menu plugin's document commands) only when typing); uses are stored per device (`slash-recents`).
 - **Preload**: the view's `preload` is `prefetchDoc`, so the host opens a page once its queries
   have results and, hosted, its collaborative body is loaded (so the live editor is bound in the

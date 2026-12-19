@@ -15,7 +15,7 @@ import {
   BoldRegular,
   BulbRegular,
   Button,
-  CodeLanguagePicker,
+  CodeBlockToolbar,
   CodeRegular,
   CommandList,
   DocumentThumbnailIcon,
@@ -266,7 +266,7 @@ export function EditorDemo() {
               renderHandleHint={(hint) => <BlockHandleHint {...hint} />}
               renderTableHandle={(handle) => <TableHandleMenu {...handle} />}
               renderBlockMenu={(menu) => <BlockHandleMenu {...menu} />}
-              renderCodeLanguagePicker={(picker) => <CodeLanguagePicker {...picker} />}
+              renderCodeBlockToolbar={(toolbar) => <CodeBlockToolbar {...toolbar} />}
               className="grow"
             />
           </div>
