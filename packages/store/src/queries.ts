@@ -713,6 +713,20 @@ export function teamspaceMembers(teamspaceId: string): StoreQuery<TeamspaceMembe
   };
 }
 
+export function teamspaceMemberships(
+  workspaceId: string,
+  userId: string,
+): StoreQuery<TeamspaceMemberRow> {
+  return {
+    name: "teamspaceMemberships",
+    sql: `SELECT id, workspace_id, teamspace_id, user_id, role, created_at
+          FROM teamspace_members WHERE workspace_id = ? AND user_id = ? ORDER BY teamspace_id`,
+    parameters: [workspaceId, userId],
+    map: toTeamspaceMember,
+    key: (m) => m.id,
+  };
+}
+
 // A database's row templates (config.templateIds), in that order, live ones only (LYD-209).
 export function databaseTemplates(databaseId: string): StoreQuery<Document> {
   return {
@@ -821,6 +835,7 @@ export const queries = {
   workspaceMembers,
   teamspaces,
   teamspaceMembers,
+  teamspaceMemberships,
   grants,
   myAccess,
   publicPages,

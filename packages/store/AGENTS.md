@@ -91,7 +91,8 @@ queries.listTree(ws, { rootId?, includeDeleted?, expanded? }) | children(ws, par
   unlinkedMentions(ws, targetId, phrases) | search(ws, text) | attachments(ws, { documentId?, includeDeleted? }) |
   databases(ws) (DatabaseSummary) | database(id) | databaseProperties(id, { includeDeleted? }) |
   databaseViews(id, { includeDeleted? }) | workspace(ws) (0/1 WorkspaceRow) | workspaceMembers(ws) | teamspaces(ws) |
-  teamspaceMembers(teamspaceId) | grants(docId) | myAccess(docId) (DocumentAccess) |
+  teamspaceMembers(teamspaceId) |
+  teamspaceMemberships(ws, userId) (one person's rows: the teamspaces they are in) | grants(docId) | myAccess(docId) (DocumentAccess) |
   publicPages(ws) (pages with a live public link) | publicAccess(docId) (0/1: the nearest page
   whose link reaches it, through live, unrestricted pages; expiry checked when the query runs) |
   outgoingLinks(sourceId) (each target with `icon`, its `icon` property, or null)

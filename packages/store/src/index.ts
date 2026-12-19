@@ -37,6 +37,7 @@ export {
   myAccess,
   outgoingLinks,
   teamspaceMembers,
+  teamspaceMemberships,
   teamspaces,
   workspaceMembers,
   listTree,

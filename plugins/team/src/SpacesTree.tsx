@@ -15,7 +15,7 @@ import {
 import type { ChildEntry, DocumentTreeDropTarget, DocumentTreeSpace } from "@lydie/plugin-api";
 import { spaceName, teamspacesShown, useAccount } from "@lydie/plugin-api/hosted";
 import { AddRegular, Button, RightRegular, sidebarSectionTitleClass } from "@lydie/plugin-api/ui";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
 
 import { errorText } from "./shared.tsx";
 
@@ -40,9 +40,10 @@ export function SpacesTree() {
   const roots = useQuery("doc.children", { workspaceId, parentId: null }).data;
   const teamspaces = useQuery("workspace.teamspaces", { workspaceId }).data;
   const shown = teamspacesShown(teamspaces);
-  // Whether the user is in each teamspace, once its members have loaded; absent while loading,
-  // so its pages do not show under "Shared with you" first.
-  const [joined, setJoined] = useState<ReadonlyMap<string, boolean>>(new Map());
+  // The teamspaces the user is in; null while loading, so their pages do not show under "Shared
+  // with you" first.
+  const memberships = useQuery("teamspace.memberships", me ? { workspaceId, userId: me } : null);
+  const joined = memberships.isLoading ? null : new Set(memberships.data.map((m) => m.teamspaceId));
   // Collapsed groups are remembered per device, like the folders inside them.
   const collapsedKey = `spaces.collapsed:${workspaceId}`;
   const [collapsed, setCollapsed] = useDeviceSetting<string[]>(collapsedKey, []);
@@ -55,7 +56,7 @@ export function SpacesTree() {
   // private section. A page created a moment ago may not have its owner yet: it is the user's.
   const isShared = useCallback(
     (doc: ChildEntry) => {
-      if (doc.teamspaceId) return joined.get(doc.teamspaceId) === false;
+      if (doc.teamspaceId) return joined !== null && !joined.has(doc.teamspaceId);
       return Boolean(doc.privateOwnerId) && doc.privateOwnerId !== me;
     },
     [joined, me],
@@ -63,7 +64,7 @@ export function SpacesTree() {
 
   const groups: Group[] = [
     ...teamspaces
-      .filter((t) => joined.get(t.id) === true)
+      .filter((t) => joined?.has(t.id))
       .map((t) => ({
         key: t.id,
         title: spaceName(t, shown),
@@ -119,9 +120,6 @@ export function SpacesTree() {
       data-testid="spaces-tree"
       data-scroll-root
     >
-      {teamspaces.map((t) => (
-        <Membership key={t.id} teamspaceId={t.id} me={me} report={setJoined} />
-      ))}
       {groups.map((group) => {
         const hidden = collapsed.includes(group.key);
         const canCreate = group.teamspaceId !== undefined;
@@ -175,26 +173,4 @@ export function SpacesTree() {
       })}
     </div>
   );
-}
-
-// Whether the signed-in user is in a teamspace (renders nothing).
-function Membership({
-  teamspaceId,
-  me,
-  report,
-}: {
-  teamspaceId: string;
-  me: string | null;
-  report: (update: (joined: ReadonlyMap<string, boolean>) => ReadonlyMap<string, boolean>) => void;
-}) {
-  const { data: members, isLoading } = useQuery("teamspace.members", { teamspaceId });
-  const member = isLoading ? null : Boolean(me && members.some((m) => m.userId === me));
-  useEffect(() => {
-    if (member === null) return;
-    report((joined) => {
-      if (joined.get(teamspaceId) === member) return joined;
-      return new Map(joined).set(teamspaceId, member);
-    });
-  }, [teamspaceId, member, report]);
-  return null;
 }
