@@ -151,6 +151,11 @@ export type LiveQueries = {
   // user's access to a document (zero or one row) and a document's own grants.
   "workspace.teamspaces": { params: { workspaceId: string }; row: TeamspaceRow };
   "teamspace.members": { params: { teamspaceId: string }; row: TeamspaceMemberRow };
+  // One person's teamspace memberships in a workspace: which teamspaces they are in.
+  "teamspace.memberships": {
+    params: { workspaceId: string; userId: string };
+    row: TeamspaceMemberRow;
+  };
   "doc.access": { params: { id: string }; row: DocumentAccess };
   "doc.grants": { params: { id: string }; row: DocumentGrantRow };
   // Hosted only (empty in local mode): pages on the web through a public link. Pages with live

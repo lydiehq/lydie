@@ -247,7 +247,8 @@ SettingsPageDef += { group?, description?, keywords?, icon?, when?(app),
     | (app) => that /* for the search; a function for what the page lists from data */ };
   component gets { path, navigate(path) } (`/settings/<id>/<path>`)
 StatusItemDef += { replacesSyncIndicator? }   PluginDef += { essential?, optIn? /* off until turned on in Settings → Plugins */, permissions? }
-Live queries += "workspace.teamspaces" | "teamspace.members" | "doc.access" | "doc.grants" |
+Live queries += "workspace.teamspaces" | "teamspace.members" | "teamspace.memberships"
+  ({ workspaceId, userId } → TeamspaceMemberRow: the teamspaces one person is in) | "doc.access" | "doc.grants" |
   "workspace.publicPages" ({ workspaceId } → PublicPageRow { documentId, includeSubpages }: pages
   with a live public link of their own) | "doc.publicAccess" ({ id } → 0/1 PublicAccess
   { documentId, sourceId, sourceTitle, links }: the nearest page whose link reaches this one,

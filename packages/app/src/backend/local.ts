@@ -193,6 +193,7 @@ const storeQueries: StoreBacked = {
   "workspace.members": (p) => queries.workspaceMembers(p.workspaceId),
   "workspace.teamspaces": (p) => queries.teamspaces(p.workspaceId),
   "teamspace.members": (p) => queries.teamspaceMembers(p.teamspaceId),
+  "teamspace.memberships": (p) => queries.teamspaceMemberships(p.workspaceId, p.userId),
   "doc.access": (p) => queries.myAccess(p.id),
   "doc.grants": (p) => queries.grants(p.id),
   "doc.publicAccess": (p) => queries.publicAccess(p.id),

@@ -1075,6 +1075,10 @@ describe("team and access tables", () => {
       userId: "u1",
       role: "owner",
     });
+    expect(await store.query(queries.teamspaceMemberships(WS, "u1"))).toEqual([
+      { id: "m1", workspaceId: WS, teamspaceId: "t1", userId: "u1", role: "owner", createdAt: at },
+    ]);
+    expect(await store.query(queries.teamspaceMemberships(WS, "u2"))).toEqual([]);
     expect((await store.query(queries.workspaceMembers(WS)))[0]).toMatchObject({
       userName: "Ada",
       role: "owner",
