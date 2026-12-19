@@ -11,6 +11,7 @@
   "scripts": {
     "test": "bun test ./src",
     "bench": "bun scripts/bench.ts",
+    "bundle": "bun scripts/bundle.ts",
     "demo": "bun ./demo/index.html --port 4320",
     "typecheck": "bun check && bun check -p demo/tsconfig.json"
   },

@@ -31,6 +31,7 @@ never TipTap. `@lydie/markdown` is for tests: Lydie's schema and fixture documen
 
 ## Public API (`src/index.ts`)
 
+- `createHost()`, `standardSchema`: see "Hosts in another language".
 - `new Session({ schema, doc?, ...preset, plugins?, history?, mac? })`: one document being edited.
   - `snapshot()`: the blocks, selection and format a view starts from.
   - `dispatch(intent)`: what the person did, answered with an `Update` (patches, selection, format).
@@ -62,7 +63,32 @@ as an intent; patches are applied block by block. There is no `prosemirror-view`
 beside the page lists each intent and the patches it was answered with. `window.plume.view.mismatch()`
 says whether the screen, the adapter and the engine agree.
 
+## Hosts in another language
+
+`createHost()` (`src/host.ts`) is the engine with strings of JSON in and out and sessions by number.
+`bun run bundle` writes it as one plain script, `dist/plume.js`, that sets `globalThis.Plume`; it
+runs in JavaScriptCore, QuickJS and Hermes as it is. `standardSchema` is the schema a host gets when
+it sends none.
+
+## iOS proof (`native/ios`)
+
+A Swift app without an Xcode project: one `UITextView` on TextKit 2, the bundle in a JavaScriptCore
+context on the main thread. `./build.sh` builds it with `swiftc`, installs it on the booted simulator
+and starts it; `./build.sh -selftest` drives the real text view the way the keyboard does (typing,
+Return, Backspace, input rules, bold, marked text, a remote change) and prints the result;
+`-selftest -long` times a 5,000-block document. It never opens the Simulator window.
+
+What the adapter had to learn, and the next one will too:
+
+- The text storage reports a wider range than what changed when it fixes attributes beside the
+  edit (typing at the end of a line arrives as `"x\n"` replacing `"\n"`). Narrow it against the
+  text the adapter holds before deciding whether an edit stayed inside one block.
+- `shouldChangeTextIn` is not asked for a Backspace at the very start of the text: the text view
+  subclass overrides `deleteBackward`.
+- Attributes are not changed under marked text; those patches wait for the composition to end.
+- Markers and quote bars are views laid over the text for the blocks on screen.
+
 ## Not built yet
 
-Adapters (web, iOS, Android, Rune), the Yjs binding, decorations (search, comments, other people's
+The real adapters (the iOS one is a proof; web, Android and Rune have none), the Yjs binding, decorations (search, comments, other people's
 carets), pasting HTML, folded callouts, undoing an input rule, editing inside tables.

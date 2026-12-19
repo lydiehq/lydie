@@ -1,3 +1,6 @@
+export { createHost } from "./host";
+export type { HostConfig } from "./host";
+export { standardSchema } from "./schema";
 export { Session } from "./session";
 export type { CommandFactory, Preset, SessionConfig } from "./session";
 export { TextModel } from "./model";
