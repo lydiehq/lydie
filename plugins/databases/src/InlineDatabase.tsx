@@ -10,12 +10,13 @@ import {
   PageLink,
   useApp,
   useIsDatabase,
+  useOps,
   useQuery,
   useQuerySelect,
   useWorkspace,
 } from "@lydie/plugin-api";
 import { useDatabase } from "@lydie/plugin-api/databases";
-import { buttonStyles, EmptyState } from "@lydie/plugin-api/ui";
+import { Button, buttonStyles, Table2Regular } from "@lydie/plugin-api/ui";
 import type { SyntheticEvent } from "react";
 
 import { DatabaseScreen } from "./lazy.tsx";
@@ -35,6 +36,43 @@ export function isBaseTarget(target: string): boolean {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const stop = (event: SyntheticEvent) => event.stopPropagation();
+
+function MissingCollection({ id, name }: { id: string | null; name: string }) {
+  const ops = useOps();
+  const { data, isLoading } = useQuery("doc.get", id ? { id } : null);
+  const doc = data[0]?.document;
+  if (id && isLoading) return <div className="h-10" aria-busy="true" />;
+  const message = !id
+    ? `No collection named “${name}”`
+    : !doc
+      ? "This collection was deleted"
+      : doc.deletedAt
+        ? `“${doc.title || "Untitled"}” is in the trash`
+        : `“${doc.title || "Untitled"}” is no longer a collection`;
+  return (
+    <div
+      data-embed-column=""
+      data-testid="inline-database-missing"
+      className="flex h-10 items-center gap-2 rounded-lg border border-gray-950/8 bg-gray-50/60 pr-1.5 pl-3 text-sm text-gray-500"
+    >
+      <Table2Regular aria-hidden className="size-4 shrink-0 text-gray-400" />
+      <span className="min-w-0 grow truncate">{message}</span>
+      {doc?.deletedAt ? (
+        <Button size="sm" variant="secondary" onPress={() => void ops.doc.restore({ id: doc.id })}>
+          Restore
+        </Button>
+      ) : doc ? (
+        <PageLink
+          path={docPath(doc.id)}
+          title={doc.title}
+          className={buttonStyles({ size: "sm", variant: "ghost", className: "no-underline!" })}
+        >
+          Open
+        </PageLink>
+      ) : null}
+    </div>
+  );
+}
 
 export function InlineDatabase({ target, sourceId }: { target: string; sourceId?: string | null }) {
   const app = useApp();
@@ -156,16 +194,10 @@ export function InlineDatabase({ target, sourceId }: { target: string; sourceId?
             <ScreenSkeleton compact />
           </div>
         ) : (
-          <div data-embed-inset="">
-            <EmptyState
-              title={
-                UUID.test(parsed.name)
-                  ? "This collection no longer exists"
-                  : `No collection named “${parsed.name}”`
-              }
-              className="py-6"
-            />
-          </div>
+          <MissingCollection
+            id={linked ?? (UUID.test(parsed.name) ? parsed.name : null)}
+            name={parsed.name}
+          />
         )
       ) : !definition ? (
         <div data-embed-inset="">
