@@ -65,7 +65,9 @@ export function CommandList({
             onMouseMove={() => onHighlight?.(index)}
             className={clsx(
               "flex w-full cursor-default items-center gap-3 rounded-md px-3 py-2 text-left text-sm",
-              active ? "bg-gray-100 text-gray-900" : "text-gray-700 hover:bg-gray-50",
+              active ? "bg-gray-950/6 text-gray-900" : "text-gray-700",
+              // The pointer moves the highlight itself; a CSS hover too would light a second row.
+              !active && !onHighlight && "hover:bg-gray-950/4",
             )}
           >
             <div className="flex size-5 shrink-0 items-center justify-center text-gray-600 [&>svg]:size-4">
