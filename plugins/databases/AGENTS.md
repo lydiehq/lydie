@@ -117,7 +117,9 @@ Licence: AGPL-3.0-only.
   `flow-scroll.ts`): they render what that page's scroll container shows of them, keys and drags
   scroll that container, and a hit is tested against where the table is now. The header does not
   stay in view there. A board keeps a height (420 px), since its columns scroll inside themselves;
-  events kept inside the embed (Cmd+Z runs the app's undo).
+  events kept inside the embed (Cmd+Z runs the app's undo). A collection that is gone shows as a
+  one-line card in the text column (`MissingCollection`): in the trash (with "Restore"), no
+  longer a collection ("Open"), deleted for good, or no collection by that name.
 - Commands: "New collection" (`databases.new`, bound to `database.create`: blank, right away, as in
   Notion; top level, unique titles, opened with its title selected for naming); "New collection
   from template…" (`databases.newFromTemplate`: the same from a starter, see "Starters"); "Import CSV as collection…" (`databases.importCsv`: a
