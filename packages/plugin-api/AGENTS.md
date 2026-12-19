@@ -350,7 +350,8 @@ prefetchDoc(backend, id, collab?) → void | Promise<void>   // (src/prefetch.ts
 useDocPrefetch(id | null) → { onMouseEnter, onMouseLeave, onMouseDown }   // spread on whatever
 //   opens a document on click: fetches after a 60 ms rest and on the press (tree rows, breadcrumbs)
 docPickerItem({ id, title, properties? }, extra?) → PickerItem   // a document as a PickerDialog row
-//   (title, DocIcon): the palette, the quick switcher and the slash menu's link picker use it
+//   (title, DocIcon): the palette, the quick switcher and the slash menu's link picker use it.
+//   Without `properties` (search hits) the icon reads the page's own (`doc.get`, no body)
 setDocumentMarks(owner, Map<docId, DocumentMark { connector, label }>), useDocumentMark(id)
 //   (src/doc-marks.ts) what a plugin knows about a document that its icon should show: a
 //   connected folder. One map per owner (a plugin id); an empty map clears it. DocIcon shows a
