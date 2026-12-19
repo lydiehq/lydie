@@ -1,0 +1,59 @@
+# AGENTS.md - @lydie/plume
+
+A rich-text engine for native text views: ProseMirror's state (`prosemirror-model`, `-transform`,
+`-state`) with a text model and a view protocol in place of `prosemirror-view`. Plain JavaScript, no
+DOM, no Node. Working name; it becomes its own repository once adapters prove it. Licence: MIT.
+
+The specification is the page "Spec: Plume, ProseMirror state drawn natively on every surface" in
+the Lydie workspace.
+
+## May depend on
+
+ProseMirror's own packages only: `prosemirror-model`, `-transform`, `-state`, `-commands`,
+`-history`, `-schema-list`. Never `prosemirror-view`, `-keymap` or `-inputrules` (they need the DOM),
+never TipTap. `@lydie/markdown` is for tests: Lydie's schema and fixture documents.
+
+## Rules
+
+- Everything in `src/types.ts` crosses to an adapter, possibly in another language: plain JSON, no
+  ProseMirror positions, offsets in UTF-16 code units inside one block.
+- The session lives on the thread the view lives on, and `dispatch` is synchronous. An intent from
+  a revision other than the current one is not applied; the answer is the whole document (`reset`).
+- Nothing may walk every block on an edit in interpreted code. Phones run this without a JIT, so a
+  loop over 5,000 blocks costs what a whole keystroke may. Use the top-level node range
+  `TextModel.update` finds, and native array methods (`slice`, `concat`, `indexOf`). `bun run bench`
+  shows it: the "no JIT" column is the one that counts.
+- Blocks are kept by node identity, so a transaction that replaces the whole document (how a Yjs
+  binding applies a remote change) still keeps the keys and objects of what did not change.
+- A block's key never changes while the block exists. A split or join keeps the first block's key.
+- Schema-agnostic: `standardPreset` goes by TipTap's StarterKit names and leaves out what a schema
+  lacks. Lydie's own nodes are in `test/lydie.ts` until an adapter needs them.
+
+## Public API (`src/index.ts`)
+
+- `new Session({ schema, doc?, ...preset, plugins?, history?, mac? })`: one document being edited.
+  - `snapshot()`: the blocks, selection and format a view starts from.
+  - `dispatch(intent)`: what the person did, answered with an `Update` (patches, selection, format).
+  - `transact(tr)`: a change from elsewhere; subscribers (`subscribe`) get its `Update`.
+  - `copy(range?)`, `can(name, args?)`, `state` (the ProseMirror `EditorState`), `blocks`.
+- `TextModel`: the document as blocks, and points to positions and back.
+- `standardPreset(schema)`: block definitions, keymap, commands, input rules.
+- `textblockTypeRule`, `wrappingRule`, `markRule`: input rules that run after the text is in the
+  document, since the native view has already shown it.
+- `editNatively(block, from, to, text)`: what a view must show after changing text itself
+  (inserted text takes the formatting of the character before it). Adapters follow this rule so
+  plain typing needs no patch.
+- Types: `Block`, `Container`, `Intent`, `Update`, `Patch`, `Point`, `ViewNode`, `BlockDefinition`.
+
+## Tests
+
+`test/view.ts` is a reference adapter without a text view: it changes text itself, applies patches,
+and throws when a patch does not fit what it holds. `expectInStep` (`test/open.ts`) checks that the
+view, the engine's incremental model and a model built fresh from the document agree. New
+behaviour goes through both; the random-editing test in `src/session.test.ts` runs them over Lydie's
+fixture documents.
+
+## Not built yet
+
+Adapters (web, iOS, Android, Rune), the Yjs binding, decorations (search, comments, other people's
+carets), pasting HTML, folded callouts, undoing an input rule, editing inside tables.

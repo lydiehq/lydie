@@ -1,0 +1,46 @@
+import type { Node as PMNode } from "prosemirror-model";
+import type { Command } from "prosemirror-state";
+
+import type { ContainerStyle, ViewNode } from "./types";
+
+export type EventContext = { node: PMNode; pos: number; payload: unknown };
+
+type Shared = {
+  // What a tap on the block, its marker or its object does.
+  on?: Record<string, (context: EventContext) => Command>;
+};
+
+export type BlockDefinition = Shared &
+  (
+    | { tier: "text" }
+    | {
+        tier: "container";
+        // `index` is the node's place in its parent. At the top level it is always 0:
+        // keeping it there would cost a pass over the document on every edit.
+        style?: (node: PMNode, at: { parent: PMNode; index: number }) => ContainerStyle;
+      }
+    | {
+        // A node with content (a table) is one object to the view: its content is not text.
+        tier: "atom";
+        view?: (node: PMNode) => ViewNode;
+        label?: (node: PMNode) => string;
+      }
+  );
+
+export type Definitions = {
+  // By node name. A node without one is text when it is a textblock, an object when it is a
+  // leaf or an atom, and a container otherwise.
+  blocks: Record<string, BlockDefinition>;
+  // The inline node drawn as a line break inside a block.
+  lineBreak: string;
+};
+
+export type Tier = "text" | "container" | "atom";
+
+export function tierOf(node: PMNode, definitions: Definitions): Tier {
+  const defined = definitions.blocks[node.type.name];
+  if (defined) return defined.tier;
+  if (node.isTextblock) return "text";
+  if (node.isLeaf || node.isAtom) return "atom";
+  return "container";
+}
