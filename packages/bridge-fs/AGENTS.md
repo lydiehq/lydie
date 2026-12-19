@@ -28,12 +28,13 @@ openVault({ folder, files?, databasePath?, dataDir?, actor?, watch?: boolean | W
 Vault = { folder, workspaceId, databasePath, store, runtime, bridge, blob, index: IndexReport,
           indexed: Promise<IndexReport>, gettingStartedId, status(): VaultStatus,
           subscribe(events => …), close() }
-// indexInBackground (desktop only): resolve once the database is open and `.lydie/` read; the
-// folder is indexed after (`indexed`; `index` is all zero until then, status "indexing"). The
-// bridge's queue starts with the index, so operations' file writes, open documents, rescans and
-// settings wait for it; `pathOf` and turning MCP on (vault service) wait too. Callers hold back
-// their own writes until `indexed` (the desktop's VaultManager does for windows): indexing
-// compares the database with the folder, and a change committed meanwhile could be undone. A
+// indexInBackground (the desktop app, and the web app for a folder it opened before): resolve
+// once the database is open and `.lydie/` read; the folder is indexed after (`indexed`; `index` is
+// all zero until then, status "indexing"). The bridge's queue starts with the index, so
+// operations' file writes, open documents, rescans and settings wait for it; `pathOf` and turning
+// MCP on (vault service) wait too. Callers hold back their own writes until `indexed` (the
+// desktop's VaultManager does for windows, the web app's `after-index.ts` for its backend):
+// indexing compares the database with the folder, and a change committed meanwhile could be undone. A
 // folder opened for the first time while empty is indexed before resolving either way.
 // gettingStarted (desktop only; not the CLI or MCP): when this open writes `.lydie/workspace.json`
 // into a folder that held nothing but system files (.DS_Store, Thumbs.db, …), write the Getting
