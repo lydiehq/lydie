@@ -37,6 +37,7 @@ async function open(
   versionFiles: VaultFiles,
   store: () => Promise<WebStore>,
   databasePath: string,
+  indexInBackground = false,
 ): Promise<Vault> {
   const vault = await openVaultWith({
     folder: options.name,
@@ -52,6 +53,7 @@ async function open(
     workspaceId: options.workspaceId,
     gettingStarted: options.gettingStarted,
     noGit: "git needs a folder on a computer",
+    indexInBackground,
     ...(options.exports ? { exports: options.exports } : {}),
     onError: (error) => console.error("[folder]", error),
   });
@@ -123,15 +125,19 @@ export async function openOpfsFolder(
 ): Promise<LocalFolder> {
   const dirs = await dirsOf(root, options.workspaceId);
   const name = folderIndexName(options.workspaceId);
+  let filled = false;
   if (options.fill && (await handleVaultFiles(dirs.folder).list(""))?.length === 0) {
     await options.fill(handleVaultFiles(dirs.folder), handleVaultFiles(dirs.versions));
+    filled = true;
   }
+  // A folder opened before shows what its index holds while it is compared with the files.
   const vault = await open(
     options,
     handleVaultFiles(dirs.folder),
     handleVaultFiles(dirs.versions),
     () => options.store ?? openWebStore({ dbFilename: name }),
     name,
+    !filled,
   );
   return { vault, persistent: true };
 }
