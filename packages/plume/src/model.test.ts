@@ -40,7 +40,7 @@ test("a nested list becomes blocks with containers, markers, runs and objects", 
       atoms: [],
     },
     {
-      text: "x ￼",
+      text: "x \uFFFC",
       containers: ["orderedList", "listItem"],
       marker: { kind: "number", value: 2 },
       lead: 1,

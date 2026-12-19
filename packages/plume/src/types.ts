@@ -3,8 +3,8 @@
 
 export type Attrs = { readonly [name: string]: unknown };
 
-export const OBJECT = "￼";
-export const LINE_BREAK = " ";
+export const OBJECT = "\uFFFC";
+export const LINE_BREAK = "\u2028";
 
 export type Block = {
   key: string;

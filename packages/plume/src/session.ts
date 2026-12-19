@@ -126,7 +126,7 @@ export class Session {
     if (!selection) return null;
     const slice = selection.content();
     return {
-      text: slice.content.textBetween(0, slice.content.size, "\n", "￼"),
+      text: slice.content.textBetween(0, slice.content.size, "\n", "\uFFFC"),
       fragment: slice.toJSON(),
     };
   }
@@ -297,7 +297,7 @@ export class Session {
     const $cursor = selection.$from;
     if (!$cursor.parent.isTextblock) return false;
     const start = $cursor.start();
-    const text = $cursor.parent.textBetween(0, $cursor.parent.content.size, undefined, "￼");
+    const text = $cursor.parent.textBetween(0, $cursor.parent.content.size, undefined, "\uFFFC");
     // An inline node with content makes offsets and positions differ; leave those to the keymap.
     if (text.length !== $cursor.parent.content.size) return false;
     const at = $cursor.parentOffset;

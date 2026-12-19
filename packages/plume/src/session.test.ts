@@ -106,7 +106,9 @@ test("input rules wait for a composition to end", () => {
   const typing = view.type(" ", undefined, undefined, true);
   expect(typing.composing).toEqual({ block: view.blocks[0]!.key, from: 1, to: 2 });
   expect(view.blocks[0]!.type).toBe("paragraph");
+  const key = view.blocks[0]!.key;
   view.send({ type: "compositionEnd" });
+  expect(view.blocks[0]!.key).toBe(key);
   expect(view.blocks[0]!.type).toBe("heading");
   expect(view.blocks[0]!.text).toBe("x");
   expectInStep(session, view);

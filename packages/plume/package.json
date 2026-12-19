@@ -11,7 +11,8 @@
   "scripts": {
     "test": "bun test ./src",
     "bench": "bun scripts/bench.ts",
-    "typecheck": "bun check"
+    "demo": "bun ./demo/index.html --port 4320",
+    "typecheck": "bun check && bun check -p demo/tsconfig.json"
   },
   "dependencies": {
     "prosemirror-commands": "^1.7.2",

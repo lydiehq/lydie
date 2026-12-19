@@ -199,7 +199,7 @@ export class TextModel {
   }
 
   // Unchanged children are found by identity from both ends. What is left in the middle is
-  // paired in order while the node types agree, so a split or a join keeps the first block's key.
+  // paired in order, so a split or a join keeps the first block's key.
   private reconcile(parent: Keyed): { start: number; oldEnd: number; newEnd: number } | null {
     const nodes = parent.node.content.content;
     const old = parent.children;
@@ -234,8 +234,11 @@ export class TextModel {
     return { start, oldEnd, newEnd };
   }
 
+  // A paragraph that becomes a heading, or a bullet list that becomes a numbered one, is
+  // still the same block to the view. An object of another type is another object.
   private pairs(keyed: Keyed, node: PMNode) {
-    return keyed.node.type === node.type && keyed.kind === tierOf(node, this.definitions);
+    if (keyed.kind !== tierOf(node, this.definitions)) return false;
+    return keyed.kind !== "atom" || keyed.node.type === node.type;
   }
 
   private adopt(keyed: Keyed, node: PMNode): Keyed {

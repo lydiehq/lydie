@@ -53,6 +53,15 @@ view, the engine's incremental model and a model built fresh from the document a
 behaviour goes through both; the random-editing test in `src/session.test.ts` runs them over Lydie's
 fixture documents.
 
+## Demo
+
+`bun run demo` serves `demo/` on http://localhost:4320: a page that edits through the engine. Its
+adapter (`demo/view.ts`) works the way the native ones will. The browser changes text inside one
+block by itself and the adapter reports what the text became; everything else is refused and sent
+as an intent; patches are applied block by block. There is no `prosemirror-view` in it. The panel
+beside the page lists each intent and the patches it was answered with. `window.plume.view.mismatch()`
+says whether the screen, the adapter and the engine agree.
+
 ## Not built yet
 
 Adapters (web, iOS, Android, Rune), the Yjs binding, decorations (search, comments, other people's

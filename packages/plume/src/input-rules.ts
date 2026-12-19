@@ -28,7 +28,7 @@ export function runInputRules(state: EditorState, rules: readonly InputRule[]): 
     Math.max(0, $cursor.parentOffset - 500),
     $cursor.parentOffset,
     undefined,
-    "￼",
+    "\uFFFC",
   );
   for (const rule of rules) {
     const match = rule.match.exec(before);
