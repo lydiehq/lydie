@@ -476,6 +476,46 @@
         "typescript": "catalog:",
       },
     },
+    "packages/plume-web": {
+      "name": "@lydie/plume-web",
+      "version": "0.0.0",
+      "dependencies": {
+        "@lydie/plume": "workspace:*",
+        "prosemirror-history": "^1.5.1",
+        "prosemirror-model": "1.25.13",
+        "prosemirror-state": "1.4.4",
+        "prosemirror-transform": "1.12.8",
+      },
+      "devDependencies": {
+        "@happy-dom/global-registrator": "^21.0.4",
+        "@lydie/markdown": "workspace:*",
+        "@types/bun": "catalog:",
+        "prosemirror-view": "1.42.9",
+        "typescript": "catalog:",
+      },
+      "peerDependencies": {
+        "prosemirror-view": "^1.42.9",
+      },
+    },
+    "packages/plume-yjs": {
+      "name": "@lydie/plume-yjs",
+      "version": "0.0.0",
+      "dependencies": {
+        "@lydie/plume": "workspace:*",
+        "lib0": "^0.2.100",
+        "prosemirror-model": "1.25.13",
+        "prosemirror-state": "1.4.4",
+        "prosemirror-transform": "1.12.8",
+        "yjs": "catalog:",
+      },
+      "devDependencies": {
+        "@lydie/markdown": "workspace:*",
+        "@tiptap/y-tiptap": "^3.3.2",
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+        "y-protocols": "1.0.7",
+      },
+    },
     "packages/publishing": {
       "name": "@lydie/publishing",
       "version": "0.0.0",
@@ -1634,6 +1674,10 @@
     "@lydie/plugin-widgets": ["@lydie/plugin-widgets@workspace:plugins/widgets"],
 
     "@lydie/plume": ["@lydie/plume@workspace:packages/plume"],
+
+    "@lydie/plume-web": ["@lydie/plume-web@workspace:packages/plume-web"],
+
+    "@lydie/plume-yjs": ["@lydie/plume-yjs@workspace:packages/plume-yjs"],
 
     "@lydie/publishing": ["@lydie/publishing@workspace:packages/publishing"],
 

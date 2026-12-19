@@ -1,0 +1,18 @@
+// @ts-nocheck: upstream is not written for noUncheckedIndexedAccess.
+
+# Vendored from @tiptap/y-tiptap 3.3.2
+
+The view-free part of TipTap's fork of y-prosemirror (`src/lib/utils` and `src/types`), copied so
+the Yjs layout is exactly the web editor's. The package itself cannot be imported here: its only
+entry point loads `prosemirror-view`, which a native host does not have. Licence: MIT, `LICENSE`.
+
+Changes from upstream:
+
+- `lib/plugins/keys.ts` keeps only `ySyncPluginKey` (the origin of the helpers' own transactions).
+- `getRelativeSelection` and `restoreRelativeSelection` take a `PositionBinding`
+  (`types/PositionBinding.ts`) instead of the view-bound `ProsemirrorBinding`.
+- Files that do not type-check under `noUncheckedIndexedAccess` start with `// @ts-nocheck`.
+- Formatted with `bun fmt`.
+
+Update by copying the same files from a newer release and reapplying these changes. The
+layout test in `../binding.test.ts` compares against the installed package.

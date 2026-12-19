@@ -1,0 +1,310 @@
+import { afterEach, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { parse, schema } from "@lydie/markdown";
+import {
+  absolutePositionToRelativePosition,
+  createDecorations,
+  prosemirrorToYXmlFragment,
+  ySyncPluginKey,
+  yXmlFragmentToProseMirrorRootNode,
+} from "@tiptap/y-tiptap";
+import type { Node as PMNode } from "prosemirror-model";
+import { TextSelection } from "prosemirror-state";
+import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
+import * as Y from "yjs";
+
+import { expectInStep, preset } from "../../plume/test/open";
+import { ReferenceView } from "../../plume/test/view";
+import { HeadlessEditor } from "../test/tiptap";
+import { collaborate } from "./index";
+
+const FIXTURES = join(import.meta.dir, "../../markdown/fixtures/ofm");
+const fixture = (name: string) => parse(readFileSync(join(FIXTURES, name), "utf8")).doc;
+const config = { ...preset, schema, mac: true };
+const NETWORK = Symbol("network");
+
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup();
+});
+
+// The phone (a Plume session through this binding) and the web (y-tiptap's own plugins) on two
+// Y.Docs, with updates held until `deliver`.
+function pair(doc: PMNode, { live = false } = {}) {
+  const phoneDoc = new Y.Doc();
+  const webDoc = new Y.Doc();
+  prosemirrorToYXmlFragment(doc, webDoc.getXmlFragment("default"));
+  Y.applyUpdate(phoneDoc, Y.encodeStateAsUpdate(webDoc));
+  const toWeb: Uint8Array[] = [];
+  const toPhone: Uint8Array[] = [];
+  const deliver = () => {
+    while (toWeb.length || toPhone.length) {
+      if (toWeb.length) Y.applyUpdate(webDoc, Y.mergeUpdates(toWeb.splice(0)), NETWORK);
+      if (toPhone.length) Y.applyUpdate(phoneDoc, Y.mergeUpdates(toPhone.splice(0)), NETWORK);
+    }
+  };
+  phoneDoc.on("update", (update: Uint8Array, origin: unknown) => {
+    if (origin === NETWORK) return;
+    toWeb.push(update);
+    if (live) deliver();
+  });
+  webDoc.on("update", (update: Uint8Array, origin: unknown) => {
+    if (origin === NETWORK) return;
+    toPhone.push(update);
+    if (live) deliver();
+  });
+  const phoneAwareness = new Awareness(phoneDoc);
+  const webAwareness = new Awareness(webDoc);
+  const { session, binding } = collaborate(config, phoneDoc.getXmlFragment("default"), {
+    awareness: phoneAwareness,
+    user: { name: "Phone", color: "#336699" },
+  });
+  const view = new ReferenceView(session);
+  const web = new HeadlessEditor(schema, webDoc.getXmlFragment("default"));
+  cleanups.push(() => {
+    view.destroy();
+    binding.destroy();
+    web.destroy();
+    phoneAwareness.destroy();
+    webAwareness.destroy();
+  });
+  const syncAwareness = () => {
+    applyAwarenessUpdate(
+      webAwareness,
+      encodeAwarenessUpdate(phoneAwareness, [phoneDoc.clientID]),
+      NETWORK,
+    );
+    applyAwarenessUpdate(
+      phoneAwareness,
+      encodeAwarenessUpdate(webAwareness, [webDoc.clientID]),
+      NETWORK,
+    );
+  };
+  return {
+    session,
+    binding,
+    view,
+    web,
+    phoneDoc,
+    webDoc,
+    webAwareness,
+    deliver,
+    syncAwareness,
+  };
+}
+
+// The Yjs layout as data: element names, attributes and children, and text as formatted runs.
+function structure(type: Y.XmlFragment | Y.XmlElement | Y.XmlText | Y.XmlHook): unknown {
+  if (type instanceof Y.XmlText) return type.toDelta();
+  if (type instanceof Y.XmlElement) {
+    return {
+      name: type.nodeName,
+      attrs: type.getAttributes(),
+      children: type.toArray().map(structure),
+    };
+  }
+  if (type instanceof Y.XmlFragment) return type.toArray().map(structure);
+  return null;
+}
+
+// Positions inside the text of each textblock, in document order.
+function textblocks(doc: PMNode) {
+  const found: { from: number; to: number }[] = [];
+  doc.descendants((node, pos) => {
+    if (node.isTextblock) found.push({ from: pos + 1, to: pos + 1 + node.content.size });
+  });
+  return found;
+}
+
+test("a document written through the binding has the web editor's Yjs layout and reads back", () => {
+  const names = readdirSync(FIXTURES).filter((name) => name.endsWith(".md"));
+  expect(names.length).toBeGreaterThan(10);
+  for (const name of names) {
+    const doc = fixture(name);
+    const web = new Y.Doc();
+    prosemirrorToYXmlFragment(doc, web.getXmlFragment("default"));
+    const phone = new Y.Doc();
+    const { session, binding } = collaborate(config, phone.getXmlFragment("default"));
+    session.transact(session.state.tr.replaceWith(0, session.state.doc.content.size, doc.content));
+    binding.destroy();
+
+    const written = phone.getXmlFragment("default");
+    expect(structure(written), name).toEqual(structure(web.getXmlFragment("default")));
+    expect(yXmlFragmentToProseMirrorRootNode(written, schema).eq(doc), name).toBe(true);
+    const reader = collaborate(config, web.getXmlFragment("default"));
+    expect(reader.session.state.doc.eq(doc), name).toBe(true);
+    reader.binding.destroy();
+  }
+}, 30_000);
+
+test("a Plume session and the web editor editing at once converge", () => {
+  const sources = ["lists.md", "callouts.md", "obsidian-note.md", "columns.md", "headings.md"];
+  const typed = ["a", " ", "-", "x", "1", "é", "😀"];
+  const commands = ["bold", "bulletList", "blockquote", "indent", "outdent", "undo", "redo"];
+  for (const [index, source] of sources.entries()) {
+    const { session, view, web, phoneDoc, webDoc, deliver } = pair(fixture(source));
+    let seed = 99 + index;
+    const random = (below: number) => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed % below;
+    };
+    const point = () => {
+      const block = view.blocks[random(view.blocks.length)]!;
+      return { block: block.key, offset: random(block.text.length + 1) };
+    };
+    const phoneEdit = () => {
+      const roll = random(100);
+      const head = view.selection?.head;
+      if (roll < 20 || !head) {
+        const anchor = point();
+        view.send({ type: "select", anchor, head: roll < 5 ? point() : anchor });
+      } else if (roll < 60) {
+        const text = typed[random(typed.length)]!;
+        const collapsed =
+          view.selection!.anchor.block === head.block &&
+          view.selection!.anchor.offset === head.offset;
+        if (collapsed && view.block(head.block).kind === "text") view.type(text);
+        else
+          view.send({ type: "edit", from: view.selection!.anchor, to: head, text, applied: false });
+      } else if (roll < 70) {
+        view.send({ type: "split" });
+      } else if (roll < 82) {
+        view.send({
+          type: "delete",
+          direction: random(2) ? "backward" : "forward",
+          unit: "character",
+        });
+      } else {
+        view.send({ type: "command", name: commands[random(commands.length)]! });
+      }
+    };
+    const webEdit = () => {
+      const blocks = textblocks(web.state.doc);
+      const block = blocks[random(blocks.length)]!;
+      const { doc } = web.state;
+      // A browser never puts the caret inside a surrogate pair.
+      const low = (pos: number) => /[\udc00-\udfff]/.test(doc.textBetween(pos, pos + 1, "", "x"));
+      let at = block.from + random(block.to - block.from + 1);
+      if (at < block.to && low(at)) at--;
+      const roll = random(100);
+      const tr = web.state.tr;
+      if (roll < 50) tr.insertText(typed[random(typed.length)]!, at);
+      else if (roll < 70 && at < block.to)
+        tr.delete(at, at + 1 < block.to && low(at + 1) ? at + 2 : at + 1);
+      else if (roll < 80) tr.split(at);
+      else if (roll < 90 && at < block.to) tr.addMark(at, block.to, schema.marks.italic!.create());
+      else if (roll < 95) return void web.undo();
+      else tr.setSelection(TextSelection.create(tr.doc, at));
+      web.dispatch(tr);
+    };
+    for (let step = 0; step < 300; step++) {
+      const roll = random(100);
+      try {
+        if (roll < 45) phoneEdit();
+        else if (roll < 85) webEdit();
+        else deliver();
+        expectInStep(session, view);
+      } catch (error) {
+        throw new Error(`${source} step ${step}: ${String(error)}`, { cause: error });
+      }
+    }
+    deliver();
+    expect(structure(phoneDoc.getXmlFragment("default")), source).toEqual(
+      structure(webDoc.getXmlFragment("default")),
+    );
+    expect(session.state.doc.eq(web.state.doc), source).toBe(true);
+    expectInStep(session, view);
+  }
+}, 30_000);
+
+test("a remote edit in one block keeps every other block's node, key and block object", () => {
+  const { session, view, web } = pair(fixture("lists.md"), { live: true });
+  const textblockNodes = () => {
+    const nodes: PMNode[] = [];
+    session.state.doc.descendants((node) => void (node.isTextblock && nodes.push(node)));
+    return nodes;
+  };
+  const nodesBefore = textblockNodes();
+  const before = [...session.blocks];
+  // The fourth textblock, "deeper", is nested three lists deep in the first top-level list.
+  web.dispatch(web.state.tr.insertText("!", textblocks(web.state.doc)[3]!.to));
+
+  const nodesAfter = textblockNodes();
+  expect(nodesAfter[3]!.textContent).toBe("deeper!");
+  expect(nodesAfter.filter((node, index) => node !== nodesBefore[index])).toEqual([nodesAfter[3]!]);
+  const after = session.blocks;
+  expect(after.map((block) => block.key)).toEqual(before.map((block) => block.key));
+  const firstList = before[0]!.containers[0]!.key;
+  const outside = (block: (typeof after)[number]) => block.containers[0]?.key !== firstList;
+  expect(after.filter(outside).length).toBeGreaterThan(20);
+  expect(after.filter((block, index) => outside(block) && block !== before[index])).toEqual([]);
+  expectInStep(session, view);
+});
+
+test("undo takes back this person's edits and leaves the other person's", () => {
+  const { session, view, web } = pair(parse("one\n\ntwo\n").doc, { live: true });
+  const [first, second] = view.blocks;
+  view.send({
+    type: "select",
+    anchor: { block: first!.key, offset: 3 },
+    head: { block: first!.key, offset: 3 },
+  });
+  view.type("A");
+  view.send({
+    type: "select",
+    anchor: { block: second!.key, offset: 0 },
+    head: { block: second!.key, offset: 0 },
+  });
+  web.dispatch(web.state.tr.insertText("B", textblocks(web.state.doc)[1]!.to));
+  expect(view.text()).toBe("oneA\ntwoB");
+
+  view.send({ type: "key", key: "Mod-z" });
+  expect(view.text()).toBe("one\ntwoB");
+  expect(web.state.doc.textBetween(0, web.state.doc.content.size, "\n")).toBe("one\ntwoB");
+  expect(view.selection!.head).toEqual({ block: first!.key, offset: 3 });
+
+  view.send({ type: "key", key: "Mod-Shift-z" });
+  expect(view.text()).toBe("oneA\ntwoB");
+  web.undo();
+  expect(view.text()).toBe("oneA\ntwo");
+  expectInStep(session, view);
+});
+
+test("carets cross between the phone and the web under the web's awareness fields", () => {
+  const { binding, view, web, webDoc, webAwareness, syncAwareness } = pair(
+    parse("hello\n\nworld\n").doc,
+    { live: true },
+  );
+  const world = view.blocks[1]!.key;
+  view.send({
+    type: "select",
+    anchor: { block: world, offset: 1 },
+    head: { block: world, offset: 4 },
+  });
+  const webBinding = ySyncPluginKey.getState(web.state)!.binding;
+  const webFragment = webBinding.type;
+  webAwareness.setLocalStateField("user", { name: "Web", color: "#aa0000" });
+  webAwareness.setLocalStateField("cursor", {
+    anchor: absolutePositionToRelativePosition(2, webFragment, webBinding.mapping),
+    head: absolutePositionToRelativePosition(2, webFragment, webBinding.mapping),
+  });
+  syncAwareness();
+
+  // What the web's cursor plugin draws for the phone: positions 9 to 12 are "orl".
+  const drawn = createDecorations(
+    web.state,
+    webAwareness,
+    (own, client) => own !== client,
+    () => ({}) as never,
+    () => ({}),
+  ).find();
+  expect(drawn.map((decoration) => [decoration.from, decoration.to]).sort()).toEqual([
+    [12, 12],
+    [9, 12],
+  ]);
+  expect(binding.carets()).toEqual([
+    { clientId: webDoc.clientID, user: { name: "Web", color: "#aa0000" }, anchor: 2, head: 2 },
+  ]);
+});

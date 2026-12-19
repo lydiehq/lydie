@@ -1,0 +1,47 @@
+# AGENTS.md - @lydie/plume-yjs
+
+Binds a Y.XmlFragment to a Plume `Session`, so a native editor edits the same Yjs document as the
+web editor (TipTap through `@tiptap/y-tiptap`), live. No view, no DOM, no Node. Licence: MIT.
+
+## May depend on
+
+`@lydie/plume`, `yjs`, `lib0`, `prosemirror-model`, `-state`, `-transform`. Never
+`prosemirror-view` or TipTap at runtime. `@tiptap/y-tiptap`, `y-protocols` and `@lydie/markdown`
+are for tests.
+
+## Rules
+
+- The Yjs layout is y-prosemirror's, by its own code: `src/y-tiptap` is the view-free part of
+  `@tiptap/y-tiptap`, vendored because its only entry point loads `prosemirror-view`. Do not
+  rewrite it; update it from upstream (`src/y-tiptap/README.md`).
+- The binding does what y-prosemirror's sync, undo and cursor plugins do, step for step, minus
+  snapshots. Where it differs, it says why (the position conversions it skips: each walks the
+  fragment from the start).
+- A remote change is one `session.transact` that keeps unchanged nodes as the same objects, so
+  Plume keeps their blocks. It is marked so it is neither written back nor added to undo.
+- Undo is a `Y.UndoManager` tracking only this binding's writes; the session runs with
+  `history: false`.
+
+## Public API (`src/index.ts`)
+
+- `collaborate(config, fragment, options?)`: a `Session` over the fragment with the binding's
+  plugin, undo and redo; returns `{ session, binding }`.
+- `new YBinding(fragment, { awareness?, user?, protectedNodes? })`, for a host that builds the
+  session itself: `initialDoc(schema)`, `plugin`, `commands` (`undo`, `redo`), `keymap`, then
+  `attach(session)`. `destroy()`.
+- Presence, in the web's awareness fields (`user`; `cursor` with `anchor`/`head` relative
+  positions; `lastSelection`): the local selection is published on every transaction while
+  `setFocused(true)` (the default). `carets()` lists other clients as `{ clientId, user, anchor,
+head }` in ProseMirror positions; `onCarets(listener)` says when to read them again.
+
+## Tests
+
+`src/binding.test.ts` runs the binding against y-tiptap's real sync and undo plugins on a second
+Y.Doc (`test/tiptap.ts`: an object with the parts of an EditorView they use, no DOM), over the
+Markdown fixtures, and keeps Plume's reference view (`../plume/test`) in step.
+
+## Not built yet
+
+Snapshots and version history, invalid-content reporting (content the schema rejects is deleted,
+as y-prosemirror does without `onInvalidContent`), stopping undo capture after an input rule. A
+long document costs O(top-level blocks) per edit in both directions (y-prosemirror's algorithm).

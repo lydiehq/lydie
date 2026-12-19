@@ -1,0 +1,30 @@
+{
+  "name": "@lydie/plume-yjs",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test ./src",
+    "typecheck": "bun check"
+  },
+  "dependencies": {
+    "@lydie/plume": "workspace:*",
+    "lib0": "^0.2.100",
+    "prosemirror-model": "1.25.13",
+    "prosemirror-state": "1.4.4",
+    "prosemirror-transform": "1.12.8",
+    "yjs": "catalog:"
+  },
+  "devDependencies": {
+    "@lydie/markdown": "workspace:*",
+    "@tiptap/y-tiptap": "^3.3.2",
+    "@types/bun": "catalog:",
+    "typescript": "catalog:",
+    "y-protocols": "1.0.7"
+  }
+}

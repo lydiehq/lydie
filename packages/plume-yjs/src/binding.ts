@@ -1,0 +1,460 @@
+import { Session } from "@lydie/plume";
+import type { CommandFactory, SessionConfig } from "@lydie/plume";
+import { Fragment } from "prosemirror-model";
+import type { Node as PMNode, Schema } from "prosemirror-model";
+import { Plugin, PluginKey } from "prosemirror-state";
+import type { Command, EditorState, Transaction } from "prosemirror-state";
+import * as Y from "yjs";
+
+import { deleteMapping } from "./y-tiptap/lib/utils/binding/deleteMapping";
+import { projectedMappings } from "./y-tiptap/lib/utils/binding/projectedMappings";
+import { replaceChangedChildren } from "./y-tiptap/lib/utils/binding/replaceChangedChildren";
+import { createNodeFromYElement } from "./y-tiptap/lib/utils/conversion/createNodeFromYElement";
+import { absolutePositionToRelativePosition } from "./y-tiptap/lib/utils/positions/absolutePositionToRelativePosition";
+import { getRelativeSelection } from "./y-tiptap/lib/utils/positions/getRelativeSelection";
+import { relativePositionToAbsolutePosition } from "./y-tiptap/lib/utils/positions/relativePositionToAbsolutePosition";
+import { restoreRelativeSelection } from "./y-tiptap/lib/utils/positions/restoreRelativeSelection";
+import { preservePrependedTextblock } from "./y-tiptap/lib/utils/reconciliation/preservePrependedTextblock";
+import { updateYFragment } from "./y-tiptap/lib/utils/reconciliation/updateYFragment";
+import type { ProsemirrorMapping } from "./y-tiptap/types/ProsemirrorMapping";
+import type { RelativeSelection } from "./y-tiptap/types/RelativeSelection";
+
+// What the binding uses of y-protocols' Awareness, so a host can pass its own.
+export type AwarenessLike = {
+  clientID: number;
+  getStates(): Map<number, Record<string, unknown>>;
+  getLocalState(): Record<string, unknown> | null;
+  setLocalState(state: Record<string, unknown> | null): void;
+  setLocalStateField(field: string, value: unknown): void;
+  on(event: "change", listener: () => void): void;
+  off(event: "change", listener: () => void): void;
+};
+
+export type CaretUser = { name?: string; color?: string; [key: string]: unknown };
+
+// Another person's selection in ProseMirror positions of the session's current document.
+export type RemoteCaret = { clientId: number; user: CaretUser; anchor: number; head: number };
+
+export type BindingOptions = {
+  awareness?: AwarenessLike;
+  // Published as the awareness field "user", as the web's CollaborationCaret does.
+  user?: CaretUser;
+  // Block types an undo leaves in place even when it would delete them (y-prosemirror's default).
+  protectedNodes?: Set<string>;
+};
+
+type CursorJSON = { anchor: unknown; head: unknown };
+
+const bindingKey = new PluginKey("plume-yjs");
+
+// y-prosemirror's `defaultDeleteFilter`.
+function keepOnUndo(item: unknown, protectedNodes: Set<string>) {
+  return (
+    !(item instanceof Y.Item) ||
+    !(item.content instanceof Y.ContentType) ||
+    !(
+      item.content.type instanceof Y.Text ||
+      (item.content.type instanceof Y.XmlElement && protectedNodes.has(item.content.type.nodeName))
+    ) ||
+    item.content.type._length === 0
+  );
+}
+
+// Binds a Y.XmlFragment to a Plume session the way y-prosemirror's sync, undo and cursor plugins
+// bind it to an EditorView, without a view: local transactions reach the fragment through a
+// plugin's state `apply`, remote updates arrive as one `session.transact`.
+export class YBinding {
+  readonly doc: Y.Doc;
+  readonly type: Y.XmlFragment;
+  readonly mapping: ProsemirrorMapping = new Map();
+  readonly isOMark = new Map();
+  readonly undoManager: Y.UndoManager;
+  readonly plugin: Plugin;
+  readonly commands: { undo: CommandFactory; redo: CommandFactory };
+  readonly keymap: Record<string, Command>;
+
+  private session: Session | null = null;
+  // The state a transaction is producing, before the session holds it.
+  private pending: EditorState | null = null;
+  private muted = false;
+  private undoDispatch: ((tr: Transaction) => void) | null = null;
+  private beforeSelection: RelativeSelection | null = null;
+  private previousSelection: RelativeSelection | null = null;
+  private initial: PMNode | null = null;
+  private initialContentChanged = false;
+  private focused = true;
+  private published: CursorJSON | null = null;
+  private publishedEntry: unknown = null;
+  private caretListeners = new Set<() => void>();
+  private readonly awareness: AwarenessLike | undefined;
+  private readonly user: CaretUser | undefined;
+
+  constructor(fragment: Y.XmlFragment, options: BindingOptions = {}) {
+    if (!fragment.doc) throw new Error("The Yjs fragment must belong to a document");
+    this.type = fragment;
+    this.doc = fragment.doc;
+    this.awareness = options.awareness;
+    this.user = options.user;
+    const protectedNodes = options.protectedNodes ?? new Set(["paragraph"]);
+    this.undoManager = new Y.UndoManager(fragment, {
+      trackedOrigins: new Set([this]),
+      deleteFilter: (item) => keepOnUndo(item, protectedNodes),
+      captureTransaction: (transaction) => transaction.meta.get("addToHistory") !== false,
+    });
+    this.undoManager.on("stack-item-added", ({ stackItem }) => {
+      const manager = this.undoManager;
+      stackItem.meta.set(
+        this,
+        manager.undoing || manager.redoing ? this.beforeSelection : this.previousSelection,
+      );
+    });
+    this.plugin = new Plugin({
+      key: bindingKey,
+      state: {
+        init: () => null,
+        apply: (tr, value, oldState, newState) => {
+          this.applied(tr, oldState, newState);
+          return value;
+        },
+      },
+    });
+    const history = (direction: "undo" | "redo"): Command => {
+      return (_state, dispatch) => {
+        const stack =
+          direction === "undo" ? this.undoManager.undoStack : this.undoManager.redoStack;
+        if (!stack.length) return false;
+        if (dispatch) {
+          this.undoDispatch = dispatch;
+          try {
+            this.undoManager[direction]();
+          } finally {
+            this.undoDispatch = null;
+          }
+        }
+        return true;
+      };
+    };
+    this.commands = { undo: () => history("undo"), redo: () => history("redo") };
+    this.keymap = {
+      "Mod-z": history("undo"),
+      "Mod-Shift-z": history("redo"),
+      "Mod-y": history("redo"),
+    };
+  }
+
+  // The document the fragment holds now, for the session's `doc`. Unchanged blocks of later
+  // remote changes are these same node objects.
+  initialDoc(schema: Schema): PMNode {
+    const content = this.content(schema);
+    const { topNodeType } = schema;
+    this.initial = topNodeType.createAndFill(null, content) ?? topNodeType.create(null, content);
+    return this.initial;
+  }
+
+  attach(session: Session) {
+    this.session = session;
+    this.doc.on("beforeAllTransactions", this.beforeAllTransactions);
+    this.doc.on("afterAllTransactions", this.afterAllTransactions);
+    this.type.observeDeep(this.typeChanged);
+    if (this.awareness) {
+      this.awareness.on("change", this.notifyCarets);
+      if (this.user) this.awareness.setLocalStateField("user", this.user);
+    }
+    if (session.state.doc !== this.initial) this.rerender(session);
+    this.publish(session.state);
+  }
+
+  destroy() {
+    if (!this.session) return;
+    this.type.unobserveDeep(this.typeChanged);
+    this.doc.off("beforeAllTransactions", this.beforeAllTransactions);
+    this.doc.off("afterAllTransactions", this.afterAllTransactions);
+    if (this.awareness) {
+      this.awareness.off("change", this.notifyCarets);
+      this.release();
+    }
+    this.undoManager.destroy();
+    this.session = null;
+  }
+
+  // Whether the person is editing this document. A native view says so when its text view gains
+  // or loses focus; the web publishes the caret only while the editor has focus.
+  setFocused(focused: boolean) {
+    this.focused = focused;
+    if (!this.session) return;
+    if (focused) this.publish(this.session.state);
+    else this.release();
+  }
+
+  carets(): RemoteCaret[] {
+    const awareness = this.awareness;
+    const state = this.pending ?? this.session?.state;
+    if (!awareness || !state || this.mapping.size === 0) return [];
+    const carets: RemoteCaret[] = [];
+    const max = Math.max(state.doc.content.size - 1, 0);
+    awareness.getStates().forEach((aw, clientId) => {
+      const cursor = aw?.cursor as CursorJSON | null | undefined;
+      if (clientId === this.doc.clientID || !cursor) return;
+      const anchor = this.toAbsolute(cursor.anchor);
+      const head = this.toAbsolute(cursor.head);
+      if (anchor === null || head === null) return;
+      const user = { ...(aw.user as CaretUser | undefined) };
+      user.name ??= `User: ${clientId}`;
+      carets.push({ clientId, user, anchor: Math.min(anchor, max), head: Math.min(head, max) });
+    });
+    return carets;
+  }
+
+  // Called when `carets()` may have changed: someone moved, or the document changed under them.
+  onCarets(listener: () => void): () => void {
+    this.caretListeners.add(listener);
+    return () => this.caretListeners.delete(listener);
+  }
+
+  private notifyCarets = () => {
+    for (const listener of this.caretListeners) listener();
+  };
+
+  private toAbsolute(json: unknown) {
+    return relativePositionToAbsolutePosition(
+      this.doc,
+      this.type,
+      Y.createRelativePositionFromJSON(json),
+      this.mapping,
+    );
+  }
+
+  private content(schema: Schema) {
+    const nodes = this.type
+      .toArray()
+      .map((type) =>
+        type instanceof Y.XmlElement ? createNodeFromYElement(type, schema, this) : null,
+      )
+      .filter((node) => node !== null);
+    return Fragment.from(nodes);
+  }
+
+  private rerender(session: Session) {
+    this.mapping.clear();
+    projectedMappings.delete(this.mapping);
+    const tr = replaceChangedChildren(session.state.tr, this.content(session.state.schema));
+    if (!tr.docChanged) return;
+    this.muted = true;
+    try {
+      session.transact(tr.setMeta(bindingKey, { remote: true }).setMeta("addToHistory", false));
+    } finally {
+      this.muted = false;
+    }
+  }
+
+  // Each conversion walks the fragment from its start, which a phone without a JIT feels on a
+  // long document, so the binding's own writes (which nothing restores) skip it.
+  private beforeAllTransactions = () => {
+    const state = this.pending ?? this.session?.state;
+    if (this.beforeSelection === null && !this.muted && state) {
+      this.beforeSelection = this.relativeSelection(state);
+    }
+  };
+
+  private afterAllTransactions = () => {
+    this.beforeSelection = null;
+  };
+
+  private applied(tr: Transaction, oldState: EditorState, newState: EditorState) {
+    if (!this.session) return;
+    this.pending = newState;
+    try {
+      if (tr.docChanged && !tr.getMeta(bindingKey)) {
+        this.previousSelection = this.startsUndoStep() ? this.relativeSelection(oldState) : null;
+        this.write(tr, newState);
+      }
+      this.publish(newState);
+    } finally {
+      this.pending = null;
+    }
+  }
+
+  // y-prosemirror's sync plugin view update and `_prosemirrorChanged`, for one transaction.
+  private write(tr: Transaction, state: EditorState) {
+    const empty = state.doc.type.createAndFill();
+    // The schema's placeholder document is not written before shared content arrives.
+    if (
+      !this.initialContentChanged &&
+      empty &&
+      state.doc.content.findDiffStart(empty.content) === null
+    ) {
+      return;
+    }
+    this.initialContentChanged = true;
+    const addToHistory = tr.getMeta("addToHistory") !== false;
+    if (!addToHistory) this.undoManager.stopCapturing();
+    this.muted = true;
+    try {
+      this.doc.transact((ytr) => {
+        ytr.meta.set("addToHistory", addToHistory);
+        if (!preservePrependedTextblock(this.type, state.doc, [tr], this)) {
+          updateYFragment(this.doc, this.type, state.doc, this);
+        }
+      }, this);
+    } finally {
+      this.muted = false;
+    }
+  }
+
+  // Whether the UndoManager will open a new step for the next change rather than merge it into
+  // the last one (its rule, with a margin for the time the write takes). Only a new step keeps
+  // the selection to restore.
+  private startsUndoStep() {
+    const manager = this.undoManager;
+    return (
+      manager.lastChange === 0 ||
+      Date.now() - manager.lastChange >= manager.captureTimeout - 50 ||
+      manager.undoStack.length === 0
+    );
+  }
+
+  // y-prosemirror's `getRelativeSelection`, converting a collapsed selection once.
+  private relativeSelection(state: EditorState): RelativeSelection {
+    const { anchor, head } = state.selection;
+    if (anchor !== head) return getRelativeSelection(this, state);
+    const json: Record<string, unknown> = state.selection.toJSON();
+    const position = absolutePositionToRelativePosition(anchor, this.type, this.mapping);
+    return {
+      type: typeof json.type === "string" ? json.type : "text",
+      depth: undefined,
+      anchor: position,
+      head: position,
+      absAnchor: anchor,
+      absHead: head,
+    };
+  }
+
+  // y-prosemirror's `_typeChanged`.
+  private typeChanged = (events: Y.YEvent<Y.XmlFragment>[], transaction: Y.Transaction) => {
+    const session = this.session;
+    if (this.muted || !session || events.length === 0) return;
+    const undoing = transaction.origin instanceof Y.UndoManager;
+    const undoSelection: RelativeSelection | undefined = undoing
+      ? (transaction.origin as Y.UndoManager).currStackItem?.meta.get(this)
+      : undefined;
+    const selection = undoSelection ?? this.beforeSelection;
+    const state = session.state;
+    // Historical absolute positions belong to the saved document.
+    const oldDoc = undoSelection ? undefined : state.doc;
+
+    Y.iterateDeletedStructs(transaction, transaction.deleteSet, (struct) => {
+      if (struct instanceof Y.Item && struct.content instanceof Y.ContentType) {
+        deleteMapping(this.mapping, struct.content.type);
+      }
+    });
+    transaction.changed.forEach((_, type) => deleteMapping(this.mapping, type));
+    transaction.changedParentTypes.forEach((_, type) => deleteMapping(this.mapping, type));
+
+    const tr = replaceChangedChildren(
+      state.tr.setMeta("addToHistory", false),
+      this.content(state.schema),
+    );
+    restoreRelativeSelection(tr, selection, this, oldDoc);
+    tr.setMeta(bindingKey, { remote: true });
+    this.muted = true;
+    try {
+      if (this.undoDispatch) this.undoDispatch(tr);
+      else session.transact(tr);
+    } finally {
+      this.muted = false;
+    }
+    this.notifyCarets();
+  };
+
+  // y-prosemirror's cursor plugin: the selection as relative positions in the field "cursor",
+  // and the latest selection per root field in "lastSelection".
+  private publish(state: EditorState) {
+    const awareness = this.awareness;
+    if (!awareness || !this.focused) return;
+    const current = awareness.getLocalState();
+    if (current === null) return;
+    const selection = this.relativeSelection(state);
+    const { anchor, head } = selection;
+    const cursor = current.cursor as CursorJSON | null | undefined;
+    if (cursor && cursor === this.published && sameSelection(cursor, { anchor, head })) return;
+    this.published = { anchor, head };
+    this.writeCursor(current, this.published, true, this.published);
+  }
+
+  private release() {
+    const awareness = this.awareness;
+    const current = awareness?.getLocalState();
+    if (!awareness || !current || this.published === null) return;
+    const cursor = current.cursor;
+    const field = this.field();
+    const ownsCursor = cursor === this.published;
+    const lastSelection = current.lastSelection as Record<string, unknown> | undefined;
+    const ownsEntry = field !== undefined && lastSelection?.[field] === this.publishedEntry;
+    if (ownsEntry) this.writeCursor(current, this.published, false, ownsCursor ? null : cursor);
+    else if (ownsCursor) awareness.setLocalStateField("cursor", null);
+    this.published = null;
+    this.publishedEntry = null;
+  }
+
+  private field() {
+    return this.type._item === null ? Y.findRootTypeKey(this.type) : undefined;
+  }
+
+  private writeCursor(
+    current: Record<string, unknown>,
+    selection: CursorJSON,
+    focused: boolean,
+    cursor: unknown,
+  ) {
+    const awareness = this.awareness!;
+    const field = this.field();
+    if (field === undefined) {
+      if (cursor !== current.cursor) awareness.setLocalStateField("cursor", cursor);
+      return;
+    }
+    this.publishedEntry = { ...selection, time: Date.now(), focused };
+    awareness.setLocalState({
+      ...current,
+      cursor,
+      lastSelection: {
+        ...(current.lastSelection as Record<string, unknown> | undefined),
+        [field]: this.publishedEntry,
+      },
+    });
+  }
+}
+
+function sameSelection(a: CursorJSON, b: CursorJSON) {
+  return (
+    Y.compareRelativePositions(
+      Y.createRelativePositionFromJSON(a.anchor),
+      Y.createRelativePositionFromJSON(b.anchor),
+    ) &&
+    Y.compareRelativePositions(
+      Y.createRelativePositionFromJSON(a.head),
+      Y.createRelativePositionFromJSON(b.head),
+    )
+  );
+}
+
+export type CollaborativeSessionConfig = Omit<SessionConfig, "doc" | "history">;
+
+// A session over the fragment: its document, the binding's plugin, and undo and redo from the
+// Y.UndoManager in place of prosemirror-history.
+export function collaborate(
+  config: CollaborativeSessionConfig,
+  fragment: Y.XmlFragment,
+  options?: BindingOptions,
+) {
+  const binding = new YBinding(fragment, options);
+  const session = new Session({
+    ...config,
+    doc: binding.initialDoc(config.schema),
+    history: false,
+    plugins: [...(config.plugins ?? []), binding.plugin],
+    commands: { ...config.commands, ...binding.commands },
+    keymap: { ...config.keymap, ...binding.keymap },
+  });
+  binding.attach(session);
+  return { session, binding };
+}
