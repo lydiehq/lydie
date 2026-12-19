@@ -140,7 +140,12 @@ Headless:
   (Notion's): Enter at the start of a toggle's non-empty line moves the whole toggle down below an
   empty toggle (a toggle heading below an empty paragraph), caret staying on the line; elsewhere in a closed toggle's line it starts the next toggle with the text after the
   caret (after a toggle heading, a paragraph), in an open one goes on inside it, in an empty
-  toggle turns it into text; Backspace at the line's start unwraps the toggle; Tab on blocks right
+  toggle turns it into text; Backspace at the line's start unwraps the toggle; across a callout's
+  edge (toggles included) Backspace and Delete join text to the line shown beside it, never two
+  callouts into one or text into a closed toggle's hidden blocks: an empty line after a callout
+  goes, a line after one joins its last visible line, the first line of a callout or quote after
+  one is lifted out, Delete before a toggle unwraps it (`callout-edges.ts`, in place of
+  ProseMirror's joinBackward/joinForward, which join the callout with the next one); Tab on blocks right
   after a toggle moves them into it, at the end, and opens it (a toggle nests; a list's first item
   goes in a list of its kind, joining one the toggle ends with; a later item still nests under the
   item above), Shift-Tab on blocks under a toggle's line moves them to just after it
@@ -414,7 +419,8 @@ commands, typed through the input-rule plugin), `extensions/paste-into-line.test
 toggle's, list item's, to-do's or quote's line, through `view.pasteHTML`, which runs the paste
 props), `extensions/indent-handler.test.ts` (Tab and
 Shift-Tab on a selected block of every kind never remove it), `extensions/toggle-indent.test.ts` (Tab into
-and Shift-Tab out of toggles, Notion's Enter-Backspace-Tab flow), `react/LydieEditor.test.tsx` (mount, update,
+and Shift-Tab out of toggles, Notion's Enter-Backspace-Tab flow), `extensions/callout-edges.test.ts`
+(Backspace and Delete across a callout's edge), `react/LydieEditor.test.tsx` (mount, update,
 controlled content, editable, Yjs, the drag handle after a drop and which block it is on, with
 stubbed block boxes and `posAtCoords`, its `+`), `react/block-handle.test.ts` (headless: what the
 `+` adds where, which blocks a selection drags), `extensions/columns.test.ts` (insert, drop beside, move out,
