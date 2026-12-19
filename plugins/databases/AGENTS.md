@@ -234,7 +234,10 @@ Obsidian and read by the file bridge) set nothing off.
 
 - Under the toolbar, only while the view has filters or personal changes: each filter as
   "Property · operator · value" (each part a picker, × removes), then a "+" that opens the Filter
-  menu. Choice and list operators follow the number of values ("is" ⇄ "is any of"). Or-groups or
+  menu. Choice and list operators follow the number of values ("is" ⇄ "is any of"). A relation's
+  value is picked from the related collection's pages (all of them, not only the ones the property
+  offers) and stored by id, as relation values are; the chip shows their titles
+  (`RelationFilterValue.tsx`, also the advanced builder's value). Or-groups or
   nested groups show as one "Advanced filter" chip that opens `FilterBuilder`.
 - Filters only. Sorting and grouping are set in Display and are not repeated as chips: the view
   shows them itself (the table header's arrow on a sorted column, with "Remove sort" in the
