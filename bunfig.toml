@@ -4,6 +4,8 @@ linker = "hoisted"
 # New releases wait three days before an install picks them, so a hijacked package is likely
 # pulled first. Versions already in bun.lock are unaffected.
 minimumReleaseAge = 259200
+# Bun's own types follow the Bun we run, which the delay does not hold back.
+minimumReleaseAgeExcludes = ["@types/bun", "bun-types"]
 
 [fmt]
 printWidth = 100

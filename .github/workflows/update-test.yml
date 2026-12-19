@@ -28,7 +28,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  BUN_VERSION: "1.4.4"
+  BUN_VERSION: "1.5.0"
 
 jobs:
   windows:
