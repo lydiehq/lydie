@@ -88,7 +88,29 @@ What the adapter had to learn, and the next one will too:
 - Attributes are not changed under marked text; those patches wait for the composition to end.
 - Markers and quote bars are views laid over the text for the blocks on screen.
 
+## Rune proof (`native/rune`)
+
+A Rust crate: one Rune `TextEdit` holding the document, the bundle in QuickJS (`rquickjs`) in the
+same process. Needs a Rust toolchain (rustup) and `bun run bundle` first. Keep the build out of the
+repository, it is several GB: `CARGO_TARGET_DIR=~/Library/Caches/plume-rune-target`.
+
+- `cargo test`: drives a headless Rune `Runtime` with keys, an input method and a remote change.
+- `cargo run -- --snap out.png`: a picture of the window without opening one. `cargo run` opens it.
+
+What this adapter had to learn:
+
+- Rune says that the text changed, not what changed: the adapter keeps the text it last agreed on
+  and reads the edit from the difference.
+- Only keys can be taken before Rune acts (`on_input_key`): Return, Backspace and Delete at a
+  block's edge, Tab and shortcuts go to the engine. Typed and input-method text is reported after.
+- Offsets are UTF-8 bytes in Rune and UTF-16 in the engine; a divider is an empty line there and
+  one object here.
+- Rune's lines know paragraph, bullet, numbered, quote, code, heading and rule. Checkboxes,
+  callouts, a second paragraph in a list item and nesting past three levels have no drawing yet.
+- After a patch the whole `TextEdit` is set again (`amend_text`, `set_marks`, `set_blocks`). Fine
+  for a proof, not for a long document.
+
 ## Not built yet
 
-The real adapters (the iOS one is a proof; web, Android and Rune have none), the Yjs binding, decorations (search, comments, other people's
+The real adapters (iOS and Rune have proofs; web and Android have none), the Yjs binding, decorations (search, comments, other people's
 carets), pasting HTML, folded callouts, undoing an input rule, editing inside tables.
