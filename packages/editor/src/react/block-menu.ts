@@ -1,11 +1,13 @@
+import { IMAGE_ALIGNS } from "@lydie/markdown/image-size";
 // What the block handle's menu offers for the block at a position: turn it into another kind,
-// duplicate it, move it, delete it (Notion's ⋮⋮ menu). Every action works on the block it was
+// align an image, duplicate it, move it, delete it (Notion's ⋮⋮ menu). Every action works on the block it was
 // opened for, wherever the selection is.
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 
 import { embedSource } from "../extensions/embed";
 import type { EmbedAttrs } from "../extensions/embed";
+import { imageAlignOf, setImageAlign } from "../extensions/image-align";
 import { canTurnRangeInto, TURN_INTO_OPTIONS, turnIntoTypeOf } from "../extensions/turn-into";
 import type { BlockMenuAction, BlockMenuItem } from "./context";
 
@@ -42,6 +44,7 @@ export function blockMenuFor(
   label: string;
   embed: string | null;
   turnInto: BlockMenuItem[];
+  align: BlockMenuItem[];
   actions: BlockMenuAction[];
 } | null {
   const { doc } = editor.state;
@@ -66,6 +69,27 @@ export function blockMenuFor(
       },
     });
   }
+
+  const align: BlockMenuItem[] = [];
+  // An embed is an image when its view draws one (the plugin that draws embeds knows).
+  const dom = node.type.name === "embed" ? editor.view.nodeDOM(pos) : null;
+  const picture =
+    node.type.name === "image" ||
+    (dom instanceof HTMLElement && dom.querySelector("[data-image-frame]") !== null);
+  const aligned = picture ? imageAlignOf(node) : undefined;
+  if (aligned)
+    for (const id of IMAGE_ALIGNS)
+      align.push({
+        id,
+        label: id === "left" ? "Left" : id === "center" ? "Center" : "Right",
+        isSelected: id === aligned,
+        onAction: () => {
+          if (id === aligned || !current(editor, target)) return;
+          const tr = editor.state.tr;
+          if (setImageAlign(tr, pos, id)) editor.view.dispatch(tr);
+          editor.commands.focus();
+        },
+      });
 
   const index = $pos.index();
   const actions: BlockMenuAction[] = [
@@ -125,7 +149,7 @@ export function blockMenuFor(
     TURN_INTO_OPTIONS.find((o) => o.id === kind)?.label ??
     NAMES[node.type.name] ??
     (node.type.name === "heading" ? `Heading ${String(node.attrs.level)}` : "Block");
-  return { label, embed, turnInto, actions };
+  return { label, embed, turnInto, align, actions };
 }
 
 // The block swaps places with its neighbour (the Notion shortcut's command, on this block).

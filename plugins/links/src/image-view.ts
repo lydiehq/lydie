@@ -33,7 +33,9 @@ export function imageNodeView(
   let cancel = () => {};
   const show = (next: ProseMirrorNode) => {
     const attrs = next.attrs as { src: string | null; alt: string | null; title: string | null };
-    const { alt, width } = splitImageAlt(attrs.alt);
+    const { alt, align, width } = splitImageAlt(attrs.alt);
+    if (align === "center" || align === "right") frame.dataset.align = align;
+    else delete frame.dataset.align;
     img.alt = alt;
     img.style.width = width === null ? "" : `${width}px`;
     if (attrs.title) img.title = attrs.title;

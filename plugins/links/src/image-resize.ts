@@ -6,15 +6,21 @@ export const MIN_IMAGE_WIDTH = 48;
 
 export type ImageEdge = "left" | "right";
 
-// An image is centred, so the edge under the pointer moves `dx` and the other one as far the
-// other way.
-export function draggedWidth(start: number, dx: number, max: number, edge: ImageEdge): number {
-  const grown = start + 2 * (edge === "left" ? -dx : dx);
+// The edge under the pointer moves `dx`. A centred image's other edge moves as far the other way;
+// a left or right one stays where its alignment holds it.
+export function draggedWidth(
+  start: number,
+  dx: number,
+  max: number,
+  edge: ImageEdge,
+  centred: boolean,
+): number {
+  const grown = start + (centred ? 2 : 1) * (edge === "left" ? -dx : dx);
   return Math.round(Math.min(Math.max(grown, MIN_IMAGE_WIDTH), Math.max(max, MIN_IMAGE_WIDTH)));
 }
 
 // The width the frame's parent leaves for it.
-function roomFor(frame: HTMLElement): number {
+export function roomFor(frame: HTMLElement): number {
   const parent = frame.parentElement;
   if (!parent) return Number.POSITIVE_INFINITY;
   const style = getComputedStyle(parent);
@@ -43,9 +49,10 @@ export function imageResizeGrips(
         if (!img) return null;
         const start = img.getBoundingClientRect().width;
         const before = img.style.width;
+        const centred = frame.dataset.align === "center";
         const max = roomFor(frame);
         return {
-          size: (dx) => draggedWidth(start, dx, max, edge),
+          size: (dx) => draggedWidth(start, dx, max, edge, centred),
           show: (width) => {
             img.style.width = `${width}px`;
           },

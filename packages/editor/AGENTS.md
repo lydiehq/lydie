@@ -170,8 +170,13 @@ Headless:
   `moveBlock("up" | "down")`, `activateBlock` (Notion's Mod-Enter), `insertColumns(count)` (2 to
   `MAX_COLUMNS` = 5 empty columns, in place of an empty paragraph or after the caret's top-level
   block; caret in the first).
-- `imageWidthOf(alias)`, `splitImageAlt(alt)`, `withImageWidth(alt, width)`: an image's width in
-  the file (`![[pic.png|300]]`, `![A cat|300](cat.png)`), from `@lydie/markdown/image-size`.
+- `imageWidthOf(alias)`, `readImageAlias`/`writeImageAlias`, `splitImageAlt`/`joinImageAlt`,
+  `withImageWidth(alt, width)`, `IMAGE_ALIGNS`, types `ImageAlign`, `ImageOptions`: an image's
+  width and alignment in the file (`![[pic.png|right|300]]`, `![A cat|right|300](cat.png)`), from
+  `@lydie/markdown/image-size`. `imageAlignOf(node)` (an `image`'s or embed's, "left" when the
+  file says none, undefined for other nodes) and `setImageAlign(tr, pos, align)`
+  (`extensions/image-align.ts`; left is written as nothing; an embed that holds its whole source
+  in `target` is split first).
 - Columns (`columns.ts`, transforms on a Transaction, see "Columns" below): `dropBeside(tr, source,
 target)`, `moveBlocks(tr, source, insert, how?)`, `canDropBeside(doc, source, target)`; the geometry
   (`column-layout.ts`, plain numbers): `sideHit(blocks, point)`, `columnShares(widths)` (from
@@ -262,11 +267,12 @@ React:
   hover; `@lydie/ui`'s `CodeBlockToolbar`; a native select and a "Copy" button otherwise),
   `renderBlockMenu(props: BlockMenuProps)` (a click on the drag handle, Notion's ⋮⋮ menu: the
   block is selected and the handle stays on it while the menu is open; `blockMenuFor(editor, pos)`
-  in `react/block-menu.ts` builds `{ label, embed, turnInto, actions }`: the kinds the block can
-  turn into, the current one `isSelected`, then duplicate, move up/down and delete, each acting on
+  in `react/block-menu.ts` builds `{ label, embed, turnInto, align, actions }`: the kinds the block can
+  turn into, the current one `isSelected`, an image's left/center/right (`align`: an `image`, or
+  an embed whose view draws `[data-image-frame]`; empty otherwise), then duplicate, move up/down and delete, each acting on
   the block it was opened for, and doing nothing when that block changed meanwhile; a table, an
   embed or a divider has no "Turn into"; `trigger` is the grip to anchor to; `@lydie/ui`'s
-  `BlockHandleMenu` draws it), `renderTableHandle(props: TableHandleProps)` (Tiptap's Table Node, `react/TableControls.tsx`:
+  `BlockHandleMenu` draws it, `align` as an "Align" submenu), `renderTableHandle(props: TableHandleProps)` (Tiptap's Table Node, `react/TableControls.tsx`:
   while editable, hovering a table shows a grip on the hovered column's top edge and row's left
   edge, drawn by this slot (`@lydie/ui`'s `TableHandleMenu`; a plain fallback otherwise) with
   `{ axis, actions: TableHandleAction[], onOpenChange }`; opening it selects the line and keeps

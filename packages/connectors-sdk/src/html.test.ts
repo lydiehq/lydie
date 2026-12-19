@@ -31,12 +31,17 @@ describe("share page HTML", () => {
     );
   });
 
-  test("an image keeps the width it was given, and the width is not its alt text", () => {
-    const html = renderMarkdown("![A cat|240](cat.png)\n\n![[pic.png|300]]\n\n![[wide.png]]\n", {
-      resolveAsset: (src) => `/files/${src}`,
-    });
-    expect(html).toContain('<img src="/files/cat.png" alt="A cat" width="240" loading="lazy">');
-    expect(html).toContain('<img src="/files/pic.png" alt="pic" width="300" loading="lazy">');
+  test("an image keeps the width and alignment it was given, and neither is its alt text", () => {
+    const html = renderMarkdown(
+      "![A cat|center|240](cat.png)\n\n![[pic.png|right|300]]\n\n![[wide.png]]\n",
+      { resolveAsset: (src) => `/files/${src}` },
+    );
+    expect(html).toContain(
+      '<img src="/files/cat.png" alt="A cat" width="240" data-align="center" loading="lazy">',
+    );
+    expect(html).toContain(
+      '<img src="/files/pic.png" alt="pic" width="300" data-align="right" loading="lazy">',
+    );
     expect(html).toContain('<img src="/files/wide.png" alt="wide" loading="lazy">');
   });
 

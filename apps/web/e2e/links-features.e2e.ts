@@ -458,7 +458,7 @@ describe("link preview and menu", () => {
     expect(await editor.locator("img").count()).toBe(1);
   });
 
-  test("dragging the grip on an image's edge sets its width, in the file too", async () => {
+  test("dragging the grip on an image's edge sets its width, and its toolbar aligns it, in the file too", async () => {
     const drawn = await page.evaluate(() => {
       const canvas = document.createElement("canvas");
       canvas.width = 400;
@@ -502,12 +502,11 @@ describe("link preview and menu", () => {
 
     // Past the pause that ends an undo step, so undoing the width leaves the upload.
     await page.waitForTimeout(1200);
-    // The image is centred, so both edges move: half the change under the pointer.
-    await drag(-75);
+    // The image is on the left, so only the edge under the pointer moves.
+    await drag(-150);
     expect(await width()).toBe(250);
     const column = (await editor.locator("[data-type=embed]").boundingBox())!;
-    const shrunk = (await picture.boundingBox())!;
-    expect(Math.abs(shrunk.x + shrunk.width / 2 - (column.x + column.width / 2))).toBeLessThan(1);
+    expect(Math.abs((await picture.boundingBox())!.x - column.x)).toBeLessThan(1);
     await until(async () => (await markdown()).includes("![[wide.png|250]]"), 5000, "saved");
     // The block stayed where it was: the drag resized it, it did not move or copy it.
     expect(await editor.locator("img").count()).toBe(1);
@@ -515,12 +514,28 @@ describe("link preview and menu", () => {
     await page.keyboard.press(`${MOD}+z`);
     await until(async () => (await width()) === 400, 3000, "undone");
 
-    await drag(-50);
+    await drag(-100);
     expect(await width()).toBe(300);
+    await picture.hover();
+    await page.getByTestId("image-toolbar").getByRole("button", { name: "Align right" }).click();
+    await until(
+      async () => {
+        const box = (await picture.boundingBox())!;
+        return Math.abs(box.x + box.width - (column.x + column.width)) < 1;
+      },
+      3000,
+      "on the right",
+    );
+    await until(
+      async () => (await markdown()).includes("![[wide.png|right|300]]"),
+      5000,
+      "aligned",
+    );
+
     await picture.hover();
     await grip.dblclick();
     await until(async () => (await width()) === 400, 3000, "its own size again");
-    await until(async () => (await markdown()).includes("![[wide.png]]"), 5000, "saved without");
+    await until(async () => (await markdown()).includes("![[wide.png|right]]"), 5000, "kept right");
   });
 
   test("a tall image is as wide as its file makes it, however tall that is", async () => {
@@ -576,7 +591,7 @@ describe("link preview and menu", () => {
     await page.mouse.down();
     for (let i = 1; i <= 5; i++) await page.mouse.move(x - 10 * i, y);
     await page.mouse.up();
-    expect(await width()).toBe(300);
+    expect(await width()).toBe(250);
     await until(
       async () =>
         await page.evaluate(async () => {
@@ -587,7 +602,7 @@ describe("link preview and menu", () => {
             limit: 5,
           });
           const [doc] = await host.backend.query("doc.get", { id: hits[0].id, includeBody: true });
-          return ((doc?.body?.markdown ?? "") as string).startsWith("![A cat|300](data:image/png");
+          return ((doc?.body?.markdown ?? "") as string).startsWith("![A cat|250](data:image/png");
         }),
       5000,
       "saved",

@@ -11,7 +11,8 @@ import {
   useQuery,
 } from "@lydie/plugin-api";
 import type { OpenMode } from "@lydie/plugin-api";
-import { imageWidthOf } from "@lydie/plugin-api/editor";
+import { readImageAlias, writeImageAlias } from "@lydie/plugin-api/editor";
+import type { ImageAlign } from "@lydie/plugin-api/editor";
 import { Button, buttonStyles } from "@lydie/plugin-api/ui";
 import { useEffect, useRef } from "react";
 
@@ -45,12 +46,14 @@ const imageHeights = new Map<string, number>();
 function ImageEmbed({
   target,
   sourceId,
+  align,
   width,
   onResize,
 }: {
   target: string;
   sourceId: string | null;
-  // From the embed's `|300`.
+  // From the embed's `|right|300`.
+  align: ImageAlign | null;
   width: number | null;
   onResize?: (width: number | null) => void;
 }) {
@@ -85,7 +88,11 @@ function ImageEmbed({
     );
   }
   return (
-    <span ref={frame} data-image-frame="">
+    <span
+      ref={frame}
+      data-image-frame=""
+      data-align={align === "center" || align === "right" ? align : undefined}
+    >
       <img
         src={src}
         alt={target}
@@ -121,21 +128,24 @@ export function EmbedBlock({
   const surely = fileName !== null && surelyFile(fileName);
   const asPage = !image && !(fileName && (file.attachment || file.isLoading || surely));
   const resolved = useResolved(asPage ? link.target : null, sourceId ?? null);
-  if (image)
+  if (image) {
+    const options = readImageAlias(link.alias);
     return (
       <ImageEmbed
         target={link.target}
         sourceId={sourceId ?? null}
-        width={imageWidthOf(link.alias)}
+        align={options.align}
+        width={options.width}
         onResize={
           onTargetChange &&
-          ((width) =>
-            onTargetChange(
-              `${formatWikiTarget(link)}${width === null ? "" : `|${Math.round(width)}`}`,
-            ))
+          ((width) => {
+            const alias = writeImageAlias({ ...options, width });
+            onTargetChange(`${formatWikiTarget(link)}${alias === null ? "" : `|${alias}`}`);
+          })
         }
       />
     );
+  }
   if (file.attachment)
     return (
       <FileEmbed

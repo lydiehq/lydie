@@ -1356,16 +1356,35 @@ active. */
     border-radius: 8px;
   }
 
-  /* An image and the grips that resize it, centred in its column as Notion's. The frame is as
-     wide as the image, so the grips sit on the image's own edges. */
+  /* Share pages: the `data-align` @lydie/connectors-sdk's HTML gives a centred or right image. */
+  img[data-align] {
+    display: block;
+    margin-inline: auto;
+  }
+
+  img[data-align="right"] {
+    margin-right: 0;
+  }
+
+  /* An image and the grips that resize it, on the left of its column as Obsidian shows it, or
+     where its `data-align` says. The frame is as wide as the image, so the grips sit on the
+     image's own edges. */
   [data-image-frame] {
     position: relative;
     display: block;
     width: fit-content;
     max-width: 100%;
-    margin-inline: auto;
+    margin-inline: 0 auto;
     line-height: 0;
     border-radius: 8px;
+
+    &[data-align="center"] {
+      margin-inline: auto;
+    }
+
+    &[data-align="right"] {
+      margin-inline: auto 0;
+    }
 
     img {
       display: block;
