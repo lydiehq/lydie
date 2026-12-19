@@ -1,6 +1,6 @@
 import { tableColumnWidths } from "@lydie/markdown/table-widths";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import type { EditorState, Transaction } from "@tiptap/pm/state";
+import type { EditorState, Selection, Transaction } from "@tiptap/pm/state";
 import {
   addColumn,
   addRow,
@@ -17,6 +17,10 @@ import type { TableRect } from "@tiptap/pm/tables";
 // than by the selection, so the table handles can act on the row or column under the pointer.
 // Markdown pins the shape: the first row is always the header (it is what `| --- |` follows), so
 // nothing here moves a row into or out of it, and a column's alignment is its cells' `align`.
+
+// A selected table: prosemirror-tables turns a NodeSelection of a table into all of its cells.
+export const wholeTable = (selection: Selection): selection is CellSelection =>
+  selection instanceof CellSelection && selection.isRowSelection() && selection.isColSelection();
 
 export type TableAxis = "row" | "column";
 export type TableAlign = "left" | "center" | "right";

@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it } from "bun:test";
 
 import { Editor } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
-import { NodeSelection } from "@tiptap/pm/state";
 
+import { dragBlocks } from "./block-drag";
 import { createLydieExtensions } from "./index";
 
 let editor: Editor | undefined;
@@ -73,9 +73,8 @@ function find(target: Editor, value: string, type: "paragraph" | "listItem" = "p
 // Drags the block at `pos` and lets go at `x`, on `row` a `part` of the way down it.
 function drop(target: Editor, pos: number, x: number, row: number, part: number) {
   const { view } = target;
-  view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)));
-  const slice = view.state.selection.content();
-  view.dragging = { slice, move: true };
+  dragBlocks(view, { from: pos, to: pos + view.state.doc.nodeAt(pos)!.nodeSize });
+  const { slice } = view.dragging!;
   // happy-dom's DragEvent drops the coordinates; handleDrop reads only these.
   const event = new MouseEvent("drop", { clientX: x, clientY: (row + part) * ROW }) as DragEvent;
   view.someProp("handleDrop", (f) => f(view, event, slice, true));

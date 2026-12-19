@@ -286,6 +286,25 @@ describe("block editing", () => {
     expect(blocks(target)[0]?.content).toEqual([item("b"), item("a")]);
   });
 
+  // A selected table is all of its cells (prosemirror-tables), whose from/to are the last cell's
+  // content: the keys moved and copied that paragraph inside the cell.
+  it("moves and duplicates a selected table as one block", () => {
+    const cell = (value: string): JSONContent => ({ type: "tableCell", content: [p(value)] });
+    const table: JSONContent = {
+      type: "table",
+      content: [{ type: "tableRow", content: [cell("a"), cell("b")] }],
+    };
+    const target = createEditor(doc(p("one"), table, p("two")));
+    const [one, moved, two] = blocks(target);
+    target.commands.setTextSelection(posOf(target, "b"));
+    press(target, "Escape");
+    press(target, "Mod-Shift-ArrowDown");
+    expect(blocks(target).slice(0, 3)).toEqual([one!, two!, moved!]);
+    press(target, "Mod-Shift-ArrowUp");
+    press(target, "Mod-d");
+    expect(blocks(target).slice(0, 4)).toEqual([one!, moved!, moved!, two!]);
+  });
+
   it("Mod-Alt-t closes every foldable callout when one is open, else opens them all", () => {
     const callout = (fold: string | null): JSONContent => ({
       type: "callout",
@@ -332,6 +351,15 @@ describe("Escape", () => {
     expect(selection).toBeInstanceOf(NodeSelection);
     expect((selection as NodeSelection).node.type.name).toBe("bulletList");
     // Already selected: the key goes on to the host.
+    expect(press(target, "Escape")).toBe(false);
+  });
+
+  it("lets a selected table's Escape go on to the host", () => {
+    const cell: JSONContent = { type: "tableCell", content: [p("a")] };
+    const table: JSONContent = { type: "table", content: [{ type: "tableRow", content: [cell] }] };
+    const target = createEditor(doc(table, p()));
+    target.commands.setTextSelection(posOf(target, "a"));
+    expect(press(target, "Escape")).toBe(true);
     expect(press(target, "Escape")).toBe(false);
   });
 

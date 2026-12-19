@@ -14,9 +14,11 @@ import { Fragment } from "@tiptap/pm/model";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import type { EditorState, Selection } from "@tiptap/pm/state";
+import { CellSelection } from "@tiptap/pm/tables";
 
 import { BlockSelection } from "./block-selection";
 import type { CalloutAttrs } from "./callout";
+import { wholeTable } from "./table-tools";
 import { isToggle } from "./turn-into";
 import type { WikiLinkAttrs } from "./wiki-link";
 import { insertSubPageLink, linkContent, trackPosition } from "./wiki-link-suggestion";
@@ -56,6 +58,10 @@ export function blockRangeOf(state: EditorState): { from: number; to: number } |
   const { selection } = state;
   if (selection instanceof NodeSelection && selection.node.isBlock) {
     return { from: selection.from, to: selection.to };
+  }
+  if (wholeTable(selection)) {
+    const $cell = selection.$anchorCell;
+    return { from: $cell.before($cell.depth - 1), to: $cell.after($cell.depth - 1) };
   }
   const range = selection.$from.blockRange(selection.$to);
   if (!range) return null;
@@ -127,6 +133,13 @@ function pendingPageAt(editor: Editor, start: number) {
 // The selection moved along with the blocks it is in.
 function shifted(selection: Selection, doc: ProseMirrorNode, shift: number): Selection {
   if (selection instanceof NodeSelection) return NodeSelection.create(doc, selection.from + shift);
+  if (selection instanceof CellSelection) {
+    return CellSelection.create(
+      doc,
+      selection.$anchorCell.pos + shift,
+      selection.$headCell.pos + shift,
+    );
+  }
   if (selection instanceof BlockSelection) {
     return BlockSelection.create(
       doc,
@@ -398,6 +411,7 @@ export const EscapeSelectsBlock = Extension.create({
         const { selection } = editor.state;
         // Already a top-level block (or everything) selected: let the host have it.
         if (selection.$from.depth === 0 || selection instanceof BlockSelection) return false;
+        if (wholeTable(selection) && selection.$anchorCell.depth === 2) return false;
         const pos = selection.$from.before(1);
         editor.view.dispatch(
           editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, pos)),
