@@ -1,0 +1,51 @@
+# AGENTS.md - @lydie/plume-web
+
+Plume on the web. A Plume preset (keymap, named commands, input rules, block definitions) runs
+inside `prosemirror-view`, so the web and the native editors behave the same from one
+definition. No text model, no view protocol: ProseMirror's own view does the drawing and the
+DOM input. Licence: MIT.
+
+## May depend on
+
+`@lydie/plume`; ProseMirror's `-model`, `-state`, `-transform`, `-history`, and `prosemirror-view`
+as a peer. Never `prosemirror-keymap`, `-inputrules` or TipTap: the preset is the definition.
+`@lydie/markdown` is for tests and the demo.
+
+## Public API (`src/index.ts`)
+
+- `plumePlugins(preset, { mac? })`: the preset as ProseMirror plugins. Keys go by Plume's names
+  (`keyNames(event, mac)`, tried in prosemirror-keymap's order; `event.code` for letters and
+  digits when a modifier is down, except AltGr off a Mac). Input rules run once the text is in
+  the document (`handleTextInput` inserts, then the rules run), never during a composition, and
+  on `compositionend` once prosemirror-view has read the composed text. Backspace right after a
+  rule takes it back. Plain-text paste is the Session's (one paragraph per line).
+- `runCommand(view, name, args)`, `canRun(state, name, args)`: the preset's named commands.
+- `formatState(state, preset)`: what the Session's `Update.format` reports, for toolbars.
+- `createEditor(element, { schema, doc?, preset, plugins?, history?, mac?, nodeViews?, props? })`:
+  an `EditorView` with those plugins and prosemirror-history; `{ view, destroy, command, format }`.
+- `plainViews(schema, preset)`: plain DOM for node and mark types without `toDOM` (Plume's schemas
+  are headless). `createEditor` puts them under the `nodeViews` given.
+
+## Rules
+
+- `src/mirror.ts` copies what the Session does privately (input rules, rule undo, plain paste,
+  format). Change it only together with `@lydie/plume/src/session.ts`, or better, replace it with
+  imports once Plume exports them.
+- Behaviour belongs in the preset, not here. A difference from the Session is a bug in one of
+  them or a script with `differs` in the conformance test, saying why.
+
+## Tests
+
+`src/conformance.test.ts`: scripts of what a person does (type, compose, press a key, run a
+command, select, paste) run through a Plume `Session` and through this package in happy-dom with
+`standardPreset` and `lydiePreset`; after every step the documents, selections and format states
+must be equal. Typing is `someProp("handleTextInput")` with prosemirror-view's own default
+transaction (`readDOMChange`'s inside a textblock, `keypress`'s across blocks); keys are real
+`keydown` events as a US Mac keyboard sends them; a key nothing handled gets the browser's
+deletion as prosemirror-view reads it back. This proves the plugins and the preset, not the
+browser's DOM editing, IME or selection. `test/setup.ts` registers happy-dom.
+
+## Demo
+
+`bun run demo` serves `demo/` on http://localhost:4321: the sample document in Lydie's preset,
+with a toolbar and a panel driven by `formatState`. `window.plume` is the editor.

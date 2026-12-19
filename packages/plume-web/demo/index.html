@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Plume on the web</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header>
+      <strong>Plume on the web</strong>
+      <span class="muted"
+        >The phone's preset (keys, commands, input rules) inside prosemirror-view.</span
+      >
+    </header>
+    <main>
+      <section class="page">
+        <div id="toolbar" class="toolbar"></div>
+        <div id="editor" class="editor"></div>
+      </section>
+      <aside>
+        <h2>Format state</h2>
+        <pre id="format"></pre>
+      </aside>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

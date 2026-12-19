@@ -1,0 +1,213 @@
+:root {
+  color-scheme: light dark;
+  --ink: light-dark(#1c1b1a, #ecebe9);
+  --soft: light-dark(#6f6e69, #a09f9a);
+  --line: light-dark(#e6e4df, #34332f);
+  --paper: light-dark(#ffffff, #1e1d1b);
+  --desk: light-dark(#f7f6f3, #161514);
+  --accent: light-dark(#3b6fd4, #7aa2f7);
+  font:
+    15px/1.6 ui-sans-serif,
+    system-ui,
+    sans-serif;
+  color: var(--ink);
+  background: var(--desk);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+header {
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+.muted {
+  color: var(--soft);
+  font-size: 13px;
+}
+main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+}
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--paper);
+  border-right: 1px solid var(--line);
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--line);
+}
+button {
+  font: inherit;
+  font-size: 13px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+button:hover {
+  background: var(--desk);
+}
+button.active {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.editor {
+  flex: 1;
+  overflow: auto;
+  padding: 28px max(24px, calc(50% - 340px));
+}
+
+.ProseMirror {
+  outline: none;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  font-variant-ligatures: none;
+}
+.ProseMirror p {
+  margin: 6px 0;
+}
+.ProseMirror h1,
+.ProseMirror h2,
+.ProseMirror h3 {
+  font-weight: 650;
+  line-height: 1.25;
+  margin: 18px 0 6px;
+}
+.ProseMirror h1 {
+  font-size: 30px;
+}
+.ProseMirror h2 {
+  font-size: 23px;
+}
+.ProseMirror h3 {
+  font-size: 19px;
+}
+.ProseMirror ul,
+.ProseMirror ol {
+  padding-left: 24px;
+  margin: 4px 0;
+}
+.ProseMirror li > p {
+  margin: 2px 0;
+}
+.ProseMirror ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 4px;
+}
+.ProseMirror li[data-type="taskItem"] {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.ProseMirror li[data-type="taskItem"] > div {
+  flex: 1;
+}
+.ProseMirror li[data-checked="true"] > div {
+  color: var(--soft);
+  text-decoration: line-through;
+}
+.ProseMirror blockquote {
+  margin: 6px 0;
+  padding-left: 14px;
+  border-left: 3px solid var(--line);
+}
+.ProseMirror [data-type="callout"] {
+  background: light-dark(#eaf6ee, #1f2e25);
+  border-radius: 6px;
+  padding: 2px 12px;
+}
+.ProseMirror pre {
+  font:
+    13px/1.55 ui-monospace,
+    monospace;
+  background: var(--desk);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.ProseMirror hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 12px 0;
+}
+.ProseMirror hr.ProseMirror-selectednode,
+.ProseMirror .ProseMirror-selectednode {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.ProseMirror code {
+  font:
+    0.9em ui-monospace,
+    monospace;
+}
+.ProseMirror :not(pre) > code {
+  background: var(--desk);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 3px;
+}
+.ProseMirror mark {
+  background: light-dark(#fdeaa7, #6b5a1c);
+  color: inherit;
+  border-radius: 2px;
+}
+.plume-atom {
+  display: inline-block;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--desk);
+  border: 1px solid var(--line);
+  font-size: 0.92em;
+  color: var(--accent);
+}
+
+aside {
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 16px;
+}
+aside h2 {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--soft);
+  margin: 0 0 6px;
+}
+#format {
+  margin: 0;
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+}
+@media (max-width: 860px) {
+  main {
+    grid-template-columns: 1fr;
+  }
+  aside {
+    display: none;
+  }
+}
