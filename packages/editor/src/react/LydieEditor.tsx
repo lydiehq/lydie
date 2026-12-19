@@ -457,6 +457,13 @@ function BlockDragHandle({
           item.onAction();
         },
       })),
+      align: model.align.map((item) => ({
+        ...item,
+        onAction: () => {
+          close();
+          item.onAction();
+        },
+      })),
       actions: model.actions.map((action) => ({
         ...action,
         onAction: () => {

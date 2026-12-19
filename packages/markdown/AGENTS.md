@@ -46,9 +46,12 @@ normalizeForMarkdown(doc): Node                  // what the doc reads back as a
 plainText(node): string
 columnShares(widths): number[]                   // each column's share of its row (percent; null widths share the rest);
                                                  // also `@lydie/markdown/columns`, without the parser (the editor's import)
-imageWidthOf(alias): number | null               // an image's width in the file, as Obsidian writes it: the embed's
-splitImageAlt(alt): { alt, width }               // alias (`![[pic.png|300]]`) or the end of the alt text
-withImageWidth(alt, width | null): string        // (`![A cat|300](cat.png)`); `300x200` is read for its width.
+imageWidthOf(alias): number | null               // an image's width and alignment in the file, as Obsidian
+readImageAlias(alias), writeImageAlias(options)  // writes them: the embed's alias (`![[pic.png|right|300]]`)
+splitImageAlt(alt), joinImageAlt(options)        // or the end of the alt text (`![A cat|right|300](cat.png)`),
+withImageWidth(alt, width | null): string        // as ImageOptions { alt, align, width }; `300x200` is read for
+IMAGE_ALIGNS, ImageAlign, ImageOptions           // its width, the word before it (left, center, right: what
+                                                 // Obsidian's CSS snippets read) for the alignment, null: left.
                                                  // Also `@lydie/markdown/image-size`, without the parser
 tableColumnWidths(table): (number | null)[]      // a table's column widths (px) from its cells' `colwidth`, written
 MAX_TABLE_COLUMN_WIDTH                           // `:::table{widths="160 auto"}` around the table (SPEC.md).

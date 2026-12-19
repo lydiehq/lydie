@@ -1,7 +1,8 @@
 import {
   columnShares,
-  imageWidthOf,
+  type ImageAlign,
   parse,
+  readImageAlias,
   splitImageAlt,
   tableColumnWidths,
 } from "@lydie/markdown";
@@ -61,6 +62,10 @@ const attr = (name: string, value: string | number | null | undefined) =>
   value === null || value === undefined || value === ""
     ? ""
     : ` ${name}="${escapeHtml(String(value))}"`;
+
+// Left is where an image sits anyway; editor-content.css draws the other two.
+const alignAttr = (align: ImageAlign | null) =>
+  align === "center" || align === "right" ? attr("data-align", align) : "";
 
 export function renderMarkdown(markdown: string, options: RenderOptions = {}): string {
   return blocks(parse(markdown).doc, options);
@@ -200,9 +205,9 @@ function render(node: Node, options: RenderOptions): string {
       return "<br>";
     case "image": {
       const src = assetUrl(str(a.src, ""), options, true);
-      const { alt, width } = splitImageAlt(a.alt as string | null);
+      const { alt, align, width } = splitImageAlt(a.alt as string | null);
       if (!src) return escapeHtml(alt);
-      return `<img${attr("src", src)}${attr("alt", alt)}${attr("title", a.title as string | null)}${attr("width", width === null ? null : String(width))} loading="lazy">`;
+      return `<img${attr("src", src)}${attr("alt", alt)}${attr("title", a.title as string | null)}${attr("width", width === null ? null : String(width))}${alignAttr(align)} loading="lazy">`;
     }
     case "table":
       // In the editor's wrapper (TipTap's), which editor-content.css scrolls across the page.
@@ -254,9 +259,9 @@ function render(node: Node, options: RenderOptions): string {
       if (asset !== undefined) {
         const src = asset === null ? null : safeUrl(asset, true);
         if (!src) return "";
-        const imageWidth = imageWidthOf(a.alias as string | null);
+        const { align, width } = readImageAlias(a.alias as string | null);
         return /\.(png|jpe?g|gif|webp|avif|svg|heic)$/i.test(target)
-          ? `<p><img${attr("src", imageSrc(src, options))}${attr("alt", target.replace(/\.[^.]+$/, ""))}${attr("width", imageWidth === null ? null : String(imageWidth))} loading="lazy"></p>`
+          ? `<p><img${attr("src", imageSrc(src, options))}${attr("alt", target.replace(/\.[^.]+$/, ""))}${attr("width", width === null ? null : String(width))}${alignAttr(align)} loading="lazy"></p>`
           : `<p><a${attr("href", src)}>${escapeHtml(target)}</a></p>`;
       }
       const resolved = options.resolveLink?.(target);

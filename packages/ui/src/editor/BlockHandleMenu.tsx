@@ -3,6 +3,9 @@ import { Menu as AriaMenu, Popover as AriaPopover, SubmenuTrigger } from "react-
 
 import { Menu, MenuItem, MenuSeparator } from "../components/Menu";
 import {
+  AlignCenterRegular,
+  AlignLeftRegular,
+  AlignRightRegular,
   ArrowUpRegular,
   CheckRegular,
   Copy2Regular,
@@ -30,9 +33,17 @@ type Props = {
   trigger: HTMLElement;
   label: string;
   turnInto: BlockHandleMenuItem[];
+  // An image's alignments, ids "left" | "center" | "right"; empty for other blocks.
+  align?: BlockHandleMenuItem[];
   actions: BlockHandleMenuAction[];
   onClose: () => void;
 };
+
+function AlignIcon({ id }: { id: string }) {
+  if (id === "center") return <AlignCenterRegular />;
+  if (id === "right") return <AlignRightRegular />;
+  return <AlignLeftRegular />;
+}
 
 function ActionIcon({ icon }: { icon: BlockHandleMenuAction["icon"] }) {
   switch (icon) {
@@ -47,8 +58,9 @@ function ActionIcon({ icon }: { icon: BlockHandleMenuAction["icon"] }) {
   }
 }
 
-// The block handle's menu (Notion's ⋮⋮): "Turn into" as a submenu, then what the block can do.
-export function BlockHandleMenu({ trigger, label, turnInto, actions, onClose }: Props) {
+// The block handle's menu (Notion's ⋮⋮): "Turn into" and an image's "Align" as submenus, then
+// what the block can do.
+export function BlockHandleMenu({ trigger, label, turnInto, align = [], actions, onClose }: Props) {
   const triggerRef = { current: trigger };
   const destructive = actions.filter((a) => a.destructive);
   const rest = actions.filter((a) => !a.destructive);
@@ -93,6 +105,33 @@ export function BlockHandleMenu({ trigger, label, turnInto, actions, onClose }: 
                   key={option.id}
                   id={option.id}
                   textValue={option.label}
+                  onAction={option.onAction}
+                >
+                  <span className="flex-1">{option.label}</span>
+                  {option.isSelected && (
+                    <CheckRegular aria-label="Current" className="ml-4 size-4 text-gray-700" />
+                  )}
+                </MenuItem>
+              ))}
+            </Menu>
+          </SubmenuTrigger>
+        )}
+        {align.length > 0 && (
+          <SubmenuTrigger>
+            <MenuItem
+              id="align"
+              textValue="Align"
+              icon={<AlignIcon id={align.find((a) => a.isSelected)?.id ?? "left"} />}
+            >
+              Align
+            </MenuItem>
+            <Menu placement="right top" popoverClassName="min-w-[160px]" aria-label="Align">
+              {align.map((option) => (
+                <MenuItem
+                  key={option.id}
+                  id={option.id}
+                  textValue={option.label}
+                  icon={<AlignIcon id={option.id} />}
                   onAction={option.onAction}
                 >
                   <span className="flex-1">{option.label}</span>

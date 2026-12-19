@@ -1,9 +1,9 @@
 import { attachmentIdIn, slugify } from "@lydie/contract";
 import {
   extract,
-  imageWidthOf,
   type LinkRef,
   parse,
+  readImageAlias,
   type Span,
   splitImageAlt,
 } from "@lydie/markdown";
@@ -249,13 +249,13 @@ function rewriteLink(link: LinkRef, source: string, options: MarkdownOptions): s
   const isAsset = attachment || (link.kind !== "wikilink" && looksLikeFile(link.target));
   if (isAsset) {
     const url = options.assetUrl(link.target);
-    // A width (`![[pic.png|300]]`, `![A cat|300](cat.png)`) is Lydie's and Obsidian's syntax:
-    // elsewhere it would be read as the alt text.
+    // A width and an alignment (`![[pic.png|right|300]]`, `![A cat|right|300](cat.png)`) are
+    // Lydie's and Obsidian's syntax: elsewhere they would be read as the alt text.
     const alias =
       link.kind === "image"
         ? splitImageAlt(link.alias).alt || null
-        : link.kind === "embed" && imageWidthOf(link.alias) !== null
-          ? null
+        : link.kind === "embed"
+          ? readImageAlias(link.alias).alt || null
           : link.alias;
     const alt = alias ?? link.target.split("/").pop()!.replace(FILE_EXTENSION, "");
     if (!url) return link.kind === "markdown" ? escapeLinkText(alt) : "";

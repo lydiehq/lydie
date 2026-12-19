@@ -95,7 +95,7 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   (Select and Menu open in it; the same motion on HoverCard: fades and
   scales from 97 % at the trigger, 150 ms both ways on `ease-out-strong`),
   FloatingCard (non-modal card anchored to a rect: hover previews, inline editors; placement
-  bottom/top/right, `data-placed` once positioned for gliding between anchors), HoverCard +
+  bottom/top/right, or inside (in its top right corner: a picture's toolbar), `data-placed` once positioned for gliding between anchors), HoverCard +
   `useHoverCard` (React Aria's preview trigger, hover part only: opens after a rest, stays open
   while the pointer moves onto the card, swaps at once between triggers, a press or Escape closes
   it; the rest starts only once the pointer really moves on the trigger, so a trigger that scrolls
@@ -285,7 +285,8 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
   sections split by separators; fills `@lydie/editor`'s `renderTableHandle`; type
   TableHandleMenuAction), BlockHandleMenu (the block handle's menu, anchored to its `trigger`:
   "Turn into" as a submenu with the current kind checked, then the actions with their shortcuts
-  (formatted by the host), a destructive one after a separator; fills `@lydie/editor`'s
+  (formatted by the host), a destructive one after a separator; an image's `align` items as an
+  "Align" submenu; fills `@lydie/editor`'s
   `renderBlockMenu`; types BlockHandleMenuItem/Action); types EditorToolbarAction/Item, BlockTypeOption,
   CommandListItem.
 - **Icons**: v1's document icons, drawn in CSS (spans, so they sit inline): DocumentThumbnailIcon
@@ -331,7 +332,8 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
   `--doc-rem` (the document's 1rem, on `:root` and `.editor-content`), and the column is 43 of them (the line width setting sets other multiples, or 100%);
   the font setting (`data-editor-font` on `<html>`: `serif`, Source Serif 4, or `mono`, IBM Plex Mono, both self-hosted in `index.css`) sets `--editor-font` for the text, headings and page title, code keeps `--font-mono`;
   gutters and editor chrome stay in rem, and node views use `em` for what should follow; semibold headings and bold, markers as strong as the text and inside the text column,
-  links as Notion's: the text's colour (a web link's a step lighter, a page link's in medium weight) over a thin grey underline, except inside embeds, inline code as a bordered chip; proportional
+  images on the left of their column, centred or on the right by `data-align` (on the editor's
+  `[data-image-frame]`, on a share page's `<img>`), links as Notion's: the text's colour (a web link's a step lighter, a page link's in medium weight) over a thin grey underline, except inside embeds, inline code as a bordered chip; proportional
   figures, since Inter's tabular ones widen hyphens and commas), including v2 node types, tables (a rounded card: `separate` borders, hairline rules, tinted header row, the
   text column wide; cells wrap, and a table that still does not fit scrolls sideways inside the
   column, clipped at its edges) with their hover "+" bars, collection embeds

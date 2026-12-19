@@ -180,7 +180,10 @@ inline images and one-paragraph cells: LYD-156):
   its own by `normalizeForMarkdown`, so `save`/`serialize` write `![alt](src)` on its own line;
   reconcile's steps keep the editor's positions (blocks are compared normalised).
 - `embed` has `target, heading, blockId, alias` (same as `wikiLink`); `alias` holds the `|…` part,
-  which for images is the size (`300`, `100x200`). An editor that keeps only `target` drops the rest
+  which for images is the size (`300`, `100x200`), after an alignment word if there is one
+  (`right|300`, `center`: `left`, `center` or `right`, which Obsidian's CSS snippets read and
+  Obsidian itself ignores). A Markdown image's alt text ends the same way (`A cat|right|300`).
+  `image-size.ts` reads and writes both. An editor that keeps only `target` drops the rest
   on the next save of that block.
 - `tableHeader`/`tableCell` contain exactly one `paragraph` and carry `align` (`null`, `left`,
   `center`, `right`) and `colwidth` (`null` or `[px]`, see "Table column widths"); `colspan` and

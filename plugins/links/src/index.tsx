@@ -3,6 +3,7 @@ import { definePlugin } from "@lydie/plugin-api";
 import { EmbedBlock } from "./Embed.tsx";
 import { LinkInteractions } from "./extension.ts";
 import { attachmentImages } from "./image-view.ts";
+import { ImageToolbar } from "./ImageToolbar.tsx";
 import { LinkLayer } from "./LinkLayer.tsx";
 import { ReadPreview } from "./ReadPreview.tsx";
 
@@ -18,6 +19,7 @@ export const linksPlugin = definePlugin({
       extensions: () => [LinkInteractions, attachmentImages(ctx.app.backend.attachments)],
       overlay: LinkLayer,
     });
+    ctx.editor.register({ overlay: ImageToolbar });
     ctx.links.register({
       id: "embed",
       kind: "embed",

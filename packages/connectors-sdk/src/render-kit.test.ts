@@ -92,8 +92,9 @@ describe("site Markdown", () => {
     expect(fromSiteMarkdown(edited, rewrites)).toBe(edited);
   });
 
-  test("an image's width stays out of its alt text, and a pull brings it back", () => {
-    const markdown = "![[pic.png|300]]\n\n![A cat|240](cat.png)\n\n![[named.png|A dog]]\n";
+  test("an image's width and alignment stay out of its alt text, and a pull brings them back", () => {
+    const markdown =
+      "![[pic.png|right|300]]\n\n![A cat|center|240](cat.png)\n\n![[named.png|A dog]]\n";
     const { text, rewrites } = toSiteMarkdown(markdown, {
       ...helpers,
       assetUrl: (src) => `/files/${src}`,

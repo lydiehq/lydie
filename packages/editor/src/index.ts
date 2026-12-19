@@ -17,7 +17,16 @@ export { Callout, calloutLabel, parseFold } from "./extensions/callout";
 export { changedRanges, changedTextblocks } from "./extensions/changed-ranges";
 export type { CalloutAttrs, CalloutFold } from "./extensions/callout";
 export { columnShares, resizeColumns, sideHit } from "./extensions/column-layout";
-export { imageWidthOf, splitImageAlt, withImageWidth } from "@lydie/markdown/image-size";
+export {
+  IMAGE_ALIGNS,
+  imageWidthOf,
+  joinImageAlt,
+  readImageAlias,
+  splitImageAlt,
+  withImageWidth,
+  writeImageAlias,
+} from "@lydie/markdown/image-size";
+export type { ImageAlign, ImageOptions } from "@lydie/markdown/image-size";
 export type { Box, LayoutBlock, Side, SideHit } from "./extensions/column-layout";
 export { columnsStacked, setColumnsStacked, STACK_BELOW_REM } from "./extensions/column-resize";
 export {
@@ -108,6 +117,7 @@ export { defaultSlashItems } from "./slash-items";
 // React
 export { LydieEditor } from "./react/LydieEditor";
 export { blockMenuFor } from "./react/block-menu";
+export { imageAlignOf, setImageAlign } from "./extensions/image-align";
 export type { DragHandleBlock, LydieEditorProps } from "./react/LydieEditor";
 export type {
   BlockMenuAction,

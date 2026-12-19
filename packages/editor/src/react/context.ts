@@ -79,6 +79,9 @@ export type BlockMenuProps = {
   // An embed's target (the text between `![[` and `]]`), so the host can name what it shows.
   embed: string | null;
   turnInto: BlockMenuItem[];
+  // An image's left, center and right (ids are the alignments), the current one selected; empty
+  // for any other block.
+  align: BlockMenuItem[];
   actions: BlockMenuAction[];
   onClose: () => void;
 };
