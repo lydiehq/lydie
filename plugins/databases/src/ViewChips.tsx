@@ -36,6 +36,7 @@ import { defaultCondition, defaultValue, needsValue, toRoot } from "./filter-mod
 import { samePopover, useFilterUi } from "./filter-ui.tsx";
 import type { FilterPopover } from "./filter-ui.tsx";
 import { FilterBuilder, ValueInput } from "./FilterBuilder.tsx";
+import { relationLabel, RelationPicker, usePageTitles } from "./RelationFilterValue.tsx";
 import { MenuButtonItem, PanelSection, PopoverButton } from "./ui.tsx";
 
 // A pill of segments ("Label | value | ×"), each its own control, with hairlines between them.
@@ -144,6 +145,12 @@ function FilterChipItem({ chip: c }: { chip: FilterChip }) {
       onOpenChange: (open: boolean) => (open ? ui.show(popover) : ui.hide(popover)),
     };
   };
+  const relationIds = property?.type === "relation" ? valuesOf(c.condition) : [];
+  const titles = usePageTitles(relationIds);
+  const valueText =
+    property?.type === "relation" && c.valueLabel !== null
+      ? relationLabel(relationIds, titles)
+      : c.valueLabel;
   return (
     <div className={chip} data-testid="filter-chip">
       <PopoverButton
@@ -201,18 +208,30 @@ function FilterChipItem({ chip: c }: { chip: FilterChip }) {
           )}
         </PopoverButton>
       )}
-      {property && c.valueLabel !== null && (
+      {property && valueText !== null && (
         <PopoverButton
-          label={`Filter value: ${c.valueLabel}`}
-          button={c.valueLabel}
+          label={`Filter value: ${valueText}`}
+          button={<span className="max-w-60 truncate">{valueText}</span>}
           className={part}
           {...controlled("value")}
         >
-          {() => (
-            <div className="flex max-w-[480px] flex-col gap-2 p-2" data-testid="filter-value">
-              <ChipValue property={property} condition={c.condition} onChange={set} />
-            </div>
-          )}
+          {(close) =>
+            property.type === "relation" ? (
+              <div data-testid="filter-value">
+                <RelationPicker
+                  property={property}
+                  ids={relationIds}
+                  multiple
+                  onChange={(ids) => set(withValues(c.condition, property.type, ids))}
+                  onClose={close}
+                />
+              </div>
+            ) : (
+              <div className="flex max-w-[480px] flex-col gap-2 p-2" data-testid="filter-value">
+                <ChipValue property={property} condition={c.condition} onChange={set} />
+              </div>
+            )
+          }
         </PopoverButton>
       )}
       <button
