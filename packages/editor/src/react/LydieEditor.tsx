@@ -4,7 +4,7 @@ import type { AnyExtension, Editor, FocusPosition, JSONContent } from "@tiptap/c
 import type { RuleContext } from "@tiptap/extension-drag-handle";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
-import type { EditorState } from "@tiptap/pm/state";
+import type { EditorState, Selection } from "@tiptap/pm/state";
 import { CellSelection } from "@tiptap/pm/tables";
 import { EditorContent, ReactNodeViewRenderer, useEditor } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
@@ -44,7 +44,7 @@ import type {
 } from "./context";
 import { DefaultSuggestionList } from "./DefaultSuggestionList";
 import { dragHandleKey, dragHandlePointer, dragHandlePointerKey } from "./drag-handle-pointer";
-import { dragSelectedBlocks, startBlockDrag } from "./drag-preview";
+import { selectedBlocksAt, startBlockDrag } from "./drag-preview";
 import { calloutView } from "./node-views/callout-view";
 import { CodeBlockToolbars, codeBlockView } from "./node-views/CodeBlockView";
 import { EmbedView } from "./node-views/EmbedView";
@@ -474,27 +474,29 @@ function BlockDragHandle({
   // while the handle is on a block (a collaborator typing), and reading its style forces a style
   // recalculation each time.
   const measured = useRef<{ dom: Element; state: HandleState } | null>(null);
-  // On the document, bubbling so it runs after TipTap's listener on the handle (see
-  // startBlockDrag), and capturing to see the selection before TipTap replaces it. The handle
-  // lives beside the ProseMirror root, not inside it.
+  // On the document, bubbling so it runs after TipTap's listener on the handle and takes over its
+  // drag: the handle's block, or the selected blocks it is among. Capturing to see the selection
+  // before TipTap replaces it. The handle lives beside the ProseMirror root, not inside it.
   useEffect(() => {
     const fromHandle = (event: DragEvent) => {
       if (editor.isDestroyed || !(event.target instanceof Element)) return false;
       const handle = event.target.closest(".drag-handle");
       return Boolean(handle && editor.view.dom.parentElement?.contains(handle));
     };
-    let before: Parameters<typeof dragSelectedBlocks>[1] | null = null;
+    let before: Selection | null = null;
     const onCapture = (event: DragEvent) => {
-      before = fromHandle(event)
-        ? { doc: editor.state.doc, selection: editor.state.selection }
-        : null;
+      before = fromHandle(event) ? editor.state.selection : null;
     };
     const onDragStart = (event: DragEvent) => {
-      if (!fromHandle(event)) return;
-      const at = hovered.current;
-      if (before && at) dragSelectedBlocks(editor, before, at.pos);
+      const selection = before;
       before = null;
-      startBlockDrag(editor, event);
+      // Without `dragging`, TipTap found nothing to drag.
+      if (!fromHandle(event) || !editor.view.dragging) return;
+      const at = hovered.current;
+      const { doc } = editor.state;
+      if (!at || doc.nodeAt(at.pos) !== at.node) return;
+      const blocks = selection?.$from.doc === doc ? selectedBlocksAt(doc, selection, at.pos) : null;
+      startBlockDrag(editor, event, blocks ?? { from: at.pos, to: at.pos + at.node.nodeSize });
     };
     document.addEventListener("dragstart", onCapture, true);
     document.addEventListener("dragstart", onDragStart);

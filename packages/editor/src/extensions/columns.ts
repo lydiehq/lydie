@@ -2,9 +2,10 @@ import { mergeAttributes, Node } from "@tiptap/core";
 import { Fragment } from "@tiptap/pm/model";
 import type { Node as ProseMirrorNode, Slice } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
-import type { EditorState, Transaction } from "@tiptap/pm/state";
+import type { Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 
+import { draggedBlocks } from "./block-drag";
 import { sideHit } from "./column-layout";
 import type { Box, LayoutBlock, Point, Side } from "./column-layout";
 import { columnResize, columnsStacked, columnStacking, columnWidths } from "./column-resize";
@@ -49,18 +50,6 @@ function columnDepth(doc: ProseMirrorNode, pos: number) {
     if (isColumn($pos.node(depth))) return depth;
   }
   return -1;
-}
-
-// The dragged blocks: whole nodes of one parent (a NodeSelection or TipTap's NodeRangeSelection).
-export function blockSource(state: EditorState): BlockRange | null {
-  const { from, to } = state.selection;
-  if (from >= to) return null;
-  const $from = state.doc.resolve(from);
-  const $to = state.doc.resolve(to);
-  if ($from.depth !== $to.depth || !$from.sameParent($to) || $from.parent.inlineContent) {
-    return null;
-  }
-  return { from, to };
 }
 
 // What a column holds when `source` moves into one: the blocks themselves, or list items and the
@@ -286,9 +275,8 @@ export function sideTargetAt(
   view: EditorView,
   point: Point,
 ): { target: SideTarget; box: Box } | null {
-  if (!view.dragging?.move || columnsStacked(view.state)) return null;
-  const source = blockSource(view.state);
-  if (!source) return null;
+  const source = draggedBlocks(view);
+  if (!source || columnsStacked(view.state)) return null;
   const hit = sideHit(nearbyBlocks(view, point), point);
   if (!hit) return null;
   const target = { pos: hit.key, side: hit.side };
@@ -302,8 +290,8 @@ const blockDrops = () =>
     key: new PluginKey("columnDrops"),
     props: {
       handleDrop(view, event, slice, moved) {
-        if (!moved || !view.dragging || !view.editable) return false;
-        const source = blockSource(view.state);
+        if (!moved || !view.editable) return false;
+        const source = draggedBlocks(view);
         if (!source) return false;
         const point = { x: event.clientX, y: event.clientY };
         const { tr, doc } = view.state;

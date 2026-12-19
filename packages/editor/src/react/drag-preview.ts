@@ -1,9 +1,10 @@
 import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { Selection } from "@tiptap/pm/state";
+import type { EditorView } from "@tiptap/pm/view";
 
-import { BlockSelection } from "../extensions/block-selection";
-import { setDragSource } from "../extensions/drag-feedback";
+import { dragBlocks, endBlockDrag } from "../extensions/block-drag";
+import type { BlockRange } from "../extensions/columns";
 import { gapLine, setDragGrab } from "../extensions/drop-target";
 
 // The sibling blocks `selection` covers when it covers more than one and the block at `pos` is
@@ -25,35 +26,40 @@ export function selectedBlocksAt(doc: ProseMirrorNode, selection: Selection, pos
   return { from: range.start, to: range.end, depth: range.depth };
 }
 
-// Runs after TipTap's dragstart, which drags only the block under the handle and has replaced
-// the selection (`before` is the one it found).
-export function dragSelectedBlocks(
-  editor: Editor,
-  before: { doc: ProseMirrorNode; selection: Selection },
-  pos: number,
-) {
-  const { view } = editor;
-  const { state } = view;
-  if (!view.dragging || state.doc !== before.doc) return;
-  const blocks = selectedBlocksAt(state.doc, before.selection, pos);
-  if (!blocks) return;
-  const selection = BlockSelection.create(state.doc, blocks.from, blocks.to);
-  view.dragging = { slice: selection.content(), move: true };
-  view.dispatch(state.tr.setSelection(selection));
-}
-
 // Room around the card for its shadow: a drag image is cut at the element's box.
 const SHADOW_ROOM = 16;
 
-// Runs after TipTap's own dragstart handler (which picked the blocks, selected them and set
-// `view.dragging`) and replaces its drag image, a bare clone of the blocks, with a card that lifts
-// off where the blocks were. setDragImage's last call wins. The blocks themselves dim until the
-// drag ends.
-export function startBlockDrag(editor: Editor, event: DragEvent) {
+// Drags the blocks in `range` (`dragBlocks`) and replaces the drag image with a card that lifts
+// off where the blocks were (TipTap's is a bare clone of them; setDragImage's last call wins). The
+// blocks themselves dim until the drag ends.
+export function startBlockDrag(editor: Editor, event: DragEvent, range: BlockRange) {
   const { view } = editor;
   const transfer = event.dataTransfer;
-  if (!transfer || !view.dragging) return;
-  const { from, to } = view.state.selection;
+  if (!transfer) return;
+  dragBlocks(view, range);
+  const preview = showPreview(view, event, transfer, range);
+  const end = () => {
+    preview?.remove();
+    // After the drop itself, which this listener runs ahead of and which still reads them.
+    setTimeout(() => {
+      setDragGrab(view, null);
+      if (!editor.isDestroyed) endBlockDrag(view);
+    });
+    document.removeEventListener("dragend", end, true);
+    document.removeEventListener("drop", end, true);
+  };
+  document.addEventListener("dragend", end, true);
+  document.addEventListener("drop", end, true);
+}
+
+// The drag image: the blocks on a card, where they are.
+function showPreview(
+  view: EditorView,
+  event: DragEvent,
+  transfer: DataTransfer,
+  range: BlockRange,
+) {
+  const { from, to } = range;
   const blocks: HTMLElement[] = [];
   view.state.doc.nodesBetween(from, to, (node, pos) => {
     if (pos < from || pos + node.nodeSize > to) return true;
@@ -62,7 +68,7 @@ export function startBlockDrag(editor: Editor, event: DragEvent) {
     return false;
   });
   const first = blocks[0];
-  if (!first) return;
+  if (!first) return null;
 
   const box = first.getBoundingClientRect();
   const outer = document.createElement("div");
@@ -79,17 +85,6 @@ export function startBlockDrag(editor: Editor, event: DragEvent) {
     event.clientX - box.left + SHADOW_ROOM,
     event.clientY - box.top + SHADOW_ROOM,
   );
-  setDragSource(view, { from, to });
   setDragGrab(view, event.clientX - (gapLine(view, to)?.left ?? box.left));
-
-  const end = () => {
-    outer.remove();
-    // After the drop itself, which this listener runs ahead of and which still reads it.
-    setTimeout(() => setDragGrab(view, null));
-    if (!editor.isDestroyed) setDragSource(view, null);
-    document.removeEventListener("dragend", end, true);
-    document.removeEventListener("drop", end, true);
-  };
-  document.addEventListener("dragend", end, true);
-  document.addEventListener("drop", end, true);
+  return outer;
 }

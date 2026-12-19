@@ -81,9 +81,15 @@ Headless:
   IndentHandler, KeyboardShortcuts, NotionShortcuts, EscapeSelectsBlock, SlashCommands,
   DragFeedback (`drag-feedback.ts`, in place of StarterKit's dropcursor: the drop line,
   `.lydie-drop-indicator` with `data-kind="block" | "inline"`, spans the block's content box,
-  not its padded border box; and `setDragSource(view, range | null)` decorates the dragged blocks
-  with `.lydie-drag-source`; beside a block, where a drop makes columns, the line stands upright,
-  `data-kind="column"`; looks in `@lydie/ui`'s editor-content.css).
+  not its padded border box; the dragged blocks get `.lydie-drag-source`; beside a block, where a
+  drop makes columns, the line stands upright, `data-kind="column"`; looks in `@lydie/ui`'s
+  editor-content.css).
+- What a drag from the block handle moves (`block-drag.ts`): `dragBlocks(view, range)` starts it
+  (selects the blocks, sets `view.dragging`) and records the range in plugin state, mapped through
+  changes during the drag, until `endBlockDrag(view)`; `draggedBlocks(view)` is what the drop, the
+  drop line and the dimming read (or the block node ProseMirror drags by itself). Never the
+  selection: prosemirror-tables turns a selected table into a `CellSelection` whose from/to are
+  its last cell's content, so a table dragged by its selection moved only that.
 - Blocks selected as blocks (`block-selection.ts`, Notion's): `BlockSelection`, whole sibling
   blocks of one parent (`create(doc, from, to, backward?)`; JSON type `blocks`; invisible, so no
   caret or text highlight), tinted through `.lydie-block-selected` decorations kept in plugin
@@ -238,7 +244,7 @@ React:
   replacing TipTap's bare clone), dims them in place and hides the handle until it ends, then
   forgets the block it was on, so the next hover shows it (TipTap re-targets it on the drop and only
   shows it for a different block); a handle on a block inside a selection of several sibling
-  blocks drags all of them, as in Notion (`selectedBlocksAt`, then a `BlockSelection`; a selection ending at a block's very start leaves that block
+  blocks drags all of them, as in Notion (`selectedBlocksAt`, then `dragBlocks`; a selection ending at a block's very start leaves that block
   out), and a drop among the dragged blocks moves nothing; it never
   targets a table cell's content, the table moves as one block; blocks in a column have their own
   handles, a column and a row of columns none, as in Notion),
@@ -372,10 +378,11 @@ Notion's shortcuts (`notion-shortcuts.ts`, priority 110, above TipTap's own bind
   (`onOpenWikiLink`), else folds/unfolds the foldable callout around it; never a hard break
   (Shift-Enter is), so it is always handled. Mod-d duplicates the block(s) below and moves into the
   copy; Mod-Shift-ArrowUp/Down move the block within its parent (a list item's first paragraph
-  stands for the item); Mod-Alt-t opens all foldable callouts, or closes all when any is open;
+  stands for the item; a selected table, all its cells, is the table: `blockRangeOf`); Mod-Alt-t opens all foldable callouts, or closes all when any is open;
   Mod-a selects the block's text, then (second press, empty block) the document.
 - Escape (`EscapeSelectsBlock`, priority 10 so suggestion menus and the links plugin get it first)
-  selects the top-level block as a NodeSelection; with one already selected it returns false.
+  selects the top-level block as a NodeSelection; with one already selected (a top-level table:
+  all its cells, `wholeTable` in `table-tools.ts`) it returns false.
   Typing over a selected container block appends to its end instead of replacing it.
 - Typing: `" ` (and `“ `) → blockquote besides `> `; `~s~` → strike besides `~~s~~` (no space
   inside the tildes); `[] ` → to-do is TipTap's own rule.

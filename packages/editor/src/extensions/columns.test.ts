@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { Editor } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
 import { Slice } from "@tiptap/pm/model";
-import { AllSelection, NodeSelection } from "@tiptap/pm/state";
 
+import { dragBlocks } from "./block-drag";
 import { setColumnsStacked } from "./column-resize";
 import { canDropBeside, dropBeside, MAX_COLUMNS, moveBlocks, refusesDrop } from "./columns";
 import type { BlockRange, SideTarget } from "./columns";
@@ -236,9 +236,8 @@ describe("dropping from the block handle", () => {
 
   function dragAndDrop(target: Editor, source: BlockRange, x: number, y: number) {
     const { view } = target;
-    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, source.from)));
-    const slice = view.state.selection.content();
-    view.dragging = { slice, move: true };
+    dragBlocks(view, source);
+    const { slice } = view.dragging!;
     // happy-dom's DragEvent drops the coordinates; handleDrop reads only these.
     const event = new MouseEvent("drop", { clientX: x, clientY: y }) as DragEvent;
     return view.someProp("handleDrop", (f) => f(view, event, slice, true));
@@ -249,6 +248,27 @@ describe("dropping from the block handle", () => {
     layOut(e);
     expect(dragAndDrop(e, block(e, "B"), 490, 20)).toBe(true);
     expect(content(e)).toEqual([row(column(p("A")), column(p("B")))]);
+  });
+
+  // prosemirror-tables turns a selected table into a selection of its cells, whose from/to are
+  // the last cell's content: only that content moved.
+  it("moves a whole table", () => {
+    const cell = (value: string) => ({ type: "tableCell", content: [p(value)] });
+    const table = {
+      type: "table",
+      content: [{ type: "tableRow", content: [cell("one"), cell("two")] }],
+    };
+    const e = createEditor(doc(p("A"), table, p("B")));
+    const [a, moved, b] = content(e);
+    layOut(e);
+    expect(dragAndDrop(e, block(e, "onetwo", "table"), 300, 130)).toBe(true);
+    expect(content(e)).toEqual([a!, b!, moved!]);
+
+    e.commands.undo();
+    expect(content(e)).toEqual([a!, moved!, b!]);
+    layOut(e);
+    expect(dragAndDrop(e, block(e, "onetwo", "table"), 490, 20)).toBe(true);
+    expect(content(e)).toEqual([row(column(a!), column(moved!)), b!]);
   });
 
   it("makes no row in an editor that stacks its rows (narrow)", () => {
@@ -265,9 +285,8 @@ describe("dropping from the block handle", () => {
     const e = createEditor(doc(p("A"), p("B")));
     layOut(e);
     const { view } = e;
-    view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));
-    const slice = view.state.selection.content();
-    view.dragging = { slice, move: true };
+    dragBlocks(view, { from: 0, to: view.state.doc.content.size });
+    const { slice } = view.dragging!;
     const event = new MouseEvent("drop", { clientX: 300, clientY: 20 }) as DragEvent;
     expect(view.someProp("handleDrop", (f) => f(view, event, slice, true))).toBe(true);
     expect(content(e)).toEqual([p("A"), p("B")]);

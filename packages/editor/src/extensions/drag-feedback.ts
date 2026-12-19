@@ -1,12 +1,12 @@
 import { Extension } from "@tiptap/core";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
-import type { EditorState, Transaction } from "@tiptap/pm/state";
+import { Plugin } from "@tiptap/pm/state";
+import type { EditorState } from "@tiptap/pm/state";
 import { dropPoint } from "@tiptap/pm/transform";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { EditorView } from "@tiptap/pm/view";
 
+import { blockDrag, draggedBlocks } from "./block-drag";
 import { sideLine } from "./column-layout";
-import { blockSource, refusesDrop, sideTargetAt } from "./columns";
+import { refusesDrop, sideTargetAt } from "./columns";
 import { dropTargetAt, gapLine } from "./drop-target";
 
 // What a drag looks like inside the editor: the line where it will land (`.lydie-drop-indicator`;
@@ -19,40 +19,6 @@ import { dropTargetAt, gapLine } from "./drop-target";
 
 const BLOCK_THICKNESS = 3;
 const INLINE_THICKNESS = 2;
-
-const dragSourceKey = new PluginKey<DecorationSet>("lydieDragSource");
-
-// Dims the blocks between `from` and `to` (top-level or not: whole nodes inside the range), or
-// clears them with null. Not an edit: no undo step, nothing saved.
-export function setDragSource(view: EditorView, range: { from: number; to: number } | null) {
-  view.dispatch(view.state.tr.setMeta(dragSourceKey, range).setMeta("addToHistory", false));
-}
-
-function sourceDecorations(state: EditorState, range: { from: number; to: number }) {
-  const decorations: Decoration[] = [];
-  state.doc.nodesBetween(range.from, range.to, (node, pos) => {
-    if (pos < range.from || pos + node.nodeSize > range.to) return true;
-    decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: "lydie-drag-source" }));
-    return false;
-  });
-  return DecorationSet.create(state.doc, decorations);
-}
-
-const dragSource = () =>
-  new Plugin<DecorationSet>({
-    key: dragSourceKey,
-    state: {
-      init: () => DecorationSet.empty,
-      apply(tr: Transaction, set: DecorationSet, _old: EditorState, state: EditorState) {
-        const range = tr.getMeta(dragSourceKey) as { from: number; to: number } | null | undefined;
-        if (range === undefined) return set.map(tr.mapping, tr.doc);
-        return range ? sourceDecorations(state, range) : DecorationSet.empty;
-      },
-    },
-    props: {
-      decorations: (state) => dragSourceKey.getState(state),
-    },
-  });
 
 class DropIndicatorView {
   private pos: number | null = null;
@@ -137,7 +103,7 @@ class DropIndicatorView {
   // "refused": a drop there is not allowed (a row of columns inside a column) or moves nothing.
   private target(event: DragEvent): number | "refused" | null {
     const { view } = this;
-    const source = view.dragging?.move ? blockSource(view.state) : null;
+    const source = draggedBlocks(view);
     if (source) {
       const target = dropTargetAt(view, source, { x: event.clientX, y: event.clientY });
       if (!target || (target.pos >= source.from && target.pos <= source.to)) return "refused";
@@ -246,6 +212,6 @@ class DropIndicatorView {
 export const DragFeedback = Extension.create({
   name: "dragFeedback",
   addProseMirrorPlugins() {
-    return [new Plugin({ view: (view) => new DropIndicatorView(view) }), dragSource()];
+    return [new Plugin({ view: (view) => new DropIndicatorView(view) }), blockDrag()];
   },
 });
