@@ -1,6 +1,7 @@
 import { Schema } from "prosemirror-model";
 import type { MarkSpec, NodeSpec } from "prosemirror-model";
 
+import type { DecorationSpec } from "./decorations";
 import { standardPreset } from "./preset";
 import { standardSchema } from "./schema";
 import { Session } from "./session";
@@ -45,6 +46,10 @@ export function createHost(own?: { schema: Schema; preset: Preset }) {
     },
     snapshot(id: number): string {
       return JSON.stringify(get(id).snapshot());
+    },
+    // Replaces one group of decorations: `json` is an array of `DecorationSpec`.
+    decorate(id: number, group: string, json: string): string {
+      return JSON.stringify(get(id).setDecorations(group, JSON.parse(json) as DecorationSpec[]));
     },
     // The document as ProseMirror JSON, for saving and for checking a view against.
     document(id: number): string {

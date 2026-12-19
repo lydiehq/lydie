@@ -4,6 +4,7 @@ export { standardSchema } from "./schema";
 export { Session } from "./session";
 export type { CommandFactory, Preset, SessionConfig } from "./session";
 export { TextModel } from "./model";
+export type { DecorationSpec } from "./decorations";
 export { editNatively } from "./patch";
 export { standardPreset } from "./preset";
 export { lydiePreset } from "./lydie";
@@ -17,6 +18,7 @@ export type {
   Block,
   Container,
   ContainerStyle,
+  Decoration,
   FormatState,
   InlineAtom,
   Intent,

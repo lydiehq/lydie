@@ -18,6 +18,11 @@ export type BlockDefinition = Shared &
         // `index` is the node's place in its parent. At the top level it is always 0:
         // keeping it there would cost a pass over the document on every edit.
         style?: (node: PMNode, at: { parent: PMNode; index: number }) => ContainerStyle;
+        // Content the view does not hold. After the children `shownWhenFolded` leaves (none
+        // by default; a toggle's line) comes one block of type "fold" standing for the rest.
+        // Its tap is the event "unfold", handled by this container's `on.unfold`.
+        folded?: (node: PMNode) => boolean;
+        shownWhenFolded?: (node: PMNode) => number;
       }
     | {
         // A node with content (a table) is one object to the view: its content is not text.

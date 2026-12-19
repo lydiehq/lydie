@@ -23,6 +23,19 @@ export type Block = {
   code: boolean;
   view?: ViewNode;
   label?: string;
+  // Absent when the block has none.
+  decorations?: readonly Decoration[];
+};
+
+// A range that is not part of the document: a find match, a comment thread, someone else's
+// caret. One that spans blocks arrives as one piece in each, with the same id.
+export type Decoration = {
+  id: string;
+  group: string;
+  type: string;
+  attrs: Attrs;
+  from: number;
+  to: number;
 };
 
 export type Container = {

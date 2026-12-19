@@ -22,7 +22,14 @@ never TipTap. `@lydie/markdown` is for tests: Lydie's schema and fixture documen
 - Nothing may walk every block on an edit in interpreted code. Phones run this without a JIT, so a
   loop over 5,000 blocks costs what a whole keystroke may. Use the top-level node range
   `TextModel.update` finds, and native array methods (`slice`, `concat`, `indexOf`). `bun run bench`
-  shows it: the "no JIT" column is the one that counts.
+  shows it: the "no JIT" column is the one that counts. Its "host" lines split opening a document
+  into its parts; building blocks avoids spreads, closures and `for...of`, which cost the most
+  without a JIT.
+- Decorations change only the blocks they are on: a block whose pieces changed gets an `update`
+  without `text`, the rest keep their objects. Only decorations in the part of the document an
+  update touched are cut again (`Decorations.sync`).
+- A transaction that replaces the whole document is mapped through what actually differs
+  (`mappingOf` in `session.ts`), so decorations and a composition survive a Yjs change.
 - Blocks are kept by node identity, so a transaction that replaces the whole document (how a Yjs
   binding applies a remote change) still keeps the keys and objects of what did not change.
 - A block's key never changes while the block exists. A split or join keeps the first block's key.
@@ -38,14 +45,27 @@ never TipTap. `@lydie/markdown` is for tests: Lydie's schema and fixture documen
   - `dispatch(intent)`: what the person did, answered with an `Update` (patches, selection, format).
   - `transact(tr)`: a change from elsewhere; subscribers (`subscribe`) get its `Update`.
   - `copy(range?)`, `can(name, args?)`, `state` (the ProseMirror `EditorState`), `blocks`.
+  - `setDecorations(group, decorations)`: replaces one named group ("find", "threads",
+    "presence") of ranges that are not in the document, given in ProseMirror positions
+    (`DecorationSpec`: `id`, `type`, `from`, `to`, `attrs`; `from === to` is a caret). They are
+    mapped through every transaction (text typed at an edge stays outside; a range whose text is
+    deleted is dropped, a caret stays) and reach the view as `Block.decorations`, in block
+    offsets, one piece per block. `decorations` says where each group is now.
 - `TextModel`: the document as blocks, and points to positions and back.
+- Folding: a container definition's `folded(node)` keeps its content out of the text model. The
+  view gets the first `shownWhenFolded(node)` children (none by default; a toggle's line), then
+  one atom block of type `"fold"` (a button whose tap is the event `"unfold"`, handled by the
+  container's `on.unfold`). Positions inside the hidden content map to the fold block; a
+  selection on it selects the container. Unfolding is a transaction like any other: the fold
+  block is spliced out and the hidden blocks in.
 - `standardPreset(schema)`: block definitions, keymap, commands, input rules.
 - `textblockTypeRule`, `wrappingRule`, `markRule`: input rules that run after the text is in the
-  document, since the native view has already shown it.
+  document, since the native view has already shown it. A `delete backward character` intent
+  right after a rule fired (no transaction between) takes the rule back and leaves the typed text.
 - `editNatively(block, from, to, text)`: what a view must show after changing text itself
-  (inserted text takes the formatting of the character before it). Adapters follow this rule so
-  plain typing needs no patch.
-- Types: `Block`, `Container`, `Intent`, `Update`, `Patch`, `Point`, `ViewNode`, `BlockDefinition`.
+  (inserted text takes the formatting of the character before it; decorations move as above).
+  Adapters follow this rule so plain typing needs no patch.
+- Types: `Block`, `Container`, `Decoration`, `DecorationSpec`, `Intent`, `Update`, `Patch`, `Point`, `ViewNode`, `BlockDefinition`.
 
 ## Tests
 
@@ -68,7 +88,8 @@ says whether the screen, the adapter and the engine agree.
 
 `createHost()` (`src/host.ts`) is the engine with strings of JSON in and out and sessions by number.
 `bun run bundle` writes it as one plain script, `dist/plume.js`, that sets `globalThis.Plume`; it
-runs in JavaScriptCore, QuickJS and Hermes as it is. `standardSchema` is the schema a host gets when
+runs in JavaScriptCore, QuickJS and Hermes as it is. Besides `open`, `dispatch` and `snapshot`
+it has `decorate(id, group, json)` (an array of `DecorationSpec`, answered with an `Update`). `standardSchema` is the schema a host gets when
 it sends none.
 
 ## iOS proof (`native/ios`)
@@ -115,5 +136,4 @@ What this adapter had to learn:
 
 ## Not built yet
 
-The real adapters (iOS and Rune have proofs; web and Android have none), the Yjs binding, decorations (search, comments, other people's
-carets), pasting HTML, folded callouts, undoing an input rule, editing inside tables.
+The real adapters (iOS and Rune have proofs; web and Android have none), the Yjs binding, pasting HTML, editing inside tables.

@@ -60,12 +60,14 @@ export class ReferenceView {
     this.selection = update.selection;
     if (update.reset) {
       this.blocks = [...update.reset];
+      for (const block of this.blocks) fits(block);
       return;
     }
     for (const patch of update.patches) {
       if (patch.type === "splice") {
         for (const key of patch.remove) this.blocks.splice(this.index(key), 1);
         const at = patch.after === null ? 0 : this.index(patch.after) + 1;
+        for (const block of patch.insert) fits(block);
         this.blocks.splice(at, 0, ...patch.insert);
         continue;
       }
@@ -81,7 +83,18 @@ export class ReferenceView {
           );
         }
       }
+      fits(patch.block);
       this.blocks[index] = patch.block;
     }
+  }
+}
+
+// A range past the end of the text is what a native view would crash on.
+function fits(block: Block) {
+  for (const decoration of block.decorations ?? []) {
+    if (decoration.from < 0 || decoration.from > decoration.to || decoration.to > block.text.length)
+      throw new Error(
+        `view: decoration ${decoration.id} does not fit ${JSON.stringify(block.text)}`,
+      );
   }
 }

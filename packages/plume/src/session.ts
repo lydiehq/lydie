@@ -3,8 +3,10 @@ import { Fragment, Mark, Slice } from "prosemirror-model";
 import type { Node as PMNode, Schema } from "prosemirror-model";
 import { EditorState, NodeSelection, Selection, TextSelection } from "prosemirror-state";
 import type { Command, Plugin, Transaction } from "prosemirror-state";
-import { canSplit } from "prosemirror-transform";
+import { canSplit, ReplaceStep, StepMap } from "prosemirror-transform";
+import type { Mappable } from "prosemirror-transform";
 
+import type { DecorationSpec } from "./decorations";
 import type { Definitions } from "./define";
 import { runInputRules } from "./input-rules";
 import type { InputRule } from "./input-rules";
@@ -48,6 +50,8 @@ export class Session {
   private edited = new Map<string, Block>();
   private stale = new Set<string>();
   private composing: { from: number; to: number } | null = null;
+  // The input rule that made the last transaction, and where the caret was before it.
+  private ruled: { tr: Transaction; selection: Selection } | null = null;
   private lost = false;
   // Plain typing changes nothing a toolbar shows, so what commands can run is kept across it.
   private plain = false;
@@ -105,6 +109,23 @@ export class Session {
   // Changes that do not come from the view: collaboration, the host app.
   transact(tr: Transaction): Update {
     this.apply(tr);
+    return this.broadcast();
+  }
+
+  // Replaces one named group ("find", "threads", "presence"). The decorations then follow
+  // their text through every change; one whose text is deleted is dropped, a caret stays.
+  setDecorations(group: string, decorations: readonly DecorationSpec[]): Update {
+    this.model.update(this.state.doc);
+    this.model.decorate(group, decorations);
+    return this.broadcast();
+  }
+
+  // Where each group's decorations are now, in positions of the current document.
+  get decorations(): Map<string, DecorationSpec[]> {
+    return this.model.decorationSpecs();
+  }
+
+  private broadcast(): Update {
     const update = this.flush(null, true);
     for (const listener of this.listeners) listener(update);
     return update;
@@ -132,12 +153,19 @@ export class Session {
   }
 
   private apply = (tr: Transaction) => {
-    if (this.composing && tr.docChanged) {
-      const from = tr.mapping.map(this.composing.from, 1);
-      const to = tr.mapping.map(this.composing.to, -1);
-      this.composing = to > from ? { from, to } : null;
+    this.ruled = null;
+    const { state, transactions } = this.state.applyTransaction(tr);
+    for (const applied of transactions) {
+      if (!applied.docChanged) continue;
+      const mapping = mappingOf(applied);
+      if (this.composing) {
+        const from = mapping.map(this.composing.from, 1);
+        const to = mapping.map(this.composing.to, -1);
+        this.composing = to > from ? { from, to } : null;
+      }
+      this.model.mapDecorations(mapping);
     }
-    this.state = this.state.apply(tr);
+    this.state = state;
   };
 
   private handle(intent: Intent): boolean {
@@ -281,11 +309,30 @@ export class Session {
     const rules = this.config.inputRules;
     if (!rules?.length || this.composing) return false;
     const tr = runInputRules(this.state, rules);
-    if (tr) this.apply(tr);
-    return tr !== null;
+    if (!tr) return false;
+    const { selection } = this.state;
+    this.apply(tr);
+    this.ruled = { tr, selection };
+    return true;
+  }
+
+  // Backspace right after an input rule takes the rule back and leaves what was typed, as
+  // prosemirror-inputrules' undoInputRule does. The typed text is still in the document
+  // before the rule, so inverting the rule's steps is enough.
+  private undoRule(): boolean {
+    const ruled = this.ruled;
+    if (!ruled) return false;
+    const { tr: rule, selection } = ruled;
+    const tr = this.state.tr;
+    for (let index = rule.steps.length - 1; index >= 0; index--) {
+      tr.step(rule.steps[index]!.invert(rule.docs[index]!));
+    }
+    this.apply(tr.setSelection(selection.map(tr.doc, StepMap.empty)));
+    return true;
   }
 
   private delete(direction: "backward" | "forward", unit: "character" | "word" | "line"): boolean {
+    if (direction === "backward" && unit === "character" && this.undoRule()) return true;
     if (unit === "character" && this.key(direction === "backward" ? "Backspace" : "Delete")) {
       return true;
     }
@@ -431,6 +478,24 @@ export class Session {
       canRedo: redoDepth(state) > 0,
     };
   }
+}
+
+// A binding that replaces the whole document (Yjs does) would map every position into the
+// replaced range. Mapping through what actually differs keeps decorations on their text.
+function mappingOf(tr: Transaction): Mappable {
+  const step = tr.steps.length === 1 ? tr.steps[0] : null;
+  if (!(step instanceof ReplaceStep) || step.from > 0 || step.to < tr.before.content.size) {
+    return tr.mapping;
+  }
+  const start = tr.before.content.findDiffStart(tr.doc.content);
+  if (start === null) return StepMap.empty;
+  let { a, b } = tr.before.content.findDiffEnd(tr.doc.content)!;
+  const overlap = start - Math.min(a, b);
+  if (overlap > 0) {
+    a += overlap;
+    b += overlap;
+  }
+  return new StepMap([start, a - start, b - start]);
 }
 
 function isNode(value: unknown): value is PMNode {

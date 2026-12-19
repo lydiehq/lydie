@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { expectInStep, open } from "../test/open";
+import { expectInStep, find, folding, open } from "../test/open";
 
 const FIXTURES = join(import.meta.dir, "../../markdown/fixtures/ofm");
 
@@ -39,6 +39,42 @@ test("an input rule turns the typed text into a list item", () => {
   view.type(" ");
   expect(view.blocks[0]!.text).toBe("");
   expect(view.blocks[0]!.containers.map((container) => container.type)).toEqual([
+    "bulletList",
+    "listItem",
+  ]);
+  expectInStep(session, view);
+});
+
+test("Backspace right after an input rule takes it back and leaves the typed text", () => {
+  const { session, view, caret } = open("x\n\ny\n");
+  caret(0, 1);
+  view.send({ type: "split" });
+  view.type("-");
+  view.type(" ");
+  expect(view.blocks[1]!.containers.map((container) => container.type)).toEqual([
+    "bulletList",
+    "listItem",
+  ]);
+  view.send({ type: "delete", direction: "backward", unit: "character" });
+  expect(view.blocks.map((block) => [block.text, block.containers.length])).toEqual([
+    ["x", 0],
+    ["- ", 0],
+    ["y", 0],
+  ]);
+  expect(view.selection!.head).toEqual({ block: view.blocks[1]!.key, offset: 2 });
+  expectInStep(session, view);
+});
+
+test("Backspace after typing past an input rule deletes a character as usual", () => {
+  const { session, view, caret } = open("x\n");
+  caret(0, 1);
+  view.send({ type: "split" });
+  view.type("-");
+  view.type(" ");
+  view.type("a");
+  view.send({ type: "delete", direction: "backward", unit: "character" });
+  expect(view.blocks[1]!.text).toBe("");
+  expect(view.blocks[1]!.containers.map((container) => container.type)).toEqual([
     "bulletList",
     "listItem",
   ]);
@@ -159,6 +195,23 @@ test("a change from elsewhere reaches the view while it is typing in another blo
   expectInStep(session, view);
 });
 
+test("unfolding a callout puts its blocks in place of the fold block, and folding takes them out", () => {
+  const { session, view } = open("> [!toggle]-\n> Line\n>\n> hidden\n\nafter\n", folding);
+  const [line, fold] = view.blocks;
+  expect(fold!.type).toBe("fold");
+  const unfolded = view.send({ type: "event", key: fold!.key, name: "unfold" });
+  expect(unfolded.patches.filter((patch) => patch.type === "splice")).toEqual([
+    { type: "splice", after: line!.key, remove: [fold!.key], insert: [session.blocks[1]!] },
+  ]);
+  expect(view.blocks.map((block) => block.text)).toEqual(["Line", "hidden", "after"]);
+  expectInStep(session, view);
+
+  session.transact(session.state.tr.setNodeAttribute(0, "fold", "-"));
+  expect(view.blocks.map((block) => block.type)).toEqual(["paragraph", "fold", "paragraph"]);
+  expect(view.blocks[0]!.key).toBe(line!.key);
+  expectInStep(session, view);
+});
+
 test("random editing keeps the view, the engine and the document in step", () => {
   const sources = ["lists.md", "callouts.md", "obsidian-note.md", "columns.md", "code.md"];
   const typed = ["a", " ", "-", "#", "*", "x", "1", ".", ">", "`", "é", "😀", "["];
@@ -178,7 +231,7 @@ test("random editing keeps the view, the engine and the document in step", () =>
     "paragraph",
   ];
   for (const [index, source] of sources.entries()) {
-    const { session, view } = open(readFileSync(join(FIXTURES, source), "utf8"));
+    const { session, view } = open(readFileSync(join(FIXTURES, source), "utf8"), folding);
     let seed = 1234 + index;
     const random = (below: number) => {
       seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -188,7 +241,25 @@ test("random editing keeps the view, the engine and the document in step", () =>
       const block = view.blocks[random(view.blocks.length)]!;
       return { block: block.key, offset: random(block.text.length + 1) };
     };
+    const decorate = () => {
+      const size = session.state.doc.content.size;
+      const a = random(size + 1);
+      const b = random(size + 1);
+      session.setDecorations("find", find(session, "a"));
+      session.setDecorations("threads", [{ id: "t", type: "comment", from: a, to: b }]);
+      session.setDecorations("presence", [{ id: "p", type: "caret", from: a, to: a }]);
+      let callout: number | null = null;
+      session.state.doc.descendants((node, pos) => {
+        if (node.type.name === "callout") callout ??= pos;
+        return callout === null;
+      });
+      if (callout !== null) {
+        const fold = session.state.doc.nodeAt(callout)!.attrs.fold === "-" ? "+" : "-";
+        session.transact(session.state.tr.setNodeAttribute(callout, "fold", fold));
+      }
+    };
     for (let step = 0; step < 400; step++) {
+      if (step % 50 === 0) decorate();
       const roll = random(100);
       const head = view.selection?.head;
       const block = head ? view.block(head.block) : null;

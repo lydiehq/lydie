@@ -1,9 +1,11 @@
+import { mapPieces } from "./decorations";
 import { sameJSON } from "./model";
+import type { Unchanged } from "./model";
 import type { Block, InlineAtom, MarkRun, Patch, TextChange } from "./types";
 
 // What the view shows after it applied an edit itself: inserted text takes the formatting of
-// the character before it. Adapters set their typing attributes the same way, so plain typing
-// needs no patch.
+// the character before it, and text typed at a decoration's edge stays outside it (a caret
+// stays before it). Adapters follow the same rules, so plain typing needs no patch.
 export function editNatively(block: Block, from: number, to: number, text: string): Block {
   const end = from + text.length;
   const delta = end - to;
@@ -18,23 +20,28 @@ export function editNatively(block: Block, from: number, to: number, text: strin
     if (atom.at < from) atoms.push(atom);
     else if (atom.at >= to) atoms.push({ ...atom, at: atom.at + delta });
   }
-  return {
-    ...block,
+  const { decorations, ...rest } = block;
+  const edited: Block = {
+    ...rest,
     text: block.text.slice(0, from) + text + block.text.slice(to),
     runs,
     atoms,
   };
+  const moved = decorations && mapPieces(decorations, from, to, text.length);
+  if (moved?.length) edited.decorations = moved;
+  return edited;
 }
 
 // `shown` is what the view holds, `next` what it should hold. Keys keep their order, so one
 // pass finds the blocks that left, arrived and changed. `unchanged` is how many blocks at each
-// end are known to be the same objects, so a long document is not walked.
+// end are known to be the same objects, so a long document is not walked; blocks between
+// those that only got other decorations are listed apart.
 export function diff(
   shown: readonly Block[],
   next: readonly Block[],
   stale: ReadonlySet<string>,
   edited: ReadonlyMap<string, Block>,
-  unchanged: { start: number; end: number },
+  unchanged: Unchanged,
 ): Patch[] {
   const touched = stale.size > 0 || edited.size > 0;
   if (shown === next && !touched) return [];
@@ -66,8 +73,6 @@ export function diff(
       }
     }
   }
-  if (start === shownEnd && start === nextEnd) return [];
-
   const before = new Set<string>();
   for (let index = start; index < shownEnd; index++) before.add(shown[index]!.key);
   const after = new Set<string>();
@@ -107,6 +112,11 @@ export function diff(
       throw new Error("plume: blocks changed order");
     }
   }
+  for (const { old, block } of unchanged.redecorated) {
+    if (before.has(old.key) || after.has(old.key)) continue;
+    const patch = update(old, block, false);
+    if (patch) patches.push(patch);
+  }
   return patches;
 }
 
@@ -128,7 +138,8 @@ function sameLook(a: Block, b: Block) {
     sameContainers(a, b) &&
     sameJSON(a.runs, b.runs) &&
     sameJSON(a.atoms, b.atoms) &&
-    sameJSON(a.view, b.view)
+    sameJSON(a.view, b.view) &&
+    (a.decorations === b.decorations || sameJSON(a.decorations, b.decorations))
   );
 }
 
