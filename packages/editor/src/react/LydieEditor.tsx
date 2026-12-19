@@ -507,16 +507,15 @@ function BlockDragHandle({
   }, [editor]);
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    // useEditor destroys its first editor when its own effect, which runs after ours, comes later
+    // than a tick (a slow first render), and hands out a new one. A destroyed editor still takes
+    // plugins but never gives them back, so StrictMode's second run would add a duplicate.
+    if (editor.isDestroyed) return;
     const plugin = dragHandlePointer({
       handle: () => row.current?.parentElement ?? null,
       block: () => target.current,
     });
-    // In place of one left behind: TipTap unregisters nothing before the view is mounted, so a
-    // handle that mounts, unmounts and mounts again by then (StrictMode) would add a second.
-    editor.registerPlugin(plugin, (added, plugins) => [
-      added,
-      ...plugins.filter((other) => other.spec.key !== dragHandlePointerKey),
-    ]);
+    editor.registerPlugin(plugin, (added, plugins) => [added, ...plugins]);
     return () => {
       if (!editor.isDestroyed) editor.unregisterPlugin(dragHandlePointerKey);
     };

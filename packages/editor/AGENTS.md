@@ -445,7 +445,8 @@ props), `extensions/indent-handler.test.ts` (Tab and
 Shift-Tab on a selected block of every kind never remove it), `extensions/toggle-indent.test.ts` (Tab into
 and Shift-Tab out of toggles, Notion's Enter-Backspace-Tab flow), `extensions/callout-edges.test.ts`
 (Backspace and Delete across a callout's edge), `react/LydieEditor.test.tsx` (mount, update,
-controlled content, editable, Yjs, the drag handle after a drop and which block it is on, with
+controlled content, editable, Yjs, the drag handle on an editor useEditor destroyed before its
+effects ran (LYD-651), the drag handle after a drop and which block it is on, with
 stubbed block boxes and `posAtCoords`, its `+`), `react/block-handle.test.ts` (headless: what the
 `+` adds where, which blocks a selection drags), `extensions/columns.test.ts` (insert, drop beside, move out,
 refusals, undo, HTML round trip, and `handleDrop` with stubbed block boxes since happy-dom has no
