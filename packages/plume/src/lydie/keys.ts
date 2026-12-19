@@ -1,0 +1,421 @@
+// The web editor's keys that need no DOM: TipTap's list, quote and code block handlers, Lydie's
+// indent handler and Notion's block shortcuts.
+import { exitCode, joinTextblockBackward, lift, setBlockType } from "prosemirror-commands";
+import { Fragment, Slice } from "prosemirror-model";
+import type { Node as PMNode, NodeType, Schema } from "prosemirror-model";
+import { liftListItem, sinkListItem } from "prosemirror-schema-list";
+import { NodeSelection, Selection, TextSelection } from "prosemirror-state";
+import type { Command, EditorState, Transaction } from "prosemirror-state";
+import { liftTarget, Mapping } from "prosemirror-transform";
+
+import { foldValue, isClosed, isFoldable, isToggle } from "./toggles";
+import { turnInto, turnIntoTargets } from "./turn-into";
+import type { TurnIntoType } from "./turn-into";
+
+const TAB = "\t";
+
+// Runs `next` after what `tr` already holds, adding its steps and selection to `tr`.
+function then(state: EditorState, tr: Transaction, next: Command): boolean {
+  return next(state.apply(tr), (more) => {
+    for (const step of more.steps) tr.step(step);
+    if (more.selectionSet) tr.setSelection(more.selection.map(tr.doc, new Mapping()));
+  });
+}
+
+function inside(state: EditorState, type: NodeType | undefined) {
+  if (!type) return false;
+  const { $from } = state.selection;
+  for (let depth = $from.depth; depth > 0; depth--)
+    if ($from.node(depth).type === type) return true;
+  return false;
+}
+
+// TipTap's clearNodes for a caret: the block out of what wraps it, as a paragraph.
+function clearNodes(state: EditorState, dispatch?: (tr: Transaction) => void) {
+  const paragraph = state.schema.nodes.paragraph;
+  if (!paragraph) return false;
+  const tr = state.tr;
+  const range = state.selection.$from.blockRange();
+  const target = range && liftTarget(range);
+  if (range && target !== null && target !== undefined) tr.lift(range, target);
+  const pos = tr.selection.$from.before();
+  const block = tr.doc.nodeAt(pos);
+  if (block && block.type !== paragraph) tr.setNodeMarkup(pos, paragraph);
+  dispatch?.(tr);
+  return true;
+}
+
+// A code block that is empty, or the first block of the document, becomes a paragraph.
+export const codeBlockBackspace: Command = (state, dispatch) => {
+  const { empty, $anchor } = state.selection;
+  if (!empty || $anchor.parent.type.name !== "codeBlock") return false;
+  if ($anchor.pos !== 1 && $anchor.parent.textContent.length) return false;
+  return clearNodes(state, dispatch);
+};
+
+// An empty heading (or other textblock) at the start of the document becomes a paragraph.
+export const clearFirstBlock: Command = (state, dispatch) => {
+  const { empty, $anchor } = state.selection;
+  const { pos, parent } = $anchor;
+  if (!empty || !parent.isTextblock || parent.textContent.length) return false;
+  if (parent.type.name === "paragraph") return false;
+  const $parent = pos > 0 ? state.doc.resolve(pos - 1) : $anchor;
+  const isolating = $parent.parent.type.spec.isolating;
+  const atStart =
+    isolating && $parent.parent.childCount === 1
+      ? pos - $anchor.parentOffset === pos
+      : Selection.atStart(state.doc).from === pos;
+  return atStart && clearNodes(state, dispatch);
+};
+
+// Three Returns at the end of a code block leave it.
+export const codeBlockExit: Command = (state, dispatch) => {
+  const { $from, empty } = state.selection;
+  if (!empty || $from.parent.type.name !== "codeBlock") return false;
+  if ($from.parentOffset !== $from.parent.content.size) return false;
+  if (!$from.parent.textContent.endsWith("\n\n")) return false;
+  const tr = state.tr.delete($from.pos - 2, $from.pos);
+  if (!then(state, tr, exitCode)) return false;
+  dispatch?.(tr);
+  return true;
+};
+
+export const codeBlockArrowDown: Command = (state, dispatch) => {
+  const { $from, empty } = state.selection;
+  if (!empty || $from.parent.type.name !== "codeBlock") return false;
+  if ($from.parentOffset !== $from.parent.content.size) return false;
+  const after = $from.after();
+  if (state.doc.nodeAt(after)) {
+    dispatch?.(state.tr.setSelection(Selection.near(state.doc.resolve(after))));
+    return true;
+  }
+  return exitCode(state, dispatch);
+};
+
+export const codeBlockArrowUp: Command = (state, dispatch) => {
+  const { $from, empty } = state.selection;
+  if (!empty || $from.parent.type.name !== "codeBlock" || $from.parentOffset !== 0) return false;
+  const before = $from.before();
+  const paragraph = state.schema.nodes.paragraph;
+  if (before > 0 || !paragraph) return false;
+  if (dispatch) {
+    const tr = state.tr.insert(before, paragraph.create());
+    dispatch(tr.setSelection(TextSelection.create(tr.doc, before + 1)));
+  }
+  return true;
+};
+
+// TipTap's list keymap: Backspace at the start of a block right after a list joins it to the
+// list's last line; at the start of an item's first line the item is lifted.
+export function listBackspace(schema: Schema): Command {
+  const lists: [NodeType | undefined, string[]][] = [
+    [schema.nodes.listItem, ["bulletList", "orderedList"]],
+    [schema.nodes.taskItem, ["taskList"]],
+  ];
+  return (state, dispatch) => {
+    if (!state.selection.empty) return false;
+    for (const [item, wrappers] of lists) {
+      if (!item) continue;
+      const { $anchor } = state.selection;
+      const active = inside(state, item);
+      const previous = state.doc.resolve(Math.max(0, $anchor.pos - 2)).node();
+      if (!active && wrappers.includes(previous.type.name)) {
+        const $list = state.doc.resolve($anchor.before() - 1);
+        let last: number | null = null;
+        $list.node().descendants((node, pos) => {
+          if (node.type === item) last = pos;
+        });
+        if (last === null) continue;
+        const target = state.doc.resolve($list.start() + last + 1).end();
+        const tr = state.tr
+          .delete($anchor.before(), $anchor.after())
+          .insert(target, $anchor.parent);
+        tr.setSelection(TextSelection.create(tr.doc, target + 1));
+        then(state, tr, joinTextblockBackward);
+        dispatch?.(tr);
+        return true;
+      }
+      if (!active || $anchor.parentOffset !== 0) continue;
+      const depth = $anchor.depth - 1;
+      if ($anchor.node(depth).type !== item || $anchor.index(depth) !== 0) continue;
+      if (liftListItem(item)(state, dispatch)) return true;
+    }
+    return false;
+  };
+}
+
+// TipTap's blockquote Backspace: a quote's later block leaves it, and a line after a quote joins
+// the quote's last line.
+export const blockquoteBackspace: Command = (state, dispatch) => {
+  const { selection } = state;
+  if (!selection.empty) return false;
+  const { $from } = selection;
+  if ($from.parentOffset !== 0) return false;
+  const parentDepth = $from.depth - 1;
+  if (parentDepth < 0) return false;
+  const parent = $from.node(parentDepth);
+  const index = $from.index(parentDepth);
+  if (index === 0) return false;
+  if (parent.type.name === "blockquote") return lift(state, dispatch);
+  const previous = parent.child(index - 1);
+  if (previous.type.name !== "blockquote" || !previous.lastChild?.isTextblock) return false;
+  if (dispatch) {
+    const target = $from.before() - 2;
+    const tr = state.tr.replace(target, $from.after(), new Slice($from.parent.content, 0, 0));
+    dispatch(tr.setSelection(TextSelection.create(tr.doc, target)));
+  }
+  return true;
+};
+
+function itemType(state: EditorState): NodeType | null {
+  const { taskItem, listItem } = state.schema.nodes;
+  if (inside(state, taskItem)) return taskItem!;
+  if (inside(state, listItem)) return listItem!;
+  return null;
+}
+
+function inTable(state: EditorState) {
+  const { $from } = state.selection;
+  for (let depth = $from.depth; depth > 0; depth--) {
+    if ($from.node(depth).type.name === "table") return true;
+  }
+  return false;
+}
+
+// Tab on a selected node never types over it: a list item moves and stays selected, an inline
+// node gets the tab after it, any other block stays as it is.
+function tabOnSelectedNode(outdent: boolean): Command {
+  return (state, dispatch) => {
+    const { selection } = state;
+    if (!(selection instanceof NodeSelection)) return false;
+    const { node, from, to } = selection;
+    if (node.isInline) {
+      if (outdent) return false;
+      const tr = state.tr.insertText(TAB, to);
+      dispatch?.(tr.setSelection(TextSelection.create(tr.doc, to + TAB.length)));
+      return true;
+    }
+    const type = node.type;
+    if (type.name === "listItem" || type.name === "taskItem") {
+      const caret = state.apply(state.tr.setSelection(Selection.near(state.doc.resolve(from + 1))));
+      let moved: Transaction | null = null;
+      (outdent ? liftListItem(type) : sinkListItem(type))(caret, (tr) => (moved = tr));
+      if (moved) {
+        const tr = state.tr;
+        for (const step of (moved as Transaction).steps) tr.step(step);
+        const $caret = tr.doc.resolve(tr.mapping.map(from + 1));
+        for (let depth = $caret.depth; depth > 0; depth--) {
+          if ($caret.node(depth).type === type) {
+            tr.setSelection(NodeSelection.create(tr.doc, $caret.before(depth)));
+            break;
+          }
+        }
+        dispatch?.(tr);
+      }
+      return moved !== null || !outdent;
+    }
+    return !outdent;
+  };
+}
+
+// Lydie's indent handler: Tab at the start of a list item nests it, elsewhere types a tab.
+export const indent: Command = (state, dispatch) => {
+  if (state.selection instanceof NodeSelection) return tabOnSelectedNode(false)(state, dispatch);
+  const item = itemType(state);
+  if (item && state.selection.$from.parentOffset === 0 && sinkListItem(item)(state, dispatch)) {
+    return true;
+  }
+  if (inTable(state)) return false;
+  dispatch?.(state.tr.insertText(TAB));
+  return true;
+};
+
+// Shift-Tab lifts the item, or removes the tab before the caret; with nothing to outdent it is
+// left to the platform.
+export const outdent: Command = (state, dispatch) => {
+  if (state.selection instanceof NodeSelection) return tabOnSelectedNode(true)(state, dispatch);
+  const { $from } = state.selection;
+  const item = itemType(state);
+  if (item && $from.parentOffset === 0 && liftListItem(item)(state, dispatch)) return true;
+  if (inTable(state)) return false;
+  const pos = $from.pos;
+  if (pos > 0 && state.doc.textBetween(pos - 1, pos) === TAB) {
+    dispatch?.(state.tr.delete(pos - 1, pos));
+    return true;
+  }
+  return false;
+};
+
+const ITEMS = new Set(["listItem", "taskItem"]);
+
+// The blocks a block command acts on; a list item's first line stands for the whole item.
+export function blockRangeOf(state: EditorState): { from: number; to: number } | null {
+  const { selection } = state;
+  if (selection instanceof NodeSelection && selection.node.isBlock) {
+    return { from: selection.from, to: selection.to };
+  }
+  const range = selection.$from.blockRange(selection.$to);
+  if (!range) return null;
+  if (range.depth > 0 && ITEMS.has(range.parent.type.name) && range.startIndex === 0) {
+    return { from: range.$from.before(range.depth), to: range.$to.after(range.depth) };
+  }
+  return { from: range.start, to: range.end };
+}
+
+function shifted(selection: Selection, doc: PMNode, shift: number): Selection {
+  if (selection instanceof NodeSelection) return NodeSelection.create(doc, selection.from + shift);
+  return TextSelection.between(
+    doc.resolve(selection.anchor + shift),
+    doc.resolve(selection.head + shift),
+  );
+}
+
+export const duplicateBlock: Command = (state, dispatch) => {
+  const range = blockRangeOf(state);
+  if (!range) return false;
+  if (dispatch) {
+    const tr = state.tr.insert(range.to, state.doc.slice(range.from, range.to).content);
+    dispatch(tr.setSelection(shifted(state.selection, tr.doc, range.to - range.from)));
+  }
+  return true;
+};
+
+export function moveBlock(direction: "up" | "down"): Command {
+  return (state, dispatch) => {
+    const range = blockRangeOf(state);
+    if (!range) return false;
+    const $from = state.doc.resolve(range.from);
+    const parent = $from.parent;
+    const startIndex = $from.index();
+    const endIndex = state.doc.resolve(range.to).index($from.depth);
+    const moved = state.doc.slice(range.from, range.to).content;
+    const neighbour =
+      direction === "up"
+        ? startIndex > 0
+          ? parent.child(startIndex - 1)
+          : null
+        : endIndex < parent.childCount
+          ? parent.child(endIndex)
+          : null;
+    // At the edge nothing moves, but the key is still taken.
+    if (!neighbour || !dispatch) return true;
+    const tr = state.tr;
+    if (direction === "up") {
+      tr.replaceWith(
+        range.from - neighbour.nodeSize,
+        range.to,
+        moved.append(Fragment.from(neighbour)),
+      );
+    } else {
+      tr.replaceWith(
+        range.from,
+        range.to + neighbour.nodeSize,
+        Fragment.from(neighbour).append(moved),
+      );
+    }
+    const shift = direction === "up" ? -neighbour.nodeSize : neighbour.nodeSize;
+    dispatch(tr.setSelection(shifted(state.selection, tr.doc, shift)));
+    return true;
+  };
+}
+
+// Notion's Mod-Enter: ticks the task at the caret, else folds the foldable callout around it.
+// Always taken, so it never becomes a line break.
+export const activateBlock: Command = (state, dispatch) => {
+  const { $from } = state.selection;
+  for (let depth = $from.depth; depth > 0; depth--) {
+    const node = $from.node(depth);
+    if (node.type.name !== "taskItem") continue;
+    dispatch?.(
+      state.tr.setNodeMarkup($from.before(depth), undefined, {
+        ...node.attrs,
+        checked: !node.attrs.checked,
+      }),
+    );
+    return true;
+  }
+  for (let depth = $from.depth; depth > 0; depth--) {
+    const node = $from.node(depth);
+    if (!isFoldable(node)) continue;
+    dispatch?.(
+      state.tr.setNodeMarkup($from.before(depth), undefined, {
+        ...node.attrs,
+        fold: foldValue(isClosed(node), node.attrs.fold),
+      }),
+    );
+    return true;
+  }
+  return true;
+};
+
+export const toggleAllCallouts: Command = (state, dispatch) => {
+  const callouts: { pos: number; node: PMNode }[] = [];
+  state.doc.descendants((node, pos) => {
+    if (isFoldable(node)) callouts.push({ pos, node });
+  });
+  if (callouts.length === 0) return false;
+  const open = !callouts.some(({ node }) => !isClosed(node));
+  if (dispatch) {
+    const tr = state.tr;
+    for (const { pos, node } of callouts) {
+      tr.setNodeMarkup(pos, undefined, { ...node.attrs, fold: foldValue(open, node.attrs.fold) });
+    }
+    dispatch(tr);
+  }
+  return true;
+};
+
+export function turnIntoCommand(type: TurnIntoType): Command {
+  return (state, dispatch) => {
+    const target = turnIntoTargets(state);
+    if (!target) return false;
+    const tr = state.tr;
+    if (!turnInto(tr, target, type)) return false;
+    dispatch?.(tr);
+    return true;
+  };
+}
+
+// The block made a toggle, or the toggle or foldable callout around it undone.
+export const toggleFoldableCallout: Command = (state, dispatch) => {
+  const { $from } = state.selection;
+  for (let depth = $from.depth; depth > 0; depth--) {
+    const node = $from.node(depth);
+    if (!isFoldable(node)) continue;
+    if (!isToggle(node)) return lift(state, dispatch);
+    const pos = $from.before(depth);
+    dispatch?.(state.tr.replaceWith(pos, pos + node.nodeSize, node.content));
+    return true;
+  }
+  return turnIntoCommand("toggle")(state, dispatch);
+};
+
+// Notion's "Text": out of every list, as a paragraph.
+export const turnIntoText: Command = (state, dispatch) => {
+  const tr = state.tr;
+  const { taskItem, listItem, paragraph } = state.schema.nodes;
+  for (let depth = state.selection.$from.depth; depth > 0; depth--) {
+    const lifted =
+      (taskItem && then(state, tr, liftListItem(taskItem))) ||
+      (listItem && then(state, tr, liftListItem(listItem)));
+    if (!lifted) break;
+  }
+  if (!paragraph) return false;
+  const changed = then(state, tr, setBlockType(paragraph));
+  if (!changed && !tr.docChanged) return false;
+  dispatch?.(tr);
+  return true;
+};
+
+// First press: the block's text. A second press (or an empty block) is left to select all.
+export const selectBlockText: Command = (state, dispatch) => {
+  const { selection } = state;
+  const { $from, $to } = selection;
+  if (selection instanceof NodeSelection) return false;
+  if (!$from.sameParent($to) || !$from.parent.isTextblock) return false;
+  const start = $from.start();
+  const end = $from.end();
+  if (start === end || (selection.from === start && selection.to === end)) return false;
+  dispatch?.(state.tr.setSelection(TextSelection.create(state.doc, start, end)));
+  return true;
+};

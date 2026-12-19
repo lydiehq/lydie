@@ -1,14 +1,234 @@
-import type { Schema } from "prosemirror-model";
+import { chainCommands, lift, setBlockType, wrapIn } from "prosemirror-commands";
+import type { Node as PMNode, Schema } from "prosemirror-model";
+import { liftListItem } from "prosemirror-schema-list";
+import { TextSelection } from "prosemirror-state";
+import type { Command } from "prosemirror-state";
 
+import {
+  activateBlock,
+  blockquoteBackspace,
+  clearFirstBlock,
+  codeBlockArrowDown,
+  codeBlockArrowUp,
+  codeBlockBackspace,
+  codeBlockExit,
+  duplicateBlock,
+  indent,
+  listBackspace,
+  moveBlock,
+  outdent,
+  selectBlockText,
+  toggleAllCallouts,
+  toggleFoldableCallout,
+  turnIntoCommand,
+  turnIntoText,
+} from "./lydie/keys";
+import { lydieInputRules, parseWikiLink } from "./lydie/rules";
+import {
+  backspaceAfterCallout,
+  command,
+  deleteAtCalloutEdge,
+  foldValue,
+  indentIntoToggle,
+  isClosed,
+  isFoldable,
+  outdentFromToggle,
+  toggleBackspace,
+  toggleEnter,
+} from "./lydie/toggles";
+import { TURN_INTO_TYPES } from "./lydie/turn-into";
+import type { TurnIntoType } from "./lydie/turn-into";
 import { standardPreset } from "./preset";
-import type { Preset } from "./session";
+import type { CommandFactory, Preset } from "./session";
 
 const FILLS = { note: "info", tip: "success", warning: "warning", danger: "danger" } as const;
 
-// Lydie's own nodes on top of the standard ones, by name: it works with any schema that has
-// them. It moves out with the first adapter that is not Lydie's.
+// More would leave each column too narrow for text.
+const MAX_COLUMNS = 5;
+
+const never: Command = () => false;
+
+const first = (...commands: (Command | false | null | undefined)[]) =>
+  chainCommands(...commands.filter((entry): entry is Command => !!entry));
+
+const handled =
+  (run: Command): Command =>
+  (state, dispatch) => {
+    run(state, dispatch);
+    return true;
+  };
+
+const argsOf = (args: unknown) => (args ?? {}) as Record<string, unknown>;
+
+// Lydie's own nodes and the web editor's behaviour on top of the standard ones, by name: it works
+// with any schema that has them. It moves out with the first adapter that is not Lydie's.
 export function lydiePreset(schema: Schema): Preset {
   const preset = standardPreset(schema);
+  const n = schema.nodes;
+  const standardKeys = preset.keymap ?? {};
+  const standardCommands = preset.commands ?? {};
+  const run = (name: string, args?: unknown): Command => standardCommands[name]?.(args) ?? never;
+
+  const insert =
+    (make: () => PMNode | null): Command =>
+    (state, dispatch) => {
+      const node = make();
+      if (!node) return false;
+      dispatch?.(state.tr.replaceSelectionWith(node));
+      return true;
+    };
+
+  const toggleCallout = (attrs: Record<string, unknown>): Command => {
+    if (!n.callout) return never;
+    const callout = n.callout;
+    return (state, dispatch) => {
+      const { $from } = state.selection;
+      for (let depth = $from.depth; depth > 0; depth--) {
+        if ($from.node(depth).type === callout) return lift(state, dispatch);
+      }
+      return wrapIn(callout, attrs)(state, dispatch);
+    };
+  };
+
+  const insertColumns =
+    (count: number): Command =>
+    (state, dispatch) => {
+      const { column, columnList, paragraph } = n;
+      if (!column || !columnList || !paragraph) return false;
+      const total = Math.min(Math.max(Math.round(count), 2), MAX_COLUMNS);
+      const row = columnList.create(
+        null,
+        Array.from({ length: total }, () => column.create(null, paragraph.create())),
+      );
+      const { selection } = state;
+      const { $from } = selection;
+      const from = $from.depth === 0 ? selection.from : $from.before(1);
+      const block = state.doc.nodeAt(from);
+      if (!block) return false;
+      if (!dispatch) return true;
+      const empty = block.type === paragraph && block.content.size === 0;
+      const at = empty ? from : from + block.nodeSize;
+      const tr = state.tr;
+      if (empty) tr.replaceWith(from, from + block.nodeSize, row);
+      else tr.insert(at, row);
+      dispatch(tr.setSelection(TextSelection.create(tr.doc, at + 3)));
+      return true;
+    };
+
+  const toggleIndent = command(indentIntoToggle);
+  const toggleOutdent = command(outdentFromToggle);
+
+  const commands: Record<string, CommandFactory> = {
+    ...standardCommands,
+    indent: () => first(toggleIndent, run("indent")),
+    outdent: () => first(toggleOutdent, run("outdent")),
+    turnInto: (args) => {
+      const type = argsOf(args).type;
+      return TURN_INTO_TYPES.includes(type as TurnIntoType)
+        ? turnIntoCommand(type as TurnIntoType)
+        : never;
+    },
+    turnIntoText: () => turnIntoText,
+    toggleFoldableCallout: () => toggleFoldableCallout,
+    toggleAllCallouts: () => toggleAllCallouts,
+    duplicateBlock: () => duplicateBlock,
+    moveBlock: (args) => moveBlock(argsOf(args).direction === "down" ? "down" : "up"),
+    activateBlock: () => activateBlock,
+    callout: (args) => {
+      const { kind, title, fold } = argsOf(args);
+      return toggleCallout({
+        kind: typeof kind === "string" && kind ? kind : "note",
+        title: typeof title === "string" ? title : null,
+        fold: fold === "+" || fold === "-" ? fold : null,
+      });
+    },
+    insertWikiLink: (args) => {
+      const attrs = argsOf(args);
+      if (!n.wikiLink || typeof attrs.target !== "string") return never;
+      const link = n.wikiLink;
+      return insert(() => link.create(attrs));
+    },
+    insertEmbed: (args) => {
+      const attrs = argsOf(args);
+      if (!n.embed || typeof attrs.target !== "string") return never;
+      const embed = n.embed;
+      // `target` alone may be the whole text between the brackets.
+      const whole =
+        attrs.heading === undefined && attrs.blockId === undefined && attrs.alias === undefined;
+      return insert(() => embed.create(whole ? parseWikiLink(attrs.target as string) : attrs));
+    },
+    insertMathInline: (args) => {
+      const latex = argsOf(args).latex;
+      if (!n.mathInline) return never;
+      const math = n.mathInline;
+      return insert(() =>
+        math.create(null, typeof latex === "string" && latex ? schema.text(latex) : null),
+      );
+    },
+    mathBlock: () => (n.mathBlock ? setBlockType(n.mathBlock) : never),
+    insertFootnoteReference: (args) => {
+      const label = argsOf(args).label;
+      if (!n.footnoteReference || typeof label !== "string") return never;
+      const reference = n.footnoteReference;
+      return insert(() => reference.create({ label }));
+    },
+    directive: (args) => {
+      const name = argsOf(args).name;
+      if (!n.directive || typeof name !== "string" || !name) return never;
+      return wrapIn(n.directive, { name, attrs: {} });
+    },
+    insertColumns: (args) => insertColumns(Number(argsOf(args).count ?? 2) || 2),
+  };
+
+  const liftItems = first(
+    n.taskItem && liftListItem(n.taskItem),
+    n.listItem && liftListItem(n.listItem),
+  );
+
+  // Notion's block types by digit; 4…6 replace H4–H6, which stay typed as `####`.
+  const digits: Record<number, Command> = {
+    0: turnIntoText,
+    1: run("heading", { level: 1 }),
+    2: run("heading", { level: 2 }),
+    3: run("heading", { level: 3 }),
+    4: handled(run("taskList")),
+    5: handled(run("bulletList")),
+    6: handled(run("orderedList")),
+    7: toggleFoldableCallout,
+    8: run("codeBlock"),
+  };
+
+  const keymap: Record<string, Command> = {
+    ...standardKeys,
+    Enter: first(command(toggleEnter), codeBlockExit, standardKeys.Enter),
+    Backspace: first(
+      command(toggleBackspace),
+      command(backspaceAfterCallout),
+      codeBlockBackspace,
+      listBackspace(schema),
+      blockquoteBackspace,
+      clearFirstBlock,
+      standardKeys.Backspace,
+    ),
+    Delete: first(command(deleteAtCalloutEdge), standardKeys.Delete),
+    Tab: first(toggleIndent, indent),
+    "Shift-Tab": first(toggleOutdent, outdent, liftItems),
+    ArrowDown: codeBlockArrowDown,
+    ArrowUp: codeBlockArrowUp,
+    "Mod-Enter": activateBlock,
+    "Mod-d": duplicateBlock,
+    "Mod-Shift-ArrowUp": moveBlock("up"),
+    "Mod-Shift-ArrowDown": moveBlock("down"),
+    "Mod-Alt-t": toggleAllCallouts,
+    "Mod-a": first(selectBlockText, standardKeys["Mod-a"]),
+  };
+  for (const [digit, bound] of Object.entries(digits)) {
+    keymap[`Mod-Alt-${digit}`] = bound;
+    // Notion's Ctrl+Shift digits off macOS. The preset does not know the platform, so these are
+    // bound on Apple keyboards too, where the web leaves Ctrl-Shift alone.
+    if (Number(digit) <= 6) keymap[`Ctrl-Shift-${digit}`] = bound;
+  }
+
   return {
     ...preset,
     definitions: {
@@ -21,6 +241,21 @@ export function lydiePreset(schema: Schema): Preset {
             fill: FILLS[node.attrs.kind as keyof typeof FILLS] ?? "neutral",
             ...(node.attrs.title ? { title: String(node.attrs.title) } : {}),
           }),
+          on: {
+            toggle:
+              ({ node, pos }) =>
+              (state, dispatch) => {
+                if (!isFoldable(node)) return false;
+                dispatch?.(
+                  state.tr.setNodeAttribute(
+                    pos,
+                    "fold",
+                    foldValue(isClosed(node), node.attrs.fold),
+                  ),
+                );
+                return true;
+              },
+          },
         },
         column: {
           tier: "container",
@@ -72,5 +307,8 @@ export function lydiePreset(schema: Schema): Preset {
         },
       },
     },
+    keymap,
+    commands,
+    inputRules: lydieInputRules(schema),
   };
 }
