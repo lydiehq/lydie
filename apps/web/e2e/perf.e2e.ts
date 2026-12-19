@@ -27,6 +27,8 @@ beforeAll(async () => {
   mkdirSync(PROFILE, { recursive: true });
   context = await browserType().launchPersistentContext(PROFILE, {
     viewport: { width: 1400, height: 900 },
+    // timeToPaint builds its checks with `new Function`, which the app's policy forbids.
+    bypassCSP: true,
   });
   page = await context.newPage();
   page.on("pageerror", (error) => console.error("pageerror", error.message));
@@ -39,6 +41,8 @@ beforeAll(async () => {
   await context.close();
   context = await browserType().launchPersistentContext(PROFILE, {
     viewport: { width: 1400, height: 900 },
+    // timeToPaint builds its checks with `new Function`, which the app's policy forbids.
+    bypassCSP: true,
   });
   page = await context.newPage();
   page.on("pageerror", (error) => console.error("pageerror", error.message));
