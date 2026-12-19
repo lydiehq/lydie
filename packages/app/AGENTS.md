@@ -269,7 +269,13 @@ belowBase(base, pathname)
   mode, the inset highlight under it; its top edge catches the light, `--depth-shine`, fading
   into the hairline down its sides, in dark mode only); a view can tint it (`useSetTabTint`, kept in
   `host.tabTints`, not saved): the shape takes the colour in place of the card's and the tab's ink
-  turns white or black by the tint's tone (`TINT_INK`); a first tab on
+  turns white or black by the tint's tone (`TINT_INK`); a gradient (`fill`) covers the whole
+  shape, feet included (`TabGradient`: one element masked to the tab's outline), as the view's
+  top mirrored in the tab's bottom edge, so the two meet on the same row, laid out against the
+  card (measured again when the card resizes or the row moves); as it leaves the view's top its
+  end comes down through the tab, and the tint's ink goes once that passes the label's middle
+  (`TAB_LABEL_RISE`); a tint without either (an image
+  cover, which its feet would lie over) has it stop on the card's edge, without feet; a first tab on
   the card's left edge (a group other than the top-left one) has no left foot and squares the
   card's corner instead. Split gutters are `ResizeHandle`s between cards. Cards (and
   the status banner under them) are `surface-depth` from `@lydie/ui`. The sidebar's toggle

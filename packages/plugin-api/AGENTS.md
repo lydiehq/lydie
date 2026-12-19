@@ -217,6 +217,9 @@ useTab(), useActiveTab(), useTabState(key, initial) (the tab's persisted state b
 useTabStateSnapshot(), useContributions(kind), <DocumentSlots slot docId tab? fallback? />
 useSetTabTint() → (TabTint { color, tone?: "light" | "dark" } | null) => void   // paints the
 //   view's tab (while active) so it runs on into the view's top (the doc view: a colour cover);
+//   `color: null`: the top is no one colour; with `fill` (TabFill { image, x, y, width, height }:
+//   a CSS background image over that box, px from the view's top-left) the tab shows it, mirrored
+//   in the card's edge (a gradient cover), without it the tab stops at that edge (an image);
 //   cheap enough to call per frame, no render; without `tone` the tab keeps its own ink; not
 //   kept, cleared on unmount; host side `HostBridge.tabs.setTint?`
 useShortcut(commandId) → key caps | null   // for the tooltip of a button that runs the command

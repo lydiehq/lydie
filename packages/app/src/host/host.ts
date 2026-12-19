@@ -70,6 +70,24 @@ export const DEFAULT_SHELL: ShellState = {
   panelId: null,
 };
 
+function sameTint(a: TabTint | null, b: TabTint | null): boolean {
+  if (a === null || b === null) return a === b;
+  const f = a.fill;
+  const g = b.fill;
+  return (
+    a.color === b.color &&
+    a.tone === b.tone &&
+    (f === g ||
+      (f !== undefined &&
+        g !== undefined &&
+        f.image === g.image &&
+        f.x === g.x &&
+        f.y === g.y &&
+        f.width === g.width &&
+        f.height === g.height))
+  );
+}
+
 export type Toast = ToastOptions & { id: number };
 
 // Toasts kept at once; the toaster shows the newest three.
@@ -797,8 +815,7 @@ export function createHost(options: HostOptions): Host {
       setState: (tabId, state) => layout.dispatch({ type: "setTabState", tabId, state }),
       setTint: (tabId, tint) =>
         tabTints.set((previous) => {
-          const current = previous.get(tabId);
-          if (current?.color === tint?.color && current?.tone === tint?.tone) return previous;
+          if (sameTint(previous.get(tabId) ?? null, tint)) return previous;
           const next = new Map(previous);
           if (tint) next.set(tabId, tint);
           else next.delete(tabId);
