@@ -5,9 +5,11 @@ import type { Editor, JSONContent } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
 import { CellSelection } from "@tiptap/pm/tables";
+import { useLayoutEffect } from "react";
 import * as Y from "yjs";
 
 import { loadGrammars } from "../extensions/code-highlight";
+import { dragHandlePointerKey } from "./drag-handle-pointer";
 import { LydieEditor } from "./LydieEditor";
 
 afterEach(() => cleanup());
@@ -299,6 +301,48 @@ describe("block drag handle", () => {
     pointer = textOf(editor!, "two");
     await hover();
     await waitFor(() => expect(handle.style.visibility).toBe(""));
+  });
+
+  // LYD-651: useEditor destroys its first editor when its effect comes more than a tick after the
+  // render (a slow first load) and makes another. The handle's effects, which run first, got the
+  // destroyed one, and StrictMode's second run added the pointer plugin twice.
+  it("survives an editor useEditor destroyed before its effects ran", async () => {
+    const first = render(<LydieEditor content={blocks} dragHandle={<span />} />);
+    await waitFor(() => expect(first.container.querySelector(".drag-handle")).not.toBeNull());
+    first.unmount();
+
+    // The destruction is useEditor's 1 ms timer; held here and run between commit and effects.
+    const held: (() => void)[] = [];
+    const realSetTimeout = globalThis.setTimeout;
+    const timers = spyOn(globalThis, "setTimeout").mockImplementation(((
+      callback: () => void,
+      delay?: number,
+    ) => {
+      if (delay !== 1) return realSetTimeout(callback, delay);
+      held.push(callback);
+      return 0;
+    }) as typeof setTimeout);
+    function SlowCommit() {
+      useLayoutEffect(() => {
+        timers.mockRestore();
+        for (const callback of held.splice(0)) callback();
+      }, []);
+      return null;
+    }
+    let editor: Editor | undefined;
+    const { container } = render(
+      <>
+        <LydieEditor content={blocks} onCreate={(e) => (editor = e)} dragHandle={<span />} />
+        <SlowCommit />
+      </>,
+      { reactStrictMode: true },
+    );
+    timers.mockRestore();
+
+    await waitFor(() => expect(container.querySelector(".drag-handle")).not.toBeNull());
+    expect(editor?.isDestroyed).toBe(false);
+    const pointers = editor!.state.plugins.filter((p) => p.spec.key === dragHandlePointerKey);
+    expect(pointers).toHaveLength(1);
   });
 
   const p = (text: string): JSONContent => ({
