@@ -32,7 +32,9 @@ export function installReplay(editor: HTMLElement) {
   };
 
   // What the adapter holds and shows against what the recording expects; the differences.
-  const check = (expected: Omit<Expected, "handled" | "requests"> & Partial<Expected>) => {
+  const check = (
+    expected: Omit<Expected, "handled" | "requests" | "ruled"> & Partial<Expected>,
+  ) => {
     const differences: string[] = [];
     ids.learn(view!.blocks);
     const wanted = expected.blocks.map((block) =>
@@ -65,6 +67,8 @@ export function installReplay(editor: HTMLElement) {
           `format ${JSON.stringify(format)} expected ${JSON.stringify(expected.format)}`,
         );
     }
+    if (last && expected.ruled !== undefined && last.ruled !== expected.ruled)
+      differences.push(`ruled ${last.ruled} expected ${expected.ruled}`);
     if (last && expected.handled !== undefined && last.handled !== expected.handled)
       differences.push(`handled ${last.handled} expected ${expected.handled}`);
     if (expected.requests && JSON.stringify(requests) !== JSON.stringify(expected.requests))

@@ -13,9 +13,9 @@ import type { DecorationSpec } from "./decorations";
 import type { Definitions } from "./define";
 import { installFastIndex } from "./fast-index";
 import { Availability, canRun, formatState } from "./format";
-import { CellSelection } from "./grid";
+import { CellSelection, overTables } from "./grid";
 import { stateAfter } from "./hypothetical";
-import { firesOnReturn, runInputRules, undoInputRule } from "./input-rules";
+import { firesOnReturn, INPUT_RULE, runInputRules, undoInputRule } from "./input-rules";
 import type { AppliedRule, InputRule } from "./input-rules";
 import { normalizeKey } from "./keys";
 import { TextModel } from "./model";
@@ -213,6 +213,7 @@ export class Session {
       composing: this.composingRange(),
       format: formatState(this.state, this.config, this.available.get(this.state, this.config)),
       requests: [],
+      ruled: this.ruledName(),
     };
   }
 
@@ -473,8 +474,18 @@ export class Session {
     closeHistory(tr);
     const { selection } = this.state;
     const applied = this.apply(tr);
-    this.ruled = { tr, selection, appended: applied.slice(1) };
+    const name = tr.getMeta(INPUT_RULE) as unknown;
+    this.ruled = {
+      tr,
+      selection,
+      appended: applied.slice(1),
+      ...(typeof name === "string" ? { name } : {}),
+    };
     return true;
+  }
+
+  private ruledName(): string | null {
+    return this.ruled ? (this.ruled.name ?? "inputRule") : null;
   }
 
   private undoRule(): boolean {
@@ -561,6 +572,7 @@ export class Session {
         composing: null,
         format,
         requests: this.requests.splice(0),
+        ruled: null,
       };
     }
     const patches = diff(this.shown, next, this.stale, this.edited, this.model.takeUnchanged());
@@ -578,6 +590,7 @@ export class Session {
       composing: this.composingRange(),
       format: this.format(),
       requests: this.requests.splice(0),
+      ruled: this.ruledName(),
     };
   }
 
@@ -605,6 +618,8 @@ export class Session {
     }
     const cells = CellSelection.across(doc, a, h);
     if (cells) return cells;
+    const widened = overTables(doc, a, h);
+    if (widened) return widened;
     const $a = doc.resolve(a);
     const $h = doc.resolve(h);
     if ($a.parent.inlineContent && $h.parent.inlineContent) return new TextSelection($a, $h);

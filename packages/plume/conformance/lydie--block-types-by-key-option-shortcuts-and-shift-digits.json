@@ -45,7 +45,8 @@
         "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
         "handled": true,
         "requests": [],
-        "composing": null
+        "composing": null,
+        "ruled": null
       }
     },
     {
@@ -85,7 +86,8 @@
         "format": { "marks": [], "block": { "type": "heading", "attrs": { "level": 1 } } },
         "handled": true,
         "requests": [],
-        "composing": null
+        "composing": null,
+        "ruled": null
       }
     },
     {
@@ -114,7 +116,8 @@
         "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
         "handled": true,
         "requests": [],
-        "composing": null
+        "composing": null,
+        "ruled": null
       }
     },
     {
@@ -143,7 +146,8 @@
         "format": { "marks": [], "block": { "type": "heading", "attrs": { "level": 2 } } },
         "handled": true,
         "requests": [],
-        "composing": null
+        "composing": null,
+        "ruled": null
       }
     },
     {
@@ -172,7 +176,8 @@
         "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
         "handled": true,
         "requests": [],
-        "composing": null
+        "composing": null,
+        "ruled": null
       }
     },
     {
@@ -209,7 +214,8 @@
         "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
         "handled": true,
         "requests": [],
-        "composing": null
+        "composing": null,
+        "ruled": null
       }
     },
     {
@@ -251,7 +257,8 @@
         "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
         "handled": true,
         "requests": [],
-        "composing": null
+        "composing": null,
+        "ruled": null
       }
     },
     {
@@ -288,7 +295,8 @@
         "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
         "handled": true,
         "requests": [],
-        "composing": null
+        "composing": null,
+        "ruled": null
       }
     },
     {
@@ -317,7 +325,8 @@
         "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
         "handled": true,
         "requests": [],
-        "composing": null
+        "composing": null,
+        "ruled": null
       }
     },
     {
@@ -348,7 +357,8 @@
         "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
         "handled": true,
         "requests": [],
-        "composing": null
+        "composing": null,
+        "ruled": null
       }
     },
     {
@@ -377,7 +387,8 @@
         "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
         "handled": true,
         "requests": [],
-        "composing": null
+        "composing": null,
+        "ruled": null
       }
     },
     {
@@ -406,7 +417,8 @@
         "format": { "marks": [], "block": { "type": "codeBlock", "attrs": { "language": null } } },
         "handled": true,
         "requests": [],
-        "composing": null
+        "composing": null,
+        "ruled": null
       }
     },
     {
@@ -435,7 +447,8 @@
         "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
         "handled": true,
         "requests": [],
-        "composing": null
+        "composing": null,
+        "ruled": null
       }
     }
   ]

@@ -90,5 +90,6 @@ Every step's `rev` is the view's current revision.
   request's `id` is `page1`, `page2`, … in the order a session asks; the script answers with the
   command `respond`.
 - `composing`: the composition range as the engine has it, or null.
+- `ruled`: the input rule the step ended with, or null (a Backspace next takes it back).
 
 A step with several updates (typing a word, a remote change) is compared after the last one.

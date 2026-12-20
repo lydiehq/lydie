@@ -23,6 +23,8 @@ export class ReferenceView {
   last: Update | null = null;
   // Every request the engine made, as a host would act on them.
   requests: Request[] = [];
+  // The input rule the last update ended with: a Backspace now takes it back.
+  ruled: string | null = null;
   private stop: () => void;
   // Where the view just deleted text itself, and the marks text typed there gets.
   private carried: { at: Point; marks: readonly MarkValue[] } | null = null;
@@ -96,6 +98,7 @@ export class ReferenceView {
 
   private apply(update: Update) {
     this.last = update;
+    this.ruled = update.ruled;
     this.requests.push(...update.requests);
     this.rev = update.rev;
     this.selection = update.selection;

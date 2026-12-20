@@ -54,12 +54,14 @@ test("Backspace right after an input rule takes it back and leaves the typed tex
   caret(0, 1);
   view.send({ type: "split" });
   view.type("-");
-  view.type(" ");
+  // The update says so, and an adapter knows the next Backspace takes the rule back.
+  expect(view.type(" ").ruled).toBe("bulletList");
   expect(view.blocks[1]!.containers.map((container) => container.type)).toEqual([
     "bulletList",
     "listItem",
   ]);
   view.send({ type: "delete", direction: "backward", unit: "character" });
+  expect(view.ruled).toBeNull();
   expect(view.blocks.map((block) => [block.text, block.containers.length])).toEqual([
     ["x", 0],
     ["- ", 0],

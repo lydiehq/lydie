@@ -203,3 +203,26 @@ test("ArrowDown from the last row of a table that ends a callout stops in a new 
   expect(index("after")).toBeGreaterThan(0);
   expectInStep(session, view);
 });
+
+test("a text selection from outside a grid table into a cell takes the whole table", () => {
+  const { session, view, index } = table(
+    "before\n\n| A | B |\n| --- | --- |\n| c | d |\n\nafter\n",
+  );
+  const point = (text: string, offset: number) => ({
+    block: view.blocks[index(text)]!.key,
+    offset,
+  });
+  view.send({ type: "select", anchor: point("before", 2), head: point("c", 1) });
+  expect(view.selection).toEqual({ anchor: point("before", 2), head: point("after", 0) });
+  view.send({ type: "select", anchor: point("after", 3), head: point("B", 0) });
+  expect(view.selection).toEqual({ anchor: point("after", 3), head: point("before", 6) });
+  view.send({
+    type: "edit",
+    from: view.selection!.anchor,
+    to: view.selection!.head,
+    text: "",
+    applied: false,
+  });
+  expect(view.blocks.map((block) => block.text)).toEqual(["beforeer"]);
+  expectInStep(session, view);
+});

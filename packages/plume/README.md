@@ -90,7 +90,9 @@ with `applied: true`; the engine answers with no patch when the view shows what 
 text takes the formatting of the character before it, except text typed where the view just
 deleted text (an `edit` with empty `text`, the caret not moved since), which takes the deleted
 text's marks. Across blocks, or with blocks or cells selected, the view sends `edit` with
-`applied: false` and waits for the patches.
+`applied: false` and waits for the patches. When an input rule fires, the
+Update's `ruled` names it: the next Backspace (`delete` backward) takes the rule back and leaves
+what was typed.
 
 **Keys an adapter sends.** Native caret movement stays the default; these go to the engine as
 `key` intents, and when the answer is `handled: false` the view moves natively:
@@ -101,6 +103,8 @@ text's marks. Across blocks, or with blocks or cells selected, the view sends `e
 - ArrowDown on a block's last line, ArrowRight at its end: when the next block is a `fold`
   block, or when this block is code (`code: true`) or a selected object and is the last of its
   container (the engine adds a line below it).
+- ArrowDown with the caret at the very end of a code block, wherever the block is: the web's
+  code block takes it to the start of the next block (or out of the code at the document's end).
 - ArrowUp on a block's first line, ArrowLeft at its start: when the previous block is a `fold`
   block.
 - In a cell (a block with a container whose `style.cell` is set): Tab and Shift-Tab, ArrowUp on
@@ -111,7 +115,8 @@ text's marks. Across blocks, or with blocks or cells selected, the view sends `e
 
 **Selections.** A `SelectionRange` with `blocks: true` covers whole blocks (a block's handle
 sends `select` with `blocks: true`); with `cells: true`, the cells of a grid in the rectangle
-from the anchor's cell to the head's (anchor at the start of its cell, head at the end of its).
+from the anchor's cell to the head's (anchor at the start of its cell, head at the end of its). A text selection from outside a grid table into one of its cells comes back widened
+over the whole table.
 
 **Folds.** A folded container shows its first `shownWhenFolded` children and then one atom block
 of type `"fold"`, a button whose tap is the `event` intent `"unfold"`. A foldable container's

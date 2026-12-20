@@ -291,6 +291,28 @@ function cellAfter($cell: ResolvedPos, dir: -1 | 1): number | null {
   return null;
 }
 
+// A text selection with one end in a grid's cell and the other outside that table takes the
+// whole table, as Apple Notes selects: part of a table with the text around it is no range a
+// person means. The end in the table goes to the nearest text outside it, away from the other
+// end. Null when neither end needs it.
+export function overTables(doc: PMNode, anchor: number, head: number): TextSelection | null {
+  const forward = anchor <= head;
+  const outside = (pos: number, other: number, last: boolean): ResolvedPos | null => {
+    const $cell = cellAround(doc.resolve(pos));
+    if (!$cell) return null;
+    const from = $cell.before(-1);
+    const to = $cell.after(-1);
+    if (other >= from && other <= to) return null;
+    const $edge = doc.resolve(last ? to : from);
+    const dir = last ? 1 : -1;
+    return (Selection.findFrom($edge, dir, true) ?? Selection.findFrom($edge, -dir, true))!.$head;
+  };
+  const $anchor = outside(anchor, head, !forward);
+  const $head = outside(head, anchor, forward);
+  if (!$anchor && !$head) return null;
+  return new TextSelection($anchor ?? doc.resolve(anchor), $head ?? doc.resolve(head));
+}
+
 // Tab and Shift-Tab: the next or previous cell's content, selected.
 export const goToCell =
   (dir: -1 | 1): Command =>

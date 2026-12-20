@@ -55,6 +55,7 @@ export type Expected = {
   handled: boolean;
   requests: unknown[];
   composing: unknown;
+  ruled: string | null;
 };
 
 export type ConformanceScript = {
@@ -63,7 +64,7 @@ export type ConformanceScript = {
   preset: { tables?: "grid" };
   differs?: string;
   doc: unknown;
-  start: Omit<Expected, "handled" | "requests">;
+  start: Omit<Expected, "handled" | "requests" | "ruled">;
   steps: (ConformanceStep & { expect: Expected })[];
 };
 
@@ -250,6 +251,7 @@ export function record(script: AuthoredScript): ConformanceScript {
         handled: last.handled,
         requests: view.requests.slice(requested),
         composing: ids.composing(last.composing),
+        ruled: last.ruled,
       },
     });
   }

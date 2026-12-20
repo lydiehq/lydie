@@ -567,6 +567,7 @@ export class DomView {
         const lastOfContainer =
           !next ||
           next.containers.map((c) => c.key).join() !== block.containers.map((c) => c.key).join();
+        if (block.code && collapsed && atEnd) return true;
         return next?.type === "fold" || ((block.code || block.kind === "atom") && lastOfContainer);
       }
       return previous?.type === "fold";

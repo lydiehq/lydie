@@ -76,7 +76,8 @@
         "format": { "marks": ["link"], "block": { "type": "paragraph", "attrs": {} } },
         "handled": true,
         "requests": [],
-        "composing": null
+        "composing": null,
+        "ruled": null
       }
     },
     {
@@ -91,7 +92,8 @@
         "format": { "marks": ["link"], "block": { "type": "paragraph", "attrs": {} } },
         "handled": true,
         "requests": [{ "type": "host", "name": "editLink", "payload": { "href": "https://a.co" } }],
-        "composing": null
+        "composing": null,
+        "ruled": null
       }
     },
     {
@@ -110,7 +112,8 @@
         "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
         "handled": true,
         "requests": [],
-        "composing": null
+        "composing": null,
+        "ruled": null
       }
     },
     {
@@ -131,7 +134,8 @@
             "attrs": { "target": "Page", "heading": null, "blockId": null, "alias": null }
           }
         ],
-        "composing": null
+        "composing": null,
+        "ruled": null
       }
     }
   ]

@@ -133,7 +133,8 @@
         "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
         "handled": true,
         "requests": [],
-        "composing": null
+        "composing": null,
+        "ruled": null
       }
     },
     {
@@ -153,7 +154,8 @@
         "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
         "handled": false,
         "requests": [],
-        "composing": null
+        "composing": null,
+        "ruled": null
       }
     }
   ]

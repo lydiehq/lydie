@@ -50,7 +50,8 @@
         "format": { "marks": ["bold"], "block": { "type": "paragraph", "attrs": {} } },
         "handled": true,
         "requests": [],
-        "composing": null
+        "composing": null,
+        "ruled": null
       }
     },
     {
@@ -78,7 +79,8 @@
         "format": { "marks": ["bold"], "block": { "type": "paragraph", "attrs": {} } },
         "handled": true,
         "requests": [],
-        "composing": null
+        "composing": null,
+        "ruled": null
       }
     }
   ]

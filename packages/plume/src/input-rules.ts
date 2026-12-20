@@ -46,7 +46,8 @@ export function runInputRules(state: EditorState, rules: readonly InputRule[]): 
     const match = rule.match.exec(before);
     if (!match) continue;
     const tr = rule.handler(state, match, $cursor.pos - match[0].length, $cursor.pos);
-    if (tr) return tr.setMeta(INPUT_RULE, true);
+    // The rule's name, for `Update.ruled`; anything truthy marks a rule's transaction.
+    if (tr) return tr.setMeta(INPUT_RULE, rule.name ?? true);
   }
   return null;
 }
@@ -73,6 +74,7 @@ export function named(name: string, rule: InputRule): InputRule {
 // What plugins appended to the rule's transaction (TipTap's trailing paragraph) is taken back
 // with it.
 export type AppliedRule = {
+  name?: string;
   tr: Transaction;
   selection: Selection;
   appended?: readonly Transaction[];

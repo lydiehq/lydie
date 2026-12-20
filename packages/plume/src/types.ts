@@ -173,6 +173,9 @@ export type Update = {
   format: FormatState;
   // In the order the commands made them; usually none.
   requests: Request[];
+  // The input rule this intent ended with (its name), or null. While it is set, a `delete
+  // backward character` takes the rule back and leaves what was typed.
+  ruled: string | null;
 };
 
 export type Snapshot = {
