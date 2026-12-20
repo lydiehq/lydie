@@ -184,7 +184,7 @@ describe.skipIf(!existsSync(join(webBuild, "index.html")))("desktop optimistic p
 
   // One window for every test: start each without a dialog a failed one left open.
   afterEach(async () => {
-    await closeDialogs(page, "optimistic");
+    await closeDialogs(page, "optimistic", app);
   });
 
   it("renames and moves paint in the frame after the call", async () => {
