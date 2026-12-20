@@ -10,6 +10,7 @@ import type { EditorView } from "@tiptap/pm/view";
 
 import { parseFold } from "./callout";
 import { changedRanges } from "./changed-ranges";
+import { startUndoStep } from "./undo-step";
 
 const CALLOUT_RULE = /^\[!([\w-]+)\]([+-])?\s$/.source;
 
@@ -117,6 +118,21 @@ function foldForm(): Plugin {
   });
 }
 
+// TipTap made a rule its own undo step, so Mod-z right after "# " leaves "# " typed; Plume
+// dispatches the rule right after the typed text, and the histories merged the two. Plume marks
+// the rule's transaction with itself (`AppliedRule.tr`).
+function ruleUndoStep(): Plugin {
+  return new Plugin({
+    key: new PluginKey("plumeRuleUndoStep"),
+    filterTransaction(tr, state) {
+      if ((tr.getMeta(plumeKey) as { tr?: Transaction } | undefined)?.tr === tr) {
+        startUndoStep(state, tr);
+      }
+      return true;
+    },
+  });
+}
+
 // TipTap ran its rules on Enter as if a newline were typed ("```ts" then Return makes a code
 // block); Plume runs rules on typed text only.
 function enterRunsRules(view: EditorView): boolean {
@@ -151,7 +167,7 @@ export const Plume = Extension.create({
 
   addProseMirrorPlugins() {
     const plugins = plumePlugins(editorPreset(this.editor.schema), { mac: isMacOS() });
-    return [...plugins.map(asInstalled), foldForm()];
+    return [...plugins.map(asInstalled), foldForm(), ruleUndoStep()];
   },
 });
 

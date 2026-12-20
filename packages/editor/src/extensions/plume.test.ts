@@ -64,6 +64,13 @@ describe("around the preset", () => {
     expect(blocks(target)[0]).toEqual(p(text("- ")));
   });
 
+  it("takes only the rule back on Mod-z right after it, leaving what was typed", () => {
+    const target = createEditor();
+    type(target, "# ");
+    press(target, "Mod-z");
+    expect(blocks(target)).toEqual([p(text("# "))]);
+  });
+
   it("runs rules that end in a newline on Return", () => {
     const target = createEditor();
     type(target, "```ts");

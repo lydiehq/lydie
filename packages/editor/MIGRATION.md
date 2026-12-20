@@ -68,6 +68,9 @@ preset"):
   rule back on Backspace although the trailing paragraph followed it".
 - A URL pasted over text was not linked (the preset's plain paste). "links the selection a
   plain-text URL is pasted over".
+- Mod-z right after a rule undid the typed text too ("# " gone, not back as text): the preset
+  dispatches the rule right after the typed text and the histories merged them; TipTap closed the
+  history before a rule. "takes only the rule back on Mod-z right after it".
 
 Still different (`it.failing`, asserting what TipTap did):
 
@@ -90,6 +93,9 @@ What `@lydie/plume` must provide before the next families can move:
 - Rules guarded against code marks in `runInputRules` (the Session has the same bug), rules run on
   Return as a typed newline, and rule undo that survives an appended transaction (plume-web
   `apply` should keep `ruled` when `tr.getMeta("appendedTransaction")`).
+- A rule as its own undo step: plume-web's `applyRules` should close the history (and stop the
+  Yjs undo manager's capture) before dispatching the rule, as TipTap did; then
+  `ruleUndoStep` in `plume.ts` goes.
 - `markRule`/toggles that add a mark to a partly marked selection, Enter that keeps marks,
   Shift-Return that leaves a code block (or a decision that the preset's behaviour is the one).
 - `turnInto` with a range argument, and `canTurnInto`/`canTurnRangeInto` exported.
