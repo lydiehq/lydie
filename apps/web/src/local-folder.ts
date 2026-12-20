@@ -17,6 +17,7 @@ import { queries } from "@lydie/store";
 import { deleteWebDatabaseFiles, openWebStore, WASQLiteVFS } from "@lydie/store/web";
 import type { WebStore } from "@lydie/store/web";
 
+import { firstScreenRead } from "./after-index.ts";
 import { folderIndexName } from "./early.ts";
 
 const WORKSPACES = "workspaces";
@@ -37,24 +38,40 @@ async function open(
   versionFiles: VaultFiles,
   store: () => Promise<WebStore>,
   databasePath: string,
+  indexInBackground = false,
 ): Promise<Vault> {
+  let index: WebStore | null = null;
+  const t0 = performance.now();
   const vault = await openVaultWith({
     folder: options.name,
     files,
     databasePath,
     async openStore() {
-      const t0 = performance.now();
+      const opening = performance.now();
       const opened = await store();
-      performance.measure("lydie:open-index", { start: t0 });
+      index = opened;
+      performance.measure("lydie:open-index", { start: opening });
       return opened;
     },
     versionFiles,
     workspaceId: options.workspaceId,
     gettingStarted: options.gettingStarted,
     noGit: "git needs a folder on a computer",
+    ...(indexInBackground
+      ? {
+          indexInBackground,
+          indexAfter: firstScreenRead(async () => {
+            await index?.query(queries.workspace(options.workspaceId));
+          }),
+        }
+      : {}),
     ...(options.exports ? { exports: options.exports } : {}),
     onError: (error) => console.error("[folder]", error),
   });
+  void vault.indexed.then(
+    () => performance.measure("lydie:index", { start: t0 }),
+    () => {},
+  );
   // The index's row is the workspace's name (workspace.rename changes it). A new or rebuilt index
   // gets the name the host kept.
   const [row] = await vault.store.query(queries.workspace(options.workspaceId));
@@ -123,15 +140,19 @@ export async function openOpfsFolder(
 ): Promise<LocalFolder> {
   const dirs = await dirsOf(root, options.workspaceId);
   const name = folderIndexName(options.workspaceId);
+  let filled = false;
   if (options.fill && (await handleVaultFiles(dirs.folder).list(""))?.length === 0) {
     await options.fill(handleVaultFiles(dirs.folder), handleVaultFiles(dirs.versions));
+    filled = true;
   }
+  // A folder opened before shows what its index holds while it is compared with the files.
   const vault = await open(
     options,
     handleVaultFiles(dirs.folder),
     handleVaultFiles(dirs.versions),
     () => options.store ?? openWebStore({ dbFilename: name }),
     name,
+    !filled,
   );
   return { vault, persistent: true };
 }

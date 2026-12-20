@@ -36,6 +36,7 @@ import {
 } from "@lydie/sync";
 import type { Session } from "@lydie/sync";
 
+import { afterIndex, blobAfterIndex } from "./after-index.ts";
 import { ABOUT } from "./compose.ts";
 import type { ComposeOptions, Composition } from "./compose.ts";
 import {
@@ -445,11 +446,11 @@ export async function composeBrowser(
         onProgress: options.onProgress ?? (() => {}),
       });
       performance.measure("lydie:open-store", { start: t0 });
-      const { store, runtime, blob } = folder.vault;
+      const { store, indexed } = folder.vault;
       const backend = createLocalBackend({
         store,
-        runtime,
-        blob,
+        runtime: afterIndex(folder.vault.runtime, indexed),
+        blob: blobAfterIndex(folder.vault.blob, indexed),
         events: {
           port: { publish() {} },
           subscribe: (listener) => folder.vault.subscribe(listener),

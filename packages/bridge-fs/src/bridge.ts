@@ -539,13 +539,15 @@ export class Bridge {
   // read by it or reported, and applied after it. Both are the first task on the queue, so
   // everything queued meanwhile (watcher batches, operations' writes, open documents, rescans)
   // waits for them.
-  async open(options: { watch: boolean }): Promise<IndexReport> {
+  // `after`: the task holds the queue from now but starts once this settles.
+  async open(options: { watch: boolean; after?: Promise<unknown> }): Promise<IndexReport> {
     if (!this.loaded) await this.load();
     let report: IndexReport;
     // A folder that cannot be watched is still indexed, then opening fails.
     let unwatched: { error: unknown } | null;
     try {
       [report, unwatched] = await this.queue.run(async () => {
+        await options.after?.catch(() => {});
         const failed = options.watch
           ? await this.startWatching().then(
               () => null,
