@@ -1,13 +1,18 @@
 import UIKit
 
 // Drives the real text view the way the keyboard does and writes what happened to
-// Documents/selftest.json. Started with the launch argument -selftest.
+// Documents/selftest.json. Started with the launch argument -selftest: the standard schema
+// first, then Lydie's sample page on Lydie's engine.
 final class SelfTest {
-    private let editor: PlumeEditor
+    private let controller: EditorViewController
+    private var editor: PlumeEditor
     private var steps: [[String: Any]] = []
+    private var timings: [String: Any] = [:]
+    private var counts: [String: Int] = ["edits": 0, "quietEdits": 0, "resyncs": 0]
 
-    init(editor: PlumeEditor) {
-        self.editor = editor
+    init(controller: EditorViewController) {
+        self.controller = controller
+        editor = controller.editor
     }
 
     private func check(_ name: String, _ passed: Bool, _ detail: String = "") {
@@ -21,22 +26,35 @@ final class SelfTest {
     private func containers(_ index: Int) -> [String] { editor.blocks[index].containers.map(\.type) }
 
     func run() {
-        let view = editor.textView
-        view.becomeFirstResponder()
-        var timings: [String: Any] = [:]
-
+        editor.textView.becomeFirstResponder()
         if ProcessInfo.processInfo.arguments.contains("-long") {
             timings = long()
-        } else {
-            behaviour()
+            return finish()
         }
+        behaviour()
+        tally()
+        editor = controller.install(lydie: true)
+        editor.textView.becomeFirstResponder()
+        lydie { [self] in
+            tally()
+            finish()
+        }
+    }
 
+    private func tally() {
+        counts["edits"]! += editor.edits
+        counts["quietEdits"]! += editor.quietEdits
+        counts["resyncs"]! += editor.resyncs
+    }
+
+    private func finish() {
+        if ProcessInfo.processInfo.arguments.contains("-long") { tally() }
         let result: [String: Any] = [
             "steps": steps,
             "passed": steps.allSatisfy { $0["ok"] as? Bool == true },
             "timings": timings,
-            "edits": editor.edits, "quietEdits": editor.quietEdits, "resyncs": editor.resyncs,
-            "textKit2": view.textLayoutManager != nil,
+            "edits": counts["edits"]!, "quietEdits": counts["quietEdits"]!, "resyncs": counts["resyncs"]!,
+            "textKit2": editor.textView.textLayoutManager != nil,
             "engineFailure": editor.engine.failure ?? NSNull(),
         ]
         let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -112,6 +130,197 @@ final class SelfTest {
         editor.press("Z")
         check("typing over a selection across two blocks joins them",
             texts()[0].hasPrefix("PlZ"), texts()[0])
+
+        // The text view's undo manager is the engine's history: it changes the document through
+        // patches, and what UIKit would register for its own typing is never undone.
+        let manager = view.undoManager
+        let typed = texts()
+        let canUndo = manager?.canUndo == true && editor.format?.canUndo == true
+        manager?.undo()
+        let undone = texts()
+        manager?.redo()
+        check("the text view's undo and redo are the engine's",
+            manager is EngineUndoManager && canUndo && undone != typed && texts() == typed,
+            "\(undone.prefix(2)) then \(texts().prefix(2))")
+
+        let paragraph = editor.blocks.firstIndex { $0.type == "paragraph" && $0.containers.isEmpty && $0.kind == "text" }!
+        editor.caretAtEnd(of: paragraph)
+        let bold = editor.key("Meta-b")
+        let marked = editor.format?.marks.contains("bold") == true
+        let listed = editor.key("Meta-Shift-8")
+        let inList = editor.blocks[paragraph].containers.map(\.type) == ["bulletList", "listItem"]
+        editor.key("Meta-Shift-8")
+        editor.key("Meta-b")
+        let passed = editor.key("Meta-c")
+        check("shortcuts go to the engine as keys, and what it does not handle stays with UIKit",
+            bold && marked && listed && inList && !passed && editor.blocks[paragraph].containers.isEmpty,
+            "bold \(bold) \(marked), list \(listed) \(inList), Cmd-C taken \(passed)")
+
+        let blocks = editor.blocks.count
+        editor.caretAtEnd(of: paragraph)
+        editor.paste("first line\nsecond line")
+        check("paste sends the pasteboard's text to the engine, which splits it into blocks",
+            editor.blocks.count == blocks + 1 && texts()[paragraph].hasSuffix("first line")
+                && texts()[paragraph + 1] == "second line",
+            "\(texts()[paragraph]) | \(texts()[paragraph + 1])")
+
+        editor.caret(block: paragraph + 1, offset: 0, length: 6)
+        editor.copy(cut: false)
+        let copied = UIPasteboard.general.string
+        editor.caret(block: paragraph, offset: (texts()[paragraph] as NSString).length - 4, length: 4 + 1 + 7)
+        editor.copy(cut: true)
+        check("copy and cut put plain text on the pasteboard, and cut deletes through the engine",
+            copied == "second" && UIPasteboard.general.string == "line\nsecond "
+                && texts()[paragraph].hasSuffix("first line") && editor.blocks.count == blocks,
+            "\(copied ?? "nil") | \(UIPasteboard.general.string ?? "nil") | \(texts()[paragraph])")
+    }
+
+    private func lydie(done: @escaping () -> Void) {
+        let view = editor.textView
+        view.layoutIfNeeded()
+        let index = { (type: String) in self.editor.blocks.firstIndex { $0.containers.contains { $0.type == type } }! }
+        let overlays = editor.overlays
+
+        let note = editor.blocks[index("callout")]
+        let fill = overlays["f" + note.containers[0].key]
+        let title = fill?.subviews.first as? UILabel
+        let first = editor.rect(block: index("callout"), length: 3)
+        let second = editor.rect(block: index("callout") + 1, length: 3)
+        check("a callout is one fill behind its blocks, with its title above them",
+            fill != nil && title?.text == "Heads up" && fill!.frame.minY < first.minY - title!.frame.height
+                && fill!.frame.maxY > second.maxY && behindText(fill!),
+            "fill \(fill?.frame ?? .null) title \(title?.text ?? "none") text \(first) \(second)")
+
+        let quote = index("blockquote")
+        let bar = overlays["b" + editor.blocks[quote].containers[0].key]
+        let top = editor.rect(block: quote, length: 3)
+        let bottom = editor.rect(block: quote + 1, length: 3)
+        check("a quote bar runs unbroken over consecutive blocks",
+            bar != nil && bar!.frame.minY <= top.minY && bar!.frame.maxY >= bottom.maxY
+                && editor.blocks[quote + 1].containers[0].key == editor.blocks[quote].containers[0].key,
+            "bar \(bar?.frame ?? .null) text \(top) \(bottom)")
+
+        let item = editor.blocks.firstIndex { $0.text.hasPrefix("An item's first") }!
+        let firstLine = editor.rect(block: item, length: 2)
+        let secondLine = editor.rect(block: item + 1, length: 2)
+        check("an item's second paragraph is indented under its first, without a marker of its own",
+            abs(firstLine.minX - secondLine.minX) < 1 && firstLine.minX > 30
+                && overlays["m" + editor.blocks[item + 1].containers[1].key] != nil
+                && editor.blocks[item + 1].lead > 1,
+            "\(firstLine.minX) \(secondLine.minX)")
+
+        let attachments = view.textStorage.attachments()
+        let table = attachments.first { if case .table = $0.content { return true } else { return false } }
+        let card = attachments.first { if case .card = $0.content { return true } else { return false } }
+        check("a table is a grid and an embed a card with its label",
+            table != nil && card?.accessibilityLabel == "Embedded Meeting notes"
+                && view.descendants(TableView.self).count == 1 && view.descendants(CardView.self).count == 1,
+            "\(attachments.map(\.accessibilityLabel))")
+
+        let wiki = editor.blocks[1].atoms.first { $0.type == "wikiLink" }!
+        let pill = editor.rect(block: 1, offset: wiki.at)
+        let already = controller.opened.count
+        editor.openLink(at: CGPoint(x: pill.midX, y: pill.midY))
+        let linkAt = (editor.blocks[1].text as NSString).range(of: "a link").location
+        let link = editor.rect(block: 1, offset: linkAt + 2)
+        editor.openLink(at: CGPoint(x: link.midX, y: link.midY))
+        let plain = editor.rect(block: 1, offset: 1)
+        editor.openLink(at: CGPoint(x: plain.midX, y: plain.midY))
+        let opened = Array(controller.opened.dropFirst(already))
+        check("a tap on a wiki link or a link mark opens it; one on plain text does not",
+            opened.count == 2 && opened[0].0 == "wikiLink" && opened[0].1["target"]?.string == "Roadmap"
+                && opened[1].0 == "link" && opened[1].1["href"]?.string == "https://lydie.co",
+            "\(opened.map { "\($0.0) \($0.1)" })")
+
+        let heading = editor.attribute(.accessibilityTextHeadingLevel, block: 0) as? Int
+        let task = index("taskItem")
+        let box = overlays["m" + editor.blocks[task].containers[1].key] as? UIButton
+        let bullet = overlays["m" + editor.blocks[item].containers[1].key]
+        editor.caret(block: task + 1, offset: 2)
+        let actions = view.accessibilityCustomActions?.map(\.name) ?? []
+        check("headings, objects and markers are labelled for VoiceOver",
+            heading == 1 && box?.accessibilityLabel == "checked" && box?.accessibilityTraits.contains(.button) == true
+                && bullet?.accessibilityLabel == "bullet"
+                && attachments.contains { $0.accessibilityLabel == "Link to Roadmap" }
+                && actions == ["Mark as done"],
+            "heading \(String(describing: heading)) box \(box?.accessibilityLabel ?? "none") bullet \(bullet?.accessibilityLabel ?? "none") actions \(actions)")
+
+        box?.sendActions(for: .touchUpInside)
+        check("the checkbox button ticks its task off",
+            editor.blocks[task].containers[1].style.marker?.checked == false)
+
+        editor.decorate(group: "find", [["id": "match", "type": "match", "from": 1, "to": 6]])
+        editor.decorate(group: "presence", [[
+            "id": "maya", "type": "caret", "from": 10, "to": 10, "attrs": ["name": "Maya", "color": "#AF52DE"],
+        ]])
+        view.layoutIfNeeded()
+        let found = editor.attribute(.backgroundColor, block: 0, offset: 2) != nil
+            && editor.attribute(.backgroundColor, block: 0, offset: 7) == nil
+        let caret = editor.overlays["cmaya"]
+        let name = caret?.subviews.compactMap { $0 as? UILabel }.first?.text
+        let place = editor.rect(block: 0, offset: 9)
+        check("decorations: a range gets a background, a caret is drawn with its name",
+            found && name == "Maya" && abs((caret?.frame.minX ?? 0) + 1 - place.minX) < 2,
+            "background \(found) caret \(caret?.frame ?? .null) name \(name ?? "none") at \(place)")
+        editor.decorate(group: "presence", [])
+        view.layoutIfNeeded()
+        check("a caret that is gone is taken away", editor.overlays["cmaya"] == nil)
+
+        let fold = editor.blocks.firstIndex { $0.type == "fold" }
+        var unfolded = false
+        var foundRow = false
+        if let fold {
+            view.scrollRectToVisible(editor.rect(block: fold), animated: false)
+            view.layoutIfNeeded()
+            let row = view.descendants(UIButton.self).first { $0.accessibilityLabel == editor.blocks[fold].label }
+            row?.sendActions(for: .primaryActionTriggered)
+            foundRow = row != nil
+            unfolded = row != nil && !editor.blocks.contains { $0.type == "fold" }
+                && editor.blocks.contains { $0.text == "Hidden until unfolded." }
+        }
+        check("a folded callout shows a fold row, and tapping it unfolds the callout",
+            fold != nil && unfolded, "row \(foundRow) \(fold.map { editor.blocks[$0].label ?? "" } ?? "no fold block")")
+
+        let gradient = attachments.first { if case .image(let src, _, _) = $0.content { return src.hasPrefix("file:") } else { return false } }!
+        let missing = attachments.first { if case .image(let src, _, _) = $0.content { return src.hasPrefix("https:") } else { return false } }!
+        let placeholderHeight = gradient.size(width: 300).height
+        // Images load when their view is first laid out: show the end of the page too.
+        view.scrollRangeToVisible(NSRange(location: view.textStorage.length - 1, length: 0))
+        view.layoutIfNeeded()
+        let deadline = Date().addingTimeInterval(8)
+        func wait() {
+            if (gradient.loaded == nil || !missing.failed) && Date() < deadline {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: wait)
+                return
+            }
+            view.layoutIfNeeded()
+            let images = view.descendants(ImageObjectView.self)
+            check("images load from file URLs, keep their alt text when they cannot, and take their size",
+                gradient.loaded != nil && missing.failed && !images.isEmpty
+                    && abs(gradient.size(width: 300).height - 149) < 1 && placeholderHeight != 149,
+                "loaded \(gradient.loaded != nil) failed \(missing.failed) views \(images.count) \(gradient.size(width: 300))")
+            // Last: a new size rebuilds every attachment.
+            if #available(iOS 17.0, *) {
+                let body = editor.rect(block: index("callout"), length: 1).height
+                view.traitOverrides.preferredContentSizeCategory = .accessibilityLarge
+                view.layoutIfNeeded()
+                let larger = editor.rect(block: index("callout"), length: 1).height
+                view.traitOverrides.preferredContentSizeCategory = .large
+                view.layoutIfNeeded()
+                check("text follows Dynamic Type", larger > body * 1.4, "\(body) → \(larger)")
+            }
+            done()
+        }
+        wait()
+    }
+
+    // Below the text view's own subviews, so the fill is drawn under the text.
+    private func behindText(_ fill: UIView) -> Bool {
+        let views = editor.textView.subviews
+        let drawn = Set(editor.overlays.values.map(ObjectIdentifier.init))
+        guard let at = views.firstIndex(of: fill), let text = views.firstIndex(where: { !drawn.contains(ObjectIdentifier($0)) })
+        else { return false }
+        return at < text
     }
 
     private func long() -> [String: Any] {
@@ -133,24 +342,37 @@ final class SelfTest {
         timings["jumpToMiddleMs"] = (CFAbsoluteTimeGetCurrent() - start) * 1000
 
         var keystrokes: [Double] = []
+        var laidOut: [Double] = []
         var dispatches: [Double] = []
         for letter in "The quick brown fox jumps over the lazy dog." {
             let began = CFAbsoluteTimeGetCurrent()
             editor.press(String(letter))
             keystrokes.append((CFAbsoluteTimeGetCurrent() - began) * 1000)
+            view.layoutIfNeeded()
+            laidOut.append((CFAbsoluteTimeGetCurrent() - began) * 1000)
             dispatches.append(editor.engine.lastDispatch)
         }
         timings["keystrokeMs"] = summary(keystrokes)
+        timings["keystrokeWithLayoutMs"] = summary(laidOut)
         timings["keystrokeEngineMs"] = summary(dispatches)
 
         var splits: [Double] = []
+        var splitsLaidOut: [Double] = []
+        var splitEngine: [Double] = []
         for _ in 0..<10 {
             let began = CFAbsoluteTimeGetCurrent()
             editor.press("\n")
             splits.append((CFAbsoluteTimeGetCurrent() - began) * 1000)
+            splitEngine.append(editor.engine.lastDispatch)
+            view.layoutIfNeeded()
+            splitsLaidOut.append((CFAbsoluteTimeGetCurrent() - began) * 1000)
             editor.backspace()
+            view.layoutIfNeeded()
         }
         timings["returnMs"] = summary(splits)
+        timings["returnWithLayoutMs"] = summary(splitsLaidOut)
+        timings["returnEngineMs"] = summary(splitEngine)
+        timings["decorationPasses"] = editor.decorationPasses
         check("typing in the middle of a long document stays in step", true)
         return timings
     }
@@ -162,5 +384,21 @@ final class SelfTest {
             "p95": sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.95))],
             "max": sorted.last ?? 0,
         ]
+    }
+}
+
+extension UIView {
+    func descendants<T: UIView>(_ type: T.Type) -> [T] {
+        subviews.flatMap { (($0 as? T).map { [$0] } ?? []) + $0.descendants(type) }
+    }
+}
+
+extension NSTextStorage {
+    func attachments() -> [PlumeAttachment] {
+        var found: [PlumeAttachment] = []
+        enumerateAttribute(.attachment, in: NSRange(location: 0, length: length)) { value, _, _ in
+            if let attachment = value as? PlumeAttachment { found.append(attachment) }
+        }
+        return found
     }
 }

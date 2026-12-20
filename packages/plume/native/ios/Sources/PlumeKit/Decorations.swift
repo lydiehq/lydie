@@ -1,0 +1,306 @@
+import UIKit
+
+// Markers, quote bars, callout fills and the views of objects: views laid over the text for the blocks near the
+// screen. UIKit owns the layout manager's delegate, so they cannot be drawn by layout fragments.
+// They are placed from TextKit 2's layout fragments after the text view's own layout pass, and
+// kept by container key, so a pass that finds nothing moved changes nothing.
+final class Decorations {
+    private unowned let editor: PlumeEditor
+    private var views: [String: UIView] = [:]
+    private var covered = CGRect.null
+    private var dirty = true
+    private var reorder = false
+    private(set) var passes = 0
+
+    init(editor: PlumeEditor) {
+        self.editor = editor
+    }
+
+    func invalidate() {
+        dirty = true
+        editor.textView.setNeedsLayout()
+    }
+
+    func removeAll() {
+        views.values.forEach { $0.removeFromSuperview() }
+        views = [:]
+        invalidate()
+    }
+
+    private struct Line {
+        let index: Int
+        var top: CGFloat
+        var firstHeight: CGFloat
+        var bottom: CGFloat
+    }
+
+    private struct Group {
+        var top: CGFloat
+        var bottom: CGFloat
+        var first: Bool
+        let x: CGFloat
+        let right: CGFloat
+        let container: Container
+        let depth: Int
+    }
+
+    func layout() {
+        let view = editor.textView
+        guard !editor.blocks.isEmpty, view.bounds.height > 0, let manager = view.textLayoutManager,
+            let content = manager.textContentManager as? NSTextContentStorage
+        else { return }
+        if !dirty && covered.contains(view.bounds.insetBy(dx: 0, dy: -100)) { return }
+        dirty = false
+        passes += 1
+        let area = view.bounds.insetBy(dx: 0, dy: -300)
+        covered = area
+        let inset = view.textContainerInset
+        let styles = editor.styles
+
+        // From the viewport back to the top of the area. UITextView's closestPosition answers the
+        // end of the document while its own layout pass is running.
+        var begin = manager.textViewportLayoutController.viewportRange?.location ?? content.documentRange.location
+        manager.enumerateTextLayoutFragments(from: begin, options: [.reverse, .ensuresLayout]) { fragment in
+            begin = fragment.rangeInElement.location
+            return fragment.layoutFragmentFrame.minY + inset.top > area.minY
+        }
+
+        var lines: [Line] = []
+        var objects: [(PlumeAttachment, CGRect)] = []
+        let storage = view.textStorage
+        let documentStart = content.documentRange.location
+        manager.enumerateTextLayoutFragments(from: begin, options: [.ensuresLayout]) { fragment in
+            let frame = fragment.layoutFragmentFrame
+            if frame.minY + inset.top > area.maxY { return false }
+            let offset = content.offset(from: documentStart, to: fragment.rangeInElement.location)
+            let index = editor.locate(offset).index
+            let block = editor.blocks[index]
+            if block.kind == "atom" || !block.atoms.isEmpty {
+                let start = editor.start(index)
+                for at in block.kind == "atom" ? [0] : block.atoms.map(\.at) where start + at < storage.length {
+                    guard let location = content.location(documentStart, offsetBy: start + at),
+                        fragment.rangeInElement.contains(location),
+                        let attachment = storage.attribute(.attachment, at: start + at, effectiveRange: nil) as? PlumeAttachment
+                    else { continue }
+                    let box = fragment.frameForTextAttachment(at: location)
+                    guard !box.isEmpty else { continue }
+                    objects.append((attachment, box.offsetBy(dx: frame.minX + inset.left, dy: frame.minY + inset.top)))
+                }
+            }
+            let firstLine = fragment.textLineFragments.first?.typographicBounds ?? CGRect(x: 0, y: 0, width: 0, height: frame.height)
+            let lastLine = fragment.textLineFragments.last?.typographicBounds ?? firstLine
+            let top = frame.minY + firstLine.minY + inset.top
+            let bottom = frame.minY + lastLine.maxY + inset.top
+            if let last = lines.last, last.index == index {
+                lines[lines.count - 1].bottom = bottom
+            } else {
+                lines.append(Line(index: index, top: top, firstHeight: firstLine.height, bottom: bottom))
+            }
+            return true
+        }
+
+        let left = inset.left + view.textContainer.lineFragmentPadding
+        let right = view.bounds.width - inset.right - view.textContainer.lineFragmentPadding
+        var used = Set<String>()
+        var groups: [String: Group] = [:]
+        var order: [String] = []
+
+        for line in lines {
+            let block = editor.blocks[line.index]
+            for decoration in block.decorations where decoration.from == decoration.to {
+                let id = "c" + decoration.id
+                guard !used.contains(id),
+                    let at = view.position(from: view.beginningOfDocument, offset: editor.start(line.index) + decoration.from)
+                else { continue }
+                used.insert(id)
+                place(caret: decoration, id: id, rect: view.caretRect(for: at))
+            }
+            guard !block.containers.isEmpty else { continue }
+            let geometry = styles.geometry(block)
+            var tail: CGFloat = 0
+            for (depth, container) in block.containers.enumerated() {
+                let style = container.style
+                if style.bar == true || style.fill != nil {
+                    let id = (style.fill != nil ? "f" : "b") + container.key
+                    if groups[id] == nil {
+                        order.append(id)
+                        groups[id] = Group(
+                            top: line.top, bottom: line.bottom, first: false, x: left + geometry.starts[depth],
+                            right: right - tail, container: container, depth: depth)
+                    }
+                    groups[id]!.top = min(groups[id]!.top, line.top)
+                    groups[id]!.bottom = max(groups[id]!.bottom, line.bottom)
+                    if depth >= block.lead { groups[id]!.first = true }
+                }
+                if style.fill != nil { tail += styles.fillInset }
+                guard let marker = style.marker, depth >= block.lead else { continue }
+                let id = "m" + container.key
+                used.insert(id)
+                let frame = CGRect(
+                    x: left + geometry.ends[depth] - styles.step, y: line.top,
+                    width: styles.step - 5, height: line.firstHeight)
+                place(marker: marker, id: id, key: container.key, frame: frame)
+            }
+        }
+
+        for (attachment, frame) in objects {
+            let id = "o\(ObjectIdentifier(attachment).hashValue)"
+            used.insert(id)
+            let object = views[id] ?? {
+                let object = attachment.view()
+                add(object, id: id)
+                return object
+            }()
+            if object.frame != frame { object.frame = frame }
+        }
+
+        let padding = styles.fillPadding
+        for id in order {
+            guard let group = groups[id] else { continue }
+            used.insert(id)
+            if group.container.style.fill != nil {
+                let title = group.first ? styles.titleHeight(group.container) : 0
+                let frame = CGRect(
+                    x: group.x, y: group.top - padding - title, width: group.right - group.x,
+                    height: group.bottom - group.top + 2 * padding + title)
+                place(fill: group.container, id: id, frame: frame, title: group.first ? group.container.style.title : nil, depth: group.depth)
+            } else {
+                let frame = CGRect(x: group.x + 4, y: group.top - 2, width: 3, height: group.bottom - group.top + 4)
+                place(bar: id, frame: frame)
+            }
+        }
+
+        for (id, stale) in views where !used.contains(id) {
+            stale.removeFromSuperview()
+            views[id] = nil
+        }
+        // Behind the text, and an outer callout behind the ones inside it.
+        if reorder {
+            reorder = false
+            for fill in views.filter({ $0.key.hasPrefix("f") }).map(\.value).sorted(by: { $0.tag > $1.tag }) {
+                view.sendSubviewToBack(fill)
+            }
+        }
+    }
+
+    private func place(marker: Marker, id: String, key: String, frame: CGRect) {
+        let styles = editor.styles
+        if marker.kind == "checkbox" {
+            let button = views[id] as? UIButton ?? {
+                let button = UIButton(primaryAction: UIAction { [weak editor] _ in editor?.toggle(container: key) })
+                button.tintColor = .secondaryLabel
+                add(button, id: id)
+                return button
+            }()
+            let checked = marker.checked == true
+            let symbol = UIImage.SymbolConfiguration(font: styles.body)
+            button.setImage(UIImage(systemName: checked ? "checkmark.square.fill" : "square", withConfiguration: symbol), for: .normal)
+            button.tintColor = checked ? .systemBlue : .secondaryLabel
+            button.accessibilityLabel = checked ? "checked" : "not checked"
+            button.accessibilityTraits = .button
+            if button.frame != frame { button.frame = frame }
+            return
+        }
+        let label = views[id] as? UILabel ?? {
+            let label = UILabel()
+            label.textAlignment = .right
+            label.textColor = .secondaryLabel
+            label.adjustsFontSizeToFitWidth = true
+            add(label, id: id)
+            return label
+        }()
+        let text = marker.kind == "number" ? "\(marker.value ?? 1)." : "•"
+        if label.text != text { label.text = text }
+        if label.font != styles.body { label.font = styles.body }
+        label.accessibilityLabel = marker.kind == "number" ? text : "bullet"
+        if label.frame != frame { label.frame = frame }
+    }
+
+    // Someone else's caret: a thin line in their colour with their name above it.
+    private func place(caret decoration: Decoration, id: String, rect: CGRect) {
+        let color = Styles.color(decoration, alpha: 1)
+        let name = decoration.attrs["name"]?.string ?? decoration.attrs["label"]?.string
+        let caret = views[id] ?? {
+            let caret = UIView()
+            caret.isUserInteractionEnabled = false
+            let line = UIView()
+            let label = UILabel()
+            label.font = .systemFont(ofSize: 11, weight: .semibold)
+            label.textColor = .white
+            label.textAlignment = .center
+            label.layer.cornerRadius = 4
+            label.layer.masksToBounds = true
+            caret.addSubview(line)
+            caret.addSubview(label)
+            add(caret, id: id)
+            return caret
+        }()
+        guard let line = caret.subviews.first, let label = caret.subviews.last as? UILabel else { return }
+        line.backgroundColor = color
+        label.backgroundColor = color
+        label.text = name
+        label.isHidden = name == nil
+        caret.accessibilityLabel = name.map { "\($0)'s cursor" } ?? "cursor"
+        let width = name.map { ceil(($0 as NSString).size(withAttributes: [.font: label.font!]).width) + 8 } ?? 0
+        caret.frame = CGRect(x: rect.minX - 1, y: rect.minY - 14, width: max(2, width), height: rect.height + 14)
+        line.frame = CGRect(x: 0, y: 14, width: 2, height: rect.height)
+        label.frame = CGRect(x: 0, y: 0, width: width, height: 14)
+    }
+
+    private func place(bar id: String, frame: CGRect) {
+        let bar = views[id] ?? {
+            let bar = UIView()
+            bar.backgroundColor = .separator
+            bar.layer.cornerRadius = 1.5
+            bar.isUserInteractionEnabled = false
+            add(bar, id: id)
+            return bar
+        }()
+        if bar.frame != frame { bar.frame = frame }
+    }
+
+    private static func tint(_ fill: String) -> UIColor {
+        switch fill {
+        case "info": return .systemBlue
+        case "warning": return .systemOrange
+        case "danger": return .systemRed
+        case "success": return .systemGreen
+        default: return .systemGray
+        }
+    }
+
+    private func place(fill container: Container, id: String, frame: CGRect, title: String?, depth: Int) {
+        let fill = container.style.fill ?? "neutral"
+        let box = views[id] ?? {
+            let box = UIView()
+            box.layer.cornerRadius = 10
+            box.isUserInteractionEnabled = false
+            box.addSubview(UILabel())
+            add(box, id: id)
+            reorder = true
+            return box
+        }()
+        box.tag = depth
+        let tint = Self.tint(fill)
+        box.backgroundColor = tint.withAlphaComponent(fill == "neutral" ? 0.12 : 0.13)
+        if box.frame != frame { box.frame = frame }
+        if let label = box.subviews.first as? UILabel {
+            label.isHidden = title == nil
+            label.text = title
+            label.font = editor.styles.titleFont
+            label.textColor = fill == "neutral" ? .secondaryLabel : tint
+            let padding = editor.styles.fillPadding
+            label.frame = CGRect(
+                x: editor.styles.fillInset, y: padding, width: frame.width - 2 * editor.styles.fillInset,
+                height: ceil(editor.styles.titleFont.lineHeight))
+        }
+    }
+
+    private func add(_ view: UIView, id: String) {
+        editor.textView.addSubview(view)
+        views[id] = view
+    }
+
+    // For tests and accessibility checks: the views drawn now, by kind.
+    func drawn() -> [String: UIView] { views }
+}

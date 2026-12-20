@@ -1,43 +1,40 @@
 import UIKit
 
-public final class PlumeTextView: UITextView {
-    var onBackspaceAtStart: (() -> Void)?
-
-    // UIKit asks no delegate when there is nothing before the caret to delete, but the
-    // engine may still have something to do: lift a list item, turn a heading into a paragraph.
-    public override func deleteBackward() {
-        if selectedRange.location == 0 && selectedRange.length == 0 {
-            onBackspaceAtStart?()
-            return
-        }
-        super.deleteBackward()
-    }
-}
-
 // The adapter: one UITextView holding the whole document, blocks separated by "\n".
 // The text view changes text inside a block by itself and the adapter reports what the text
 // storage became. Anything that crosses a block is refused where UIKit asks first, and
 // reconciled from the text storage where it does not.
-public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDelegate {
-    static let step: CGFloat = 24
-
+public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIGestureRecognizerDelegate {
     public let textView: PlumeTextView
     public let engine: Engine
     public private(set) var blocks: [Block] = []
     private var lengths: [Int] = []
+    // Where each block begins in the text view; right below `startsValid`, worked out on demand.
+    private var starts: [Int] = []
+    private var startsValid = 0
+    // Block keys to indices; right below `keysValid`, and checked against `blocks` on every read.
+    private var keys: [String: Int] = [:]
+    private var keysValid = 0
     private var selection: SelectionRange?
     public private(set) var format: FormatState?
     private var applying = false
     private var composing = false
     private var deferred = Set<String>()
+    private var restyleAfterComposition = false
     private var pending: [(location: Int, oldLength: Int, text: String)] = []
     private var flushScheduled = false
-    private var gutter: [UIView] = []
+    private var selectedAtTouch = false
+    private(set) var styles: Styles
+    private(set) lazy var decorations = Decorations(editor: self)
     // After anything the toolbar shows may have changed.
     public var onChange: (() -> Void)?
     // After the document changed, from the keyboard or from a command.
     public var onDocumentChange: (() -> Void)?
     public var onScroll: ((CGFloat) -> Void)?
+    // A tap on a link: an inline object's node type and attrs, or "link" and the mark's attrs.
+    public var onOpenLink: ((_ type: String, _ attrs: [String: JSON]) -> Void)?
+    // Where an image's `src` is loaded from; nil shows its alt text.
+    public var imageURL: (String) -> URL? = PlumeEditor.url
     public var hasSelection: Bool { textView.selectedRange.length > 0 }
 
     public private(set) var resyncs = 0
@@ -50,9 +47,11 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     public init(engine: Engine) {
         self.engine = engine
         textView = PlumeTextView(usingTextLayoutManager: true)
+        styles = Styles(traits: textView.traitCollection)
         super.init()
         textView.delegate = self
         textView.textStorage.delegate = self
+        textView.engineUndo.editor = self
         textView.textContainerInset = UIEdgeInsets(top: 16, left: 16, bottom: 40, right: 16)
         textView.alwaysBounceVertical = true
         textView.keyboardDismissMode = .interactive
@@ -61,6 +60,17 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             self.syncSelection()
             self.send(["type": "delete", "direction": "backward", "unit": "character"])
         }
+        textView.onLayout = { [weak self] in self?.decorations.layout() }
+        textView.onKey = { [weak self] name in self?.key(name) ?? false }
+        textView.onPaste = { [weak self] in self?.paste() }
+        textView.onCopy = { [weak self] cut in self?.copy(cut: cut) }
+        textView.onFormat = { [weak self] name in self?.command(name) }
+        textView.onContentSize = { [weak self] in self?.restyleAll() }
+        textView.onAccessibilityActions = { [weak self] in self?.accessibilityActions() ?? [] }
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
+        tap.delegate = self
+        tap.cancelsTouchesInView = false
+        textView.addGestureRecognizer(tap)
     }
 
     public func load(doc: Any?) {
@@ -74,21 +84,43 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     // `json` is the document as ProseMirror JSON.
     public func load(json: String) {
-        show(engine.open(json: json))
+        var start = CFAbsoluteTimeGetCurrent()
+        let snapshot = engine.open(json: json)
+        openEngineMs = (CFAbsoluteTimeGetCurrent() - start) * 1000
+        start = CFAbsoluteTimeGetCurrent()
+        show(snapshot)
+        openViewMs = (CFAbsoluteTimeGetCurrent() - start) * 1000
     }
 
     private func show(_ snapshot: Snapshot) {
-        blocks = snapshot.blocks
-        lengths = blocks.map(\.length)
         selection = snapshot.selection
         format = snapshot.format
         applying = true
-        textView.textStorage.setAttributedString(whole())
+        replaceAll(snapshot.blocks)
         applying = false
         pending = []
         deferred = []
-        refreshGutter()
         onChange?()
+    }
+
+    private func replaceAll(_ next: [Block]) {
+        blocks = next
+        lengths = blocks.map(\.length)
+        starts = Array(repeating: 0, count: blocks.count)
+        startsValid = 0
+        keys = [:]
+        keys.reserveCapacity(blocks.count)
+        keysValid = 0
+        textView.textStorage.setAttributedString(whole())
+        decorations.removeAll()
+    }
+
+    public static func url(_ src: String) -> URL? {
+        if src.hasPrefix("/") { return URL(fileURLWithPath: src) }
+        guard let url = URL(string: src), let scheme = url.scheme?.lowercased(),
+            ["http", "https", "file"].contains(scheme)
+        else { return nil }
+        return url
     }
 
     // MARK: Commands from outside the text view
@@ -111,171 +143,210 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         return update
     }
 
+    // A hardware key, named as in the engine's keymap. False when the engine did nothing with
+    // it, so the platform may.
+    @discardableResult
+    public func key(_ name: String) -> Bool {
+        guard textView.markedTextRange == nil, textView.isEditable else { return false }
+        syncSelection()
+        return send(["type": "key", "key": name]).handled
+    }
+
+    public func paste(_ text: String? = UIPasteboard.general.string) {
+        guard textView.isEditable, let text, !text.isEmpty else { return }
+        syncSelection()
+        send(["type": "paste", "text": text])
+    }
+
+    public func copy(cut: Bool) {
+        let range = textView.selectedRange
+        guard range.length > 0 else { return }
+        UIPasteboard.general.string = (textView.textStorage.string as NSString).substring(with: range)
+            .replacingOccurrences(of: "\u{FFFC}", with: "")
+            .replacingOccurrences(of: "\u{2028}", with: "\n")
+        guard cut, textView.isEditable else { return }
+        syncSelection()
+        send(["type": "delete", "direction": "backward", "unit": "character"])
+    }
+
+    // `decorations` are DecorationSpec objects: id, type, from, to (ProseMirror positions), attrs.
+    public func decorate(group: String, _ decorations: [[String: Any]]) {
+        let json = String(data: (try? JSONSerialization.data(withJSONObject: decorations)) ?? Data("[]".utf8), encoding: .utf8)!
+        apply(engine.decorate(group: group, json: json), setSelection: false)
+    }
+
+    func event(_ name: String, block key: String) {
+        send(["type": "event", "key": key, "name": name], setSelection: false)
+    }
+
+    func toggle(container key: String) {
+        send(["type": "event", "key": key, "name": "toggle"], setSelection: false)
+    }
+
     // MARK: Drawing blocks
 
-    private func level(_ block: Block) -> Int {
-        block.containers.reduce(0) { $0 + ($1.style.indent ?? 0) + ($1.style.bar == true ? 1 : 0) }
+    private func next(_ index: Int) -> Block? {
+        index + 1 < blocks.count ? blocks[index + 1] : nil
     }
 
-    private func base(_ block: Block) -> [NSAttributedString.Key: Any] {
-        let style = NSMutableParagraphStyle()
-        let indent = CGFloat(level(block)) * Self.step
-        style.firstLineHeadIndent = indent
-        style.headIndent = indent
-        style.paragraphSpacing = block.containers.isEmpty ? 8 : 3
-        var font = UIFont.systemFont(ofSize: 17)
-        if block.type == "heading" {
-            let sizes: [CGFloat] = [28, 23, 20, 18, 17, 17]
-            font = .systemFont(ofSize: sizes[min(max(block.attrs["level"]?.int ?? 1, 1), 6) - 1], weight: .bold)
-            style.paragraphSpacingBefore = 10
-        }
-        if block.code { font = .monospacedSystemFont(ofSize: 14, weight: .regular) }
-        var attributes: [NSAttributedString.Key: Any] = [
-            .font: font, .paragraphStyle: style, .foregroundColor: UIColor.label,
-        ]
-        if block.code { attributes[.backgroundColor] = UIColor.secondarySystemBackground }
-        return attributes
-    }
-
-    private func attributes(_ block: Block, marks: [String]) -> [NSAttributedString.Key: Any] {
-        var attributes = base(block)
-        var font = attributes[.font] as! UIFont
-        var traits = font.fontDescriptor.symbolicTraits
-        for mark in marks {
-            switch mark {
-            case "bold": traits.insert(.traitBold)
-            case "italic": traits.insert(.traitItalic)
-            case "strike": attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
-            case "highlight": attributes[.backgroundColor] = UIColor.systemYellow.withAlphaComponent(0.4)
-            case "code":
-                font = .monospacedSystemFont(ofSize: font.pointSize * 0.9, weight: .regular)
-                attributes[.backgroundColor] = UIColor.secondarySystemBackground
-            case "link":
-                attributes[.foregroundColor] = UIColor.link
-                attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
-            default: break
-            }
-        }
-        if let descriptor = font.fontDescriptor.withSymbolicTraits(traits.union(font.fontDescriptor.symbolicTraits)) {
-            font = UIFont(descriptor: descriptor, size: font.pointSize)
-        }
-        attributes[.font] = font
-        return attributes
-    }
-
-    private func attributed(_ block: Block) -> NSAttributedString {
-        let base = self.base(block)
+    private func attributed(_ index: Int) -> NSAttributedString {
+        let block = blocks[index]
+        let shape = styles.shape(block, next: next(index))
+        let base = styles.attributes(shape)
+        let font = base[.font] as! UIFont
         if block.kind == "atom" {
-            let rule = block.view?["kind"]?.string == "rule"
-            let image = rule ? Self.rule() : Self.card(block.label ?? block.type, font: .systemFont(ofSize: 15))
-            let string = NSMutableAttributedString(attachment: attachment(image, font: base[.font] as! UIFont))
+            let attachment = object(
+                ObjectContent(block.view, label: block.label ?? block.type, inline: false), font: font,
+                label: block.label ?? block.type, link: nil, block: block.key)
+            let string = NSMutableAttributedString(attachment: attachment)
             string.addAttributes(base, range: NSRange(location: 0, length: string.length))
             return string
         }
         let string = NSMutableAttributedString(string: block.text, attributes: base)
-        for run in block.runs where run.to <= string.length {
-            string.setAttributes(
-                attributes(block, marks: run.marks.map(\.type)),
-                range: NSRange(location: run.from, length: run.to - run.from))
+        for run in block.runs where run.to <= string.length && run.to > run.from {
+            let range = NSRange(location: run.from, length: run.to - run.from)
+            string.setAttributes(styles.attributes(shape, marks: run.marks.map(\.type)), range: range)
+            if let link = run.marks.first(where: { $0.type == "link" }) {
+                string.addAttribute(.plumeLink, value: LinkTarget(type: "link", attrs: link.attrs), range: range)
+            }
         }
-        // An inline object stays one character, drawn as a pill.
+        for decoration in block.decorations where decoration.to > decoration.from && decoration.to <= string.length {
+            string.addAttribute(
+                .backgroundColor, value: Styles.color(decoration),
+                range: NSRange(location: decoration.from, length: decoration.to - decoration.from))
+        }
         for atom in block.atoms where atom.at < string.length {
-            let range = NSRange(location: atom.at, length: 1)
-            let font = string.attribute(.font, at: atom.at, effectiveRange: nil) as? UIFont ?? .systemFont(ofSize: 17)
-            let text = atom.view["text"]?.string ?? atom.label
-            string.addAttribute(.attachment, value: attachment(Self.pill(text, font: font), font: font), range: range)
+            let font = string.attribute(.font, at: atom.at, effectiveRange: nil) as? UIFont ?? font
+            let content = ObjectContent(atom.view, label: atom.label, inline: true)
+            var link: LinkTarget?
+            if case .pill(_, let tone) = content, tone == "link" { link = LinkTarget(type: atom.type, attrs: atom.attrs) }
+            string.addAttribute(
+                .attachment, value: object(content, font: font, label: atom.label, link: link, block: block.key),
+                range: NSRange(location: atom.at, length: 1))
         }
         return string
     }
 
-    private func attachment(_ image: UIImage, font: UIFont) -> NSTextAttachment {
-        let attachment = NSTextAttachment()
-        attachment.image = image
-        attachment.bounds = CGRect(x: 0, y: font.descender, width: image.size.width, height: image.size.height)
+    private func object(_ content: ObjectContent, font: UIFont, label: String, link: LinkTarget?, block: String) -> PlumeAttachment {
+        let attachment = PlumeAttachment(
+            content: content, font: font, scale: styles.scale, label: label, link: link, imageURL: imageURL)
+        attachment.resized = { [weak self, weak attachment] in
+            guard let self, let attachment else { return }
+            self.relayout(attachment, in: block)
+        }
+        attachment.event = { [weak self] name in self?.event(name, block: block) }
         return attachment
     }
 
-    private static func rule() -> UIImage {
-        let size = CGSize(width: 280, height: 13)
-        return UIGraphicsImageRenderer(size: size).image { context in
-            UIColor.separator.setFill()
-            context.fill(CGRect(x: 0, y: 6, width: size.width, height: 1))
-        }
-    }
-
-    private static func pill(_ text: String, font: UIFont) -> UIImage {
-        let label = NSAttributedString(
-            string: text, attributes: [.font: font.withSize(font.pointSize * 0.92), .foregroundColor: UIColor.link])
-        let measured = label.size()
-        let size = CGSize(width: ceil(measured.width) + 14, height: ceil(font.lineHeight))
-        return UIGraphicsImageRenderer(size: size).image { _ in
-            let box = UIBezierPath(roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 1), cornerRadius: size.height / 2)
-            UIColor.secondarySystemBackground.setFill()
-            box.fill()
-            label.draw(at: CGPoint(x: 7, y: (size.height - measured.height) / 2))
-        }
-    }
-
-    private static func card(_ text: String, font: UIFont) -> UIImage {
-        let label = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: UIColor.secondaryLabel])
-        let measured = label.size()
-        let size = CGSize(width: min(ceil(measured.width) + 24, 320), height: ceil(measured.height) + 16)
-        return UIGraphicsImageRenderer(size: size).image { _ in
-            let box = UIBezierPath(roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 0.5), cornerRadius: 8)
-            UIColor.secondarySystemBackground.setFill()
-            box.fill()
-            label.draw(in: CGRect(x: 12, y: 8, width: size.width - 24, height: measured.height))
-        }
-    }
-
-    private func separator(after block: Block) -> NSAttributedString {
-        NSAttributedString(string: "\n", attributes: base(block))
+    private func separator(_ index: Int) -> NSAttributedString {
+        NSAttributedString(string: "\n", attributes: styles.attributes(styles.shape(blocks[index], next: next(index))))
     }
 
     private func whole() -> NSAttributedString {
         let string = NSMutableAttributedString()
-        for (index, block) in blocks.enumerated() {
-            string.append(attributed(block))
-            if index < blocks.count - 1 { string.append(separator(after: block)) }
+        string.beginEditing()
+        for index in blocks.indices {
+            string.append(attributed(index))
+            if index < blocks.count - 1 { string.append(separator(index)) }
         }
+        string.endEditing()
         return string
     }
 
     private func restyle(_ index: Int) {
-        let block = blocks[index]
-        guard block.kind == "text" else { return }
         let storage = textView.textStorage
         let start = self.start(index)
-        let styled = attributed(block)
+        let styled = attributed(index)
         guard start + styled.length <= storage.length else { return }
-        styled.enumerateAttributes(in: NSRange(location: 0, length: styled.length)) { attributes, range, _ in
-            storage.setAttributes(attributes, range: NSRange(location: start + range.location, length: range.length))
+        if blocks[index].kind == "atom" {
+            storage.replaceCharacters(in: NSRange(location: start, length: styled.length), with: styled)
+        } else {
+            styled.enumerateAttributes(in: NSRange(location: 0, length: styled.length)) { attributes, range, _ in
+                storage.setAttributes(attributes, range: NSRange(location: start + range.location, length: range.length))
+            }
         }
         if index < blocks.count - 1 {
-            storage.setAttributes(base(block), range: NSRange(location: start + styled.length, length: 1))
+            storage.setAttributes(styles.attributes(styles.shape(blocks[index], next: next(index))), range: NSRange(location: start + styled.length, length: 1))
         }
+    }
+
+    // A block whose look depends on the one after it (the last in a callout) when that one changed.
+    private func restyleParagraph(_ index: Int) {
+        guard index >= 0, index < blocks.count, blocks[index].containers.contains(where: { $0.style.fill != nil }) else { return }
+        let style = styles.paragraph(styles.shape(blocks[index], next: next(index)))
+        let length = lengths[index] + (index < blocks.count - 1 ? 1 : 0)
+        textView.textStorage.addAttribute(.paragraphStyle, value: style, range: NSRange(location: start(index), length: length))
+    }
+
+    // Everything again, at a new Dynamic Type size.
+    func restyleAll() {
+        guard textView.markedTextRange == nil else {
+            restyleAfterComposition = true
+            return
+        }
+        styles = Styles(traits: textView.traitCollection)
+        let selected = textView.selectedRange
+        applying = true
+        textView.textStorage.setAttributedString(whole())
+        if NSMaxRange(selected) <= textView.textStorage.length { textView.selectedRange = selected }
+        applying = false
+        decorations.removeAll()
+    }
+
+    private func relayout(_ attachment: PlumeAttachment, in key: String) {
+        guard let index = index(key), !(composing && deferred.contains(key)) else { return }
+        let storage = textView.textStorage
+        let range = NSRange(location: start(index), length: lengths[index])
+        guard NSMaxRange(range) <= storage.length else { return }
+        storage.enumerateAttribute(.attachment, in: range) { value, at, stop in
+            guard value as AnyObject === attachment else { return }
+            applying = true
+            storage.beginEditing()
+            storage.edited(.editedAttributes, range: at, changeInLength: 0)
+            storage.endEditing()
+            applying = false
+            stop.pointee = true
+        }
+        decorations.invalidate()
     }
 
     // MARK: Offsets in the text view and points in the document
 
-    private func start(_ index: Int) -> Int {
-        var start = 0
-        for block in 0..<index { start += lengths[block] + 1 }
-        return start
+    func start(_ index: Int) -> Int {
+        if index >= startsValid {
+            var offset = startsValid == 0 ? 0 : starts[startsValid - 1] + lengths[startsValid - 1] + 1
+            for at in startsValid...index {
+                starts[at] = offset
+                offset += lengths[at] + 1
+            }
+            startsValid = index + 1
+        }
+        return starts[index]
     }
 
-    private func locate(_ offset: Int) -> (index: Int, offset: Int) {
-        var start = 0
-        for index in 0..<lengths.count {
-            let end = start + lengths[index]
-            if offset <= end { return (index, offset - start) }
-            start = end + 1
+    private func invalidateStarts(from index: Int) {
+        startsValid = min(startsValid, index)
+    }
+
+    func locate(_ offset: Int) -> (index: Int, offset: Int) {
+        guard !blocks.isEmpty else { return (0, 0) }
+        _ = start(blocks.count - 1)
+        var low = 0
+        var high = blocks.count - 1
+        while low < high {
+            let middle = (low + high + 1) / 2
+            if starts[middle] <= offset { low = middle } else { high = middle - 1 }
         }
-        return (max(0, lengths.count - 1), lengths.last ?? 0)
+        return (low, max(0, min(offset - starts[low], lengths[low])))
     }
 
     private func index(_ key: String) -> Int? {
-        blocks.firstIndex { $0.key == key }
+        if let index = keys[key], index < blocks.count, blocks[index].key == key { return index }
+        guard keysValid < blocks.count else { return nil }
+        for index in keysValid..<blocks.count { keys[blocks[index].key] = index }
+        keysValid = blocks.count
+        if let index = keys[key], blocks[index].key == key { return index }
+        return nil
     }
 
     private func point(_ offset: Int) -> Point {
@@ -310,22 +381,24 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         let storage = textView.textStorage
         applying = true
         if let reset = update.reset {
-            blocks = reset
-            lengths = blocks.map(\.length)
-            storage.setAttributedString(whole())
+            replaceAll(reset)
             resyncs += 1
         } else if !update.patches.isEmpty {
+            var touched: [String] = []
             storage.beginEditing()
             for patch in update.patches {
                 patchesApplied += 1
                 if patch.type == "splice" {
-                    splice(patch)
+                    touched += splice(patch)
                 } else if let block = patch.block, let index = index(block.key) {
+                    touched.append(block.key)
                     let start = self.start(index)
                     if patch.whole == true {
-                        storage.replaceCharacters(in: NSRange(location: start, length: lengths[index]), with: attributed(block))
+                        let old = lengths[index]
                         blocks[index] = block
                         lengths[index] = block.length
+                        invalidateStarts(from: index + 1)
+                        storage.replaceCharacters(in: NSRange(location: start, length: old), with: attributed(index))
                         continue
                     }
                     if let text = patch.text {
@@ -334,11 +407,18 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
                     }
                     blocks[index] = block
                     lengths[index] = block.length
+                    invalidateStarts(from: index + 1)
                     // Changing attributes under marked text ends the composition on some keyboards.
                     if composing && patch.text == nil { deferred.insert(block.key) } else { restyle(index) }
                 }
             }
+            for key in touched {
+                guard let index = index(key) else { continue }
+                restyleParagraph(index - 1)
+                if !(composing && deferred.contains(key)) { restyleParagraph(index) }
+            }
             storage.endEditing()
+            decorations.invalidate()
         }
         if setSelection && textView.markedTextRange == nil,
             let range = update.selection, let anchor = offset(range.anchor), let head = offset(range.head)
@@ -348,53 +428,58 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         }
         applying = false
         typingAttributes()
-        refreshGutter()
         onChange?()
         if update.reset != nil || !update.patches.isEmpty { onDocumentChange?() }
     }
 
-    private func splice(_ patch: Patch) {
+    // The keys of the blocks whose neighbours may need restyling.
+    private func splice(_ patch: Patch) -> [String] {
         let storage = textView.textStorage
         var at = 0
         if let after = patch.after {
-            guard let index = index(after) else { return }
+            guard let index = index(after) else { return [] }
             at = index + 1
         }
-        let count = patch.remove?.count ?? 0
+        var touched = patch.after.map { [$0] } ?? []
+        let count = min(patch.remove?.count ?? 0, blocks.count - at)
         if count > 0 {
             let from = start(at)
             let range: NSRange
             if at + count < blocks.count {
                 range = NSRange(location: from, length: start(at + count) - from)
+                touched.append(blocks[at + count].key)
             } else {
                 let begin = at > 0 ? from - 1 : 0
                 range = NSRange(location: begin, length: storage.length - begin)
             }
             storage.replaceCharacters(in: range, with: "")
+            for removed in blocks[at..<(at + count)] { keys[removed.key] = nil }
             blocks.removeSubrange(at..<(at + count))
             lengths.removeSubrange(at..<(at + count))
+            starts.removeSubrange(at..<(at + count))
+            invalidateStarts(from: at)
+            keysValid = min(keysValid, at)
         }
-        guard let insert = patch.insert, !insert.isEmpty else { return }
-        let piece = NSMutableAttributedString()
-        if at < blocks.count {
-            for block in insert {
-                piece.append(attributed(block))
-                piece.append(separator(after: block))
-            }
-            storage.insert(piece, at: start(at))
-        } else {
-            for (index, block) in insert.enumerated() {
-                if index > 0 {
-                    piece.append(separator(after: insert[index - 1]))
-                } else if let last = blocks.last {
-                    piece.append(separator(after: last))
-                }
-                piece.append(attributed(block))
-            }
-            storage.insert(piece, at: storage.length)
-        }
+        guard let insert = patch.insert, !insert.isEmpty else { return touched }
+        let atEnd = at == blocks.count
+        let offset = atEnd ? storage.length : start(at)
         blocks.insert(contentsOf: insert, at: at)
         lengths.insert(contentsOf: insert.map(\.length), at: at)
+        starts.insert(contentsOf: repeatElement(0, count: insert.count), at: at)
+        invalidateStarts(from: at)
+        keysValid = min(keysValid, at)
+        let piece = NSMutableAttributedString()
+        for index in at..<(at + insert.count) {
+            if atEnd {
+                if index > 0 { piece.append(separator(index - 1)) }
+                piece.append(attributed(index))
+            } else {
+                piece.append(attributed(index))
+                piece.append(separator(index))
+            }
+        }
+        storage.insert(piece, at: offset)
+        return touched + insert.map(\.key)
     }
 
     // What the next typed character looks like: the engine's active marks, so bold switched
@@ -404,7 +489,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             selection.anchor == selection.head, let index = index(selection.head.block),
             blocks[index].kind == "text"
         else { return }
-        textView.typingAttributes = attributes(blocks[index], marks: format.marks)
+        textView.typingAttributes = styles.attributes(styles.shape(blocks[index], next: next(index)), marks: format.marks)
     }
 
     // MARK: What the text view did
@@ -459,7 +544,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     }
 
     public func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        refreshGutter()
+        decorations.layout()
         onScroll?(scrollView.contentOffset.y)
     }
 
@@ -491,6 +576,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             text.replaceCharacters(in: NSRange(location: inside, length: change.oldLength), with: change.text)
             blocks[index].text = text as String
             lengths[index] = text.length
+            invalidateStarts(from: index + 1)
             composing = marked
             edits += 1
             let update = engine.dispatch([
@@ -500,6 +586,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             ])
             if update.patches.isEmpty && update.reset == nil {
                 quietEdits += 1
+                decorations.invalidate()
                 onDocumentChange?()
             }
             let moved = update.patches.contains { $0.text != nil || $0.type == "splice" }
@@ -537,20 +624,18 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     // The text the adapter holds for a range of the text view, separators included.
     private func held(_ location: Int, _ length: Int) -> String {
-        guard length > 0 else { return "" }
+        guard length > 0, !blocks.isEmpty else { return "" }
         var result = ""
-        var start = 0
         let end = location + length
-        for (index, block) in blocks.enumerated() {
-            let stop = start + lengths[index]
-            if stop >= location && start < end {
-                let text = (block.text as NSString).appending(index < blocks.count - 1 ? "\n" : "") as NSString
-                let from = max(location, start) - start
-                let to = min(end, stop + 1) - start
-                if to > from && to <= text.length { result += text.substring(with: NSRange(location: from, length: to - from)) }
-            }
-            start = stop + 1
+        var index = locate(location).index
+        while index < blocks.count {
+            let start = self.start(index)
             if start >= end { break }
+            let text = (blocks[index].text as NSString).appending(index < blocks.count - 1 ? "\n" : "") as NSString
+            let from = max(location, start) - start
+            let to = min(end, start + text.length) - start
+            if to > from { result += text.substring(with: NSRange(location: from, length: to - from)) }
+            index += 1
         }
         return result
     }
@@ -563,75 +648,86 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         for key in deferred { if let index = index(key) { restyle(index) } }
         applying = false
         deferred = []
-    }
-
-    // MARK: Markers and bars, drawn over the text for the blocks on screen
-
-    public func refreshGutter() {
-        gutter.forEach { $0.removeFromSuperview() }
-        gutter = []
-        guard !blocks.isEmpty, textView.bounds.height > 0 else { return }
-        let top = textView.contentOffset.y - 200
-        let bottom = textView.contentOffset.y + textView.bounds.height + 200
-        guard let first = textView.closestPosition(to: CGPoint(x: 20, y: max(0, top))),
-            let last = textView.closestPosition(to: CGPoint(x: 20, y: bottom))
-        else { return }
-        let from = locate(textView.offset(from: textView.beginningOfDocument, to: first)).index
-        let to = locate(textView.offset(from: textView.beginningOfDocument, to: last)).index
-        guard from <= to else { return }
-        for index in from...to where !blocks[index].containers.isEmpty { draw(index) }
-    }
-
-    private func draw(_ index: Int) {
-        let block = blocks[index]
-        let start = self.start(index)
-        guard let head = textView.position(from: textView.beginningOfDocument, offset: start),
-            let tail = textView.position(from: textView.beginningOfDocument, offset: start + lengths[index])
-        else { return }
-        let first = textView.caretRect(for: head)
-        let last = textView.caretRect(for: tail)
-        guard first.minY.isFinite, last.maxY.isFinite else { return }
-        let left = textView.textContainerInset.left + textView.textContainer.lineFragmentPadding
-        var level = 0
-        for (depth, container) in block.containers.enumerated() {
-            if container.style.bar == true {
-                let bar = UIView(frame: CGRect(
-                    x: left + CGFloat(level) * Self.step + 4, y: first.minY - 2,
-                    width: 3, height: last.maxY - first.minY + 5))
-                bar.backgroundColor = .separator
-                bar.layer.cornerRadius = 1.5
-                add(bar)
-                level += 1
-            }
-            level += container.style.indent ?? 0
-            guard let marker = container.style.marker, depth >= block.lead else { continue }
-            let frame = CGRect(
-                x: left + CGFloat(level - 1) * Self.step, y: first.minY,
-                width: Self.step - 5, height: first.height)
-            if marker.kind == "checkbox" {
-                let key = container.key
-                let button = UIButton(primaryAction: UIAction { [weak self] _ in
-                    self?.send(["type": "event", "key": key, "name": "toggle"], setSelection: false)
-                })
-                button.setImage(UIImage(systemName: marker.checked == true ? "checkmark.square.fill" : "square"), for: .normal)
-                button.frame = frame
-                button.accessibilityLabel = marker.checked == true ? "Done" : "Not done"
-                add(button)
-            } else {
-                let label = UILabel(frame: frame)
-                label.text = marker.kind == "number" ? "\(marker.value ?? 1)." : "•"
-                label.textAlignment = .right
-                label.textColor = .secondaryLabel
-                label.font = .systemFont(ofSize: 17)
-                label.adjustsFontSizeToFitWidth = true
-                add(label)
-            }
+        if restyleAfterComposition {
+            restyleAfterComposition = false
+            restyleAll()
         }
     }
 
-    private func add(_ view: UIView) {
-        textView.addSubview(view)
-        gutter.append(view)
+    // MARK: Links
+
+    public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        selectedAtTouch = textView.selectedRange.length > 0 || textView.markedTextRange != nil
+        return true
+    }
+
+    public func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool { true }
+
+    @objc private func tapped(_ gesture: UITapGestureRecognizer) {
+        guard gesture.state == .ended, !selectedAtTouch else { return }
+        openLink(at: gesture.location(in: textView))
+    }
+
+    // Opens what is under a point of the text view: a link pill or text with a link mark.
+    @discardableResult
+    public func openLink(at point: CGPoint) -> Bool {
+        guard let target = link(at: point), let onOpenLink else { return false }
+        onOpenLink(target.type, target.attrs)
+        return true
+    }
+
+    func link(at point: CGPoint) -> LinkTarget? {
+        guard let position = textView.closestPosition(to: point) else { return nil }
+        let storage = textView.textStorage
+        let offset = textView.offset(from: textView.beginningOfDocument, to: position)
+        for at in [offset, offset - 1] where at >= 0 && at < storage.length {
+            guard let start = textView.position(from: textView.beginningOfDocument, offset: at),
+                let end = textView.position(from: start, offset: 1), let range = textView.textRange(from: start, to: end)
+            else { continue }
+            let hit = textView.selectionRects(for: range).contains { $0.rect.insetBy(dx: -2, dy: -2).contains(point) }
+            guard hit else { continue }
+            if let attachment = storage.attribute(.attachment, at: at, effectiveRange: nil) as? PlumeAttachment,
+                let link = attachment.link
+            {
+                return link
+            }
+            if let link = storage.attribute(.plumeLink, at: at, effectiveRange: nil) as? LinkTarget { return link }
+        }
+        return nil
+    }
+
+    // MARK: Accessibility
+
+    // Actions on what the caret is in, for VoiceOver: tick a task, open a link.
+    private func accessibilityActions() -> [UIAccessibilityCustomAction] {
+        var actions: [UIAccessibilityCustomAction] = []
+        guard !blocks.isEmpty else { return actions }
+        let (index, _) = locate(textView.selectedRange.location)
+        if let task = blocks[index].containers.last(where: { $0.style.marker?.kind == "checkbox" }) {
+            let checked = task.style.marker?.checked == true
+            let key = task.key
+            actions.append(UIAccessibilityCustomAction(name: checked ? "Mark as not done" : "Mark as done") { [weak self] _ in
+                self?.toggle(container: key)
+                return true
+            })
+        }
+        let location = textView.selectedRange.location
+        let storage = textView.textStorage
+        for at in [location, location - 1] where at >= 0 && at < storage.length {
+            let target =
+                (storage.attribute(.attachment, at: at, effectiveRange: nil) as? PlumeAttachment)?.link
+                ?? storage.attribute(.plumeLink, at: at, effectiveRange: nil) as? LinkTarget
+            if let target {
+                actions.append(UIAccessibilityCustomAction(name: "Open link") { [weak self] _ in
+                    self?.onOpenLink?(target.type, target.attrs)
+                    return true
+                })
+                break
+            }
+        }
+        return actions
     }
 
     // MARK: For the self-test
@@ -672,6 +768,23 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         return font?.fontDescriptor.symbolicTraits.contains(.traitBold) ?? false
     }
 
+    // The rectangle of a block's text in the text view, and of a character in it.
+    public func rect(block index: Int, offset: Int = 0, length: Int = 1) -> CGRect {
+        guard let from = textView.position(from: textView.beginningOfDocument, offset: start(index) + offset),
+            let to = textView.position(from: from, offset: length), let range = textView.textRange(from: from, to: to)
+        else { return .null }
+        return textView.selectionRects(for: range).reduce(CGRect.null) { $0.union($1.rect) }
+    }
+
+    public func attribute(_ key: NSAttributedString.Key, block index: Int, offset: Int = 0) -> Any? {
+        textView.textStorage.attribute(key, at: start(index) + offset, effectiveRange: nil)
+    }
+
+    // The views laid over the text: markers ("m" + container key), bars ("b"), callout fills ("f").
+    public var overlays: [String: UIView] { decorations.drawn() }
+
+    public var decorationPasses: Int { decorations.passes }
+
     // Whether the text on screen, the blocks the adapter holds and the engine agree.
     public func mismatch() -> String? {
         let engineBlocks = engine.snapshot().blocks
@@ -683,6 +796,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         for (index, block) in blocks.enumerated() {
             let wanted = engineBlocks[index]
             guard start + lengths[index] <= storage.length else { return "block \(index) runs past the text" }
+            if self.start(index) != start { return "block \(index) starts at \(self.start(index)), not \(start)" }
+            if self.index(block.key) != index { return "block \(index) is found at \(String(describing: self.index(block.key)))" }
             let shown = storage.substring(with: NSRange(location: start, length: lengths[index]))
             if block.key != wanted.key || block.text != wanted.text || shown != wanted.text {
                 return "block \(index): shows \"\(shown)\", engine has \"\(wanted.text)\""
@@ -691,5 +806,10 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         }
         if start - 1 != storage.length { return "the text is \(storage.length) long, the blocks \(start - 1)" }
         return nil
+    }
+
+    // Kept for the Expo wrapper, which asks for markers again after changing insets.
+    public func refreshGutter() {
+        decorations.invalidate()
     }
 }

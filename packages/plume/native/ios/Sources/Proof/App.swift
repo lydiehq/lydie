@@ -33,9 +33,10 @@ private struct Tool {
 }
 
 final class EditorViewController: UIViewController {
-    private var editor: PlumeEditor!
+    private(set) var editor: PlumeEditor!
     private let status = UILabel()
     private var buttons: [(Tool, UIButton)] = []
+    private(set) var opened: [(String, [String: JSON])] = []
 
     private let tools: [Tool] = [
         Tool(title: "B", command: "bold", mark: "bold"),
@@ -54,9 +55,6 @@ final class EditorViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
-        let script = try! String(contentsOf: Bundle.main.url(forResource: "plume", withExtension: "js")!, encoding: .utf8)
-        editor = PlumeEditor(engine: Engine(script: script))
-        editor.onChange = { [weak self] in self?.refresh() }
 
         let bar = UIStackView()
         bar.axis = .horizontal
@@ -83,7 +81,7 @@ final class EditorViewController: UIViewController {
         status.textColor = .secondaryLabel
         status.numberOfLines = 2
 
-        for subview in [scroll, status, editor.textView] as [UIView] {
+        for subview in [scroll, status] as [UIView] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(subview)
         }
@@ -102,21 +100,61 @@ final class EditorViewController: UIViewController {
             status.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 4),
             status.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 16),
             status.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -16),
-            editor.textView.topAnchor.constraint(equalTo: status.bottomAnchor, constant: 4),
-            editor.textView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            editor.textView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            editor.textView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
         ])
 
         let arguments = ProcessInfo.processInfo.arguments
-        editor.load(doc: arguments.contains("-long") ? Sample.long(blocks: 5000) : Sample.document)
+        if arguments.contains("-lydie") {
+            install(lydie: true)
+        } else {
+            let size = arguments.firstIndex(of: "-blocks").flatMap { Int(arguments[$0 + 1]) } ?? 5000
+            install(lydie: false)
+            editor.load(doc: arguments.contains("-long") ? Sample.long(blocks: size) : Sample.document)
+        }
+    }
+
+    // A new editor, on the standard engine or on one with Lydie's schema and its sample page.
+    @discardableResult
+    func install(lydie: Bool) -> PlumeEditor {
+        editor?.textView.removeFromSuperview()
+        let name = lydie ? "lydie" : "plume"
+        let script = try! String(contentsOf: Bundle.main.url(forResource: name, withExtension: "js")!, encoding: .utf8)
+        editor = PlumeEditor(engine: Engine(script: script))
+        editor.onChange = { [weak self] in self?.refresh() }
+        editor.onOpenLink = { [weak self] type, attrs in
+            self?.opened.append((type, attrs))
+            NSLog("plume: open %@ %@", type, String(describing: attrs))
+        }
+        let text = editor.textView
+        text.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(text)
+        NSLayoutConstraint.activate([
+            text.topAnchor.constraint(equalTo: status.bottomAnchor, constant: 4),
+            text.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            text.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            text.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+        ])
+        if lydie {
+            editor.load(doc: Sample.lydie)
+            if !ProcessInfo.processInfo.arguments.contains("-selftest") {
+                editor.decorate(group: "find", [["id": "find", "type": "match", "from": 10, "to": 13]])
+                editor.decorate(group: "threads", [["id": "thread", "type": "comment", "from": 22, "to": 28]])
+                editor.decorate(group: "presence", [[
+                    "id": "maya", "type": "caret", "from": 16, "to": 16, "attrs": ["name": "Maya", "color": "#AF52DE"],
+                ]])
+            }
+        }
+        view.layoutIfNeeded()
+        return editor
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        editor.refreshGutter()
+        if ProcessInfo.processInfo.arguments.contains("-end") {
+            let text = editor.textView
+            text.scrollRangeToVisible(NSRange(location: text.textStorage.length - 1, length: 0))
+        }
         if ProcessInfo.processInfo.arguments.contains("-selftest") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in SelfTest(editor: editor).run() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in SelfTest(controller: self).run() }
         }
     }
 
@@ -136,7 +174,10 @@ final class EditorViewController: UIViewController {
                 || (tool.container.map(format.containers.contains) ?? false)
                 || (tool.command == "heading" && format.block?.type == "heading"
                     && format.block?.attrs["level"]?.int == tool.args?["level"] as? Int)
-            button.configuration = style(tool, active: active)
+            if button.isSelected != active {
+                button.isSelected = active
+                button.configuration = style(tool, active: active)
+            }
             if tool.command == "undo" { button.isEnabled = format.canUndo }
             if tool.command == "redo" { button.isEnabled = format.canRedo }
         }
@@ -156,6 +197,10 @@ enum Sample {
     }
 
     private static func paragraph(_ content: [String: Any]...) -> [String: Any] {
+        paragraph(content)
+    }
+
+    private static func paragraph(_ content: [[String: Any]]) -> [String: Any] {
         ["type": "paragraph", "content": content]
     }
 
@@ -187,6 +232,66 @@ enum Sample {
             paragraph(text("The last paragraph.")),
         ],
     ]
+
+    // Lydie's own nodes: callouts, a wiki link, a footnote, images, a table, an embed, tasks.
+    static var lydie: [String: Any] {
+        func cell(_ type: String, _ string: String) -> [String: Any] { ["type": type, "content": [paragraph(text(string))]] }
+        func row(_ type: String, _ cells: String...) -> [String: Any] { ["type": "tableRow", "content": cells.map { cell(type, $0) }] }
+        let link: [String: Any] = ["type": "text", "text": "a link", "marks": [["type": "link", "attrs": ["href": "https://lydie.co"]]]]
+        return [
+            "type": "doc",
+            "content": [
+                heading(1, "Lydie on iOS"),
+                paragraph(
+                    text("See "), ["type": "wikiLink", "attrs": ["target": "Roadmap"]], text(", follow "), link,
+                    text(" or read the note"), ["type": "footnoteReference", "attrs": ["label": "1"]], text(".")),
+                ["type": "callout", "attrs": ["kind": "note", "title": "Heads up"], "content": [
+                    paragraph(text("A callout has a fill and a title.")),
+                    paragraph(text("Its second paragraph stays inside.")),
+                ]],
+                ["type": "callout", "attrs": ["kind": "warning"], "content": [
+                    list("bulletList", [paragraph(text("A warning without a title"))]),
+                ]],
+                ["type": "blockquote", "content": [
+                    paragraph(text("A quote over two paragraphs")), paragraph(text("keeps one bar.")),
+                ]],
+                list("bulletList", [
+                    paragraph(text("An item's first paragraph")),
+                    paragraph(text("and its second, indented under the first")),
+                ], [paragraph(text("The next item"))]),
+                ["type": "taskList", "content": [
+                    ["type": "taskItem", "attrs": ["checked": true], "content": [paragraph(text("A task that is done"))]],
+                    ["type": "taskItem", "attrs": ["checked": false], "content": [paragraph(text("One that is not"))]],
+                ]],
+                paragraph(["type": "image", "attrs": ["src": picture().absoluteString, "alt": "A gradient"]]),
+                ["type": "table", "content": [
+                    row("tableHeader", "Part", "Runs in"), row("tableCell", "Engine", "JavaScriptCore"),
+                    row("tableCell", "Adapter", "UITextView"),
+                ]],
+                ["type": "embed", "attrs": ["target": "Meeting notes"]],
+                ["type": "callout", "attrs": ["kind": "tip", "title": "Folded", "fold": "-"], "content": [
+                    paragraph(text("Hidden until unfolded.")), paragraph(text("So is this.")),
+                ]],
+                paragraph(["type": "image", "attrs": ["src": "https://example.invalid/missing.png", "alt": "An image that cannot load"]]),
+                ["type": "horizontalRule"],
+                paragraph(text("The end.")),
+            ],
+        ]
+    }
+
+    // A picture written to a file, so the sample loads a file URL without the network.
+    static func picture() -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("plume-sample.png")
+        if !FileManager.default.fileExists(atPath: url.path) {
+            let image = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 300)).image { context in
+                let colors = [UIColor.systemTeal.cgColor, UIColor.systemIndigo.cgColor] as CFArray
+                let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: nil)!
+                context.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 600, y: 300), options: [])
+            }
+            try? image.pngData()?.write(to: url)
+        }
+        return url
+    }
 
     static func long(blocks: Int) -> [String: Any] {
         var content: [[String: Any]] = []

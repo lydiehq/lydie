@@ -6,7 +6,7 @@ Pod::Spec.new do |s|
   s.license = 'MIT'
   s.author = 'Lydie'
   s.source = { :path => '.' }
-  s.platform = :ios, '17.0'
+  s.platform = :ios, '16.4'
   s.swift_version = '5.9'
   s.source_files = 'Sources/PlumeKit/*.swift'
   s.frameworks = 'UIKit', 'JavaScriptCore'

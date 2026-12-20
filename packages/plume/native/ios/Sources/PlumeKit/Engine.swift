@@ -28,10 +28,9 @@ public final class Engine {
     // `json` is the document as ProseMirror JSON, passed on as text without being decoded here.
     public func open(json: String?) -> Snapshot {
         let config = "{\"mac\":true\(json.map { ",\"doc\":\($0)" } ?? "")}"
-        let result = plume.invokeMethod("open", withArguments: [config])!
-        let data = Data(result.toString().utf8)
-        session = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["id"] as? Int ?? 0
-        let snapshot: Snapshot = decode(result)
+        let object = parse(plume.invokeMethod("open", withArguments: [config]))
+        session = object["id"] as? Int ?? 0
+        let snapshot = Snapshot(object)
         rev = snapshot.rev
         slowestDispatch = 0
         return snapshot
@@ -45,22 +44,30 @@ public final class Engine {
         var sent = intent
         sent["rev"] = rev
         let start = CFAbsoluteTimeGetCurrent()
-        let result = plume.invokeMethod("dispatch", withArguments: [session, string(sent)])!
+        let result = plume.invokeMethod("dispatch", withArguments: [session, string(sent)])
         lastDispatch = (CFAbsoluteTimeGetCurrent() - start) * 1000
         slowestDispatch = max(slowestDispatch, lastDispatch)
-        let update: Update = decode(result)
+        let update = Update(parse(result))
         rev = update.rev
         return update
     }
 
     public func remote(_ text: String) -> Update {
-        let update: Update = decode(plume.invokeMethod("remote", withArguments: [session, text])!)
+        let update = Update(parse(plume.invokeMethod("remote", withArguments: [session, text])))
+        rev = update.rev
+        return update
+    }
+
+    // Replaces one group of decorations; `json` is an array of DecorationSpec, in ProseMirror
+    // positions.
+    public func decorate(group: String, json: String) -> Update {
+        let update = Update(parse(plume.invokeMethod("decorate", withArguments: [session, group, json])))
         rev = update.rev
         return update
     }
 
     public func snapshot() -> Snapshot {
-        let snapshot: Snapshot = decode(plume.invokeMethod("snapshot", withArguments: [session])!)
+        let snapshot = Snapshot(parse(plume.invokeMethod("snapshot", withArguments: [session])))
         rev = snapshot.rev
         return snapshot
     }
@@ -69,11 +76,10 @@ public final class Engine {
         String(data: try! JSONSerialization.data(withJSONObject: value), encoding: .utf8)!
     }
 
-    private func decode<T: Decodable>(_ value: JSValue) -> T {
-        do {
-            return try JSONDecoder().decode(T.self, from: Data(value.toString().utf8))
-        } catch {
-            fatalError("plume: \(failure ?? String(describing: error))")
-        }
+    private func parse(_ value: JSValue?) -> [String: Any] {
+        guard let text = value?.toString(),
+            let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+        else { fatalError("plume: \(failure ?? "the engine answered \(value?.toString() ?? "nothing")")") }
+        return object
     }
 }

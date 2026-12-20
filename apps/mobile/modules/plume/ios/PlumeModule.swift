@@ -9,7 +9,7 @@ public class PlumeModule: Module {
         Name("Plume")
 
         View(PlumeView.self) {
-            Events("onDocument", "onState", "onScrolled")
+            Events("onDocument", "onState", "onScrolled", "onOpenLink")
 
             // { id, json }: the document as ProseMirror JSON. A new id opens it; the same id
             // with other JSON replaces what is shown (a change from elsewhere).
@@ -42,6 +42,7 @@ final class PlumeView: ExpoView {
     let onDocument = EventDispatcher()
     let onState = EventDispatcher()
     let onScrolled = EventDispatcher()
+    let onOpenLink = EventDispatcher()
 
     private var id = ""
     private var loaded = ""
@@ -61,6 +62,10 @@ final class PlumeView: ExpoView {
         editor.onChange = { [weak self] in self?.state() }
         editor.onDocumentChange = { [weak self] in self?.changed() }
         editor.onScroll = { [weak self] offset in self?.onScrolled(["y": offset]) }
+        // A tap on a wiki link pill ("wikiLink", its target) or on linked text ("link", its href).
+        editor.onOpenLink = { [weak self] type, attrs in
+            self?.onOpenLink(["type": type, "attrs": attrs.mapValues(\.any)])
+        }
         for name in [UITextView.textDidBeginEditingNotification, UITextView.textDidEndEditingNotification] {
             NotificationCenter.default.addObserver(
                 forName: name, object: textView, queue: .main
