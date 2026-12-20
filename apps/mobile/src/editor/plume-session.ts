@@ -4,9 +4,10 @@
 import { parse, save } from "@lydie/markdown";
 import type { ParseResult } from "@lydie/markdown";
 
-import type { EditorFormatState } from "./protocol";
+import type { EditorFormatState, EditorLink } from "./protocol";
 
-// The nodes the native view draws. A page with any other node opens in the WebView.
+// The nodes the native view draws. A page with any other node opens in the WebView. Tables are
+// drawn but not edited inside; columns are stacked.
 const DRAWN = new Set([
   "doc",
   "paragraph",
@@ -21,7 +22,23 @@ const DRAWN = new Set([
   "codeBlock",
   "horizontalRule",
   "hardBreak",
+  "image",
+  "table",
+  "tableRow",
+  "tableHeader",
+  "tableCell",
+  "callout",
   "wikiLink",
+  "embed",
+  "mathInline",
+  "mathBlock",
+  "footnoteReference",
+  "footnoteDefinition",
+  "directive",
+  "columnList",
+  "column",
+  "rawBlock",
+  "rawInline",
 ]);
 
 export function plumeDraws(markdown: string): boolean {
@@ -110,4 +127,20 @@ export function toPlumeCommand(command: string): { name: string; args: { level: 
   return heading
     ? { name: "heading", args: { level: Number(heading[1]) } }
     : { name: command, args: null };
+}
+
+// A tapped object or link mark, as the link the app opens.
+export function toEditorLink(type: string, attrs: Record<string, unknown>): EditorLink | null {
+  const text = (value: unknown) => (typeof value === "string" && value ? value : null);
+  if (type === "link") {
+    const href = text(attrs.href);
+    return href ? { kind: "href", href } : null;
+  }
+  if (type !== "wikiLink" && type !== "embed") return null;
+  return {
+    kind: type === "wikiLink" ? "wiki" : "embed",
+    target: text(attrs.target) ?? "",
+    heading: text(attrs.heading),
+    blockId: text(attrs.blockId),
+  };
 }

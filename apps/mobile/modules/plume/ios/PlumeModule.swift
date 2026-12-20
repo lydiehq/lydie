@@ -64,7 +64,8 @@ final class PlumeView: ExpoView {
         editor.onScroll = { [weak self] offset in self?.onScrolled(["y": offset]) }
         // A tap on a wiki link pill ("wikiLink", its target) or on linked text ("link", its href).
         editor.onOpenLink = { [weak self] type, attrs in
-            self?.onOpenLink(["type": type, "attrs": attrs.mapValues(\.any)])
+            guard let self else { return }
+            self.onOpenLink(["id": self.id, "type": type, "attrs": attrs.mapValues(\.any)])
         }
         for name in [UITextView.textDidBeginEditingNotification, UITextView.textDidEndEditingNotification] {
             NotificationCenter.default.addObserver(

@@ -16,8 +16,7 @@ test("an edit in the native view is saved into the Markdown it was loaded from",
   expect(session.show("a", "Changed elsewhere.\n")).not.toBeNull();
 });
 
-test("a page with a node the native view does not draw is left to the WebView", () => {
-  expect(plumeDraws("- [ ] a task with a [[Link]]\n\n> quote\n")).toBe(true);
-  expect(plumeDraws("| a | b |\n| - | - |\n| 1 | 2 |\n")).toBe(false);
-  expect(plumeDraws("> [!note] A callout\n> text\n")).toBe(false);
+test("Lydie's own nodes are ones the native view draws", () => {
+  expect(plumeDraws("- [ ] a task with a [[Link]]\n\n> [!note] A callout\n> text\n")).toBe(true);
+  expect(plumeDraws("| a | b |\n| - | - |\n| 1 | 2 |\n")).toBe(true);
 });

@@ -84,6 +84,9 @@ export function PageEditor({ page, markdown, head, onScrolled }: Props) {
           }}
           onChange={save}
           onState={setFormat}
+          onOpenLink={(link, from) => {
+            openLink(link, from).catch((error: unknown) => console.error("Link", error));
+          }}
           onError={(message) => console.error("Editor:", message)}
           onScrolled={(y) => {
             offset.setValue(-y);

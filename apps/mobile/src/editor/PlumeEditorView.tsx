@@ -5,9 +5,9 @@ import { StyleSheet } from "react-native";
 import type { NativeSyntheticEvent, StyleProp, ViewStyle } from "react-native";
 
 import type { EditorWebViewRef } from "./EditorWebView";
-import { createPlumeSession, toFormatState, toPlumeCommand } from "./plume-session";
+import { createPlumeSession, toEditorLink, toFormatState, toPlumeCommand } from "./plume-session";
 import type { PlumeDocument, PlumeState } from "./plume-session";
-import type { EditorFormatState, EditorInsets } from "./protocol";
+import type { EditorFormatState, EditorInsets, EditorLink } from "./protocol";
 
 type NativeRef = {
   command(name: string, args: { level: number } | null): Promise<void>;
@@ -22,6 +22,9 @@ type NativeProps = {
   onDocument: (event: NativeSyntheticEvent<PlumeDocument>) => void;
   onState: (event: NativeSyntheticEvent<PlumeState>) => void;
   onScrolled: (event: NativeSyntheticEvent<{ y: number }>) => void;
+  onOpenLink: (
+    event: NativeSyntheticEvent<{ id: string; type: string; attrs: Record<string, unknown> }>,
+  ) => void;
   style?: StyleProp<ViewStyle>;
 };
 
@@ -35,6 +38,7 @@ type Props = {
   insets?: Partial<EditorInsets>;
   onChange: (markdown: string, revision: number, changedId: string) => void;
   onState?: (state: EditorFormatState) => void;
+  onOpenLink?: (link: EditorLink, docId: string) => void;
   onError?: (message: string) => void;
   onScrolled?: (offset: number) => void;
   style?: StyleProp<ViewStyle>;
@@ -50,6 +54,7 @@ export function PlumeEditorView({
   insets,
   onChange,
   onState,
+  onOpenLink,
   onError,
   onScrolled,
   style,
@@ -89,6 +94,10 @@ export function PlumeEditorView({
       }}
       onState={({ nativeEvent }) => onState?.(toFormatState(nativeEvent))}
       onScrolled={({ nativeEvent }) => onScrolled?.(nativeEvent.y)}
+      onOpenLink={({ nativeEvent }) => {
+        const link = toEditorLink(nativeEvent.type, nativeEvent.attrs);
+        if (link) onOpenLink?.(link, nativeEvent.id);
+      }}
       style={[styles.editor, style]}
     />
   );
