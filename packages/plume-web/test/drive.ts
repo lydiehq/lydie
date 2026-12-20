@@ -1,4 +1,4 @@
-import { formatState, Session, TextModel } from "@lydie/plume";
+import { CellSelection, formatState, Session, TextModel } from "@lydie/plume";
 import type { FormatState, Intent, Point, Preset } from "@lydie/plume";
 import { expectInStep, ReferenceView } from "@lydie/plume/testing";
 import type { Node as PMNode, Schema } from "prosemirror-model";
@@ -175,6 +175,9 @@ function selectionAt(state: EditorState, preset: Preset, anchor: At, head: At): 
   if (a.block === h.block && model.kindOf(a.block) === "atom") {
     return NodeSelection.create(state.doc, model.locate(a.block)!.pos);
   }
+  // A drag from one cell into another selects cells (prosemirror-tables' mouse handling).
+  const cells = CellSelection.across(state.doc, model.toPos(a)!, model.toPos(h)!);
+  if (cells) return cells;
   const $a = state.doc.resolve(toPos(state, preset, anchor));
   const $h = state.doc.resolve(toPos(state, preset, head));
   if ($a.parent.inlineContent && $h.parent.inlineContent) return new TextSelection($a, $h);

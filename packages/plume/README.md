@@ -1,0 +1,107 @@
+# Plume
+
+Plume edits rich text in native text views. It keeps ProseMirror's document model, transactions,
+commands, history and input rules, and replaces `prosemirror-view` with a text model and a small
+protocol, so a UITextView, an Android EditText or a Rust text widget can be the editor. It has no
+DOM and no Node APIs: the engine is plain JavaScript that runs in JavaScriptCore, Hermes and QuickJS.
+
+Plume is part of [Lydie](https://lydie.co) and is MIT licensed.
+
+## How it fits together
+
+```
+  ProseMirror state ── Session ── protocol (JSON) ── adapter ── native text view
+  (schema, commands,   (text model,   (blocks, intents,   (iOS, Rune, the
+   history, rules)      keys, rules)   patches)            web, a test view)
+```
+
+- The **engine** (`Session`) holds the ProseMirror state and a text model: the document as a flat
+  list of blocks, each a run of text with marks inside a chain of containers (lists, quotes,
+  callouts, table cells).
+- The **protocol** (`src/types.ts`) is plain JSON. A view gets blocks and sends intents: an edit
+  it already made, a key, a selection, a paste, a command. The answer is an `Update`: patches to
+  the blocks, the selection and the toolbar's state. Offsets are UTF-16 units inside one block.
+- An **adapter** draws the blocks in a native text view. Typing inside a block stays native; the
+  engine only corrects the view when it disagrees.
+- A **preset** is the behaviour: block definitions, keymap, commands and input rules.
+  `standardPreset` works with TipTap's StarterKit node names; `lydiePreset` adds Lydie's.
+
+## A session
+
+```ts
+import { parse, schema } from "@lydie/markdown";
+import { lydiePreset, Session } from "@lydie/plume";
+
+const session = new Session({
+  ...lydiePreset(schema, { mac: true }),
+  schema,
+  doc: parse("Hello\n").doc,
+  mac: true,
+});
+const { blocks, rev } = session.snapshot();
+const first = blocks[0]!.key;
+const at = { block: first, offset: 5 };
+session.dispatch({ type: "select", anchor: at, head: at, rev });
+
+// The view typed " world" itself and says so; nothing comes back to redraw.
+const update = session.dispatch({
+  type: "edit",
+  from: at,
+  to: at,
+  text: " world",
+  applied: true,
+  rev,
+});
+console.log(update.patches.length, session.state.doc.textContent); // 0 "Hello world"
+```
+
+## A host in another language
+
+`bun run bundle` writes `dist/plume.js`, one script that sets `globalThis.Plume`. A native app
+loads it into its JavaScript engine and talks to it in strings:
+
+```js
+const host = Plume.createHost();
+const opened = JSON.parse(host.open(JSON.stringify({ doc: null, mac: true })));
+const update = JSON.parse(
+  host.dispatch(opened.id, JSON.stringify({ type: "key", key: "Mod-b", rev: opened.rev })),
+);
+// update.handled is true and update.format.marks is ["bold"]: typing now types bold.
+// Apply update.patches to the view and put its caret at update.selection.
+host.close(opened.id);
+```
+
+An app with its own schema builds its own bundle and passes `{ schema, preset }` to `createHost`.
+
+## What exists
+
+- The engine, with Lydie's preset: what the web editor does with keys, Markdown shortcuts, lists,
+  toggles, callouts, block selection and tables, whether a table is one object or a grid of cells.
+- `@lydie/plume-web`: the same preset inside `prosemirror-view`, so the web and the phone behave
+  the same.
+- `@lydie/plume-yjs`: collaboration, a Yjs binding in y-prosemirror's layout.
+- `@lydie/plume/html`: reading and writing clipboard HTML without a DOM.
+- Proofs of adapters: iOS (`native/ios`, one UITextView on TextKit 2) and Rune (`native/rune`, a
+  Rust text widget with QuickJS).
+
+## What does not exist yet
+
+- Finished adapters. iOS and Rune are proofs and Android has none. Neither proof draws tables as
+  grids yet.
+- Opening a document lazily: a long document is built whole when it opens.
+- A repository of its own. Plume lives in Lydie's for now and goes by Lydie's preset where a
+  choice had to be made.
+
+## Running it
+
+From `packages/plume`:
+
+- `bun run demo`: a page on http://localhost:4320 that edits through the engine with a small
+  adapter of its own instead of `prosemirror-view`, and lists each intent and its patches.
+- `bun run bench`: timings for typing and opening on long documents, also without a JIT, which
+  is how phones run it.
+- `bun run test`: the tests. A reference view (`test/view.ts`) checks after every step that the
+  view, the engine and a model built fresh from the document agree.
+- `bun run bundle`: `dist/plume.js` for native hosts.
+
+`AGENTS.md` has the rules the code follows and what an adapter must do.

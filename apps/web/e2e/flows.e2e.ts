@@ -690,6 +690,54 @@ describe("typing", () => {
       ["paragraph <link>word</link>"],
     ],
     [
+      "several lines pasted into bold text: its marks, no blank lines",
+      "{Mod+b}x{paste one\n\ntwo}",
+      ["paragraph <bold>xone</bold>", "paragraph <bold>two</bold>"],
+    ],
+    [
+      "callout from the / menu",
+      "/callout{Enter}remember",
+      ["callout(kind=note)", "  paragraph remember"],
+    ],
+    [
+      "Tab on a table Escape selected goes into its first cell",
+      "/table{Enter}{Escape}{Tab}x",
+      [
+        "table",
+        ...[0, 1, 2].flatMap((row) => [
+          "  tableRow",
+          ...[0, 1, 2].flatMap((column) => [
+            row === 0 ? "    tableHeader" : "    tableCell",
+            row === 0 && column === 0 ? "      paragraph x" : "      paragraph",
+          ]),
+        ]),
+      ],
+    ],
+    [
+      "typing over blocks selected with Escape and Shift-ArrowDown keeps them",
+      "one{Enter}two{ArrowUp}{Escape}{Shift+ArrowDown}x",
+      ["paragraph one", "paragraph two"],
+    ],
+    [
+      "Mod-Alt-9 turns the line into a sub-page",
+      "Plans{Mod+Alt+9}",
+      ["paragraph {wikiLink Plans}"],
+    ],
+    [
+      "Delete at the end of an item lifts a nested list's branching items",
+      "- a{Enter}{Tab}b{Enter}{Tab}c{ArrowUp}{ArrowUp}{End}{Delete}",
+      [
+        "bulletList",
+        "  listItem",
+        "    paragraph a",
+        "  listItem",
+        "    paragraph b",
+        "    bulletList",
+        "      listItem",
+        "        paragraph c",
+      ],
+    ],
+    [
       "an image from Markdown",
       "![dot](data:image/gif;base64,R0lGODlhAQABAAAAACw=)",
       ["paragraph", "image"],
@@ -707,6 +755,12 @@ describe("typing", () => {
         "editor focus",
       );
       await keys(input);
+      // Some outcomes arrive a moment later (a sub-page is created first).
+      await until(
+        async () => JSON.stringify(await outline()) === JSON.stringify(expected),
+        2000,
+        name,
+      ).catch(() => {});
       got[name] = await outline();
       want[name] = expected;
     }

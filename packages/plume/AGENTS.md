@@ -126,6 +126,29 @@ never TipTap. `@lydie/markdown` is for tests: Lydie's schema and fixture documen
   pasted into a list item's, to-do's, quote's or toggle's line goes in as text, and a URL pasted
   over a selection links it, and `![alt](src)` makes an image. Delete at the end of a list item joins the next item (TipTap's
   ListKeymap) and Delete in an empty block removes it (TipTap's `deleteCurrentNode`).
+- HTML on the clipboard: a `Preset` or `SessionConfig` may have `parseHTML(html)` (a `Slice`, or
+  null to leave the text) and `toHTML(slice)`. A `paste` intent with `html` and no `fragment`
+  goes through `parseHTML`, then the preset's `paste` as any fragment does; `copy` adds `html`
+  when there is `toHTML`. `@lydie/plume/html` (a separate entry, so a host with a DOM does not
+  load it) has `htmlClipboard(schema)`, both hooks without a DOM: `readHTML(html, schema)` reads
+  what Apple Notes, Google Docs, Notion, GitHub and browsers put on the pasteboard (paragraphs,
+  headings, nested and task lists, quotes, code, rules, breaks, the usual marks and Google Docs'
+  styled spans, links, images, tables) into the node and mark names StarterKit and Lydie use,
+  leaving out what the schema lacks and keeping everything else as its text; `writeHTML` writes
+  the same set. plume-web leaves HTML to the browser's parser.
+- Tables: `tables: "object"` (the default, for both presets) makes a table one atom block whose
+  cells change through the event `editCell`; `tables: "grid"` makes the table, its rows and its
+  cells containers (`gridTables(preset)` does it to any preset), so a cell's paragraphs are
+  blocks like any other: typing, marks, input rules (those that need another block type do
+  nothing where a cell holds one paragraph), decorations and Yjs need nothing new. The keys are
+  the web's (prosemirror-tables and TipTap's table keymap): Tab selects the next cell's text and
+  adds a row after the last, Shift-Tab the previous; Return breaks the line where a cell holds one
+  paragraph (Markdown's); Backspace at a cell's start joins nothing; ArrowUp and ArrowDown from a
+  cell's first or last line go to the cell above or below, or out of the table; Shift-Arrow at a
+  cell's edge selects cells (`CellSelection`, JSON id `plumeCells`), as does a `select` from one
+  cell into another; typed text clears them into the head cell; Backspace and Delete empty them,
+  or remove the table when all are selected. A container style's `at.outer` is the containers
+  around it (a cell takes its row from there).
 - `textblockTypeRule`, `wrappingRule`, `markRule`: input rules that run after the text is in the
   document, since the native view has already shown it, and each is its own undo step
   (`closeHistory`). A rule's transaction carries the meta
@@ -163,6 +186,26 @@ as an intent; patches are applied block by block. There is no `prosemirror-view`
 beside the page lists each intent and the patches it was answered with. `window.plume.view.mismatch()`
 says whether the screen, the adapter and the engine agree.
 
+## Drawing a grid
+
+With `tables: "grid"` a table arrives as containers, not as an object. Each block in a cell has,
+among its `containers`, three in a row: the table (`style.grid`: `columns`, and `widths` in points
+or null per column), the row (`style.row`: its index) and the cell (`style.cell`: `row`, `column`,
+`rowspan`, `colspan`, `header`, `align`, `width`). An adapter that draws grids:
+
+- Lays the blocks of one table container out as a grid: the blocks of a cell container stacked in
+  that cell, at `cell.row` and `cell.column`, spanning `rowspan` and `colspan`. Blocks arrive row
+  by row, cells left to right, so the next cell's first block is the next block. Columns without a
+  width share what is left; `header` cells are drawn as headers, `align` aligns their text.
+- Keeps typing native inside a cell's blocks, as in any other block. A `cell.column` counts the
+  cells before it in its row; Markdown tables have no `rowspan`, and one that spans rows pushes
+  the cells below it on, which the adapter must place.
+- Draws a `SelectionRange` with `cells: true` as the cells in the rectangle between the anchor's
+  cell and the head's (anchor at the start of its cell, head at the end of its), tinted, with no
+  caret, and sends every key and typed text as intents while it lasts (`edit` with `applied:
+false`), as for `blocks`.
+- Sends the keys below. An adapter that cannot draw grids opens with `tables: "object"`.
+
 ## Keys an adapter sends
 
 Native caret movement and native text editing stay the default. An adapter sends a `key`
@@ -178,6 +221,9 @@ intent instead, and moves natively when the answer is `handled: false`
   line below it).
 - ArrowUp on a block's first line, ArrowLeft at its start: when the previous view block is a
   `fold` block (the caret goes to the end of the toggle's line).
+- In a cell (a block inside a container with `style.cell`): Tab and Shift-Tab; ArrowUp on the
+  block's first line and ArrowDown on its last, with or without Shift; Shift-ArrowLeft at its
+  start and Shift-ArrowRight at its end; Return; and while `selection.cells` is set, every key.
 
 ## Hosts in another language
 
@@ -232,8 +278,10 @@ What this adapter had to learn:
 
 ## Not built yet
 
-The real adapters (iOS and Rune have proofs; Android has none), pasting HTML, editing inside
-tables (beyond a cell event), opening a document lazily. In Lydie's preset now, as the web has
+The real adapters (iOS and Rune have proofs; Android has none), drawing grids in
+the iOS and Rune adapters (the engine has them, `tables: "grid"`), copying cells as a table
+another table takes cell by cell (prosemirror-tables' paste into cells), opening a document
+lazily. In Lydie's preset now, as the web has
 them: TipTap's Delete that hoists a branching nested list, the line below a container's last
 code block or object (no undo step, gone again when left unused), and block selection across
 parents and past a container's edge (the web's `blocksBetween`, `extendBlocks`, `moveBlocks`).

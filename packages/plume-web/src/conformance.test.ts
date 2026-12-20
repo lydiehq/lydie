@@ -3,7 +3,7 @@ import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { parse, schema as lydieSchema } from "@lydie/markdown";
 import { lydiePreset, standardPreset, standardSchema } from "@lydie/plume";
 import type { Preset } from "@lydie/plume";
-import type { Schema } from "prosemirror-model";
+import { Schema } from "prosemirror-model";
 import { EditorState, Plugin, TextSelection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 
@@ -312,6 +312,79 @@ const SCRIPTS: Script[] = [
   },
 ];
 
+const TABLE = "| A | B |\n| --- | --- |\n| c | d |\n\nafter\n";
+
+// With tables drawn as grids. Blocks: A 0, B 1, c 2, d 3, after 4.
+const TABLE_SCRIPTS: Script[] = [
+  {
+    name: "Tab through the cells, a new row after the last, Shift-Tab back",
+    doc: TABLE,
+    steps: [
+      { select: [0, 1] },
+      { key: "Tab" },
+      { key: "Tab" },
+      { key: "Tab" },
+      { key: "Tab" },
+      { type: "e" },
+      { key: "Shift-Tab" },
+    ],
+  },
+  {
+    name: "Return in a cell, and Backspace at a cell's start",
+    doc: TABLE,
+    steps: [
+      { select: [3, 1] },
+      { key: "Enter" },
+      { type: "e" },
+      { select: [2, 0] },
+      { key: "Backspace" },
+    ],
+  },
+  {
+    name: "Shift-Arrow at a cell's edge selects cells, and typing clears them",
+    doc: TABLE,
+    steps: [
+      { select: [0, 1] },
+      { key: "Shift-ArrowRight" },
+      { key: "Shift-ArrowDown" },
+      { type: "x" },
+    ],
+  },
+  {
+    name: "Backspace on some cells empties them, Delete on all removes the table",
+    doc: TABLE,
+    steps: [
+      { select: [0, 0], to: [2, 1] },
+      { key: "Backspace" },
+      { select: [1, 0], to: [3, 1] },
+      { key: "Shift-ArrowLeft" },
+      { key: "Delete" },
+    ],
+  },
+];
+
+// The web editor's schema, whose cells hold any blocks (TipTap's), beside Markdown's one
+// paragraph.
+const blockCells = new Schema({
+  nodes: lydieSchema.spec.nodes
+    .update("tableCell", { ...lydieSchema.spec.nodes.get("tableCell"), content: "block+" })
+    .update("tableHeader", { ...lydieSchema.spec.nodes.get("tableHeader"), content: "block+" }),
+  marks: lydieSchema.spec.marks,
+});
+
+const TABLE_PRESETS: { name: string; schema: Schema; preset: Preset }[] = [
+  {
+    name: "grid, a paragraph a cell",
+    schema: lydieSchema,
+    preset: lydiePreset(lydieSchema, { mac: true, tables: "grid" }),
+  },
+  {
+    name: "grid, blocks in a cell",
+    schema: blockCells,
+    preset: lydiePreset(blockCells, { mac: true, tables: "grid" }),
+  },
+];
+
 const PRESETS: { name: string; schema: Schema; preset: Preset }[] = [
   {
     name: "standard",
@@ -326,8 +399,13 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-for (const { name: presetName, schema, preset } of PRESETS) {
-  for (const script of SCRIPTS) {
+const RUNS = [
+  ...PRESETS.map((preset) => ({ ...preset, scripts: SCRIPTS })),
+  ...TABLE_PRESETS.map((preset) => ({ ...preset, scripts: TABLE_SCRIPTS })),
+];
+
+for (const { name: presetName, schema, preset, scripts } of RUNS) {
+  for (const script of scripts) {
     const run = script.differs ? test.failing : test;
     run(`${presetName}: ${script.name}`, async () => {
       const doc = schema.nodeFromJSON(parse(script.doc).doc.toJSON());

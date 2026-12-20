@@ -11,6 +11,7 @@ import {
   moveBlockSelection,
   selectBlock,
 } from "./block-selection";
+import { gridTables } from "./grid";
 import { lineBelow, unusedLineBelow } from "./lydie/caret-below";
 import {
   activateBlock,
@@ -107,7 +108,7 @@ export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): P
   const { fold: form } = options;
   // A host's block selection first, then Plume's own.
   const blocks = options.blocks ? eitherBlocks(options.blocks, blockSelection) : blockSelection;
-  const preset = standardPreset(schema, options);
+  const preset = standardPreset(schema, { ...options, tables: "object" });
   const n = schema.nodes;
   const standardKeys = preset.keymap ?? {};
   const standardCommands = preset.commands ?? {};
@@ -328,7 +329,7 @@ export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): P
     if (!options.mac && Number(digit) <= 6) keymap[`Ctrl-Shift-${digit}`] = bound;
   }
 
-  return {
+  const lydie: Preset = {
     ...preset,
     definitions: {
       ...preset.definitions,
@@ -428,4 +429,5 @@ export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): P
     ].filter((plugin) => plugin !== null),
     paste: lydiePaste,
   };
+  return options.tables === "grid" && n.table ? gridTables(lydie) : lydie;
 }

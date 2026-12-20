@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { schema } from "@lydie/markdown";
+
 import { expectInStep, find, open } from "../test/open";
+import { lydiePreset } from "./index";
+import type { Preset } from "./index";
 
 const FIXTURES = join(import.meta.dir, "../../markdown/fixtures/ofm");
 
@@ -227,7 +231,15 @@ test("unfolding a callout puts its blocks in place of the fold block, and foldin
 });
 
 test("random editing keeps the view, the engine and the document in step", () => {
-  const sources = ["lists.md", "callouts.md", "obsidian-note.md", "columns.md", "code.md"];
+  const grid = lydiePreset(schema, { mac: true, tables: "grid" });
+  const sources: [string, Preset?][] = [
+    ["lists.md"],
+    ["callouts.md"],
+    ["obsidian-note.md"],
+    ["columns.md"],
+    ["code.md"],
+    ["tables.md", grid],
+  ];
   const typed = ["a", " ", "-", "#", "*", "x", "1", ".", ">", "`", "é", "😀", "["];
   const commands = [
     "bold",
@@ -244,8 +256,9 @@ test("random editing keeps the view, the engine and the document in step", () =>
     "heading",
     "paragraph",
   ];
-  for (const [index, source] of sources.entries()) {
-    const { session, view } = open(readFileSync(join(FIXTURES, source), "utf8"));
+  const keys = ["Tab", "Shift-Tab", "Shift-ArrowRight", "Shift-ArrowDown", "ArrowDown", "Escape"];
+  for (const [index, [source, using]] of sources.entries()) {
+    const { session, view } = open(readFileSync(join(FIXTURES, source), "utf8"), using);
     let seed = 1234 + index;
     const random = (below: number) => {
       seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -279,7 +292,14 @@ test("random editing keeps the view, the engine and the document in step", () =>
       const block = head ? view.block(head.block) : null;
       if (roll < 15 || !head || !block) {
         const anchor = point();
-        view.send({ type: "select", anchor, head: roll < 4 ? point() : anchor });
+        // In a table, a few blocks on is often another cell of it: cells get selected.
+        const near = () => {
+          const at = view.blocks.findIndex((shown) => shown.key === anchor.block);
+          const block = view.blocks[Math.min(view.blocks.length - 1, at + 1 + random(3))]!;
+          return { block: block.key, offset: random(block.text.length + 1) };
+        };
+        const head = roll < 4 ? point() : using && roll < 10 ? near() : anchor;
+        view.send({ type: "select", anchor, head });
       } else if (roll < 60) {
         const text = typed[random(typed.length)]!;
         if (
@@ -295,6 +315,8 @@ test("random editing keeps the view, the engine and the document in step", () =>
       } else if (roll < 82) {
         const unit = (["character", "word", "line"] as const)[random(3)]!;
         view.send({ type: "delete", direction: random(2) ? "backward" : "forward", unit });
+      } else if (roll < 95 && using && random(2)) {
+        view.send({ type: "key", key: keys[random(keys.length)]! });
       } else if (roll < 95) {
         view.send({
           type: "command",

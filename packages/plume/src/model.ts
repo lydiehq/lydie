@@ -404,7 +404,7 @@ export class TextModel {
         const definition = this.definitions.blocks[node.type.name];
         const style =
           definition?.tier === "container" && definition.style
-            ? definition.style(node, { parent, index })
+            ? definition.style(node, { parent, index, outer })
             : {};
         // A container whose type, attributes and style are unchanged keeps its chain, so the
         // blocks under it are not sent again because a sibling changed. Attributes are

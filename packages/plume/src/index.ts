@@ -8,6 +8,7 @@ export { childStart } from "./fast-index";
 export type { DecorationSpec } from "./decorations";
 export { editNatively } from "./patch";
 export { standardPreset } from "./preset";
+export { CellSelection, gridTables } from "./grid";
 export type { PresetOptions } from "./preset";
 export { REQUEST, request } from "./requests";
 export { lydiePreset } from "./lydie";

@@ -54,6 +54,20 @@ export type ContainerStyle = {
   title?: string;
   // Side by side where there is room, stacked where there is not.
   column?: { index: number; width: number | null };
+  // A table drawn as a grid (`tables: "grid"`): `columns` across, widths in points where the
+  // document has them. Its rows are containers with `row`, their cells containers with `cell`.
+  grid?: { columns: number; widths: readonly (number | null)[] };
+  row?: number;
+  // Where the cell sits: its first row and column, from 0, and how many it spans.
+  cell?: {
+    row: number;
+    column: number;
+    rowspan: number;
+    colspan: number;
+    header: boolean;
+    align: "left" | "center" | "right" | null;
+    width: number | null;
+  };
 };
 
 export type MarkRun = { from: number; to: number; marks: readonly MarkValue[] };
@@ -80,7 +94,10 @@ export type ViewNode =
 export type Point = { block: string; offset: number };
 // With `blocks`, whole blocks are selected, from the anchor's block to the head's: the view tints
 // them and shows no caret, and sends every key and typed text as an intent while it lasts.
-export type SelectionRange = { anchor: Point; head: Point; blocks?: true };
+// With `cells`, the cells of a grid in the rectangle from the anchor's cell to the head's: the
+// anchor at the start of its cell, the head at the end of its. The view tints them, shows no
+// caret, and sends keys and typed text as intents while it lasts.
+export type SelectionRange = { anchor: Point; head: Point; blocks?: true; cells?: true };
 
 export type Intent = (
   | {
@@ -101,7 +118,9 @@ export type Intent = (
   | { type: "lineBreak" }
   | { type: "delete"; direction: "backward" | "forward"; unit: "character" | "word" | "line" }
   | { type: "key"; key: string }
-  | { type: "paste"; text?: string; fragment?: unknown }
+  // `fragment` is content copied from a Plume session; `html` what another app put on the
+  // pasteboard, read by the session's `parseHTML`.
+  | { type: "paste"; text?: string; fragment?: unknown; html?: string }
   // With `block`, the command runs as if the selection were on that block (its start, or the
   // block itself when it is an object or a container): "turn into" from a block's menu. The
   // selection stays where it was.

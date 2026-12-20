@@ -31,6 +31,7 @@ import {
   selectBlock,
 } from "./block-selection";
 import type { BlockDefinition } from "./define";
+import { gridTables } from "./grid";
 import { markRule, textblockTypeRule, wrappingRule } from "./input-rules";
 import type { InputRule } from "./input-rules";
 import type { CommandFactory, Preset } from "./session";
@@ -65,11 +66,15 @@ const deleteCurrentNode: Command = (state, dispatch) => {
 export type PresetOptions = {
   // Whether keys are an Apple keyboard's: some shortcuts are bound only off one.
   mac?: boolean;
+  // How tables reach the view: one object whose cells change through the event `editCell`
+  // (the default), or a grid of cell containers whose paragraphs are blocks like any other,
+  // for adapters that draw one.
+  tables?: "object" | "grid";
 };
 
 // Blocks, keys, commands and input rules for the node and mark names TipTap's StarterKit
 // uses. Names the schema lacks are left out.
-export function standardPreset(schema: Schema, _options: PresetOptions = {}): Preset {
+export function standardPreset(schema: Schema, options: PresetOptions = {}): Preset {
   const n = schema.nodes;
   const m = schema.marks;
   const lists = [n.bulletList, n.orderedList, n.taskList].filter((type) => type !== undefined);
@@ -322,7 +327,7 @@ export function standardPreset(schema: Schema, _options: PresetOptions = {}): Pr
   if (m.highlight) add("highlight", markRule(/(?:^|\s)(==([^=\s][^=]*)==)$/, m.highlight));
   if (m.code) add("code", markRule(/(?:^|[^`])(`([^`]+)`)$/, m.code));
 
-  return {
+  const preset: Preset = {
     definitions: { blocks, lineBreak: "hardBreak" },
     keymap,
     commands,
@@ -342,6 +347,7 @@ export function standardPreset(schema: Schema, _options: PresetOptions = {}): Pr
     ],
     inputRules,
   };
+  return options.tables === "grid" && n.table ? gridTables(preset) : preset;
 }
 
 function sameAttrs(attrs: Record<string, unknown>, wanted: Record<string, unknown>) {

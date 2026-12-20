@@ -3,6 +3,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { parse, schema } from "@lydie/markdown";
+import { lydiePreset } from "@lydie/plume";
+import type { Preset } from "@lydie/plume";
 import { expectInStep, preset, ReferenceView } from "@lydie/plume/testing";
 import {
   absolutePositionToRelativePosition,
@@ -32,7 +34,10 @@ afterEach(() => {
 
 // The phone (a Plume session through this binding) and the web (y-tiptap's own plugins) on two
 // Y.Docs, with updates held until `deliver`.
-function pair(doc: PMNode, { live = false } = {}) {
+function pair(
+  doc: PMNode,
+  { live = false, using = preset }: { live?: boolean; using?: Preset } = {},
+) {
   const phoneDoc = new Y.Doc();
   const webDoc = new Y.Doc();
   prosemirrorToYXmlFragment(doc, webDoc.getXmlFragment("default"));
@@ -57,11 +62,15 @@ function pair(doc: PMNode, { live = false } = {}) {
   });
   const phoneAwareness = new Awareness(phoneDoc);
   const webAwareness = new Awareness(webDoc);
-  const { session, binding } = collaborate(config, phoneDoc.getXmlFragment("default"), {
-    awareness: phoneAwareness,
-    user: { name: "Phone", color: "#336699" },
-    carets: true,
-  });
+  const { session, binding } = collaborate(
+    { ...using, schema, mac: true },
+    phoneDoc.getXmlFragment("default"),
+    {
+      awareness: phoneAwareness,
+      user: { name: "Phone", color: "#336699" },
+      carets: true,
+    },
+  );
   const view = new ReferenceView(session);
   const web = new HeadlessEditor(schema, webDoc.getXmlFragment("default"));
   cleanups.push(() => {
@@ -328,6 +337,27 @@ test("Return where it does nothing (in a table's cell) writes nothing to Yjs", (
   const before = structure(phoneDoc.getXmlFragment("default"));
   view.send({ type: "split" });
   expect(structure(phoneDoc.getXmlFragment("default"))).toEqual(before);
+});
+
+test("in a table drawn as a grid, cells typed in on both sides converge", () => {
+  const grid = lydiePreset(schema, { mac: true, tables: "grid" });
+  const table = parse("| A | B |\n| --- | --- |\n| c | d |\n").doc;
+  const { session, view, web, deliver } = pair(table, { using: grid });
+  const d = view.blocks.find((block) => block.text === "d")!.key;
+  view.send({ type: "select", anchor: { block: d, offset: 1 }, head: { block: d, offset: 1 } });
+  view.type("!");
+  view.send({ type: "key", key: "Tab" });
+  view.type("e");
+  web.dispatch(web.state.tr.insertText("?", textblocks(web.state.doc)[0]!.to));
+  deliver();
+  const cells = (doc: PMNode) => {
+    const text: string[] = [];
+    doc.firstChild!.descendants((node) => void (node.isTextblock && text.push(node.textContent)));
+    return text;
+  };
+  expect(cells(session.state.doc)).toEqual(["A?", "B", "c", "d!", "e", ""]);
+  expect(web.state.doc.toJSON()).toEqual(session.state.doc.toJSON());
+  expectInStep(session, view, grid.definitions);
 });
 
 test("a remote edit in one block keeps every other block's node, key and block object", () => {

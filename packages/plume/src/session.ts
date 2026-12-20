@@ -11,6 +11,7 @@ import type { DecorationSpec } from "./decorations";
 import type { Definitions } from "./define";
 import { installFastIndex } from "./fast-index";
 import { Availability, canRun, formatState } from "./format";
+import { CellSelection } from "./grid";
 import { stateAfter } from "./hypothetical";
 import { firesOnReturn, runInputRules, undoInputRule } from "./input-rules";
 import type { AppliedRule, InputRule } from "./input-rules";
@@ -49,6 +50,11 @@ export type Preset = {
     state: EditorState,
     clip: { text: string | null; fragment: Slice | null },
   ) => Transaction | null;
+  // HTML from the pasteboard as content, for a `paste` with `html` and no `fragment`
+  // (`htmlClipboard` in `@lydie/plume/html` reads it without a DOM); null leaves the text.
+  parseHTML?: (html: string) => Slice | null;
+  // What `copy` puts on the pasteboard as HTML.
+  toHTML?: (slice: Slice) => string;
 };
 
 // Whether there is something to undo and redo, where undo is not prosemirror-history's.
@@ -213,14 +219,15 @@ export class Session {
   }
 
   // What a copy or a cut puts on the clipboard.
-  copy(range?: SelectionRange): { text: string; fragment: unknown } | null {
+  copy(range?: SelectionRange): { text: string; fragment: unknown; html?: string } | null {
     const selection = range ? this.toSelection(range.anchor, range.head) : this.state.selection;
     if (!selection) return null;
     const slice = selection.content();
-    return {
+    const copied = {
       text: slice.content.textBetween(0, slice.content.size, "\n", "\uFFFC"),
       fragment: slice.toJSON(),
     };
+    return this.config.toHTML ? { ...copied, html: this.config.toHTML(slice) } : copied;
   }
 
   // The transactions applied: `tr` and what plugins appended to it.
@@ -267,7 +274,7 @@ export class Session {
       case "key":
         return this.key(intent.key);
       case "paste":
-        return this.paste(intent.text, intent.fragment);
+        return this.paste(intent.text, intent.fragment, intent.html);
       case "command": {
         const factory = this.config.commands?.[intent.name];
         if (!factory) return false;
@@ -339,6 +346,13 @@ export class Session {
       const tr = typeOverBlocks(this.state, intent.text);
       if (tr) this.apply(tr);
       return tr !== null;
+    }
+    if (this.state.selection instanceof CellSelection) {
+      const tr = this.state.tr;
+      if (intent.text) tr.replaceSelectionWith(this.config.schema.text(intent.text));
+      else tr.deleteSelection();
+      this.apply(tr);
+      return true;
     }
     this.model.update(this.state.doc);
     const { text } = intent;
@@ -491,12 +505,14 @@ export class Session {
     this.apply(tr);
   }
 
-  private paste(text: string | undefined, fragment: unknown): boolean {
+  private paste(text: string | undefined, fragment: unknown, html: string | undefined): boolean {
     const { schema } = this.config;
     const { state } = this;
     const slice =
       fragment === undefined || fragment === null
-        ? null
+        ? html && this.config.parseHTML
+          ? this.config.parseHTML(html)
+          : null
         : isSliceJSON(fragment)
           ? Slice.fromJSON(schema, fragment)
           : new Slice(Fragment.fromJSON(schema, fragment), 0, 0);
@@ -574,6 +590,8 @@ export class Session {
     if (anchor.block === head.block && this.model.kindOf(anchor.block) === "atom") {
       return NodeSelection.create(doc, this.model.locate(anchor.block)!.pos);
     }
+    const cells = CellSelection.across(doc, a, h);
+    if (cells) return cells;
     const $a = doc.resolve(a);
     const $h = doc.resolve(h);
     if ($a.parent.inlineContent && $h.parent.inlineContent) return new TextSelection($a, $h);
@@ -590,6 +608,12 @@ export class Session {
       return forward
         ? { anchor: first, head: last, blocks: true }
         : { anchor: last, head: first, blocks: true };
+    }
+    if (selection instanceof CellSelection) {
+      const { $anchorCell, $headCell } = selection;
+      const anchor = this.model.toPoint($anchorCell.pos + 1, 1);
+      const head = this.model.toPoint($headCell.pos + $headCell.nodeAfter!.nodeSize - 1, -1);
+      return anchor && head ? { anchor, head, cells: true } : null;
     }
     const { anchor, head } = selection;
     const forward = anchor <= head;

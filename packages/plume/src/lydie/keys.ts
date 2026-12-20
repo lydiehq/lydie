@@ -163,11 +163,11 @@ export function listBackspace(schema: Schema): Command {
       const previous = state.doc.resolve(Math.max(0, $anchor.pos - 2)).node();
       if (!active && wrappers.includes(previous.type.name)) {
         const $list = state.doc.resolve($anchor.before() - 1);
-        let last: number | null = null;
+        let last = -1;
         $list.node().descendants((node, pos) => {
           if (node.type === item) last = pos;
         });
-        if (last === null) continue;
+        if (last < 0) continue;
         const target = state.doc.resolve($list.start() + last + 1).end();
         const tr = state.tr
           .delete($anchor.before(), $anchor.after())
