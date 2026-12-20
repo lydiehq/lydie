@@ -3,6 +3,10 @@
 import { describe, expect, test } from "bun:test";
 
 import { schema } from "@lydie/markdown";
+import type { Node as PMNode, ResolvedPos } from "prosemirror-model";
+import { Selection } from "prosemirror-state";
+import type { EditorState } from "prosemirror-state";
+import type { Mappable } from "prosemirror-transform";
 
 import { expectInStep, open, preset } from "../test/open";
 import { lydiePreset, Session } from "./index";
@@ -778,5 +782,264 @@ describe("what the preset adds besides keys", () => {
     expect(blocks()).toEqual([p("one"), h(1, "two")]);
     expect(caret()).toEqual({ text: "one", offset: 2 });
     expectInStep(session, view);
+  });
+});
+
+// What TipTap did where the preset first differed (@lydie/editor's plume.test.ts).
+describe("as TipTap did it", () => {
+  test("Mod-b on a partly bold selection makes all of it bold, and the toolbar says so", () => {
+    const { view, blocks, at } = editor("**ab**cd\n");
+    view.send({ type: "select", anchor: at(0, 0), head: at(0, 4) });
+    expect(view.last!.format.marks).toEqual([]);
+    expect(view.send({ type: "key", key: "Mod-b" }).format.marks).toEqual(["bold"]);
+    expect(blocks()).toEqual([
+      { type: "paragraph", content: [{ ...text("abcd"), marks: [{ type: "bold" }] }] },
+    ]);
+  });
+
+  test("Shift-Return in a code block leaves it", () => {
+    const { session, view, caretIn } = editor("```\nx\n```\n");
+    caretIn("x", 1);
+    view.send({ type: "lineBreak" });
+    expect(session.state.selection.$from.parent.type.name).toBe("paragraph");
+    expect(session.state.doc.firstChild!.textContent).toBe("x");
+  });
+
+  test("Return keeps the marks the line ends with for the next line", () => {
+    const { view, blocks, caretIn } = editor("**ab**\n");
+    caretIn("ab", 2);
+    view.send({ type: "split" });
+    view.type("x");
+    expect(blocks()[1]).toEqual({
+      type: "paragraph",
+      content: [{ ...text("x"), marks: [{ type: "bold" }] }],
+    });
+  });
+
+  test("taking a rule back also removes the paragraph appended after it", () => {
+    const { session, view, typeEach, backspace } = editor("\n");
+    typeEach("- ");
+    backspace();
+    expect((session.state.doc.toJSON() as Json).content).toEqual([p("- ")]);
+    expectInStep(session, view);
+  });
+
+  test("undo right after a rule takes back only the rule", () => {
+    const { session, view, typeEach, press } = editor("\n");
+    typeEach("# ");
+    press("Mod-z");
+    expect((session.state.doc.toJSON() as Json).content).toEqual([p("# ")]);
+    expectInStep(session, view);
+  });
+});
+
+// What the web editor needs to run on the preset without working around it.
+describe("for the web editor", () => {
+  test("folds the preset makes are written in the schema's form", () => {
+    const own = lydiePreset(schema, { mac: true, fold: "editor" });
+    const typed = open("\n", own);
+    typed.caret(0, 0);
+    for (const char of "[!tip]- ") typed.view.type(char);
+    expect(typed.session.state.doc.firstChild!.attrs).toMatchObject({
+      kind: "tip",
+      fold: "closed",
+    });
+    const keyed = open("line\n", own);
+    keyed.caret(0, 1);
+    keyed.view.send({ type: "key", key: "Mod-Alt-7" });
+    expect(keyed.session.state.doc.firstChild!.attrs).toMatchObject({
+      kind: "toggle",
+      fold: "closed",
+    });
+  });
+
+  test("Markdown typed in inline code stays text", () => {
+    const { blocks, caretIn, typeEach } = editor("`a`\n");
+    caretIn("a", 1);
+    typeEach(" **b**");
+    expect(blocks()).toEqual([
+      { type: "paragraph", content: [{ ...text("a **b**"), marks: [{ type: "code" }] }] },
+    ]);
+  });
+
+  test("Return runs the rules that take in a newline, and only those", () => {
+    const code = editor("\n");
+    code.caretIn("");
+    code.typeEach("```ts");
+    code.view.send({ type: "split" });
+    expect(code.blocks()).toEqual([{ type: "codeBlock", attrs: { language: "ts" } }]);
+    const link = editor("\n");
+    link.caretIn("");
+    link.typeEach("see https://a.co");
+    link.view.send({ type: "split" });
+    expect(link.session.state.doc.childCount).toBe(2);
+    expect(link.session.state.doc.textContent).toBe("see https://a.co");
+  });
+
+  test("an image typed as Markdown becomes an image", () => {
+    const { blocks, caretIn, typeEach } = editor("\n");
+    caretIn("");
+    typeEach("see ![cat](c.png)");
+    expect(blocks()[0]!.content).toEqual([
+      text("see "),
+      { type: "image", attrs: { src: "c.png", alt: "cat", title: null } },
+    ]);
+  });
+
+  test("insert commands take the web editor's argument shapes", () => {
+    const { view, blocks, caretIn } = editor("\n");
+    caretIn("");
+    view.send({ type: "command", name: "insertFootnoteReference", args: "a" });
+    view.send({ type: "command", name: "insertMathInline", args: "y" });
+    view.send({ type: "command", name: "insertWikiLink", args: "Note#Part" });
+    expect(blocks()[0]!.content).toEqual([
+      { type: "footnoteReference", attrs: { label: "a" } },
+      { type: "mathInline", content: [text("y")] },
+      { type: "wikiLink", attrs: { target: "Note", heading: "Part", blockId: null, alias: null } },
+    ]);
+  });
+
+  test("turnInto takes a range of blocks other than the selection's", () => {
+    const { session, view, blocks, caretIn, caret } = editor("one\n\ntwo\n");
+    caretIn("one", 2);
+    const second = session.state.doc.child(1);
+    const from = session.state.doc.child(0).nodeSize;
+    const range = { from, to: from + second.nodeSize };
+    view.send({ type: "command", name: "turnInto", args: { type: "bulletList", range } });
+    expect(blocks()).toEqual([p("one"), ul(li(p("two")))]);
+    expect(caret()).toEqual({ text: "two", offset: 3 });
+  });
+
+  test("block commands act on a host's selection of blocks and keep it", () => {
+    // The web's block selection, as the host defines it: whole sibling blocks.
+    class Blocks extends Selection {
+      constructor($from: ResolvedPos, $to: ResolvedPos) {
+        super($from, $to);
+      }
+      map(doc: PMNode, mapping: Mappable): Selection {
+        return new Blocks(doc.resolve(mapping.map(this.from)), doc.resolve(mapping.map(this.to)));
+      }
+      eq(other: Selection): boolean {
+        return other instanceof Blocks && other.from === this.from && other.to === this.to;
+      }
+      toJSON() {
+        return { type: "blocks", anchor: this.from, head: this.to };
+      }
+    }
+    const blocksHook = {
+      range: (state: EditorState) =>
+        state.selection instanceof Blocks
+          ? { from: state.selection.from, to: state.selection.to }
+          : null,
+      select: (doc: PMNode, from: number, to: number) =>
+        new Blocks(doc.resolve(from), doc.resolve(to)),
+    };
+    const own = lydiePreset(schema, { mac: true, blocks: blocksHook });
+    const { session, view } = open("a\n\nb\n\nc\n", own);
+    const blocks = () => (session.state.doc.toJSON() as Json).content!;
+    const select = (from: number, to: number) =>
+      session.transact(
+        session.state.tr.setSelection(blocksHook.select(session.state.doc, from, to)),
+      );
+    select(0, 6);
+    view.send({ type: "key", key: "Mod-Shift-ArrowDown" });
+    expect(blocks()).toEqual([p("c"), p("a"), p("b")]);
+    expect(session.state.selection).toBeInstanceOf(Blocks);
+    expect(
+      session.state.doc.textBetween(session.state.selection.from, session.state.selection.to, "|"),
+    ).toBe("a|b");
+    view.send({ type: "key", key: "Mod-d" });
+    expect(blocks()).toEqual([p("c"), p("a"), p("b"), p("a"), p("b")]);
+    expect(session.state.selection.from).toBe(9);
+
+    const listed = open("- a\n- b\n- c\n", own);
+    const item = listed.session.state.doc.firstChild!.child(0).nodeSize;
+    listed.session.transact(
+      listed.session.state.tr.setSelection(
+        blocksHook.select(listed.session.state.doc, 1 + item, 1 + 2 * item),
+      ),
+    );
+    expect(listed.view.send({ type: "key", key: "Tab" }).handled).toBe(true);
+    expect((listed.session.state.doc.toJSON() as Json).content![0]).toEqual(
+      ul(li(p("a"), ul(li(p("b")))), li(p("c"))),
+    );
+    expect(listed.session.state.selection).toBeInstanceOf(Blocks);
+    expect(listed.session.state.selection.$from.nodeAfter?.textContent).toBe("b");
+  });
+});
+
+describe("blocks selected as blocks", () => {
+  test("Escape selects the block, Shift-ArrowDown grows it, typing replaces, Backspace removes", () => {
+    const { session, view, blocks, caretIn } = editor("one\n\n- a\n- b\n\nthree\n");
+    caretIn("a", 1);
+    const selected = view.send({ type: "key", key: "Escape" }).selection!;
+    expect(selected.blocks).toBe(true);
+    expect([view.block(selected.anchor.block).text, view.block(selected.head.block).text]).toEqual([
+      "a",
+      "b",
+    ]);
+    const grown = view.send({ type: "key", key: "Shift-ArrowDown" }).selection!;
+    expect(view.block(grown.head.block).text).toBe("three");
+    view.send({ type: "key", key: "Shift-ArrowUp" });
+    view.send({ type: "key", key: "Shift-ArrowUp" });
+    expect(
+      session.state.doc.textBetween(session.state.selection.from, session.state.selection.to, "|"),
+    ).toBe("one|a|b");
+    const { anchor, head } = view.selection!;
+    view.send({ type: "edit", from: anchor, to: head, text: "x", applied: false });
+    expect(blocks()).toEqual([p("x"), p("three")]);
+    expect(view.selection!.blocks).toBeUndefined();
+    view.send({ type: "key", key: "Escape" });
+    view.send({ type: "key", key: "ArrowDown" });
+    view.send({ type: "delete", direction: "backward", unit: "character" });
+    expect(blocks()).toEqual([p("x")]);
+    expectInStep(session, view);
+  });
+
+  test("a list item's handle selects the item: Mod-d copies it, Tab nests it, it stays selected", () => {
+    const { session, view, blocks, at } = editor("- a\n- b\n- c\n");
+    view.send({ type: "select", anchor: at(1, 0), head: at(1, 1), blocks: true });
+    view.send({ type: "key", key: "Mod-d" });
+    expect(blocks()).toEqual([ul(li(p("a")), li(p("b")), li(p("b")), li(p("c")))]);
+    expect(view.send({ type: "key", key: "Tab" }).selection?.blocks).toBe(true);
+    expect(blocks()).toEqual([ul(li(p("a")), li(p("b"), ul(li(p("b")))), li(p("c")))]);
+    const { from, to } = session.state.selection;
+    expect(session.state.doc.textBetween(from, to, "|")).toBe("b");
+    expectInStep(session, view);
+  });
+});
+
+describe("arrow keys an adapter sends", () => {
+  test("arrows skip a closed toggle's hidden blocks", () => {
+    const { view, caretIn, caret } = editor("> [!toggle]-\n> line\n>\n> hidden\n\nafter\n");
+    caretIn("line", 2);
+    expect(view.send({ type: "key", key: "ArrowDown" }).handled).toBe(true);
+    expect(caret()).toEqual({ text: "after", offset: 0 });
+    view.send({ type: "key", key: "ArrowUp" });
+    expect(caret()).toEqual({ text: "line", offset: 4 });
+    caretIn("line", 2);
+    expect(view.send({ type: "key", key: "ArrowRight" }).handled).toBe(false);
+  });
+
+  test("ArrowDown out of the last code block or object of a container makes a line to type in", () => {
+    const code = editor("> [!note]\n> ```\n> x\n> ```\n\nafter\n");
+    code.caretIn("x", 1);
+    code.view.send({ type: "key", key: "ArrowDown" });
+    expect(code.blocks()[0]!.content!.map((block) => block.type)).toEqual([
+      "codeBlock",
+      "paragraph",
+    ]);
+    expect(code.caret()).toEqual({ text: "", offset: 0 });
+
+    const object = editor("> [!note]\n> ![[Other]]\n\nafter\n");
+    const embed = object.view.blocks.find((block) => block.type === "embed")!.key;
+    object.view.send({
+      type: "select",
+      anchor: { block: embed, offset: 0 },
+      head: { block: embed, offset: 0 },
+    });
+    object.view.send({ type: "key", key: "ArrowDown" });
+    expect(object.blocks()[0]!.content!.map((block) => block.type)).toEqual(["embed", "paragraph"]);
+    expectInStep(object.session, object.view);
   });
 });

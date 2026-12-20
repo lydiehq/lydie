@@ -4,8 +4,10 @@ import { liftListItem } from "prosemirror-schema-list";
 import { TextSelection } from "prosemirror-state";
 import type { Command } from "prosemirror-state";
 
+import { blockSelection, deleteBlocks, enterBlocks, moveBlockSelection } from "./block-selection";
 import {
   activateBlock,
+  arrowPastFolds,
   blockquoteBackspace,
   clearFirstBlock,
   codeBlockArrowDown,
@@ -15,16 +17,19 @@ import {
   duplicateBlock,
   editLink,
   indent,
+  lineBelowObject,
   listBackspace,
   listDelete,
   moveBlock,
   outdent,
   selectBlockText,
+  tabOnBlocks,
   toggleAllCallouts,
   toggleFoldableCallout,
   turnIntoCommand,
   turnIntoText,
 } from "./lydie/keys";
+import type { SelectedBlocks } from "./lydie/keys";
 import { lydiePaste } from "./lydie/paste";
 import { caretOutOfFolds, trailingParagraph } from "./lydie/plugins";
 import { lydieInputRules, parseWikiLink } from "./lydie/rules";
@@ -37,10 +42,12 @@ import {
   isClosed,
   isFoldable,
   isToggle,
+  newFold,
   outdentFromToggle,
   toggleBackspace,
   toggleEnter,
 } from "./lydie/toggles";
+import type { FoldForm } from "./lydie/toggles";
 import { TURN_INTO_TYPES } from "./lydie/turn-into";
 import type { TurnIntoType } from "./lydie/turn-into";
 import { standardPreset } from "./preset";
@@ -66,9 +73,32 @@ const handled =
 
 const argsOf = (args: unknown) => (args ?? {}) as Record<string, unknown>;
 
+const eitherBlocks = (first: SelectedBlocks, second: SelectedBlocks): SelectedBlocks => ({
+  range: (state) => first.range(state) ?? second.range(state),
+  select: (doc, from, to) => first.select(doc, from, to),
+});
+
+const isRange = (value: unknown): value is { from: number; to: number } =>
+  typeof value === "object" &&
+  value !== null &&
+  typeof (value as { from?: unknown }).from === "number" &&
+  typeof (value as { to?: unknown }).to === "number";
+
 // Lydie's own nodes and the web editor's behaviour on top of the standard ones, by name: it works
 // with any schema that has them. It moves out with the first adapter that is not Lydie's.
-export function lydiePreset(schema: Schema, options: PresetOptions = {}): Preset {
+export type LydiePresetOptions = PresetOptions & {
+  // How the schema keeps a fold: @lydie/markdown's "+"/"-" (the default) or the web editor's
+  // "open"/"closed". Callouts and toggles the preset makes are written so.
+  fold?: FoldForm;
+  // A host's own selection of whole blocks (the web's block selection, a selected table), so
+  // Mod-d, Mod-Shift-Arrow and Tab act on its blocks and keep it.
+  blocks?: SelectedBlocks;
+};
+
+export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): Preset {
+  const { fold: form } = options;
+  // A host's block selection first, then Plume's own.
+  const blocks = options.blocks ? eitherBlocks(options.blocks, blockSelection) : blockSelection;
   const preset = standardPreset(schema, options);
   const n = schema.nodes;
   const standardKeys = preset.keymap ?? {};
@@ -128,35 +158,42 @@ export function lydiePreset(schema: Schema, options: PresetOptions = {}): Preset
     ...standardCommands,
     indent: () => first(toggleIndent, run("indent")),
     outdent: () => first(toggleOutdent, run("outdent")),
+    // `{ type, range? }`, or the type alone; `range` is ProseMirror positions, for a web host.
     turnInto: (args) => {
-      const type = argsOf(args).type;
+      const { type, range } = typeof args === "string" ? { type: args } : argsOf(args);
       return TURN_INTO_TYPES.includes(type as TurnIntoType)
-        ? turnIntoCommand(type as TurnIntoType)
+        ? turnIntoCommand(type as TurnIntoType, isRange(range) ? range : null, form)
         : never;
     },
     turnIntoText: () => turnIntoText,
-    toggleFoldableCallout: () => toggleFoldableCallout,
+    toggleFoldableCallout: () => toggleFoldableCallout(form),
     toggleAllCallouts: () => toggleAllCallouts,
-    duplicateBlock: () => duplicateBlock,
-    moveBlock: (args) => moveBlock(argsOf(args).direction === "down" ? "down" : "up"),
+    duplicateBlock: () => duplicateBlock(blocks),
+    moveBlock: (args) => {
+      const direction = typeof args === "string" ? args : argsOf(args).direction;
+      return moveBlock(direction === "down" ? "down" : "up", blocks);
+    },
     activateBlock: () => activateBlock,
     editLink: () => editLink,
+    // The web editor's argument shapes too: a kind alone, a label alone, a target alone.
     callout: (args) => {
-      const { kind, title, fold } = argsOf(args);
+      const { kind, title, fold } = typeof args === "string" ? { kind: args } : argsOf(args);
+      const open =
+        fold === "+" || fold === "open" ? true : fold === "-" || fold === "closed" ? false : null;
       return toggleCallout({
         kind: typeof kind === "string" && kind ? kind : "note",
         title: typeof title === "string" ? title : null,
-        fold: fold === "+" || fold === "-" ? fold : null,
+        fold: open === null ? null : newFold(form, open),
       });
     },
     insertWikiLink: (args) => {
-      const attrs = argsOf(args);
+      const attrs = typeof args === "string" ? parseWikiLink(args) : argsOf(args);
       if (!n.wikiLink || typeof attrs.target !== "string") return never;
       const link = n.wikiLink;
       return insert(() => link.create(attrs));
     },
     insertEmbed: (args) => {
-      const attrs = argsOf(args);
+      const attrs = typeof args === "string" ? { target: args } : argsOf(args);
       if (!n.embed || typeof attrs.target !== "string") return never;
       const embed = n.embed;
       // `target` alone may be the whole text between the brackets.
@@ -165,7 +202,7 @@ export function lydiePreset(schema: Schema, options: PresetOptions = {}): Preset
       return insert(() => embed.create(whole ? parseWikiLink(attrs.target as string) : attrs));
     },
     insertMathInline: (args) => {
-      const latex = argsOf(args).latex;
+      const latex = typeof args === "string" ? args : argsOf(args).latex;
       if (!n.mathInline) return never;
       const math = n.mathInline;
       return insert(() =>
@@ -174,17 +211,18 @@ export function lydiePreset(schema: Schema, options: PresetOptions = {}): Preset
     },
     mathBlock: () => (n.mathBlock ? setBlockType(n.mathBlock) : never),
     insertFootnoteReference: (args) => {
-      const label = argsOf(args).label;
+      const label = typeof args === "string" ? args : argsOf(args).label;
       if (!n.footnoteReference || typeof label !== "string") return never;
       const reference = n.footnoteReference;
       return insert(() => reference.create({ label }));
     },
     directive: (args) => {
-      const name = argsOf(args).name;
+      const name = typeof args === "string" ? args : argsOf(args).name;
       if (!n.directive || typeof name !== "string" || !name) return never;
       return wrapIn(n.directive, { name, attrs: {} });
     },
-    insertColumns: (args) => insertColumns(Number(argsOf(args).count ?? 2) || 2),
+    insertColumns: (args) =>
+      insertColumns(Number(typeof args === "number" ? args : (argsOf(args).count ?? 2)) || 2),
   };
 
   const liftItems = first(
@@ -201,14 +239,15 @@ export function lydiePreset(schema: Schema, options: PresetOptions = {}): Preset
     4: handled(run("taskList")),
     5: handled(run("bulletList")),
     6: handled(run("orderedList")),
-    7: toggleFoldableCallout,
+    7: toggleFoldableCallout(form),
     8: run("codeBlock"),
   };
 
   const keymap: Record<string, Command> = {
     ...standardKeys,
-    Enter: first(command(toggleEnter), codeBlockExit, standardKeys.Enter),
+    Enter: first(enterBlocks, command(toggleEnter), codeBlockExit, standardKeys.Enter),
     Backspace: first(
+      deleteBlocks,
       command(toggleBackspace),
       command(backspaceAfterCallout),
       codeBlockBackspace,
@@ -217,16 +256,28 @@ export function lydiePreset(schema: Schema, options: PresetOptions = {}): Preset
       clearFirstBlock,
       standardKeys.Backspace,
     ),
-    Delete: first(command(deleteAtCalloutEdge), listDelete(schema), standardKeys.Delete),
-    Tab: first(toggleIndent, indent),
-    "Shift-Tab": first(toggleOutdent, outdent, liftItems),
-    ArrowDown: codeBlockArrowDown,
-    ArrowUp: codeBlockArrowUp,
+    Delete: first(
+      deleteBlocks,
+      command(deleteAtCalloutEdge),
+      listDelete(schema),
+      standardKeys.Delete,
+    ),
+    Tab: first(tabOnBlocks(blocks, false), toggleIndent, indent),
+    "Shift-Tab": first(tabOnBlocks(blocks, true), toggleOutdent, outdent, liftItems),
+    ArrowDown: first(
+      moveBlockSelection("down"),
+      codeBlockArrowDown,
+      lineBelowObject,
+      arrowPastFolds(1, false),
+    ),
+    ArrowUp: first(moveBlockSelection("up"), codeBlockArrowUp, arrowPastFolds(-1, false)),
+    ArrowRight: arrowPastFolds(1, true),
+    ArrowLeft: arrowPastFolds(-1, true),
     "Mod-Enter": activateBlock,
     "Mod-k": editLink,
-    "Mod-d": duplicateBlock,
-    "Mod-Shift-ArrowUp": moveBlock("up"),
-    "Mod-Shift-ArrowDown": moveBlock("down"),
+    "Mod-d": duplicateBlock(blocks),
+    "Mod-Shift-ArrowUp": moveBlock("up", blocks),
+    "Mod-Shift-ArrowDown": moveBlock("down", blocks),
     "Mod-Alt-t": toggleAllCallouts,
     "Mod-a": first(selectBlockText, standardKeys["Mod-a"]),
   };
@@ -327,7 +378,7 @@ export function lydiePreset(schema: Schema, options: PresetOptions = {}): Preset
     },
     keymap,
     commands,
-    inputRules: lydieInputRules(schema),
+    inputRules: lydieInputRules(schema, form),
     plugins: [trailingParagraph(schema), caretOutOfFolds()].filter((plugin) => plugin !== null),
     paste: lydiePaste,
   };

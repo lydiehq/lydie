@@ -13,15 +13,18 @@ as a peer. Never `prosemirror-keymap`, `-inputrules` or TipTap: the preset is th
 
 ## Public API (`src/index.ts`)
 
-- `plumePlugins(preset, { mac?, onRequest? })`: the preset as ProseMirror plugins, its own
+- `plumePlugins(preset, { mac?, onRequest?, paste? })`: the preset as ProseMirror plugins, its own
   `plugins` last. `onRequest(request, view)` gets what the preset's commands ask of the host (a
   Session's `Update.requests`) once the view shows the state they were made in. Keys go by Plume's names
   (`keyNames(event, mac)`, tried in prosemirror-keymap's order; `event.code` for letters and
   digits when a modifier is down, except AltGr off a Mac). Input rules run once the text is in
   the document (`handleTextInput` inserts, then the rules run), never during a composition, and
   on `compositionend` once prosemirror-view has read the composed text. Backspace right after a
-  rule takes it back (also when a plugin appended a transaction to the rule's). A paste tries the
-  preset's `paste` first; plain text is then the Session's (one paragraph per line).
+  rule takes it back (also what plugins appended to the rule's transaction), and each rule is
+  its own undo step (`closeHistory`; the meta `INPUT_RULE` makes TipTap's Collaboration stop
+  capture). Return runs the rules that take in a newline. A paste tries the preset's `paste`
+  first; plain text is then the Session's (one paragraph per line). Plugins asked before these
+  see plain text as a real slice; `paste: false` leaves pasting to ProseMirror and the host.
 - `runCommand(view, name, args)`, `canRun(state, name, args)`: the preset's named commands.
 - `formatState(state, preset)` (`@lydie/plume`'s): what the Session's `Update.format` reports,
   for toolbars.

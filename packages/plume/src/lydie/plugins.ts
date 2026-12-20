@@ -49,7 +49,7 @@ export function caretOutOfFolds(): Plugin {
 }
 
 // Where the outermost closed toggle whose hidden blocks hold `$pos` starts.
-function hiddenIn($pos: ResolvedPos): number | null {
+export function hiddenIn($pos: ResolvedPos): number | null {
   for (let depth = 1; depth < $pos.depth; depth++) {
     const node = $pos.node(depth);
     if (isToggle(node) && isClosed(node) && $pos.index(depth) > 0) return $pos.before(depth);

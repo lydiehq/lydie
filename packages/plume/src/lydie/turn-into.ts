@@ -5,7 +5,8 @@ import type { Node as PMNode, Schema } from "prosemirror-model";
 import { NodeSelection, TextSelection } from "prosemirror-state";
 import type { EditorState, Transaction } from "prosemirror-state";
 
-import { foldValue, isToggle, TOGGLE_KIND } from "./toggles";
+import { isToggle, newFold, TOGGLE_KIND } from "./toggles";
+import type { FoldForm } from "./toggles";
 
 export const TURN_INTO_TYPES = [
   "paragraph",
@@ -59,7 +60,7 @@ export function turnIntoTypeOf(node: PMNode, parent?: PMNode): TurnIntoType | nu
   }
 }
 
-function canTurnInto(node: PMNode): boolean {
+export function canTurnInto(node: PMNode): boolean {
   if (LINES.has(node.type.name)) return true;
   if (!WRAPPERS.has(node.type.name)) return false;
   const first = node.firstChild;
@@ -117,7 +118,12 @@ function lineAs(schema: Schema, line: PMNode | null, type: TurnIntoType): PMNode
   return nodes.paragraph!.create(null, inlineOf(schema, line));
 }
 
-function rebuild(schema: Schema, targets: readonly PMNode[], type: TurnIntoType): PMNode[] {
+function rebuild(
+  schema: Schema,
+  targets: readonly PMNode[],
+  type: TurnIntoType,
+  form: FoldForm | undefined,
+): PMNode[] {
   const { nodes } = schema;
   const splits = targets.map(splitBlock);
   const lineFor = (line: PMNode | null) =>
@@ -153,8 +159,8 @@ function rebuild(schema: Schema, targets: readonly PMNode[], type: TurnIntoType)
         const target = targets[i]!;
         // A toggle keeps its fold; a new one is closed with nothing under its line, else open.
         const fold = isToggle(target)
-          ? (target.attrs.fold ?? foldValue(true))
-          : foldValue(rest.length > 0);
+          ? (target.attrs.fold ?? newFold(form, true))
+          : newFold(form, rest.length > 0);
         return nodes.callout!.create({ kind: TOGGLE_KIND, title: null, fold }, [
           lineFor(line),
           ...rest,
@@ -222,11 +228,12 @@ export function canTurnRangeInto(
 }
 
 // False, and `tr` untouched, when the blocks cannot be turned. The caret ends at the end of the
-// first line.
+// first line. A new toggle's fold is written in `form`.
 export function turnInto(
   tr: Transaction,
   range: { from: number; to: number },
   type: TurnIntoType,
+  form?: FoldForm,
 ): boolean {
   const { doc } = tr;
   const { schema } = doc.type;
@@ -235,7 +242,7 @@ export function turnInto(
   const $from = doc.resolve(range.from);
   const parent = $from.parent;
 
-  const blocks = rebuild(schema, targets, type);
+  const blocks = rebuild(schema, targets, type, form);
   let start = range.from;
   if (LISTS.has(parent.type.name)) {
     // Items leave their list: what is before them stays a list, so does what is after.

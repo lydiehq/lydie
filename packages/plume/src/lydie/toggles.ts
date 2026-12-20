@@ -26,6 +26,14 @@ export function foldValue(open: boolean, like?: unknown): string {
   return open ? "+" : "-";
 }
 
+// The form a schema keeps a fold in: Markdown's ("+", "-") or the web editor's ("open",
+// "closed"). Folds the preset creates are written in it.
+export type FoldForm = "markdown" | "editor";
+
+export function newFold(form: FoldForm | undefined, open: boolean): string {
+  return foldValue(open, form === "editor" ? "open" : null);
+}
+
 export function command(make: (state: EditorState) => Transaction | null): Command {
   return (state, dispatch) => {
     const tr = make(state);

@@ -13,6 +13,7 @@ import {
 } from "@tiptap/y-tiptap";
 import type { Node as PMNode } from "prosemirror-model";
 import { TextSelection } from "prosemirror-state";
+import { canSplit } from "prosemirror-transform";
 import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
 
@@ -97,7 +98,14 @@ function pair(doc: PMNode, { live = false } = {}) {
 
 // The Yjs layout as data: element names, attributes and children, and text as formatted runs.
 function structure(type: Y.XmlFragment | Y.XmlElement | Y.XmlText | Y.XmlHook): unknown {
-  if (type instanceof Y.XmlText) return type.toDelta();
+  // An inline object in text is a Yjs element in the delta: its structure, not its internals.
+  if (type instanceof Y.XmlText) {
+    return (type.toDelta() as { insert: unknown }[]).map((op) =>
+      op.insert instanceof Y.AbstractType
+        ? { ...op, insert: structure(op.insert as Y.XmlElement) }
+        : op,
+    );
+  }
   if (type instanceof Y.XmlElement) {
     return {
       name: type.nodeName,
@@ -152,9 +160,13 @@ test("a Plume session and the web editor editing at once converge", () => {
       seed = (seed * 1664525 + 1013904223) >>> 0;
       return seed % below;
     };
+    // A native view never puts the caret inside a surrogate pair. A lone surrogate does not
+    // survive Yjs's UTF-8 updates (it arrives as U+FFFD), so the documents would differ.
     const point = () => {
       const block = view.blocks[random(view.blocks.length)]!;
-      return { block: block.key, offset: random(block.text.length + 1) };
+      let offset = random(block.text.length + 1);
+      if (/[\udc00-\udfff]/.test(block.text[offset] ?? "")) offset--;
+      return { block: block.key, offset };
     };
     const phoneEdit = () => {
       const roll = random(100);
@@ -201,7 +213,7 @@ test("a Plume session and the web editor editing at once converge", () => {
       else tr.setSelection(TextSelection.create(tr.doc, at));
       web.dispatch(tr);
     };
-    for (let step = 0; step < 300; step++) {
+    for (let step = 0; step < 1000; step++) {
       const roll = random(100);
       try {
         if (roll < 45) phoneEdit();
@@ -219,7 +231,104 @@ test("a Plume session and the web editor editing at once converge", () => {
     expect(session.state.doc.eq(web.state.doc), source).toBe(true);
     expectInStep(session, view);
   }
-}, 30_000);
+}, 60_000);
+
+// The binding writes and reads only the top-level children a change touched; y-prosemirror's
+// way reconciles the whole fragment. Driven by the same edits, both leave the same Yjs document.
+test("changes written and read per top-level child leave what reconciling everything leaves", () => {
+  for (const [index, source] of [
+    "lists.md",
+    "callouts.md",
+    "obsidian-note.md",
+    "columns.md",
+    "tables.md",
+  ].entries()) {
+    const initial = new Y.Doc();
+    prosemirrorToYXmlFragment(fixture(source), initial.getXmlFragment("default"));
+    const webDoc = new Y.Doc();
+    Y.applyUpdate(webDoc, Y.encodeStateAsUpdate(initial));
+    const web = new HeadlessEditor(schema, webDoc.getXmlFragment("default"));
+    const sides = [false, true].map((exhaustive) => {
+      // One client id for both, so edits concurrent with the web's resolve in the same order.
+      const doc = new Y.Doc();
+      doc.clientID = 1;
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(initial));
+      const { session, binding } = collaborate(config, doc.getXmlFragment("default"), {
+        exhaustive,
+      });
+      const view = new ReferenceView(session);
+      cleanups.push(() => {
+        view.destroy();
+        binding.destroy();
+      });
+      return { doc, session, view };
+    });
+    cleanups.push(() => web.destroy());
+    webDoc.on("update", (update: Uint8Array, origin: unknown) => {
+      if (origin === NETWORK) return;
+      for (const side of sides) Y.applyUpdate(side.doc, update, NETWORK);
+    });
+    const [fast, full] = sides as [(typeof sides)[number], (typeof sides)[number]];
+    let seed = 7 + index;
+    const random = (below: number) => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed % below;
+    };
+    const typed = ["a", " ", "-", "x", "1", "é", "😀"];
+    const commands = ["bold", "bulletList", "blockquote", "indent", "outdent", "heading"];
+    for (let step = 0; step < 400; step++) {
+      const roll = random(100);
+      const blocks = fast.view.blocks;
+      expect(full.view.blocks.map((block) => block.key)).toEqual(blocks.map((block) => block.key));
+      const block = blocks[random(blocks.length)]!;
+      // A native view never puts the caret inside a surrogate pair (see above).
+      let offset = random(block.text.length + 1);
+      if (/[\udc00-\udfff]/.test(block.text[offset] ?? "")) offset--;
+      const point = { block: block.key, offset };
+      for (const { view } of sides) {
+        if (roll < 25) view.send({ type: "select", anchor: point, head: point });
+        else if (roll < 55 && view.block(view.selection!.head.block).kind === "text")
+          view.type(typed[roll % typed.length]!);
+        else if (roll < 65) view.send({ type: "split" });
+        else if (roll < 75)
+          view.send({
+            type: "delete",
+            direction: roll % 2 ? "backward" : "forward",
+            unit: "character",
+          });
+        else if (roll < 85) view.send({ type: "command", name: commands[roll % commands.length]! });
+      }
+      if (roll >= 85) {
+        const spots = textblocks(web.state.doc);
+        const spot = spots[random(spots.length)]!;
+        const at = spot.from + random(spot.to - spot.from + 1);
+        const tr = web.state.tr;
+        if (roll < 93 || !canSplit(tr.doc, at)) tr.insertText(typed[random(typed.length)]!, at);
+        else tr.split(at);
+        web.dispatch(tr);
+      }
+      try {
+        expect(structure(fast.doc.getXmlFragment("default"))).toEqual(
+          structure(full.doc.getXmlFragment("default")),
+        );
+        expect(fast.session.state.doc.toJSON()).toEqual(full.session.state.doc.toJSON());
+        expectInStep(fast.session, fast.view);
+      } catch (error) {
+        throw new Error(`${source} step ${step}: ${String(error)}`, { cause: error });
+      }
+    }
+  }
+}, 60_000);
+
+// Return looks ahead at the rules on a document with a newline typed; that document is not the
+// session's, and the binding writes from its plugin's state.
+test("Return where it does nothing (in a table's cell) writes nothing to Yjs", () => {
+  const { session, view, phoneDoc } = pair(fixture("tables.md"));
+  session.transact(session.state.tr.setSelection(TextSelection.create(session.state.doc, 4)));
+  const before = structure(phoneDoc.getXmlFragment("default"));
+  view.send({ type: "split" });
+  expect(structure(phoneDoc.getXmlFragment("default"))).toEqual(before);
+});
 
 test("a remote edit in one block keeps every other block's node, key and block object", () => {
   const { session, view, web } = pair(fixture("lists.md"), { live: true });

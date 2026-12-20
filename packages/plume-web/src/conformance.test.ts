@@ -4,11 +4,14 @@ import { parse, schema as lydieSchema } from "@lydie/markdown";
 import { lydiePreset, standardPreset, standardSchema } from "@lydie/plume";
 import type { Preset } from "@lydie/plume";
 import type { Schema } from "prosemirror-model";
-import { TextSelection } from "prosemirror-state";
+import { EditorState, Plugin, TextSelection } from "prosemirror-state";
+import { EditorView } from "prosemirror-view";
 
 import { macKeyEvent, sessionDriver, webDriver } from "../test/drive";
 import type { Outcome, Step } from "../test/drive";
 import { createEditor } from "./editor";
+import { plumePlugins } from "./plugins";
+import { plainViews } from "./views";
 
 // Each script runs through a Plume Session and through prosemirror-view with the same preset;
 // after every step both hold the same document, selection and toolbar state.
@@ -261,6 +264,43 @@ const SCRIPTS: Script[] = [
     steps: [{ select: [0, 2], to: [0, 6] }, { paste: "https://example.com" }],
   },
   {
+    name: "a mark toggled on a partly marked selection marks all of it",
+    doc: "**ab**cd ef\n",
+    steps: [
+      { select: [0, 0], to: [0, 4] },
+      { key: "Mod-b" },
+      { select: [0, 1], to: [0, 7] },
+      { command: "italic" },
+    ],
+  },
+  {
+    name: "Shift-Return in a code block leaves it",
+    doc: "```\nx\n```\n",
+    steps: [{ select: [0, -1] }, { key: "Shift-Enter" }, { type: "y" }],
+  },
+  {
+    name: "Return carries the line's marks to the next line, but not a link",
+    doc: "**ab**\n\n[li](https://a.co)\n",
+    steps: [
+      { select: [0, -1] },
+      { key: "Enter" },
+      { type: "x" },
+      { select: [-1, -1] },
+      { key: "Enter" },
+      { type: "y" },
+    ],
+  },
+  {
+    name: "taking a rule back also takes back the paragraph appended after it",
+    doc: "\n",
+    steps: [{ type: "- " }, { key: "Backspace" }],
+  },
+  {
+    name: "undo right after a rule takes back only the rule",
+    doc: "\n",
+    steps: [{ type: "# " }, { key: "Mod-z" }, { type: "x" }, { key: "Mod-z" }],
+  },
+  {
     name: "an input rule waits for a composition to end",
     doc: "\n",
     steps: [{ compose: "# " }, { type: "x" }],
@@ -321,4 +361,38 @@ test("what the preset's commands ask of the host reaches onRequest", () => {
   );
   expect(requests).toEqual([{ type: "host", name: "editLink", payload: { href: "https://a.co" } }]);
   editor.destroy();
+});
+
+test("a plugin asked before the preset sees plain text pasted as a real slice; `paste: false` leaves it", () => {
+  for (const paste of [true, false]) {
+    const seen: string[] = [];
+    const before = new Plugin({
+      props: {
+        handlePaste: (_view, _event, slice) => {
+          seen.push(slice.content.textBetween(0, slice.content.size, "|"));
+          return false;
+        },
+      },
+    });
+    const doc = lydieSchema.nodeFromJSON(parse("x\n").doc.toJSON());
+    const preset = lydiePreset(lydieSchema, { mac: true });
+    const state = EditorState.create({
+      doc,
+      plugins: [before, ...plumePlugins(preset, { mac: true, paste })],
+    });
+    const element = document.createElement("div");
+    document.body.append(element);
+    const view = new EditorView(element, {
+      state,
+      nodeViews: plainViews(lydieSchema, preset).nodeViews,
+    });
+    view.pasteText("one\n\ntwo");
+    expect(seen).toEqual(["one|two"]);
+    // The preset keeps the empty line between; ProseMirror's own paste drops it.
+    const lines = paste ? ["one", "", "two"] : ["one", "two"];
+    expect(view.state.doc.textBetween(0, view.state.doc.content.size, "|")).toBe(
+      `${lines.join("|")}x`,
+    );
+    view.destroy();
+  }
 });

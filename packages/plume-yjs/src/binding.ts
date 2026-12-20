@@ -1,23 +1,20 @@
-import { INPUT_RULE, Session } from "@lydie/plume";
+import { childStart, INPUT_RULE, Session } from "@lydie/plume";
 import type { CommandFactory, DecorationSpec, SessionConfig, UndoState } from "@lydie/plume";
-import { Fragment } from "prosemirror-model";
-import type { Node as PMNode, Schema } from "prosemirror-model";
+import { Fragment, Node as PMNode, Slice } from "prosemirror-model";
+import type { Schema } from "prosemirror-model";
 import { Plugin, PluginKey } from "prosemirror-state";
 import type { Command, EditorState, Transaction } from "prosemirror-state";
 import * as Y from "yjs";
 
+import { relativeSelection, restoreSelection, toAbsolute } from "./positions";
 import { deleteMapping } from "./y-tiptap/lib/utils/binding/deleteMapping";
 import { projectedMappings } from "./y-tiptap/lib/utils/binding/projectedMappings";
 import { replaceChangedChildren } from "./y-tiptap/lib/utils/binding/replaceChangedChildren";
 import { createNodeFromYElement } from "./y-tiptap/lib/utils/conversion/createNodeFromYElement";
-import { absolutePositionToRelativePosition } from "./y-tiptap/lib/utils/positions/absolutePositionToRelativePosition";
-import { getRelativeSelection } from "./y-tiptap/lib/utils/positions/getRelativeSelection";
-import { relativePositionToAbsolutePosition } from "./y-tiptap/lib/utils/positions/relativePositionToAbsolutePosition";
-import { restoreRelativeSelection } from "./y-tiptap/lib/utils/positions/restoreRelativeSelection";
 import { preservePrependedTextblock } from "./y-tiptap/lib/utils/reconciliation/preservePrependedTextblock";
 import { updateYFragment } from "./y-tiptap/lib/utils/reconciliation/updateYFragment";
-import type { ProsemirrorMapping } from "./y-tiptap/types/ProsemirrorMapping";
 import type { RelativeSelection } from "./y-tiptap/types/RelativeSelection";
+import type { YType } from "./y-tiptap/types/YType";
 
 // What the binding uses of y-protocols' Awareness, so a host can pass its own.
 export type AwarenessLike = {
@@ -43,7 +40,21 @@ export type BindingOptions = {
   user?: CaretUser;
   // Block types an undo leaves in place even when it would delete them (y-prosemirror's default).
   protectedNodes?: Set<string>;
+  // Reconcile the whole fragment on every change, as y-prosemirror does, instead of only the
+  // top-level children that changed. For comparing the two.
+  exhaustive?: boolean;
 };
+
+// y-prosemirror's mapping from Yjs types to nodes, which also finds the type a node came from.
+class TwoWayMapping extends Map<YType, PMNode | PMNode[]> {
+  readonly types = new WeakMap<PMNode, YType>();
+
+  override set(type: YType, node: PMNode | PMNode[]): this {
+    super.set(type, node);
+    if (node instanceof PMNode) this.types.set(node, type);
+    return this;
+  }
+}
 
 type CursorJSON = { anchor: unknown; head: unknown };
 
@@ -68,7 +79,7 @@ function keepOnUndo(item: unknown, protectedNodes: Set<string>) {
 export class YBinding {
   readonly doc: Y.Doc;
   readonly type: Y.XmlFragment;
-  readonly mapping: ProsemirrorMapping = new Map();
+  readonly mapping = new TwoWayMapping();
   readonly isOMark = new Map();
   readonly undoManager: Y.UndoManager;
   readonly plugin: Plugin;
@@ -93,6 +104,7 @@ export class YBinding {
   private detach: (() => void)[] = [];
   private readonly awareness: AwarenessLike | undefined;
   private readonly user: CaretUser | undefined;
+  private readonly exhaustive: boolean;
 
   constructor(fragment: Y.XmlFragment, options: BindingOptions = {}) {
     if (!fragment.doc) throw new Error("The Yjs fragment must belong to a document");
@@ -100,6 +112,7 @@ export class YBinding {
     this.doc = fragment.doc;
     this.awareness = options.awareness;
     this.user = options.user;
+    this.exhaustive = options.exhaustive === true;
     const protectedNodes = options.protectedNodes ?? new Set(["paragraph"]);
     this.undoManager = new Y.UndoManager(fragment, {
       trackedOrigins: new Set([this]),
@@ -259,12 +272,16 @@ export class YBinding {
   };
 
   private toAbsolute(json: unknown) {
-    return relativePositionToAbsolutePosition(
-      this.doc,
-      this.type,
-      Y.createRelativePositionFromJSON(json),
-      this.mapping,
-    );
+    const state = this.pending ?? this.session!.state;
+    return toAbsolute(this, state.doc, Y.createRelativePositionFromJSON(json));
+  }
+
+  // The top-level Yjs element a top-level node was made from or written to.
+  yTypeOf(node: PMNode): Y.XmlElement | null {
+    const type = this.mapping.types.get(node);
+    if (!(type instanceof Y.XmlElement) || this.mapping.get(type) !== node) return null;
+    const item = type._item;
+    return item && !item.deleted && item.parent === this.type ? type : null;
   }
 
   private content(schema: Schema) {
@@ -334,15 +351,87 @@ export class YBinding {
     if (!addToHistory) this.undoManager.stopCapturing();
     this.muted = true;
     try {
+      const only = this.exhaustive ? null : this.onlyChanged(tr.before, state.doc);
       this.doc.transact((ytr) => {
         ytr.meta.set("addToHistory", addToHistory);
-        if (!preservePrependedTextblock(this.type, state.doc, [tr], this)) {
+        if (preservePrependedTextblock(this.type, state.doc, [tr], this)) return;
+        if (only) {
+          // What updateYFragment ends in when one child changed in place, without its passes
+          // over every child.
+          this.mapping.set(this.type, state.doc);
+          updateYFragment(this.doc, only.type, only.node, this);
+        } else {
           updateYFragment(this.doc, this.type, state.doc, this);
         }
       }, this);
     } finally {
       this.muted = false;
     }
+  }
+
+  // The one top-level child a change replaced with a node of its own type, and its Yjs element.
+  private onlyChanged(before: PMNode, after: PMNode): { type: Y.XmlElement; node: PMNode } | null {
+    const old = before.content.content;
+    const now = after.content.content;
+    if (old.length !== now.length) return null;
+    let start = 0;
+    while (start < old.length && old[start] === now[start]) start++;
+    let end = old.length - 1;
+    while (end > start && old[end] === now[end]) end--;
+    if (start !== end) return null;
+    const node = now[start]!;
+    const type = node.type === old[start]!.type ? this.yTypeOf(old[start]!) : null;
+    return type ? { type, node } : null;
+  }
+
+  // The top-level elements a Yjs transaction changed inside, or null when it changed the
+  // fragment's own children (or anything not an element).
+  private changedElements(events: Y.YEvent<Y.XmlFragment>[]): Y.XmlElement[] | null {
+    const found = new Set<Y.XmlElement>();
+    for (const event of events) {
+      let target = event.target as Y.AbstractType<unknown>;
+      if (target === this.type) return null;
+      while (target._item && target._item.parent !== this.type) {
+        target = target._item.parent as Y.AbstractType<unknown>;
+      }
+      if (!(target instanceof Y.XmlElement) || !target._item || target._item.deleted) return null;
+      found.add(target);
+    }
+    return [...found];
+  }
+
+  // The nodes of the elements that changed, each in place of the one it was: every other
+  // top-level node stays the same object, as `replaceChangedChildren` keeps them.
+  private replaceElements(
+    tr: Transaction,
+    elements: readonly Y.XmlElement[],
+    before: readonly PMNode[],
+  ): boolean {
+    const { schema } = tr.doc.type;
+    const children = tr.doc.content.content;
+    const changes: { index: number; old: PMNode; node: PMNode; element: Y.XmlElement }[] = [];
+    for (let at = 0; at < elements.length; at++) {
+      const element = elements[at]!;
+      const index = children.indexOf(before[at]!);
+      const node = createNodeFromYElement(element, schema, this);
+      if (index < 0 || !node) return false;
+      if (node !== before[at]) changes.push({ index, old: before[at]!, node, element });
+    }
+    changes.sort((a, b) => b.index - a.index);
+    for (const { index, old, node, element } of changes) {
+      const pos = childStart(tr.doc.content, index);
+      if (!node.sameMarkup(old) || node.isLeaf) {
+        tr.replaceWith(pos, pos + old.nodeSize, node);
+        continue;
+      }
+      // Replacing the content, not the node, keeps ProseMirror from rebuilding the top level
+      // (and its index). The document then holds a copy of the node: the mapping follows it.
+      tr.replace(pos + 1, pos + old.nodeSize - 1, new Slice(node.content, 0, 0));
+      const held = tr.doc.child(index);
+      this.mapping.set(element, held);
+      projectedMappings.get(this.mapping)?.set(element, held);
+    }
+    return true;
   }
 
   // Whether the UndoManager will open a new step for the next change rather than merge it into
@@ -357,20 +446,8 @@ export class YBinding {
     );
   }
 
-  // y-prosemirror's `getRelativeSelection`, converting a collapsed selection once.
   private relativeSelection(state: EditorState): RelativeSelection {
-    const { anchor, head } = state.selection;
-    if (anchor !== head) return getRelativeSelection(this, state);
-    const json: Record<string, unknown> = state.selection.toJSON();
-    const position = absolutePositionToRelativePosition(anchor, this.type, this.mapping);
-    return {
-      type: typeof json.type === "string" ? json.type : "text",
-      depth: undefined,
-      anchor: position,
-      head: position,
-      absAnchor: anchor,
-      absHead: head,
-    };
+    return relativeSelection(this, state);
   }
 
   // y-prosemirror's `_typeChanged`.
@@ -385,6 +462,8 @@ export class YBinding {
     const state = session.state;
     // Historical absolute positions belong to the saved document.
     const oldDoc = undoSelection ? undefined : state.doc;
+    const elements = this.exhaustive ? null : this.changedElements(events);
+    const before = elements?.map((element) => this.mapping.get(element));
 
     Y.iterateDeletedStructs(transaction, transaction.deleteSet, (struct) => {
       if (struct instanceof Y.Item && struct.content instanceof Y.ContentType) {
@@ -394,11 +473,15 @@ export class YBinding {
     transaction.changed.forEach((_, type) => deleteMapping(this.mapping, type));
     transaction.changedParentTypes.forEach((_, type) => deleteMapping(this.mapping, type));
 
-    const tr = replaceChangedChildren(
-      state.tr.setMeta("addToHistory", false),
-      this.content(state.schema),
-    );
-    restoreRelativeSelection(tr, selection, this, oldDoc);
+    let tr = state.tr.setMeta("addToHistory", false);
+    const nodes = before?.every((node) => node instanceof PMNode) ? (before as PMNode[]) : null;
+    if (!elements || !nodes || !this.replaceElements(tr, elements, nodes)) {
+      tr = replaceChangedChildren(
+        state.tr.setMeta("addToHistory", false),
+        this.content(state.schema),
+      );
+    }
+    restoreSelection(tr, selection, this, oldDoc);
     tr.setMeta(bindingKey, { remote: true });
     this.muted = true;
     try {

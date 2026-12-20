@@ -15,8 +15,11 @@ import { NodeSelection, Selection, TextSelection } from "prosemirror-state";
 import type { Command, EditorState, Transaction } from "prosemirror-state";
 import { joinPoint, liftTarget, Mapping } from "prosemirror-transform";
 
+import { stateAfter } from "../hypothetical";
 import { request } from "../requests";
+import { hiddenIn } from "./plugins";
 import { foldValue, isClosed, isFoldable, isToggle } from "./toggles";
+import type { FoldForm } from "./toggles";
 import { turnInto, turnIntoTargets } from "./turn-into";
 import type { TurnIntoType } from "./turn-into";
 
@@ -24,7 +27,7 @@ const TAB = "\t";
 
 // Runs `next` after what `tr` already holds, adding its steps and selection to `tr`.
 function then(state: EditorState, tr: Transaction, next: Command): boolean {
-  return next(state.apply(tr), (more) => {
+  return next(stateAfter(state, tr), (more) => {
     for (const step of more.steps) tr.step(step);
     if (more.selectionSet) tr.setSelection(more.selection.map(tr.doc, new Mapping()));
   });
@@ -88,9 +91,11 @@ export const codeBlockExit: Command = (state, dispatch) => {
   return true;
 };
 
+// ArrowDown at the end of a code or math block leaves it: onto the block after, or a new line
+// when it is the last block in its container.
 export const codeBlockArrowDown: Command = (state, dispatch) => {
   const { $from, empty } = state.selection;
-  if (!empty || $from.parent.type.name !== "codeBlock") return false;
+  if (!empty || !$from.parent.isTextblock || !$from.parent.type.spec.code) return false;
   if ($from.parentOffset !== $from.parent.content.size) return false;
   const after = $from.after();
   if (state.doc.nodeAt(after)) {
@@ -99,6 +104,51 @@ export const codeBlockArrowDown: Command = (state, dispatch) => {
   }
   return exitCode(state, dispatch);
 };
+
+// ArrowDown on a selected block object (an embed, an image, a table) that is the last block of
+// its container: a new line below it to type in, as the web's caret-below has it.
+export const lineBelowObject: Command = (state, dispatch) => {
+  const { selection } = state;
+  if (!(selection instanceof NodeSelection) || !selection.node.isBlock) return false;
+  const $pos = state.doc.resolve(selection.to);
+  if ($pos.depth === 0 || $pos.nodeAfter) return false;
+  const type = $pos.parent.contentMatchAt($pos.index()).defaultType;
+  if (!type?.isTextblock || !$pos.parent.canReplaceWith($pos.index(), $pos.index(), type))
+    return false;
+  if (dispatch) {
+    const tr = state.tr.insert(selection.to, type.create());
+    dispatch(tr.setSelection(TextSelection.create(tr.doc, selection.to + 1)));
+  }
+  return true;
+};
+
+// An arrow that would put the caret in a closed toggle's hidden blocks: down (right) past the
+// toggle, up (left) to the end of its line, as the web skips them. Up and down come from a
+// block's first or last line; left and right (`edge`) only from its start or end.
+export function arrowPastFolds(direction: 1 | -1, edge: boolean): Command {
+  return (state, dispatch) => {
+    const { selection } = state;
+    if (!(selection instanceof TextSelection) || !selection.empty) return false;
+    const { $from } = selection;
+    if (!$from.parent.isTextblock) return false;
+    const end = direction > 0 ? $from.parent.content.size : 0;
+    if (edge && $from.parentOffset !== end) return false;
+    const beyond = state.doc.resolve(direction > 0 ? $from.after() : $from.before());
+    const next = TextSelection.findFrom(beyond, direction, true);
+    const toggle = next ? hiddenIn(next.$from) : null;
+    if (toggle === null) return false;
+    const node = state.doc.nodeAt(toggle)!;
+    const target =
+      direction > 0
+        ? Selection.findFrom(state.doc.resolve(toggle + node.nodeSize), 1, true)
+        : TextSelection.findFrom(state.doc.resolve(toggle + 1), 1, true)?.$from;
+    if (!target) return false;
+    const caret =
+      target instanceof Selection ? target : TextSelection.create(state.doc, target.end());
+    dispatch?.(state.tr.setSelection(caret));
+    return true;
+  };
+}
 
 export const codeBlockArrowUp: Command = (state, dispatch) => {
   const { $from, empty } = state.selection;
@@ -260,7 +310,10 @@ function tabOnSelectedNode(outdent: boolean): Command {
     }
     const type = node.type;
     if (type.name === "listItem" || type.name === "taskItem") {
-      const caret = state.apply(state.tr.setSelection(Selection.near(state.doc.resolve(from + 1))));
+      const caret = stateAfter(
+        state,
+        state.tr.setSelection(Selection.near(state.doc.resolve(from + 1))),
+      );
       let moved: Transaction | null = null;
       (outdent ? liftListItem(type) : sinkListItem(type))(caret, (tr) => (moved = tr));
       if (moved) {
@@ -279,6 +332,56 @@ function tabOnSelectedNode(outdent: boolean): Command {
     }
     return !outdent;
   };
+}
+
+// A selection of whole blocks the preset does not know (the web's block selection, a selected
+// table): which blocks it holds, and how to select blocks that way again after moving them.
+export type SelectedBlocks = {
+  range(state: EditorState): { from: number; to: number } | null;
+  select(doc: PMNode, from: number, to: number): Selection;
+};
+
+// Tab and Shift-Tab on selected blocks: list items nest or lift, and the blocks stay selected;
+// nothing ever types over them. Shift-Tab with nothing to lift is left to the platform.
+export function tabOnBlocks(blocks: SelectedBlocks, outdent: boolean): Command {
+  return (state, dispatch) => {
+    const range = blocks.range(state);
+    if (!range) return false;
+    const item = (() => {
+      const node = state.doc.nodeAt(range.from);
+      const inner = node && state.doc.resolve(range.from + 1);
+      return inner
+        ? itemType(stateAfter(state, state.tr.setSelection(Selection.near(inner))))
+        : null;
+    })();
+    if (!item) return !outdent;
+    const inside = TextSelection.between(
+      state.doc.resolve(range.from + 1),
+      state.doc.resolve(range.to - 1),
+    );
+    let moved: Transaction | null = null;
+    const command = outdent ? liftListItem(item) : sinkListItem(item);
+    command(stateAfter(state, state.tr.setSelection(inside)), (tr) => (moved = tr));
+    if (!moved) return !outdent;
+    if (dispatch) {
+      const tr = state.tr;
+      for (const step of (moved as Transaction).steps) tr.step(step);
+      const from = tr.mapping.map(range.from + 1, 1);
+      const to = tr.mapping.map(range.to - 1, -1);
+      const $from = tr.doc.resolve(from);
+      const $to = tr.doc.resolve(to);
+      const depth = $from.sharedDepth(to);
+      const start = depth > 0 ? $from.before(Math.max(1, itemDepthOf($from, item) ?? depth)) : from;
+      const end = depth > 0 ? $to.after(Math.max(1, itemDepthOf($to, item) ?? depth)) : to;
+      dispatch(tr.setSelection(blocks.select(tr.doc, start, end)));
+    }
+    return true;
+  };
+}
+
+function itemDepthOf($pos: ResolvedPos, item: NodeType): number | null {
+  for (let depth = $pos.depth; depth > 0; depth--) if ($pos.node(depth).type === item) return depth;
+  return null;
 }
 
 // Lydie's indent handler: Tab at the start of a list item nests it, elsewhere types a tab.
@@ -312,7 +415,12 @@ export const outdent: Command = (state, dispatch) => {
 const ITEMS = new Set(["listItem", "taskItem"]);
 
 // The blocks a block command acts on; a list item's first line stands for the whole item.
-export function blockRangeOf(state: EditorState): { from: number; to: number } | null {
+export function blockRangeOf(
+  state: EditorState,
+  blocks?: SelectedBlocks,
+): { from: number; to: number } | null {
+  const selected = blocks?.range(state);
+  if (selected) return selected;
   const { selection } = state;
   if (selection instanceof NodeSelection && selection.node.isBlock) {
     return { from: selection.from, to: selection.to };
@@ -325,6 +433,18 @@ export function blockRangeOf(state: EditorState): { from: number; to: number } |
   return { from: range.start, to: range.end };
 }
 
+// The selection after its blocks moved by `shift`, of the kind it was.
+function reselect(
+  state: EditorState,
+  doc: PMNode,
+  range: { from: number; to: number },
+  shift: number,
+  blocks?: SelectedBlocks,
+): Selection {
+  if (blocks?.range(state)) return blocks.select(doc, range.from + shift, range.to + shift);
+  return shifted(state.selection, doc, shift);
+}
+
 function shifted(selection: Selection, doc: PMNode, shift: number): Selection {
   if (selection instanceof NodeSelection) return NodeSelection.create(doc, selection.from + shift);
   return TextSelection.between(
@@ -333,19 +453,21 @@ function shifted(selection: Selection, doc: PMNode, shift: number): Selection {
   );
 }
 
-export const duplicateBlock: Command = (state, dispatch) => {
-  const range = blockRangeOf(state);
-  if (!range) return false;
-  if (dispatch) {
-    const tr = state.tr.insert(range.to, state.doc.slice(range.from, range.to).content);
-    dispatch(tr.setSelection(shifted(state.selection, tr.doc, range.to - range.from)));
-  }
-  return true;
-};
-
-export function moveBlock(direction: "up" | "down"): Command {
+export function duplicateBlock(blocks?: SelectedBlocks): Command {
   return (state, dispatch) => {
-    const range = blockRangeOf(state);
+    const range = blockRangeOf(state, blocks);
+    if (!range) return false;
+    if (dispatch) {
+      const tr = state.tr.insert(range.to, state.doc.slice(range.from, range.to).content);
+      dispatch(tr.setSelection(reselect(state, tr.doc, range, range.to - range.from, blocks)));
+    }
+    return true;
+  };
+}
+
+export function moveBlock(direction: "up" | "down", blocks?: SelectedBlocks): Command {
+  return (state, dispatch) => {
+    const range = blockRangeOf(state, blocks);
     if (!range) return false;
     const $from = state.doc.resolve(range.from);
     const parent = $from.parent;
@@ -377,7 +499,7 @@ export function moveBlock(direction: "up" | "down"): Command {
       );
     }
     const shift = direction === "up" ? -neighbour.nodeSize : neighbour.nodeSize;
-    dispatch(tr.setSelection(shifted(state.selection, tr.doc, shift)));
+    dispatch(tr.setSelection(reselect(state, tr.doc, range, shift, blocks)));
     return true;
   };
 }
@@ -491,30 +613,37 @@ export const toggleAllCallouts: Command = (state, dispatch) => {
   return true;
 };
 
-export function turnIntoCommand(type: TurnIntoType): Command {
+// `range`: blocks other than the selection's (a menu opened on a block).
+export function turnIntoCommand(
+  type: TurnIntoType,
+  range?: { from: number; to: number } | null,
+  form?: FoldForm,
+): Command {
   return (state, dispatch) => {
-    const target = turnIntoTargets(state);
+    const target = range ?? turnIntoTargets(state);
     if (!target) return false;
     const tr = state.tr;
-    if (!turnInto(tr, target, type)) return false;
+    if (!turnInto(tr, target, type, form)) return false;
     dispatch?.(tr);
     return true;
   };
 }
 
 // The block made a toggle, or the toggle or foldable callout around it undone.
-export const toggleFoldableCallout: Command = (state, dispatch) => {
-  const { $from } = state.selection;
-  for (let depth = $from.depth; depth > 0; depth--) {
-    const node = $from.node(depth);
-    if (!isFoldable(node)) continue;
-    if (!isToggle(node)) return lift(state, dispatch);
-    const pos = $from.before(depth);
-    dispatch?.(state.tr.replaceWith(pos, pos + node.nodeSize, node.content));
-    return true;
-  }
-  return turnIntoCommand("toggle")(state, dispatch);
-};
+export const toggleFoldableCallout =
+  (form?: FoldForm): Command =>
+  (state, dispatch) => {
+    const { $from } = state.selection;
+    for (let depth = $from.depth; depth > 0; depth--) {
+      const node = $from.node(depth);
+      if (!isFoldable(node)) continue;
+      if (!isToggle(node)) return lift(state, dispatch);
+      const pos = $from.before(depth);
+      dispatch?.(state.tr.replaceWith(pos, pos + node.nodeSize, node.content));
+      return true;
+    }
+    return turnIntoCommand("toggle", null, form)(state, dispatch);
+  };
 
 // Notion's "Text": out of every list, as a paragraph.
 export const turnIntoText: Command = (state, dispatch) => {

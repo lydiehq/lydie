@@ -7,6 +7,8 @@ import { findWrapping } from "prosemirror-transform";
 
 import { markRule, textblockTypeRule, wrappingRule } from "../input-rules";
 import type { InputRule } from "../input-rules";
+import { newFold } from "./toggles";
+import type { FoldForm } from "./toggles";
 
 export type WikiLinkAttrs = {
   target: string;
@@ -29,22 +31,25 @@ export function parseWikiLink(inner: string): WikiLinkAttrs {
   return { target, heading: fragment || null, blockId: null, alias };
 }
 
-export function lydieInputRules(schema: Schema): InputRule[] {
+export function lydieInputRules(schema: Schema, form?: FoldForm): InputRule[] {
   const n = schema.nodes;
   const m = schema.marks;
   const rules: InputRule[] = [];
+  const add = (name: string, rule: InputRule) => rules.push({ ...rule, name });
 
-  if (n.blockquote) rules.push(wrappingRule(/^\s*["“]\s$/, n.blockquote));
-  if (m.strike) rules.push(markRule(/(?:^|\s)(~(?![\s~])([^~]+)(?<!\s)~)$/, m.strike));
+  if (n.blockquote) add("quotationMark", wrappingRule(/^\s*["“]\s$/, n.blockquote));
+  if (m.strike) add("strikeTilde", markRule(/(?:^|\s)(~(?![\s~])([^~]+)(?<!\s)~)$/, m.strike));
 
   if (n.heading) {
-    rules.push(
+    add(
+      "heading",
       textblockTypeRule(/^(#{1,6})\s$/, n.heading, (match) => ({ level: match[1]!.length })),
     );
   }
-  if (n.bulletList) rules.push(wrappingRule(/^\s*([-+*])\s$/, n.bulletList));
+  if (n.bulletList) add("bulletList", wrappingRule(/^\s*([-+*])\s$/, n.bulletList));
   if (n.orderedList) {
-    rules.push(
+    add(
+      "orderedList",
       wrappingRule(
         /^(\d+)\.\s$/,
         n.orderedList,
@@ -56,22 +61,23 @@ export function lydieInputRules(schema: Schema): InputRule[] {
   // Wrapping in the item, not the list, so `[x] ` can tick it; the web never joins the new list
   // to one before it.
   if (n.taskItem) {
-    rules.push(
+    add(
+      "taskItem",
       wrappingRule(/^\s*(\[([( |x])?\])\s$/, n.taskItem, (match) => ({
         checked: match[match.length - 1] === "x",
       })),
     );
   }
-  if (n.blockquote) rules.push(wrappingRule(/^\s*>\s$/, n.blockquote));
+  if (n.blockquote) add("blockquote", wrappingRule(/^\s*>\s$/, n.blockquote));
   if (n.codeBlock) {
     const language = (match: RegExpExecArray) => ({ language: match[1] ?? null });
-    rules.push(textblockTypeRule(/^```([a-z]+)?[\s\n]$/, n.codeBlock, language));
-    rules.push(textblockTypeRule(/^~~~([a-z]+)?[\s\n]$/, n.codeBlock, language));
+    add("codeBlock", textblockTypeRule(/^```([a-z]+)?[\s\n]$/, n.codeBlock, language));
+    add("codeBlockTildes", textblockTypeRule(/^~~~([a-z]+)?[\s\n]$/, n.codeBlock, language));
   }
   if (n.horizontalRule) {
     const rule = n.horizontalRule;
     // `—-` is `---` after a keyboard's smart dashes.
-    rules.push({
+    add("horizontalRule", {
       match: /^(?:---|—-|___\s|\*\*\*\s)$/,
       handler: (state, _match, start, end) =>
         state.tr.insert(start - 1, rule.create()).delete(start + 1, end + 1),
@@ -79,14 +85,13 @@ export function lydieInputRules(schema: Schema): InputRule[] {
   }
   if (n.callout) {
     const callout = n.callout;
-    rules.push({
+    add("callout", {
       match: /^\[!([\w-]+)\]([+-])?\s$/,
       handler(state, match, start, end) {
         const attrs = {
           kind: (match[1] ?? "note").toLowerCase(),
           title: null,
-          // Markdown's own form of the fold, as @lydie/markdown parses it.
-          fold: match[2] ?? null,
+          fold: match[2] ? newFold(form, match[2] === "+") : null,
         };
         const $from = state.doc.resolve(start);
         const tr = state.tr.delete(start, end);
@@ -103,16 +108,18 @@ export function lydieInputRules(schema: Schema): InputRule[] {
       },
     });
   }
-  if (n.mathBlock) rules.push(textblockTypeRule(/^\$\$\s$/, n.mathBlock));
+  if (n.mathBlock) add("mathBlock", textblockTypeRule(/^\$\$\s$/, n.mathBlock));
   if (n.footnoteDefinition) {
-    rules.push(
+    add(
+      "footnoteDefinition",
       wrappingRule(/^\[\^([^\]\s]+)\]:\s$/, n.footnoteDefinition, (match) => ({
         label: match[1] ?? "",
       })),
     );
   }
   if (n.directive) {
-    rules.push(
+    add(
+      "directive",
       wrappingRule(/^:::([\w-]+)\s$/, n.directive, (match) => ({
         name: match[1] ?? "",
         attrs: {},
@@ -121,22 +128,22 @@ export function lydieInputRules(schema: Schema): InputRule[] {
   }
 
   if (m.bold) {
-    rules.push(markRule(/(?:^|\s)(\*\*(?!\s+\*\*)((?:[^*]+))\*\*(?!\s+\*\*))$/, m.bold));
-    rules.push(markRule(/(?:^|\s)(__(?!\s+__)((?:[^_]+))__(?!\s+__))$/, m.bold));
+    add("bold", markRule(/(?:^|\s)(\*\*(?!\s+\*\*)((?:[^*]+))\*\*(?!\s+\*\*))$/, m.bold));
+    add("boldUnderscores", markRule(/(?:^|\s)(__(?!\s+__)((?:[^_]+))__(?!\s+__))$/, m.bold));
   }
   if (m.italic) {
-    rules.push(markRule(/(?:^|\s)(\*(?!\s+\*)((?:[^*]+))\*(?!\s+\*))$/, m.italic));
-    rules.push(markRule(/(?:^|\s)(_(?!\s+_)((?:[^_]+))_(?!\s+_))$/, m.italic));
+    add("italic", markRule(/(?:^|\s)(\*(?!\s+\*)((?:[^*]+))\*(?!\s+\*))$/, m.italic));
+    add("italicUnderscores", markRule(/(?:^|\s)(_(?!\s+_)((?:[^_]+))_(?!\s+_))$/, m.italic));
   }
-  if (m.strike) rules.push(markRule(/(?:^|\s)(~~(?!\s+~~)((?:[^~]+))~~(?!\s+~~))$/, m.strike));
+  if (m.strike) add("strike", markRule(/(?:^|\s)(~~(?!\s+~~)((?:[^~]+))~~(?!\s+~~))$/, m.strike));
   if (m.highlight) {
-    rules.push(markRule(/(?:^|\s)(==(?!\s+==)((?:[^=]+))==(?!\s+==))$/, m.highlight));
+    add("highlight", markRule(/(?:^|\s)(==(?!\s+==)((?:[^=]+))==(?!\s+==))$/, m.highlight));
   }
-  if (m.code) rules.push(markRule(/(?:^|[^`])(`([^`]+)`)$/, m.code));
+  if (m.code) add("code", markRule(/(?:^|[^`])(`([^`]+)`)$/, m.code));
 
   if (n.wikiLink) {
     const wikiLink = n.wikiLink;
-    rules.push({
+    add("wikiLink", {
       // Not after `!`: that is an embed.
       match: /(?<!!)\[\[([^[\]]+)\]\]$/,
       handler: (state, match, start, end) =>
@@ -145,7 +152,7 @@ export function lydieInputRules(schema: Schema): InputRule[] {
   }
   if (n.embed) {
     const embed = n.embed;
-    rules.push({
+    add("embed", {
       match: /^!\[\[([^[\]]+)\]\]$/,
       handler(state, match, start, end) {
         const $start = state.doc.resolve(start);
@@ -166,7 +173,7 @@ export function lydieInputRules(schema: Schema): InputRule[] {
   }
   if (n.mathInline) {
     const math = n.mathInline;
-    rules.push({
+    add("mathInline", {
       // Pandoc's rule: no space just inside the dollars, which keeps "$5 and $10" as text.
       match: /(?:^|[^$\\])\$([^\s$](?:[^$]*[^\s$])?)\$$/,
       handler(state, match, start, end) {
@@ -178,7 +185,7 @@ export function lydieInputRules(schema: Schema): InputRule[] {
   }
   if (n.footnoteReference) {
     const reference = n.footnoteReference;
-    rules.push({
+    add("footnoteReference", {
       // Not at the start of a block, where `[^1]: ` begins a definition.
       match: /(?<=.)\[\^([^\]\s]+)\]$/,
       handler: (state, match, start, end) =>
@@ -187,7 +194,7 @@ export function lydieInputRules(schema: Schema): InputRule[] {
   }
   if (m.link) {
     const link = m.link;
-    rules.push({
+    add("link", {
       // The web finds links with linkifyjs; this takes only what starts with a scheme or `www.`.
       match: /(?:^|\s)((?:https?:\/\/|www\.)[^\s]+?)[.,;:!?)\]'"]*\s$/,
       handler(state, match, start, end) {
@@ -199,6 +206,18 @@ export function lydieInputRules(schema: Schema): InputRule[] {
         if (!state.doc.resolve(from).parent.type.allowsMarkType(link)) return null;
         const href = url.startsWith("www.") ? `https://${url}` : url;
         return state.tr.addMark(from, to, link.create({ href }));
+      },
+    });
+  }
+  if (n.image) {
+    const image = n.image;
+    add("image", {
+      // TipTap's Image rule: `![alt](src "title")`.
+      match: /(?:^|\s)(!\[(.+|:?)]\((\S+)(?:(?:\s+)["'](\S+)["'])?\))$/,
+      handler(state, match, _start, end) {
+        const [, whole, alt, src, title] = match;
+        const attrs = { src, alt, title: title ?? null };
+        return state.tr.replaceWith(end - whole!.length, end, image.create(attrs));
       },
     });
   }

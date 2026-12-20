@@ -36,6 +36,10 @@ never TipTap. `@lydie/markdown` is for tests: Lydie's schema and fixture documen
   stored marks, undo). A tracked command must not depend on the caret's offset inside a block. A
   preset's mark and block-type checks answer from the selection (`checkedLocally` in
   `preset.ts`), since ProseMirror's walk the top level from the start.
+- A command that looks at the state a transaction would lead to builds it with `stateAfter`
+  (no plugins), never `state.apply`: a plugin's `apply` may act outside the state, as the Yjs
+  binding writes to Yjs there. `childStart(fragment, index)` is where a child starts, from the
+  fast index when the fragment has one.
 - Decorations change only the blocks they are on: a block whose pieces changed gets an `update`
   without `text`, the rest keep their objects. Only decorations in the part of the document an
   update touched are cut again (`Decorations.sync`).
@@ -76,26 +80,51 @@ never TipTap. `@lydie/markdown` is for tests: Lydie's schema and fixture documen
     deleted is dropped, a caret stays) and reach the view as `Block.decorations`, in block
     offsets, one piece per block. `decorations` says where each group is now.
 - `TextModel`: the document as blocks, and points to positions and back.
+- Block selection (`BlockSelection`, JSON id `plumeBlocks`): whole sibling blocks, from an anchor
+  block to a head block, as Notion selects them. A view gets it as a `SelectionRange` with
+  `blocks: true` (anchor and head at the edges of the first and last view block it covers) and
+  sends it as a `select` intent with `blocks: true` (a block's handle; a list item's line stands
+  for the item). The standard keys: Escape selects the top-level block (with blocks selected it
+  is the platform's), Shift-ArrowUp/Down grow or shrink it from the anchor, ArrowUp/Down select
+  the block beside the head alone, Return puts the caret at the end of the anchor block,
+  Backspace and Delete remove the blocks, typed text replaces them with a line of it, and in
+  Lydie's preset Tab, Shift-Tab, Mod-d and Mod-Shift-Arrow act on them and keep them selected.
 - Folding: a container definition's `folded(node)` keeps its content out of the text model. The
   view gets the first `shownWhenFolded(node)` children (none by default; a toggle's line), then
   one atom block of type `"fold"` (a button whose tap is the event `"unfold"`, handled by the
   container's `on.unfold`). Positions inside the hidden content map to the fold block; a
   selection on it selects the container. Unfolding is a transaction like any other: the fold
   block is spliced out and the hidden blocks in.
-- `standardPreset(schema, { mac? })`, `lydiePreset(schema, { mac? })`: block definitions, keymap,
+- `standardPreset(schema, { mac? })`, `lydiePreset(schema, { mac?, fold?, blocks? })`: block
+  definitions, keymap,
   commands, input rules, and for Lydie `plugins` and `paste`. `mac` leaves out shortcuts the
   web binds only off Apple keyboards (Notion's Ctrl-Shift digits). A `Preset` may hold
   `plugins` (appendTransaction rules; a session's own `plugins` replace them when spread over the
   preset, so list both, as `collaborate` does) and `paste(state, { text, fragment })`, tried
   before the default paste (`fragment` a `Slice` or null).
+- Where the preset and TipTap differ, the preset does what TipTap did: a mark key on a partly
+  marked selection marks all of it (and `format.marks` lists a mark only when it covers the
+  selection), Shift-Return leaves a code block (`exitCode`), Return carries the caret's marks
+  but a link's to the new line, and taking a rule back also takes back what plugins appended to
+  its transaction (`AppliedRule.appended`).
+- For a host that runs the preset in its own editor (the web): `fold: "editor"` writes the folds
+  the preset makes as `open`/`closed` (default `+`/`-`, @lydie/markdown's); `blocks` (a
+  `SelectedBlocks`: `range(state)`, `select(doc, from, to)`) lets Mod-d, Mod-Shift-Arrow and Tab
+  act on a selection of whole blocks the preset does not know and keep it; every rule has a
+  `name` to find or replace it by (`named`); `turnInto`, `canTurnInto`, `canTurnRangeInto`,
+  `turnIntoTargets` are exported and the `turnInto` command takes `{ type, range? }`; insert
+  commands also take the web's shapes (`insertFootnoteReference("a")`, a kind, a target). Rules
+  never fire in inline code, and Return runs the rules that take in a newline (`firesOnReturn`:
+  "```ts" then Return makes a code block) instead of splitting.
 - Lydie's preset beyond keys, as the web editor has it: the document ends in an empty paragraph
   (TipTap's TrailingNode), a caret in a closed toggle's hidden blocks goes to the end of its
   line, closed callouts fold (`"-"` and `"closed"` alike; a toggle shows its line), a heading
   pasted into a list item's, to-do's, quote's or toggle's line goes in as text, and a URL pasted
-  over a selection links it. Delete at the end of a list item joins the next item (TipTap's
+  over a selection links it, and `![alt](src)` makes an image. Delete at the end of a list item joins the next item (TipTap's
   ListKeymap) and Delete in an empty block removes it (TipTap's `deleteCurrentNode`).
 - `textblockTypeRule`, `wrappingRule`, `markRule`: input rules that run after the text is in the
-  document, since the native view has already shown it. A rule's transaction carries the meta
+  document, since the native view has already shown it, and each is its own undo step
+  (`closeHistory`). A rule's transaction carries the meta
   `INPUT_RULE` ("inputRule", TipTap's name), so a collaborative undo starts a step there. A `delete backward character` intent
   right after a rule fired (no transaction between) takes the rule back and leaves the typed text.
 - `runInputRules(state, rules)`, `undoInputRule(state, applied)`, `pasteText(state, text)`,
@@ -129,6 +158,21 @@ block by itself and the adapter reports what the text became; everything else is
 as an intent; patches are applied block by block. There is no `prosemirror-view` in it. The panel
 beside the page lists each intent and the patches it was answered with. `window.plume.view.mismatch()`
 says whether the screen, the adapter and the engine agree.
+
+## Keys an adapter sends
+
+Native caret movement and native text editing stay the default. An adapter sends a `key`
+intent instead, and moves natively when the answer is `handled: false`:
+
+- While `selection.blocks` is set: every key, and typed text as an `edit` with `applied: false`.
+  The view tints the blocks and shows no caret.
+- Escape.
+- ArrowDown on a block's last line, ArrowRight at its end: when the next view block is a `fold`
+  block; or when the block is code (`code: true`) or a selected object (an atom block) and no
+  next view block has the same containers (it is the last of its container: the engine adds a
+  line below it).
+- ArrowUp on a block's first line, ArrowLeft at its start: when the previous view block is a
+  `fold` block (the caret goes to the end of the toggle's line).
 
 ## Hosts in another language
 
@@ -184,6 +228,6 @@ What this adapter had to learn:
 ## Not built yet
 
 The real adapters (iOS and Rune have proofs; Android has none), pasting HTML, editing inside
-tables. From the web editor: block selection (Escape selects a block, and the keys on selected
-blocks), its arrow-key rules (past a closed toggle's hidden blocks, out of code and math, the line
-below a container's last block), and TipTap's Delete that hoists a branching nested list.
+tables. From the web editor: TipTap's Delete that hoists a branching nested list; the line below a
+container's last block going again when left unused; a block selection across parents (the web
+takes the whole container, so does Plume) and Shift-Arrow past a container's edge.

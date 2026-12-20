@@ -4,15 +4,30 @@ export { standardSchema } from "./schema";
 export { Session } from "./session";
 export type { CommandFactory, Preset, SessionConfig, UndoState } from "./session";
 export { TextModel } from "./model";
+export { childStart } from "./fast-index";
 export type { DecorationSpec } from "./decorations";
 export { editNatively } from "./patch";
 export { standardPreset } from "./preset";
 export type { PresetOptions } from "./preset";
 export { REQUEST, request } from "./requests";
 export { lydiePreset } from "./lydie";
+export type { LydiePresetOptions } from "./lydie";
 export {
+  canTurnInto,
+  canTurnRangeInto,
+  turnInto,
+  TURN_INTO_TYPES,
+  turnIntoTargets,
+  turnIntoTypeOf,
+} from "./lydie/turn-into";
+export type { TurnIntoType } from "./lydie/turn-into";
+export type { FoldForm } from "./lydie/toggles";
+export type { SelectedBlocks } from "./lydie/keys";
+export {
+  firesOnReturn,
   INPUT_RULE,
   markRule,
+  named,
   runInputRules,
   textblockTypeRule,
   undoInputRule,

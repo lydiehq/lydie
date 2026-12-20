@@ -78,7 +78,9 @@ export type ViewNode =
   | { kind: "component"; name: string; props: unknown; fallback: ViewNode };
 
 export type Point = { block: string; offset: number };
-export type SelectionRange = { anchor: Point; head: Point };
+// With `blocks`, whole blocks are selected, from the anchor's block to the head's: the view tints
+// them and shows no caret, and sends every key and typed text as an intent while it lasts.
+export type SelectionRange = { anchor: Point; head: Point; blocks?: true };
 
 export type Intent = (
   | {
@@ -93,7 +95,8 @@ export type Intent = (
       selection?: SelectionRange;
     }
   | { type: "compositionEnd" }
-  | { type: "select"; anchor: Point; head: Point }
+  // With `blocks`, the whole blocks from the anchor's to the head's (a tap on a block handle).
+  | { type: "select"; anchor: Point; head: Point; blocks?: boolean }
   | { type: "split" }
   | { type: "lineBreak" }
   | { type: "delete"; direction: "backward" | "forward"; unit: "character" | "word" | "line" }

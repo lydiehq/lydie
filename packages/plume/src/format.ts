@@ -88,15 +88,40 @@ function isAttrs(value: unknown) {
   );
 }
 
-// `doc.rangeHasMark` walks the top level from the start; inside one block only that block and
-// the nodes around it can hold the mark.
-function rangeHasMark(state: EditorState, from: number, to: number, type: MarkType) {
-  const { $from, $to } = state.selection;
-  if ($from.depth === 0 || !$from.sameParent($to)) return state.doc.rangeHasMark(from, to, type);
-  for (let depth = 1; depth <= $from.depth; depth++) {
-    if (type.isInSet($from.node(depth).marks)) return true;
+// TipTap's isMarkActive, so the toolbar shows a mark as on only where toggling it would take it
+// off: when it covers the whole selection (marks that exclude it count as covering). Inside one
+// block only that block and the nodes around it are looked at, as the walk from the top level
+// would find nothing else.
+function markActive(state: EditorState, type: MarkType): boolean {
+  let total = 0;
+  let matched = 0;
+  let excluded = 0;
+  for (const { $from, $to } of state.selection.ranges) {
+    const from = $from.pos;
+    const to = $to.pos;
+    const visit = (node: PMNode, pos: number): boolean | void => {
+      if (node.inlineContent && !node.type.allowsMarkType(type)) return false;
+      if (!node.isText && !node.marks.length) return;
+      const length = Math.min(to, pos + node.nodeSize) - Math.max(from, pos);
+      total += length;
+      for (const mark of node.marks) {
+        if (mark.type === type) matched += length;
+        else if (mark.type.excludes(type)) excluded += length;
+      }
+    };
+    if ($from.depth === 0 || !$from.sameParent($to) || !$from.parent.isTextblock) {
+      state.doc.nodesBetween(from, to, visit);
+      continue;
+    }
+    let skipped = false;
+    for (let depth = 1; depth <= $from.depth && !skipped; depth++) {
+      skipped = visit($from.node(depth), $from.before(depth)) === false;
+    }
+    if (!skipped)
+      $from.parent.nodesBetween($from.parentOffset, $to.parentOffset, visit, $from.start());
   }
-  return $from.parent.rangeHasMark($from.parentOffset, $to.parentOffset, type);
+  if (total === 0) return false;
+  return (matched > 0 ? matched + excluded : 0) >= total;
 }
 
 function undoState(state: EditorState, preset: Tracked): [boolean, boolean] {
@@ -115,14 +140,14 @@ export function formatState(
   can?: Record<string, boolean>,
 ): FormatState {
   const { selection } = state;
-  const { $from, from, to, empty } = selection;
+  const { $from, empty } = selection;
   let marks: string[];
   if (empty) {
     marks = (state.storedMarks ?? $from.marks()).map((mark) => mark.type.name);
   } else {
     marks = [];
     for (const name in state.schema.marks) {
-      if (rangeHasMark(state, from, to, state.schema.marks[name]!)) marks.push(name);
+      if (markActive(state, state.schema.marks[name]!)) marks.push(name);
     }
   }
   const node = selection instanceof NodeSelection ? selection.node : $from.parent;

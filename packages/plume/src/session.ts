@@ -1,4 +1,4 @@
-import { history } from "prosemirror-history";
+import { closeHistory, history } from "prosemirror-history";
 import { Fragment, Mark, Slice } from "prosemirror-model";
 import type { Node as PMNode, Schema } from "prosemirror-model";
 import { EditorState, NodeSelection, Selection, TextSelection } from "prosemirror-state";
@@ -6,11 +6,13 @@ import type { Command, Plugin, Transaction } from "prosemirror-state";
 import { canSplit, ReplaceStep, StepMap } from "prosemirror-transform";
 import type { Mappable } from "prosemirror-transform";
 
+import { BlockSelection, typeOverBlocks } from "./block-selection";
 import type { DecorationSpec } from "./decorations";
 import type { Definitions } from "./define";
 import { installFastIndex } from "./fast-index";
 import { Availability, canRun, formatState } from "./format";
-import { runInputRules, undoInputRule } from "./input-rules";
+import { stateAfter } from "./hypothetical";
+import { firesOnReturn, runInputRules, undoInputRule } from "./input-rules";
 import type { AppliedRule, InputRule } from "./input-rules";
 import { normalizeKey } from "./keys";
 import { TextModel } from "./model";
@@ -221,7 +223,8 @@ export class Session {
     };
   }
 
-  private apply = (tr: Transaction) => {
+  // The transactions applied: `tr` and what plugins appended to it.
+  private apply = (tr: Transaction): readonly Transaction[] => {
     this.ruled = null;
     const { state, transactions } = this.state.applyTransaction(tr);
     for (const applied of transactions) {
@@ -237,6 +240,7 @@ export class Session {
       this.model.mapDecorations(mapping);
     }
     this.state = state;
+    return transactions;
   };
 
   private handle(intent: Intent, carried: Carried | null): boolean {
@@ -248,7 +252,7 @@ export class Session {
         this.inputRules();
         return true;
       case "select": {
-        const selection = this.toSelection(intent.anchor, intent.head);
+        const selection = this.toSelection(intent.anchor, intent.head, intent.blocks === true);
         if (!selection) return this.lose();
         if (!selection.eq(this.state.selection)) this.apply(this.state.tr.setSelection(selection));
         else this.carried = carried;
@@ -301,7 +305,7 @@ export class Session {
         : null;
     if (!on) return false;
     let made: Transaction | null = null;
-    const ran = command(state.apply(state.tr.setSelection(on)), (tr) => (made = tr));
+    const ran = command(stateAfter(state, state.tr.setSelection(on)), (tr) => (made = tr));
     if (!made) return ran;
     const done = made as Transaction;
     const tr = state.tr;
@@ -316,12 +320,26 @@ export class Session {
     return false;
   }
 
+  // Return typed as a newline where a rule takes it in, as TipTap's rules ran on Enter.
+  private ruleOnReturn(): boolean {
+    const rules = this.config.inputRules;
+    if (!rules || this.composing || !firesOnReturn(this.state, rules)) return false;
+    this.apply(this.state.tr.insertText("\n"));
+    return this.inputRules();
+  }
+
   private key(name: string): boolean {
+    if (normalizeKey(name, false) === "Enter" && this.ruleOnReturn()) return true;
     const command = this.keymap.get(normalizeKey(name, this.config.mac ?? false));
     return command ? command(this.state, this.apply) : false;
   }
 
   private edit(intent: EditIntent, carried: Carried | null): boolean {
+    if (this.state.selection instanceof BlockSelection) {
+      const tr = typeOverBlocks(this.state, intent.text);
+      if (tr) this.apply(tr);
+      return tr !== null;
+    }
     this.model.update(this.state.doc);
     const { text } = intent;
     let a = this.model.toPos(intent.from);
@@ -424,9 +442,11 @@ export class Session {
     if (!rules?.length || this.composing) return false;
     const tr = runInputRules(this.state, rules);
     if (!tr) return false;
+    // Its own undo step, as TipTap made it: undo right after it leaves the text typed.
+    closeHistory(tr);
     const { selection } = this.state;
-    this.apply(tr);
-    this.ruled = { tr, selection };
+    const applied = this.apply(tr);
+    this.ruled = { tr, selection, appended: applied.slice(1) };
     return true;
   }
 
@@ -540,12 +560,17 @@ export class Session {
     return { block: from.block, from: from.offset, to: to.offset };
   }
 
-  private toSelection(anchor: Point, head: Point): Selection | null {
+  private toSelection(anchor: Point, head: Point, blocks = false): Selection | null {
     this.model.update(this.state.doc);
     const a = this.model.toPos(anchor);
     const h = this.model.toPos(head);
     if (a === null || h === null) return null;
     const doc = this.state.doc;
+    if (blocks) {
+      const around = BlockSelection.around(doc, Math.min(a, h), Math.max(a, h));
+      if (!around || a <= h) return around;
+      return new BlockSelection(doc, around.headBlock, around.anchorBlock);
+    }
     if (anchor.block === head.block && this.model.kindOf(anchor.block) === "atom") {
       return NodeSelection.create(doc, this.model.locate(anchor.block)!.pos);
     }
@@ -556,7 +581,17 @@ export class Session {
   }
 
   private selection(): SelectionRange | null {
-    const { anchor, head } = this.state.selection;
+    const { selection } = this.state;
+    if (selection instanceof BlockSelection) {
+      const first = this.model.toPoint(selection.from, 1);
+      const last = this.model.toPoint(selection.to, -1);
+      if (!first || !last) return null;
+      const forward = selection.anchorBlock <= selection.headBlock;
+      return forward
+        ? { anchor: first, head: last, blocks: true }
+        : { anchor: last, head: first, blocks: true };
+    }
+    const { anchor, head } = selection;
     const forward = anchor <= head;
     const from = this.model.toPoint(anchor, forward ? 1 : -1);
     const to = this.model.toPoint(head, forward ? -1 : 1);

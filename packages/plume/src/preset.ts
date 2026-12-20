@@ -2,6 +2,7 @@ import {
   chainCommands,
   createParagraphNear,
   deleteSelection,
+  exitCode,
   joinBackward,
   joinForward,
   lift,
@@ -21,12 +22,31 @@ import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirr
 import { TextSelection } from "prosemirror-state";
 import type { Command, EditorState } from "prosemirror-state";
 
+import {
+  deleteBlocks,
+  enterBlocks,
+  extendBlocks,
+  moveBlockSelection,
+  selectBlock,
+} from "./block-selection";
 import type { BlockDefinition } from "./define";
 import { markRule, textblockTypeRule, wrappingRule } from "./input-rules";
 import type { InputRule } from "./input-rules";
 import type { CommandFactory, Preset } from "./session";
 
 const never: Command = () => false;
+
+// TipTap's keepMarks on Return: the new line types with the marks the caret had, but a link's
+// (its `keepOnSplit: false`; links are the marks that are not inclusive).
+function keepingMarks(command: Command): Command {
+  return (state, dispatch, view) => {
+    const { storedMarks, selection } = state;
+    const marks = storedMarks ?? (selection.$to.parentOffset ? selection.$from.marks() : null);
+    if (!marks || !dispatch) return command(state, dispatch, view);
+    const kept = marks.filter((mark) => mark.type.spec.inclusive !== false);
+    return command(state, (tr) => dispatch(tr.ensureMarks(kept)), view);
+  };
+}
 
 // TipTap's deleteCurrentNode, in its Delete: an empty block goes as a whole.
 const deleteCurrentNode: Command = (state, dispatch) => {
@@ -118,7 +138,10 @@ export function standardPreset(schema: Schema, _options: PresetOptions = {}): Pr
     chainCommands(...commands.filter((command): command is Command => !!command));
   const mark = (name: string): Command => {
     const type = m[name];
-    return type ? checkedLocally(toggleMark(type), (state) => markApplies(state, type)) : never;
+    if (!type) return never;
+    // TipTap's toggle: a selection only partly marked gets the mark all over, spaces included.
+    const toggle = toggleMark(type, null, { removeWhenPresent: false, includeWhitespace: true });
+    return checkedLocally(toggle, (state) => markApplies(state, type));
   };
   const block = (type: NodeType | undefined, attrs?: Record<string, unknown>): Command =>
     type
@@ -219,17 +242,24 @@ export function standardPreset(schema: Schema, _options: PresetOptions = {}): Pr
   };
 
   const keymap: Record<string, Command> = {
+    Escape: selectBlock,
+    "Shift-ArrowUp": extendBlocks("up"),
+    "Shift-ArrowDown": extendBlocks("down"),
+    ArrowUp: moveBlockSelection("up"),
+    ArrowDown: moveBlockSelection("down"),
     Enter: first(
+      enterBlocks,
       newlineInCode,
-      n.listItem && splitListItem(n.listItem),
-      n.taskItem && splitListItem(n.taskItem, { checked: false }),
+      n.listItem && keepingMarks(splitListItem(n.listItem)),
+      n.taskItem && keepingMarks(splitListItem(n.taskItem, { checked: false })),
       createParagraphNear,
       liftEmptyBlock,
-      splitBlock,
+      keepingMarks(splitBlock),
     ),
-    "Shift-Enter": first(newlineInCode, lineBreak),
-    Backspace: first(deleteSelection, joinBackward, selectNodeBackward),
-    Delete: first(deleteSelection, deleteCurrentNode, joinForward, selectNodeForward),
+    // TipTap's hard break leaves a code block first.
+    "Shift-Enter": first(exitCode, lineBreak),
+    Backspace: first(deleteBlocks, deleteSelection, joinBackward, selectNodeBackward),
+    Delete: first(deleteBlocks, deleteSelection, deleteCurrentNode, joinForward, selectNodeForward),
     Tab: sink,
     "Shift-Tab": raise,
     "Mod-b": mark("bold"),
@@ -253,15 +283,18 @@ export function standardPreset(schema: Schema, _options: PresetOptions = {}): Pr
   }
 
   const inputRules: InputRule[] = [];
+  const add = (name: string, rule: InputRule) => inputRules.push({ ...rule, name });
   if (n.heading) {
-    inputRules.push(
+    add(
+      "heading",
       textblockTypeRule(/^(#{1,6})\s$/, n.heading, (match) => ({ level: match[1]!.length })),
     );
   }
-  if (n.taskList) inputRules.push(wrappingRule(/^\s*\[[ x]?\]\s$/, n.taskList));
-  if (n.bulletList) inputRules.push(wrappingRule(/^\s*[-+*]\s$/, n.bulletList));
+  if (n.taskList) add("taskList", wrappingRule(/^\s*\[[ x]?\]\s$/, n.taskList));
+  if (n.bulletList) add("bulletList", wrappingRule(/^\s*[-+*]\s$/, n.bulletList));
   if (n.orderedList) {
-    inputRules.push(
+    add(
+      "orderedList",
       wrappingRule(
         /^(\d+)\.\s$/,
         n.orderedList,
@@ -270,19 +303,20 @@ export function standardPreset(schema: Schema, _options: PresetOptions = {}): Pr
       ),
     );
   }
-  if (n.blockquote) inputRules.push(wrappingRule(/^\s*>\s$/, n.blockquote));
+  if (n.blockquote) add("blockquote", wrappingRule(/^\s*>\s$/, n.blockquote));
   if (n.codeBlock) {
-    inputRules.push(
+    add(
+      "codeBlock",
       textblockTypeRule(/^```([a-z0-9+#-]*)\s$/i, n.codeBlock, (match) => ({
         language: match[1] || null,
       })),
     );
   }
-  if (m.bold) inputRules.push(markRule(/(?:^|\s)(\*\*([^*\s][^*]*)\*\*)$/, m.bold));
-  if (m.italic) inputRules.push(markRule(/(?:^|[^*])(\*([^*\s][^*]*)\*)$/, m.italic));
-  if (m.strike) inputRules.push(markRule(/(?:^|\s)(~~([^~\s][^~]*)~~)$/, m.strike));
-  if (m.highlight) inputRules.push(markRule(/(?:^|\s)(==([^=\s][^=]*)==)$/, m.highlight));
-  if (m.code) inputRules.push(markRule(/(?:^|[^`])(`([^`]+)`)$/, m.code));
+  if (m.bold) add("bold", markRule(/(?:^|\s)(\*\*([^*\s][^*]*)\*\*)$/, m.bold));
+  if (m.italic) add("italic", markRule(/(?:^|[^*])(\*([^*\s][^*]*)\*)$/, m.italic));
+  if (m.strike) add("strike", markRule(/(?:^|\s)(~~([^~\s][^~]*)~~)$/, m.strike));
+  if (m.highlight) add("highlight", markRule(/(?:^|\s)(==([^=\s][^=]*)==)$/, m.highlight));
+  if (m.code) add("code", markRule(/(?:^|[^`])(`([^`]+)`)$/, m.code));
 
   return {
     definitions: { blocks, lineBreak: "hardBreak" },

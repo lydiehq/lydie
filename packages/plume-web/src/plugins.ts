@@ -1,8 +1,17 @@
-import { normalizeKey, pasteText, REQUEST, runInputRules, undoInputRule } from "@lydie/plume";
+import {
+  firesOnReturn,
+  normalizeKey,
+  pasteText,
+  REQUEST,
+  runInputRules,
+  undoInputRule,
+} from "@lydie/plume";
 import type { AppliedRule, InputRule, Preset, Request } from "@lydie/plume";
-import { Slice } from "prosemirror-model";
+import { closeHistory } from "prosemirror-history";
+import { Fragment, Slice } from "prosemirror-model";
+import type { ResolvedPos } from "prosemirror-model";
 import { Plugin, PluginKey } from "prosemirror-state";
-import type { Command, EditorState } from "prosemirror-state";
+import type { Command, EditorState, Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
 import { keyNames } from "./keys";
@@ -13,6 +22,9 @@ export type PlumeOptions = {
   // What the preset's commands ask of the host (`Update.requests` in a Session), once the view
   // shows the state they were made in.
   onRequest?: (request: Request, view: EditorView) => void;
+  // False leaves pasting to ProseMirror and the host: the preset's `paste` and its plain-text
+  // paste are not installed.
+  paste?: boolean;
 };
 
 // `asked`: the requests of the transactions that made this state.
@@ -28,16 +40,36 @@ export function isMac(): boolean {
 
 // Views whose composition ended before the composed text was read into the state.
 const waiting = new WeakSet<EditorView>();
-// Views whose last paste was plain text, between clipboardTextParser and handlePaste.
+// The plain text of the paste under way (from transformPastedText to handlePaste): handlePaste
+// pastes it the Session's way, while plugins asked before it see a real slice.
 const plainPaste = new WeakMap<EditorView, string>();
+
+// What prosemirror-view makes of plain text by default (a paragraph per line, in the marks
+// around), without the DOM; the text itself in code.
+function plainSlice(text: string, $context: ResolvedPos): Slice {
+  const { schema } = $context.doc.type;
+  const normal = text.replace(/\r\n?/g, "\n");
+  if (!normal) return Slice.empty;
+  if ($context.parent.type.spec.code) return new Slice(Fragment.from(schema.text(normal)), 0, 0);
+  const textblock = schema.topNodeType.contentMatch.defaultType;
+  if (!textblock?.isTextblock) return Slice.empty;
+  const marks = $context.marks();
+  const lines = normal.split(/\n+/);
+  const blocks = lines.map((line) =>
+    textblock.create(null, line ? schema.text(line, marks) : null),
+  );
+  return new Slice(Fragment.from(blocks), 1, 1);
+}
 
 export function waitingForComposition(view: EditorView): boolean {
   return waiting.has(view);
 }
 
+// The rule is its own undo step, as TipTap made it: Mod-z right after it leaves the text typed.
 function applyRules(view: EditorView, rules: readonly InputRule[]) {
   const tr = runInputRules(view.state, rules);
-  if (tr) view.dispatch(tr.setMeta(plumeKey, { tr, selection: view.state.selection }));
+  if (!tr) return;
+  view.dispatch(closeHistory(tr).setMeta(plumeKey, { tr, selection: view.state.selection }));
 }
 
 function settle(view: EditorView, rules: readonly InputRule[]) {
@@ -56,6 +88,7 @@ export function plumePlugins(preset: Preset, options: PlumeOptions = {}): Plugin
     keymap.set(normalizeKey(name, mac), command);
   }
   const rules = preset.inputRules ?? [];
+  const pasting = options.paste !== false;
   const installed: Installed = { preset, mac, ruled: null, asked: NO_REQUESTS };
 
   return [
@@ -63,12 +96,10 @@ export function plumePlugins(preset: Preset, options: PlumeOptions = {}): Plugin
       key: plumeKey,
       state: {
         init: () => installed,
-        // Only the transaction right after a rule may take it back.
         apply: (tr, value) => {
-          const appended = tr.getMeta("appendedTransaction") !== undefined;
-          // A transaction a plugin appends to the rule's (the trailing paragraph) keeps it.
-          const ruled =
-            (tr.getMeta(plumeKey) as AppliedRule | undefined) ?? (appended ? value.ruled : null);
+          const root = tr.getMeta("appendedTransaction") as Transaction | undefined;
+          const appended = root !== undefined;
+          const ruled = ruleAfter(tr, root, value.ruled);
           const made = (tr.getMeta(REQUEST) as Request[] | undefined) ?? NO_REQUESTS;
           const asked = appended ? value.asked.concat(made) : made;
           if (
@@ -86,6 +117,11 @@ export function plumePlugins(preset: Preset, options: PlumeOptions = {}): Plugin
             view.dispatch(undoInputRule(view.state, ruled));
             return true;
           }
+          if (keyNames(event, mac)[0] === "Enter" && firesOnReturn(view.state, rules)) {
+            view.dispatch(view.state.tr.insertText("\n"));
+            applyRules(view, rules);
+            return true;
+          }
           for (const name of keyNames(event, mac)) {
             const command = keymap.get(name);
             if (command?.(view.state, view.dispatch, view)) return true;
@@ -98,28 +134,39 @@ export function plumePlugins(preset: Preset, options: PlumeOptions = {}): Plugin
           applyRules(view, rules);
           return true;
         },
-        clipboardTextParser(text, _context, _plain, view) {
-          plainPaste.set(view, text);
-          return Slice.empty;
-        },
-        handlePaste(view, event, slice) {
-          const text = plainPaste.get(view);
-          plainPaste.delete(view);
-          const { state } = view;
-          const clip =
-            text === undefined
-              ? { text: event.clipboardData?.getData("text/plain") || null, fragment: slice }
-              : { text, fragment: null };
-          const tr =
-            preset.paste?.(state, clip) ?? (text === undefined ? null : pasteText(state, text));
-          if (tr) view.dispatch(tr.scrollIntoView().setMeta("paste", true));
-          return text !== undefined || tr !== null;
-        },
+        transformPastedText: pasting
+          ? (text, _plain, view) => {
+              plainPaste.set(view, text);
+              return text;
+            }
+          : undefined,
+        transformPastedHTML: pasting
+          ? (html, view) => {
+              plainPaste.delete(view);
+              return html;
+            }
+          : undefined,
+        clipboardTextParser: pasting ? (text, $context) => plainSlice(text, $context) : undefined,
+        handlePaste: pasting
+          ? (view, event, slice) => {
+              const text = plainPaste.get(view);
+              plainPaste.delete(view);
+              const { state } = view;
+              const clip =
+                text === undefined
+                  ? { text: event.clipboardData?.getData("text/plain") || null, fragment: slice }
+                  : { text, fragment: null };
+              const tr =
+                preset.paste?.(state, clip) ?? (text === undefined ? null : pasteText(state, text));
+              if (tr) {
+                view.dispatch(
+                  tr.scrollIntoView().setMeta("paste", true).setMeta("uiEvent", "paste"),
+                );
+              }
+              return text !== undefined || tr !== null;
+            }
+          : undefined,
         handleDOMEvents: {
-          paste(view) {
-            plainPaste.delete(view);
-            return false;
-          },
           compositionend(view) {
             waiting.add(view);
             // prosemirror-view reads the last composed text after this event: a later
@@ -141,6 +188,20 @@ export function plumePlugins(preset: Preset, options: PlumeOptions = {}): Plugin
     }),
     ...(preset.plugins ?? []),
   ];
+}
+
+// Only the transactions right after a rule may take it back. What plugins append to the rule's
+// own transaction (the trailing paragraph) is taken back with it.
+function ruleAfter(
+  tr: Transaction,
+  root: Transaction | undefined,
+  ruled: AppliedRule | null,
+): AppliedRule | null {
+  const marked = tr.getMeta(plumeKey) as AppliedRule | undefined;
+  if (marked) return ruled && marked.tr === ruled.tr ? ruled : marked;
+  if (!root) return null;
+  if (ruled && root === ruled.tr) return { ...ruled, appended: [...(ruled.appended ?? []), tr] };
+  return ruled;
 }
 
 function installed(state: EditorState): Installed | undefined {

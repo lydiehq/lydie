@@ -16,6 +16,15 @@ test("a host drives a session with nothing but JSON strings", () => {
     opened.id,
     JSON.stringify({ type: "select", anchor: point, head: point, rev: opened.rev }),
   );
+  const escaped = JSON.parse(
+    host.dispatch(opened.id, JSON.stringify({ type: "key", key: "Escape" })),
+  );
+  expect(escaped.selection).toEqual({
+    anchor: point && { block, offset: 0 },
+    head: point,
+    blocks: true,
+  });
+  host.dispatch(opened.id, JSON.stringify({ type: "select", anchor: point, head: point }));
   const split = JSON.parse(
     host.dispatch(opened.id, JSON.stringify({ type: "split", rev: opened.rev })),
   ) as Update;

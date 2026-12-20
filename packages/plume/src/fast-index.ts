@@ -111,6 +111,21 @@ export function uninstallFastIndex() {
   original = null;
 }
 
+// Where the child at `index` starts in the fragment: from the table when the fragment has one,
+// else by adding up the children before it.
+export function childStart(fragment: Fragment, index: number): number {
+  if (index >= fragment.childCount) return fragment.size;
+  const table = tables.get(fragment);
+  if (table) {
+    const chunk = (index / CHUNK) | 0;
+    return table.heads[chunk]! + table.offsets[chunk]![index - chunk * CHUNK]!;
+  }
+  let pos = 0;
+  const { content } = fragment;
+  for (let at = 0; at < index; at++) pos += content[at]!.nodeSize;
+  return pos;
+}
+
 function build(fragment: Fragment): Table {
   const { content } = fragment;
   const heads: number[] = [];
