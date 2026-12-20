@@ -3,15 +3,17 @@
 // this file behind that check, so other bundles do not contain it. It makes a page, types into
 // the native view the way the keyboard does, and follows the edit through the save, the store
 // and the live query back to the view. The result goes to Documents/plume-probe.json.
+import { parse, save, schema } from "@lydie/markdown";
 import { queries } from "@lydie/store";
 import { File, Paths } from "expo-file-system";
 import type { useRouter } from "expo-router";
 
 import type { Core } from "@/core/core";
-import { createPage, saveBody } from "@/core/pages";
+import { createPage, renamePage, saveBody } from "@/core/pages";
 
 import type { EditorFormatState } from "./index";
-import type { ProbeHooks, ProbeView } from "./plume-probe-hooks";
+import type { ProbeHooks, ProbeRow, ProbeView } from "./plume-probe-hooks";
+import { plumeDraws } from "./plume-session";
 
 const START = [
   "Intro paragraph.",
@@ -26,7 +28,9 @@ const START = [
   "| --- | --- |",
   "| 1 | 2 |",
   "",
-  "See [[Roadmap]].",
+  "Visit [the site](https://lydie.co).",
+  "",
+  "See [[No page has this name]].",
   "",
   "Last line",
   "",
@@ -51,13 +55,20 @@ const EDITED = [
   "| --- | --- |",
   "| 1 | 2 |",
   "",
-  "See [[Roadmap]].Last line",
+  "Visit [the site](https://lydie.co).",
+  "",
+  "See [[No page has this name]].Last line",
   "",
 ].join("\n");
 
 type Router = ReturnType<typeof useRouter>;
 
-export async function runProbe(core: Core, router: Router): Promise<void> {
+export async function runProbe(
+  core: Core,
+  router: Router,
+  mode: "full" | "speed" = "full",
+): Promise<void> {
+  if (mode === "speed") return runSpeed(core, router);
   const steps: { name: string; ok: boolean; detail: string }[] = [];
   const check = (name: string, ok: boolean, detail: unknown = "") =>
     steps.push({ name, ok, detail: typeof detail === "string" ? detail : JSON.stringify(detail) });
@@ -66,7 +77,21 @@ export async function runProbe(core: Core, router: Router): Promise<void> {
   const formats: EditorFormatState[] = [];
   const reported: string[] = [];
   const flushes: string[] = [];
+  const timings: { name: string; ms: number; bytes?: number }[] = [];
+  const links: string[] = [];
+  const errors: string[] = [];
+  let typeahead: { trigger: string; query: string } | null = null;
+  let rows: ProbeRow[] = [];
   (globalThis as { __plumeProbe?: ProbeHooks }).__plumeProbe = {
+    timing: (name, ms, bytes) => void timings.push({ name, ms: round(ms), bytes }),
+    linked: (result) => void links.push(result),
+    typeahead: (state) => {
+      typeahead = state;
+    },
+    rows: (shown) => {
+      rows = shown;
+    },
+    error: (message) => void errors.push(message),
     attach: (id, attached) => {
       if (id === docId) view = attached;
     },
@@ -187,8 +212,159 @@ export async function runProbe(core: Core, router: Router): Promise<void> {
         low2.caretBottom <= low2.keyboardTop,
       { caretBottom: low2.caretBottom, keyboardTop: low2.keyboardTop, before: low.caretBottom },
     );
+    const state = () => native().probe([]);
+    const firstLine = "Intro changed elsewhere and typed";
+
+    // Mod-k: PlumeKit's sheet with the link's address; Done sets the new one.
+    const asked = await native().probe([
+      { op: "select", text: "Visit ", from: 6, length: 8 },
+      { op: "key", text: "Meta-k" },
+    ]);
+    await pause(700);
+    await moment("link-sheet");
+    const sheet = (await state()).sheet;
+    await native().probe([{ op: "sheet", text: "https://plume.dev" }]);
+    await pause(700);
+    await native().handle.flush();
+    const relinked = await waitFor(
+      body,
+      (markdown) => markdown?.includes("[the site](https://plume.dev)") ?? false,
+      5_000,
+    );
+    check(
+      "Mod-k opens a sheet with the link's address, and Done changes it",
+      sheet === "https://lydie.co" &&
+        (relinked?.includes("[the site](https://plume.dev)") ?? false),
+      {
+        sheet,
+        failures: asked.failures,
+        line: relinked?.split("\n").find((line) => line.startsWith("Visit")),
+      },
+    );
+
+    // A wiki link to a page that does not exist: the WebView's haptic warning, nothing opened.
+    const seen = links.length;
+    const entered = await native().probe([
+      { op: "select", text: "See ", from: 5, length: 0 },
+      { op: "key", text: "Meta-Enter" },
+    ]);
+    await waitFor(
+      async () => links.length,
+      (count) => count > seen,
+      3_000,
+    );
+    check(
+      "Mod-Enter on a link to a missing page warns, as a tap in the WebView does",
+      links[seen] === "missing",
+      { links: links.slice(seen), failures: entered.failures },
+    );
+
+    // `[[` lists pages; the first is picked from the list itself.
+    const roadmap = createPage(core);
+    await roadmap.created;
+    await renamePage(core, roadmap.id, "Roadmap");
+    await native().probe([
+      { op: "caret", text: firstLine, at: "end" },
+      { op: "press", text: " [[Road" },
+    ]);
+    await waitFor(
+      async () => rows,
+      (shown) => shown.length > 0,
+      3_000,
+    );
+    await moment("wiki-picker");
+    const listed = rows.map((row) => row.title);
+    const reportedTypeahead = typeahead;
+    rows[0]?.pick();
+    await pause(400);
+    await native().handle.flush();
+    const linked = await waitFor(
+      body,
+      (markdown) => markdown?.startsWith(`${firstLine} [[Roadmap]]`) ?? false,
+      5_000,
+    );
+    check(
+      "typing [[Road lists pages, and picking the first puts [[Roadmap]] in the text",
+      listed[0] === "Roadmap" && linked?.startsWith(`${firstLine} [[Roadmap]]\n`) === true,
+      { typeahead: reportedTypeahead, listed, first: linked?.split("\n")[0] },
+    );
+
+    // `/` lists block kinds; picking one turns the line into it.
+    await native().probe([
+      { op: "caret", text: firstLine, at: "end" },
+      { op: "press", text: "\n/quo" },
+    ]);
+    await waitFor(
+      async () => rows,
+      (shown) => shown[0]?.title === "Blockquote",
+      3_000,
+    );
+    await moment("slash-menu");
+    const kinds = rows.map((row) => row.title);
+    rows[0]?.pick();
+    await pause(400);
+    await native().probe([{ op: "press", text: "Quoted" }]);
+    await native().handle.flush();
+    const quoted = await waitFor(
+      body,
+      (markdown) => markdown?.includes("\n> Quoted\n") ?? false,
+      5_000,
+    );
+    check(
+      "typing /quo lists Blockquote first, and picking it makes a quote",
+      kinds[0] === "Blockquote" && (quoted?.includes("\n> Quoted\n") ?? false),
+      { kinds, around: quoted?.split("\n").slice(0, 4) },
+    );
+
+    // A body saved elsewhere while edits are not yet reported is dropped; the edits win.
+    const unsaved = await native().probe([
+      { op: "caret", text: firstLine, at: "end" },
+      { op: "press", text: " unsaved" },
+    ]);
+    const other = (await body())!.replace(firstLine, "Intro from elsewhere again");
+    await saveBody(core, id, other);
+    await pause(1_200);
+    const kept = await state();
+    const won = await waitFor(body, (markdown) => markdown?.includes(" unsaved") ?? false, 5_000);
+    check(
+      "a body from elsewhere is dropped while there are unsaved edits, and the edits are saved",
+      kept.texts.some((text) => text.includes(" unsaved")) &&
+        kept.loads === unsaved.loads &&
+        (won?.includes(" unsaved") ?? false),
+      { loads: [unsaved.loads, kept.loads], first: won?.split("\n")[0] },
+    );
+    check("the native view reported no errors", errors.length === 0, errors);
+
     // Ends scrolled into the page, the title gone under the bar.
     again = await native().probe([{ op: "caret", text: "Line 20", at: "end" }, { op: "show" }]);
+
+    // An empty page shows the WebView's placeholder; it goes with the first letter.
+    const empty = createPage(core);
+    await empty.created;
+    const page = id;
+    docId = empty.id;
+    view = null;
+    router.push({ pathname: "/d/[id]", params: { id: empty.id } });
+    await until(() => view !== null, 10_000, "the empty page did not open in the native view");
+    await pause(500);
+    await moment("placeholder");
+    const blank = await native().probe([]);
+    const typed2 = await native().probe([{ op: "focus" }, { op: "press", text: "x" }]);
+    await pause(300);
+    const written = await native().probe([]);
+    check(
+      "an empty page shows the placeholder until something is typed",
+      blank.placeholder && !written.placeholder,
+      {
+        blank: blank.placeholder,
+        written: written.placeholder,
+        texts: typed2.texts,
+      },
+    );
+    await native().probe([{ op: "backspace" }]);
+    router.back();
+    await pause(800);
+    docId = page;
     check(
       "leaving the page saves what was typed last",
       left?.startsWith("Intro changed elsewhere and typed\n") ?? false,
@@ -213,9 +389,133 @@ export async function runProbe(core: Core, router: Router): Promise<void> {
     docId,
     ms: Date.now() - started,
   };
-  new File(Paths.document, "plume-probe.json").write(JSON.stringify(result, null, 2));
+  write("plume-probe.json", JSON.stringify(result, null, 2));
   console.log("plume probe", result.passed ? "passed" : "failed");
 }
+
+// A long page: what opening it and saving a keystroke cost, on each side of the bridge.
+async function runSpeed(core: Core, router: Router): Promise<void> {
+  const result: Record<string, unknown> = {};
+  const hooks: { name: string; ms: number; bytes?: number }[] = [];
+  let view: ProbeView | null = null;
+  let docId = "";
+  (globalThis as { __plumeProbe?: Partial<ProbeHooks> }).__plumeProbe = {
+    attach: (id, attached) => {
+      if (id === docId) view = attached;
+    },
+    timing: (name, ms, bytes) => void hooks.push({ name, ms: round(ms), bytes }),
+    format: () => {},
+    flushed: () => {},
+    document: () => {},
+    linked: () => {},
+    typeahead: () => {},
+    rows: () => {},
+    error: (message) => void hooks.push({ name: `error: ${message}`, ms: 0 }),
+  };
+  const lines: string[] = [];
+  let blocks = 0;
+  for (let index = 0; blocks < 2_000; index++) {
+    if (index % 20 === 0) {
+      lines.push(`## Section ${index / 20 + 1}`);
+      blocks++;
+    } else if (index % 7 === 0) {
+      lines.push("- One\n- Two\n- Three");
+      blocks += 3;
+    } else {
+      lines.push(
+        `Paragraph ${index}. The quick brown fox jumps over the lazy dog, **boldly**, and keeps on running.`,
+      );
+      blocks++;
+    }
+  }
+  const markdown = `${lines.join("\n\n")}\n`;
+  const time = <T>(name: string, run: () => T): T => {
+    const started = performance.now();
+    const value = run();
+    result[name] = round(performance.now() - started);
+    return value;
+  };
+  result.blocks = blocks;
+  result.markdownBytes = markdown.length;
+  const parsed = time("parseMs (Hermes, @lydie/markdown)", () => parse(markdown));
+  const json = time("toJSONAndStringifyMs (Hermes)", () => JSON.stringify(parsed.doc.toJSON()));
+  result.jsonBytes = json.length;
+  time("saveUnchangedMs (Hermes)", () =>
+    save({ original: parsed, doc: JSON.parse(json) as { type: string } }),
+  );
+  const tree = time("JSONParseMs (Hermes)", () => JSON.parse(json) as Record<string, unknown>);
+  time("nodeFromJSONMs (Hermes)", () => schema.nodeFromJSON(tree));
+  time("parseAgainMs (Hermes, warm)", () => parse(markdown));
+  time("plumeDrawsMs (Hermes, parses)", () => plumeDraws(markdown));
+  time("plumeDrawsAgainMs (Hermes, cached)", () => plumeDraws(markdown));
+  const edited = JSON.parse(json) as { content: { content?: { text?: string }[] }[] };
+  const middle = edited.content[Math.floor(edited.content.length / 2)]!;
+  if (middle.content?.[0]?.text) middle.content[0].text += "x";
+  const changed = JSON.stringify(edited);
+  time("saveOneBlockChangedMs (Hermes, JSON.parse included)", () =>
+    save({ original: parsed, doc: JSON.parse(changed) as { type: string } }),
+  );
+  try {
+    const { id, created } = createPage(core);
+    docId = id;
+    await created;
+    let started = performance.now();
+    await saveBody(core, id, markdown);
+    result["saveBodyMs (store write, links indexed)"] = round(performance.now() - started);
+    started = performance.now();
+    router.push({ pathname: "/d/[id]", params: { id } });
+    await until(() => view !== null, 20_000, "the native view did not attach");
+    result["pushToViewMs (JS: screen, parse, JSON, native open)"] = round(
+      performance.now() - started,
+    );
+    await pause(1_500);
+    const native = view as unknown as ProbeView;
+    const opened = await native.probe([]);
+    result.native = opened.timings;
+    started = performance.now();
+    await native.probe([
+      { op: "focus" },
+      // At the end of that paragraph: "... and keeps on running.y"
+      { op: "caret", text: "Paragraph 601.", at: "end" },
+      { op: "press", text: "y" },
+    ]);
+    result["keystrokeRoundTripMs (JS to native and back)"] = round(performance.now() - started);
+    started = performance.now();
+    await native.handle.flush();
+    result["flushToSavedMs (native document, bridge, Hermes save, onChange)"] = round(
+      performance.now() - started,
+    );
+    started = performance.now();
+    const [row] = await waitFor(
+      () => core.store.query(queries.getDoc(id)),
+      (rows) => rows[0]?.body?.markdown.includes("keeps on running.y") ?? false,
+      10_000,
+    );
+    result["savedToStoreMs (after onChange)"] = round(performance.now() - started);
+    result.saved = row?.body?.markdown.includes("keeps on running.y") ?? false;
+    result.nativeAfterSave = (await native.probe([])).timings;
+  } catch (error) {
+    result.error = error instanceof Error ? error.message : String(error);
+  }
+  result.hooks = hooks;
+  write("plume-probe.json", JSON.stringify({ speed: result }, null, 2));
+}
+
+// `File.write` writes over what is there without cutting it short.
+function write(name: string, text: string) {
+  const file = new File(Paths.document, name);
+  if (file.exists) file.delete();
+  file.write(text);
+}
+
+// A state worth a screenshot: its name goes to Documents/plume-probe-moment.txt for a watching
+// script, which has a moment to take it.
+async function moment(name: string) {
+  write("plume-probe-moment.txt", name);
+  await pause(1_500);
+}
+
+const round = (ms: number) => Math.round(ms * 10) / 10;
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

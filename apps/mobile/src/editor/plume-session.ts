@@ -41,9 +41,17 @@ const DRAWN = new Set([
   "rawInline",
 ]);
 
+// Parsing a long page costs hundreds of milliseconds on Hermes. Deciding whether the view draws a
+// page and showing it parse the same body, once.
+let lastParse: { markdown: string; parsed: ParseResult } | null = null;
+function parseOnce(markdown: string): ParseResult {
+  if (lastParse?.markdown !== markdown) lastParse = { markdown, parsed: parse(markdown) };
+  return lastParse.parsed;
+}
+
 export function plumeDraws(markdown: string): boolean {
   let drawn = true;
-  parse(markdown).doc.descendants((node) => {
+  parseOnce(markdown).doc.descendants((node) => {
     if (!DRAWN.has(node.type.name)) drawn = false;
     return drawn;
   });
@@ -60,6 +68,11 @@ type Open = {
 
 export type PlumeDocument = { id: string; json: string };
 
+// Documents whose last edits could not be saved, by id, kept while the app runs: opening one again
+// shows those edits, still unsaved, rather than the body the app has, as the WebView's
+// document-session does.
+const unsaved = new Map<string, string>();
+
 export function createPlumeSession() {
   let current: Open | null = null;
   let revision = 0;
@@ -69,17 +82,26 @@ export function createPlumeSession() {
     // The document to show for this body, or null when the view already has it.
     show(docId: string, markdown: string): PlumeDocument | null {
       if (current?.docId === docId && current.ours.includes(markdown)) return null;
-      const parsed = parse(markdown);
+      const parsed = parseOnce(markdown);
       current = { docId, parsed, ours: [markdown] };
-      return { id: docId, json: json(parsed) };
+      return { id: docId, json: unsaved.get(docId) ?? json(parsed) };
+    },
+    // The unsaved edits shown for `docId`, to try saving again.
+    kept(docId: string): PlumeDocument | null {
+      const kept = unsaved.get(docId);
+      return kept === undefined ? null : { id: docId, json: kept };
     },
     // The view's document changed. Null when the Markdown is what it was.
     changed(docId: string, document: string): { markdown: string; revision: number } | null {
       if (current?.docId !== docId) return null;
-      const saved = save({
-        original: current.parsed,
-        doc: JSON.parse(document) as { type: string },
-      });
+      let saved: ReturnType<typeof save>;
+      try {
+        saved = save({ original: current.parsed, doc: JSON.parse(document) as { type: string } });
+      } catch (error) {
+        unsaved.set(docId, document);
+        throw error;
+      }
+      unsaved.delete(docId);
       if (saved.source === current.parsed.source) return null;
       current.parsed = saved.parse;
       current.ours = [...current.ours.slice(-9), saved.source];

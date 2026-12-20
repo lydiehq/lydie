@@ -9,10 +9,12 @@ public class PlumeModule: Module {
         Name("Plume")
 
         View(PlumeView.self) {
-            Events("onDocument", "onState", "onScrolled", "onOpenLink", "onRequest")
+            Events("onDocument", "onState", "onScrolled", "onOpenLink", "onRequest", "onTypeahead", "onError")
 
             // { id, json }: the document as ProseMirror JSON. A new id opens it; the same id
-            // with other JSON replaces what is shown (a change from elsewhere).
+            // with other JSON replaces what is shown (a change from elsewhere), unless there are
+            // edits not yet reported: those are reported instead, and the next save wins, as in
+            // the WebView.
             Prop("document") { (view: PlumeView, document: [String: String]) in
                 view.open(id: document["id"] ?? "", json: document["json"] ?? "")
             }
@@ -22,8 +24,22 @@ public class PlumeModule: Module {
             }
 
             Prop("editable") { (view: PlumeView, editable: Bool) in
+                if !editable { view.report() }
                 view.editor.textView.isEditable = editable
             }
+
+            Prop("placeholder") { (view: PlumeView, placeholder: String?) in
+                view.editor.placeholder = placeholder
+            }
+
+            // Replaces the `[[query` or `/query` being typed (`onTypeahead`) with a command's
+            // result: `insertWikiLink` with { target }, or a block command. False when the
+            // person has typed on and there is none.
+            AsyncFunction("complete") { (view: PlumeView, name: String, args: [String: Any]?) -> Bool in
+                guard let typeahead = view.editor.typeahead else { return false }
+                view.editor.complete(typeahead, command: name, args: args)
+                return true
+            }.runOnQueue(.main)
 
             AsyncFunction("command") { (view: PlumeView, name: String, args: [String: Any]?) in
                 view.command(name, args: args)
@@ -52,6 +68,10 @@ final class PlumeView: ExpoView {
     let onScrolled = EventDispatcher()
     let onOpenLink = EventDispatcher()
     let onRequest = EventDispatcher()
+    let onTypeahead = EventDispatcher()
+    let onError = EventDispatcher()
+    // For the probe: how long the last open took, and the last report.
+    private var timings: [String: Any] = [:]
 
     private var id = ""
     private var loaded = ""
@@ -83,10 +103,21 @@ final class PlumeView: ExpoView {
             guard let self else { return }
             self.onOpenLink(["id": self.id, "type": type, "attrs": attrs.mapValues(\.any)])
         }
-        // What the engine asks of the app by name: "editLink" (Mod-k) with the link's href.
+        // What the engine asks of the app by name. "editLink" (Mod-k, with the link's href) opens
+        // PlumeKit's own sheet; the app hears of it too.
         editor.onRequest = { [weak self] name, payload in
             guard let self else { return }
+            if name == "editLink" { self.editor.openLinkEditor(href: payload["href"]?.string) }
             self.onRequest(["id": self.id, "name": name, "payload": payload.any])
+        }
+        editor.onTypeahead = { [weak self] typeahead in
+            guard let self else { return }
+            guard let typeahead else { return self.onTypeahead(["id": self.id, "trigger": NSNull(), "query": ""]) }
+            self.onTypeahead(["id": self.id, "trigger": typeahead.trigger, "query": typeahead.query])
+        }
+        editor.onError = { [weak self] message in
+            guard let self else { return }
+            self.onError(["id": self.id, "message": message])
         }
         // A WebView keeps the caret above the keyboard by itself; a text view has to be told.
         NotificationCenter.default.addObserver(
@@ -99,7 +130,11 @@ final class PlumeView: ExpoView {
         for name in [UITextView.textDidBeginEditingNotification, UITextView.textDidEndEditingNotification] {
             NotificationCenter.default.addObserver(
                 forName: name, object: textView, queue: .main
-            ) { [weak self] _ in self?.state() }
+            ) { [weak self] note in
+                // As the WebView does, leaving the text saves it.
+                if note.name == UITextView.textDidEndEditingNotification { self?.report() }
+                self?.state()
+            }
         }
     }
 
@@ -119,11 +154,24 @@ final class PlumeView: ExpoView {
 
     func open(id: String, json: String) {
         guard !json.isEmpty, id != self.id || json != loaded else { return }
+        if id == self.id && (dirty || editor.textView.markedTextRange != nil) {
+            report()
+            return
+        }
         report()
         self.id = id
         loaded = json
         loads += 1
+        let start = CFAbsoluteTimeGetCurrent()
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in
+            self?.timings["firstFrameMs"] = (CFAbsoluteTimeGetCurrent() - start) * 1000
+        }
         editor.load(json: json)
+        CATransaction.commit()
+        timings["openEngineMs"] = editor.openEngineMs
+        timings["openViewMs"] = editor.openViewMs
+        timings["openBytes"] = json.utf8.count
         state()
     }
 
@@ -170,8 +218,15 @@ final class PlumeView: ExpoView {
     func report(emit: Bool = true) -> [String: String]? {
         timer?.invalidate()
         guard dirty else { return nil }
+        let start = CFAbsoluteTimeGetCurrent()
+        guard let json = editor.engine.document() else {
+            onError(["id": id, "message": "The editor could not give its document: \(editor.engine.failure ?? "unknown")"])
+            return nil
+        }
         dirty = false
-        loaded = editor.engine.document()
+        loaded = json
+        timings["documentMs"] = (CFAbsoluteTimeGetCurrent() - start) * 1000
+        timings["documentBytes"] = json.utf8.count
         Self.reports += 1
         let document = ["id": id, "json": loaded]
         if emit { onDocument(document) }
@@ -200,6 +255,19 @@ final class PlumeView: ExpoView {
                 editor.textView.scrollRangeToVisible(editor.textView.selectedRange)
             case "backspace":
                 editor.backspace()
+            case "select":
+                // `text` from offset `at` (a number), `length` characters.
+                guard let index = find(text) else { failures.append("no block \"\(text)\""); continue }
+                // Numbers from JavaScript arrive as Double.
+                let number = { (key: String) in (step[key] as? NSNumber)?.intValue ?? 0 }
+                editor.caret(block: index, offset: number("from"), length: number("length"))
+            case "key":
+                if !editor.key(text) { failures.append("\(text) not handled") }
+            case "sheet":
+                // Types into the open sheet (a link's address, a cell) and presses Done.
+                guard let sheet = editor.presentedSheet else { failures.append("no sheet"); continue }
+                sheet.text.text = text
+                sheet.done()
             case "toggle":
                 guard let index = find(text),
                     let task = blocks()[index].containers.last(where: { $0.style.marker?.kind == "checkbox" })
@@ -214,6 +282,9 @@ final class PlumeView: ExpoView {
             "focused": editor.textView.isFirstResponder, "mismatch": editor.mismatch() ?? NSNull(),
             "failures": failures, "insetTop": editor.textView.textContainerInset.top,
             "offset": editor.textView.contentOffset.y,
+            "placeholder": editor.overlays["p"] != nil, "sheet": editor.presentedSheet?.text.text ?? NSNull(),
+            "typeahead": editor.typeahead.map { ["trigger": $0.trigger, "query": $0.query] } ?? NSNull(),
+            "timings": timings, "atoms": blocks().map { $0.atoms.map { ["type": $0.type, "attrs": $0.attrs.mapValues(\.any)] } },
             // The caret's bottom and the keyboard's top, in the window.
             "caretBottom": caretBottom(), "keyboardTop": keyboard.isNull ? NSNull() : keyboard.minY,
         ]

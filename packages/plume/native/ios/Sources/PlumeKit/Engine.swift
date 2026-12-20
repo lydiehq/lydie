@@ -36,8 +36,11 @@ public final class Engine {
         return snapshot
     }
 
-    public func document() -> String {
-        plume.invokeMethod("document", withArguments: [session])!.toString()
+    // Nil when the engine could not answer (its exception is in `failure`).
+    public func document() -> String? {
+        guard let text = plume.invokeMethod("document", withArguments: [session])?.toString(), text.hasPrefix("{")
+        else { return nil }
+        return text
     }
 
     public func dispatch(_ intent: [String: Any]) -> Update {
@@ -76,10 +79,16 @@ public final class Engine {
         String(data: try! JSONSerialization.data(withJSONObject: value), encoding: .utf8)!
     }
 
+    // An engine that threw answers nothing: that is kept in `failure` for the view to report,
+    // and the answer is an update that changes nothing, at the revision the view has. An app
+    // must not end for it; the view's next intent finds out whether the engine is still in step.
     private func parse(_ value: JSValue?) -> [String: Any] {
         guard let text = value?.toString(),
             let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
-        else { fatalError("plume: \(failure ?? "the engine answered \(value?.toString() ?? "nothing")")") }
+        else {
+            if failure == nil { failure = "the engine answered \(value?.toString() ?? "nothing")" }
+            return ["rev": rev, "handled": false]
+        }
         return object
     }
 }

@@ -1,7 +1,8 @@
 import type { Document } from "@lydie/contract";
-import { useEffect, useRef, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { AppState, StyleSheet, TextInput } from "react-native";
 
+import { FocusText } from "@/components/focus-text";
 import { renamePage, UNTITLED } from "@/core/pages";
 import { useCore } from "@/core/react";
 import { useTheme } from "@/theme";
@@ -13,6 +14,7 @@ type Props = { page: Document; autoFocus: boolean };
 export function PageTitle({ page, autoFocus }: Props) {
   const core = useCore();
   const { colors } = useTheme();
+  const focusText = use(FocusText);
   // The text while it is being edited; null: what the database says.
   const [draft, setDraft] = useState<string | null>(null);
   const unsaved = useRef<string | null>(null);
@@ -85,6 +87,8 @@ export function PageTitle({ page, autoFocus }: Props) {
         if (timer.current) clearTimeout(timer.current);
         timer.current = setTimeout(() => void latestSave.current(), SAVE_DELAY_MS);
       }}
+      // Return ends the title and goes on in the text, as in the web app.
+      onSubmitEditing={() => focusText?.()}
       onBlur={() => {
         const edit = edits.current;
         void save().then((saved) => {

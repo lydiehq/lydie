@@ -16,8 +16,9 @@ rest is unchecked and says so.
 - `eas-build-post-install` (`package.json`) builds the editor's page and Plume's engine bundle,
   which are not committed. Locally, `bun run build:editor` and `bun run build:plume` do the same.
 - The native editor is off unless the bundle is built with `EXPO_PUBLIC_PLUME=1`.
-  `EXPO_PUBLIC_PLUME_PROBE=1` runs the end-to-end probe at launch (`src/editor/plume-probe.ts`).
-  It is for development builds only: it creates a page in the local workspace.
+  `EXPO_PUBLIC_PLUME_PROBE=1` runs the end-to-end probe at launch (`src/editor/plume-probe.ts`),
+  `EXPO_PUBLIC_PLUME_PROBE=long` its timing of a long page. Both are for development builds only:
+  they create pages (titled "Untitled" and "Roadmap") in the local workspace.
 - Checked on this machine:
   - Xcode 27.2 (27B52).
   - `eas-cli` 21.4.0, logged in as `larssalling`, owner of that account and a developer in

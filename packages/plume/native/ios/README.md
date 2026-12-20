@@ -77,6 +77,16 @@ mode and text size: `xcrun simctl ui <udid> appearance dark`, `... content_size 
   that is being removed never reach React Native, so the Expo wrapper's `flush` returns the
   document instead.
 
+- **The engine never ends the app.** A call that throws answers an update that changes nothing,
+  and the message goes to `PlumeEditor.onError`. The next intent finds out whether the engine is
+  still in step (if not, it sends the whole document).
+- **Typing ahead is read from the text before the caret.** An unfinished `[[query` or `/query`
+  (at a block's start or after a space) goes to `onTypeahead`. The host shows a list, and
+  `complete(_:command:args:)` replaces the typed range: it selects the range, then
+  `insertWikiLink` replaces it, or the range is deleted and a block command runs.
+- **`placeholder`** is drawn over the first line of an empty page (one empty paragraph), which has
+  no layout fragment to place it by.
+
 ## Working with the simulator headlessly
 
 - **`simctl` processes can outlive you.** `xcrun simctl launch --wait-for-debugger` left without a

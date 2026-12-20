@@ -101,6 +101,7 @@ final class EditorViewController: UIViewController {
         }
         editor.onRequest = { [weak self] name, payload in
             self?.requested.append((name, payload))
+            if name == "editLink" { self?.editor.openLinkEditor(href: payload["href"]?.string) }
             NSLog("plume: request %@", name)
         }
         let text = editor.textView

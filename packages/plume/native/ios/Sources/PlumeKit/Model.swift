@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 // The view protocol of src/types.ts, as far as this adapter draws it. Read from what
 // JSONSerialization parses rather than through Codable, which costs several times as much on a
@@ -354,4 +355,16 @@ public struct Snapshot {
         selection = SelectionRange(object["selection"])
         format = FormatState(object["format"] as? Object ?? [:])
     }
+}
+
+// An unfinished `[[query` (a page to link) or `/query` (a block kind) before the caret: from the
+// trigger's first character to the caret, in the block's offsets.
+public struct Typeahead: Equatable {
+    public let trigger: String
+    public let query: String
+    public let block: String
+    public let from: Int
+    public let to: Int
+    // The caret, in the text view.
+    public let rect: CGRect
 }

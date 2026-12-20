@@ -39,6 +39,16 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     public var onOpenLink: ((_ type: String, _ attrs: [String: JSON]) -> Void)?
     // What a command asks of the host by name: "editLink" (Mod-k) with the link's href.
     public var onRequest: ((_ name: String, _ payload: JSON) -> Void)?
+    // The engine threw. The view stays as it was; the next intent finds out whether the engine
+    // is still in step (if not, it answers with the whole document).
+    public var onError: ((String) -> Void)?
+    // An unfinished `[[query` or `/query` before the caret, as the person types; nil when it ends.
+    public var onTypeahead: ((Typeahead?) -> Void)?
+    public private(set) var typeahead: Typeahead?
+    // Shown on an empty page, in its first line.
+    public var placeholder: String? {
+        didSet { decorations.invalidate() }
+    }
     // Where an image's `src` is loaded from; nil shows its alt text.
     public var imageURL: (String) -> URL? = PlumeEditor.url
     public var hasSelection: Bool { textView.selectedRange.length > 0 }
@@ -98,6 +108,12 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         openViewMs = (CFAbsoluteTimeGetCurrent() - start) * 1000
     }
 
+    private func reportFailure() {
+        guard let failure = engine.failure else { return }
+        engine.failure = nil
+        onError?(failure)
+    }
+
     private func show(_ snapshot: Snapshot) {
         selection = snapshot.selection
         format = snapshot.format
@@ -106,6 +122,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         applying = false
         pending = []
         deferred = []
+        reportFailure()
+        noteTypeahead()
         onChange?()
     }
 
@@ -466,6 +484,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     // MARK: Applying what the engine answers
 
     private func apply(_ update: Update, setSelection: Bool) {
+        reportFailure()
         selection = update.selection
         format = update.format
         let storage = textView.textStorage
@@ -524,6 +543,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         }
         typingAttributes()
         noteObjectSelection()
+        noteTypeahead()
         onChange?()
         if update.reset != nil || !update.patches.isEmpty { onDocumentChange?() }
         for request in update.requests {
@@ -679,6 +699,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         compositionEnded()
         syncSelection()
         noteObjectSelection()
+        noteTypeahead()
     }
 
     public func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -793,6 +814,72 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         }
     }
 
+    // MARK: Typing ahead
+
+    // An empty page: one empty paragraph.
+    var showsPlaceholder: Bool {
+        guard placeholder != nil, blocks.count == 1, let only = blocks.first else { return false }
+        return only.kind == "text" && only.type == "paragraph" && only.text.isEmpty && only.containers.isEmpty
+    }
+
+    private static let wikiStop = CharacterSet(charactersIn: "[]|#^\n\u{FFFC}\u{2028}")
+
+    // The unfinished `[[query` or `/query` (at the block's start or after a space) before a caret
+    // in a text block: the person is picking a page or a block kind.
+    private func findTypeahead() -> Typeahead? {
+        guard textView.markedTextRange == nil, let selection, selection.anchor == selection.head, !selection.blocks,
+            let index = index(selection.head.block), blocks[index].kind == "text", !blocks[index].code
+        else { return nil }
+        let text = blocks[index].text as NSString
+        let caret = selection.head.offset
+        guard caret <= text.length else { return nil }
+        let start = max(0, caret - 80)
+        let before = text.substring(with: NSRange(location: start, length: caret - start)) as NSString
+        let open = before.range(of: "[[", options: .backwards)
+        if open.location != NSNotFound {
+            let query = before.substring(from: NSMaxRange(open))
+            if query.rangeOfCharacter(from: Self.wikiStop) == nil, query.count <= 60 {
+                return typeahead("[[", query, block: index, from: start + open.location, to: caret)
+            }
+        }
+        let slash = before.range(of: "/", options: .backwards)
+        guard slash.location != NSNotFound else { return nil }
+        let at = start + slash.location
+        let atStart = at == 0 || (text.substring(with: NSRange(location: at - 1, length: 1)).rangeOfCharacter(from: .whitespaces) != nil)
+        let query = before.substring(from: NSMaxRange(slash))
+        guard atStart, query.count <= 24, !query.hasPrefix(" "), !query.hasSuffix("  "),
+            query.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) || $0 == " " })
+        else { return nil }
+        return typeahead("/", query, block: index, from: at, to: caret)
+    }
+
+    private func typeahead(_ trigger: String, _ query: String, block index: Int, from: Int, to: Int) -> Typeahead {
+        var rect = CGRect.null
+        if let end = textView.position(from: textView.beginningOfDocument, offset: start(index) + to) {
+            rect = textView.caretRect(for: end)
+        }
+        return Typeahead(trigger: trigger, query: query, block: blocks[index].key, from: from, to: to, rect: rect)
+    }
+
+    private func noteTypeahead() {
+        let found = findTypeahead()
+        guard found != typeahead else { return }
+        typeahead = found
+        onTypeahead?(found)
+    }
+
+    // Replaces the typed `[[query` or `/query` with what was picked: `insertWikiLink` replaces the
+    // selected range; any other command runs once the range is deleted.
+    public func complete(_ typeahead: Typeahead, command name: String, args: [String: Any]? = nil) {
+        let anchor = Point(block: typeahead.block, offset: typeahead.from)
+        let head = Point(block: typeahead.block, offset: typeahead.to)
+        send(["type": "select", "anchor": anchor.json, "head": head.json])
+        if name != "insertWikiLink" {
+            send(["type": "delete", "direction": "backward", "unit": "character"])
+        }
+        command(name, args: args)
+    }
+
     // MARK: Links
 
     public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
@@ -837,8 +924,33 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             controller.detents = [.medium()]
             controller.prefersGrabberVisible = true
         }
-        presenter.present(sheet, animated: true)
+        presenter.present(sheet, animated: UIView.areAnimationsEnabled)
         return true
+    }
+
+    // Mod-k's request: a sheet with the selected link's address. Done sets it on the selection
+    // (the engine selected the link's text); an empty address takes the link off.
+    public func openLinkEditor(href: String?) {
+        guard textView.isEditable, var presenter = textView.window?.rootViewController else { return }
+        while let next = presenter.presentedViewController { presenter = next }
+        let editor = CellEditor(title: "Link", text: href ?? "", url: true) { [weak self] address in
+            self?.command("link", args: ["href": address])
+        }
+        let sheet = UINavigationController(rootViewController: editor)
+        if let controller = sheet.sheetPresentationController {
+            controller.detents = [.medium()]
+            controller.prefersGrabberVisible = true
+        }
+        presenter.present(sheet, animated: UIView.areAnimationsEnabled)
+    }
+
+    // The sheet open over the text view, for the self-test and the app's probe.
+    public var presentedSheet: (text: UITextView, done: () -> Void)? {
+        var presented = textView.window?.rootViewController
+        while let next = presented?.presentedViewController { presented = next }
+        guard let editor = (presented as? UINavigationController)?.viewControllers.first as? CellEditor else { return nil }
+        editor.loadViewIfNeeded()
+        return (editor.text, { [weak editor] in editor?.done() })
     }
 
     public func editCell(block key: String, row: Int, column: Int, text: String) {

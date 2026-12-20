@@ -22,10 +22,11 @@ export default function HomeScreen() {
   // Dev builds' end-to-end check of the native editor; this branch is not in other bundles.
   const probed = useRef(false);
   useEffect(() => {
-    if (process.env.EXPO_PUBLIC_PLUME_PROBE !== "1" || probed.current) return;
+    const probe = process.env.EXPO_PUBLIC_PLUME_PROBE;
+    if ((probe !== "1" && probe !== "long") || probed.current) return;
     probed.current = true;
     const { runProbe } = require("@/editor/plume-probe") as typeof import("@/editor/plume-probe");
-    void runProbe(core, router);
+    void runProbe(core, router, probe === "long" ? "speed" : "full");
   }, [core, router]);
 
   // A second tap while the first page is being made would make two.

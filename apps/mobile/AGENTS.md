@@ -69,12 +69,34 @@ plugins/                  Expo config plugins
   `@lydie/markdown`'s `save` into the text the page was loaded from, as in the WebView. `flush`
   answers with the document instead of sending `onDocument`: a page flushes as it is removed, and
   events from a native view on its way out never reach JavaScript.
+- The native editor does what the WebView editor does, in its own way:
+  - A page decides once whether it opens natively (`plumeDraws` parses the whole body; on a long
+    page that is hundreds of milliseconds on Hermes).
+  - Leaving the text, turning editing off, leaving the screen and the app's going to the background
+    report the document.
+  - A body from elsewhere is dropped while the view has edits it has not reported; those are
+    reported instead and win, as `setContent` in editor-web's document-session.
+  - A save that throws keeps the edits in `plume-session.ts` (by document, while the app runs);
+    opening the document again shows them, still unsaved, and saves them.
+  - The placeholder is the WebView's ("Write something, or type / for blocks").
+  - Return in the title puts the caret in the text (`FocusText`, for both editors).
+  - Engine errors reach `onError` instead of ending the app.
+  - PlumeKit's own sheets: Mod-k edits a link's address, a tap on a table cell edits the cell.
+  - Typing `[[` or `/` opens `TypeaheadList` above the toolbar: pages from the store's search, or
+    the web editor's `/` list as engine commands (`typeahead.ts`); a pick replaces the typed text.
+    The WebView editor on the phone has the `/` menu but no `[[` picker (`searchDocuments` is not
+    passed to it).
 - Probe (dev builds): with `EXPO_PUBLIC_PLUME=1 EXPO_PUBLIC_PLUME_PROBE=1` Home starts
   `src/editor/plume-probe.ts`, which makes a page and edits it through the native view, then checks
-  the save, the store, the live query, a change from elsewhere and leaving the screen. It writes
-  `Documents/plume-probe.json` (`xcrun simctl get_app_container <udid> co.lydie.app.dev data`).
-  Home loads it behind that check, so other bundles leave it out; the views talk to it through
-  `plume-probe-hooks.ts`, which does nothing without it. Building for a phone: `RELEASE.md`.
+  the save, the store, the live query, a change from elsewhere, leaving the screen, the link
+  sheet, a missing page, the `[[` and `/` lists, the placeholder and the keyboard. It writes
+  `Documents/plume-probe.json` (`xcrun simctl get_app_container <udid> co.lydie.app.dev data`) and,
+  at moments worth a screenshot, their names to `Documents/plume-probe-moment.txt`.
+  `EXPO_PUBLIC_PLUME_PROBE=long` times a 2,000-block page instead (Hermes parse and save, the JSON
+  crossing, the engine's and the view's open, a save). Home loads it behind that check, so other
+  bundles leave it out; the views talk to it through `plume-probe-hooks.ts`, which does nothing
+  without it. The data container's path changes between installs: look it up after installing.
+  Building for a phone: `RELEASE.md`.
 
 ## Not done yet
 

@@ -435,13 +435,16 @@ final class ImageStore {
     }
 }
 
-// The sheet a tapped table cell opens: its text, plain, in a text view of its own.
+// The sheet a tapped table cell opens: its text, plain, in a text view of its own. With `url`,
+// the sheet Mod-k opens for a link's address: one line, a web address keyboard.
 final class CellEditor: UIViewController {
     let text = UITextView()
     private let commit: (String) -> Void
+    private let url: Bool
 
-    init(title: String, text value: String, commit: @escaping (String) -> Void) {
+    init(title: String, text value: String, url: Bool = false, commit: @escaping (String) -> Void) {
         self.commit = commit
+        self.url = url
         super.init(nibName: nil, bundle: nil)
         self.title = title
         text.text = value
@@ -457,6 +460,12 @@ final class CellEditor: UIViewController {
         text.backgroundColor = .secondarySystemBackground
         text.layer.cornerRadius = 10
         text.textContainerInset = UIEdgeInsets(top: 10, left: 8, bottom: 10, right: 8)
+        if url {
+            text.keyboardType = .URL
+            text.autocapitalizationType = .none
+            text.autocorrectionType = .no
+            text.textContainer.maximumNumberOfLines = 1
+        }
         text.accessibilityLabel = title
         text.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(text)
@@ -465,10 +474,10 @@ final class CellEditor: UIViewController {
             text.topAnchor.constraint(equalTo: guide.topAnchor, constant: 12),
             text.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 16),
             text.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -16),
-            text.heightAnchor.constraint(equalToConstant: 120),
+            text.heightAnchor.constraint(equalToConstant: url ? 48 : 120),
         ])
         navigationItem.leftBarButtonItem = UIBarButtonItem(
-            systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+            systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: UIView.areAnimationsEnabled) })
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.done() })
     }
@@ -479,7 +488,7 @@ final class CellEditor: UIViewController {
     }
 
     func done() {
-        commit(text.text)
-        dismiss(animated: true)
+        commit(url ? text.text.trimmingCharacters(in: .whitespacesAndNewlines) : text.text)
+        dismiss(animated: UIView.areAnimationsEnabled)
     }
 }

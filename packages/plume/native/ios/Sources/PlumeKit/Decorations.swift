@@ -165,6 +165,24 @@ final class Decorations {
             }
         }
 
+        // An empty text has no layout fragment to place it by: then the first line's top.
+        if editor.showsPlaceholder {
+            let height = ceil(styles.body.lineHeight)
+            let line = lines.first { $0.index == 0 } ?? Line(index: 0, top: inset.top, firstHeight: height, bottom: inset.top + height)
+            used.insert("p")
+            let label = views["p"] as? UILabel ?? {
+                let label = UILabel()
+                label.textColor = .placeholderText
+                label.isUserInteractionEnabled = false
+                label.isAccessibilityElement = false
+                add(label, id: "p")
+                return label
+            }()
+            label.text = editor.placeholder
+            label.font = styles.body
+            label.frame = CGRect(x: left, y: line.top, width: right - left, height: line.firstHeight)
+        }
+
         for (attachment, frame) in objects {
             let id = "o\(ObjectIdentifier(attachment).hashValue)"
             used.insert(id)

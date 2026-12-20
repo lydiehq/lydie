@@ -20,3 +20,23 @@ test("Lydie's own nodes are ones the native view draws", () => {
   expect(plumeDraws("- [ ] a task with a [[Link]]\n\n> [!note] A callout\n> text\n")).toBe(true);
   expect(plumeDraws("| a | b |\n| - | - |\n| 1 | 2 |\n")).toBe(true);
 });
+
+test("edits whose save failed come back, still unsaved, when the document is opened again", () => {
+  const markdown = "A paragraph.\n";
+  const first = createPlumeSession();
+  first.show("b", markdown);
+  // A node the schema does not have: `save` cannot write it.
+  const unsavable = JSON.stringify({ type: "doc", content: [{ type: "nothing" }] });
+  expect(() => first.changed("b", unsavable)).toThrow();
+
+  const again = createPlumeSession();
+  expect(again.show("b", markdown)!.json).toBe(unsavable);
+  expect(again.kept("b")?.json).toBe(unsavable);
+  // Once a save goes through, the body is the app's again.
+  const fine = JSON.stringify({
+    type: "doc",
+    content: [{ type: "paragraph", content: [{ type: "text", text: "Saved at last." }] }],
+  });
+  expect(again.changed("b", fine)!.markdown).toBe("Saved at last.\n");
+  expect(again.kept("b")).toBeNull();
+});

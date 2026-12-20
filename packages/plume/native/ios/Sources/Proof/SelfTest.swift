@@ -26,6 +26,8 @@ final class SelfTest {
     private func containers(_ index: Int) -> [String] { editor.blocks[index].containers.map(\.type) }
 
     func run() {
+        // Sheets open and close at once, so each step finds the one it opened.
+        UIView.setAnimationsEnabled(false)
         editor.textView.becomeFirstResponder()
         if ProcessInfo.processInfo.arguments.contains("-long") {
             timings = long()
@@ -41,6 +43,12 @@ final class SelfTest {
             tally()
             finish()
         }
+    }
+
+    // A presentation finishes on a later turn of the run loop, and a sheet cannot be dismissed
+    // before it has.
+    private func settle() {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
     }
 
     private func tally() {
@@ -303,6 +311,17 @@ final class SelfTest {
             controller.opened.dropFirst(opens).first?.1["target"]?.string == "Roadmap" && asked?.0 == "editLink",
             "opened \(controller.opened.dropFirst(opens).map(\.0)) asked \(controller.requested.dropFirst(asks).map(\.0)) \(asked?.1 ?? .null)")
 
+        settle()
+        let linkSheet = editor.presentedSheet
+        let address = linkSheet?.text.text
+        linkSheet?.text.text = "https://plume.dev"
+        linkSheet?.done()
+        settle()
+        let relinked = editor.blocks[1].runs.first { $0.marks.contains { $0.type == "link" } }?.marks.first?.attrs["href"]?.string
+        check("Mod-k's sheet shows the link's address, and Done sets the new one",
+            address == "https://lydie.co" && relinked == "https://plume.dev",
+            "sheet \(linkSheet != nil) showed \(address ?? "none") now \(relinked ?? "none")")
+
         editor.decorate(group: "threads", [["id": "thread", "type": "comment", "from": 1, "to": 13]])
         editor.caret(block: 0, offset: 3)
         let quietBefore = editor.quietEdits
@@ -313,6 +332,28 @@ final class SelfTest {
             "\(editor.blocks[0].text) \(editor.blocks[0].decorations.map { "\($0.from)-\($0.to)" })")
         editor.backspace()
         editor.decorate(group: "threads", [])
+
+        // Typing ahead: `[[` picks a page, `/` a block kind.
+        let ahead = editor.blocks.firstIndex { $0.text == "Before the fold." }!
+        editor.caretAtEnd(of: ahead)
+        editor.press(" [[Road")
+        let picking = editor.typeahead
+        if let picking { editor.complete(picking, command: "insertWikiLink", args: ["target": "Roadmap"]) }
+        let linked = editor.blocks[ahead]
+        check("typing [[ reports the query, and picking a page puts a wiki link in its place",
+            picking?.trigger == "[[" && picking?.query == "Road" && editor.typeahead == nil
+                && linked.text == "Before the fold. \u{FFFC}" && linked.atoms.first?.attrs["target"]?.string == "Roadmap",
+            "\(String(describing: picking)) → \(linked.text) \(linked.atoms.map(\.type))")
+        editor.press("\n/head")
+        let slash = editor.typeahead
+        if let slash { editor.complete(slash, command: "heading", args: ["level": 2]) }
+        let made = editor.selection.flatMap { editor.blockIndex($0.head.block) }.map { editor.blocks[$0] }
+        check("typing / at a line's start reports the query, and picking a kind turns the line into it",
+            slash?.trigger == "/" && slash?.query == "head" && made?.type == "heading" && made?.text == ""
+                && made?.attrs["level"]?.int == 2 && editor.typeahead == nil,
+            "\(String(describing: slash)) → \(made?.type ?? "none") \(made?.text ?? "")")
+        editor.backspace()
+        editor.backspace()
 
         // Arrows the engine moves itself, and only those.
         let sentBefore = editor.keysSent
@@ -328,7 +369,7 @@ final class SelfTest {
                 && below == code + 1 && editor.blocks[code + 1].containers.map(\.key) == editor.blocks[code].containers.map(\.key),
             "middle \(middle) left \(left) sent \(editor.keysSent - sentBefore) below \(String(describing: below))")
         editor.backspace()
-        let beforeFold = editor.blocks.firstIndex { $0.text == "Before the fold." }!
+        let beforeFold = editor.blocks.firstIndex { $0.text.hasPrefix("Before the fold.") }!
         editor.caretAtEnd(of: beforeFold)
         let sent = editor.keysSent
         editor.hardwareKey("ArrowRight")
@@ -431,6 +472,7 @@ final class SelfTest {
         let point = grid.map { CGPoint(x: $0.frame.minX + $0.frame.width * 0.75, y: $0.frame.maxY - 6) } ?? .zero
         let hit = editor.tableCell(at: point)
         let sheetOpened = editor.openCell(at: point)
+        settle()
         var presented: UIViewController? = view.window?.rootViewController
         while let next = presented?.presentedViewController { presented = next }
         let sheet = (presented as? UINavigationController)?.viewControllers.first as? CellEditor
@@ -438,6 +480,7 @@ final class SelfTest {
         let shown = sheet?.text.text
         sheet?.text.text = "UIKit"
         sheet?.done()
+        settle()
         let rows = editor.blocks[tableIndex].view?["props"]?["rows"]?.array?.map { $0.array?.compactMap(\.string) ?? [] }
         check("a tap on a table cell opens it in a sheet, and Done replaces that cell's text",
             hit?.row == 2 && hit?.column == 1 && sheetOpened && shown == "UITextView"

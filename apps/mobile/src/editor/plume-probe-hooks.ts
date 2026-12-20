@@ -2,7 +2,13 @@
 // thing that sets `globalThis.__plumeProbe`. Without it these hooks do nothing.
 import type { EditorFormatState, EditorWebViewRef } from "./index";
 
-export type ProbeStep = { op: string; text?: string; at?: "start" | "end" };
+export type ProbeStep = {
+  op: string;
+  text?: string;
+  at?: "start" | "end";
+  from?: number;
+  length?: number;
+};
 
 export type ProbeView = {
   probe(steps: ProbeStep[]): Promise<{
@@ -15,9 +21,16 @@ export type ProbeView = {
     focused: boolean;
     mismatch: string | null;
     failures: string[];
+    placeholder: boolean;
+    sheet: string | null;
+    typeahead: { trigger: string; query: string } | null;
+    timings: Record<string, number>;
+    atoms: { type: string; attrs: Record<string, unknown> }[][];
   }>;
   handle: EditorWebViewRef;
 };
+
+export type ProbeRow = { title: string; pick: () => void };
 
 // What the editor views tell the probe, through `globalThis.__plumeProbe`, which only the probe
 // sets.
@@ -28,6 +41,14 @@ export type ProbeHooks = {
   document(docId: string, json: string): void;
   // The page asked the editor to report its edits (leaving the screen).
   flushed(event: string): void;
+  // How long a step took on this side, and what it carried.
+  timing(name: string, ms: number, bytes?: number): void;
+  // A tapped link: a page found ("page"), none ("missing", with the haptic warning) or a URL.
+  linked(result: string): void;
+  typeahead(state: { trigger: string; query: string } | null): void;
+  // The rows the `[[` or `/` list shows, each with what a tap on it does.
+  rows(rows: ProbeRow[]): void;
+  error(message: string): void;
 };
 
 export function probeHooks(): ProbeHooks | undefined {

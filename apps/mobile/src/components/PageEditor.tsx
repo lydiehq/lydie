@@ -7,6 +7,7 @@ import { Alert, Animated, Linking, Platform, StyleSheet, View } from "react-nati
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { FocusText } from "@/components/focus-text";
 import { useOpenPage } from "@/components/use-open-page";
 import { linkedPage, saveBody } from "@/core/pages";
 import { useCore } from "@/core/react";
@@ -15,10 +16,14 @@ import type { EditorFormatState, EditorLink, EditorWebViewRef } from "@/editor";
 import { probeHooks } from "@/editor/plume-probe-hooks";
 import { plumeDraws } from "@/editor/plume-session";
 import { PlumeEditorView } from "@/editor/PlumeEditorView";
+import type { Typeahead } from "@/editor/typeahead";
+import { TypeaheadList } from "@/editor/TypeaheadList";
 import { useTheme } from "@/theme";
 
 // The native editor (experiment, iOS): pages it can draw open in it, the rest in the WebView.
 const PLUME = process.env.EXPO_PUBLIC_PLUME === "1" && Platform.OS === "ios";
+// The WebView's own words (editor-web's mount-editor.tsx).
+const PLACEHOLDER = "Write something, or type / for blocks";
 
 type Props = {
   page: Document;
@@ -38,6 +43,10 @@ export function PageEditor({ page, markdown, head, onScrolled }: Props) {
   const editor = useRef<EditorWebViewRef>(null);
   const [format, setFormat] = useState<EditorFormatState | null>(null);
   const [headHeight, setHeadHeight] = useState(0);
+  const [typeahead, setTypeahead] = useState<Typeahead | null>(null);
+  // Decided once for the page: whether it draws is a parse of the whole body, too slow to repeat
+  // on every save of a long page.
+  const [native] = useState(() => PLUME && plumeDraws(markdown));
   const [offset] = useState(() => new Animated.Value(0));
   const editing = format?.focused ?? false;
   useEffect(() => {
@@ -73,6 +82,7 @@ export function PageEditor({ page, markdown, head, onScrolled }: Props) {
     }
     const written = link.kind === "href" ? link.href : link.target;
     const id = linkedPage(await core.store.outgoingLinks(from), written);
+    probeHooks()?.linked(id ? "page" : "missing");
     if (id) open(id);
     else void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
   };
@@ -80,7 +90,7 @@ export function PageEditor({ page, markdown, head, onScrolled }: Props) {
   return (
     <View style={styles.page}>
       {/* The text starts below the title, so its height comes first. */}
-      {headHeight > 0 && PLUME && plumeDraws(markdown) ? (
+      {headHeight > 0 && native ? (
         <PlumeEditorView
           ref={editor}
           docId={page.id}
@@ -95,6 +105,8 @@ export function PageEditor({ page, markdown, head, onScrolled }: Props) {
             openLink(link, from).catch((error: unknown) => console.error("Link", error));
           }}
           onError={(message) => console.error("Editor:", message)}
+          placeholder={PLACEHOLDER}
+          onTypeahead={setTypeahead}
           onScrolled={(y) => {
             offset.setValue(-y);
             onScrolled(y);
@@ -129,10 +141,16 @@ export function PageEditor({ page, markdown, head, onScrolled }: Props) {
           { backgroundColor: colors.surface, transform: [{ translateY: offset }] },
         ]}
       >
-        {head}
+        <FocusText value={() => editor.current?.command("focus")}>{head}</FocusText>
       </Animated.View>
       {editing && format ? (
         <KeyboardStickyView style={styles.toolbar}>
+          {typeahead ? (
+            <TypeaheadList
+              typeahead={typeahead}
+              onPick={(command, args) => void editor.current?.complete?.(command, args)}
+            />
+          ) : null}
           <EditorToolbar state={format} onCommand={(command) => editor.current?.command(command)} />
         </KeyboardStickyView>
       ) : null}
