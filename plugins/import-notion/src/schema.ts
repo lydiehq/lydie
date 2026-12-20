@@ -3,6 +3,7 @@
 // in) and its CSV (properties the others hide), then each row's values. What has no equivalent becomes the closest type that
 // keeps the values, with a warning: formulas and rollups keep their results, people their names.
 
+import { plural } from "@lydie/plugin-api";
 import type { PropertyConfigInput, PropertyType, PropertyValue } from "@lydie/plugin-api/databases";
 import { inferColumn, parseNumberText } from "@lydie/plugin-api/grid";
 import { importFileRef, importName, newImportId } from "@lydie/plugin-api/import";
@@ -38,6 +39,8 @@ export type SchemaContext = {
   pageOfNotionId(id: string): string | null;
   // The database a plan page is a row of, or null.
   databaseOf(pageId: string): string | null;
+  // Rows with this title whose Notion id the export does not say (a CSV line without a page).
+  rowsTitled(title: string): readonly string[];
   // The only database with this title, or null.
   databaseNamed(title: string): string | null;
   // The plan file for an export path, attached to `pageId`; null when it is not in the export.
@@ -304,15 +307,16 @@ export function buildDatabase(input: DatabaseInput, ctx: SchemaContext): BuiltDa
     }
 
     // Relations need to know which database they point at: the one the linked rows belong to.
+    let relationTarget: string | null = null;
     if (type === "relation") {
       const counts = new Map<string, number>();
       for (const cell of column.cells) {
-        for (const page of linkedPages(cell, ctx)) {
+        for (const page of linkedPages(cell, ctx, null).pages) {
           const db = ctx.databaseOf(page);
           if (db) counts.set(db, (counts.get(db) ?? 0) + 1);
         }
       }
-      let relationTarget = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+      relationTarget = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
       // Without links only its name can say: Notion names a relation after its database.
       const empty = !present.some((c) => c.text || c.links.length);
       if (empty) relationTarget = ctx.databaseNamed(column.name);
@@ -341,11 +345,22 @@ export function buildDatabase(input: DatabaseInput, ctx: SchemaContext): BuiltDa
       if (prefix) config.prefix = prefix;
     }
 
+    let missing = 0;
     const converted: (PropertyValue | undefined)[] = column.cells.map((cell, index) => {
       if (!cell) return undefined;
+      if (type === "relation") {
+        const linked = linkedPages(cell, ctx, relationTarget);
+        missing += linked.missing;
+        return [...new Set(linked.pages)];
+      }
       const row = input.rows[index]!;
       return valueOf(type, cell, row, ctx, (message) => warnOnce(`“${column.name}”: ${message}`));
     });
+    if (missing) {
+      warnOnce(
+        `“${column.name}”: ${plural(missing, "linked page")} not in the export ${missing === 1 ? "was" : "were"} left out.`,
+      );
+    }
 
     if (type === "date") {
       const dates = converted.filter((v): v is string => typeof v === "string");
@@ -371,16 +386,27 @@ export function buildDatabase(input: DatabaseInput, ctx: SchemaContext): BuiltDa
   return { database: { titleName, properties }, values };
 }
 
-function linkedPages(cell: PropertyCell | undefined, ctx: SchemaContext): string[] {
-  if (!cell) return [];
-  const out: string[] = [];
-  for (const link of cell.links) {
+// The plan pages a relation's links lead to, by path or Notion id, else by title among rows the
+// export has no id for (only in `database` when it is known). `missing`: links that lead nowhere.
+function linkedPages(
+  cell: PropertyCell | undefined,
+  ctx: SchemaContext,
+  database: string | null,
+): { pages: string[]; missing: number } {
+  const pages: string[] = [];
+  let missing = 0;
+  for (const link of cell?.links ?? []) {
     const page =
-      (link.path ? ctx.pageOf(link.path) : null) ?? ctx.pageOfNotionId(pageIdOf(link.href) ?? "");
-    if (page) out.push(page);
+      (link.path ? ctx.pageOf(link.path) : null) ??
+      ctx.pageOfNotionId(pageIdOf(link.href) ?? "") ??
+      onlyOne(ctx.rowsTitled(link.text).filter((p) => !database || ctx.databaseOf(p) === database));
+    if (page) pages.push(page);
+    else missing++;
   }
-  return out;
+  return { pages, missing };
 }
+
+const onlyOne = (list: readonly string[]) => (list.length === 1 ? list[0]! : null);
 
 function valueOf(
   type: PropertyType,
@@ -420,8 +446,6 @@ function valueOf(
       }
       return date.value;
     }
-    case "relation":
-      return [...new Set(linkedPages(cell, ctx))];
     case "files": {
       const out: string[] = [];
       for (const link of cell.links) {

@@ -383,3 +383,43 @@ test("the sides of a two-way relation are connected, and a relation without page
     { source: "Tasks", message: expect.stringContaining("“Reviews” is a relation without any") },
   ]);
 });
+
+test("a relation reaches rows only a CSV has, and says how many pages it links to are not in the export", async () => {
+  // Notion links rows outside the export by address, with the page's icon in the link.
+  const link = (title: string, digit: string) =>
+    `<a href="https://www.notion.so/${title}-${id(digit)}?pvs=21"><span class="icon">📁</span>${title}</a>`;
+  const csvLink = (title: string, digit: string) =>
+    `${title} (https://www.notion.so/${title}-${id(digit)}?pvs=21)`;
+  const plan = await read({
+    [HOME]: page(
+      "Home",
+      inline(
+        id("b"),
+        "Tasks",
+        [
+          ["font", "Name"],
+          ["arrow-northeast", "Project"],
+        ],
+        [
+          row(
+            "1",
+            "Write",
+            null,
+            ["Site", "Archive", "Gone"].map((t, i) => link(t, String(i + 2))).join(", "),
+          ),
+        ],
+      ) + inline(id("c"), "Projects", [["font", "Name"]], [row("2", "Site", null)]),
+    ),
+    // The view of Projects hides Archive, which only its CSV has.
+    [`Home/Tasks ${id("b")}.csv`]: `Name,Project\nWrite,"${["Site", "Archive", "Gone"].map((t, i) => csvLink(t, String(i + 2))).join(", ")}"`,
+    [`Home/Projects ${id("c")}.csv`]: "Name\nSite\nArchive",
+  });
+  const [tasks, projects] = ["Tasks", "Projects"].map((t) => find(plan, t));
+  const rowId = (title: string) =>
+    plan.pages.find((p) => p.parentId === projects!.id && p.title === title)!.id;
+  expect(valuesOf(plan, tasks!, "Write")).toEqual({ Project: [rowId("Site"), rowId("Archive")] });
+  expect(plan.warnings).toContainEqual({
+    source: "Tasks",
+    message: "“Project”: 1 linked page not in the export was left out.",
+  });
+});
