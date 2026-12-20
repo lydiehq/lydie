@@ -23,7 +23,10 @@ export type Step =
   | { select: At; to?: At }
   | { paste: string }
   // ProseMirror steps (JSON) from elsewhere, as a collaborator's change.
-  | { remote: unknown[] };
+  | { remote: unknown[] }
+  // A tap on the block at `at`, or on its container `container` deep: a fold row's "unfold", a
+  // fold or checkbox button's "toggle".
+  | { event: string; at: number; container?: number };
 
 export type Outcome = { doc: unknown; selection: unknown; format: FormatState };
 
@@ -82,6 +85,11 @@ export function sessionDriver(schema: Schema, doc: PMNode, preset: Preset): Driv
       else if ("select" in step) {
         const anchor = resolveAt(view.blocks, step.select);
         send({ type: "select", anchor, head: step.to ? resolveAt(view.blocks, step.to) : anchor });
+      } else if ("event" in step) {
+        const block = view.blocks.at(step.at)!;
+        const key =
+          step.container === undefined ? block.key : block.containers[step.container]!.key;
+        send({ type: "event", key, name: step.event });
       } else if ("remote" in step) {
         const tr = session.state.tr;
         for (const json of step.remote) tr.step(PMStep.fromJSON(schema, json));
@@ -191,6 +199,22 @@ function selectionAt(state: EditorState, preset: Preset, anchor: At, head: At): 
   return TextSelection.between($a, $h);
 }
 
+// The button plainViews draws for the event: a fold row's, a foldable container's, a task's box.
+function tap(view: EditorView, preset: Preset, step: Extract<Step, { event: string }>) {
+  const model = new TextModel(view.state.doc, preset.definitions);
+  const block = model.blocks.at(step.at)!;
+  const key = step.container === undefined ? block.key : block.containers[step.container]!.key;
+  const pos = model.locate(key)!.pos;
+  const dom = view.nodeDOM(pos) as HTMLElement;
+  const selector =
+    step.event === "unfold"
+      ? ":scope > .plume-fold .plume-unfold"
+      : ":scope > .plume-fold-toggle, :scope > input[type=checkbox]";
+  const target = dom.querySelector<HTMLElement>(selector);
+  if (!target) throw new Error(`no button for "${step.event}" on ${dom.outerHTML.slice(0, 120)}`);
+  target.click();
+}
+
 export function webDriver(schema: Schema, doc: PMNode, preset: Preset): Driver {
   const element = document.createElement("div");
   document.body.append(element);
@@ -231,6 +255,8 @@ export function webDriver(schema: Schema, doc: PMNode, preset: Preset): Driver {
       else if ("select" in step) {
         const selection = selectionAt(view.state, preset, step.select, step.to ?? step.select);
         view.dispatch(view.state.tr.setSelection(selection));
+      } else if ("event" in step) {
+        tap(view, preset, step);
       } else if ("remote" in step) {
         const tr = view.state.tr;
         for (const json of step.remote) tr.step(PMStep.fromJSON(schema, json));

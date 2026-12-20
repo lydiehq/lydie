@@ -42,6 +42,80 @@ function atomText(node: PMNode, definition: BlockDefinition | undefined): string
   return definition.label?.(node) ?? node.type.name;
 }
 
+// Runs the container's event handler `name` on the node this view is for, as a native view's
+// tap does.
+function send(
+  view: EditorView,
+  getPos: () => number | undefined,
+  definition: BlockDefinition,
+  name: string,
+) {
+  const pos = getPos();
+  const node = pos === undefined ? null : view.state.doc.nodeAt(pos);
+  const handler = definition.on?.[name];
+  if (!handler || pos === undefined || !node) return;
+  handler({ node, pos, payload: undefined })(view.state, view.dispatch, view);
+  view.focus();
+}
+
+function button(label: string, className: string, onPress: () => void): HTMLElement {
+  const dom = document.createElement("button");
+  dom.type = "button";
+  dom.className = className;
+  dom.textContent = label;
+  dom.contentEditable = "false";
+  dom.addEventListener("mousedown", (event) => event.preventDefault());
+  dom.addEventListener("click", (event) => {
+    event.preventDefault();
+    onPress();
+  });
+  return dom;
+}
+
+// A container that folds (a closed callout or toggle): the children past `shownWhenFolded` stay
+// in the document but are hidden, and a fold row stands for them, as the native views show it.
+// One that can fold gets a button to open or close it (its `toggle` event).
+function foldable(
+  node: PMNode,
+  view: EditorView,
+  getPos: () => number | undefined,
+  definition: Extract<BlockDefinition, { tier: "container" }>,
+): NodeView {
+  const dom = element(BLOCK_TAGS[node.type.name] ?? "div", node);
+  if (node.type.name === "callout") dom.dataset.kind = String(node.attrs.kind ?? "note");
+  const folded = definition.folded?.(node) === true;
+  const shown = folded ? Math.min(node.childCount, definition.shownWhenFolded?.(node) ?? 0) : 0;
+  if (definition.on?.toggle && node.attrs.fold !== null && node.attrs.fold !== undefined) {
+    dom.append(
+      button(folded ? "▸" : "▾", "plume-fold-toggle", () =>
+        send(view, getPos, definition, "toggle"),
+      ),
+    );
+  }
+  const contentDOM = dom.appendChild(document.createElement("div"));
+  contentDOM.className = "plume-content";
+  if (folded) {
+    dom.classList.add("plume-folded");
+    dom.dataset.shown = String(shown);
+    const hidden = node.childCount - shown;
+    const label = `${hidden} hidden ${hidden === 1 ? "block" : "blocks"}`;
+    const row = dom.appendChild(document.createElement("div"));
+    row.className = "plume-fold";
+    row.contentEditable = "false";
+    row.append(button(label, "plume-unfold", () => send(view, getPos, definition, "unfold")));
+  }
+  return {
+    dom,
+    contentDOM,
+    ignoreMutation: (record) => !contentDOM.contains(record.target),
+  };
+}
+
+// The children of a folded container past the ones it shows.
+const FOLD_STYLE = `.plume-folded[data-shown="0"] > .plume-content > *,
+.plume-folded[data-shown="1"] > .plume-content > :nth-child(n + 2),
+.plume-folded[data-shown="2"] > .plume-content > :nth-child(n + 3) { display: none; }`;
+
 function nodeView(
   node: PMNode,
   view: EditorView,
@@ -94,6 +168,9 @@ function nodeView(
     const contentDOM = dom.appendChild(document.createElement("div"));
     return { dom, contentDOM, ignoreMutation: (record) => record.target === box };
   }
+  if (definition?.tier === "container" && (definition.folded || definition.on?.toggle)) {
+    return foldable(node, view, getPos, definition);
+  }
   const dom = element(BLOCK_TAGS[name] ?? (node.isInline ? "span" : "div"), node);
   if (name === "orderedList" && node.attrs.start !== 1)
     dom.setAttribute("start", String(node.attrs.start));
@@ -114,6 +191,12 @@ export function plainViews(
   nodeViews: Record<string, NodeViewConstructor>;
   markViews: Record<string, MarkViewConstructor>;
 } {
+  if (typeof document !== "undefined" && !document.querySelector("style[data-plume-folds]")) {
+    const style = document.createElement("style");
+    style.dataset.plumeFolds = "";
+    style.textContent = FOLD_STYLE;
+    document.head.append(style);
+  }
   const nodeViews: Record<string, NodeViewConstructor> = {};
   for (const [name, type] of Object.entries(schema.nodes)) {
     if (type.spec.toDOM || type.isText || type === schema.topNodeType) continue;

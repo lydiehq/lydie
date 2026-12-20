@@ -483,3 +483,17 @@ aside h2 {
   border: 1px solid var(--line);
   padding: 4px 8px;
 }
+
+/* The plain views' fold button, in the margin as the native views draw it. */
+.ProseMirror [data-type="callout"] {
+  position: relative;
+}
+.plume-fold-toggle {
+  position: absolute;
+  left: -24px;
+  top: 6px;
+  border: none;
+  background: none;
+  padding: 0 4px;
+  color: var(--soft);
+}

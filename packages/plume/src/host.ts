@@ -3,11 +3,12 @@ import type { MarkSpec, NodeSpec } from "prosemirror-model";
 import { Step } from "prosemirror-transform";
 
 import type { DecorationSpec } from "./decorations";
+import { htmlClipboard } from "./html/index";
 import { standardPreset } from "./preset";
 import { standardSchema } from "./schema";
 import { Session } from "./session";
 import type { Preset } from "./session";
-import type { Intent } from "./types";
+import type { Intent, SelectionRange } from "./types";
 
 export type HostConfig = {
   // A schema as data (no toDOM or parseDOM). Without one, `standardSchema`.
@@ -31,7 +32,11 @@ export function createHost(own?: { schema: Schema; preset: Preset }) {
     open(config: string): string {
       const { schema: spec, doc, mac } = JSON.parse(config) as HostConfig;
       const schema = spec ? new Schema(spec) : (own?.schema ?? standardSchema);
-      const preset = !spec && own ? own.preset : standardPreset(schema, { mac });
+      // A host has no DOM: HTML on the pasteboard is read and written by @lydie/plume/html.
+      const preset =
+        !spec && own
+          ? own.preset
+          : { ...standardPreset(schema, { mac }), ...htmlClipboard(schema) };
       const session = new Session({
         ...preset,
         schema,
@@ -76,6 +81,12 @@ export function createHost(own?: { schema: Schema; preset: Preset }) {
       const { doc } = session.state;
       const at = doc.lastChild?.isTextblock ? doc.content.size - 1 : doc.content.size;
       return JSON.stringify(session.transact(session.state.tr.insertText(text, at)));
+    },
+    // What a copy or a cut puts on the pasteboard: `{ text, fragment, html }` (`html` when the
+    // preset writes HTML). `range` is a SelectionRange's JSON; without it, the selection.
+    copy(id: number, range?: string): string {
+      const parsed = range ? (JSON.parse(range) as SelectionRange) : undefined;
+      return JSON.stringify(get(id).copy(parsed));
     },
     close(id: number) {
       sessions.delete(id);

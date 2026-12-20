@@ -545,7 +545,7 @@ export class DomView {
       : box.bottom - caret.bottom < caret.height * 0.75;
   }
 
-  // The keys "Keys an adapter sends" in AGENTS.md lists; the rest stay native.
+  // The keys "Keys an adapter sends" in README.md lists; the rest stay native.
   private sends(name: string, key: string): boolean {
     if (this.wholeSelected || name === "Escape") return true;
     const range = this.selection;

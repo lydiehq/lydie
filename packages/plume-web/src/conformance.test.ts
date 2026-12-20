@@ -18,7 +18,7 @@ import { plainViews } from "./views";
 // The scripts are @lydie/plume's conformance recordings (packages/plume/conformance), the ones
 // every adapter replays. Each runs through a Plume Session and through prosemirror-view with the
 // same preset; after every step both hold the same document, selection and toolbar state. A
-// script with a step prosemirror-view has no part in (a tap on a container, blocks picked by
+// script with a step prosemirror-view has no part in (the phone's cell sheet, blocks picked by
 // their handles, HTML, which the browser parses here) is left to the adapters. `differs` says
 // why the two may not agree yet; such a script must still differ.
 type Json = Record<string, unknown>;
@@ -84,6 +84,19 @@ function stepsOf(script: Recorded): Step[] | null {
             : { select: at(intent.anchor as Json), to: at(intent.head as Json) };
         case "paste":
           return intent.html === undefined ? { paste: intent.text as string } : null;
+        case "event": {
+          // The taps plainViews draws a button for.
+          if (intent.name !== "unfold" && intent.name !== "toggle") return null;
+          const target = intent.key as string;
+          const at = keys.indexOf(target);
+          if (at >= 0) return { event: intent.name, at };
+          for (const [index, key] of keys.entries()) {
+            const containers = (held.get(key)!.containers as Json[]).map((c) => c.key);
+            const container = containers.indexOf(target);
+            if (container >= 0) return { event: intent.name, at: index, container };
+          }
+          return null;
+        }
         default:
           return null;
       }
@@ -160,12 +173,10 @@ for (const script of RECORDED) {
 }
 
 // Which recordings only adapters replay, so a change in that list is seen.
-test("the recordings left to the adapters are the ones with taps, handles or HTML", () => {
+test("the recordings left to the adapters are the ones with a cell sheet, handles or HTML", () => {
   expect(LEFT_TO_ADAPTERS.sort()).toEqual([
     "HTML pasted: a Google Docs line into a paragraph, a list after it",
-    "a closed callout shows a fold row, tapping it unfolds, the marker folds again",
     "a table as one object, a cell edited through editCell",
-    "a task's checkbox tapped ticks it, tapped again clears it",
     "blocks selected by their handles, and typing over them",
   ]);
 });

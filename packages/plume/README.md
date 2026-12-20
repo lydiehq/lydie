@@ -72,6 +72,70 @@ host.close(opened.id);
 ```
 
 An app with its own schema builds its own bundle and passes `{ schema, preset }` to `createHost`.
+Besides `open`, `dispatch`, `snapshot` and `close`, a host has `decorate(id, group, json)`,
+`transact(id, steps)` (ProseMirror steps from elsewhere), `changes(id)` (what to save) and
+`copy(id, range?)` (`{ text, fragment, html }` for the pasteboard). Each Update's `requests` is for
+the host to act on.
+
+## Writing an adapter
+
+An adapter draws `Block`s (`src/types.ts`) in a native text view and sends `Intent`s. Everything
+it receives is plain JSON; offsets are UTF-16 code units inside one block. The conformance
+recordings (`conformance/README.md`) are the test an adapter passes; `native/ios/README.md` is
+what the iOS adapter learned on the way.
+
+**Typing stays native.** Inside one text block the view changes its own text and sends an `edit`
+with `applied: true`; the engine answers with no patch when the view shows what it would.
+`editNatively(block, from, to, text, marks?)` is what the view must hold afterwards: inserted
+text takes the formatting of the character before it, except text typed where the view just
+deleted text (an `edit` with empty `text`, the caret not moved since), which takes the deleted
+text's marks. Across blocks, or with blocks or cells selected, the view sends `edit` with
+`applied: false` and waits for the patches.
+
+**Keys an adapter sends.** Native caret movement stays the default; these go to the engine as
+`key` intents, and when the answer is `handled: false` the view moves natively:
+
+- Escape.
+- While `selection.blocks` or `selection.cells` is set: every key, and typed text as `edit` with
+  `applied: false`. The view tints the blocks or cells and shows no caret.
+- ArrowDown on a block's last line, ArrowRight at its end: when the next block is a `fold`
+  block, or when this block is code (`code: true`) or a selected object and is the last of its
+  container (the engine adds a line below it).
+- ArrowUp on a block's first line, ArrowLeft at its start: when the previous block is a `fold`
+  block.
+- In a cell (a block with a container whose `style.cell` is set): Tab and Shift-Tab, ArrowUp on
+  the first line and ArrowDown on the last (with or without Shift), Shift-ArrowLeft at the start
+  and Shift-ArrowRight at the end, Return.
+- Return, Shift-Return, Backspace and Delete at a block's edge are the intents `split`,
+  `lineBreak` and `delete`; shortcuts with a modifier, and Tab, are `key`s.
+
+**Selections.** A `SelectionRange` with `blocks: true` covers whole blocks (a block's handle
+sends `select` with `blocks: true`); with `cells: true`, the cells of a grid in the rectangle
+from the anchor's cell to the head's (anchor at the start of its cell, head at the end of its).
+
+**Folds.** A folded container shows its first `shownWhenFolded` children and then one atom block
+of type `"fold"`, a button whose tap is the `event` intent `"unfold"`. A foldable container's
+marker sends `"toggle"`, as a task's checkbox does.
+
+**Grids.** With `tables: "grid"` a table arrives as containers: each block in a cell has the
+table (`style.grid`: `columns`, and `widths` in points or null), the row (`style.row`) and the
+cell (`style.cell`: `row`, `column`, `rowspan`, `colspan`, `header`, `align`, `width`). Lay a
+table's blocks out as a grid, the blocks of each cell stacked in it; they arrive row by row,
+cells left to right. A cell's `column` counts the cells before it in its row: a cell spanning
+rows above pushes it on, which the adapter places (Markdown tables have no row spans). An
+adapter that cannot draw grids opens with `tables: "object"` and edits cells through the
+table's `editCell` event.
+
+**Requests.** `Update.requests` are what only the app can do: `openLink` (Mod-Enter on a wiki
+link) and `host` requests by name (`editLink`, `createSubPage`). One with an `id` waits for the
+command `respond` with `{ id, value }`.
+
+The Rune proof (`native/rune`, a Rust `TextEdit` with the bundle in QuickJS; build it with
+`CARGO_TARGET_DIR=~/Library/Caches/plume-rune-target`, the build is several GB) learned: Rune
+reports that the text changed, not what changed, so the adapter keeps the text it last agreed on
+and reads the edit from the difference; only keys can be taken before Rune acts
+(`on_input_key`), so typed and input-method text is reported after; offsets are UTF-8 bytes
+there and UTF-16 here.
 
 ## What exists
 
@@ -92,8 +156,8 @@ An app with its own schema builds its own bundle and passes `{ schema, preset }`
 
 ## What does not exist yet
 
-- Finished adapters. iOS and Rune are proofs and Android has none. Neither proof draws tables as
-  grids yet, and the bundle for native hosts does not include the HTML reader.
+- Finished adapters. iOS and Rune are proofs and Android has none. Rune draws neither grids nor
+  checkboxes, callouts or deep nesting.
 - Opening a long document in steps. It is parsed and built whole before anything shows: on a
   phone without a JIT that is most of the time to open it.
 - Saving in time proportional to the change alone. With `changes()` a save no longer converts
@@ -115,4 +179,4 @@ From `packages/plume`:
 - `bun run conformance`: records the conformance scripts into `conformance/*.json`, which every
   adapter replays (`conformance/README.md`); `bun demo/replay.ts` replays them through the demo.
 
-`AGENTS.md` has the rules the code follows and what an adapter must do.
+`AGENTS.md` has the rules the code follows; `DESIGN-nested.md` why tables are grids of blocks.

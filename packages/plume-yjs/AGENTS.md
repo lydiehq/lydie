@@ -7,56 +7,48 @@ web editor (TipTap through `@tiptap/y-tiptap`), live. No view, no DOM, no Node. 
 
 `@lydie/plume`, `yjs`, `lib0`, `prosemirror-model`, `-state`, `-transform`. Never
 `prosemirror-view` or TipTap at runtime. `@tiptap/y-tiptap`, `y-protocols` and `@lydie/markdown`
-are for tests.
+in tests only.
 
 ## Rules
 
 - The Yjs layout is y-prosemirror's, by its own code: `src/y-tiptap` is the view-free part of
   `@tiptap/y-tiptap`, vendored because its only entry point loads `prosemirror-view`. Do not
   rewrite it; update it from upstream (`src/y-tiptap/README.md`).
-- The binding does what y-prosemirror's sync, undo and cursor plugins do, step for step, minus
-  snapshots. Where it differs, it says why (the position conversions it skips: each walks the
-  fragment from the start).
+- The binding does what y-prosemirror's sync, undo and cursor plugins do, minus snapshots; where
+  it differs it says why.
 - A remote change is one `session.transact` that keeps unchanged nodes as the same objects, so
-  Plume keeps their blocks. It is marked so it is neither written back nor added to undo.
-- Only the top-level children a change touched are converted, both ways. A local transaction
-  that changed one top-level child in place (found by node identity, not step maps) updates only
-  that child's Yjs element; a remote one rebuilds only the top-level elements its events are in,
-  and replaces their content in place. Anything else (top-level children added, removed or
-  moved) takes y-prosemirror's whole-fragment path. Position conversions (`src/positions.ts`)
-  run y-tiptap's walks inside the top-level child and take where it starts from the document.
-  `exhaustive: true` turns all of this off, for comparing.
-- The binding writes from its plugin's state `apply`, as a view-free binding must: code that
-  looks ahead at a state with changes (a command checking what would happen) builds it without
-  plugins (`stateAfter` in Plume), or the binding would write that state to Yjs.
-- Undo is a `Y.UndoManager` tracking only this binding's writes; the session runs with
-  `history: false` and the binding's `undo` (`canUndo`, `canRedo` for `Update.format`). An input
-  rule's transaction (meta `INPUT_RULE`) starts a new undo step, as TipTap's Collaboration
-  extension does.
+  Plume keeps their blocks. It is neither written back nor added to undo.
+- Only the top-level children a change touched are converted, both ways: a local transaction
+  that changed top-level children in place (found by node identity) updates only their
+  elements, a remote one rebuilds only the top-level elements its events are in. Anything else
+  takes y-prosemirror's whole-fragment path. `exhaustive: true` turns the fast paths off, for
+  comparing.
+- The binding writes Yjs from its plugin's state `apply`: code that looks ahead at a state
+  builds it without plugins (Plume's `stateAfter`), or that state would be written.
+- Undo is a `Y.UndoManager` over this binding's writes; the session runs with `history: false`
+  and the binding's `undo`. An input rule's transaction starts a new undo step, as TipTap's
+  Collaboration does.
 
 ## Public API (`src/index.ts`)
 
 - `collaborate(config, fragment, options?)`: a `Session` over the fragment with the binding's
-  plugin, undo and redo; returns `{ session, binding }`. `options.carets` draws the other people
-  in the session (`showCarets`).
-- `new YBinding(fragment, { awareness?, user?, protectedNodes?, exhaustive? })`, for a host that builds the
-  session itself: `initialDoc(schema)`, `plugin`, `commands` (`undo`, `redo`), `keymap`, then
-  `attach(session)`. `destroy()`.
-- Presence, in the web's awareness fields (`user`; `cursor` with `anchor`/`head` relative
-  positions; `lastSelection`): the local selection is published once per intent
-  (`session.afterDispatch`) and after each change from elsewhere, while `setFocused(true)` (the
-  default). `carets()` lists other clients as `{ clientId, user, anchor,
-head }` in ProseMirror positions; `onCarets(listener)` says when to read them again. `showCarets()` keeps the session's decoration
-  group "presence" in step with them: a "caret" at each head and a "selection" over each range,
-  `attrs` `{ clientId, name, color }`; it returns a function that stops and clears them.
+  plugin, undo and redo; `{ session, binding }`. `options.carets` draws the other people.
+- `new YBinding(fragment, { awareness?, user?, protectedNodes?, exhaustive? })`, for a host that
+  builds the session itself: `initialDoc(schema)`, `plugin`, `commands`, `keymap`,
+  `attach(session)`, `destroy()`.
+- Presence in the web's awareness fields (`user`, `cursor`): the local selection is published
+  once per intent and after changes from elsewhere while focused (`setFocused`). `carets()` and
+  `onCarets(listener)` give the others; `showCarets()` keeps the session's decoration group
+  "presence" in step (a "caret" at each head, a "selection" over each range, `attrs`
+  `{ clientId, name, color }`) and returns a function that stops it.
 
 ## Tests
 
 `src/binding.test.ts` runs the binding against y-tiptap's real sync and undo plugins on a second
-Y.Doc (`test/tiptap.ts`: an object with the parts of an EditorView they use, no DOM), over the
-Markdown fixtures, and keeps Plume's reference view (`@lydie/plume/testing`) in step. A second Plume session with `exhaustive: true`, driven by the same edits, must leave the same Yjs document as the fast paths.
+Y.Doc (`test/tiptap.ts`, no DOM), over @lydie/markdown's fixtures, with Plume's reference view in
+step; an `exhaustive` session driven by the same edits must leave the same Yjs document.
 
 ## Not built yet
 
-Snapshots and version history, invalid-content reporting (content the schema rejects is deleted,
-as y-prosemirror does without `onInvalidContent`). Opening a document converts every element (about 115 ms for 5,000 paragraphs without a JIT).
+Snapshots and version history; reporting invalid content (content the schema rejects is
+deleted, as y-prosemirror does without `onInvalidContent`). Opening converts every element.
