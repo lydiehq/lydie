@@ -76,7 +76,7 @@ version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
 - `checks`: `bun install --frozen-lockfile`, then format:check, typecheck, test,
   check:boundaries, check:private (no tracked file names the hosted core or a real home folder;
   `scripts/check-private.ts`) and check:generated (`generate --check` in `@lydie/sdk`),
-  then lint and the lint rule tests on Bun canary (see "Lint").
+  then lint and the lint rule tests (see "Lint").
   A pull request runs only the tests its change can reach (`scripts/test-affected.ts`: the
   packages it touches and everything depending on them; a change outside the packages runs all);
   `main` runs all of them, so a test the selection missed still fails within a merge.
@@ -208,9 +208,6 @@ plugin); formatting is `[fmt]` there. No lint or format packages are installed.
   files, `bun run lint --changed` the ones that differ from `main`.
 - `bun run lint:types`: also the rules that need types, which type checks the repo first. `bun run check`
   and CI run this one.
-
-`bun lint` is only in Bun's canary builds until a release ships it, so lint needs
-`bun upgrade --canary`; everything else runs on the pinned release too.
 
 ## Contributing
 

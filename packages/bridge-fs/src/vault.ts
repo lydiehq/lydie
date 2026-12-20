@@ -58,6 +58,8 @@ export type OpenVaultOptions = {
   // file writes, open documents and rescans wait for the index (the bridge's queue). A folder
   // opened for the first time while empty is indexed before resolving either way.
   indexInBackground?: boolean;
+  // With `indexInBackground`: indexing starts once this settles.
+  indexAfter?: Promise<unknown>;
   // Starts a thread that extracts Markdown while many files are indexed (a first open). Default:
   // `extract-worker.ts` itself, which runs under Bun; a bundled app passes its build of
   // `@lydie/bridge-fs/extract-worker`. null: extract in this thread. Without a working thread the
@@ -150,5 +152,6 @@ export async function openVault(options: OpenVaultOptions): Promise<Vault> {
     gettingStarted: options.gettingStarted ? "folder" : false,
     ...(options.exports ? { exports: options.exports } : {}),
     ...(options.indexInBackground ? { indexInBackground: true } : {}),
+    ...(options.indexAfter ? { indexAfter: options.indexAfter } : {}),
   });
 }

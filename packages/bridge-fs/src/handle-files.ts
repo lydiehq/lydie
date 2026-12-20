@@ -74,6 +74,12 @@ export function handleVaultFiles(root: DirectoryHandle): VaultFiles {
     for (const listener of listeners) listener([change]);
   };
 
+  // The file handles of the folders listed last, for the `stat` of each file that follows a
+  // listing (a scan): one call per file instead of a walk down from the root. A handle names a
+  // path, so one that outlived its file fails and the walk answers.
+  const listed = new Map<string, FileHandle>();
+  const LISTED_MAX = 50_000;
+
   async function dirAt(names: string[]): Promise<DirectoryHandle | null> {
     let dir = root;
     for (const name of names) {
@@ -164,7 +170,15 @@ export function handleVaultFiles(root: DirectoryHandle): VaultFiles {
 
   return {
     async stat(path): Promise<VaultStat | null> {
-      const entry = await entryAt(namesOf(path));
+      const names = namesOf(path);
+      const key = names.join("/");
+      const known = listed.get(key);
+      if (known) {
+        listed.delete(key);
+        const file = await known.getFile().catch(() => null);
+        if (file) return { kind: "file", mtime: file.lastModified, size: file.size };
+      }
+      const entry = await entryAt(names);
       if (!entry) return null;
       if (entry.kind === "dir") return { kind: "dir", mtime: 0, size: 0 };
       const file = await entry.handle.getFile();
@@ -172,11 +186,14 @@ export function handleVaultFiles(root: DirectoryHandle): VaultFiles {
     },
 
     async list(dir) {
-      const handle = await dirAt(namesOf(dir));
+      const names = namesOf(dir);
+      const handle = await dirAt(names);
       if (!handle) return null;
       const out: VaultDirEntry[] = [];
+      if (listed.size > LISTED_MAX) listed.clear();
       for await (const [name, child] of handle.entries()) {
         out.push({ name, kind: child.kind === "file" ? "file" : "dir" });
+        if (child.kind === "file") listed.set([...names, name].join("/"), child);
       }
       return out;
     },

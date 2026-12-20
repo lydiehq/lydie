@@ -20,7 +20,10 @@ composition root.
   database, SQLite WASM on OPFS through `openWebStore` (PowerSync's worker), is only the index
   (`lydie-folder-<id>.db`); snapshots live beside the folder (`workspaces/<id>.versions/`). The
   backend is `createLocalBackend` over the vault, as the desktop's main process makes it
-  (`src/compose-browser.ts`, `src/local-folder.ts`). The two compositions are separate chunks,
+  (`src/compose-browser.ts`, `src/local-folder.ts`). A folder opened before is indexed in the
+  background (`indexInBackground`): the app shows what the index holds at once, and writes wait for
+  `vault.indexed` (`src/after-index.ts`). The index starts once the first screen has read its data
+  (`firstScreenRead`): it shares the one database connection with the app's queries. The two compositions are separate chunks,
   chosen by a dynamic import, so a desktop window never loads the bridge, database and runtime.
   The workspace id is minted on first run (`localStorage` `lydie:local-workspace`, `folder: true`);
   the empty folder gets the Getting started page (`gettingStarted: "browser"`), which the window

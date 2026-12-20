@@ -81,6 +81,8 @@ export type VaultSetup = {
   gettingStarted?: GettingStartedMode | false;
   exports?: Exports;
   indexInBackground?: boolean;
+  // With `indexInBackground`: indexing starts once this settles (the host's first screen is up).
+  indexAfter?: Promise<unknown>;
 };
 
 const NOT_INDEXED: IndexReport = {
@@ -317,7 +319,10 @@ export async function openVaultWith(setup: VaultSetup): Promise<Vault> {
   let closing = false;
   // The index, then version history and the Getting started page, which need it.
   async function finishOpening(): Promise<IndexReport> {
-    const done = await bridge.open({ watch: setup.watch !== false });
+    const done = await bridge.open({
+      watch: setup.watch !== false,
+      ...(setup.indexInBackground && setup.indexAfter ? { after: setup.indexAfter } : {}),
+    });
     index = done;
     if (closing) return done;
     try {
