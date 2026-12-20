@@ -1,5 +1,4 @@
-import { InputRule, mergeAttributes, Node } from "@tiptap/core";
-import { findWrapping } from "@tiptap/pm/transform";
+import { mergeAttributes, Node } from "@tiptap/core";
 
 // Obsidian callout: `> [!kind]± title`. `fold` is null for a plain callout, "open" for `+` and
 // "closed" for `-`.
@@ -90,38 +89,5 @@ export const Callout = Node.create({
         ({ commands }) =>
           commands.lift(this.name),
     };
-  },
-
-  addInputRules() {
-    const type = this.type;
-    return [
-      // `[!note] ` at the start of a block. Inside a blockquote (the Markdown way of typing it,
-      // `> [!note] `) the blockquote itself becomes the callout.
-      new InputRule({
-        find: /^\[!([\w-]+)\]([+-])?\s$/,
-        handler: ({ state, range, match }) => {
-          const attrs: CalloutAttrs = {
-            kind: (match[1] ?? "note").toLowerCase(),
-            title: null,
-            fold: parseFold(match[2]),
-          };
-          const { tr } = state;
-          const $from = state.doc.resolve(range.from);
-          tr.delete(range.from, range.to);
-
-          for (let depth = $from.depth - 1; depth > 0; depth--) {
-            if ($from.node(depth).type.name === "blockquote") {
-              tr.setNodeMarkup($from.before(depth), type, attrs);
-              return;
-            }
-          }
-
-          const blockRange = tr.doc.resolve(range.from).blockRange();
-          const wrapping = blockRange && findWrapping(blockRange, type, attrs);
-          if (!blockRange || !wrapping) return null;
-          tr.wrap(blockRange, wrapping);
-        },
-      }),
-    ];
   },
 });

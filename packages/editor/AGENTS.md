@@ -5,7 +5,8 @@ Licence: MIT.
 
 ## May depend on
 
-`@lydie/markdown`. `client/scripts/check-boundaries.ts` is authoritative and runs in CI. Not
+`@lydie/markdown`, `@lydie/plume` and `@lydie/plume-web` (the shared editing behaviour, see
+"Plume" below). `client/scripts/check-boundaries.ts` is authoritative and runs in CI. Not
 `@lydie/ui`: menus and toolbars are render slots the host fills with `@lydie/ui` components.
 
 ## Rules
@@ -150,12 +151,12 @@ Headless:
   edge (toggles included) Backspace and Delete join text to the line shown beside it, never two
   callouts into one or text into a closed toggle's hidden blocks: an empty line after a callout
   goes, a line after one joins its last visible line, the first line of a callout or quote after
-  one is lifted out, Delete before a toggle unwraps it (`callout-edges.ts`, in place of
+  one is lifted out, Delete before a toggle unwraps it (Plume's preset, in place of
   ProseMirror's joinBackward/joinForward, which join the callout with the next one); Tab on blocks right
   after a toggle moves them into it, at the end, and opens it (a toggle nests; a list's first item
   goes in a list of its kind, joining one the toggle ends with; a later item still nests under the
   item above), Shift-Tab on blocks under a toggle's line moves them to just after it
-  (`toggle-indent.ts`; the caret, a selection of sibling blocks or a selected block, anywhere in the
+  (Plume's preset; the caret, a selection of sibling blocks or a selected block, anywhere in the
   line; not in code, math or tables, never a row of columns); ArrowDown/Right at
   the end of a closed toggle's line skip its hidden blocks, and a caret that lands in them (arrowing
   up, closing the toggle it is in) goes to the end of the line. A new toggle with nothing under its
@@ -342,6 +343,22 @@ query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
   classes) after its input; the input lies on the mark, invisible, and `editor-content.css`
   draws the mark from `:checked`.
 
+## Plume
+
+The typing rules and most keys are not TipTap's: they are `@lydie/plume`'s `lydiePreset`, the
+same definitions the phone's native editor runs, installed by `@lydie/plume-web`
+(`extensions/plume.ts`; what moved and what did not is in `MIGRATION.md`). `toPlume` takes the
+rules, bindings and commands that moved out of TipTap's extensions; the key routers
+(`PlumeSimpleKeys`, `PlumeNotionKeys`, `PlumeBlockKeys`, `PlumeDeleteKey`, `PlumeRuleKeys`) hand
+a key to the preset at the place in TipTap's order the bindings they replace had, so menus,
+block selection and tables still get keys first. `editorPreset(schema)` adapts the preset to
+this schema (folds are "open"/"closed" here; rules do not fire in inline code).
+`plumeCommand(name, args)` is a preset command as a TipTap command (`toggleBold`, `undo`,
+`turnIntoText`, `toggleFoldableCallout`, `toggleAllCallouts` are these). `editorFormat(editor)`
+is the preset's format state (marks, block, containers, tracked commands), read once per state;
+`markActions` and the H4/H5 actions read it. A change to a moved behaviour goes in
+`@lydie/plume`, never back into a TipTap extension here.
+
 ## Input rules and shortcuts
 
 TipTap defaults as in v1 (`#`, `-`, `1.`, `[ ]`, `>`, ` ``` `, `---`, `**`, `*`, `~~`, `` ` ``,
@@ -450,7 +467,9 @@ toggle's, list item's, to-do's or quote's line, through `view.pasteHTML`, which 
 props), `extensions/indent-handler.test.ts` (Tab and
 Shift-Tab on a selected block of every kind never remove it), `extensions/toggle-indent.test.ts` (Tab into
 and Shift-Tab out of toggles, Notion's Enter-Backspace-Tab flow), `extensions/callout-edges.test.ts`
-(Backspace and Delete across a callout's edge), `react/LydieEditor.test.tsx` (mount, update,
+(Backspace and Delete across a callout's edge), `extensions/plume.test.ts` (what the editor adds
+around Plume's preset, and each known difference from the TipTap code it replaced, as
+`it.failing` asserting what TipTap did), `react/LydieEditor.test.tsx` (mount, update,
 controlled content, editable, Yjs, the drag handle on an editor useEditor destroyed before its
 effects ran (LYD-651), the drag handle after a drop and which block it is on, with
 stubbed block boxes and `posAtCoords`, its `+`), `react/block-handle.test.ts` (headless: what the

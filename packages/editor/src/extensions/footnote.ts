@@ -1,6 +1,4 @@
-import { mergeAttributes, Node, wrappingInputRule } from "@tiptap/core";
-
-import { inlineAtomInputRule } from "./input-rules";
+import { mergeAttributes, Node } from "@tiptap/core";
 
 // `[^label]` in text and `[^label]: …` definitions. Both carry the label as written, so numbering
 // and ordering stay whatever the Markdown source says.
@@ -53,17 +51,6 @@ export const FootnoteReference = Node.create({
           commands.insertContent({ type: this.name, attrs: { label } }),
     };
   },
-
-  addInputRules() {
-    return [
-      inlineAtomInputRule({
-        // Not at the start of a block, where `[^1]: ` begins a definition.
-        find: /(?<=.)\[\^([^\]\s]+)\]$/,
-        type: this.type,
-        getAttributes: (match) => ({ label: match[1] ?? "" }),
-      }),
-    ];
-  },
 });
 
 export const FootnoteDefinition = Node.create({
@@ -86,16 +73,6 @@ export const FootnoteDefinition = Node.create({
       "div",
       mergeAttributes(HTMLAttributes, { "data-type": "footnote-definition" }),
       ["div", 0],
-    ];
-  },
-
-  addInputRules() {
-    return [
-      wrappingInputRule({
-        find: /^\[\^([^\]\s]+)\]:\s$/,
-        type: this.type,
-        getAttributes: (match) => ({ label: match[1] ?? "" }),
-      }),
     ];
   },
 });

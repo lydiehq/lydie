@@ -1,14 +1,7 @@
 // Notion's editor shortcuts (notion.com/help/keyboard-shortcuts), mapped onto the Markdown schema.
 // No new nodes or attributes: a Notion toggle is a callout of kind "toggle" (toggle.ts), a page
 // block a wiki link.
-import {
-  Extension,
-  getTextBetween,
-  getTextSerializersFromSchema,
-  isMacOS,
-  markInputRule,
-  wrappingInputRule,
-} from "@tiptap/core";
+import { Extension, getTextBetween, getTextSerializersFromSchema } from "@tiptap/core";
 import type { Editor } from "@tiptap/core";
 import { Fragment } from "@tiptap/pm/model";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
@@ -17,9 +10,8 @@ import type { EditorState, Selection } from "@tiptap/pm/state";
 import { CellSelection } from "@tiptap/pm/tables";
 
 import { BlockSelection } from "./block-selection";
-import type { CalloutAttrs } from "./callout";
+import { plumeCommand } from "./plume";
 import { wholeTable } from "./table-tools";
-import { isToggle } from "./turn-into";
 import type { WikiLinkAttrs } from "./wiki-link";
 import { insertSubPageLink, linkContent, trackPosition } from "./wiki-link-suggestion";
 import type { CreateSubPage } from "./wiki-link-suggestion";
@@ -170,53 +162,9 @@ export const NotionShortcuts = Extension.create<NotionShortcutsOptions>({
 
   addCommands() {
     return {
-      turnIntoText:
-        () =>
-        ({ state, commands }) => {
-          // One lift per nesting level (the commands share this transaction).
-          for (let depth = state.selection.$from.depth; depth > 0; depth--) {
-            if (!commands.liftListItem("taskItem") && !commands.liftListItem("listItem")) break;
-          }
-          return commands.setParagraph();
-        },
-
-      toggleFoldableCallout:
-        () =>
-        ({ state, tr, dispatch, commands }) => {
-          const { $from } = state.selection;
-          for (let depth = $from.depth; depth > 0; depth--) {
-            const node = $from.node(depth);
-            if (node.type.name !== "callout" || (node.attrs as CalloutAttrs).fold === null)
-              continue;
-            if (!isToggle(node)) return commands.lift("callout");
-            // A toggle's blocks stay where they are, no longer in it.
-            if (dispatch) {
-              const pos = $from.before(depth);
-              tr.replaceWith(pos, pos + node.nodeSize, node.content);
-            }
-            return true;
-          }
-          return commands.turnInto("toggle");
-        },
-
-      toggleAllCallouts:
-        () =>
-        ({ state, tr, dispatch }) => {
-          const callouts: { pos: number; node: ProseMirrorNode }[] = [];
-          state.doc.descendants((node, pos) => {
-            if (node.type.name === "callout" && node.attrs.fold !== null) {
-              callouts.push({ pos, node });
-            }
-          });
-          if (callouts.length === 0) return false;
-          const fold = callouts.some(({ node }) => node.attrs.fold === "open") ? "closed" : "open";
-          if (dispatch) {
-            for (const { pos, node } of callouts) {
-              tr.setNodeMarkup(pos, undefined, { ...node.attrs, fold });
-            }
-          }
-          return true;
-        },
+      turnIntoText: () => plumeCommand("turnIntoText"),
+      toggleFoldableCallout: () => plumeCommand("toggleFoldableCallout"),
+      toggleAllCallouts: () => plumeCommand("toggleAllCallouts"),
 
       duplicateBlock:
         () =>
@@ -331,39 +279,18 @@ export const NotionShortcuts = Extension.create<NotionShortcutsOptions>({
     };
   },
 
+  // Notion's other keys (block types by digit, Mod-Alt-t, Mod-a) are Plume's preset's
+  // (plume.ts, PlumeNotionKeys).
   addKeyboardShortcuts() {
     const editor = this.editor;
     const createSubPage = this.options.createSubPage;
-    // Notion's block types by digit. 4…6 replace TipTap's H4…H6 (still typed as `####` etc.).
-    const blockTypes: Record<number, () => boolean> = {
-      0: () => editor.commands.turnIntoText(),
-      1: () => editor.commands.toggleHeading({ level: 1 }),
-      2: () => editor.commands.toggleHeading({ level: 2 }),
-      3: () => editor.commands.toggleHeading({ level: 3 }),
-      4: () => editor.commands.toggleTaskList() || true,
-      5: () => editor.commands.toggleBulletList() || true,
-      6: () => editor.commands.toggleOrderedList() || true,
-      7: () => editor.commands.toggleFoldableCallout(),
-      8: () => editor.commands.toggleCodeBlock(),
-      9: () => {
+    return {
+      "Mod-Alt-9": () => {
         if (!createSubPage || !canTurnIntoPage(editor.state)) return false;
         // The host reports a page it could not create.
         void turnIntoPage(editor, createSubPage).catch(() => {});
         return true;
       },
-    };
-    const bindings: Record<string, () => boolean> = {};
-    for (const [digit, run] of Object.entries(blockTypes)) bindings[`Mod-Alt-${digit}`] = run;
-    // Windows and Linux: Notion's Ctrl+Shift+digit (Ctrl+Alt is AltGr on many layouts). 7…9 stay
-    // TipTap's (and Google Docs') ordered, bullet and task list; macOS keeps Cmd+Shift+3…5 for
-    // screenshots, so it has only the Mod-Alt set.
-    if (!isMacOS()) {
-      for (const digit of [0, 1, 2, 3, 4, 5, 6])
-        bindings[`Mod-Shift-${digit}`] = blockTypes[digit]!;
-    }
-
-    return {
-      ...bindings,
       // Notion has no hard break on Mod-Enter (Shift-Enter still is one), so it is always ours.
       "Mod-Enter": () => {
         editor.commands.activateBlock();
@@ -372,30 +299,7 @@ export const NotionShortcuts = Extension.create<NotionShortcutsOptions>({
       "Mod-d": () => editor.commands.duplicateBlock(),
       "Mod-Shift-ArrowUp": () => editor.commands.moveBlock("up"),
       "Mod-Shift-ArrowDown": () => editor.commands.moveBlock("down"),
-      "Mod-Alt-t": () => editor.commands.toggleAllCallouts(),
-      // First press: the block's text; second press (or an empty block): the whole document.
-      "Mod-a": () => {
-        const { selection } = editor.state;
-        const { $from, $to } = selection;
-        if (selection instanceof NodeSelection) return false;
-        if (!$from.sameParent($to) || !$from.parent.isTextblock) return false;
-        const start = $from.start();
-        const end = $from.end();
-        if (start === end || (selection.from === start && selection.to === end)) return false;
-        return editor.commands.setTextSelection({ from: start, to: end });
-      },
     };
-  },
-
-  addInputRules() {
-    const { nodes, marks } = this.editor.schema;
-    return [
-      // Notion's `"` quote, besides Markdown's `>`.
-      wrappingInputRule({ find: /^\s*["“]\s$/, type: nodes.blockquote! }),
-      // Notion's single tildes; `~~s~~` stays TipTap's. No space just inside the tildes, and only
-      // after a space or the block start, so the double form is never cut short.
-      markInputRule({ find: /(?:^|\s)(~(?![\s~])([^~]+)(?<!\s)~)$/, type: marks.strike! }),
-    ];
   },
 });
 

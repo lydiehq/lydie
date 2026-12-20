@@ -20,6 +20,8 @@
   "dependencies": {
     "@floating-ui/dom": "^1.8.0",
     "@lydie/markdown": "workspace:*",
+    "@lydie/plume": "workspace:*",
+    "@lydie/plume-web": "workspace:*",
     "@tiptap/core": "catalog:",
     "@tiptap/extension-code": "3.35.2",
     "@tiptap/extension-code-block": "3.35.2",

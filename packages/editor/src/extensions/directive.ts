@@ -1,4 +1,4 @@
-import { mergeAttributes, Node, wrappingInputRule } from "@tiptap/core";
+import { mergeAttributes, Node } from "@tiptap/core";
 
 // A `:::name{key=val}` container directive: Lydie-only blocks that degrade to readable text in
 // other Markdown tools. `attrs` holds the `{…}` attributes as strings.
@@ -80,15 +80,5 @@ export const Directive = Node.create({
         ({ commands }) =>
           commands.wrapIn(this.name, { attrs: {}, ...attrs }),
     };
-  },
-
-  addInputRules() {
-    return [
-      wrappingInputRule({
-        find: /^:::([\w-]+)\s$/,
-        type: this.type,
-        getAttributes: (match) => ({ name: match[1] ?? "", attrs: {} }),
-      }),
-    ];
   },
 });

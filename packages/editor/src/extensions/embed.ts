@@ -1,6 +1,5 @@
 import { mergeAttributes, Node } from "@tiptap/core";
 
-import { blockAtomInputRule } from "./input-rules";
 import { parseWikiLink, stringAttr } from "./wiki-link";
 import type { WikiLinkAttrs } from "./wiki-link";
 
@@ -76,15 +75,5 @@ export const Embed = Node.create({
                 : attrs,
           }),
     };
-  },
-
-  addInputRules() {
-    return [
-      blockAtomInputRule({
-        find: /^!\[\[([^[\]]+)\]\]$/,
-        type: this.type,
-        getAttributes: (match) => parseWikiLink((match[1] ?? "").trim()),
-      }),
-    ];
   },
 });

@@ -55,6 +55,7 @@ export type { KeyboardShortcutsOptions } from "./extensions/keyboard-shortcuts";
 export { MathBlock, MathInline } from "./extensions/math";
 export { blockRangeOf, EscapeSelectsBlock, NotionShortcuts } from "./extensions/notion-shortcuts";
 export type { NotionShortcutsOptions } from "./extensions/notion-shortcuts";
+export { editorFormat, editorPreset, Plume, plumeCommand } from "./extensions/plume";
 export { RawBlock, RawInline } from "./extensions/raw";
 export { Toggle } from "./extensions/toggle";
 export { startUndoStep } from "./extensions/undo-step";

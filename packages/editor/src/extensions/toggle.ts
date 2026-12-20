@@ -1,16 +1,14 @@
 // Notion's toggles on the Markdown schema: a callout of kind "toggle" whose first block is its
-// line (`> [!toggle]-` in Markdown; a heading there makes a toggle heading). This adds Notion's
-// keys around them and `turnInto`, and keeps the caret out of a closed toggle's hidden blocks.
+// line (`> [!toggle]-` in Markdown; a heading there makes a toggle heading). This adds `turnInto`,
+// the arrow keys past a closed toggle, and keeps the caret out of its hidden blocks. Enter,
+// Backspace, Delete and Tab around toggles are Plume's preset's (plume.ts).
 import { Extension } from "@tiptap/core";
-import { Fragment } from "@tiptap/pm/model";
-import type { Node as ProseMirrorNode, ResolvedPos, Schema } from "@tiptap/pm/model";
+import type { Node as ProseMirrorNode, ResolvedPos } from "@tiptap/pm/model";
 import { Plugin, PluginKey, Selection, TextSelection } from "@tiptap/pm/state";
-import type { EditorState, Transaction } from "@tiptap/pm/state";
+import type { EditorState } from "@tiptap/pm/state";
 
 import type { CalloutAttrs } from "./callout";
-import { backspaceAfterCallout, deleteAtCalloutEdge } from "./callout-edges";
-import { indentIntoToggle, outdentFromToggle } from "./toggle-indent";
-import { canTurnRangeInto, isToggle, TOGGLE_KIND, turnInto, turnIntoTargets } from "./turn-into";
+import { canTurnRangeInto, isToggle, turnInto, turnIntoTargets } from "./turn-into";
 import type { TurnIntoType } from "./turn-into";
 
 declare module "@tiptap/core" {
@@ -60,70 +58,6 @@ function after(state: EditorState, toggle: { node: ProseMirrorNode; pos: number 
   return Selection.findFrom(state.doc.resolve(end), 1, true);
 }
 
-// What Enter leaves beside a toggle: another toggle, or a paragraph beside a toggle heading.
-function sibling(schema: Schema, line: ProseMirrorNode, content: Fragment): ProseMirrorNode {
-  const paragraph = schema.nodes.paragraph!.create(null, content);
-  return line.type.name === "heading"
-    ? paragraph
-    : schema.nodes.callout!.create({ kind: TOGGLE_KIND, title: null, fold: "closed" }, [paragraph]);
-}
-
-// Enter in a toggle's line, as Notion: an empty toggle becomes text; at the start of the line the
-// whole toggle moves down below an empty toggle (a toggle heading below an empty paragraph);
-// otherwise a closed toggle starts the next toggle (or, after a toggle heading, a paragraph) with
-// the text after the caret, and an open one carries on inside (the default split).
-function enter(state: EditorState): Transaction | null {
-  const { selection, schema } = state;
-  if (!selection.empty) return null;
-  const { $from } = selection;
-  if ($from.parent.type.name === "codeBlock") return null;
-  const toggle = toggleOfLine($from);
-  if (!toggle) return null;
-  const line = $from.parent;
-  if (line.content.size === 0 && toggle.node.childCount === 1) {
-    const tr = state.tr.replaceWith(
-      toggle.pos,
-      toggle.pos + toggle.node.nodeSize,
-      schema.nodes.paragraph!.create(),
-    );
-    return tr.setSelection(TextSelection.create(tr.doc, toggle.pos + 1)).scrollIntoView();
-  }
-  if (line.content.size > 0 && $from.parentOffset === 0) {
-    const empty = sibling(schema, line, Fragment.empty);
-    const $toggle = state.doc.resolve(toggle.pos);
-    const index = $toggle.index();
-    if (!$toggle.parent.canReplaceWith(index, index, empty.type)) return null;
-    const tr = state.tr.insert(toggle.pos, empty);
-    return tr
-      .setSelection(TextSelection.create(tr.doc, $from.pos + empty.nodeSize))
-      .scrollIntoView();
-  }
-  if (!closed(toggle.node)) return null;
-  const rest = line.content.cut($from.parentOffset);
-  const next = sibling(schema, line, rest);
-  const tr = state.tr.delete($from.pos, $from.end());
-  const at = tr.mapping.map(toggle.pos + toggle.node.nodeSize);
-  tr.insert(at, next);
-  // The caret at the start of the new line.
-  const caret = TextSelection.findFrom(tr.doc.resolve(at), 1, true);
-  if (caret) tr.setSelection(TextSelection.create(tr.doc, caret.$from.start()));
-  return tr.scrollIntoView();
-}
-
-// Backspace at the start of a toggle's line: no longer a toggle, its blocks stay where they are.
-function backspace(state: EditorState): Transaction | null {
-  const { selection } = state;
-  if (!selection.empty || selection.$from.parentOffset !== 0) return null;
-  const toggle = toggleOfLine(selection.$from);
-  if (!toggle) return null;
-  const tr = state.tr.replaceWith(
-    toggle.pos,
-    toggle.pos + toggle.node.nodeSize,
-    toggle.node.content,
-  );
-  return tr.setSelection(TextSelection.create(tr.doc, toggle.pos + 1)).scrollIntoView();
-}
-
 export const Toggle = Extension.create({
   name: "toggle",
   // Above the list and core keymaps, as the Notion shortcuts.
@@ -151,12 +85,6 @@ export const Toggle = Extension.create({
   },
 
   addKeyboardShortcuts() {
-    const run = (make: (state: EditorState) => Transaction | null) => () => {
-      const tr = make(this.editor.state);
-      if (!tr) return false;
-      this.editor.view.dispatch(tr);
-      return true;
-    };
     // Past a closed toggle rather than into its hidden blocks.
     const skip = (vertical: boolean) => () => {
       const { state, view } = this.editor;
@@ -173,13 +101,8 @@ export const Toggle = Extension.create({
       return true;
     };
     return {
-      Enter: run(enter),
-      Backspace: () => run(backspace)() || run(backspaceAfterCallout)(),
-      Delete: run(deleteAtCalloutEdge),
       ArrowDown: skip(true),
       ArrowRight: skip(false),
-      Tab: run(indentIntoToggle),
-      "Shift-Tab": run(outdentFromToggle),
     };
   },
 
