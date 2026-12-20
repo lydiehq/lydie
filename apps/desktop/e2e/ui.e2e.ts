@@ -11,7 +11,7 @@ import { join, resolve } from "node:path";
 import { _electron as electron } from "playwright-core";
 import type { ElectronApplication, Page } from "playwright-core";
 
-import { closeDialogs } from "./dialogs.ts";
+import { closeDialogs, watchDialogs } from "./dialogs.ts";
 import { launchEnv } from "./env.ts";
 import { poll } from "./poll.ts";
 
@@ -52,6 +52,7 @@ describe.skipIf(!existsSync(webBuild))("desktop UI on a folder", () => {
     });
     page = await app.firstWindow();
     await page.getByTestId("app-shell").waitFor({ timeout: 30_000 });
+    await watchDialogs(page);
   });
 
   afterAll(async () => {
