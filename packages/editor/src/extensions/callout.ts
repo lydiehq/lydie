@@ -1,5 +1,7 @@
 import { mergeAttributes, Node } from "@tiptap/core";
 
+import { plumeCommand } from "./plume";
+
 // Obsidian callout: `> [!kind]± title`. `fold` is null for a plain callout, "open" for `+` and
 // "closed" for `-`.
 export type CalloutFold = "open" | "closed" | null;
@@ -76,18 +78,9 @@ export const Callout = Node.create({
 
   addCommands() {
     return {
-      setCallout:
-        (attrs) =>
-        ({ commands }) =>
-          commands.wrapIn(this.name, attrs),
-      toggleCallout:
-        (attrs) =>
-        ({ commands }) =>
-          commands.toggleWrap(this.name, attrs),
-      unsetCallout:
-        () =>
-        ({ commands }) =>
-          commands.lift(this.name),
+      setCallout: (attrs) => plumeCommand("setCallout", attrs ?? {}),
+      toggleCallout: (attrs) => plumeCommand("callout", attrs ?? {}),
+      unsetCallout: () => plumeCommand("unsetCallout"),
     };
   },
 });

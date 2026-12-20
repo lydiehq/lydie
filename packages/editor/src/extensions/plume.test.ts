@@ -129,22 +129,21 @@ describe("the preset inside TipTap", () => {
   });
 });
 
-// Where the preset still differs from what TipTap and ProseMirror did. Each asserts the old
-// behaviour; when the preset learns it, the test passes and must become a plain one.
-describe("still differs from TipTap", () => {
-  it.failing("plain text pasted over several lines drops its blank lines", () => {
+// Where the preset first differed from what TipTap and ProseMirror did, and now does the same.
+describe("as TipTap and ProseMirror did", () => {
+  it("plain text pasted over several lines drops its blank lines", () => {
     const target = createEditor();
     target.view.pasteText("one\n\ntwo");
     expect(blocks(target)).toEqual([p(text("one")), p(text("two"))]);
   });
 
-  it.failing("plain text pasted over several lines takes the marks at the caret", () => {
+  it("plain text pasted over several lines takes the marks at the caret", () => {
     const target = createEditor(doc(p(text("ab", ["bold"]))));
     target.view.pasteText("x\ny");
     expect(blocks(target)).toEqual([p(text("abx", ["bold"])), p(text("y", ["bold"]))]);
   });
 
-  it.failing("Shift-Tab on selected blocks with nothing to lift is still taken", () => {
+  it("Shift-Tab on selected blocks with nothing to lift is still taken", () => {
     const target = createEditor(doc(p(text("a")), p(text("b"))));
     target.view.dispatch(
       target.state.tr.setSelection(BlockSelection.create(target.state.doc, 0, 6)),

@@ -1,10 +1,10 @@
 import { firesOnReturn, lydiePreset, normalizeKey } from "@lydie/plume";
 import type { FormatState, Preset, Request, SelectedBlocks } from "@lydie/plume";
-import { formatState, keyNames, plumeKey, plumePlugins } from "@lydie/plume-web";
+import { formatState, keyNames, plumeKey, plumePlugins, runCommand } from "@lydie/plume-web";
 import { Extension, isMacOS } from "@tiptap/core";
 import type { AnyExtension, CommandProps, Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode, Schema } from "@tiptap/pm/model";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { NodeSelection, Plugin, PluginKey } from "@tiptap/pm/state";
 import type { EditorState } from "@tiptap/pm/state";
 import { CellSelection } from "@tiptap/pm/tables";
 import type { EditorView } from "@tiptap/pm/view";
@@ -12,6 +12,8 @@ import type { EditorView } from "@tiptap/pm/view";
 import { BlockSelection } from "./block-selection";
 import { wholeTable } from "./table-tools";
 import type { WikiLinkAttrs } from "./wiki-link";
+import { linkContent } from "./wiki-link-suggestion";
+import type { CreateSubPage } from "./wiki-link-suggestion";
 
 // The web's own selections of whole blocks, so the preset's Mod-d, Mod-Shift-Arrow and Tab act on
 // them and keep them: blocks selected as blocks, and a table with all its cells selected.
@@ -30,6 +32,8 @@ const editorBlocks: SelectedBlocks = {
     }
     return BlockSelection.create(doc, from, to);
   },
+  // Escape selects the block as a node, which typing goes into the end of (EscapeSelectsBlock).
+  selectOne: (doc, pos) => NodeSelection.create(doc, pos),
 };
 
 const lastCell = (table: ProseMirrorNode) => table.lastChild!.lastChild!;
@@ -71,6 +75,7 @@ function routedKeysOnly(plugin: Plugin): Plugin {
 export type PlumeOptions = {
   onOpenWikiLink: ((attrs: WikiLinkAttrs) => void) | null;
   onOpenLink: ((editor: Editor) => void) | null;
+  createSubPage: CreateSubPage | null;
 };
 
 export const Plume = Extension.create<PlumeOptions>({
@@ -80,17 +85,30 @@ export const Plume = Extension.create<PlumeOptions>({
   priority: 1,
 
   addOptions() {
-    return { onOpenWikiLink: null, onOpenLink: null };
+    return { onOpenWikiLink: null, onOpenLink: null, createSubPage: null };
   },
 
   addProseMirrorPlugins() {
     const { editor, options } = this;
-    // What the preset's commands ask of the host: Mod-Enter on a wiki link, Mod-k.
+    // What the preset's commands ask of the host: Mod-Enter on a wiki link, Mod-k, a new page
+    // (Mod-Alt-9, `insertSubPage`), which is answered with the link to it, or null.
     const onRequest = (request: Request) => {
       if (request.type === "openLink" && request.node === "wikiLink") {
         options.onOpenWikiLink?.(request.attrs as WikiLinkAttrs);
       } else if (request.type === "host" && request.name === "editLink") {
         options.onOpenLink?.(editor);
+      } else if (request.type === "host" && request.name === "createSubPage" && request.id) {
+        const { id } = request;
+        const { title } = request.payload as { title: string };
+        const answer = (value: unknown) => {
+          if (!editor.isDestroyed) runCommand(editor.view, "respond", { id, value });
+        };
+        const create = options.createSubPage;
+        if (!create) return answer(null);
+        create(title).then(
+          (created) => answer(created ? linkContent(created) : null),
+          () => answer(null),
+        );
       }
     };
     const plugins = plumePlugins(editorPreset(editor.schema), { mac: isMacOS(), onRequest });
@@ -269,6 +287,44 @@ export const PlumeNotionKeys = plumeKeys("plumeNotionKeys", 110, (mac) => [
   "Mod-d",
   "Mod-Shift-ArrowUp",
   "Mod-Shift-ArrowDown",
+]);
+
+// Tab on a selected table (all its cells) is the preset's, ahead of the table's own Tab, which
+// would add a row: it goes into the first cell.
+export const PlumeTableTab = Extension.create({
+  name: "plumeTableTab",
+
+  addProseMirrorPlugins() {
+    const mac = isMacOS();
+    return [
+      new Plugin({
+        key: new PluginKey("plumeTableTab"),
+        props: {
+          handleKeyDown(view, event) {
+            if (keyNames(event, mac)[0] !== "Tab" || !wholeTable(view.state.selection))
+              return false;
+            return plumeHandles(view, event);
+          },
+        },
+      }),
+    ];
+  },
+});
+
+// Mod-Alt-9, with a host that makes pages: the line becomes a link to a new one.
+export const PlumePageKey = plumeKeys("plumePageKey", 110, () => ["Mod-Alt-9"]);
+
+// Escape selects the block the caret is in, below every other extension so menus and popovers
+// that close on Escape get it first.
+export const PlumeEscapeKey = plumeKeys("plumeEscapeKey", 10, () => ["Escape"]);
+
+// The arrows past a closed toggle's hidden blocks and out of a code block; up and down reach
+// the preset only from a block's first or last line (plume-web asks the view).
+export const PlumeArrowKeys = plumeKeys("plumeArrowKeys", 110, () => [
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
 ]);
 
 // Mod-k, where KeyboardShortcuts had it, only with a host link editor: otherwise it goes on to

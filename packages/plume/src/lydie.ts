@@ -2,9 +2,16 @@ import { chainCommands, lift, setBlockType, wrapIn } from "prosemirror-commands"
 import type { Node as PMNode, Schema } from "prosemirror-model";
 import { liftListItem } from "prosemirror-schema-list";
 import { TextSelection } from "prosemirror-state";
-import type { Command } from "prosemirror-state";
+import type { Command, EditorState } from "prosemirror-state";
 
-import { blockSelection, deleteBlocks, enterBlocks, moveBlockSelection } from "./block-selection";
+import {
+  blockSelection,
+  deleteBlocks,
+  enterBlocks,
+  moveBlockSelection,
+  selectBlock,
+} from "./block-selection";
+import { lineBelow, unusedLineBelow } from "./lydie/caret-below";
 import {
   activateBlock,
   arrowPastFolds,
@@ -16,8 +23,8 @@ import {
   codeBlockExit,
   duplicateBlock,
   editLink,
+  hoistBranchingList,
   indent,
-  lineBelowObject,
   listBackspace,
   listDelete,
   moveBlock,
@@ -30,6 +37,7 @@ import {
   turnIntoText,
 } from "./lydie/keys";
 import type { SelectedBlocks } from "./lydie/keys";
+import { insertSubPage, pendingPages, respond, turnIntoPage } from "./lydie/pages";
 import { lydiePaste } from "./lydie/paste";
 import { caretOutOfFolds, trailingParagraph } from "./lydie/plugins";
 import { lydieInputRules, parseWikiLink } from "./lydie/rules";
@@ -114,17 +122,49 @@ export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): P
       return true;
     };
 
+  // Whether the selection is in a callout with these attributes (any callout for none given).
+  const inCallout = (state: EditorState, attrs: Record<string, unknown>) => {
+    const { $from, $to } = state.selection;
+    for (let depth = $from.sharedDepth($to.pos); depth > 0; depth--) {
+      const node = $from.node(depth);
+      if (node.type !== n.callout) continue;
+      if (Object.keys(attrs).every((key) => node.attrs[key] === attrs[key])) return true;
+    }
+    return false;
+  };
+
+  // The attributes a callout command was given: a kind alone, or any of kind, title and fold
+  // (written in the schema's form).
+  const calloutArgs = (args: unknown): Record<string, unknown> => {
+    const given: Record<string, unknown> =
+      typeof args === "string" ? { kind: args } : { ...argsOf(args) };
+    const { fold } = given;
+    if (fold === "+" || fold === "open") given.fold = newFold(form, true);
+    else if (fold === "-" || fold === "closed") given.fold = newFold(form, false);
+    return given;
+  };
+
+  // TipTap's toggleWrap: out of a callout with the given attributes, else into a new one.
   const toggleCallout = (attrs: Record<string, unknown>): Command => {
     if (!n.callout) return never;
     const callout = n.callout;
-    return (state, dispatch) => {
-      const { $from } = state.selection;
-      for (let depth = $from.depth; depth > 0; depth--) {
-        if ($from.node(depth).type === callout) return lift(state, dispatch);
-      }
-      return wrapIn(callout, attrs)(state, dispatch);
-    };
+    return (state, dispatch) =>
+      inCallout(state, attrs)
+        ? lift(state, dispatch)
+        : wrapIn(callout, { kind: "note", title: null, fold: null, ...attrs })(state, dispatch);
   };
+
+  // `Escape` selects the top-level block: as the host selects one block when it says how
+  // (`SelectedBlocks.selectOne`), else as Plume's block selection.
+  const selectOne = options.blocks?.selectOne;
+  const escape: Command = selectOne
+    ? (state, dispatch) => {
+        const { selection } = state;
+        if (blocks.range(state) || selection.$from.depth === 0) return false;
+        dispatch?.(state.tr.setSelection(selectOne(state.doc, selection.$from.before(1))));
+        return true;
+      }
+    : selectBlock;
 
   const insertColumns =
     (count: number): Command =>
@@ -176,16 +216,13 @@ export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): P
     activateBlock: () => activateBlock,
     editLink: () => editLink,
     // The web editor's argument shapes too: a kind alone, a label alone, a target alone.
-    callout: (args) => {
-      const { kind, title, fold } = typeof args === "string" ? { kind: args } : argsOf(args);
-      const open =
-        fold === "+" || fold === "open" ? true : fold === "-" || fold === "closed" ? false : null;
-      return toggleCallout({
-        kind: typeof kind === "string" && kind ? kind : "note",
-        title: typeof title === "string" ? title : null,
-        fold: open === null ? null : newFold(form, open),
-      });
-    },
+    callout: (args) => toggleCallout(calloutArgs(args)),
+    setCallout: (args) => (n.callout ? wrapIn(n.callout, calloutArgs(args)) : never),
+    unsetCallout: () => (state, dispatch) => inCallout(state, {}) && lift(state, dispatch),
+    turnIntoPage: () => turnIntoPage,
+    insertSubPage: (args) =>
+      insertSubPage(typeof args === "string" ? args : String(argsOf(args).title ?? "")),
+    respond: (args) => respond(argsOf(args).id, argsOf(args).value),
     insertWikiLink: (args) => {
       const attrs = typeof args === "string" ? parseWikiLink(args) : argsOf(args);
       if (!n.wikiLink || typeof attrs.target !== "string") return never;
@@ -217,9 +254,10 @@ export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): P
       return insert(() => reference.create({ label }));
     },
     directive: (args) => {
-      const name = typeof args === "string" ? args : argsOf(args).name;
-      if (!n.directive || typeof name !== "string" || !name) return never;
-      return wrapIn(n.directive, { name, attrs: {} });
+      // The attributes it is given, as the web's setDirective keeps them.
+      const given = typeof args === "string" ? { name: args } : argsOf(args);
+      if (!n.directive) return never;
+      return wrapIn(n.directive, { attrs: {}, ...given });
     },
     insertColumns: (args) =>
       insertColumns(Number(typeof args === "number" ? args : (argsOf(args).count ?? 2)) || 2),
@@ -259,6 +297,7 @@ export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): P
     Delete: first(
       deleteBlocks,
       command(deleteAtCalloutEdge),
+      hoistBranchingList(schema),
       listDelete(schema),
       standardKeys.Delete,
     ),
@@ -266,15 +305,17 @@ export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): P
     "Shift-Tab": first(tabOnBlocks(blocks, true), toggleOutdent, outdent, liftItems),
     ArrowDown: first(
       moveBlockSelection("down"),
+      lineBelow(true),
       codeBlockArrowDown,
-      lineBelowObject,
       arrowPastFolds(1, false),
     ),
     ArrowUp: first(moveBlockSelection("up"), codeBlockArrowUp, arrowPastFolds(-1, false)),
-    ArrowRight: arrowPastFolds(1, true),
+    ArrowRight: first(lineBelow(false), arrowPastFolds(1, true)),
     ArrowLeft: arrowPastFolds(-1, true),
     "Mod-Enter": activateBlock,
     "Mod-k": editLink,
+    "Mod-Alt-9": turnIntoPage,
+    Escape: escape,
     "Mod-d": duplicateBlock(blocks),
     "Mod-Shift-ArrowUp": moveBlock("up", blocks),
     "Mod-Shift-ArrowDown": moveBlock("down", blocks),
@@ -379,7 +420,12 @@ export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): P
     keymap,
     commands,
     inputRules: lydieInputRules(schema, form),
-    plugins: [trailingParagraph(schema), caretOutOfFolds()].filter((plugin) => plugin !== null),
+    plugins: [
+      trailingParagraph(schema),
+      caretOutOfFolds(),
+      pendingPages(),
+      unusedLineBelow(),
+    ].filter((plugin) => plugin !== null),
     paste: lydiePaste,
   };
 }

@@ -213,6 +213,11 @@ const SCRIPTS: Script[] = [
     ],
   },
   {
+    name: "pasting several lines into bold text: the caret's marks, no blank lines",
+    doc: "**ab**\n",
+    steps: [{ select: [0, -1] }, { paste: "x\n\n\ny\r\n" }],
+  },
+  {
     name: "pasting one line into bold text",
     doc: "**bold**\n",
     steps: [{ select: [0, 2] }, { paste: "in" }],
@@ -388,11 +393,7 @@ test("a plugin asked before the preset sees plain text pasted as a real slice; `
     });
     view.pasteText("one\n\ntwo");
     expect(seen).toEqual(["one|two"]);
-    // The preset keeps the empty line between; ProseMirror's own paste drops it.
-    const lines = paste ? ["one", "", "two"] : ["one", "two"];
-    expect(view.state.doc.textBetween(0, view.state.doc.content.size, "|")).toBe(
-      `${lines.join("|")}x`,
-    );
+    expect(view.state.doc.textBetween(0, view.state.doc.content.size, "|")).toBe("one|twox");
     view.destroy();
   }
 });

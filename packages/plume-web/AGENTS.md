@@ -25,6 +25,8 @@ as a peer. Never `prosemirror-keymap`, `-inputrules` or TipTap: the preset is th
   capture). Return runs the rules that take in a newline. A paste tries the preset's `paste`
   first; plain text is then the Session's (one paragraph per line). Plugins asked before these
   see plain text as a real slice; `paste: false` leaves pasting to ProseMirror and the host.
+  ArrowUp and ArrowDown from a caret reach the preset only on the block's first or last line
+  (`view.endOfTextblock`), as a native adapter sends them.
 - `runCommand(view, name, args)`, `canRun(state, name, args)`: the preset's named commands.
 - `formatState(state, preset)` (`@lydie/plume`'s): what the Session's `Update.format` reports,
   for toolbars.

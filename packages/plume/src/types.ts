@@ -136,8 +136,10 @@ export type FormatState = {
 export type Request =
   // Follow a link node (`node` is its type, a wiki link's target is in `attrs`).
   | { type: "openLink"; node: string; attrs: Attrs }
-  // Anything else, by name: "editLink" opens the link editor for the selection.
-  | { type: "host"; name: string; payload?: unknown };
+  // Anything else, by name: "editLink" opens the link editor for the selection. With an `id`
+  // the engine waits for the answer: the command `respond` with `{ id, value }`
+  // ("createSubPage": `value` is the link to the new page as ProseMirror JSON, or null).
+  | { type: "host"; name: string; payload?: unknown; id?: string };
 
 export type Update = {
   rev: number;

@@ -79,7 +79,7 @@ Headless:
   touches are highlighted again, results are cached by language and text, and an unlabelled
   block's language is guessed (highlightAuto) when it is first seen and again `GUESS_DELAY` after
   typing in it pauses, never per key; `code-highlight.test.ts` checks it against a full rebuild),
-  IndentHandler, KeyboardShortcuts, NotionShortcuts, EscapeSelectsBlock, SlashCommands,
+  KeyboardShortcuts, NotionShortcuts, EscapeSelectsBlock, SlashCommands,
   DragFeedback (`drag-feedback.ts`, in place of StarterKit's dropcursor: the drop line,
   `.lydie-drop-indicator` with `data-kind="block" | "inline"`, spans the block's content box,
   not its padded border box; the dragged blocks get `.lydie-drag-source`; beside a block, where a
@@ -411,10 +411,10 @@ Notion's shortcuts (`notion-shortcuts.ts`, priority 110, above TipTap's own bind
   stands for the item; a selected table, all its cells, is the table, and blocks selected as
   blocks stay selected); Mod-Alt-t opens all foldable callouts, or closes all when any is open;
   Mod-a selects the block's text, then (second press, empty block) the document.
-- Escape (`EscapeSelectsBlock`, priority 10 so suggestion menus and the links plugin get it first)
-  selects the top-level block as a NodeSelection; with one already selected (a top-level table:
-  all its cells, `wholeTable` in `table-tools.ts`) it returns false.
-  Typing over a selected container block appends to its end instead of replacing it.
+- Escape (the preset's, routed at priority 10 so suggestion menus and the links plugin get it
+  first) selects the top-level block as a NodeSelection (`SelectedBlocks.selectOne`); with blocks
+  or a whole table already selected it returns false. Typing over a selected container block
+  appends to its end instead of replacing it (`EscapeSelectsBlock`).
 - Typing: `" ` (and `“ `) → blockquote besides `> `; `~s~` → strike besides `~~s~~` (no space
   inside the tildes); `[] ` → to-do is TipTap's own rule.
 - `+` menu (`wiki-link-suggestion.ts`, with `createSubPage`): at the block start or after a space,
@@ -422,7 +422,9 @@ Notion's shortcuts (`notion-shortcuts.ts`, priority 110, above TipTap's own bind
   sub-page" (`create: true`, calls `createSubPage(query)` and inserts the link when it resolves,
   position mapped meanwhile), then `searchDocuments` hits.
 - `insertSubPage(title)` (command, with `createSubPage`): the same new sub-page and link at the
-  caret, for a host's `/` menu item; false outside paragraphs and headings.
+  caret, for a host's `/` menu item; false outside paragraphs and headings. It and Mod-Alt-9 are
+  the preset's: they ask for the page as a request, which `plume.ts` answers with the link (the
+  command `respond`).
 
 ## Columns
 

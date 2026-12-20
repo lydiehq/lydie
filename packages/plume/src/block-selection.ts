@@ -53,28 +53,70 @@ export class BlockSelection extends Selection {
     return new BlockSelection(doc, json.anchor, json.head);
   }
 
-  // The sibling blocks the two positions are in: the block itself when both are in one.
+  // The sibling blocks that cover `a` to `b` (the web's `blocksBetween`): the block itself when
+  // both are in one, the container when they are in different ones. A list item's first line
+  // stands for the item, as its handle does.
   static around(doc: PMNode, a: number, b: number): BlockSelection | null {
-    const $a = doc.resolve(a);
-    const $b = doc.resolve(b);
-    let depth = $a.sharedDepth(b);
-    if (depth === $a.depth && depth === $b.depth && $a.parent.isTextblock) depth--;
-    // A list item's first line stands for the item, as its handle does.
-    while (depth > 0 && $a.index(depth) === 0 && ITEMS.has($a.node(depth).type.name)) depth--;
-    if (depth < 0) return null;
-    const parent = $a.node(depth);
-    if (parent.inlineContent) return null;
-    const first = $a.index(depth);
-    const last = $b.index(depth);
-    if (first >= parent.childCount || last >= parent.childCount) return null;
-    return new BlockSelection(doc, $a.posAtIndex(first, depth), $b.posAtIndex(last, depth));
+    let range = blocksBetween(doc, Math.min(a, b), Math.max(a, b));
+    for (;;) {
+      if (!range || doc.nodeAt(range.from)!.nodeSize !== range.to - range.from) break;
+      const $block = doc.resolve(range.from);
+      if ($block.depth === 0 || $block.index() !== 0 || !ITEMS.has($block.parent.type.name)) break;
+      range = { from: $block.before(), to: $block.after() };
+    }
+    return range && selectRange(doc, range, a > b);
   }
+}
+
+type Range = { from: number; to: number };
+
+const ITEMS = new Set(["listItem", "taskItem"]);
+const LISTS = new Set(["bulletList", "orderedList", "taskList"]);
+const GRID = new Set(["table", "tableRow", "tableCell", "tableHeader", "columnList"]);
+
+// Rows, cells and columns are not blocks of their own: a range among them stands for the block
+// they are in. So does a nested list alone, which is its item's.
+function liftable($pos: ResolvedPos, depth: number) {
+  if (depth === 0) return false;
+  const parent = $pos.node(depth);
+  if (parent.type.spec.tableRole || GRID.has(parent.type.name)) return true;
+  const self = depth < $pos.depth ? $pos.node(depth + 1) : null;
+  return Boolean(self && LISTS.has(self.type.name) && !LISTS.has(parent.type.name));
+}
+
+function blocksBetween(doc: PMNode, a: number, b: number): Range | null {
+  const $from = doc.resolve(a);
+  const $to = doc.resolve(b);
+  const range = $from.blockRange($to);
+  if (!range) return null;
+  let { depth } = range;
+  while (liftable($from, depth)) depth -= 1;
+  if (depth === range.depth) return { from: range.start, to: range.end };
+  return { from: $from.before(depth + 1), to: $to.after(depth + 1) };
+}
+
+// One level out: the block that holds the range.
+function lifted(doc: PMNode, range: Range): Range | null {
+  const $from = doc.resolve(range.from);
+  if ($from.depth === 0) return null;
+  return blocksBetween(doc, $from.before(), $from.after());
+}
+
+const blockAt = (doc: PMNode, pos: number): Range => ({
+  from: pos,
+  to: pos + doc.nodeAt(pos)!.nodeSize,
+});
+
+// The blocks of `range`, the anchor at the end when `backward`.
+function selectRange(doc: PMNode, range: Range, backward: boolean): BlockSelection {
+  const last = range.to - doc.resolve(range.to).nodeBefore!.nodeSize;
+  return backward
+    ? new BlockSelection(doc, last, range.from)
+    : new BlockSelection(doc, range.from, last);
 }
 
 BlockSelection.prototype.visible = false;
 Selection.jsonID("plumeBlocks", BlockSelection);
-
-const ITEMS = new Set(["listItem", "taskItem"]);
 
 const isBlocks = (state: EditorState): BlockSelection | null =>
   state.selection instanceof BlockSelection ? state.selection : null;
@@ -96,39 +138,67 @@ export const selectBlock: Command = (state, dispatch) => {
   return true;
 };
 
-function sibling($block: ResolvedPos, direction: "up" | "down"): number | null {
-  if (direction === "up") {
-    const before = $block.nodeBefore;
-    return before ? $block.pos - before.nodeSize : null;
-  }
-  const after = $block.nodeAfter!;
-  const next = $block.pos + after.nodeSize;
-  return next < $block.end() ? next : null;
-}
-
-// Shift-ArrowUp/Down: the head block moves to its sibling, so the selection grows from the
-// anchor block or shrinks back to it.
+// Shift-ArrowUp/Down (the web's `extendBlocks`): the head moves one block on, growing the
+// selection or, on the anchor's other side, shrinking it. Past the first or last block of a list
+// or another container, the container itself becomes the selected block and the head moves on
+// from there.
 export const extendBlocks =
   (direction: "up" | "down"): Command =>
   (state, dispatch) => {
     const blocks = isBlocks(state);
     if (!blocks) return false;
-    const next = sibling(state.doc.resolve(blocks.headBlock), direction);
-    if (next !== null) {
-      dispatch?.(state.tr.setSelection(new BlockSelection(state.doc, blocks.anchorBlock, next)));
+    const { doc } = state;
+    const down = direction === "down";
+    let anchor = blockAt(doc, blocks.anchorBlock);
+    let head = blockAt(doc, blocks.headBlock);
+    for (;;) {
+      const $edge = doc.resolve(down ? head.to : head.from);
+      const next = down ? $edge.nodeAfter : $edge.nodeBefore;
+      if (next) {
+        const shrinking = down ? head.from < anchor.from : head.to > anchor.to;
+        const selection = shrinking
+          ? down
+            ? selectRange(doc, { from: head.to, to: anchor.to }, true)
+            : selectRange(doc, { from: anchor.from, to: head.from }, false)
+          : down
+            ? selectRange(doc, { from: anchor.from, to: head.to + next.nodeSize }, false)
+            : selectRange(doc, { from: head.from - next.nodeSize, to: anchor.to }, true);
+        dispatch?.(state.tr.setSelection(selection));
+        return true;
+      }
+      const outer = lifted(doc, head);
+      if (!outer) return true;
+      anchor = head = outer;
     }
-    return true;
   };
 
-// ArrowUp/Down with blocks selected: the block beside the head block alone.
+// ArrowUp/Down with blocks selected (the web's `moveBlocks`): the block beside the head alone,
+// out of containers at their edges.
 export const moveBlockSelection =
   (direction: "up" | "down"): Command =>
   (state, dispatch) => {
     const blocks = isBlocks(state);
     if (!blocks) return false;
-    const next = sibling(state.doc.resolve(blocks.headBlock), direction) ?? blocks.headBlock;
-    dispatch?.(state.tr.setSelection(new BlockSelection(state.doc, next, next)));
-    return true;
+    const { doc } = state;
+    const down = direction === "down";
+    let head = blockAt(doc, blocks.headBlock);
+    for (;;) {
+      const $edge = doc.resolve(down ? head.to : head.from);
+      const next = down ? $edge.nodeAfter : $edge.nodeBefore;
+      if (next) {
+        const range = down
+          ? { from: head.to, to: head.to + next.nodeSize }
+          : { from: head.from - next.nodeSize, to: head.from };
+        dispatch?.(state.tr.setSelection(selectRange(doc, range, false)));
+        return true;
+      }
+      const outer = lifted(doc, head);
+      if (!outer) {
+        dispatch?.(state.tr.setSelection(selectRange(doc, head, false)));
+        return true;
+      }
+      head = outer;
+    }
   };
 
 // Return with blocks selected: the caret at the end of the anchor block.

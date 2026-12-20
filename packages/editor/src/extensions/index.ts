@@ -16,18 +16,21 @@ import { Directive } from "./directive";
 import { DragFeedback } from "./drag-feedback";
 import { Embed } from "./embed";
 import { FootnoteDefinition, FootnoteReference } from "./footnote";
-import { IndentHandler } from "./indent-handler";
 import { KeyboardShortcuts } from "./keyboard-shortcuts";
 import { MathBlock, MathInline } from "./math";
 import { EscapeSelectsBlock, NotionShortcuts } from "./notion-shortcuts";
 import { PasteIntoLine } from "./paste-into-line";
 import {
   Plume,
+  PlumeArrowKeys,
   PlumeBlockKeys,
+  PlumeEscapeKey,
   PlumeLinkKey,
   PlumeNotionKeys,
+  PlumePageKey,
   PlumeRuleKeys,
   PlumeSimpleKeys,
+  PlumeTableTab,
   toPlume,
 } from "./plume";
 import { RawBlock, RawInline } from "./raw";
@@ -182,7 +185,7 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
   });
 
   const behaviour: AnyExtension[] = [
-    IndentHandler,
+    PlumeTableTab,
     KeyboardShortcuts.configure({ onOpenLink: options.onOpenLink ?? null }),
     NotionShortcuts.configure({ createSubPage: options.createSubPage ?? null }),
     Toggle,
@@ -207,7 +210,11 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
     Plume.configure({
       onOpenWikiLink: options.onOpenWikiLink ?? null,
       onOpenLink: options.onOpenLink ?? null,
+      createSubPage: options.createSubPage ?? null,
     }),
+    ...(options.createSubPage ? [PlumePageKey] : []),
+    PlumeEscapeKey,
+    PlumeArrowKeys,
     ...(options.onOpenLink ? [PlumeLinkKey] : []),
     PlumeRuleKeys,
     PlumeSimpleKeys,

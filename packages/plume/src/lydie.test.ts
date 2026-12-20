@@ -9,6 +9,7 @@ import type { EditorState } from "prosemirror-state";
 import type { Mappable } from "prosemirror-transform";
 
 import { expectInStep, open, preset } from "../test/open";
+import { ReferenceView } from "../test/view";
 import { lydiePreset, Session } from "./index";
 
 type Json = {
@@ -990,6 +991,8 @@ describe("blocks selected as blocks", () => {
     expect(blocks()).toEqual([p("x"), p("three")]);
     expect(view.selection!.blocks).toBeUndefined();
     view.send({ type: "key", key: "Escape" });
+    // Nothing to lift: the key is still taken, so the platform does not move focus.
+    expect(view.send({ type: "key", key: "Shift-Tab" }).handled).toBe(true);
     view.send({ type: "key", key: "ArrowDown" });
     view.send({ type: "delete", direction: "backward", unit: "character" });
     expect(blocks()).toEqual([p("x")]);
@@ -1041,5 +1044,117 @@ describe("arrow keys an adapter sends", () => {
     object.view.send({ type: "key", key: "ArrowDown" });
     expect(object.blocks()[0]!.content!.map((block) => block.type)).toEqual(["embed", "paragraph"]);
     expectInStep(object.session, object.view);
+  });
+});
+
+describe("what the web editor asked TipTap for", () => {
+  test("callout toggles out only of a callout with the attributes given, and directive keeps its", () => {
+    const { session, view, blocks, caretIn } = editor("> [!note]\n> hi\n");
+    caretIn("hi");
+    view.send({ type: "command", name: "callout", args: { kind: "danger" } });
+    expect(blocks()).toEqual([callout("note", callout("danger", p("hi")))]);
+    view.send({ type: "command", name: "callout", args: { kind: "danger" } });
+    expect(blocks()).toEqual([callout("note", p("hi"))]);
+    view.send({ type: "command", name: "unsetCallout" });
+    expect(blocks()).toEqual([p("hi")]);
+    view.send({ type: "command", name: "directive", args: { name: "aside", attrs: { id: "a" } } });
+    expect(blocks()).toEqual([
+      { type: "directive", attrs: { name: "aside", attrs: { id: "a" } }, content: [p("hi")] },
+    ]);
+    expectInStep(session, view);
+  });
+
+  test("Mod-Alt-9 asks the host for a page once, and its answer turns the line into the link", () => {
+    const { session, view, blocks, caretIn, typeEach } = editor("Before\n\n## Plans\n");
+    caretIn("Plans", 5);
+    const asked = view.send({ type: "key", key: "Mod-Alt-9" }).requests;
+    expect(asked).toEqual([
+      { type: "host", name: "createSubPage", id: expect.any(String), payload: { title: "Plans" } },
+    ]);
+    expect(view.send({ type: "key", key: "Mod-Alt-9" }).requests).toEqual([]);
+    typeEach(" soon");
+    const link = {
+      type: "wikiLink",
+      attrs: { target: "Plans", heading: null, blockId: null, alias: null },
+    };
+    const id = (asked[0] as { id: string }).id;
+    view.send({ type: "command", name: "respond", args: { id, value: link } });
+    expect(blocks()).toEqual([p("Before"), { type: "paragraph", content: [link, text(" soon")] }]);
+    expect(view.send({ type: "command", name: "respond", args: { id, value: link } }).handled).toBe(
+      false,
+    );
+    expectInStep(session, view);
+  });
+
+  test("a page the host could not make leaves the line, and insertSubPage links at the caret", () => {
+    const { view, blocks, caretIn } = editor("Plans\n");
+    caretIn("Plans", 5);
+    const [turn] = view.send({ type: "key", key: "Mod-Alt-9" }).requests as { id: string }[];
+    view.send({ type: "command", name: "respond", args: { id: turn!.id, value: null } });
+    expect(blocks()).toEqual([p("Plans")]);
+    const [insert] = view.send({ type: "command", name: "insertSubPage", args: "Notes" })
+      .requests as { id: string; payload: unknown }[];
+    expect(insert!.payload).toEqual({ title: "Notes" });
+    const link = {
+      type: "wikiLink",
+      attrs: { target: "Notes", heading: null, blockId: null, alias: null },
+    };
+    view.send({ type: "command", name: "respond", args: { id: insert!.id, value: link } });
+    expect(blocks()).toEqual([{ type: "paragraph", content: [text("Plans"), link, text(" ")] }]);
+  });
+});
+
+describe("the web editor's leftovers", () => {
+  test("Delete before a nested list with a branching item moves its items up", () => {
+    const doc = {
+      type: "doc",
+      content: [ul(li(p("a"), ul(li(p("b"), p("c")), li(p("d")))), li(p("e"))), p("x")],
+    };
+    const session = new Session({ ...preset, schema, doc, mac: true });
+    const view = new ReferenceView(session);
+    view.send({
+      type: "select",
+      anchor: { block: view.blocks[0]!.key, offset: 1 },
+      head: { block: view.blocks[0]!.key, offset: 1 },
+    });
+    view.send({ type: "delete", direction: "forward", unit: "character" });
+    expect((session.state.doc.toJSON() as Json).content).toEqual([
+      ul(li(p("a")), li(p("b"), p("c")), li(p("d")), li(p("e"))),
+      p("x"),
+    ]);
+    expect(view.selection!.head).toEqual({ block: view.blocks[0]!.key, offset: 1 });
+    expectInStep(session, view);
+  });
+
+  test("the line below a container's last code block goes again when left unused", () => {
+    const { session, view, blocks, caretIn } = editor("> [!note]\n> ```\n> x\n> ```\n\nafter\n");
+    caretIn("x", 1);
+    view.send({ type: "key", key: "ArrowDown" });
+    expect(blocks()[0]!.content!.map((block) => block.type)).toEqual(["codeBlock", "paragraph"]);
+    caretIn("after", 2);
+    expect(blocks()[0]!.content!.map((block) => block.type)).toEqual(["codeBlock"]);
+    expect(session.state.selection.$from.parent.textContent).toBe("after");
+    // No undo step: undo takes back nothing of it.
+    expect(view.send({ type: "key", key: "Mod-z" }).handled).toBe(false);
+    caretIn("x", 1);
+    view.send({ type: "key", key: "ArrowDown" });
+    view.type("y");
+    caretIn("after", 2);
+    expect(blocks()[0]!.content!.map((block) => block.type)).toEqual(["codeBlock", "paragraph"]);
+    expectInStep(session, view);
+  });
+
+  test("Shift-ArrowDown past the end of a list takes the list as a whole", () => {
+    const { session, view, at } = editor("A\n\n- One\n- Two\n\nB\n");
+    view.send({ type: "select", anchor: at(2, 0), head: at(2, 0), blocks: true });
+    view.send({ type: "key", key: "Shift-ArrowDown" });
+    const { from, to } = session.state.selection;
+    expect(session.state.doc.textBetween(from, to, "|")).toBe("One|Two|B");
+    expect(session.state.selection.$from.depth).toBe(0);
+    view.send({ type: "key", key: "ArrowUp" });
+    expect(
+      session.state.doc.textBetween(session.state.selection.from, session.state.selection.to, "|"),
+    ).toBe("One|Two");
+    expectInStep(session, view);
   });
 });

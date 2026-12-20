@@ -10,7 +10,7 @@ import type { AppliedRule, InputRule, Preset, Request } from "@lydie/plume";
 import { closeHistory } from "prosemirror-history";
 import { Fragment, Slice } from "prosemirror-model";
 import type { ResolvedPos } from "prosemirror-model";
-import { Plugin, PluginKey } from "prosemirror-state";
+import { Plugin, PluginKey, TextSelection } from "prosemirror-state";
 import type { Command, EditorState, Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
@@ -37,6 +37,8 @@ export const plumeKey = new PluginKey<Installed>("plume");
 export function isMac(): boolean {
   return typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.platform);
 }
+
+const VERTICAL: Record<string, "up" | "down"> = { ArrowUp: "up", ArrowDown: "down" };
 
 // Views whose composition ended before the composed text was read into the state.
 const waiting = new WeakSet<EditorView>();
@@ -121,6 +123,12 @@ export function plumePlugins(preset: Preset, options: PlumeOptions = {}): Plugin
             view.dispatch(view.state.tr.insertText("\n"));
             applyRules(view, rules);
             return true;
+          }
+          // Up and down from a caret are the preset's only on the block's first or last line, as
+          // a native adapter sends them: elsewhere the browser moves the caret.
+          const vertical = VERTICAL[keyNames(event, mac)[0] ?? ""];
+          if (vertical && view.state.selection instanceof TextSelection) {
+            if (!view.endOfTextblock(vertical)) return false;
           }
           for (const name of keyNames(event, mac)) {
             const command = keymap.get(name);

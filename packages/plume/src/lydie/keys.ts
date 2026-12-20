@@ -105,23 +105,6 @@ export const codeBlockArrowDown: Command = (state, dispatch) => {
   return exitCode(state, dispatch);
 };
 
-// ArrowDown on a selected block object (an embed, an image, a table) that is the last block of
-// its container: a new line below it to type in, as the web's caret-below has it.
-export const lineBelowObject: Command = (state, dispatch) => {
-  const { selection } = state;
-  if (!(selection instanceof NodeSelection) || !selection.node.isBlock) return false;
-  const $pos = state.doc.resolve(selection.to);
-  if ($pos.depth === 0 || $pos.nodeAfter) return false;
-  const type = $pos.parent.contentMatchAt($pos.index()).defaultType;
-  if (!type?.isTextblock || !$pos.parent.canReplaceWith($pos.index(), $pos.index(), type))
-    return false;
-  if (dispatch) {
-    const tr = state.tr.insert(selection.to, type.create());
-    dispatch(tr.setSelection(TextSelection.create(tr.doc, selection.to + 1)));
-  }
-  return true;
-};
-
 // An arrow that would put the caret in a closed toggle's hidden blocks: down (right) past the
 // toggle, up (left) to the end of its line, as the web skips them. Up and down come from a
 // block's first or last line; left and right (`edge`) only from its start or end.
@@ -142,7 +125,8 @@ export function arrowPastFolds(direction: 1 | -1, edge: boolean): Command {
       direction > 0
         ? Selection.findFrom(state.doc.resolve(toggle + node.nodeSize), 1, true)
         : TextSelection.findFrom(state.doc.resolve(toggle + 1), 1, true)?.$from;
-    if (!target) return false;
+    // Nothing past the toggle: the caret stays, and the key is still taken.
+    if (!target) return true;
     const caret =
       target instanceof Selection ? target : TextSelection.create(state.doc, target.end());
     dispatch?.(state.tr.setSelection(caret));
@@ -197,6 +181,48 @@ export function listBackspace(schema: Schema): Command {
       const depth = $anchor.depth - 1;
       if ($anchor.node(depth).type !== item || $anchor.index(depth) !== 0) continue;
       if (liftListItem(item)(state, dispatch)) return true;
+    }
+    return false;
+  };
+}
+
+// TipTap's Delete at the end of an item whose nested list has an item with blocks of its own
+// (a branch): the nested list's items move up into this list, after this item, as ProseMirror's
+// join cannot restructure them.
+export function hoistBranchingList(schema: Schema): Command {
+  const kinds: [NodeType | undefined, string[]][] = [
+    [schema.nodes.listItem, ["bulletList", "orderedList"]],
+    [schema.nodes.taskItem, ["taskList"]],
+  ];
+  return (state, dispatch) => {
+    const { selection } = state;
+    const { $from } = selection;
+    if (!selection.empty || !$from.parent.isTextblock) return false;
+    if ($from.parentOffset !== $from.parent.content.size) return false;
+    for (const [item, wrappers] of kinds) {
+      if (!item) continue;
+      const depth = itemDepth($from, item);
+      if (depth === null) continue;
+      const listItem = $from.node(depth);
+      const index = $from.index(depth);
+      if (index + 1 >= listItem.childCount) continue;
+      const nested = listItem.child(index + 1);
+      if (!wrappers.includes(nested.type.name)) continue;
+      let branching = false;
+      nested.forEach((child) => {
+        if (child.type === item && child.childCount > 1) branching = true;
+      });
+      if (!branching) continue;
+      const nestedPos = $from.after();
+      if (state.doc.nodeAt(nestedPos) !== nested || nested.childCount === 0) continue;
+      if (dispatch) {
+        const items: PMNode[] = [];
+        nested.forEach((child) => items.push(child));
+        const tr = state.tr.delete(nestedPos, nestedPos + nested.nodeSize);
+        tr.insert(tr.mapping.map($from.after(depth)), Fragment.from(items));
+        dispatch(tr.setSelection(selection.map(tr.doc, tr.mapping)));
+      }
+      return true;
     }
     return false;
   };
@@ -339,14 +365,23 @@ function tabOnSelectedNode(outdent: boolean): Command {
 export type SelectedBlocks = {
   range(state: EditorState): { from: number; to: number } | null;
   select(doc: PMNode, from: number, to: number): Selection;
+  // What Escape makes of the top-level block at `pos`, when the host's Escape is not a block
+  // selection (the web selects the node).
+  selectOne?(doc: PMNode, pos: number): Selection;
 };
 
 // Tab and Shift-Tab on selected blocks: list items nest or lift, and the blocks stay selected;
-// nothing ever types over them. Shift-Tab with nothing to lift is left to the platform.
+// nothing ever types over them.
 export function tabOnBlocks(blocks: SelectedBlocks, outdent: boolean): Command {
   return (state, dispatch) => {
     const range = blocks.range(state);
     if (!range) return false;
+    // Tab on a selected table goes into its first cell, as the web's did.
+    const single = state.doc.nodeAt(range.from);
+    if (!outdent && single?.type.name === "table" && range.from + single.nodeSize === range.to) {
+      dispatch?.(state.tr.setSelection(Selection.near(state.doc.resolve(range.from + 1))));
+      return true;
+    }
     const item = (() => {
       const node = state.doc.nodeAt(range.from);
       const inner = node && state.doc.resolve(range.from + 1);
@@ -354,7 +389,8 @@ export function tabOnBlocks(blocks: SelectedBlocks, outdent: boolean): Command {
         ? itemType(stateAfter(state, state.tr.setSelection(Selection.near(inner))))
         : null;
     })();
-    if (!item) return !outdent;
+    // With nothing to nest or lift the key is still taken, as the web editor took it.
+    if (!item) return true;
     const inside = TextSelection.between(
       state.doc.resolve(range.from + 1),
       state.doc.resolve(range.to - 1),
@@ -362,7 +398,7 @@ export function tabOnBlocks(blocks: SelectedBlocks, outdent: boolean): Command {
     let moved: Transaction | null = null;
     const command = outdent ? liftListItem(item) : sinkListItem(item);
     command(stateAfter(state, state.tr.setSelection(inside)), (tr) => (moved = tr));
-    if (!moved) return !outdent;
+    if (!moved) return true;
     if (dispatch) {
       const tr = state.tr;
       for (const step of (moved as Transaction).steps) tr.step(step);

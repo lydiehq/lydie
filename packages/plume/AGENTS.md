@@ -65,7 +65,10 @@ never TipTap. `@lydie/markdown` is for tests: Lydie's schema and fixture documen
     block's menu).
   - `Update.requests`: what commands ask of the host, which only the app can do: `{ type:
 "openLink", node, attrs }` (Mod-Enter on a wiki link) and `{ type: "host", name, payload }`
-    ("editLink" from Mod-k, with the link's `href`). A command makes one with `request(tr, ...)`
+    ("editLink" from Mod-k, with the link's `href`; "createSubPage" from Mod-Alt-9 and
+    `insertSubPage`, with an `id`). A request with an `id` waits for the host's answer, the
+    command `respond` with `{ id, value }` (for a page: the link as ProseMirror JSON, or null);
+    the preset keeps where the answer goes, following every change meanwhile. A command makes one with `request(tr, ...)`
     (the transaction meta `REQUEST`); the host JSON carries them in each Update.
   - `transact(tr)`: a change from elsewhere; subscribers (`subscribe`) get its `Update`. During
     a dispatch (from a plugin or an `afterDispatch` listener) it and `setDecorations` send
@@ -109,7 +112,8 @@ never TipTap. `@lydie/markdown` is for tests: Lydie's schema and fixture documen
   its transaction (`AppliedRule.appended`).
 - For a host that runs the preset in its own editor (the web): `fold: "editor"` writes the folds
   the preset makes as `open`/`closed` (default `+`/`-`, @lydie/markdown's); `blocks` (a
-  `SelectedBlocks`: `range(state)`, `select(doc, from, to)`) lets Mod-d, Mod-Shift-Arrow and Tab
+  `SelectedBlocks`: `range(state)`, `select(doc, from, to)`, and `selectOne(doc, pos)` for what
+  Escape selects) lets Mod-d, Mod-Shift-Arrow and Tab
   act on a selection of whole blocks the preset does not know and keep it; every rule has a
   `name` to find or replace it by (`named`); `turnInto`, `canTurnInto`, `canTurnRangeInto`,
   `turnIntoTargets` are exported and the `turnInto` command takes `{ type, range? }`; insert
@@ -162,7 +166,8 @@ says whether the screen, the adapter and the engine agree.
 ## Keys an adapter sends
 
 Native caret movement and native text editing stay the default. An adapter sends a `key`
-intent instead, and moves natively when the answer is `handled: false`:
+intent instead, and moves natively when the answer is `handled: false`
+(plume-web follows the same rule, asking `view.endOfTextblock` for the first and last line):
 
 - While `selection.blocks` is set: every key, and typed text as an `edit` with `applied: false`.
   The view tints the blocks and shows no caret.
@@ -228,6 +233,7 @@ What this adapter had to learn:
 ## Not built yet
 
 The real adapters (iOS and Rune have proofs; Android has none), pasting HTML, editing inside
-tables. From the web editor: TipTap's Delete that hoists a branching nested list; the line below a
-container's last block going again when left unused; a block selection across parents (the web
-takes the whole container, so does Plume) and Shift-Arrow past a container's edge.
+tables (beyond a cell event), opening a document lazily. In Lydie's preset now, as the web has
+them: TipTap's Delete that hoists a branching nested list, the line below a container's last
+code block or object (no undo step, gone again when left unused), and block selection across
+parents and past a container's edge (the web's `blocksBetween`, `extendBlocks`, `moveBlocks`).

@@ -49,7 +49,6 @@ export { Embed } from "./extensions/embed";
 export type { EmbedAttrs } from "./extensions/embed";
 export { FootnoteDefinition, FootnoteReference } from "./extensions/footnote";
 export type { FootnoteAttrs } from "./extensions/footnote";
-export { IndentHandler } from "./extensions/indent-handler";
 export { KeyboardShortcuts } from "./extensions/keyboard-shortcuts";
 export type { KeyboardShortcutsOptions } from "./extensions/keyboard-shortcuts";
 export { MathBlock, MathInline } from "./extensions/math";

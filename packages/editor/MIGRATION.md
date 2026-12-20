@@ -45,21 +45,23 @@ the TipTap bindings it replaced had. Menus, block selection's other keys, column
 selected table still get their keys first. The preset's own plugin sits last and handles typed
 text and paste.
 
+Also the preset's now: `setCallout`, `toggleCallout` (out of a callout with the same
+attributes only), `unsetCallout`, `setDirective` (keeping its attributes), Tab on a selected table
+(into its first cell; `indent-handler.ts` is gone), Escape, the arrows past a closed toggle, and
+Mod-Alt-9 and `insertSubPage` (a request with an id that `plume.ts` answers with the link through
+the command `respond`).
+
 ## What still runs through TipTap, and why
 
 - Node views, the `/`, `[[` and `+` menus, the drag handle, block selection's drawing, the
   marquee and its Shift-Arrow/Arrow/Enter/Backspace keys, column and table resizing, the drop
   line, collaboration and carets: they need the DOM or TipTap's React parts.
 - HTML paste: ProseMirror's parser with TipTap's parse rules, and `paste-into-line.ts`.
-- Mod-Alt-9 and `insertSubPage`: they wait for the host to create a page.
-- Escape (`EscapeSelectsBlock`), and the arrow keys (math, caret below a container, past a closed
-  toggle, from a selected inline node): they measure the DOM (`endOfTextblock`, coordinates).
-  The preset has its own versions for native views.
-- Tab on a selected table (`indent-handler.ts`): it puts the caret in the first cell; the
-  preset's Tab on selected blocks leaves a table alone.
-- The callout commands (`setCallout`, `toggleCallout`, `unsetCallout`) and `setDirective`: the
-  preset's `callout` lifts out of any callout where `toggleCallout` compares attributes, and its
-  `directive` drops the directive's attributes.
+- The arrow keys for math, the caret below a container and from a selected inline node: they
+  measure the DOM or draw. Past a closed toggle and out of code are the preset's: plume-web gives
+  it ArrowUp and ArrowDown only from a block's first or last line (`endOfTextblock`).
+- Typing over a block Escape selected goes to its end (`EscapeSelectsBlock`'s plugin); Escape
+  itself is the preset's (`SelectedBlocks.selectOne` makes the NodeSelection).
 - `openLinkEditor`, `setFold`: host calls and a plain attribute change, no editing logic.
 - Autolinking while typing: TipTap's Link.
 
@@ -71,14 +73,8 @@ Shift-Return leaves a code block, Return keeps the line's marks, taking a rule b
 trailing paragraph it brought, rules do not fire in inline code, "```ts" then Return makes a code
 block, Mod-z right after a rule takes only the rule back.
 
-Still different (`it.failing` under "still differs from TipTap", asserting what TipTap and
-ProseMirror did):
-
-- Plain text pasted over several lines keeps its blank lines as empty paragraphs; ProseMirror
-  dropped them.
-- Plain text pasted over several lines does not take the marks at the caret; ProseMirror's did.
-- Shift-Tab on blocks selected as blocks, with nothing to lift, goes on to the host (the page's
-  title); the editor used to take it and do nothing.
+Plain paste (blank lines dropped, the caret's marks kept) and Shift-Tab on selected blocks
+with nothing to lift (taken) now follow the old behaviour too ("as TipTap and ProseMirror did").
 
 Not covered by a test:
 
@@ -94,13 +90,5 @@ Not covered by a test:
 
 What `@lydie/plume` would need for the rest to move:
 
-- Plain paste as ProseMirror did it (blank lines dropped, the caret's marks kept), or a decision
-  that the native editors' paste is the one.
-- Shift-Tab on selected blocks with nothing to lift: taken, as the editor did, or a decision.
-- `callout` with TipTap's `toggleWrap` rule (lift only from a callout with the same attributes),
-  and `directive` keeping the attributes it is given.
-- A Tab for a selected table (the caret into its first cell) through `SelectedBlocks`, so
-  `indent-handler.ts` goes.
-- Escape and the arrow keys as the web needs them, with the DOM measurements left to the host
-  (a "can the caret leave the line" question plume-web answers with `endOfTextblock`).
-- Mod-Alt-9 and `insertSubPage` as requests that the host answers with a page to link.
+- Block selection's keys (Shift-Arrow, Arrow, Enter, Backspace on `BlockSelection`) through
+  `SelectedBlocks`, so `block-selection.ts` keeps only the drawing.

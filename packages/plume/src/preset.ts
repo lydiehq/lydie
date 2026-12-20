@@ -17,7 +17,8 @@ import {
   wrapIn,
 } from "prosemirror-commands";
 import { redo, undo } from "prosemirror-history";
-import type { Attrs, MarkType, NodeType, Schema } from "prosemirror-model";
+import { Fragment } from "prosemirror-model";
+import type { Attrs, MarkType, Node as PMNode, NodeType, Schema } from "prosemirror-model";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
 import { TextSelection } from "prosemirror-state";
 import type { Command, EditorState } from "prosemirror-state";
@@ -131,6 +132,9 @@ export function standardPreset(schema: Schema, _options: PresetOptions = {}): Pr
         };
       },
       label: () => "Table",
+      // A cell edited on its own (the phone's cell sheet): its content becomes `text`, plain, in
+      // one transaction. The table stays an object, so this is how its cells change.
+      on: { editCell: ({ node, pos, payload }) => editCell(node, pos, payload) },
     },
   };
 
@@ -393,4 +397,46 @@ function blockTypeApplies(state: EditorState, type: NodeType, attrs?: Attrs): bo
   if (node.type === type) return true;
   const index = $from.index($from.depth - 1);
   return $from.node($from.depth - 1).canReplaceWith(index, index + 1, type);
+}
+
+// The cell at `row` and `column` of the table at `pos`, holding `text` as its content allows:
+// inline content directly, or one textblock (a paragraph) holding it. Line breaks become hard
+// breaks where the schema has them.
+function editCell(table: PMNode, pos: number, payload: unknown): Command {
+  return (state, dispatch) => {
+    const { row, column, text } = (payload ?? {}) as {
+      row?: unknown;
+      column?: unknown;
+      text?: unknown;
+    };
+    if (!Number.isInteger(row) || !Number.isInteger(column) || typeof text !== "string")
+      return false;
+    const line = table.maybeChild(row as number);
+    const cell = line?.maybeChild(column as number);
+    if (!line || !cell) return false;
+    let at = pos + 1;
+    for (let index = 0; index < (row as number); index++) at += table.child(index).nodeSize;
+    at += 1;
+    for (let index = 0; index < (column as number); index++) at += line.child(index).nodeSize;
+    const { schema } = state;
+    const inline: PMNode[] = [];
+    text
+      .replace(/\r\n?/g, "\n")
+      .split("\n")
+      .forEach((part, index) => {
+        if (index > 0) inline.push(schema.nodes.hardBreak?.create() ?? schema.text(" "));
+        if (part) inline.push(schema.text(part));
+      });
+    let content: Fragment;
+    if (cell.type.inlineContent) {
+      content = Fragment.from(inline);
+    } else {
+      const block = cell.type.contentMatch.defaultType;
+      if (!block?.isTextblock) return false;
+      content = Fragment.from(block.create(null, inline));
+    }
+    if (!cell.type.validContent(content)) return false;
+    dispatch?.(state.tr.replaceWith(at + 1, at + cell.nodeSize - 1, content));
+    return true;
+  };
 }
