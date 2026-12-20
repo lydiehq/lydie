@@ -26,6 +26,9 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     private var flushScheduled = false
     private var selectedAtTouch = false
     private var laidOutHeight: CGFloat = 0
+    // Whether the text view's tint is clear (no caret or highlight). Kept here: with Increase
+    // Contrast, `tintColor` answers an adjusted colour, never `.clear`.
+    public private(set) var caretHidden = false
     // The last update named an input rule (`ruled`): the next Backspace goes to the engine,
     // which takes the rule back.
     private var afterRule = false
@@ -403,11 +406,20 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         index + 1 < blocks.count ? blocks[index + 1] : nil
     }
 
+    // What the page's text holds for a grid cell's text: as many placeholders as it has UTF-16
+    // units, so offsets stay the block's. The cell's text itself is only in its grid: the keyboard
+    // reads the text around the caret through UITextInput, and its predictions and what
+    // autocorrection learns must not come from text it cannot see.
+    static func hidden(_ text: String) -> String {
+        String(repeating: "\u{FFFC}", count: (text as NSString).length)
+    }
+
     private func attributed(_ index: Int) -> NSAttributedString {
         let block = blocks[index]
         let shape = styles.shape(block, next: next(index))
         let base = styles.attributes(shape)
         let font = base[.font] as! UIFont
+        if block.gridCell != nil { return NSAttributedString(string: Self.hidden(block.text), attributes: base) }
         if block.kind == "atom" {
             let attachment = object(
                 ObjectContent(block.view, label: block.label ?? block.type, inline: false), font: font,
@@ -626,21 +638,12 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             NSRange(location: min(a, h), length: abs(a - h)) == range
         { return }
         carried = nil
-        var update = engine.dispatch(["type": "select", "anchor": read.anchor.json, "head": read.head.json])
-        // The engine widens over one table: an end it moves past a table can land in the next one
-        // when tables follow each other. Asking again with its answer widens over that one too.
-        var asked = read
-        for _ in 0..<4 {
-            guard touchesGrid(read), let answer = update.selection, answer != asked, !answer.cells,
-                answer.anchor.block != answer.head.block, touchesGrid(answer)
-            else { break }
-            asked = answer
-            update = engine.dispatch(["type": "select", "anchor": answer.anchor.json, "head": answer.head.json])
-        }
+        let update = engine.dispatch(["type": "select", "anchor": read.anchor.json, "head": read.head.json])
         // The view takes the engine's answer where it is not what was read: a caret put on an
         // object selects the object (its ring), and a selection from outside a table into its
-        // hidden cells comes back over the whole table, as Notes selects. Any other answer is left
-        // alone, so a drag is never fought.
+        // hidden cells comes back over the whole table, as Notes selects (as whole blocks when the
+        // tables reach the document's edge). Any other answer is left alone, so a drag is never
+        // fought.
         let widened = update.selection.map { selected in
             selected != read && (isObject(selected) || touchesGrid(read))
         } ?? false
@@ -692,7 +695,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
                     }
                     if let text = patch.text {
                         storage.replaceCharacters(
-                            in: NSRange(location: start + text.from, length: text.to - text.from), with: text.insert)
+                            in: NSRange(location: start + text.from, length: text.to - text.from),
+                            with: block.gridCell != nil ? Self.hidden(text.insert) : text.insert)
                     }
                     blocks[index] = block
                     lengths[index] = block.length
@@ -732,7 +736,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         followSelection(into: inCell, setSelection: setSelection)
         for grid in decorations.grids { grid.tint() }
         let blocksSelected = update.selection?.blocks == true
-        if blocksSelected != (textView.tintColor == .clear) {
+        if blocksSelected != caretHidden {
+            caretHidden = blocksSelected
             textView.tintColor = blocksSelected ? .clear : nil
             decorations.invalidate()
         }
@@ -1013,7 +1018,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         while index < blocks.count {
             let start = self.start(index)
             if start >= end { break }
-            let text = (blocks[index].text as NSString).appending(index < blocks.count - 1 ? "\n" : "") as NSString
+            let held = blocks[index].gridCell != nil ? Self.hidden(blocks[index].text) : blocks[index].text
+            let text = (held as NSString).appending(index < blocks.count - 1 ? "\n" : "") as NSString
             let from = max(location, start) - start
             let to = min(end, start + text.length) - start
             if to > from { result += text.substring(with: NSRange(location: from, length: to - from)) }
@@ -1166,7 +1172,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         applying = true
         textView.textStorage.replaceCharacters(
             in: NSRange(location: start(index) + from, length: to - from),
-            with: NSAttributedString(string: text, attributes: styles.attributes(styles.shape(block, next: next(index)))))
+            with: NSAttributedString(string: Self.hidden(text), attributes: styles.attributes(styles.shape(block, next: next(index)))))
         applying = false
         blocks[index] = editNatively(block, from: from, to: to, text: text, marks: typedAt)
         lengths[index] = blocks[index].length
@@ -1631,7 +1637,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     // The text a block shows: the page's text, or for a grid cell its grid's.
     func shownText(_ index: Int) -> String? {
-        if blocks[index].gridCell != nil, let shown = decorations.cellText(blocks[index].key) { return shown }
+        // A cell's text is shown only by its grid; the page's text has placeholders there.
+        if blocks[index].gridCell != nil { return decorations.cellText(blocks[index].key) }
         let storage = textView.textStorage
         guard start(index) + lengths[index] <= storage.length else { return nil }
         return storage.attributedSubstring(from: NSRange(location: start(index), length: lengths[index])).string
@@ -1694,7 +1701,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             if self.start(index) != start { return "block \(index) starts at \(self.start(index)), not \(start)" }
             if self.index(block.key) != index { return "block \(index) is found at \(String(describing: self.index(block.key)))" }
             let shown = storage.substring(with: NSRange(location: start, length: lengths[index]))
-            if block.key != wanted.key || block.text != wanted.text || shown != wanted.text {
+            let expected = wanted.gridCell != nil ? Self.hidden(wanted.text) : wanted.text
+            if block.key != wanted.key || block.text != wanted.text || shown != expected {
                 return "block \(index): shows \"\(shown)\", engine has \"\(wanted.text)\""
             }
             if wanted.gridCell != nil, let drawn = decorations.cellText(wanted.key), drawn != wanted.text {

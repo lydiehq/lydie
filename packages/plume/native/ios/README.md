@@ -78,6 +78,11 @@ mode and text size: `xcrun simctl ui <udid> appearance dark`, `... content_size 
   `textViewportLayoutController.viewportRange` and enumerate backwards instead.
 - **Programmatic `insertText` and `deleteBackward` ask no delegate.** The keyboard's do. A helper
   that types for a test calls the delegate first (`press`, `pressInCell`, `backspaceInCell`).
+- **With Increase Contrast, `tintColor` never reads back as `.clear`.** UIKit answers an adjusted
+  colour, so whether the caret is hidden (selected blocks, selected cells) is a flag
+  (`caretHidden`), not a comparison with the colour.
+- **Overlays exist only near the screen.** A test that checks one scrolls its block into view
+  first, a few rounds (TextKit's estimates move as it lays out), and assumes no text size.
 - **Smart delete is off.** UIKit removes a space beside a deleted selection; the engine and the
   web do not, so `smartInsertDeleteType` is `.no` on both text views.
 - **Setting the selection is expensive.** Programmatic `selectedRange` costs 8–10 ms in the
@@ -128,8 +133,11 @@ mode and text size: `xcrun simctl ui <udid> appearance dark`, `... content_size 
 ## Grids
 
 `UITextView` lays its text out in one column, so a grid cannot be part of it. A table's cell blocks
-stay in the main text storage, where the engine's offsets need them, but drawn hidden
-(`Shape.hidden`: a 0.5 pt clear font and line height). The table's first cell block reserves the
+keep their place in the main text storage, where the engine's offsets need them, drawn hidden
+(`Shape.hidden`: a 0.5 pt clear font and line height), and holding placeholders (U+FFFC, one per
+UTF-16 unit; `PlumeEditor.hidden`), not the cells' text. The keyboard reads the text around the
+caret through `UITextInput`: with the text there, its predictions offered a cell's words after a
+table, and autocorrection could learn text the person never saw in that place. The table's first cell block reserves the
 grid's height above itself (`paragraphSpacingBefore`, measured by the grid and kept in
 `gridHeights`). Over that space `Decorations` places a `GridView`, for tables on or near the screen only: a scroll
 view, sideways for tables wider than the page. Its cells are static text (`CellLabel`), each

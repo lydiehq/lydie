@@ -12,6 +12,8 @@ import UIKit
 
 final class CellTextView: UITextView {
     var key = ""
+    // Whether its tint is clear, for selected cells (see `PlumeEditor.caretHidden`).
+    var caretHidden = false
     // The block as the view shows it: a block that differs is drawn again.
     var shown: Block?
     weak var editor: PlumeEditor?
@@ -323,7 +325,11 @@ final class GridView: UIScrollView {
         }
         if let editing = drawn?.bound, labels[editing] != nil {
             let clear = area != nil
-            if (editor.cellEditor.tintColor == .clear) != clear { editor.cellEditor.tintColor = clear ? .clear : nil }
+            let cell = editor.cellEditor
+            if cell.caretHidden != clear {
+                cell.caretHidden = clear
+                cell.tintColor = clear ? .clear : nil
+            }
         }
     }
 

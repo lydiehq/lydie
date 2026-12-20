@@ -24,6 +24,13 @@ final class SelfTest {
 
     private func texts() -> [String] { editor.blocks.map(\.text) }
 
+    // An overlay ("m" + container key, ...) of a block, with the block on screen: overlays are
+    // drawn only near the screen.
+    private func overlay(_ id: String, at index: Int) -> UIView? {
+        reveal(index)
+        return editor.overlays[id]
+    }
+
     // A block on screen. TextKit's estimates move as it lays out what it scrolls to: a few rounds.
     private func reveal(_ index: Int) {
         let view = editor.textView
@@ -237,10 +244,9 @@ final class SelfTest {
         let view = editor.textView
         view.layoutIfNeeded()
         let index = { (type: String) in self.editor.blocks.firstIndex { $0.containers.contains { $0.type == type } }! }
-        let overlays = editor.overlays
 
         let note = editor.blocks[index("callout")]
-        let fill = overlays["f" + note.containers[0].key]
+        let fill = overlay("f" + note.containers[0].key, at: index("callout"))
         let title = fill?.subviews.first as? UILabel
         let first = editor.rect(block: index("callout"), length: 3)
         let second = editor.rect(block: index("callout") + 1, length: 3)
@@ -250,7 +256,7 @@ final class SelfTest {
             "fill \(fill?.frame ?? .null) title \(title?.text ?? "none") text \(first) \(second)")
 
         let quote = index("blockquote")
-        let bar = overlays["b" + editor.blocks[quote].containers[0].key]
+        let bar = overlay("b" + editor.blocks[quote].containers[0].key, at: quote)
         let top = editor.rect(block: quote, length: 3)
         let bottom = editor.rect(block: quote + 1, length: 3)
         check("a quote bar runs unbroken over consecutive blocks",
@@ -263,7 +269,7 @@ final class SelfTest {
         let secondLine = editor.rect(block: item + 1, length: 2)
         check("an item's second paragraph is indented under its first, without a marker of its own",
             abs(firstLine.minX - secondLine.minX) < 1 && firstLine.minX > 30
-                && overlays["m" + editor.blocks[item + 1].containers[1].key] != nil
+                && overlay("m" + editor.blocks[item + 1].containers[1].key, at: item) != nil
                 && editor.blocks[item + 1].lead > 1,
             "\(firstLine.minX) \(secondLine.minX)")
 
@@ -273,8 +279,11 @@ final class SelfTest {
         let objectTables = editor.blocks.contains { $0.type == "table" && $0.kind == "atom" }
         let table = attachments.first { if case .table = $0.content { return true } else { return false } }
         let card = attachments.first { if case .card = $0.content { return true } else { return false } }
+        if objectTables, let at = editor.blocks.firstIndex(where: { $0.type == "table" }) { reveal(at) }
+        let tableViews = view.descendants(TableView.self).count
+        if let at = editor.blocks.firstIndex(where: { $0.type == "embed" }) { reveal(at) }
         check("a table (as an object, when the bundle draws them so) and an embed a card with its label",
-            (!objectTables || (table != nil && !view.descendants(TableView.self).isEmpty))
+            (!objectTables || (table != nil && tableViews > 0))
                 && card?.accessibilityLabel == "Embedded Meeting notes" && view.descendants(CardView.self).count == 1,
             "\(attachments.map(\.accessibilityLabel))")
 
@@ -295,8 +304,8 @@ final class SelfTest {
 
         let heading = editor.attribute(.accessibilityTextHeadingLevel, block: 0) as? Int
         let task = index("taskItem")
-        let box = overlays["m" + editor.blocks[task].containers[1].key] as? UIButton
-        let bullet = overlays["m" + editor.blocks[item].containers[1].key]
+        let bullet = overlay("m" + editor.blocks[item].containers[1].key, at: item)
+        let box = overlay("m" + editor.blocks[task].containers[1].key, at: task) as? UIButton
         editor.caret(block: task + 1, offset: 2)
         let actions = view.accessibilityCustomActions?.map(\.name) ?? []
         check("headings, objects and markers are labelled for VoiceOver",
@@ -392,9 +401,8 @@ final class SelfTest {
         let quoteLine = editor.blocks.firstIndex { $0.text == "A quote over two paragraphs" }!
         editor.caret(block: quoteLine, offset: 3)
         editor.hardwareKey("Escape")
-        view.layoutIfNeeded()
-        let tint = editor.overlays["s"]
-        let selected = editor.selection?.blocks == true && view.tintColor == .clear
+        let tint = overlay("s", at: quoteLine)
+        let selected = editor.selection?.blocks == true && editor.caretHidden
         let tinted = tint.map { $0.frame.minY <= editor.rect(block: quoteLine).minY && $0.frame.maxY >= editor.rect(block: quoteLine + 1).maxY } ?? false
         editor.hardwareKey("Shift-ArrowDown")
         let grown = editor.selection.map { $0.blocks && $0.head.block != editor.blocks[quoteLine + 1].key } ?? false
@@ -402,7 +410,7 @@ final class SelfTest {
         view.layoutIfNeeded()
         check("Escape selects the block (tinted, no caret), Shift-ArrowDown grows it, and typing replaces it",
             selected && tinted && grown && editor.selection?.blocks == false && editor.overlays["s"] == nil
-                && view.tintColor != .clear && editor.blocks[quoteLine].text == "x"
+                && !editor.caretHidden && view.tintColor != .clear && editor.blocks[quoteLine].text == "x"
                 && !editor.blocks.contains { $0.text.hasPrefix("A quote over") },
             "selected \(selected) tinted \(tinted) grown \(grown) then \(editor.blocks[quoteLine].text)")
 
@@ -439,8 +447,7 @@ final class SelfTest {
         var unfolded = false
         var foundRow = false
         if let fold {
-            view.scrollRectToVisible(editor.rect(block: fold), animated: false)
-            view.layoutIfNeeded()
+            reveal(fold)
             let row = view.descendants(UIButton.self).first { $0.accessibilityLabel == editor.blocks[fold].label }
             row?.sendActions(for: .primaryActionTriggered)
             foundRow = row != nil
@@ -455,8 +462,7 @@ final class SelfTest {
         let placeholderHeight = gradient.size(width: 300).height
         func objectView(_ type: String) -> UIView? {
             guard let index = editor.blocks.firstIndex(where: { $0.type == type }) else { return nil }
-            view.scrollRectToVisible(editor.rect(block: index).insetBy(dx: 0, dy: -40), animated: false)
-            view.layoutIfNeeded()
+            reveal(index)
             let attachment = view.textStorage.attachments().first { $0.block == editor.blocks[index].key }
             return editor.overlays.first { $0.key.hasPrefix("o") && $0.value.frame.contains(editor.rect(block: index).center) }?.value
                 ?? attachment.flatMap { _ in nil }
@@ -515,7 +521,7 @@ final class SelfTest {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: wait)
                 return
             }
-            view.layoutIfNeeded()
+            if let at = editor.blocks.firstIndex(where: { $0.key == gradient.block }) { reveal(at) }
             let images = view.descendants(ImageObjectView.self)
             check("images load from file URLs, keep their alt text when they cannot, and take their size",
                 gradient.loaded != nil && missing.failed && !images.isEmpty
@@ -523,13 +529,17 @@ final class SelfTest {
                 "loaded \(gradient.loaded != nil) failed \(missing.failed) views \(images.count) \(gradient.size(width: 300))")
             // Last: a new size rebuilds every attachment.
             if #available(iOS 17.0, *) {
+                // Away from the size this run started at: larger from a small one, smaller from a large one.
                 let body = editor.rect(block: index("callout"), length: 1).height
-                view.traitOverrides.preferredContentSizeCategory = .accessibilityLarge
+                let large = view.traitCollection.preferredContentSizeCategory >= .accessibilityMedium
+                view.traitOverrides.preferredContentSizeCategory = large ? .small : .accessibilityLarge
                 view.layoutIfNeeded()
-                let larger = editor.rect(block: index("callout"), length: 1).height
-                view.traitOverrides.preferredContentSizeCategory = .large
+                let other = editor.rect(block: index("callout"), length: 1).height
+                view.traitOverrides.remove(UITraitPreferredContentSizeCategory.self)
                 view.layoutIfNeeded()
-                check("text follows Dynamic Type", larger > body * 1.4, "\(body) → \(larger)")
+                let back = editor.rect(block: index("callout"), length: 1).height
+                check("text follows Dynamic Type, and back",
+                    (large ? other * 1.4 < body : other > body * 1.4) && abs(back - body) < 1, "\(body) → \(other) → \(back)")
             }
             done()
         }
@@ -561,9 +571,27 @@ final class SelfTest {
         let below = editor.rect(block: lastCell + 1).minY
         check("a table is drawn as a grid of its cells' text over the room its hidden cells keep",
             grid != nil && labels.count == cells.count && shown && hidden && (grid?.frame.height ?? 0) > 60
-                && abs((grid?.contentSize.width ?? 0) - (grid?.frame.width ?? -1)) < 2
+                // As wide as the page, or wider (then it scrolls) when its columns' least width is.
+                && (grid?.contentSize.width ?? 0) >= (grid?.frame.width ?? .infinity) - 2
                 && below >= (grid?.frame.maxY ?? .infinity),
             "grid \(grid?.frame ?? .null) content \(grid?.contentSize ?? .zero) labels \(labels.count) of \(cells.count) shown \(shown) hidden \(hidden) next at \(below)")
+
+        // The keyboard reads the page's text around the caret (UITextInput): with the caret after
+        // the table, the text before it has no cell's words, only placeholders.
+        let afterTable = (lastCell + 1..<editor.blocks.count).first { editor.blocks[$0].gridCell == nil && editor.blocks[$0].kind == "text" }
+        var context = ""
+        if let afterTable {
+            editor.caret(block: afterTable, offset: 0)
+            if let caret = view.selectedTextRange?.start, let from = view.position(from: caret, offset: -60),
+                let range = view.textRange(from: from, to: caret)
+            {
+                context = view.text(in: range) ?? ""
+            }
+        }
+        let cellWords = cells.map { editor.blocks[$0].text }.filter { !$0.isEmpty }
+        check("the page's text holds no cell's words, so the keyboard cannot read or learn them",
+            !context.isEmpty && cellWords.allSatisfy { !context.contains($0) } && !view.textStorage.string.contains("JavaScriptCore"),
+            "before the caret: \(context.debugDescription)")
 
         // A table wider than the page scrolls sideways.
         let wideCell = editor.blocks.firstIndex { $0.text == "Week" }
@@ -618,7 +646,8 @@ final class SelfTest {
         editor.caret(block: before, offset: 0, length: into - editor.start(before))
         for _ in 0..<2 { view.layoutIfNeeded() }
         // The next table follows at once: the selection goes past both.
-        let afterIndex = (lastCell + 1..<editor.blocks.count).first { editor.blocks[$0].gridCell == nil }
+        // The engine puts the end in the first text after the tables (past an object there).
+        let afterIndex = (lastCell + 1..<editor.blocks.count).first { editor.blocks[$0].gridCell == nil && editor.blocks[$0].kind == "text" }
         let after = afterIndex.map { editor.blocks[$0].key }
         let range = view.selectedRange
         let copied = editor.engine.copy()?["text"] as? String ?? ""
