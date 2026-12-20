@@ -231,16 +231,19 @@ public struct Point: Equatable {
 public struct SelectionRange: Equatable {
     public let anchor: Point
     public let head: Point
+    // Whole blocks, from the anchor's to the head's: drawn tinted, with no caret.
+    public var blocks = false
 
-    public init(anchor: Point, head: Point) {
+    public init(anchor: Point, head: Point, blocks: Bool = false) {
         self.anchor = anchor
         self.head = head
+        self.blocks = blocks
     }
 
     init?(_ value: Any?) {
         guard let object = value as? Object, let anchor = Point(object["anchor"]), let head = Point(object["head"])
         else { return nil }
-        self.init(anchor: anchor, head: head)
+        self.init(anchor: anchor, head: head, blocks: object["blocks"] as? Bool ?? false)
     }
 }
 

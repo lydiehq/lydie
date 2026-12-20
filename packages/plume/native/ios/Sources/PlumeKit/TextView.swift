@@ -58,8 +58,9 @@ public final class PlumeTextView: UITextView {
 
     // MARK: Hardware keys
 
-    // Shortcuts, Tab and Shift-Return go to the engine first; what it does not handle stays
-    // with UIKit (Cmd-C, arrows, Cmd-Backspace).
+    // The keys the editor wants go to the engine first (shortcuts, Tab, Escape, arrows where
+    // the engine has a rule, every key on selected blocks); what it does not handle stays with
+    // UIKit.
     public override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         var rest = Set<UIPress>()
         for press in presses {
@@ -84,7 +85,8 @@ public final class PlumeTextView: UITextView {
         if !rest.isEmpty { super.pressesCancelled(rest, with: event) }
     }
 
-    // A key as the engine's keymap names it ("Meta-Shift-7"), or nil for keys it never takes.
+    // A key as the engine's keymap names it ("Meta-Shift-7", "ArrowDown"), or nil for typed text,
+    // which reaches the engine as text. The editor decides which of these it sends.
     static func name(_ key: UIKey) -> String? {
         let flags = key.modifierFlags
         let command = flags.contains(.command)
@@ -95,7 +97,14 @@ public final class PlumeTextView: UITextView {
         let base: String
         switch key.keyCode {
         case .keyboardTab: base = "Tab"
-        case .keyboardReturnOrEnter where shift || command || control || alt: base = "Enter"
+        case .keyboardReturnOrEnter: base = "Enter"
+        case .keyboardEscape: base = "Escape"
+        case .keyboardUpArrow: base = "ArrowUp"
+        case .keyboardDownArrow: base = "ArrowDown"
+        case .keyboardLeftArrow: base = "ArrowLeft"
+        case .keyboardRightArrow: base = "ArrowRight"
+        case .keyboardDeleteOrBackspace: base = "Backspace"
+        case .keyboardDeleteForward: base = "Delete"
         default:
             guard command || control || alt else { return nil }
             if code >= UIKeyboardHIDUsage.keyboardA.rawValue && code <= UIKeyboardHIDUsage.keyboardZ.rawValue {

@@ -66,7 +66,15 @@ plugins/                  Expo config plugins
   JavaScriptCore inside the view from `modules/plume/ios/plume-engine.js`, built by
   `bun run build:plume` (not committed; `install:ios:simulator` and EAS builds build it). The view
   reports the document as ProseMirror JSON 0.4 s after the last edit and on `flush`; the save is
-  `@lydie/markdown`'s `save` into the text the page was loaded from, as in the WebView.
+  `@lydie/markdown`'s `save` into the text the page was loaded from, as in the WebView. `flush`
+  answers with the document instead of sending `onDocument`: a page flushes as it is removed, and
+  events from a native view on its way out never reach JavaScript.
+- Probe (dev builds): with `EXPO_PUBLIC_PLUME=1 EXPO_PUBLIC_PLUME_PROBE=1` Home starts
+  `src/editor/plume-probe.ts`, which makes a page and edits it through the native view, then checks
+  the save, the store, the live query, a change from elsewhere and leaving the screen. It writes
+  `Documents/plume-probe.json` (`xcrun simctl get_app_container <udid> co.lydie.app.dev data`).
+  Home loads it behind that check, so other bundles leave it out; the views talk to it through
+  `plume-probe-hooks.ts`, which does nothing without it. Building for a phone: `RELEASE.md`.
 
 ## Not done yet
 

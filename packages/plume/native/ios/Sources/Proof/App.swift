@@ -135,6 +135,14 @@ final class EditorViewController: UIViewController {
             text.scrollRangeToVisible(NSRange(location: text.textStorage.length - 1, length: 0))
         }
         if arguments.contains("-focus") { text.becomeFirstResponder() }
+        if arguments.contains("-cell"), let table = editor.blocks.firstIndex(where: { $0.type == "table" }) {
+            let frame = editor.rect(block: table)
+            text.scrollRectToVisible(frame.insetBy(dx: 0, dy: -200), animated: false)
+            text.layoutIfNeeded()
+            if let grid = editor.overlays.values.first(where: { $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) }) {
+                editor.openCell(at: CGPoint(x: grid.frame.minX + grid.frame.width * 0.75, y: grid.frame.maxY - 6))
+            }
+        }
         if arguments.contains("-ring"), let embed = editor.blocks.firstIndex(where: { $0.type == "embed" }) {
             text.scrollRectToVisible(editor.rect(block: embed).insetBy(dx: 0, dy: -200), animated: false)
             text.layoutIfNeeded()
@@ -214,6 +222,7 @@ enum Sample {
                 ["type": "callout", "attrs": ["kind": "note", "title": "Heads up"], "content": [
                     paragraph(text("A callout has a fill and a title.")),
                     paragraph(text("Its second paragraph stays inside.")),
+                    ["type": "codeBlock", "content": [text("let last = true")]],
                 ]],
                 ["type": "callout", "attrs": ["kind": "warning"], "content": [
                     list("bulletList", [paragraph(text("A warning without a title"))]),
@@ -235,6 +244,7 @@ enum Sample {
                     row("tableCell", "Adapter", "UITextView"),
                 ]],
                 ["type": "embed", "attrs": ["target": "Meeting notes"]],
+                paragraph(text("Before the fold.")),
                 ["type": "callout", "attrs": ["kind": "tip", "title": "Folded", "fold": "-"], "content": [
                     paragraph(text("Hidden until unfolded.")), paragraph(text("So is this.")),
                 ]],

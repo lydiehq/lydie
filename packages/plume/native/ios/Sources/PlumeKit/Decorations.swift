@@ -145,6 +145,26 @@ final class Decorations {
             }
         }
 
+        // Selected blocks: one tint over them, behind the text.
+        if let selection = editor.selection, selection.blocks,
+            let anchor = editor.blockIndex(selection.anchor.block), let head = editor.blockIndex(selection.head.block)
+        {
+            let covered = lines.filter { $0.index >= min(anchor, head) && $0.index <= max(anchor, head) }
+            if let top = covered.map(\.top).min(), let bottom = covered.map(\.bottom).max() {
+                used.insert("s")
+                let tint = views["s"] ?? {
+                    let tint = UIView()
+                    tint.isUserInteractionEnabled = false
+                    tint.layer.cornerRadius = 6
+                    add(tint, id: "s")
+                    reorder = true
+                    return tint
+                }()
+                tint.backgroundColor = UIColor.tintColor.withAlphaComponent(0.18)
+                tint.frame = CGRect(x: left - 6, y: top - 3, width: right - left + 12, height: bottom - top + 6)
+            }
+        }
+
         for (attachment, frame) in objects {
             let id = "o\(ObjectIdentifier(attachment).hashValue)"
             used.insert(id)
@@ -185,6 +205,7 @@ final class Decorations {
         // Behind the text, and an outer callout behind the ones inside it.
         if reorder {
             reorder = false
+            if let tint = views["s"] { view.sendSubviewToBack(tint) }
             for fill in views.filter({ $0.key.hasPrefix("f") }).map(\.value).sorted(by: { $0.tag > $1.tag }) {
                 view.sendSubviewToBack(fill)
             }

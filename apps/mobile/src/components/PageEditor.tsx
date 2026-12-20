@@ -12,6 +12,7 @@ import { linkedPage, saveBody } from "@/core/pages";
 import { useCore } from "@/core/react";
 import { EDITOR_TOOLBAR_HEIGHT, EditorToolbar, EditorWebView, externalUrl } from "@/editor";
 import type { EditorFormatState, EditorLink, EditorWebViewRef } from "@/editor";
+import { probeHooks } from "@/editor/plume-probe-hooks";
 import { plumeDraws } from "@/editor/plume-session";
 import { PlumeEditorView } from "@/editor/PlumeEditorView";
 import { useTheme } from "@/theme";
@@ -39,13 +40,19 @@ export function PageEditor({ page, markdown, head, onScrolled }: Props) {
   const [headHeight, setHeadHeight] = useState(0);
   const [offset] = useState(() => new Animated.Value(0));
   const editing = format?.focused ?? false;
+  useEffect(() => {
+    if (format) probeHooks()?.format(format);
+  }, [format]);
 
   // Leaving takes the WebView with it. The slide starts well before the screen is removed, so what
   // was typed last is reported and saved meanwhile, without holding up the swipe back.
   useEffect(() => {
-    const flush = () => void editor.current?.flush();
+    const flush = (event: string) => {
+      probeHooks()?.flushed(`${event}${editor.current ? "" : " (no editor)"}`);
+      void editor.current?.flush();
+    };
     const subscriptions = (["transitionStart", "beforeRemove", "blur"] as const).map((event) =>
-      navigation.addListener(event as "blur", flush),
+      navigation.addListener(event as "blur", () => flush(event)),
     );
     return () => {
       for (const off of subscriptions) off();

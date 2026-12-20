@@ -314,6 +314,56 @@ final class SelfTest {
         editor.backspace()
         editor.decorate(group: "threads", [])
 
+        // Arrows the engine moves itself, and only those.
+        let sentBefore = editor.keysSent
+        editor.caret(block: 1, offset: 2)
+        let middle = editor.hardwareKey("ArrowDown")
+        let code = editor.blocks.firstIndex { $0.code && $0.text == "let last = true" }!
+        editor.caretAtEnd(of: code)
+        let count = editor.blocks.count
+        let left = editor.hardwareKey("ArrowDown")
+        let below = editor.selection.flatMap { editor.blockIndex($0.head.block) }
+        check("ArrowDown at the end of a code block that ends its callout adds a line below, inside it",
+            !middle && left && editor.keysSent == sentBefore + 1 && editor.blocks.count == count + 1
+                && below == code + 1 && editor.blocks[code + 1].containers.map(\.key) == editor.blocks[code].containers.map(\.key),
+            "middle \(middle) left \(left) sent \(editor.keysSent - sentBefore) below \(String(describing: below))")
+        editor.backspace()
+        let beforeFold = editor.blocks.firstIndex { $0.text == "Before the fold." }!
+        editor.caretAtEnd(of: beforeFold)
+        let sent = editor.keysSent
+        editor.hardwareKey("ArrowRight")
+        check("ArrowRight before a fold block goes to the engine",
+            editor.keysSent == sent + 1 && editor.blocks[beforeFold + 1].type == "fold")
+
+        // Escape selects the block, which is then tinted, without a caret.
+        let quoteLine = editor.blocks.firstIndex { $0.text == "A quote over two paragraphs" }!
+        editor.caret(block: quoteLine, offset: 3)
+        editor.hardwareKey("Escape")
+        view.layoutIfNeeded()
+        let tint = editor.overlays["s"]
+        let selected = editor.selection?.blocks == true && view.tintColor == .clear
+        let tinted = tint.map { $0.frame.minY <= editor.rect(block: quoteLine).minY && $0.frame.maxY >= editor.rect(block: quoteLine + 1).maxY } ?? false
+        editor.hardwareKey("Shift-ArrowDown")
+        let grown = editor.selection.map { $0.blocks && $0.head.block != editor.blocks[quoteLine + 1].key } ?? false
+        editor.press("x")
+        view.layoutIfNeeded()
+        check("Escape selects the block (tinted, no caret), Shift-ArrowDown grows it, and typing replaces it",
+            selected && tinted && grown && editor.selection?.blocks == false && editor.overlays["s"] == nil
+                && view.tintColor != .clear && editor.blocks[quoteLine].text == "x"
+                && !editor.blocks.contains { $0.text.hasPrefix("A quote over") },
+            "selected \(selected) tinted \(tinted) grown \(grown) then \(editor.blocks[quoteLine].text)")
+
+        let last = editor.blocks.lastIndex { $0.text == "The end." }!
+        let total = editor.blocks.count
+        editor.selectBlocks(last, last)
+        let handled = editor.selection?.blocks == true
+        let what = editor.selection.map { "\(editor.blockIndex($0.anchor.block) ?? -1):\($0.anchor.offset)-\(editor.blockIndex($0.head.block) ?? -1):\($0.head.offset) of \(last)" } ?? "none"
+        let key = editor.hardwareKey("Backspace")
+        check("blocks selected from a handle go with Backspace",
+            // Lydie's preset keeps an empty paragraph at the end, so the count stays.
+            handled && key && !editor.blocks.contains { $0.text == "The end." } && editor.blocks.count == total,
+            "selected \(handled) \(what) key \(key) \(editor.blocks.count) of \(total) \(editor.blocks.suffix(3).map(\.text))")
+
         editor.decorate(group: "find", [["id": "match", "type": "match", "from": 1, "to": 6]])
         editor.decorate(group: "presence", [[
             "id": "maya", "type": "caret", "from": 10, "to": 10, "attrs": ["name": "Maya", "color": "#AF52DE"],
@@ -375,6 +425,24 @@ final class SelfTest {
             ruled && editor.blocks.filter { $0.type == "horizontalRule" }.count == rules - 1
                 && editor.blocks.contains { $0.text == "x" },
             "picked \(ruled) \(editor.blocks.map { "\($0.type):\($0.text.prefix(8))" })")
+
+        let tableIndex = editor.blocks.firstIndex { $0.type == "table" }!
+        let grid = objectView("table")
+        let point = grid.map { CGPoint(x: $0.frame.minX + $0.frame.width * 0.75, y: $0.frame.maxY - 6) } ?? .zero
+        let hit = editor.tableCell(at: point)
+        let sheetOpened = editor.openCell(at: point)
+        var presented: UIViewController? = view.window?.rootViewController
+        while let next = presented?.presentedViewController { presented = next }
+        let sheet = (presented as? UINavigationController)?.viewControllers.first as? CellEditor
+        sheet?.loadViewIfNeeded()
+        let shown = sheet?.text.text
+        sheet?.text.text = "UIKit"
+        sheet?.done()
+        let rows = editor.blocks[tableIndex].view?["props"]?["rows"]?.array?.map { $0.array?.compactMap(\.string) ?? [] }
+        check("a tap on a table cell opens it in a sheet, and Done replaces that cell's text",
+            hit?.row == 2 && hit?.column == 1 && sheetOpened && shown == "UITextView"
+                && rows?.last == ["Adapter", "UIKit"] && rows?.first == ["Part", "Runs in"],
+            "cell \(String(describing: hit)) sheet \(sheet != nil) shown \(shown ?? "none") rows \(String(describing: rows))")
 
         // Images load when their view is first laid out: show the end of the page too.
         view.scrollRangeToVisible(NSRange(location: view.textStorage.length - 1, length: 0))

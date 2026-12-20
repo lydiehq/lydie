@@ -27,12 +27,20 @@ public class PlumeModule: Module {
 
             AsyncFunction("command") { (view: PlumeView, name: String, args: [String: Any]?) in
                 view.command(name, args: args)
-            }
+            }.runOnQueue(.main)
 
-            // Reports unsaved edits now. Resolves once `onDocument` has been sent.
-            AsyncFunction("flush") { (view: PlumeView) in
-                view.report()
-            }
+            // Dev builds' end-to-end probe (src/editor/plume-probe.ts): edits the way the keyboard
+            // does and answers what the view holds. `steps`: { op, text?, at? } in order.
+            AsyncFunction("probe") { (view: PlumeView, steps: [[String: Any]]) -> [String: Any] in
+                view.probe(steps)
+            }.runOnQueue(.main)
+
+            // Unsaved edits now, as the answer ({ id, json }, or null) rather than an `onDocument`
+            // event: a page flushes as it is being removed, and events from a view on its way out
+            // never reach JavaScript.
+            AsyncFunction("flush") { (view: PlumeView) -> [String: String]? in
+                view.report(emit: false)
+            }.runOnQueue(.main)
         }
     }
 }
@@ -48,6 +56,13 @@ final class PlumeView: ExpoView {
     private var id = ""
     private var loaded = ""
     private var dirty = false
+    // How many documents the view has been given: a save coming back must not add one.
+    private var loads = 0
+    private var keyboard = CGRect.null
+    // What the app keeps over the bottom of the view: the safe area, and its toolbar while editing.
+    private var bottomInset: CGFloat = 0
+    // Every document report any view sent, for the probe to tell a lost event from a missing one.
+    private static var reports = 0
     private var timer: Timer?
     // How long after the last edit the document is reported, as the editor in the WebView does.
     private static let saveDelay = 0.4
@@ -72,6 +87,14 @@ final class PlumeView: ExpoView {
         editor.onRequest = { [weak self] name, payload in
             guard let self else { return }
             self.onRequest(["id": self.id, "name": name, "payload": payload.any])
+        }
+        // A WebView keeps the caret above the keyboard by itself; a text view has to be told.
+        NotificationCenter.default.addObserver(
+            forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            self?.keyboard = frame
+            self?.avoidKeyboard()
         }
         for name in [UITextView.textDidBeginEditingNotification, UITextView.textDidEndEditingNotification] {
             NotificationCenter.default.addObserver(
@@ -99,6 +122,7 @@ final class PlumeView: ExpoView {
         report()
         self.id = id
         loaded = json
+        loads += 1
         editor.load(json: json)
         state()
     }
@@ -109,7 +133,21 @@ final class PlumeView: ExpoView {
         inset.bottom = bottom + 40
         editor.textView.textContainerInset = inset
         editor.textView.verticalScrollIndicatorInsets = UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
+        bottomInset = CGFloat(bottom)
+        avoidKeyboard()
         editor.refreshGutter()
+    }
+
+    // The part of the view the keyboard covers, and the app's toolbar above it, as room below
+    // the text. The app's inset already counts the safe area the keyboard covers.
+    private func avoidKeyboard() {
+        let textView = editor.textView
+        guard let window else { return }
+        let covered = convert(bounds, to: window).intersection(keyboard)
+        let bottom = covered.isNull || covered.height == 0 ? 0 : covered.height + bottomInset - window.safeAreaInsets.bottom
+        guard textView.contentInset.bottom != max(0, bottom) else { return }
+        textView.contentInset.bottom = max(0, bottom)
+        if textView.isFirstResponder { textView.scrollRangeToVisible(textView.selectedRange) }
     }
 
     func command(_ name: String, args: [String: Any]?) {
@@ -128,12 +166,63 @@ final class PlumeView: ExpoView {
         }
     }
 
-    func report() {
+    @discardableResult
+    func report(emit: Bool = true) -> [String: String]? {
         timer?.invalidate()
-        guard dirty else { return }
+        guard dirty else { return nil }
         dirty = false
         loaded = editor.engine.document()
-        onDocument(["id": id, "json": loaded])
+        Self.reports += 1
+        let document = ["id": id, "json": loaded]
+        if emit { onDocument(document) }
+        return document
+    }
+
+    func probe(_ steps: [[String: Any]]) -> [String: Any] {
+        let blocks = { self.editor.blocks }
+        func find(_ text: String) -> Int? {
+            blocks().firstIndex { $0.text == text } ?? blocks().firstIndex { $0.text.hasPrefix(text) }
+        }
+        var failures: [String] = []
+        for step in steps {
+            let op = step["op"] as? String ?? ""
+            let text = step["text"] as? String ?? ""
+            switch op {
+            case "focus":
+                editor.textView.becomeFirstResponder()
+            case "caret":
+                guard let index = find(text) else { failures.append("no block \"\(text)\""); continue }
+                if step["at"] as? String == "start" { editor.caret(block: index, offset: 0) } else { editor.caretAtEnd(of: index) }
+            case "press":
+                editor.press(text)
+            case "show":
+                editor.textView.layoutIfNeeded()
+                editor.textView.scrollRangeToVisible(editor.textView.selectedRange)
+            case "backspace":
+                editor.backspace()
+            case "toggle":
+                guard let index = find(text),
+                    let task = blocks()[index].containers.last(where: { $0.style.marker?.kind == "checkbox" })
+                else { failures.append("no task \"\(text)\""); continue }
+                editor.toggle(container: task.key)
+            default:
+                failures.append("unknown step \(op)")
+            }
+        }
+        return [
+            "keys": blocks().map(\.key), "texts": blocks().map(\.text), "loads": loads, "reports": Self.reports,
+            "focused": editor.textView.isFirstResponder, "mismatch": editor.mismatch() ?? NSNull(),
+            "failures": failures, "insetTop": editor.textView.textContainerInset.top,
+            "offset": editor.textView.contentOffset.y,
+            // The caret's bottom and the keyboard's top, in the window.
+            "caretBottom": caretBottom(), "keyboardTop": keyboard.isNull ? NSNull() : keyboard.minY,
+        ]
+    }
+
+    private func caretBottom() -> Any {
+        let textView = editor.textView
+        guard let window, let end = textView.selectedTextRange?.end else { return NSNull() }
+        return textView.convert(textView.caretRect(for: end), to: window).maxY
     }
 
     private func state() {

@@ -280,6 +280,21 @@ final class TableView: UIView {
 
     required init?(coder: NSCoder) { fatalError("not decoded") }
 
+    // The row and column of the cell under a point of this view.
+    func cell(at point: CGPoint) -> (row: Int, column: Int)? {
+        let columns = max(1, rows.map(\.count).max() ?? 1)
+        let width = (bounds.width - 1) / CGFloat(columns)
+        var y: CGFloat = 0
+        for (index, height) in Self.heights(rows, width: bounds.width - 1, scale: scale).enumerated() {
+            if point.y >= y && point.y < y + height {
+                let column = min(columns - 1, max(0, Int(point.x / width)))
+                return column < rows[index].count ? (index, column) : nil
+            }
+            y += height
+        }
+        return nil
+    }
+
     override func draw(_ rect: CGRect) {
         let columns = max(1, rows.map(\.count).max() ?? 1)
         let width = (bounds.width - 1) / CGFloat(columns)
@@ -417,5 +432,54 @@ final class ImageStore {
                 finish(ok ? data : nil)
             }.resume()
         }
+    }
+}
+
+// The sheet a tapped table cell opens: its text, plain, in a text view of its own.
+final class CellEditor: UIViewController {
+    let text = UITextView()
+    private let commit: (String) -> Void
+
+    init(title: String, text value: String, commit: @escaping (String) -> Void) {
+        self.commit = commit
+        super.init(nibName: nil, bundle: nil)
+        self.title = title
+        text.text = value
+    }
+
+    required init?(coder: NSCoder) { fatalError("not decoded") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        text.font = .preferredFont(forTextStyle: .body)
+        text.adjustsFontForContentSizeCategory = true
+        text.backgroundColor = .secondarySystemBackground
+        text.layer.cornerRadius = 10
+        text.textContainerInset = UIEdgeInsets(top: 10, left: 8, bottom: 10, right: 8)
+        text.accessibilityLabel = title
+        text.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(text)
+        let guide = view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            text.topAnchor.constraint(equalTo: guide.topAnchor, constant: 12),
+            text.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 16),
+            text.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -16),
+            text.heightAnchor.constraint(equalToConstant: 120),
+        ])
+        navigationItem.leftBarButtonItem = UIBarButtonItem(
+            systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        navigationItem.rightBarButtonItem = UIBarButtonItem(
+            systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.done() })
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        text.becomeFirstResponder()
+    }
+
+    func done() {
+        commit(text.text)
+        dismiss(animated: true)
     }
 }

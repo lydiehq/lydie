@@ -1,7 +1,7 @@
 import * as Haptics from "expo-haptics";
 import { Stack, useRouter } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FlatList, Platform, StyleSheet, Text } from "react-native";
 
 import { PageRow } from "@/components/PageRow";
@@ -18,6 +18,15 @@ export default function HomeScreen() {
   const { rows, isLoading, error } = usePageTree();
   const { prepare, open } = useOpenPage();
   const [search, setSearch] = useState("");
+
+  // Dev builds' end-to-end check of the native editor; this branch is not in other bundles.
+  const probed = useRef(false);
+  useEffect(() => {
+    if (process.env.EXPO_PUBLIC_PLUME_PROBE !== "1" || probed.current) return;
+    probed.current = true;
+    const { runProbe } = require("@/editor/plume-probe") as typeof import("@/editor/plume-probe");
+    void runProbe(core, router);
+  }, [core, router]);
 
   // A second tap while the first page is being made would make two.
   const creating = useRef(false);

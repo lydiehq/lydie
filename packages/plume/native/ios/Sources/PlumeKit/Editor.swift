@@ -67,7 +67,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             self.send(["type": "delete", "direction": "backward", "unit": "character"])
         }
         textView.onLayout = { [weak self] in self?.decorations.layout() }
-        textView.onKey = { [weak self] name in self?.key(name) ?? false }
+        textView.onKey = { [weak self] name in self?.hardwareKey(name) ?? false }
         textView.onPaste = { [weak self] in self?.paste() }
         textView.onCopy = { [weak self] cut in self?.copy(cut: cut) }
         textView.onFormat = { [weak self] name in self?.command(name) }
@@ -159,6 +159,80 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         return send(["type": "key", "key": name]).handled
     }
 
+    // A key from a hardware keyboard: sent to the engine when "Keys an adapter sends" says so
+    // (packages/plume/AGENTS.md). False leaves it to UIKit: not sent, or not handled.
+    @discardableResult
+    public func hardwareKey(_ name: String) -> Bool {
+        guard wantsKey(name) else { return false }
+        keysSent += 1
+        return key(name)
+    }
+
+    // How many hardware keys went to the engine, for the self-test.
+    public private(set) var keysSent = 0
+
+    private func wantsKey(_ name: String) -> Bool {
+        if selection?.blocks == true || name == "Escape" { return true }
+        let parts = name.split(separator: "-")
+        let modifiers = Set(parts.dropLast())
+        let base = String(parts.last ?? "")
+        if !modifiers.isDisjoint(with: ["Meta", "Ctrl", "Alt"]) { return true }
+        if base == "Tab" || (base == "Enter" && !modifiers.isEmpty) { return true }
+        guard modifiers.isEmpty, base.hasPrefix("Arrow") else { return false }
+        return arrowRule(base)
+    }
+
+    // The arrows the engine moves itself: past a fold block, and out of a code block or a selected
+    // object that is the last of its container (it adds a line below).
+    private func arrowRule(_ arrow: String) -> Bool {
+        guard let selection, let index = index(selection.head.block) else { return false }
+        let block = blocks[index]
+        let object = block.kind == "atom" && selection.anchor.block == selection.head.block
+        let caret = selection.anchor == selection.head
+        guard caret || object else { return false }
+        let range = textView.selectedRange
+        if arrow == "ArrowDown" || arrow == "ArrowRight" {
+            if !object {
+                if arrow == "ArrowRight" && selection.head.offset != lengths[index] { return false }
+                if arrow == "ArrowDown" && !sameLine(range.location, start(index) + lengths[index]) { return false }
+            }
+            let next = index + 1 < blocks.count ? blocks[index + 1] : nil
+            if next?.type == "fold" { return true }
+            return (block.code || object) && lastOfContainer(index)
+        }
+        guard caret, arrow == "ArrowUp" || arrow == "ArrowLeft" else { return false }
+        if arrow == "ArrowLeft" && selection.head.offset != 0 { return false }
+        if arrow == "ArrowUp" && !sameLine(range.location, start(index)) { return false }
+        return index > 0 && blocks[index - 1].type == "fold"
+    }
+
+    // No block after this one, inside the same containers, has exactly its containers.
+    private func lastOfContainer(_ index: Int) -> Bool {
+        let keys = blocks[index].containers.map(\.key)
+        var next = index + 1
+        while next < blocks.count {
+            let other = blocks[next].containers.map(\.key)
+            guard other.starts(with: keys) else { return true }
+            if other == keys { return false }
+            next += 1
+        }
+        return true
+    }
+
+    private func sameLine(_ a: Int, _ b: Int) -> Bool {
+        guard let first = textView.position(from: textView.beginningOfDocument, offset: a),
+            let second = textView.position(from: textView.beginningOfDocument, offset: b)
+        else { return false }
+        return abs(textView.caretRect(for: first).midY - textView.caretRect(for: second).midY) < 2
+    }
+
+    // Selects whole blocks, as a block's handle does.
+    public func selectBlocks(_ first: Int, _ last: Int) {
+        let anchor = Point(block: blocks[first].key, offset: 0)
+        let head = Point(block: blocks[last].key, offset: lengths[last])
+        send(["type": "select", "anchor": anchor.json, "head": head.json, "blocks": true])
+    }
+
     public func paste(_ text: String? = UIPasteboard.general.string) {
         guard textView.isEditable, let text, !text.isEmpty else { return }
         syncSelection()
@@ -186,7 +260,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         send(["type": "event", "key": key, "name": name], setSelection: false)
     }
 
-    func toggle(container key: String) {
+    public func toggle(container key: String) {
         send(["type": "event", "key": key, "name": "toggle"], setSelection: false)
     }
 
@@ -348,6 +422,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         return (low, max(0, min(offset - starts[low], lengths[low])))
     }
 
+    func blockIndex(_ key: String) -> Int? { index(key) }
+
     private func index(_ key: String) -> Int? {
         if let index = keys[key], index < blocks.count, blocks[index].key == key { return index }
         guard keysValid < blocks.count else { return nil }
@@ -377,6 +453,11 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         let range = range ?? textView.selectedRange
         let read = SelectionRange(anchor: point(range.location), head: point(range.location + range.length))
         guard !same(read, selection) else { return }
+        // The text view holds selected blocks as the range they cover; reading that back is
+        // not a new selection.
+        if let selection, selection.blocks, let a = offset(selection.anchor), let h = offset(selection.head),
+            NSRange(location: min(a, h), length: abs(a - h)) == range
+        { return }
         carried = nil
         let update = engine.dispatch(["type": "select", "anchor": read.anchor.json, "head": read.head.json])
         apply(update, setSelection: false)
@@ -436,6 +517,11 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             if textView.selectedRange != wanted { textView.selectedRange = wanted }
         }
         applying = false
+        let blocksSelected = update.selection?.blocks == true
+        if blocksSelected != (textView.tintColor == .clear) {
+            textView.tintColor = blocksSelected ? .clear : nil
+            decorations.invalidate()
+        }
         typingAttributes()
         noteObjectSelection()
         onChange?()
@@ -534,6 +620,13 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     public func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
         if applying || textView.markedTextRange != nil || blocks.isEmpty { return true }
+        // On selected blocks every key is the engine's, and typed text replaces them.
+        if let selection, selection.blocks {
+            if text.isEmpty { send(["type": "key", "key": "Backspace"]) }
+            else if text == "\n" { send(["type": "key", "key": "Enter"]) }
+            else { send(["type": "edit", "from": selection.anchor.json, "to": selection.head.json, "text": text, "applied": false]) }
+            return false
+        }
         let from = point(range.location)
         let to = point(range.location + range.length)
         guard let index = index(from.block) else { return true }
@@ -715,8 +808,43 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         guard gesture.state == .ended, !selectedAtTouch else { return }
         let point = gesture.location(in: textView)
         if openLink(at: point) { return }
+        if openCell(at: point) { return }
         // After UIKit has put the caret where the tap was.
         DispatchQueue.main.async { [weak self] in self?.selectObject(at: point) }
+    }
+
+    // The table cell under a point: its table's block, row, column and text.
+    public func tableCell(at point: CGPoint) -> (block: String, row: Int, column: Int, text: String)? {
+        guard let (attachment, view) = decorations.object(at: point), case .table(let rows) = attachment.content,
+            let table = view as? TableView, let key = attachment.block,
+            let (row, column) = table.cell(at: textView.convert(point, to: table))
+        else { return nil }
+        return (key, row, column, rows[row][column])
+    }
+
+    // A tap on a table cell: a sheet with its text, which on Done replaces the cell's content.
+    @discardableResult
+    public func openCell(at point: CGPoint) -> Bool {
+        guard textView.isEditable, let cell = tableCell(at: point),
+            var presenter = textView.window?.rootViewController
+        else { return false }
+        while let next = presenter.presentedViewController { presenter = next }
+        let editor = CellEditor(title: cell.row == 0 ? "Header" : "Cell", text: cell.text) { [weak self] text in
+            self?.editCell(block: cell.block, row: cell.row, column: cell.column, text: text)
+        }
+        let sheet = UINavigationController(rootViewController: editor)
+        if let controller = sheet.sheetPresentationController {
+            controller.detents = [.medium()]
+            controller.prefersGrabberVisible = true
+        }
+        presenter.present(sheet, animated: true)
+        return true
+    }
+
+    public func editCell(block key: String, row: Int, column: Int, text: String) {
+        send(
+            ["type": "event", "key": key, "name": "editCell", "payload": ["row": row, "column": column, "text": text]],
+            setSelection: false)
     }
 
     // Selects the object under a point: its one character, which on a block object is the

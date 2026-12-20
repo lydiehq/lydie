@@ -65,6 +65,18 @@ mode and text size: `xcrun simctl ui <udid> appearance dark`, `... content_size 
   registers nothing and sends the engine's undo and redo. Shake, Cmd-Z and the three-finger
   gestures all go through it.
 
+- **Keys.** UIKit gives no way to construct a hardware key press. `pressesBegan` names the key
+  (`TextView.name`), and `PlumeEditor.hardwareKey` decides, by "Keys an adapter sends" in
+  `packages/plume/AGENTS.md`, whether it goes to the engine; the self-test calls `hardwareKey`.
+  Selected blocks (`selection.blocks`) get a tint view and a clear tint colour, so UIKit draws
+  neither caret nor highlight. The text view still holds their range, which `syncSelection` does
+  not read back as a new selection.
+- **Table cells** are edited in a sheet (`CellEditor`): a tap on the grid finds the row and column,
+  and Done sends the table's `editCell` event with plain text.
+- **In an app, ask for results rather than events while a view leaves.** Events from a native view
+  that is being removed never reach React Native, so the Expo wrapper's `flush` returns the
+  document instead.
+
 ## Working with the simulator headlessly
 
 - **`simctl` processes can outlive you.** `xcrun simctl launch --wait-for-debugger` left without a
@@ -76,7 +88,9 @@ mode and text size: `xcrun simctl ui <udid> appearance dark`, `... content_size 
   `xcrun simctl launch --console-pty --terminate-running-process <udid> co.lydie.plume.proof > out.txt &`,
   then kill it after a few seconds. `log show` on the simulator is slow, and macOS has no `timeout`.
 
-## Not built: editing inside a table
+## Editing inside a table
+
+The first version is option 1 below (`editCell` in `src/preset.ts`). The rest stays as written.
 
 A table is an atom-tier block. The text model gives it offsets 0 and 1 only: `toPos` answers the
 positions before and after the table, and `toPoint` maps every position inside it to

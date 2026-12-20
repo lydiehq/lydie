@@ -1,17 +1,20 @@
 import { requireNativeView } from "expo";
-import { useImperativeHandle, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Ref } from "react";
-import { StyleSheet } from "react-native";
+import { AppState, StyleSheet } from "react-native";
 import type { NativeSyntheticEvent, StyleProp, ViewStyle } from "react-native";
 
 import type { EditorWebViewRef } from "./EditorWebView";
+import { probeHooks } from "./plume-probe-hooks";
+import type { ProbeView } from "./plume-probe-hooks";
 import { createPlumeSession, toEditorLink, toFormatState, toPlumeCommand } from "./plume-session";
 import type { PlumeDocument, PlumeState } from "./plume-session";
 import type { EditorFormatState, EditorInsets, EditorLink } from "./protocol";
 
 type NativeRef = {
   command(name: string, args: { level: number } | null): Promise<void>;
-  flush(): Promise<void>;
+  flush(): Promise<PlumeDocument | null>;
+  probe: ProbeView["probe"];
 };
 
 type NativeProps = {
@@ -67,15 +70,53 @@ export function PlumeEditorView({
   const next = session.show(docId, markdown);
   if (next) setDocument(next);
 
-  useImperativeHandle(ref, () => ({
+  const received = (reported: PlumeDocument) => {
+    probeHooks()?.document(reported.id, reported.json);
+    try {
+      const saved = session.changed(reported.id, reported.json);
+      if (saved) onChange(saved.markdown, saved.revision, reported.id);
+    } catch (error) {
+      onError?.(`Could not save: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+
+  const handle: EditorWebViewRef = {
     command(command) {
       const { name, args } = toPlumeCommand(command);
       void native.current?.command(name, args);
     },
     flush: async () => {
-      await native.current?.flush();
+      const reported = await native.current?.flush();
+      if (reported) received(reported);
     },
-  }));
+  };
+  useImperativeHandle(ref, () => handle);
+  // The newest handle, for effects that outlive a render.
+  const latest = useRef(handle);
+  useEffect(() => {
+    latest.current = handle;
+  });
+
+  // As the WebView does: what was typed is saved when the app leaves the foreground.
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") void latest.current.flush();
+    });
+    return () => subscription.remove();
+  }, []);
+
+  // Dev builds' end-to-end probe; without it there are no hooks and this does nothing.
+  const attached = document !== null;
+  useEffect(() => {
+    if (!attached) return;
+    probeHooks()?.attach(docId, {
+      probe: (steps) => native.current!.probe(steps),
+      handle: {
+        command: (command) => latest.current.command(command),
+        flush: () => latest.current.flush(),
+      },
+    });
+  }, [attached, docId]);
 
   if (!document) return null;
   return (
@@ -84,14 +125,7 @@ export function PlumeEditorView({
       document={document}
       insets={{ top: insets?.top ?? 0, bottom: insets?.bottom ?? 0 }}
       editable={editable}
-      onDocument={({ nativeEvent }) => {
-        try {
-          const saved = session.changed(nativeEvent.id, nativeEvent.json);
-          if (saved) onChange(saved.markdown, saved.revision, nativeEvent.id);
-        } catch (error) {
-          onError?.(`Could not save: ${error instanceof Error ? error.message : String(error)}`);
-        }
-      }}
+      onDocument={({ nativeEvent }) => received(nativeEvent)}
       onState={({ nativeEvent }) => onState?.(toFormatState(nativeEvent))}
       onScrolled={({ nativeEvent }) => onScrolled?.(nativeEvent.y)}
       onOpenLink={({ nativeEvent }) => {
