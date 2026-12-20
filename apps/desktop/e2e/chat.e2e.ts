@@ -80,7 +80,7 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
   });
 
   afterEach(async () => {
-    await closeDialogs(page, "chat");
+    await closeDialogs(page, "chat", app);
   });
 
   it("starts from the home page's box, and is a tab of its own with a row in the sidebar", async () => {
