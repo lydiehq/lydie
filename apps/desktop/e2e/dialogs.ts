@@ -40,49 +40,6 @@ export async function closeDialogs(
   if (left > 0) console.warn(`[e2e] ${name}: ${left} dialog(s) or backdrop(s) still open`);
 }
 
-// Records, from now on, what can leave a closing dialog mounted: a transition cancelled midway, or
-// an overlay element replaced while it fades. `reportExiting` prints the record.
-export async function watchDialogs(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const log: unknown[] = [];
-    (window as unknown as { __dialogLog: unknown[] }).__dialogLog = log;
-    const start = performance.now();
-    const describe = (el: Element) =>
-      `${el.tagName.toLowerCase()}${el.hasAttribute("data-exiting") ? "[exiting]" : ""}${el.hasAttribute("data-entering") ? "[entering]" : ""} ${(el.getAttribute("class") ?? "").slice(0, 60)}`;
-    const push = (entry: Record<string, unknown>) => {
-      log.push({ at: Math.round(performance.now() - start), ...entry });
-      if (log.length > 60) log.shift();
-    };
-    // The overlay and the modal: React Aria's elements around a dialog.
-    const holdsDialog = (node: unknown): node is Element =>
-      node instanceof Element &&
-      node.matches("[data-rac]") &&
-      !!node.querySelector(":scope [role=dialog]");
-    const hasDialog = (node: Node): node is Element =>
-      node instanceof Element &&
-      (node.matches("[role=dialog]") || !!node.querySelector("[role=dialog]"));
-    for (const type of ["transitionrun", "transitionend", "transitioncancel"]) {
-      document.addEventListener(
-        type,
-        (event) => {
-          if (!holdsDialog(event.target)) return;
-          const property = (event as TransitionEvent).propertyName;
-          push({ type, property, target: describe(event.target) });
-        },
-        true,
-      );
-    }
-    new MutationObserver((records) => {
-      for (const record of records) {
-        for (const node of record.addedNodes)
-          if (hasDialog(node)) push({ type: "added", target: describe(node) });
-        for (const node of record.removedNodes)
-          if (hasDialog(node)) push({ type: "removed", target: describe(node) });
-      }
-    }).observe(document.body, { childList: true, subtree: true });
-  });
-}
-
 // A closing dialog stays mounted until React Aria sees its exit transitions finish (LYD-680). When
 // one never does, say why: whether the page gets frames at all, and what its transitions are doing.
 async function reportExiting(page: Page, name: string, app?: ElectronApplication) {
@@ -105,7 +62,6 @@ async function reportExiting(page: Page, name: string, app?: ElectronApplication
       visibility: document.visibilityState,
       focused: document.hasFocus(),
       reduceMotion: document.documentElement.hasAttribute("data-reduce-motion"),
-      log: (window as unknown as { __dialogLog?: unknown[] }).__dialogLog ?? null,
       exiting: [...document.querySelectorAll<HTMLElement>("[data-exiting]")].map((el) => {
         const style = getComputedStyle(el);
         return {

@@ -10,7 +10,7 @@ import { join, resolve } from "node:path";
 import { _electron as electron } from "playwright-core";
 import type { ElectronApplication, Locator, Page } from "playwright-core";
 
-import { closeDialogs, watchDialogs } from "./dialogs.ts";
+import { closeDialogs } from "./dialogs.ts";
 import { launchEnv } from "./env.ts";
 import { poll } from "./poll.ts";
 
@@ -72,7 +72,6 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
     app = await launch();
     page = await app.firstWindow();
     await page.getByTestId("app-shell").waitFor({ timeout: 30_000 });
-    await watchDialogs(page);
   });
 
   afterAll(async () => {
@@ -316,7 +315,6 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
     app = await launch();
     page = await app.firstWindow();
     await page.getByTestId("app-shell").waitFor({ timeout: 30_000 });
-    await watchDialogs(page);
     const chats = page.getByTestId("sidebar").getByRole("list", { name: "Chats" });
     await chats.getByRole("link", { name: "tool use please" }).click();
     const view = page.locator("[data-testid=tab-view][data-focused]");
