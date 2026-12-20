@@ -9,6 +9,7 @@ import type { Command, EditorState, Transaction } from "prosemirror-state";
 import type { Mappable } from "prosemirror-transform";
 import { canSplit, Transform } from "prosemirror-transform";
 
+import { BlockSelection } from "./block-selection";
 import type { BlockDefinition } from "./define";
 import type { Preset } from "./session";
 import type { ContainerStyle } from "./types";
@@ -293,22 +294,43 @@ function cellAfter($cell: ResolvedPos, dir: -1 | 1): number | null {
 
 // A text selection with one end in a grid's cell and the other outside that table takes the
 // whole table, as Apple Notes selects: part of a table with the text around it is no range a
-// person means. The end in the table goes to the nearest text outside it, away from the other
-// end. Null when neither end needs it.
-export function overTables(doc: PMNode, anchor: number, head: number): TextSelection | null {
+// person means. The end in the table goes to the nearest text outside every table, away from the
+// other end, past tables that follow (or precede) one another. With no such text before the
+// document's edge, the blocks from the other end's to the last table are selected as blocks.
+// Null when neither end needs it.
+export function overTables(doc: PMNode, anchor: number, head: number): Selection | null {
   const forward = anchor <= head;
-  const outside = (pos: number, other: number, last: boolean): ResolvedPos | null => {
+  // The nearest text beyond the table around `$cell`, in `dir`; null at the document's edge.
+  const beyond = ($cell: ResolvedPos, dir: 1 | -1): ResolvedPos | null => {
+    for (let edge = dir > 0 ? $cell.after(-1) : $cell.before(-1); ;) {
+      const found = Selection.findFrom(doc.resolve(edge), dir, true);
+      if (!found) return null;
+      const $next = cellAround(found.$head);
+      if (!$next) return found.$head;
+      edge = dir > 0 ? $next.after(-1) : $next.before(-1);
+    }
+  };
+  // Where an end goes in a block selection when it met the document's edge: just inside the
+  // first or last top-level block.
+  const edges: { anchor?: number; head?: number } = {};
+  const outside = (
+    pos: number,
+    other: number,
+    last: boolean,
+    end: "anchor" | "head",
+  ): ResolvedPos | null => {
     const $cell = cellAround(doc.resolve(pos));
     if (!$cell) return null;
-    const from = $cell.before(-1);
-    const to = $cell.after(-1);
-    if (other >= from && other <= to) return null;
-    const $edge = doc.resolve(last ? to : from);
-    const dir = last ? 1 : -1;
-    return (Selection.findFrom($edge, dir, true) ?? Selection.findFrom($edge, -dir, true))!.$head;
+    if (other >= $cell.before(-1) && other <= $cell.after(-1)) return null;
+    const $found = beyond($cell, last ? 1 : -1);
+    if (!$found) edges[end] = last ? doc.content.size - 1 : 1;
+    return $found;
   };
-  const $anchor = outside(anchor, head, !forward);
-  const $head = outside(head, anchor, forward);
+  const $anchor = outside(anchor, head, !forward, "anchor");
+  const $head = outside(head, anchor, forward, "head");
+  if (edges.anchor !== undefined || edges.head !== undefined) {
+    return BlockSelection.around(doc, edges.anchor ?? anchor, edges.head ?? head);
+  }
   if (!$anchor && !$head) return null;
   return new TextSelection($anchor ?? doc.resolve(anchor), $head ?? doc.resolve(head));
 }

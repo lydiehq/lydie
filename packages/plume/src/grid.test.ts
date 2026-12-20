@@ -226,3 +226,30 @@ test("a text selection from outside a grid table into a cell takes the whole tab
   expect(view.blocks.map((block) => block.text)).toEqual(["beforeer"]);
   expectInStep(session, view);
 });
+
+test("a selection over a table's edge goes past the tables that follow it, to text outside all", () => {
+  const two = "| A | B |\n| --- | --- |\n| c | d |\n\n| E | F |\n| --- | --- |\n| g | h |\n";
+  const { session, view, index } = table(`before\n\n${two}\nafter\n`);
+  const point = (text: string, offset: number) => ({
+    block: view.blocks[index(text)]!.key,
+    offset,
+  });
+  view.send({ type: "select", anchor: point("before", 2), head: point("c", 1) });
+  expect(view.selection).toEqual({ anchor: point("before", 2), head: point("after", 0) });
+  view.send({ type: "select", anchor: point("after", 3), head: point("h", 0) });
+  expect(view.selection).toEqual({ anchor: point("after", 3), head: point("before", 6) });
+  expectInStep(session, view);
+});
+
+test("with no text beyond the tables, before the document's start, the blocks are selected", () => {
+  const two = "| A | B |\n| --- | --- |\n| c | d |\n\n| E | F |\n| --- | --- |\n| g | h |\n";
+  const { session, view, index } = table(`${two}\nafter\n`);
+  const point = (text: string, offset: number) => ({
+    block: view.blocks[index(text)]!.key,
+    offset,
+  });
+  view.send({ type: "select", anchor: point("after", 3), head: point("g", 0) });
+  expect(view.selection?.blocks).toBe(true);
+  expect(session.state.selection.from).toBe(0);
+  expectInStep(session, view);
+});

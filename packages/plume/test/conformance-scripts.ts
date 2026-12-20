@@ -543,6 +543,13 @@ const LYDIE: Base[] = [
 
 const GRID: Base[] = [
   {
+    name: "a selection over a table's edge goes past the tables right after it, to the text beyond",
+    differs:
+      "the web keeps the selection the browser made over a table's edge; the engine widens a selection an adapter sends",
+    doc: "before\n\n| A | B |\n| --- | --- |\n| c | d |\n\n| E | F |\n| --- | --- |\n| g | h |\n\nafter\n",
+    steps: [{ select: [0, 2], to: [3, 1] }, { select: [-1, 3], to: [-2, 0] }, { type: "x" }],
+  },
+  {
     name: "a text selection from outside a grid table into a cell takes the whole table",
     differs:
       "the web keeps the selection the browser made over a table's edge; the engine widens a selection an adapter sends",
