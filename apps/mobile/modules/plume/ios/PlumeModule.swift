@@ -9,7 +9,7 @@ public class PlumeModule: Module {
         Name("Plume")
 
         View(PlumeView.self) {
-            Events("onDocument", "onState", "onScrolled", "onOpenLink")
+            Events("onDocument", "onState", "onScrolled", "onOpenLink", "onRequest")
 
             // { id, json }: the document as ProseMirror JSON. A new id opens it; the same id
             // with other JSON replaces what is shown (a change from elsewhere).
@@ -43,6 +43,7 @@ final class PlumeView: ExpoView {
     let onState = EventDispatcher()
     let onScrolled = EventDispatcher()
     let onOpenLink = EventDispatcher()
+    let onRequest = EventDispatcher()
 
     private var id = ""
     private var loaded = ""
@@ -66,6 +67,11 @@ final class PlumeView: ExpoView {
         editor.onOpenLink = { [weak self] type, attrs in
             guard let self else { return }
             self.onOpenLink(["id": self.id, "type": type, "attrs": attrs.mapValues(\.any)])
+        }
+        // What the engine asks of the app by name: "editLink" (Mod-k) with the link's href.
+        editor.onRequest = { [weak self] name, payload in
+            guard let self else { return }
+            self.onRequest(["id": self.id, "name": name, "payload": payload.any])
         }
         for name in [UITextView.textDidBeginEditingNotification, UITextView.textDidEndEditingNotification] {
             NotificationCenter.default.addObserver(

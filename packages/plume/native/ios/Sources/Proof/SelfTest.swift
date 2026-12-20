@@ -32,6 +32,8 @@ final class SelfTest {
             return finish()
         }
         behaviour()
+        deletionKeepsMarks()
+        formatBar()
         tally()
         editor = controller.install(lydie: true)
         editor.textView.becomeFirstResponder()
@@ -175,6 +177,45 @@ final class SelfTest {
             "\(copied ?? "nil") | \(UIPasteboard.general.string ?? "nil") | \(texts()[paragraph])")
     }
 
+    // Text typed where the view just deleted text takes the deleted text's marks; the engine
+    // predicts that, so neither keystroke needs a patch.
+    // The bar above the keyboard runs commands and shows what is on.
+    private func formatBar() {
+        let bar = controller.formatBar
+        func button(_ label: String) -> UIButton? { bar.buttons.first { $0.0.label == label }?.1 }
+        let paragraph = editor.blocks.lastIndex { $0.type == "paragraph" && $0.containers.isEmpty && $0.kind == "text" }!
+        editor.caretAtEnd(of: paragraph)
+        button("Bold")?.sendActions(for: .primaryActionTriggered)
+        let on = editor.format?.marks.contains("bold") == true && button("Bold")?.isSelected == true
+        button("Bold")?.sendActions(for: .primaryActionTriggered)
+        button("Bulleted list")?.sendActions(for: .primaryActionTriggered)
+        let listed = button("Bulleted list")?.isSelected == true && button("Indent")?.isEnabled == false
+        button("Undo")?.sendActions(for: .primaryActionTriggered)
+        check("the formatting bar above the keyboard runs commands and shows what is on",
+            editor.textView.inputAccessoryView === bar && on && button("Bold")?.isSelected == false && listed
+                && button("Bulleted list")?.isSelected == false && button("Undo")?.isEnabled == editor.format?.canUndo,
+            "bold \(on) list \(listed)")
+    }
+
+    private func deletionKeepsMarks() {
+        func italic(_ offset: Int, _ index: Int) -> Bool {
+            let font = editor.attribute(.font, block: index, offset: offset) as? UIFont
+            return font?.fontDescriptor.symbolicTraits.contains(.traitItalic) ?? false
+        }
+        guard let index = editor.blocks.firstIndex(where: { $0.text.hasPrefix("Another, with italic") }) else {
+            return check("text typed where text was deleted takes its marks", false, "no italic item")
+        }
+        let at = (editor.blocks[index].text as NSString).range(of: "italic").location
+        editor.caret(block: index, offset: at + 1)
+        let quiet = editor.quietEdits
+        editor.backspace()
+        editor.press("I")
+        check("text typed where text was deleted takes its marks, without a patch",
+            editor.quietEdits == quiet + 2 && italic(at, index) && !italic(at - 1, index)
+                && editor.blocks[index].runs.contains { $0.from == at && $0.marks.contains { $0.type == "italic" } },
+            "\(editor.quietEdits - quiet) quiet, shown \(italic(at, index)) before \(italic(at - 1, index)) \(editor.blocks[index].text)")
+    }
+
     private func lydie(done: @escaping () -> Void) {
         let view = editor.textView
         view.layoutIfNeeded()
@@ -249,6 +290,30 @@ final class SelfTest {
         check("the checkbox button ticks its task off",
             editor.blocks[task].containers[1].style.marker?.checked == false)
 
+        let opens = controller.opened.count
+        let wikiAt = editor.blocks[1].atoms.first { $0.type == "wikiLink" }!.at
+        editor.caret(block: 1, offset: wikiAt + 1)
+        editor.key("Meta-Enter")
+        let linkText = (editor.blocks[1].text as NSString).range(of: "a link").location
+        editor.caret(block: 1, offset: linkText, length: 6)
+        let asks = controller.requested.count
+        editor.key("Meta-k")
+        let asked = controller.requested.dropFirst(asks).first
+        check("Mod-Enter on a wiki link and Mod-k reach the host as requests",
+            controller.opened.dropFirst(opens).first?.1["target"]?.string == "Roadmap" && asked?.0 == "editLink",
+            "opened \(controller.opened.dropFirst(opens).map(\.0)) asked \(controller.requested.dropFirst(asks).map(\.0)) \(asked?.1 ?? .null)")
+
+        editor.decorate(group: "threads", [["id": "thread", "type": "comment", "from": 1, "to": 13]])
+        editor.caret(block: 0, offset: 3)
+        let quietBefore = editor.quietEdits
+        editor.press("x")
+        check("text typed inside a decorated range takes its background, without a patch",
+            editor.attribute(.backgroundColor, block: 0, offset: 3) != nil && editor.quietEdits == quietBefore + 1
+                && editor.blocks[0].decorations.first.map { $0.from == 0 && $0.to == 13 } == true,
+            "\(editor.blocks[0].text) \(editor.blocks[0].decorations.map { "\($0.from)-\($0.to)" })")
+        editor.backspace()
+        editor.decorate(group: "threads", [])
+
         editor.decorate(group: "find", [["id": "match", "type": "match", "from": 1, "to": 6]])
         editor.decorate(group: "presence", [[
             "id": "maya", "type": "caret", "from": 10, "to": 10, "attrs": ["name": "Maya", "color": "#AF52DE"],
@@ -284,6 +349,33 @@ final class SelfTest {
         let gradient = attachments.first { if case .image(let src, _, _) = $0.content { return src.hasPrefix("file:") } else { return false } }!
         let missing = attachments.first { if case .image(let src, _, _) = $0.content { return src.hasPrefix("https:") } else { return false } }!
         let placeholderHeight = gradient.size(width: 300).height
+        func objectView(_ type: String) -> UIView? {
+            guard let index = editor.blocks.firstIndex(where: { $0.type == type }) else { return nil }
+            view.scrollRectToVisible(editor.rect(block: index).insetBy(dx: 0, dy: -40), animated: false)
+            view.layoutIfNeeded()
+            let attachment = view.textStorage.attachments().first { $0.block == editor.blocks[index].key }
+            return editor.overlays.first { $0.key.hasPrefix("o") && $0.value.frame.contains(editor.rect(block: index).center) }?.value
+                ?? attachment.flatMap { _ in nil }
+        }
+        let embed = objectView("embed")
+        let picked = embed.map { editor.selectObject(at: $0.center) } ?? false
+        view.layoutIfNeeded()
+        let node = editor.selection.map { $0.anchor.block == $0.head.block && abs($0.head.offset - $0.anchor.offset) == 1 } ?? false
+        let ring = (embed?.layer.borderWidth ?? 0) > 0
+        editor.backspace()
+        check("tapping an embed selects it with a ring, and Backspace deletes it",
+            picked && node && ring && !editor.blocks.contains { $0.type == "embed" },
+            "picked \(picked) node \(node) ring \(ring) \(editor.blocks.map(\.type))")
+
+        let rule = objectView("horizontalRule")
+        let ruled = rule.map { editor.selectObject(at: $0.center) } ?? false
+        let rules = editor.blocks.filter { $0.type == "horizontalRule" }.count
+        editor.press("x")
+        check("typing over a selected divider replaces it",
+            ruled && editor.blocks.filter { $0.type == "horizontalRule" }.count == rules - 1
+                && editor.blocks.contains { $0.text == "x" },
+            "picked \(ruled) \(editor.blocks.map { "\($0.type):\($0.text.prefix(8))" })")
+
         // Images load when their view is first laid out: show the end of the page too.
         view.scrollRangeToVisible(NSRange(location: view.textStorage.length - 1, length: 0))
         view.layoutIfNeeded()
@@ -385,6 +477,10 @@ final class SelfTest {
             "max": sorted.last ?? 0,
         ]
     }
+}
+
+extension CGRect {
+    var center: CGPoint { CGPoint(x: midX, y: midY) }
 }
 
 extension UIView {

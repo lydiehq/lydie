@@ -15,7 +15,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     // Block keys to indices; right below `keysValid`, and checked against `blocks` on every read.
     private var keys: [String: Int] = [:]
     private var keysValid = 0
-    private var selection: SelectionRange?
+    public private(set) var selection: SelectionRange?
     public private(set) var format: FormatState?
     private var applying = false
     private var composing = false
@@ -24,6 +24,10 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     private var pending: [(location: Int, oldLength: Int, text: String)] = []
     private var flushScheduled = false
     private var selectedAtTouch = false
+    // Where the text view just deleted text itself, and the marks text typed there takes.
+    private var carried: (block: String, offset: Int, marks: [MarkValue])?
+    // The object whose one character is selected: drawn with a ring.
+    private(set) weak var selectedObject: PlumeAttachment?
     private(set) var styles: Styles
     private(set) lazy var decorations = Decorations(editor: self)
     // After anything the toolbar shows may have changed.
@@ -33,6 +37,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     public var onScroll: ((CGFloat) -> Void)?
     // A tap on a link: an inline object's node type and attrs, or "link" and the mark's attrs.
     public var onOpenLink: ((_ type: String, _ attrs: [String: JSON]) -> Void)?
+    // What a command asks of the host by name: "editLink" (Mod-k) with the link's href.
+    public var onRequest: ((_ name: String, _ payload: JSON) -> Void)?
     // Where an image's `src` is loaded from; nil shows its alt text.
     public var imageURL: (String) -> URL? = PlumeEditor.url
     public var hasSelection: Bool { textView.selectedRange.length > 0 }
@@ -138,6 +144,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     @discardableResult
     public func send(_ intent: [String: Any], setSelection: Bool = true) -> Update {
+        carried = nil
         let update = engine.dispatch(intent)
         apply(update, setSelection: setSelection)
         return update
@@ -235,6 +242,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             self.relayout(attachment, in: block)
         }
         attachment.event = { [weak self] name in self?.event(name, block: block) }
+        attachment.block = block
         return attachment
     }
 
@@ -369,6 +377,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         let range = range ?? textView.selectedRange
         let read = SelectionRange(anchor: point(range.location), head: point(range.location + range.length))
         guard !same(read, selection) else { return }
+        carried = nil
         let update = engine.dispatch(["type": "select", "anchor": read.anchor.json, "head": read.head.json])
         apply(update, setSelection: false)
     }
@@ -428,8 +437,27 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         }
         applying = false
         typingAttributes()
+        noteObjectSelection()
         onChange?()
         if update.reset != nil || !update.patches.isEmpty { onDocumentChange?() }
+        for request in update.requests {
+            if request.type == "openLink" {
+                onOpenLink?(request.node ?? "", request.attrs)
+            } else if request.type == "host", let name = request.name {
+                onRequest?(name, request.payload)
+            }
+        }
+    }
+
+    private func noteObjectSelection() {
+        let range = textView.selectedRange
+        let storage = textView.textStorage
+        let object =
+            range.length == 1 && NSMaxRange(range) <= storage.length
+            ? storage.attribute(.attachment, at: range.location, effectiveRange: nil) as? PlumeAttachment : nil
+        guard object !== selectedObject else { return }
+        selectedObject = object
+        decorations.invalidate()
     }
 
     // The keys of the blocks whose neighbours may need restyling.
@@ -484,12 +512,22 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     // What the next typed character looks like: the engine's active marks, so bold switched
     // on before typing shows at once.
+    // Text typed where the view just deleted text takes the deleted text's marks, as the engine
+    // expects (`editNatively`); text typed inside a decorated range takes its background.
     private func typingAttributes() {
         guard textView.markedTextRange == nil, let selection, let format,
             selection.anchor == selection.head, let index = index(selection.head.block),
             blocks[index].kind == "text"
         else { return }
-        textView.typingAttributes = styles.attributes(styles.shape(blocks[index], next: next(index)), marks: format.marks)
+        let block = blocks[index]
+        let offset = selection.head.offset
+        let marks =
+            carried.flatMap { $0.block == block.key && $0.offset == offset ? $0.marks.map(\.type) : nil } ?? format.marks
+        var attributes = styles.attributes(styles.shape(block, next: next(index)), marks: marks)
+        if let decoration = block.decorations.first(where: { $0.from < offset && offset < $0.to }) {
+            attributes[.backgroundColor] = Styles.color(decoration)
+        }
+        textView.typingAttributes = attributes
     }
 
     // MARK: What the text view did
@@ -507,6 +545,12 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             return false
         }
         if inside && (block.code || !text.contains("\n")) { return true }
+        // A selected block object: Backspace deletes it through the keymap, as on the web.
+        if block.kind == "atom" && from.block == to.block && text.isEmpty && range.length == 1 {
+            syncSelection(range)
+            send(["type": "delete", "direction": "backward", "unit": "character"])
+            return false
+        }
         if text.isEmpty && range.length == 1 && textView.selectedRange.length == 0 && to.offset == 0 {
             syncSelection()
             send(["type": "delete", "direction": "backward", "unit": "character"])
@@ -541,6 +585,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         if textView.markedTextRange != nil { return }
         compositionEnded()
         syncSelection()
+        noteObjectSelection()
     }
 
     public func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -572,10 +617,9 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
                 show(engine.snapshot())
                 return
             }
-            let text = NSMutableString(string: block.text)
-            text.replaceCharacters(in: NSRange(location: inside, length: change.oldLength), with: change.text)
-            blocks[index].text = text as String
-            lengths[index] = text.length
+            let typedAt = change.oldLength == 0 ? carried.flatMap { $0.block == block.key && $0.offset == inside ? $0.marks : nil } : nil
+            blocks[index] = editNatively(block, from: inside, to: inside + change.oldLength, text: change.text, marks: typedAt)
+            lengths[index] = blocks[index].length
             invalidateStarts(from: index + 1)
             composing = marked
             edits += 1
@@ -584,6 +628,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
                 "to": Point(block: block.key, offset: inside + change.oldLength).json,
                 "text": change.text, "applied": true, "composing": marked,
             ])
+            carried =
+                change.text.isEmpty && change.oldLength > 0 ? (block.key, inside, marksAt(block, inside)) : nil
             if update.patches.isEmpty && update.reset == nil {
                 quietEdits += 1
                 decorations.invalidate()
@@ -667,7 +713,35 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     @objc private func tapped(_ gesture: UITapGestureRecognizer) {
         guard gesture.state == .ended, !selectedAtTouch else { return }
-        openLink(at: gesture.location(in: textView))
+        let point = gesture.location(in: textView)
+        if openLink(at: point) { return }
+        // After UIKit has put the caret where the tap was.
+        DispatchQueue.main.async { [weak self] in self?.selectObject(at: point) }
+    }
+
+    // Selects the object under a point: its one character, which on a block object is the
+    // engine's node selection.
+    @discardableResult
+    public func selectObject(at point: CGPoint) -> Bool {
+        guard let (attachment, _) = decorations.object(at: point), let key = attachment.block,
+            let index = index(key)
+        else { return false }
+        if case .button = attachment.content { return false }
+        let storage = textView.textStorage
+        let range = NSRange(location: start(index), length: lengths[index])
+        var found: Int?
+        storage.enumerateAttribute(.attachment, in: range) { value, at, stop in
+            if value as AnyObject === attachment {
+                found = at.location
+                stop.pointee = true
+            }
+        }
+        guard let found else { return false }
+        if !textView.isFirstResponder { textView.becomeFirstResponder() }
+        textView.selectedRange = NSRange(location: found, length: 1)
+        syncSelection()
+        noteObjectSelection()
+        return true
     }
 
     // Opens what is under a point of the text view: a link pill or text with a link mark.
@@ -802,9 +876,29 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             if block.key != wanted.key || block.text != wanted.text || shown != wanted.text {
                 return "block \(index): shows \"\(shown)\", engine has \"\(wanted.text)\""
             }
+            if let wrong = misformatted(wanted, at: start) {
+                return "block \(index) offset \(wrong): bold or italic differs from the engine's"
+            }
             start += lengths[index] + 1
         }
         if start - 1 != storage.length { return "the text is \(storage.length) long, the blocks \(start - 1)" }
+        return nil
+    }
+
+    // The first offset whose bold or italic on screen is not what the engine's runs say.
+    private func misformatted(_ block: Block, at start: Int) -> Int? {
+        guard block.kind == "text", !block.code else { return nil }
+        let storage = textView.textStorage
+        let base = styles.font(styles.shape(block, next: nil).font).fontDescriptor.symbolicTraits
+        for offset in 0..<block.length {
+            let marks = block.runs.first { $0.from <= offset && offset < $0.to }?.marks.map(\.type) ?? []
+            if block.atoms.contains(where: { $0.at == offset }) { continue }
+            guard let font = storage.attribute(.font, at: start + offset, effectiveRange: nil) as? UIFont else { continue }
+            let traits = font.fontDescriptor.symbolicTraits
+            let bold = marks.contains("bold") || base.contains(.traitBold)
+            let italic = marks.contains("italic")
+            if traits.contains(.traitBold) != bold || traits.contains(.traitItalic) != italic { return offset }
+        }
         return nil
     }
 

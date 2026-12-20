@@ -133,10 +133,16 @@ public struct MarkRun: Equatable {
         to = object["to"] as? Int ?? 0
         marks = (object["marks"] as? [Object] ?? []).map(MarkValue.init)
     }
+
+    init(from: Int, to: Int, marks: [MarkValue]) {
+        self.from = from
+        self.to = to
+        self.marks = marks
+    }
 }
 
 public struct InlineAtom: Equatable {
-    public let at: Int
+    public internal(set) var at: Int
     public let type: String
     public let attrs: [String: JSON]
     public let view: JSON
@@ -158,8 +164,8 @@ public struct Decoration: Equatable {
     public let group: String
     public let type: String
     public let attrs: [String: JSON]
-    public let from: Int
-    public let to: Int
+    public internal(set) var from: Int
+    public internal(set) var to: Int
 
     init(_ object: Object) {
         id = object["id"] as? String ?? ""
@@ -296,6 +302,23 @@ public struct FormatState {
     }
 }
 
+// What the engine asks of the host: `openLink` (node, attrs) or a named `host` request.
+public struct Request {
+    public let type: String
+    public let node: String?
+    public let attrs: [String: JSON]
+    public let name: String?
+    public let payload: JSON
+
+    init(_ object: Object) {
+        type = object["type"] as? String ?? ""
+        node = object["node"] as? String
+        attrs = readAttrs(object["attrs"])
+        name = object["name"] as? String
+        payload = JSON(object["payload"])
+    }
+}
+
 public struct Update {
     public let rev: Int
     public let handled: Bool
@@ -303,8 +326,10 @@ public struct Update {
     public let patches: [Patch]
     public let selection: SelectionRange?
     public let format: FormatState
+    public let requests: [Request]
 
     init(_ object: Object) {
+        requests = (object["requests"] as? [Object] ?? []).map(Request.init)
         rev = object["rev"] as? Int ?? 0
         handled = object["handled"] as? Bool ?? false
         reset = (object["reset"] as? [Object])?.map(Block.init)

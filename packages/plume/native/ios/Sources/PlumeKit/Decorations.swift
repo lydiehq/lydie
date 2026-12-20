@@ -10,6 +10,7 @@ final class Decorations {
     private var covered = CGRect.null
     private var dirty = true
     private var reorder = false
+    private var placed: [String: PlumeAttachment] = [:]
     private(set) var passes = 0
 
     init(editor: PlumeEditor) {
@@ -24,6 +25,7 @@ final class Decorations {
     func removeAll() {
         views.values.forEach { $0.removeFromSuperview() }
         views = [:]
+        placed = [:]
         invalidate()
     }
 
@@ -151,7 +153,12 @@ final class Decorations {
                 add(object, id: id)
                 return object
             }()
+            placed[id] = attachment
             if object.frame != frame { object.frame = frame }
+            let selected = attachment === editor.selectedObject
+            object.layer.borderWidth = selected ? 2 : 0
+            object.layer.borderColor = selected ? view.tintColor.cgColor : nil
+            if selected && object.layer.cornerRadius == 0 { object.layer.cornerRadius = 4 }
         }
 
         let padding = styles.fillPadding
@@ -173,6 +180,7 @@ final class Decorations {
         for (id, stale) in views where !used.contains(id) {
             stale.removeFromSuperview()
             views[id] = nil
+            placed[id] = nil
         }
         // Behind the text, and an outer callout behind the ones inside it.
         if reorder {
@@ -299,6 +307,14 @@ final class Decorations {
     private func add(_ view: UIView, id: String) {
         editor.textView.addSubview(view)
         views[id] = view
+    }
+
+    // The object drawn under a point of the text view, and its view.
+    func object(at point: CGPoint) -> (PlumeAttachment, UIView)? {
+        for (id, attachment) in placed {
+            if let view = views[id], view.frame.contains(point) { return (attachment, view) }
+        }
+        return nil
     }
 
     // For tests and accessibility checks: the views drawn now, by kind.

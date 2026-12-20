@@ -56,6 +56,8 @@ final class PlumeAttachment: NSTextAttachment {
     var resized: (() -> Void)?
     // An event of the block's own, such as a fold block's "unfold".
     var event: ((String) -> Void)?
+    // The key of the block it is in.
+    var block: String?
     var imageURL: (String) -> URL?
     fileprivate(set) var loaded: UIImage?
     fileprivate(set) var failed = false

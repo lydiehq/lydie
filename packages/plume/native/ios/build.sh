@@ -3,7 +3,8 @@
 # simulator and starts it. Arguments after the script name are passed to the app:
 #   ./build.sh              the sample document
 #   ./build.sh -lydie       a page of Lydie's own nodes, on an engine with Lydie's schema
-#                           (-end: scrolled to its end)
+#                           (-end: scrolled to its end; -focus: keyboard and formatting bar;
+#                           -ring: the embed selected)
 #   ./build.sh -selftest    run the self-test (both schemas) and print its result
 #   ./build.sh -selftest -long    time a 5,000-block document (-blocks N for another size)
 # SIMULATOR=<udid> picks a device when more than one is booted.

@@ -24,33 +24,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 }
 
-private struct Tool {
-    let title: String
-    let command: String
-    var args: [String: Any]? = nil
-    var mark: String? = nil
-    var container: String? = nil
-}
-
 final class EditorViewController: UIViewController {
     private(set) var editor: PlumeEditor!
     private let status = UILabel()
-    private var buttons: [(Tool, UIButton)] = []
+    let formatBar = FormatBar()
     private(set) var opened: [(String, [String: JSON])] = []
-
-    private let tools: [Tool] = [
-        Tool(title: "B", command: "bold", mark: "bold"),
-        Tool(title: "I", command: "italic", mark: "italic"),
-        Tool(title: "S", command: "strike", mark: "strike"),
-        Tool(title: "H1", command: "heading", args: ["level": 1]),
-        Tool(title: "H2", command: "heading", args: ["level": 2]),
-        Tool(title: "•", command: "bulletList", container: "bulletList"),
-        Tool(title: "1.", command: "orderedList", container: "orderedList"),
-        Tool(title: "☐", command: "taskList", container: "taskList"),
-        Tool(title: "❝", command: "blockquote", container: "blockquote"),
-        Tool(title: "↶", command: "undo"),
-        Tool(title: "↷", command: "redo"),
-    ]
+    private(set) var requested: [(String, JSON)] = []
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -59,20 +38,16 @@ final class EditorViewController: UIViewController {
         let bar = UIStackView()
         bar.axis = .horizontal
         bar.spacing = 6
-        for tool in tools {
-            let button = UIButton(type: .system, primaryAction: UIAction(title: tool.title) { [weak self] _ in
-                self?.editor.command(tool.command, args: tool.args)
-            })
-            button.configuration = style(tool, active: false)
-            bar.addArrangedSubview(button)
-            buttons.append((tool, button))
-        }
         let remote = UIButton(type: .system, primaryAction: UIAction(title: "Remote") { [weak self] _ in
             self?.editor.remote(" Someone else typed this.")
         })
         remote.configuration = .bordered()
         remote.configuration?.title = "Remote"
         bar.addArrangedSubview(remote)
+        formatBar.onCommand = { [weak self] item in
+            guard let self else { return }
+            if item.command == "blur" { self.editor.textView.resignFirstResponder() } else { self.editor.command(item.command, args: item.args) }
+        }
 
         let scroll = UIScrollView()
         scroll.showsHorizontalScrollIndicator = false
@@ -124,7 +99,12 @@ final class EditorViewController: UIViewController {
             self?.opened.append((type, attrs))
             NSLog("plume: open %@ %@", type, String(describing: attrs))
         }
+        editor.onRequest = { [weak self] name, payload in
+            self?.requested.append((name, payload))
+            NSLog("plume: request %@", name)
+        }
         let text = editor.textView
+        text.inputAccessoryView = formatBar
         text.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(text)
         NSLayoutConstraint.activate([
@@ -149,38 +129,24 @@ final class EditorViewController: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        if ProcessInfo.processInfo.arguments.contains("-end") {
-            let text = editor.textView
+        let arguments = ProcessInfo.processInfo.arguments
+        let text = editor.textView
+        if arguments.contains("-end") {
             text.scrollRangeToVisible(NSRange(location: text.textStorage.length - 1, length: 0))
+        }
+        if arguments.contains("-focus") { text.becomeFirstResponder() }
+        if arguments.contains("-ring"), let embed = editor.blocks.firstIndex(where: { $0.type == "embed" }) {
+            text.scrollRectToVisible(editor.rect(block: embed).insetBy(dx: 0, dy: -200), animated: false)
+            text.layoutIfNeeded()
+            editor.selectObject(at: CGPoint(x: editor.rect(block: embed).midX, y: editor.rect(block: embed).midY))
         }
         if ProcessInfo.processInfo.arguments.contains("-selftest") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in SelfTest(controller: self).run() }
         }
     }
 
-    private func style(_ tool: Tool, active: Bool) -> UIButton.Configuration {
-        var configuration: UIButton.Configuration = active ? .borderedProminent() : .bordered()
-        configuration.title = tool.title
-        configuration.buttonSize = .small
-        configuration.contentInsets = NSDirectionalEdgeInsets(top: 5, leading: 10, bottom: 5, trailing: 10)
-        return configuration
-    }
-
     private func refresh() {
-        guard let format = editor.format else { return }
-        for (tool, button) in buttons {
-            let active =
-                (tool.mark.map(format.marks.contains) ?? false)
-                || (tool.container.map(format.containers.contains) ?? false)
-                || (tool.command == "heading" && format.block?.type == "heading"
-                    && format.block?.attrs["level"]?.int == tool.args?["level"] as? Int)
-            if button.isSelected != active {
-                button.isSelected = active
-                button.configuration = style(tool, active: active)
-            }
-            if tool.command == "undo" { button.isEnabled = format.canUndo }
-            if tool.command == "redo" { button.isEnabled = format.canRedo }
-        }
+        if let format = editor.format { formatBar.show(format) }
         let engine = editor.engine
         status.text = String(
             format: "rev %d · %d blocks · %d edits, %d without a patch · %d resyncs\nlast dispatch %.2f ms · slowest %.2f ms",
