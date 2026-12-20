@@ -25,6 +25,7 @@
     },
     "plugins": [
       "./plugins/with-sqlite-fts5",
+      "./plugins/with-scene-lifecycle",
       "./plugins/with-plume-kit",
       "expo-router",
       [
