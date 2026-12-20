@@ -8,12 +8,7 @@ import UIKit
 final class Conformance {
     // Recordings this adapter does not honour yet, by file name, and why. A listed recording that
     // passes is reported, so the list cannot go stale.
-    static let expectedToDiffer: [String: String] = [
-        "lydie--arrowdown-out-of-a-code-block-that-ends-a-callout-stops-in-a-new-line.json":
-            "step 5 sends ArrowDown from the end of a code block whose next line is in the same callout; "
-            + "\"Keys an adapter sends\" leaves that key to the platform, so UIKit moves the caret down to the same "
-            + "column itself. The recording would need handled: false there, or the rule would have to include it.",
-    ]
+    static let expectedToDiffer: [String: String] = [:]
 
     private let controller: EditorViewController
     private var editor: PlumeEditor!

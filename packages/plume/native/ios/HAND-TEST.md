@@ -7,6 +7,36 @@ the proof (`./build.sh -lydie`).
 
 Each line: what to do → what should happen. Note the build and device beside anything that fails.
 
+## What runs without a person
+
+The proof's self-test (`./build.sh -selftest`) covers these through the calls the system makes,
+not through the system's own UI. Run it again after changing the simulator with `xcrun simctl ui
+<udid> appearance dark`, `... increase_contrast enabled` and `... content_size extra-extra-large`
+(it records what it ran under in `timings.deviceLook`). A Japanese keyboard is added with
+`xcrun simctl spawn <udid> defaults write -g AppleKeyboards -array "en_US@sw=QWERTY;hw=Automatic"
+"ja_JP-Kana@sw=Kana;hw=Automatic"` (the self-test lists the input modes in `timings.inputModes`).
+
+- Japanese in a cell and in a paragraph: marked text and its commit through `UITextInput`, as the
+  input method calls it ("a Japanese composition in a cell ends in the cell once", and the
+  paragraph step). The candidate bar and the keyboard itself need a person.
+- Autocorrection's replacement in a paragraph and in a cell, as `replace(_:withText:)` delivers it.
+  Whether iOS offers the correction, and the predictions bar, need a person.
+- What VoiceOver is given: heading, checkbox, bullet and object labels, each cell's text. How it
+  reads them, and in what order, needs VoiceOver.
+- Table borders in the current appearance, text following Dynamic Type, and the self-test as a
+  whole at extra-extra-large (all pass) and in dark mode with increased contrast. At the largest
+  accessibility size, the grid, typing and device steps pass; older steps that check overlays
+  without scrolling to them do not (a test fix, not yet done).
+- Undo through the text view's undo manager, which shake and the three-finger gestures call.
+- Hardware shortcuts as the adapter names them (`hardwareKey`); a real key press cannot be made
+  (`UIKey` has no public initializer).
+
+Needs a person, because a headless simulator has no way to do it: the keyboard's own UI
+(predictions, autocorrect bubbles, the globe key), dictation, selection handles and the loupe,
+the edit menu, shake and three-finger gestures, VoiceOver's reading, taps (no touch can be
+synthesized without private API), network images, scrolling feel, rotation (`simctl` cannot
+rotate) and Split View.
+
 ## Tables
 
 - [ ] Tap a word in a table cell, type a misspelled word and a space with autocorrect on → the

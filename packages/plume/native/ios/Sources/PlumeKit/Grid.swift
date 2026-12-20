@@ -52,6 +52,11 @@ final class CellTextView: UITextView {
         if !rest.isEmpty { super.pressesCancelled(rest, with: event) }
     }
 
+    override func unmarkText() {
+        super.unmarkText()
+        editor?.cellCompositionCommitted(self)
+    }
+
     override var undoManager: UndoManager? { editor?.textView.undoManager }
 
     override func paste(_ sender: Any?) { editor?.pasteFromPasteboard() }

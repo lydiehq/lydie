@@ -23,6 +23,15 @@ final class SelfTest {
     }
 
     private func texts() -> [String] { editor.blocks.map(\.text) }
+
+    // A block on screen. TextKit's estimates move as it lays out what it scrolls to: a few rounds.
+    private func reveal(_ index: Int) {
+        let view = editor.textView
+        for _ in 0..<4 {
+            view.scrollRangeToVisible(NSRange(location: editor.start(index), length: max(1, editor.blocks[index].length)))
+            view.layoutIfNeeded()
+        }
+    }
     private func containers(_ index: Int) -> [String] { editor.blocks[index].containers.map(\.type) }
 
     func run() {
@@ -412,7 +421,8 @@ final class SelfTest {
         editor.decorate(group: "presence", [[
             "id": "maya", "type": "caret", "from": 10, "to": 10, "attrs": ["name": "Maya", "color": "#AF52DE"],
         ]])
-        view.layoutIfNeeded()
+        // The first line in view: overlays are drawn for what is near the screen.
+        reveal(0)
         let found = editor.attribute(.backgroundColor, block: 0, offset: 2) != nil
             && editor.attribute(.backgroundColor, block: 0, offset: 7) == nil
         let caret = editor.overlays["cmaya"]
@@ -493,6 +503,7 @@ final class SelfTest {
 
         } else {
             gridSteps()
+            deviceSteps()
         }
 
         // Images load when their view is first laid out: show the end of the page too.
@@ -542,8 +553,7 @@ final class SelfTest {
         guard let firstCell = cells.first, let lastCell = cells.last else {
             return check("a table is drawn as a grid of cell text views", false, "no cell blocks")
         }
-        view.scrollRectToVisible(editor.rect(block: firstCell).insetBy(dx: 0, dy: -250), animated: false)
-        for _ in 0..<3 { view.layoutIfNeeded() }
+        reveal(firstCell)
         let grid = view.subviews.compactMap { $0 as? GridView }.first { $0.table == tables.first }
         let labels = grid?.labels ?? [:]
         let shown = cells.allSatisfy { labels[editor.blocks[$0].key]?.block?.text == editor.blocks[$0].text }
@@ -557,14 +567,12 @@ final class SelfTest {
 
         // A table wider than the page scrolls sideways.
         let wideCell = editor.blocks.firstIndex { $0.text == "Week" }
-        if let wideCell { view.scrollRectToVisible(editor.rect(block: wideCell).insetBy(dx: 0, dy: -250), animated: false) }
-        for _ in 0..<3 { view.layoutIfNeeded() }
+        if let wideCell { reveal(wideCell) }
         let wide = view.subviews.compactMap { $0 as? GridView }.first { $0.table != tables.first }
         check("a table wider than the page scrolls sideways",
             wide != nil && (wide?.contentSize.width ?? 0) > (wide?.frame.width ?? .infinity) + 50,
             "content \(wide?.contentSize ?? .zero) frame \(wide?.frame ?? .null)")
-        view.scrollRectToVisible(editor.rect(block: firstCell).insetBy(dx: 0, dy: -250), animated: false)
-        for _ in 0..<3 { view.layoutIfNeeded() }
+        reveal(firstCell)
 
         guard let engineCell = cells.first(where: { editor.blocks[$0].text == "Engine" }),
             let label = labels[editor.blocks[engineCell].key], let grid
@@ -624,6 +632,72 @@ final class SelfTest {
         editor.caret(block: 0, offset: 0)
         for _ in 0..<2 { view.layoutIfNeeded() }
         check("leaving the selection clears the table's tint", grid.tintedCells == 0, "tinted \(grid.tintedCells)")
+    }
+
+    // What HAND-TEST.md asks of a person, as far as a headless simulator reaches: an input method's
+    // and autocorrection's calls (UITextInput, as the keyboard makes them, not the keyboard itself),
+    // what VoiceOver is given, and the look under the simulator's appearance and text size (run
+    // the self-test again after `simctl ui` changes them).
+    private func deviceSteps() {
+        let view = editor.textView
+        timings["inputModes"] = UITextInputMode.activeInputModes.compactMap(\.primaryLanguage)
+        guard let adapter = editor.blocks.firstIndex(where: { $0.text == "Adapter" && $0.gridCell != nil }),
+            let grid = view.subviews.compactMap({ $0 as? GridView }).first(where: { $0.labels[editor.blocks[adapter].key] != nil })
+        else { return check("a grid for the device steps", false, "no Adapter cell drawn") }
+        let key = editor.blocks[adapter].key
+
+        // Japanese: the input method marks the reading, then replaces it with the chosen word.
+        editor.enterCell(key)
+        guard let cell = editor.activeCellView() else { return check("the cell editor for the device steps", false) }
+        cell.setMarkedText("にほん", selectedRange: NSRange(location: 3, length: 0))
+        let marking = editor.isComposing
+        cell.setMarkedText("日本", selectedRange: NSRange(location: 2, length: 0))
+        cell.unmarkText()
+        let composed = editor.blocks.firstIndex { $0.key == key }.map { editor.blocks[$0].text } ?? ""
+        check("a Japanese composition in a cell ends in the cell once",
+            composed == "Adapter日本" && !editor.isComposing && cell.text == "Adapter日本",
+            "block \(composed) cell \(cell.text ?? "") marking \(marking)")
+
+        // Autocorrection replaces the word before the caret through UITextInput.
+        if let end = cell.position(from: cell.beginningOfDocument, offset: 7), let range = cell.textRange(from: cell.beginningOfDocument, to: end) {
+            cell.replace(range, withText: "Adaptor")
+        }
+        let corrected = editor.blocks.firstIndex { $0.key == key }.map { editor.blocks[$0].text } ?? ""
+        check("autocorrection's replacement in a cell reaches the engine", corrected == "Adaptor日本", "block \(corrected)")
+
+        editor.caret(block: 0, offset: 0)
+        let paragraph = editor.blocks.firstIndex { $0.kind == "text" && $0.containers.isEmpty && $0.length > 4 } ?? 0
+        editor.caretAtEnd(of: paragraph)
+        editor.press(" teh")
+        let at = editor.start(paragraph) + editor.blocks[paragraph].length - 3
+        if let from = view.position(from: view.beginningOfDocument, offset: at), let to = view.position(from: from, offset: 3),
+            let range = view.textRange(from: from, to: to)
+        {
+            view.replace(range, withText: "the")
+        }
+        editor.flush()
+        check("autocorrection's replacement in a paragraph reaches the engine",
+            editor.blocks[paragraph].text.hasSuffix(" the"), editor.blocks[paragraph].text)
+
+        // What VoiceOver reads of a table: each cell's text.
+        for _ in 0..<2 { view.layoutIfNeeded() }
+        let readable = grid.labels.values.filter { !$0.isHidden }.allSatisfy { $0.isAccessibilityElement && $0.accessibilityLabel == $0.block?.text }
+        check("VoiceOver is given each cell's text", readable && !grid.labels.isEmpty)
+
+        // The look under this run's appearance and text size.
+        let separator = UIColor.separator.resolvedColor(with: grid.traitCollection).cgColor
+        let borders = grid.subviews.filter { $0.layer.borderWidth > 0 }
+        let body = UIFont.preferredFont(forTextStyle: .body, compatibleWith: view.traitCollection).pointSize
+        timings["deviceLook"] = [
+            "appearance": view.traitCollection.userInterfaceStyle == .dark ? "dark" : "light",
+            "contrast": view.traitCollection.accessibilityContrast == .high ? "high" : "normal",
+            "size": view.traitCollection.preferredContentSizeCategory.rawValue,
+            "bodyPoints": editor.styles.body.pointSize, "systemBodyPoints": body,
+        ] as [String: Any]
+        check("table borders take this appearance's separator colour, and text follows Dynamic Type",
+            !borders.isEmpty && borders.allSatisfy { $0.layer.borderColor == separator }
+                && abs(editor.styles.body.pointSize - body) < body * 0.25,
+            "borders \(borders.count) body \(editor.styles.body.pointSize) system \(body)")
     }
 
     // Copy puts text, HTML and the fragment on the pasteboard; paste takes the fragment back while

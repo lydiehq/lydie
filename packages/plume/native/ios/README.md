@@ -89,7 +89,7 @@ mode and text size: `xcrun simctl ui <udid> appearance dark`, `... content_size 
 
 - **Keys.** UIKit gives no way to construct a hardware key press. `pressesBegan` names the key
   (`TextView.name`), and `PlumeEditor.hardwareKey` decides, by "Keys an adapter sends" in
-  `packages/plume/AGENTS.md`, whether it goes to the engine; the self-test calls `hardwareKey`.
+  `packages/plume/README.md` ("Writing an adapter"), whether it goes to the engine; the self-test calls `hardwareKey`.
   Selected blocks (`selection.blocks`) get a tint view and a clear tint colour, so UIKit draws
   neither caret nor highlight. The text view still holds their range, which `syncSelection` does
   not read back as a new selection.
@@ -147,9 +147,8 @@ blocks, its width or the bound cell change: a keystroke outside a table touches 
   clear, so no caret or highlight shows.
 - **A tap** on a cell's text binds the cell editor there, its caret where the finger was.
 - **A selection across a table**: a selection made in the page's text that reaches from outside a
-  table into its hidden cells takes the whole table, as Notes does (`pastGrids`): the end inside
-  moves past the table (past tables that follow one another too), the engine gets an ordinary
-  text selection around it, and every cell is tinted.
+  table into its hidden cells comes back from the engine over the whole table (`overTables`), as
+  Notes selects; the view takes that answer (`syncSelection`) and tints every cell.
 - **Columns**: each cell takes the next free column in its row; a cell spanning rows pushes the
   cells below it on. Columns without a width share what is left; past the page, a column is as
   wide as its widest line.

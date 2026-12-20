@@ -378,9 +378,12 @@ public struct Update {
     public let selection: SelectionRange?
     public let format: FormatState
     public let requests: [Request]
+    // The input rule the intent ended with: the next Backspace takes it back.
+    public let ruled: String?
 
     init(_ object: Object) {
         requests = (object["requests"] as? [Object] ?? []).map(Request.init)
+        ruled = object["ruled"] as? String
         rev = object["rev"] as? Int ?? 0
         handled = object["handled"] as? Bool ?? false
         reset = (object["reset"] as? [Object])?.map(Block.init)

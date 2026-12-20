@@ -26,8 +26,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     private var flushScheduled = false
     private var selectedAtTouch = false
     private var laidOutHeight: CGFloat = 0
-    // The last typed text changed more than itself (an input rule fired, most likely): Backspace
-    // goes to the engine, which takes a rule back. The engine's update does not say.
+    // The last update named an input rule (`ruled`): the next Backspace goes to the engine,
+    // which takes the rule back.
     private var afterRule = false
     // Where the text view just deleted text itself, and the marks text typed there takes.
     private var carried: (block: String, offset: Int, marks: [MarkValue])?
@@ -240,7 +240,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     }
 
     // A key from a hardware keyboard: sent to the engine when "Keys an adapter sends" says so
-    // (packages/plume/AGENTS.md). False leaves it to UIKit: not sent, or not handled.
+    // (packages/plume/README.md, "Writing an adapter"). False leaves it to UIKit: not sent, or not
+    // handled.
     @discardableResult
     public func hardwareKey(_ name: String) -> Bool {
         guard wantsKey(name) else { return false }
@@ -276,6 +277,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         let caret = selection.anchor == selection.head
         guard caret || object else { return false }
         let range = textView.selectedRange
+        // ArrowDown at the very end of any code block: the web's code block takes it out.
+        if arrow == "ArrowDown", block.code, caret, selection.head.offset == lengths[index] { return true }
         if arrow == "ArrowDown" || arrow == "ArrowRight" {
             if !object {
                 if arrow == "ArrowRight" && selection.head.offset != lengths[index] { return false }
@@ -614,16 +617,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             apply(engine.dispatch(["type": "select", "anchor": read.anchor.json, "head": read.head.json]), setSelection: false)
             return
         }
-        var range = range ?? textView.selectedRange
-        var read = SelectionRange(anchor: point(range.location), head: point(range.location + range.length))
-        if let whole = pastGrids(read), let a = offset(whole.anchor), let h = offset(whole.head) {
-            read = whole
-            range = NSRange(location: a, length: h - a)
-            let wasApplying = applying
-            applying = true
-            textView.selectedRange = range
-            applying = wasApplying
-        }
+        let range = range ?? textView.selectedRange
+        let read = SelectionRange(anchor: point(range.location), head: point(range.location + range.length))
         guard !same(read, selection) else { return }
         // The text view holds selected blocks as the range they cover; reading that back is
         // not a new selection.
@@ -631,47 +626,43 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             NSRange(location: min(a, h), length: abs(a - h)) == range
         { return }
         carried = nil
-        let update = engine.dispatch(["type": "select", "anchor": read.anchor.json, "head": read.head.json])
-        // A caret put on an object selects the object: the view shows that (its ring) rather than
-        // keep its caret. Any other answer is left alone, so a drag is never fought.
-        let object = update.selection.flatMap { selected -> NSRange? in
-            guard selected != read, selected.anchor.block == selected.head.block, let index = index(selected.head.block),
-                blocks[index].kind == "atom", let a = offset(selected.anchor), let h = offset(selected.head), abs(h - a) == 1
-            else { return nil }
-            return NSRange(location: min(a, h), length: 1)
+        var update = engine.dispatch(["type": "select", "anchor": read.anchor.json, "head": read.head.json])
+        // The engine widens over one table: an end it moves past a table can land in the next one
+        // when tables follow each other. Asking again with its answer widens over that one too.
+        var asked = read
+        for _ in 0..<4 {
+            guard touchesGrid(read), let answer = update.selection, answer != asked, !answer.cells,
+                answer.anchor.block != answer.head.block, touchesGrid(answer)
+            else { break }
+            asked = answer
+            update = engine.dispatch(["type": "select", "anchor": answer.anchor.json, "head": answer.head.json])
         }
-        apply(update, setSelection: object != nil)
+        // The view takes the engine's answer where it is not what was read: a caret put on an
+        // object selects the object (its ring), and a selection from outside a table into its
+        // hidden cells comes back over the whole table, as Notes selects. Any other answer is left
+        // alone, so a drag is never fought.
+        let widened = update.selection.map { selected in
+            selected != read && (isObject(selected) || touchesGrid(read))
+        } ?? false
+        apply(update, setSelection: widened)
     }
 
-    // A selection in the page's text that reaches from outside a table into its hidden cells takes
-    // the whole table, as Notes selects a table a selection runs through: the end inside moves
-    // past it. Nil when no end is in a table other than the other end's.
-    private func pastGrids(_ read: SelectionRange) -> SelectionRange? {
-        guard read.anchor != read.head, let a = index(read.anchor.block), let h = index(read.head.block) else { return nil }
-        let first = blocks[a].gridCell?.table.key
-        let last = blocks[h].gridCell?.table.key
-        guard first != last else { return nil }
-        var anchor = read.anchor
-        var head = read.head
-        // Past tables that follow one another too.
-        if last != nil {
-            var end = h
-            while end < blocks.count, blocks[end].gridCell != nil, let table = gridIndices(of: end).last { end = table + 1 }
-            head = end < blocks.count ? Point(block: blocks[end].key, offset: 0) : Point(block: blocks[end - 1].key, offset: lengths[end - 1])
-        }
-        if first != nil {
-            var start = a
-            while start >= 0, blocks[start].gridCell != nil, let table = gridIndices(of: start).first { start = table - 1 }
-            anchor = start >= 0 ? Point(block: blocks[start].key, offset: lengths[start]) : Point(block: blocks[0].key, offset: 0)
-        }
-        return SelectionRange(anchor: anchor, head: head)
+    private func isObject(_ selected: SelectionRange) -> Bool {
+        guard selected.anchor.block == selected.head.block, let index = index(selected.head.block), blocks[index].kind == "atom",
+            let a = offset(selected.anchor), let h = offset(selected.head)
+        else { return false }
+        return abs(h - a) == 1
+    }
+
+    private func touchesGrid(_ read: SelectionRange) -> Bool {
+        [read.anchor, read.head].contains { index($0.block).map { blocks[$0].gridCell != nil } ?? false }
     }
 
     // MARK: Applying what the engine answers
 
     private func apply(_ update: Update, setSelection: Bool) {
         lastUpdate = update
-        afterRule = false
+        afterRule = update.ruled != nil
         requests += update.requests
         reportFailure()
         selection = update.selection
@@ -987,7 +978,6 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
                 return
             }
             apply(update, setSelection: !marked)
-            afterRule = !change.text.isEmpty && (!update.patches.isEmpty || update.reset != nil)
         }
         if !marked { compositionEnded() }
     }
@@ -1202,7 +1192,15 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     func cellSelectionChanged(_ view: CellTextView) {
         guard !applying, view.markedTextRange == nil else { return }
         activeCell = view.key
+        compositionEnded()
         syncSelection()
+    }
+
+    // An input method committed its text in a cell. When the text it commits is what it marked,
+    // the cell's text view reports no change and may report no selection change either.
+    func cellCompositionCommitted(_ view: CellTextView) {
+        guard !applying, view.markedTextRange == nil, activeCell == view.key else { return }
+        compositionEnded()
     }
 
     func cellBeganEditing(_ view: CellTextView) {
