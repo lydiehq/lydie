@@ -141,7 +141,8 @@ public final class PlumeTextView: UITextView {
         switch action {
         case #selector(toggleBoldface(_:)), #selector(toggleItalics(_:)): return isEditable
         case #selector(toggleUnderline(_:)): return false
-        case #selector(paste(_:)): return isEditable && UIPasteboard.general.hasStrings
+        case #selector(paste(_:)):
+            return isEditable && (UIPasteboard.general.hasStrings || UIPasteboard.general.contains(pasteboardTypes: ["public.html"]))
         default: return super.canPerformAction(action, withSender: sender)
         }
     }

@@ -77,7 +77,7 @@ final class Decorations {
             let offset = content.offset(from: documentStart, to: fragment.rangeInElement.location)
             let index = editor.locate(offset).index
             let block = editor.blocks[index]
-            if block.kind == "atom" || !block.atoms.isEmpty {
+            if block.gridCell == nil && (block.kind == "atom" || !block.atoms.isEmpty) {
                 let start = editor.start(index)
                 for at in block.kind == "atom" ? [0] : block.atoms.map(\.at) where start + at < storage.length {
                     guard let location = content.location(documentStart, offsetBy: start + at),
@@ -117,7 +117,7 @@ final class Decorations {
                 used.insert(id)
                 place(caret: decoration, id: id, rect: view.caretRect(for: at))
             }
-            guard !block.containers.isEmpty else { continue }
+            guard !block.containers.isEmpty, block.gridCell == nil else { continue }
             let geometry = styles.geometry(block)
             var tail: CGFloat = 0
             for (depth, container) in block.containers.enumerated() {
@@ -162,6 +162,49 @@ final class Decorations {
                 }()
                 tint.backgroundColor = UIColor.tintColor.withAlphaComponent(0.18)
                 tint.frame = CGRect(x: left - 6, y: top - 3, width: right - left + 12, height: bottom - top + 6)
+            }
+        }
+
+        // Grid tables: their view over the room their first cell keeps, sized to the page.
+        var tables: [String: Int] = [:]
+        for line in lines {
+            guard let table = editor.blocks[line.index].gridCell?.table.key, tables[table] == nil else { continue }
+            var first = line.index
+            while first > 0, editor.blocks[first - 1].gridCell?.table.key == table { first -= 1 }
+            tables[table] = first
+        }
+        if let active = editor.activeCell, let index = editor.blockIndex(active), let table = editor.blocks[index].gridCell?.table.key,
+            tables[table] == nil
+        {
+            var first = index
+            while first > 0, editor.blocks[first - 1].gridCell?.table.key == table { first -= 1 }
+            tables[table] = first
+        }
+        for (table, first) in tables {
+            var indices: [Int] = []
+            var index = first
+            while index < editor.blocks.count, editor.blocks[index].gridCell?.table.key == table {
+                indices.append(index)
+                index += 1
+            }
+            let id = "g" + table
+            used.insert(id)
+            let grid = views[id] as? GridView ?? {
+                let grid = GridView(table: table, editor: editor)
+                add(grid, id: id)
+                return grid
+            }()
+            let block = editor.blocks[first]
+            let depth = block.containers.firstIndex { $0.key == table } ?? 0
+            let x = left + styles.geometry(block).starts[depth]
+            let height = grid.update(blocks: indices, width: right - x)
+            editor.setGridHeight(height, table: table, first: first)
+            if let top = textTop(of: first, manager: manager, content: content, inset: inset) {
+                let frame = CGRect(x: x, y: top - height, width: right - x, height: height)
+                if grid.frame != frame { grid.frame = frame }
+            }
+            if let active = editor.activeCell, let view = grid.views[active], !view.isFirstResponder {
+                editor.focus(view)
             }
         }
 
@@ -355,6 +398,29 @@ final class Decorations {
         }
         return nil
     }
+
+    // Where a block's first line of text begins, in the text view.
+    private func textTop(of index: Int, manager: NSTextLayoutManager, content: NSTextContentStorage, inset: UIEdgeInsets) -> CGFloat? {
+        guard let location = content.location(content.documentRange.location, offsetBy: editor.start(index)),
+            let fragment = manager.textLayoutFragment(for: location)
+        else { return nil }
+        manager.ensureLayout(for: fragment.rangeInElement)
+        let line = fragment.textLineFragments.first?.typographicBounds ?? .zero
+        return fragment.layoutFragmentFrame.minY + line.minY + inset.top
+    }
+
+    func cellView(_ key: String) -> CellTextView? {
+        for case let grid as GridView in views.values {
+            if let view = grid.views[key] { return view }
+        }
+        return nil
+    }
+
+    var anyCellIsFirstResponder: Bool {
+        views.values.contains { ($0 as? GridView)?.views.values.contains { $0.isFirstResponder } ?? false }
+    }
+
+    var grids: [GridView] { views.values.compactMap { $0 as? GridView } }
 
     // For tests and accessibility checks: the views drawn now, by kind.
     func drawn() -> [String: UIView] { views }

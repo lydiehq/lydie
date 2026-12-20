@@ -1,4 +1,6 @@
 import type { SearchHit } from "@lydie/contract";
+import { queries } from "@lydie/store";
+import type { Store } from "@lydie/store";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -17,26 +19,40 @@ type Props = {
 
 const ROWS = 5;
 
+// A page found, and where it lives: pages can share a title.
+type Hit = SearchHit & { place: string };
+
+async function placed(store: Store, hit: SearchHit): Promise<Hit> {
+  const [found] = await store.query(queries.getDoc(hit.id, { includeBody: false }));
+  const parentId = found?.document.parentId;
+  if (!parentId) return { ...hit, place: "At the top" };
+  const [parent] = await store.query(queries.getDoc(parentId, { includeBody: false }));
+  return { ...hit, place: `In ${parent?.document.title || "Untitled"}` };
+}
+
 // Above the keyboard while `[[` or `/` is being typed in the native editor: pages to link to, or
 // the kinds of block. A row is picked with a tap; typing on narrows the list.
 export function TypeaheadList({ typeahead, onPick }: Props) {
   const { store, workspaceId } = useCore();
   const { colors } = useTheme();
-  const [pages, setPages] = useState<{ query: string; hits: SearchHit[] } | null>(null);
+  const [pages, setPages] = useState<{ query: string; hits: Hit[] } | null>(null);
   const { trigger, query } = typeahead;
 
   useEffect(() => {
     if (trigger !== "[[" || !query.trim()) return;
     let stale = false;
-    store.search(workspaceId, query, { limit: ROWS }).then(
-      (hits) => {
-        if (!stale) setPages({ query, hits });
-      },
-      (error: unknown) => {
-        console.error("Search failed", error);
-        if (!stale) setPages({ query, hits: [] });
-      },
-    );
+    store
+      .search(workspaceId, query, { limit: ROWS })
+      .then((hits) => Promise.all(hits.map((hit) => placed(store, hit))))
+      .then(
+        (hits) => {
+          if (!stale) setPages({ query, hits });
+        },
+        (error: unknown) => {
+          console.error("Search failed", error);
+          if (!stale) setPages({ query, hits: [] });
+        },
+      );
     return () => {
       stale = true;
     };
@@ -49,16 +65,22 @@ export function TypeaheadList({ typeahead, onPick }: Props) {
           .map((item) => ({
             key: item.id,
             title: item.title,
+            place: null as string | null,
             pick: () => onPick(item.command, item.args),
           }))
       : query.trim()
         ? (pages?.hits ?? []).map((hit) => {
             const { command, args } = wikiLinkTo(hit.title);
-            return { key: hit.id, title: hit.title, pick: () => onPick(command, args) };
+            return {
+              key: hit.id,
+              title: hit.title,
+              place: hit.place,
+              pick: () => onPick(command, args),
+            };
           })
         : [];
   useEffect(() => {
-    probeHooks()?.rows(rows.map(({ title, pick }) => ({ title, pick })));
+    probeHooks()?.rows(rows.map(({ title, place, pick }) => ({ title, place, pick })));
   });
 
   const hint =
@@ -87,6 +109,11 @@ export function TypeaheadList({ typeahead, onPick }: Props) {
           <Text numberOfLines={1} style={[styles.title, { color: colors.text }]}>
             {row.title}
           </Text>
+          {row.place ? (
+            <Text numberOfLines={1} style={[styles.place, { color: colors.secondary }]}>
+              {row.place}
+            </Text>
+          ) : null}
         </Pressable>
       ))}
       {hint ? <Text style={[styles.hint, { color: colors.secondary }]}>{hint}</Text> : null}
@@ -98,5 +125,6 @@ const styles = StyleSheet.create({
   list: { borderTopWidth: StyleSheet.hairlineWidth, paddingVertical: 4 },
   row: { paddingHorizontal: 20, paddingVertical: 10 },
   title: { fontSize: 16 },
+  place: { fontSize: 13, marginTop: 1 },
   hint: { fontSize: 15, paddingHorizontal: 20, paddingVertical: 10 },
 });

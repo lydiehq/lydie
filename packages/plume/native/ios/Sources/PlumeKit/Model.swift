@@ -84,12 +84,32 @@ public struct Marker: Equatable {
     }
 }
 
+// A table drawn as a grid: its columns, and each one's width in points where the document has it.
+public struct Grid: Equatable {
+    public let columns: Int
+    public let widths: [CGFloat?]
+}
+
+// Where a cell sits in its grid, from 0, and how far it spans.
+public struct Cell: Equatable {
+    public let row: Int
+    public let column: Int
+    public let rowspan: Int
+    public let colspan: Int
+    public let header: Bool
+    public let align: String?
+    public let width: CGFloat?
+}
+
 public struct ContainerStyle: Equatable {
     public var indent: Int?
     public var marker: Marker?
     public var bar: Bool?
     public var fill: String?
     public var title: String?
+    public var grid: Grid?
+    public var row: Int?
+    public var cell: Cell?
 
     init(_ object: Object) {
         indent = object["indent"] as? Int
@@ -97,6 +117,18 @@ public struct ContainerStyle: Equatable {
         bar = object["bar"] as? Bool
         fill = object["fill"] as? String
         title = object["title"] as? String
+        if let grid = object["grid"] as? Object {
+            self.grid = Grid(
+                columns: grid["columns"] as? Int ?? 1,
+                widths: (grid["widths"] as? [Any] ?? []).map { ($0 as? NSNumber).map { CGFloat($0.doubleValue) } })
+        }
+        row = object["row"] as? Int
+        if let cell = object["cell"] as? Object {
+            self.cell = Cell(
+                row: cell["row"] as? Int ?? 0, column: cell["column"] as? Int ?? 0, rowspan: cell["rowspan"] as? Int ?? 1,
+                colspan: cell["colspan"] as? Int ?? 1, header: cell["header"] as? Bool ?? false,
+                align: cell["align"] as? String, width: (cell["width"] as? NSNumber).map { CGFloat($0.doubleValue) })
+        }
     }
 }
 
@@ -210,6 +242,14 @@ public struct Block: Equatable {
     }
 
     public var length: Int { (text as NSString).length }
+
+    // The grid table, row and cell this block is in, when it is in a cell of a grid.
+    public var gridCell: (table: Container, cell: Cell, depth: Int)? {
+        guard let depth = containers.lastIndex(where: { $0.style.cell != nil }), let cell = containers[depth].style.cell,
+            let table = containers[..<depth].last(where: { $0.style.grid != nil })
+        else { return nil }
+        return (table, cell, depth)
+    }
 }
 
 public struct Point: Equatable {
@@ -234,17 +274,21 @@ public struct SelectionRange: Equatable {
     public let head: Point
     // Whole blocks, from the anchor's to the head's: drawn tinted, with no caret.
     public var blocks = false
+    // Cells of a grid, in the rectangle from the anchor's cell to the head's: tinted, no caret.
+    public var cells = false
 
-    public init(anchor: Point, head: Point, blocks: Bool = false) {
+    public init(anchor: Point, head: Point, blocks: Bool = false, cells: Bool = false) {
         self.anchor = anchor
         self.head = head
         self.blocks = blocks
+        self.cells = cells
     }
 
     init?(_ value: Any?) {
         guard let object = value as? Object, let anchor = Point(object["anchor"]), let head = Point(object["head"])
         else { return nil }
-        self.init(anchor: anchor, head: head, blocks: object["blocks"] as? Bool ?? false)
+        self.init(
+            anchor: anchor, head: head, blocks: object["blocks"] as? Bool ?? false, cells: object["cells"] as? Bool ?? false)
     }
 }
 

@@ -78,18 +78,21 @@ final class EditorViewController: UIViewController {
         ])
 
         let arguments = ProcessInfo.processInfo.arguments
-        if arguments.contains("-lydie") {
+        let size = arguments.firstIndex(of: "-blocks").flatMap { Int(arguments[$0 + 1]) } ?? 5000
+        if arguments.contains("-long") {
+            // Lydie's engine, so the long page has grid tables in it.
+            install(lydie: true, doc: Sample.long(blocks: size))
+        } else if arguments.contains("-lydie") {
             install(lydie: true)
         } else {
-            let size = arguments.firstIndex(of: "-blocks").flatMap { Int(arguments[$0 + 1]) } ?? 5000
             install(lydie: false)
-            editor.load(doc: arguments.contains("-long") ? Sample.long(blocks: size) : Sample.document)
+            editor.load(doc: Sample.document)
         }
     }
 
     // A new editor, on the standard engine or on one with Lydie's schema and its sample page.
     @discardableResult
-    func install(lydie: Bool) -> PlumeEditor {
+    func install(lydie: Bool, doc: [String: Any]? = nil) -> PlumeEditor {
         editor?.textView.removeFromSuperview()
         let name = lydie ? "lydie" : "plume"
         let script = try! String(contentsOf: Bundle.main.url(forResource: name, withExtension: "js")!, encoding: .utf8)
@@ -114,7 +117,9 @@ final class EditorViewController: UIViewController {
             text.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             text.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
         ])
-        if lydie {
+        if let doc {
+            editor.load(doc: doc)
+        } else if lydie {
             editor.load(doc: Sample.lydie)
             if !ProcessInfo.processInfo.arguments.contains("-selftest") {
                 editor.decorate(group: "find", [["id": "find", "type": "match", "from": 10, "to": 13]])
@@ -136,6 +141,17 @@ final class EditorViewController: UIViewController {
             text.scrollRangeToVisible(NSRange(location: text.textStorage.length - 1, length: 0))
         }
         if arguments.contains("-focus") { text.becomeFirstResponder() }
+        if let at = arguments.firstIndex(of: "-grid"),
+            let engine = editor.blocks.firstIndex(where: {
+                $0.text == (arguments.dropFirst(at + 1).first == "wide" ? "Rest" : "Engine") && $0.gridCell != nil
+            })
+        {
+            text.scrollRectToVisible(editor.rect(block: engine).insetBy(dx: 0, dy: -250), animated: false)
+            text.layoutIfNeeded()
+            text.layoutIfNeeded()
+            editor.enterCell(editor.blocks[engine].key)
+            if arguments.indices.contains(at + 1), arguments[at + 1] == "cells" { editor.keyInCell("Shift-ArrowDown") }
+        }
         if arguments.contains("-cell"), let table = editor.blocks.firstIndex(where: { $0.type == "table" }) {
             let frame = editor.rect(block: table)
             text.scrollRectToVisible(frame.insetBy(dx: 0, dy: -200), animated: false)
@@ -234,7 +250,7 @@ enum Sample {
                 list("bulletList", [
                     paragraph(text("An item's first paragraph")),
                     paragraph(text("and its second, indented under the first")),
-                ], [paragraph(text("The next item"))]),
+                ], [paragraph(text("The next item"))], [paragraph(text("Bold", ["bold"]), text(" item with "), link)]),
                 ["type": "taskList", "content": [
                     ["type": "taskItem", "attrs": ["checked": true], "content": [paragraph(text("A task that is done"))]],
                     ["type": "taskItem", "attrs": ["checked": false], "content": [paragraph(text("One that is not"))]],
@@ -243,6 +259,10 @@ enum Sample {
                 ["type": "table", "content": [
                     row("tableHeader", "Part", "Runs in"), row("tableCell", "Engine", "JavaScriptCore"),
                     row("tableCell", "Adapter", "UITextView"),
+                ]],
+                ["type": "table", "content": [
+                    row("tableHeader", "Week", "Mon", "Tue", "Wed", "Thu", "Fri"),
+                    row("tableCell", "Reading", "Plume", "TextKit", "Grids", "Hermes", "Rest"),
                 ]],
                 ["type": "embed", "attrs": ["target": "Meeting notes"]],
                 paragraph(text("Before the fold.")),
@@ -274,7 +294,19 @@ enum Sample {
         var content: [[String: Any]] = []
         var index = 0
         while content.count < blocks {
-            if index % 20 == 0 {
+            if index % 200 == 100 {
+                let cell = { (type: String, text: String) -> [String: Any] in
+                    ["type": type, "content": [["type": "paragraph", "content": [["type": "text", "text": text]]]]]
+                }
+                let row = { (type: String, cells: [String]) -> [String: Any] in
+                    ["type": "tableRow", "content": cells.map { cell(type, $0) }]
+                }
+                content.append(["type": "table", "content": [
+                    row("tableHeader", ["Part", "Runs in", "Notes"]),
+                    row("tableCell", ["Engine \(index)", "Hermes", "No JIT"]),
+                    row("tableCell", ["Adapter", "UITextView", "TextKit 2"]),
+                ]])
+            } else if index % 20 == 0 {
                 content.append(heading(2, "Section \(index / 20 + 1)"))
             } else if index % 7 == 0 {
                 content.append(list("bulletList", [paragraph(text("One"))], [paragraph(text("Two"))], [paragraph(text("Three"))]))

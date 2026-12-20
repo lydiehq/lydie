@@ -8,9 +8,15 @@ main thread. Lydie's phone app wraps it in an Expo module (`apps/mobile/modules/
 ```sh
 SIMULATOR=<udid> ./build.sh                  # the standard schema's sample document
 SIMULATOR=<udid> ./build.sh -lydie [-end]    # a page of Lydie's nodes (-end: scrolled to its end)
+SIMULATOR=<udid> ./build.sh -lydie -grid [cells|wide]   # a grid cell being edited
 SIMULATOR=<udid> ./build.sh -selftest        # both schemas; prints the result as JSON
 SIMCTL_CHILD_JSC_useJIT=false SIMULATOR=<udid> ./build.sh -selftest -long   # timings, 5,000+ blocks
+PLUME_TABLES=object SIMULATOR=<udid> ./build.sh -selftest   # tables as one object, edited in a sheet
 ```
+
+The Lydie engine is the phone app's own bundle entry (`apps/mobile/modules/plume/engine.ts`),
+built with `--define PLUME_TABLES=...`: `grid` (the default) or `object`. The long page is on that
+engine too, with a grid table every 200 blocks.
 
 `SIMULATOR` defaults to `booted`, which is ambiguous when more than one simulator runs. Nothing
 here opens the Simulator window. Screenshots: `xcrun simctl io <udid> screenshot <file>`; dark
@@ -26,6 +32,7 @@ mode and text size: `xcrun simctl ui <udid> appearance dark`, `... content_size 
 - `Decorations.swift`: everything laid over the text (markers, bars, callout fills, objects,
   other people's carets).
 - `Objects.swift`: attachments and the views drawn for them.
+- `Grid.swift`: tables drawn as grids, a text view per cell (below).
 - `TextView.swift`: the `UITextView` subclass: undo, hardware keys, the edit menu.
 
 ## What an adapter author must know
@@ -71,11 +78,16 @@ mode and text size: `xcrun simctl ui <udid> appearance dark`, `... content_size 
   Selected blocks (`selection.blocks`) get a tint view and a clear tint colour, so UIKit draws
   neither caret nor highlight. The text view still holds their range, which `syncSelection` does
   not read back as a new selection.
-- **Table cells** are edited in a sheet (`CellEditor`): a tap on the grid finds the row and column,
-  and Done sends the table's `editCell` event with plain text.
+- **Tables** are grids (below). With `tables: "object"` they are one object, and a cell is edited
+  in a sheet (`CellEditor`): a tap finds the row and column, and Done sends `editCell` with plain
+  text.
+- **The pasteboard.** Copy and cut put plain text, HTML (`public.html`, from the engine's `copy`)
+  and the engine's fragment (`co.lydie.plume.fragment`) on it. Paste takes this view's fragment
+  while the pasteboard still holds that copy (its change count), then HTML, then plain text.
+  Images on the pasteboard (`public.png`, ...) are not pasted.
 - **In an app, ask for results rather than events while a view leaves.** Events from a native view
   that is being removed never reach React Native, so the Expo wrapper's `flush` returns the
-  document instead.
+  changes instead.
 
 - **The engine never ends the app.** A call that throws answers an update that changes nothing,
   and the message goes to `PlumeEditor.onError`. The next intent finds out whether the engine is
@@ -98,49 +110,32 @@ mode and text size: `xcrun simctl ui <udid> appearance dark`, `... content_size 
   `xcrun simctl launch --console-pty --terminate-running-process <udid> co.lydie.plume.proof > out.txt &`,
   then kill it after a few seconds. `log show` on the simulator is slow, and macOS has no `timeout`.
 
-## Editing inside a table
+## Grids
 
-The first version is option 1 below (`editCell` in `src/preset.ts`). The rest stays as written.
+`UITextView` lays its text out in one column, so a grid cannot be part of it. A table's cell blocks
+stay in the main text storage, where the engine's offsets need them, but drawn hidden
+(`Shape.hidden`: a 0.5 pt clear font and line height). The table's first cell block reserves the
+grid's height above itself (`paragraphSpacingBefore`, measured by the grid and kept in
+`gridHeights`). Over that space `Decorations` places a `GridView`: a scroll view, sideways for
+tables wider than the page, holding one `CellTextView` per cell block.
 
-A table is an atom-tier block. The text model gives it offsets 0 and 1 only: `toPos` answers the
-positions before and after the table, and `toPoint` maps every position inside it to
-`{ block: table, offset: 0 }`. An `edit`, `select` or `delete` therefore cannot name a cell, and
-the grid drawn from `view.props.rows` is read-only. Three ways to change that:
+- **Typing** in a cell is native, as in the main view: the cell view's change is copied into the
+  hidden text and reported to the engine as `edit` with `applied: true`. A patch is applied to both.
+- **Keys** a cell sends to the engine (Tab, Shift-Tab, arrows at a cell's edge, Return, all keys
+  while `selection.cells`) go through `cellKey`. The keyboard follows the engine's selection into
+  the head's cell (`followSelection`). A `cells` selection is tinted and the cell views' tint goes
+  clear, so no caret or highlight shows.
+- **Columns**: each cell takes the next free column in its row; a cell spanning rows pushes the
+  cells below it on. Columns without a width share what is left; past the page, a column is as
+  wide as its widest line.
+- **The page scrolls** a cell's caret into view (`reveal`) on typing, on entering a cell and when
+  the keyboard comes, since UIKit only does that for its own caret.
 
-1. **A cell event (no protocol change).** The table's block definition gets `on.editCell`, which
-   receives `{ node, pos, payload: { row, column, text } }` through the existing `event` intent
-   and replaces that cell's paragraph with the text. The adapter opens a sheet with a plain
-   text view for the cell and sends one event on commit.
-   - For: it fits the protocol as it is and is a few lines in the preset; one undo step per
-     commit; the view stays a grid.
-   - Against: plain text only (marks, links and inline objects in the cell are lost or must be
-     carried in the payload); no caret, input rules, keys or composition inside the cell;
-     collaborators see the cell change only on commit, and a concurrent change to the same cell
-     is overwritten.
-2. **The table as a container of cell blocks with a layout hint.** `table`, `tableRow` and the
-   cells become containers. Each cell's paragraph is an ordinary text block, and its containers
-   carry `style.cell: { row, column, header, colspan, rowspan, align, width }`, like `column`
-   carries `{ index, width }`.
-   - For: cells are edited like any text, with marks, keys, decorations, presence and
-     composition, through the protocol that exists.
-   - Against: every adapter has to draw a grid out of a run of blocks. On iOS that means laying
-     out text that lives in one `UITextView`'s linear storage as columns. TextKit 2 can place
-     paragraphs side by side only with text-container tricks (exclusion paths, or one text
-     container per column), which UIKit's single-container `UITextView` doesn't offer. In
-     practice it is a text view per cell, with the selection, undo and keyboard handled across
-     them. Arrow keys and selection across cells need rules in the engine. Of the three, this
-     is the most work for adapters.
-3. **A session rooted at a node.** The host opens a second `Session` view onto the cell's node
-   (`open` with a root position or path). It shares the document and history with the main
-   session, and its blocks, points and patches are relative to that node. The adapter shows it
-   in a sheet or an inline text view.
-   - For: full editing (marks, keys, rules, decorations) in an ordinary text view, without the
-     main view learning grids. The same mechanism would serve footnote definitions, captions
-     and other nested content.
-   - Against: two sessions on one state need one owner of the transaction stream, revisions
-     both views agree on, and mapping of each other's selections and decorations. The engine
-     has nothing of this today.
+What it costs:
 
-Recommendation: option 1 for a first version, if plain-text cells are acceptable for a release.
-Otherwise option 3, which also covers other nested content. Option 2 only if the web editor's
-grid editing has to be matched on the phone.
+- A selection cannot run from a paragraph into a cell; a cell's own selection stays inside it.
+- Inline objects in a cell are drawn as images, not views.
+- Moving the keyboard between cells is a first-responder change: Tab takes 85–125 ms in the
+  simulator (the long test), of which the engine is 3 ms; most is `becomeFirstResponder` on the
+  next cell's view (about 55 ms) and setting its selection (25 ms). One text view that moves from
+  cell to cell would avoid it.

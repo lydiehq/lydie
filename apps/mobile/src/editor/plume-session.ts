@@ -1,8 +1,8 @@
 // What the native editor (Plume) and the app say to each other about a document, free of React
 // Native: Markdown in, ProseMirror JSON to the view, JSON back, Markdown out. The save splices
 // into the text the document was loaded from, as the editor in the WebView does.
-import { parse, save } from "@lydie/markdown";
-import type { ParseResult } from "@lydie/markdown";
+import { importDoc, parse, save, saveChanges } from "@lydie/markdown";
+import type { BlockReplacement, ParseResult } from "@lydie/markdown";
 
 import type { EditorFormatState, EditorLink } from "./protocol";
 
@@ -58,15 +58,34 @@ export function plumeDraws(markdown: string): boolean {
   return drawn;
 }
 
+type Node = ReturnType<typeof importDoc>;
+
 type Open = {
   docId: string;
-  parsed: ParseResult;
+  // The parse of the text last written, which a save splices into.
+  original: ParseResult;
+  // The document as the engine had it at the last save (or when it was opened): what the
+  // engine's `changes()` are relative to.
+  doc: Node;
   // Bodies this session loaded or reported lately: the app hands each save back, possibly after
   // a newer one went out, and taking it would undo what was typed since.
   ours: string[];
 };
 
 export type PlumeDocument = { id: string; json: string };
+// What the view reports to save: `Session.changes()` as JSON, "null" for none.
+export type PlumeChanges = { id: string; changes: string };
+export type Saved = { markdown: string; revision: number } | null;
+
+// Kept edits the schema cannot take (what made their save fail) leave the body's document as the
+// baseline; their next save goes the whole document's way.
+function importKept(kept: string, original: ParseResult): Node {
+  try {
+    return importDoc(JSON.parse(kept) as { type: string });
+  } catch {
+    return original.doc;
+  }
+}
 
 // Documents whose last edits could not be saved, by id, kept while the app runs: opening one again
 // shows those edits, still unsaved, rather than the body the app has, as the WebView's
@@ -78,36 +97,128 @@ export function createPlumeSession() {
   let revision = 0;
   const json = (parsed: ParseResult) => JSON.stringify(parsed.doc.toJSON());
 
+  const commit = (open: Open, source: string, parse: ParseResult, doc: Node): Saved => {
+    unsaved.delete(open.docId);
+    const changed = source !== open.original.source;
+    open.original = parse;
+    open.doc = doc;
+    if (!changed) return null;
+    open.ours = [...open.ours.slice(-9), source];
+    return { markdown: source, revision: ++revision };
+  };
+
   return {
     // The document to show for this body, or null when the view already has it.
     show(docId: string, markdown: string): PlumeDocument | null {
-      if (current?.docId === docId && current.ours.includes(markdown)) return null;
-      const parsed = parseOnce(markdown);
-      current = { docId, parsed, ours: [markdown] };
-      return { id: docId, json: unsaved.get(docId) ?? json(parsed) };
+      if (this.isShown(docId, markdown)) return null;
+      this.opened(docId, markdown);
+      return this.documentFor(docId, markdown);
+    },
+    // Whether the view already has this body: the one it opened, or one this session reported.
+    isShown(docId: string, markdown: string): boolean {
+      return current?.docId === docId && current.ours.includes(markdown);
+    },
+    // The document to give the view for a body (the edits kept from a failed save, if any).
+    documentFor(docId: string, markdown: string): PlumeDocument {
+      return { id: docId, json: unsaved.get(docId) ?? json(parseOnce(markdown)) };
+    },
+    // The view now shows this body, in a new engine session: changes are relative to what it
+    // was sent, and saves splice into the body.
+    opened(docId: string, markdown: string) {
+      const original = parseOnce(markdown);
+      const kept = unsaved.get(docId);
+      current = {
+        docId,
+        original,
+        doc: kept === undefined ? original.doc : importKept(kept, original),
+        ours: [markdown],
+      };
     },
     // The unsaved edits shown for `docId`, to try saving again.
     kept(docId: string): PlumeDocument | null {
       const kept = unsaved.get(docId);
       return kept === undefined ? null : { id: docId, json: kept };
     },
-    // The view's document changed. Null when the Markdown is what it was.
-    changed(docId: string, document: string): { markdown: string; revision: number } | null {
+    // The view's changes, saved with `saveChanges`: the new Markdown, null when nothing changed,
+    // or "whole" when they did not fit what this session has (then `changed` with the whole
+    // document). Throws only what saving itself throws.
+    changes(docId: string, reported: string): Saved | "whole" {
+      if (current?.docId !== docId) return null;
+      const found = JSON.parse(reported) as {
+        replacements: BlockReplacement[];
+        count: number;
+      } | null;
+      if (!found) return null;
+      let result: ReturnType<typeof saveChanges>;
+      try {
+        result = saveChanges({
+          original: current.original,
+          doc: current.doc,
+          replacements: found.replacements,
+        });
+      } catch {
+        return "whole";
+      }
+      if (result.doc.childCount !== found.count) return "whole";
+      return commit(current, result.source, result.parse, result.doc);
+    },
+    // The view's whole document, saved. Null when the Markdown is what it was.
+    changed(docId: string, document: string): Saved {
       if (current?.docId !== docId) return null;
       let saved: ReturnType<typeof save>;
+      let doc: Node;
       try {
-        saved = save({ original: current.parsed, doc: JSON.parse(document) as { type: string } });
+        doc = importDoc(JSON.parse(document) as { type: string });
+        saved = save({ original: current.original, doc });
       } catch (error) {
         unsaved.set(docId, document);
         throw error;
       }
-      unsaved.delete(docId);
-      if (saved.source === current.parsed.source) return null;
-      current.parsed = saved.parse;
-      current.ours = [...current.ours.slice(-9), saved.source];
-      return { markdown: saved.source, revision: ++revision };
+      return commit(current, saved.source, saved.parse, doc);
     },
   };
+}
+
+export type PlumeSession = ReturnType<typeof createPlumeSession>;
+
+const why = (error: unknown) =>
+  `Could not save: ${error instanceof Error ? error.message : String(error)}`;
+
+// What the view reported, saved: the new Markdown, null when it did not change, or why it could
+// not be saved (the edits are then kept, see `unsaved`). `whole` asks the view for its whole
+// document, for changes that did not fit. Outside the component, so its try/catch does not keep
+// the React Compiler from compiling it.
+export async function saveReported(
+  session: PlumeSession,
+  reported: PlumeChanges,
+  whole: () => Promise<PlumeDocument | null>,
+): Promise<{ saved: Saved; whole: boolean } | { error: string }> {
+  let step: Saved | "whole";
+  try {
+    step = session.changes(reported.id, reported.changes);
+  } catch (error) {
+    return { error: why(error) };
+  }
+  if (step !== "whole") return { saved: step, whole: false };
+  const document = await whole();
+  if (!document) return { error: why("the view did not give its document") };
+  try {
+    return { saved: session.changed(document.id, document.json), whole: true };
+  } catch (error) {
+    return { error: why(error) };
+  }
+}
+
+// A whole document saved: edits kept from a failed save, shown again.
+export function saveDocument(
+  session: PlumeSession,
+  document: PlumeDocument,
+): { saved: Saved } | { error: string } {
+  try {
+    return { saved: session.changed(document.id, document.json) };
+  } catch (error) {
+    return { error: why(error) };
+  }
 }
 
 export type PlumeState = {

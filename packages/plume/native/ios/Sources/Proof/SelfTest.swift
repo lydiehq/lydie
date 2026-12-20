@@ -258,12 +258,15 @@ final class SelfTest {
                 && editor.blocks[item + 1].lead > 1,
             "\(firstLine.minX) \(secondLine.minX)")
 
+        clipboardSteps()
+
         let attachments = view.textStorage.attachments()
+        let objectTables = editor.blocks.contains { $0.type == "table" && $0.kind == "atom" }
         let table = attachments.first { if case .table = $0.content { return true } else { return false } }
         let card = attachments.first { if case .card = $0.content { return true } else { return false } }
-        check("a table is a grid and an embed a card with its label",
-            table != nil && card?.accessibilityLabel == "Embedded Meeting notes"
-                && view.descendants(TableView.self).count == 1 && view.descendants(CardView.self).count == 1,
+        check("a table (as an object, when the bundle draws them so) and an embed a card with its label",
+            (!objectTables || (table != nil && !view.descendants(TableView.self).isEmpty))
+                && card?.accessibilityLabel == "Embedded Meeting notes" && view.descendants(CardView.self).count == 1,
             "\(attachments.map(\.accessibilityLabel))")
 
         let wiki = editor.blocks[1].atoms.first { $0.type == "wikiLink" }!
@@ -401,8 +404,8 @@ final class SelfTest {
         let what = editor.selection.map { "\(editor.blockIndex($0.anchor.block) ?? -1):\($0.anchor.offset)-\(editor.blockIndex($0.head.block) ?? -1):\($0.head.offset) of \(last)" } ?? "none"
         let key = editor.hardwareKey("Backspace")
         check("blocks selected from a handle go with Backspace",
-            // Lydie's preset keeps an empty paragraph at the end, so the count stays.
-            handled && key && !editor.blocks.contains { $0.text == "The end." } && editor.blocks.count == total,
+            // When it is the last, Lydie's preset keeps an empty paragraph in its place.
+            handled && key && !editor.blocks.contains { $0.text == "The end." } && editor.blocks.count <= total,
             "selected \(handled) \(what) key \(key) \(editor.blocks.count) of \(total) \(editor.blocks.suffix(3).map(\.text))")
 
         editor.decorate(group: "find", [["id": "match", "type": "match", "from": 1, "to": 6]])
@@ -467,25 +470,30 @@ final class SelfTest {
                 && editor.blocks.contains { $0.text == "x" },
             "picked \(ruled) \(editor.blocks.map { "\($0.type):\($0.text.prefix(8))" })")
 
-        let tableIndex = editor.blocks.firstIndex { $0.type == "table" }!
-        let grid = objectView("table")
-        let point = grid.map { CGPoint(x: $0.frame.minX + $0.frame.width * 0.75, y: $0.frame.maxY - 6) } ?? .zero
-        let hit = editor.tableCell(at: point)
-        let sheetOpened = editor.openCell(at: point)
-        settle()
-        var presented: UIViewController? = view.window?.rootViewController
-        while let next = presented?.presentedViewController { presented = next }
-        let sheet = (presented as? UINavigationController)?.viewControllers.first as? CellEditor
-        sheet?.loadViewIfNeeded()
-        let shown = sheet?.text.text
-        sheet?.text.text = "UIKit"
-        sheet?.done()
-        settle()
-        let rows = editor.blocks[tableIndex].view?["props"]?["rows"]?.array?.map { $0.array?.compactMap(\.string) ?? [] }
-        check("a tap on a table cell opens it in a sheet, and Done replaces that cell's text",
-            hit?.row == 2 && hit?.column == 1 && sheetOpened && shown == "UITextView"
-                && rows?.last == ["Adapter", "UIKit"] && rows?.first == ["Part", "Runs in"],
-            "cell \(String(describing: hit)) sheet \(sheet != nil) shown \(shown ?? "none") rows \(String(describing: rows))")
+        if objectTables {
+            let tableIndex = editor.blocks.firstIndex { $0.type == "table" }!
+            let grid = objectView("table")
+            let point = grid.map { CGPoint(x: $0.frame.minX + $0.frame.width * 0.75, y: $0.frame.maxY - 6) } ?? .zero
+            let hit = editor.tableCell(at: point)
+            let sheetOpened = editor.openCell(at: point)
+            settle()
+            var presented: UIViewController? = view.window?.rootViewController
+            while let next = presented?.presentedViewController { presented = next }
+            let sheet = (presented as? UINavigationController)?.viewControllers.first as? CellEditor
+            sheet?.loadViewIfNeeded()
+            let shown = sheet?.text.text
+            sheet?.text.text = "UIKit"
+            sheet?.done()
+            settle()
+            let rows = editor.blocks[tableIndex].view?["props"]?["rows"]?.array?.map { $0.array?.compactMap(\.string) ?? [] }
+            check("a tap on a table cell opens it in a sheet, and Done replaces that cell's text",
+                hit?.row == 2 && hit?.column == 1 && sheetOpened && shown == "UITextView"
+                    && rows?.last == ["Adapter", "UIKit"] && rows?.first == ["Part", "Runs in"],
+                "cell \(String(describing: hit)) sheet \(sheet != nil) shown \(shown ?? "none") rows \(String(describing: rows))")
+
+        } else {
+            gridSteps()
+        }
 
         // Images load when their view is first laid out: show the end of the page too.
         view.scrollRangeToVisible(NSRange(location: view.textStorage.length - 1, length: 0))
@@ -524,6 +532,107 @@ final class SelfTest {
         guard let at = views.firstIndex(of: fill), let text = views.firstIndex(where: { !drawn.contains(ObjectIdentifier($0)) })
         else { return false }
         return at < text
+    }
+
+    // A table drawn as a grid of cell text views, edited in place through the engine's cell keys.
+    private func gridSteps() {
+        let view = editor.textView
+        let tables = editor.blocks.compactMap { $0.gridCell?.table.key }
+        let cells = editor.blocks.indices.filter { editor.blocks[$0].gridCell?.table.key == tables.first }
+        guard let firstCell = cells.first, let lastCell = cells.last else {
+            return check("a table is drawn as a grid of cell text views", false, "no cell blocks")
+        }
+        view.scrollRectToVisible(editor.rect(block: firstCell).insetBy(dx: 0, dy: -250), animated: false)
+        for _ in 0..<3 { view.layoutIfNeeded() }
+        let grid = view.subviews.compactMap { $0 as? GridView }.first { $0.table == tables.first }
+        let cellViews = grid?.views ?? [:]
+        let shown = cells.allSatisfy { cellViews[editor.blocks[$0].key]?.textStorage.string == editor.blocks[$0].text }
+        let hidden = ((editor.attribute(.font, block: firstCell) as? UIFont)?.pointSize ?? 99) < 1
+        let below = editor.rect(block: lastCell + 1).minY
+        check("a table is drawn as a grid of cell text views over the room its hidden cells keep",
+            grid != nil && cellViews.count == cells.count && shown && hidden && (grid?.frame.height ?? 0) > 60
+                && abs((grid?.contentSize.width ?? 0) - (grid?.frame.width ?? -1)) < 2
+                && below >= (grid?.frame.maxY ?? .infinity),
+            "grid \(grid?.frame ?? .null) content \(grid?.contentSize ?? .zero) views \(cellViews.count) of \(cells.count) shown \(shown) hidden \(hidden) next at \(below)")
+
+        // A table wider than the page scrolls sideways.
+        let wideCell = editor.blocks.firstIndex { $0.text == "Week" }
+        if let wideCell { view.scrollRectToVisible(editor.rect(block: wideCell).insetBy(dx: 0, dy: -250), animated: false) }
+        for _ in 0..<3 { view.layoutIfNeeded() }
+        let wide = view.subviews.compactMap { $0 as? GridView }.first { $0.table != tables.first }
+        check("a table wider than the page scrolls sideways",
+            wide != nil && (wide?.contentSize.width ?? 0) > (wide?.frame.width ?? .infinity) + 50,
+            "content \(wide?.contentSize ?? .zero) frame \(wide?.frame ?? .null)")
+        view.scrollRectToVisible(editor.rect(block: firstCell).insetBy(dx: 0, dy: -250), animated: false)
+        for _ in 0..<3 { view.layoutIfNeeded() }
+
+        guard let engineCell = cells.first(where: { editor.blocks[$0].text == "Engine" }),
+            let cellView = cellViews[editor.blocks[engineCell].key]
+        else { return check("typing in a cell", false, "no Engine cell") }
+        cellView.becomeFirstResponder()
+        cellView.selectedRange = NSRange(location: 6, length: 0)
+        let quiet = editor.quietEdits
+        cellView.insertText("X")
+        check("typing in a cell is shown by its text view and needs no patch",
+            editor.blocks[engineCell].text == "EngineX" && editor.quietEdits == quiet + 1 && editor.activeCell == editor.blocks[engineCell].key,
+            "\(editor.blocks[engineCell].text) quiet \(editor.quietEdits - quiet)")
+
+        let tabbed = editor.cellKey("Tab", in: cellView)
+        let next = cells.first { editor.blocks[$0].text == "JavaScriptCore" }.map { editor.blocks[$0].key }
+        let nextView = next.flatMap { cellViews[$0] }
+        check("Tab goes to the next cell, its text selected, in its own text view",
+            tabbed && editor.activeCell == next && nextView?.isFirstResponder == true
+                && nextView?.selectedRange == NSRange(location: 0, length: 14),
+            "active \(editor.activeCell ?? "none") range \(String(describing: nextView?.selectedRange))")
+
+        if let nextView { editor.cellKey("Shift-ArrowDown", in: nextView) }
+        for _ in 0..<2 { view.layoutIfNeeded() }
+        check("Shift-ArrowDown selects cells, which are tinted",
+            editor.selection?.cells == true && (grid?.tintedCells ?? 0) >= 2,
+            "cells \(editor.selection?.cells == true) tinted \(grid?.tintedCells ?? 0)")
+
+        editor.caret(block: 0, offset: 0)
+        check("the page's text takes the keyboard back from the grid",
+            view.isFirstResponder && editor.activeCell == nil && editor.selection?.head.block == editor.blocks[0].key
+                && (grid?.tintedCells ?? 1) == 0)
+    }
+
+    // Copy puts text, HTML and the fragment on the pasteboard; paste takes the fragment back while
+    // it is there, then HTML.
+    private func clipboardSteps() {
+        guard let board = UIPasteboard(name: UIPasteboard.Name("co.lydie.plume.selftest"), create: true) else { return }
+        guard let item = editor.blocks.firstIndex(where: { $0.text == "Bold item with a link" }) else {
+            return check("copy keeps a list item's formatting", false, "no item")
+        }
+        // The item itself, as its handle selects it: a selection inside its text copies text.
+        editor.selectBlocks(item, item)
+        editor.copy(cut: false, to: board)
+        let html = board.data(forPasteboardType: "public.html").flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        let last = editor.blocks.count - 1
+        editor.caretAtEnd(of: last)
+        editor.press("\n")
+        editor.pasteFromPasteboard(board)
+        let copies = editor.blocks.indices.filter { editor.blocks[$0].text == "Bold item with a link" }
+        let pasted = copies.last.map { editor.blocks[$0] }
+        let marks = Set(pasted?.runs.flatMap { $0.marks.map(\.type) } ?? [])
+        check("copy puts HTML on the pasteboard, and pasting the copy keeps the list item, bold and link",
+            html.contains("Bold") && html.contains("href") && (board.string?.contains("Bold item with a link") ?? false) && copies.count == 2
+                && pasted?.containers.contains { $0.type == "listItem" } == true && marks.isSuperset(of: ["bold", "link"]),
+            "html \(html.prefix(120)) text \(board.string ?? "nil") copies \(copies.count) marks \(marks) containers \(pasted?.containers.map(\.type) ?? [])")
+
+        board.setItems([[
+            "public.html": "<meta charset=\"utf-8\"><p>From <b>Notes</b></p><ul><li>one</li><li>two</li></ul>",
+            "public.utf8-plain-text": "From Notes\none\ntwo",
+        ]])
+        editor.caretAtEnd(of: editor.blocks.count - 1)
+        editor.press("\n")
+        editor.pasteFromPasteboard(board)
+        let from = editor.blocks.firstIndex { $0.text == "From Notes" }
+        let bold = from.map { editor.blocks[$0].runs.contains { $0.from == 5 && $0.to == 10 && $0.marks.contains { $0.type == "bold" } } } ?? false
+        let items = editor.blocks.filter { ["one", "two"].contains($0.text) && $0.containers.contains { $0.type == "listItem" } }
+        check("HTML from another app pastes as its paragraphs, marks and list",
+            bold && items.count == 2, "\(editor.blocks.suffix(4).map { "\($0.type):\($0.text)" })")
+        UIPasteboard.remove(withName: board.name)
     }
 
     private func long() -> [String: Any] {
@@ -576,7 +685,42 @@ final class SelfTest {
         timings["returnWithLayoutMs"] = summary(splitsLaidOut)
         timings["returnEngineMs"] = summary(splitEngine)
         timings["decorationPasses"] = editor.decorationPasses
-        check("typing in the middle of a long document stays in step", true)
+
+        // Typing in a grid cell in the middle, and Tab to the next cell.
+        let tables = editor.blocks.indices.filter { editor.blocks[$0].gridCell != nil }
+        timings["gridCells"] = tables.count
+        let cellIndex = tables.first { $0 > middle && editor.blocks[$0].text.hasPrefix("Engine") }
+        var cellKeys: [Double] = []
+        var tabs: [Double] = []
+        var tabKeys: [Double] = []
+        var tabEngine: [Double] = []
+        if let cellIndex {
+            let key = editor.blocks[cellIndex].key
+            view.scrollRectToVisible(editor.rect(block: cellIndex).insetBy(dx: 0, dy: -250), animated: false)
+            for _ in 0..<3 { view.layoutIfNeeded() }
+            editor.enterCell(key)
+            for letter in " typed in a cell" {
+                let began = CFAbsoluteTimeGetCurrent()
+                editor.pressInCell(String(letter))
+                view.layoutIfNeeded()
+                cellKeys.append((CFAbsoluteTimeGetCurrent() - began) * 1000)
+            }
+            for _ in 0..<4 {
+                let began = CFAbsoluteTimeGetCurrent()
+                editor.keyInCell("Tab")
+                tabKeys.append((CFAbsoluteTimeGetCurrent() - began) * 1000)
+                tabEngine.append(editor.engine.lastDispatch)
+                view.layoutIfNeeded()
+                tabs.append((CFAbsoluteTimeGetCurrent() - began) * 1000)
+            }
+            timings["cellKeystrokeWithLayoutMs"] = summary(cellKeys)
+            timings["cellTabWithLayoutMs"] = summary(tabs)
+            timings["cellTabMs"] = summary(tabKeys)
+            timings["cellTabEngineMs"] = summary(tabEngine)
+        }
+        let typedInCell = cellIndex.map { editor.blocks[$0].text.hasSuffix("typed in a cell") } ?? false
+        check("typing in the middle of a long document, and in a table cell there, stays in step",
+            typedInCell && tabs.count == 4, "cells \(tables.count) typed \(typedInCell)")
         return timings
     }
 

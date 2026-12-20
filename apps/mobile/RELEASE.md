@@ -15,6 +15,8 @@ rest is unchecked and says so.
   the PlumeKit pod from `packages/plume/native/ios`).
 - `eas-build-post-install` (`package.json`) builds the editor's page and Plume's engine bundle,
   which are not committed. Locally, `bun run build:editor` and `bun run build:plume` do the same.
+  The engine bundle draws tables as grids; a build that has to fall back to tables as one object,
+  edited in a sheet, adds `--define PLUME_TABLES='"object"'` to `build:plume`.
 - The native editor is off unless the bundle is built with `EXPO_PUBLIC_PLUME=1`.
   `EXPO_PUBLIC_PLUME_PROBE=1` runs the end-to-end probe at launch (`src/editor/plume-probe.ts`),
   `EXPO_PUBLIC_PLUME_PROBE=long` its timing of a long page. Both are for development builds only:

@@ -22,6 +22,9 @@ struct Shape: Hashable {
     var tail: CGFloat = 0
     var before: CGFloat = 0
     var after: CGFloat = 0
+    // A grid cell's block: drawn by the grid's own text views, kept here invisible and flat.
+    var hidden = false
+    var align = NSTextAlignment.natural
 }
 
 // Where each container of a block begins and ends, from the left of the text.
@@ -43,6 +46,9 @@ final class Styles {
     let fillPadding: CGFloat
     let titleFont: UIFont
     private var cache: [Key: [NSAttributedString.Key: Any]] = [:]
+    // The height a grid table's text views take, by the table container's key: room left above
+    // its first cell's block.
+    var reserve: (String) -> CGFloat = { _ in 0 }
 
     private struct Key: Hashable {
         let shape: Shape
@@ -63,6 +69,8 @@ final class Styles {
     private static let headingSizes: [CGFloat] = [28, 23, 20, 18, 17, 17]
     private static let headingStyles: [UIFont.TextStyle] = [.title1, .title2, .title3, .headline, .headline, .headline]
     static let code = 7
+    static let hiddenLine: CGFloat = 0.5
+    static let hiddenFont = UIFont.systemFont(ofSize: 0.5)
 
     func font(_ kind: Int) -> UIFont {
         if kind == Self.code {
@@ -113,6 +121,13 @@ final class Styles {
     // `next` decides whether the block closes a callout, which then needs room below.
     func shape(_ block: Block, next: Block?) -> Shape {
         var shape = Shape()
+        if let grid = block.gridCell {
+            shape.hidden = true
+            let depth = block.containers.firstIndex { $0.key == grid.table.key } ?? 0
+            if depth >= block.lead { shape.before = reserve(grid.table.key) + (8 * scale).rounded() }
+            if !(next?.containers.contains { $0.key == grid.table.key } ?? false) { shape.after = (8 * scale).rounded() }
+            return shape
+        }
         if block.code {
             shape.font = Self.code
         } else if block.type == "heading" {
@@ -139,6 +154,11 @@ final class Styles {
         style.tailIndent = -shape.tail
         style.paragraphSpacing = shape.after
         style.paragraphSpacingBefore = shape.before
+        style.alignment = shape.align
+        if shape.hidden {
+            style.minimumLineHeight = Self.hiddenLine
+            style.maximumLineHeight = Self.hiddenLine
+        }
         return style
     }
 
@@ -148,6 +168,12 @@ final class Styles {
         var attributes: [NSAttributedString.Key: Any] = [
             .paragraphStyle: paragraph(shape), .foregroundColor: UIColor.label,
         ]
+        if shape.hidden {
+            attributes[.font] = Self.hiddenFont
+            attributes[.foregroundColor] = UIColor.clear
+            cache[key] = attributes
+            return attributes
+        }
         var font = self.font(shape.font)
         if shape.font == Self.code { attributes[.backgroundColor] = UIColor.secondarySystemBackground }
         if shape.font >= 1 && shape.font <= 6 { attributes[.accessibilityTextHeadingLevel] = shape.font }

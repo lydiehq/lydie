@@ -28,9 +28,11 @@ export type ProbeView = {
     atoms: { type: string; attrs: Record<string, unknown> }[][];
   }>;
   handle: EditorWebViewRef;
+  // The engine's whole document, as the fallback save asks for it.
+  document(): Promise<{ id: string; json: string } | null>;
 };
 
-export type ProbeRow = { title: string; pick: () => void };
+export type ProbeRow = { title: string; place: string | null; pick: () => void };
 
 // What the editor views tell the probe, through `globalThis.__plumeProbe`, which only the probe
 // sets.

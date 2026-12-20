@@ -69,6 +69,27 @@ public final class Engine {
         return update
     }
 
+    // The top-level nodes that changed since the last call (since opening, the first time), as the
+    // host's JSON: `{ replacements, count }` or "null". Each call starts the next from here, so only
+    // the save may ask. Nil when the bundle's host has no `changes` or it threw.
+    public func changes() -> String? {
+        guard let changes = plume.forProperty("changes"), !changes.isUndefined,
+            let text = plume.invokeMethod("changes", withArguments: [session])?.toString(),
+            text == "null" || text.hasPrefix("{")
+        else { return nil }
+        return text
+    }
+
+    // What a copy of the selection puts on the pasteboard: `text`, `fragment` (a Slice's JSON) and,
+    // when the bundle passes `htmlClipboard`, `html`. Nil when the bundle's host has no `copy`.
+    public func copy() -> [String: Any]? {
+        guard let copy = plume.forProperty("copy"), !copy.isUndefined,
+            let text = plume.invokeMethod("copy", withArguments: [session, ""])?.toString(),
+            let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+        else { return nil }
+        return object
+    }
+
     public func snapshot() -> Snapshot {
         let snapshot = Snapshot(parse(plume.invokeMethod("snapshot", withArguments: [session])))
         rev = snapshot.rev

@@ -64,11 +64,16 @@ plugins/                  Expo config plugins
   Swift code that edits is PlumeKit (`packages/plume/native/ios`), with no React Native in it;
   `modules/plume` wraps it and `plugins/with-plume-kit.js` adds its pod. The engine runs in
   JavaScriptCore inside the view from `modules/plume/ios/plume-engine.js`, built by
-  `bun run build:plume` (not committed; `install:ios:simulator` and EAS builds build it). The view
-  reports the document as ProseMirror JSON 0.4 s after the last edit and on `flush`; the save is
-  `@lydie/markdown`'s `save` into the text the page was loaded from, as in the WebView. `flush`
-  answers with the document instead of sending `onDocument`: a page flushes as it is removed, and
-  events from a native view on its way out never reach JavaScript.
+  `bun run build:plume` (not committed; `install:ios:simulator` and EAS builds build it), with
+  tables as grids; `--define PLUME_TABLES='"object"'` builds them as one object edited in a sheet.
+  0.4 s after the last edit and on `flush` the view reports what changed: the engine's `changes()`,
+  the top-level blocks replaced since the last report. `plume-session.ts` saves those with
+  `@lydie/markdown`'s `saveChanges` into the text last written, keeping its parse and the
+  engine's document as the next save's baseline. When they do not fit (`saveChanges` throws, or
+  the block count differs) it asks the view for its whole document once (`document`) and `save`s
+  that. Nothing else may call `changes`: each call moves the baseline. `flush` answers with the
+  changes instead of sending `onDocument`: a page flushes as it is removed, and events from a
+  native view on its way out never reach JavaScript.
 - The native editor does what the WebView editor does, in its own way:
   - A page decides once whether it opens natively (`plumeDraws` parses the whole body; on a long
     page that is hundreds of milliseconds on Hermes).
@@ -81,15 +86,22 @@ plugins/                  Expo config plugins
   - The placeholder is the WebView's ("Write something, or type / for blocks").
   - Return in the title puts the caret in the text (`FocusText`, for both editors).
   - Engine errors reach `onError` instead of ending the app.
-  - PlumeKit's own sheets: Mod-k edits a link's address, a tap on a table cell edits the cell.
-  - Typing `[[` or `/` opens `TypeaheadList` above the toolbar: pages from the store's search, or
-    the web editor's `/` list as engine commands (`typeahead.ts`); a pick replaces the typed text.
+  - Tables are grids, a text view per cell, scrolling sideways when wide (PlumeKit's README,
+    "Grids"); Tab, Shift-Tab and the arrows move between cells through the engine.
+  - Copy and cut put plain text and HTML on the pasteboard; paste prefers this view's own copy,
+    then HTML, then plain text. Images are not pasted.
+  - PlumeKit's own sheet: Mod-k edits a link's address.
+  - Typing `[[` or `/` opens `TypeaheadList` above the toolbar: pages from the store's search, each
+    with where it lives ("In <parent>" or "At the top"), or the web editor's `/` list as the
+    engine commands that do the same (`typeahead.ts`; columns are left out); a pick replaces the
+    typed text.
     The WebView editor on the phone has the `/` menu but no `[[` picker (`searchDocuments` is not
     passed to it).
 - Probe (dev builds): with `EXPO_PUBLIC_PLUME=1 EXPO_PUBLIC_PLUME_PROBE=1` Home starts
   `src/editor/plume-probe.ts`, which makes a page and edits it through the native view, then checks
-  the save, the store, the live query, a change from elsewhere, leaving the screen, the link
-  sheet, a missing page, the `[[` and `/` lists, the placeholder and the keyboard. It writes
+  the save (and that saving the changed blocks wrote what saving the whole document would), the
+  store, the live query, a change from elsewhere, leaving the screen, the link sheet, a missing
+  page, the `[[` and `/` lists, typing in a table's cells, the placeholder and the keyboard. It writes
   `Documents/plume-probe.json` (`xcrun simctl get_app_container <udid> co.lydie.app.dev data`) and,
   at moments worth a screenshot, their names to `Documents/plume-probe-moment.txt`.
   `EXPO_PUBLIC_PLUME_PROBE=long` times a 2,000-block page instead (Hermes parse and save, the JSON

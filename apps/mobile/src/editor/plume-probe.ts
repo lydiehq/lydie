@@ -155,6 +155,19 @@ export async function runProbe(
     await native().handle.flush();
     const saved = await waitFor(body, (markdown) => markdown === EDITED, 5_000);
     check("the save reaches the store as the Markdown written by hand", saved === EDITED, saved);
+    // Saved from the changed blocks alone: what saving the whole document would have written.
+    const whole = await native().document();
+    const fromWhole = whole
+      ? save({ original: parse(START), doc: JSON.parse(whole.json) as { type: string } }).source
+      : null;
+    const paths = timings
+      .filter((entry) => entry.name.startsWith("save on Hermes"))
+      .map((entry) => entry.name);
+    check(
+      "the save from the changed blocks equals the whole document's, and took the changes' way",
+      fromWhole === saved && paths.length > 0 && paths.every((name) => name.endsWith("(changes)")),
+      { paths, same: fromWhole === saved },
+    );
 
     await pause(1_500);
     const after = await native().probe([]);
@@ -274,6 +287,7 @@ export async function runProbe(
     );
     await moment("wiki-picker");
     const listed = rows.map((row) => row.title);
+    const places = rows.map((row) => row.place);
     const reportedTypeahead = typeahead;
     rows[0]?.pick();
     await pause(400);
@@ -285,8 +299,11 @@ export async function runProbe(
     );
     check(
       "typing [[Road lists pages, and picking the first puts [[Roadmap]] in the text",
-      listed[0] === "Roadmap" && linked?.startsWith(`${firstLine} [[Roadmap]]\n`) === true,
-      { typeahead: reportedTypeahead, listed, first: linked?.split("\n")[0] },
+      listed[0] === "Roadmap" &&
+        places.length > 0 &&
+        places.every((place) => place !== null) &&
+        linked?.startsWith(`${firstLine} [[Roadmap]]\n`) === true,
+      { typeahead: reportedTypeahead, listed, places, first: linked?.split("\n")[0] },
     );
 
     // `/` lists block kinds; picking one turns the line into it.
@@ -315,6 +332,33 @@ export async function runProbe(
       kinds[0] === "Blockquote" && (quoted?.includes("\n> Quoted\n") ?? false),
       { kinds, around: quoted?.split("\n").slice(0, 4) },
     );
+
+    // A table is a grid: typing in a cell, Tab to the next, typing over what Tab selected.
+    const celled = await native().probe([
+      { op: "cell", text: "1" },
+      { op: "cellPress", text: "0" },
+      { op: "cellKey", text: "Tab" },
+      { op: "cellPress", text: "two" },
+    ]);
+    await moment("table-grid");
+    await native().handle.flush();
+    const table = await waitFor(
+      body,
+      (markdown) => markdown?.includes("| 10 | two |") ?? false,
+      5_000,
+    );
+    check(
+      "typing in a table's cell and Tab to the next save both into the Markdown table",
+      celled.failures.length === 0 &&
+        celled.mismatch === null &&
+        (table?.includes("| 10 | two |") ?? false),
+      {
+        failures: celled.failures,
+        mismatch: celled.mismatch,
+        table: table?.split("\n").filter((line) => line.startsWith("|")),
+      },
+    );
+    await native().probe([{ op: "focus" }]);
 
     // A body saved elsewhere while edits are not yet reported is dropped; the edits win.
     const unsaved = await native().probe([
@@ -415,7 +459,12 @@ async function runSpeed(core: Core, router: Router): Promise<void> {
   const lines: string[] = [];
   let blocks = 0;
   for (let index = 0; blocks < 2_000; index++) {
-    if (index % 20 === 0) {
+    if (index % 200 === 100) {
+      lines.push(
+        `| Part | Runs in |\n| --- | --- |\n| Engine ${index} | Hermes |\n| Adapter | UITextView |`,
+      );
+      blocks += 6;
+    } else if (index % 20 === 0) {
       lines.push(`## Section ${index / 20 + 1}`);
       blocks++;
     } else if (index % 7 === 0) {
@@ -494,6 +543,18 @@ async function runSpeed(core: Core, router: Router): Promise<void> {
     result["savedToStoreMs (after onChange)"] = round(performance.now() - started);
     result.saved = row?.body?.markdown.includes("keeps on running.y") ?? false;
     result.nativeAfterSave = (await native.probe([])).timings;
+    // What the same save cost before: the whole document across the bridge, then `save`.
+    started = performance.now();
+    const whole = await native.document();
+    result["wholeDocumentCrossingMs (native document, bridge)"] = round(
+      performance.now() - started,
+    );
+    result.wholeDocumentBytes = whole?.json.length ?? null;
+    if (whole) {
+      time("wholeDocumentSaveMs (Hermes, JSON.parse included)", () =>
+        save({ original: parsed, doc: JSON.parse(whole.json) as { type: string } }),
+      );
+    }
   } catch (error) {
     result.error = error instanceof Error ? error.message : String(error);
   }

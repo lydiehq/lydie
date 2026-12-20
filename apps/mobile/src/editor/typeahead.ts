@@ -1,7 +1,7 @@
 // What the native editor offers while `[[query` or `/query` is being typed, free of React Native.
 // The `/` list is the web editor's (`defaultSlashItems` in @lydie/editor, which is DOM code and
 // not for this app), as engine commands; columns stack on a phone and are left out, as the
-// WebView's list leaves them out. A table has no engine command to insert it yet.
+// WebView's list leaves them out.
 
 export type Typeahead = { trigger: "[[" | "/"; query: string };
 
@@ -14,47 +14,49 @@ export type SlashItem = {
   args: Record<string, unknown> | null;
 };
 
-const turnInto = (id: string, title: string, keywords: string[]): SlashItem => ({
-  id,
-  title,
-  keywords,
-  command: "turnInto",
-  args: { type: id },
-});
+const item = (
+  id: string,
+  title: string,
+  keywords: string[],
+  command: string,
+  args: Record<string, unknown> | null = null,
+): SlashItem => ({ id, title, keywords, command, args });
 
+// The web menu's own commands for each entry.
 export const SLASH_ITEMS: SlashItem[] = [
-  turnInto("paragraph", "Text", ["paragraph", "plain"]),
-  turnInto("heading1", "Heading 1", ["h1", "title"]),
-  turnInto("heading2", "Heading 2", ["h2", "subtitle"]),
-  turnInto("heading3", "Heading 3", ["h3"]),
-  turnInto("bulletList", "Bullet List", ["ul", "unordered"]),
-  turnInto("orderedList", "Ordered List", ["ol", "numbered"]),
-  turnInto("taskList", "Task List", ["todo", "checkbox"]),
-  turnInto("toggle", "Toggle List", [
+  item("paragraph", "Text", ["paragraph", "plain"], "setParagraph"),
+  item("heading1", "Heading 1", ["h1", "title"], "setHeading", { level: 1 }),
+  item("heading2", "Heading 2", ["h2", "subtitle"], "setHeading", { level: 2 }),
+  item("heading3", "Heading 3", ["h3"], "setHeading", { level: 3 }),
+  item("bulletList", "Bullet List", ["ul", "unordered"], "bulletList"),
+  item("orderedList", "Ordered List", ["ol", "numbered"], "orderedList"),
+  item("taskList", "Task List", ["todo", "checkbox"], "taskList"),
+  item(
     "toggle",
-    "collapse",
-    "fold",
-    "details",
-    "dropdown",
-    "expand",
-  ]),
-  turnInto("blockquote", "Blockquote", ["quote"]),
-  turnInto("callout", "Callout", ["admonition", "note", "tip", "warning"]),
-  turnInto("codeBlock", "Code Block", ["code", "pre", "snippet"]),
-  {
-    id: "mathBlock",
-    title: "Math Block",
-    keywords: ["latex", "equation", "formula"],
-    command: "mathBlock",
-    args: null,
-  },
-  {
-    id: "horizontalRule",
-    title: "Divider",
-    keywords: ["hr", "rule", "separator"],
-    command: "horizontalRule",
-    args: null,
-  },
+    "Toggle List",
+    ["toggle", "collapse", "fold", "details", "dropdown", "expand"],
+    "turnInto",
+    {
+      type: "toggle",
+    },
+  ),
+  ...[1, 2, 3].map((level) =>
+    item(
+      `toggleHeading${String(level)}`,
+      `Toggle Heading ${String(level)}`,
+      ["toggle", "collapse", "fold", `h${String(level)}`, "heading"],
+      "turnInto",
+      { type: `toggleHeading${String(level)}` },
+    ),
+  ),
+  item("blockquote", "Blockquote", ["quote"], "blockquote"),
+  item("callout", "Callout", ["admonition", "note", "tip", "warning"], "setCallout", {
+    kind: "note",
+  }),
+  item("codeBlock", "Code Block", ["code", "pre", "snippet"], "setCodeBlock"),
+  item("mathBlock", "Math Block", ["latex", "equation", "formula"], "mathBlock"),
+  item("table", "Table", ["grid"], "insertTable", { rows: 3, columns: 3, header: true }),
+  item("horizontalRule", "Divider", ["hr", "rule", "separator"], "horizontalRule"),
 ];
 
 // As the web editor filters its list: what starts with the query first, then what contains it.

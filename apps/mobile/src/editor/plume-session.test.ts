@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 
-import { createPlumeSession, plumeDraws } from "./plume-session";
+import { parse, save, schema } from "@lydie/markdown";
+import { lydiePreset, Session } from "@lydie/plume";
+
+import { createPlumeSession, plumeDraws, saveReported } from "./plume-session";
+import type { Saved } from "./plume-session";
 
 test("an edit in the native view is saved into the Markdown it was loaded from", () => {
   const session = createPlumeSession();
@@ -39,4 +43,73 @@ test("edits whose save failed come back, still unsaved, when the document is ope
   });
   expect(again.changed("b", fine)!.markdown).toBe("Saved at last.\n");
   expect(again.kept("b")).toBeNull();
+});
+
+// The engine in Bun, as the native view runs it: its `changes()` are what the view reports.
+function engineFor(json: string) {
+  const engine = new Session({
+    ...lydiePreset(schema, { mac: true }),
+    schema,
+    doc: JSON.parse(json),
+    mac: true,
+  });
+  let rev = engine.snapshot().rev;
+  const type = (block: number, text: string) => {
+    const key = engine.blocks[block]!.key;
+    const at = { block: key, offset: engine.blocks[block]!.text.length };
+    rev = engine.dispatch({ type: "edit", from: at, to: at, text, applied: false, rev }).rev;
+  };
+  return { engine, type, changes: () => JSON.stringify(engine.changes()) };
+}
+
+test("a save from the view's changes writes what saving its whole document writes", () => {
+  const markdown = "# Title\n\n* kept as written\n* second\n\nA paragraph.\n\nThe last one.\n";
+  const session = createPlumeSession();
+  const view = engineFor(session.show("c", markdown)!.json);
+
+  view.type(3, " Edited.");
+  const whole = save({
+    original: parse(markdown),
+    doc: view.engine.state.doc.toJSON() as { type: string },
+  });
+  const first = session.changes("c", view.changes());
+  expect(first).not.toBe("whole");
+  expect((first as Saved)!.markdown).toBe(whole.source);
+  expect(whole.source).toBe(
+    "# Title\n\n* kept as written\n* second\n\nA paragraph. Edited.\n\nThe last one.\n",
+  );
+
+  // The next save is relative to this one, on both sides.
+  view.type(1, " more");
+  const second = session.changes("c", view.changes()) as Saved;
+  expect(second!.markdown).toBe(
+    "# Title\n\n* kept as written more\n* second\n\nA paragraph. Edited.\n\nThe last one.\n",
+  );
+  expect(session.changes("c", view.changes())).toBeNull();
+});
+
+test("changes that do not fit, or leave another count of blocks, fall back to the whole document", async () => {
+  const markdown = "One.\n\nTwo.\n";
+  const session = createPlumeSession();
+  session.show("d", markdown);
+  const block = { type: "paragraph", content: [{ type: "text", text: "Changed." }] };
+  const outside = JSON.stringify({ replacements: [{ from: 5, to: 6, nodes: [block] }], count: 2 });
+  expect(session.changes("d", outside)).toBe("whole");
+  const miscounted = JSON.stringify({
+    replacements: [{ from: 0, to: 1, nodes: [block] }],
+    count: 3,
+  });
+  expect(session.changes("d", miscounted)).toBe("whole");
+
+  const doc = {
+    type: "doc",
+    content: [block, { type: "paragraph", content: [{ type: "text", text: "Two." }] }],
+  };
+  let asked = 0;
+  const result = await saveReported(session, { id: "d", changes: outside }, async () => {
+    asked++;
+    return { id: "d", json: JSON.stringify(doc) };
+  });
+  expect(asked).toBe(1);
+  expect(result).toEqual({ saved: { markdown: "Changed.\n\nTwo.\n", revision: 1 }, whole: true });
 });

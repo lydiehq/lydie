@@ -51,11 +51,16 @@ public class PlumeModule: Module {
                 view.probe(steps)
             }.runOnQueue(.main)
 
-            // Unsaved edits now, as the answer ({ id, json }, or null) rather than an `onDocument`
+            // Unsaved edits now, as the answer ({ id, changes }, or null) rather than an `onDocument`
             // event: a page flushes as it is being removed, and events from a view on its way out
             // never reach JavaScript.
             AsyncFunction("flush") { (view: PlumeView) -> [String: String]? in
                 view.report(emit: false)
+            }.runOnQueue(.main)
+
+            // The whole document ({ id, json }), for a save whose changes did not fit.
+            AsyncFunction("document") { (view: PlumeView) -> [String: String]? in
+                view.wholeDocument()
             }.runOnQueue(.main)
         }
     }
@@ -128,12 +133,18 @@ final class PlumeView: ExpoView {
             self?.avoidKeyboard()
         }
         for name in [UITextView.textDidBeginEditingNotification, UITextView.textDidEndEditingNotification] {
-            NotificationCenter.default.addObserver(
-                forName: name, object: textView, queue: .main
-            ) { [weak self] note in
-                // As the WebView does, leaving the text saves it.
-                if note.name == UITextView.textDidEndEditingNotification { self?.report() }
-                self?.state()
+            // The page's text and its grid cells' text views alike.
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                guard let self, let view = note.object as? UITextView, self.editor.owns(view) else { return }
+                // As the WebView does, leaving the text saves it; moving into a cell is not leaving.
+                if note.name == UITextView.textDidEndEditingNotification {
+                    DispatchQueue.main.async {
+                        if !self.editor.isEditing { self.report() }
+                        self.state()
+                    }
+                    return
+                }
+                self.state()
             }
         }
     }
@@ -195,7 +206,7 @@ final class PlumeView: ExpoView {
         let bottom = covered.isNull || covered.height == 0 ? 0 : covered.height + bottomInset - window.safeAreaInsets.bottom
         guard textView.contentInset.bottom != max(0, bottom) else { return }
         textView.contentInset.bottom = max(0, bottom)
-        if textView.isFirstResponder { textView.scrollRangeToVisible(textView.selectedRange) }
+        editor.revealSelection()
     }
 
     func command(_ name: String, args: [String: Any]?) {
@@ -214,23 +225,32 @@ final class PlumeView: ExpoView {
         }
     }
 
+    // What changed since the last report, as `Session.changes()` gives it: JavaScript saves only
+    // those blocks (`saveChanges`) and asks for `wholeDocument` when they do not fit.
     @discardableResult
     func report(emit: Bool = true) -> [String: String]? {
         timer?.invalidate()
         guard dirty else { return nil }
         let start = CFAbsoluteTimeGetCurrent()
-        guard let json = editor.engine.document() else {
-            onError(["id": id, "message": "The editor could not give its document: \(editor.engine.failure ?? "unknown")"])
+        guard let changes = editor.engine.changes() else {
+            onError(["id": id, "message": "The editor could not say what changed: \(editor.engine.failure ?? "unknown")"])
             return nil
         }
         dirty = false
-        loaded = json
+        timings["changesMs"] = (CFAbsoluteTimeGetCurrent() - start) * 1000
+        timings["changesBytes"] = changes.utf8.count
+        Self.reports += 1
+        let reported = ["id": id, "changes": changes]
+        if emit { onDocument(reported) }
+        return reported
+    }
+
+    func wholeDocument() -> [String: String]? {
+        let start = CFAbsoluteTimeGetCurrent()
+        guard let json = editor.engine.document() else { return nil }
         timings["documentMs"] = (CFAbsoluteTimeGetCurrent() - start) * 1000
         timings["documentBytes"] = json.utf8.count
-        Self.reports += 1
-        let document = ["id": id, "json": loaded]
-        if emit { onDocument(document) }
-        return document
+        return ["id": id, "json": json]
     }
 
     func probe(_ steps: [[String: Any]]) -> [String: Any] {
@@ -263,6 +283,15 @@ final class PlumeView: ExpoView {
                 editor.caret(block: index, offset: number("from"), length: number("length"))
             case "key":
                 if !editor.key(text) { failures.append("\(text) not handled") }
+            case "cell":
+                // The keyboard into a grid cell's text view, at its end.
+                guard let index = find(text), editor.enterCell(blocks()[index].key) else {
+                    failures.append("no cell \"\(text)\""); continue
+                }
+            case "cellPress":
+                editor.pressInCell(text)
+            case "cellKey":
+                if !editor.keyInCell(text) { failures.append("\(text) not handled in a cell") }
             case "sheet":
                 // Types into the open sheet (a link's address, a cell) and presses Done.
                 guard let sheet = editor.presentedSheet else { failures.append("no sheet"); continue }
@@ -279,7 +308,7 @@ final class PlumeView: ExpoView {
         }
         return [
             "keys": blocks().map(\.key), "texts": blocks().map(\.text), "loads": loads, "reports": Self.reports,
-            "focused": editor.textView.isFirstResponder, "mismatch": editor.mismatch() ?? NSNull(),
+            "focused": editor.isEditing, "mismatch": editor.mismatch() ?? NSNull(),
             "failures": failures, "insetTop": editor.textView.textContainerInset.top,
             "offset": editor.textView.contentOffset.y,
             "placeholder": editor.overlays["p"] != nil, "sheet": editor.presentedSheet?.text.text ?? NSNull(),
@@ -300,7 +329,7 @@ final class PlumeView: ExpoView {
         guard let format = editor.format else { return }
         onState([
             "id": id,
-            "focused": editor.textView.isFirstResponder,
+            "focused": editor.isEditing,
             "hasSelection": editor.hasSelection,
             "marks": format.marks,
             "block": format.block?.type ?? "",

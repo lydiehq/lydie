@@ -7,15 +7,23 @@ import type { NativeSyntheticEvent, StyleProp, ViewStyle } from "react-native";
 import type { EditorWebViewRef } from "./EditorWebView";
 import { probeHooks } from "./plume-probe-hooks";
 import type { ProbeView } from "./plume-probe-hooks";
-import { createPlumeSession, toEditorLink, toFormatState, toPlumeCommand } from "./plume-session";
-import type { PlumeDocument, PlumeState } from "./plume-session";
+import {
+  createPlumeSession,
+  saveDocument,
+  saveReported,
+  toEditorLink,
+  toFormatState,
+  toPlumeCommand,
+} from "./plume-session";
+import type { PlumeChanges, PlumeDocument, PlumeState, Saved } from "./plume-session";
 import type { EditorFormatState, EditorInsets, EditorLink } from "./protocol";
 import type { Typeahead } from "./typeahead";
 
 type NativeRef = {
   command(name: string, args: Record<string, unknown> | null): Promise<void>;
   complete(name: string, args: Record<string, unknown> | null): Promise<boolean>;
-  flush(): Promise<PlumeDocument | null>;
+  flush(): Promise<PlumeChanges | null>;
+  document(): Promise<PlumeDocument | null>;
   probe: ProbeView["probe"];
 };
 
@@ -25,7 +33,7 @@ type NativeProps = {
   insets: { top: number; bottom: number };
   editable: boolean;
   placeholder?: string;
-  onDocument: (event: NativeSyntheticEvent<PlumeDocument>) => void;
+  onDocument: (event: NativeSyntheticEvent<PlumeChanges>) => void;
   onTypeahead: (
     event: NativeSyntheticEvent<{
       id: string;
@@ -81,22 +89,55 @@ export function PlumeEditorView({
 }: Props) {
   const native = useRef<NativeRef>(null);
   const [session] = useState(createPlumeSession);
-  const [document, setDocument] = useState<PlumeDocument | null>(null);
+  // What the view shows: the document, the body it was made from, and the last body given. A
+  // new body replaces the document unless the session reported it (a save coming back).
+  const [shown, setShown] = useState<{
+    docId: string;
+    markdown: string;
+    source: string;
+    document: PlumeDocument;
+  } | null>(null);
+  if (shown?.docId !== docId || shown.markdown !== markdown) {
+    if (shown?.docId === docId && session.isShown(docId, markdown))
+      setShown({ ...shown, markdown });
+    else
+      setShown({
+        docId,
+        markdown,
+        source: markdown,
+        document: session.documentFor(docId, markdown),
+      });
+  }
+  const document = shown?.document ?? null;
+  const opened = shown && { docId: shown.docId, source: shown.source };
+  useEffect(() => {
+    if (opened) session.opened(opened.docId, opened.source);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- once per document given to the view
+  }, [document]);
 
-  // The view keeps the document it has while the body is one this session reported.
-  const next = session.show(docId, markdown);
-  if (next) setDocument(next);
+  const saved = (docId: string, result: { saved: Saved } | { error: string }) => {
+    if ("error" in result) onError?.(result.error);
+    else if (result.saved) onChange(result.saved.markdown, result.saved.revision, docId);
+  };
 
-  const received = (reported: PlumeDocument) => {
-    probeHooks()?.document(reported.id, reported.json);
-    try {
-      const started = performance.now();
-      const saved = session.changed(reported.id, reported.json);
-      probeHooks()?.timing("save on Hermes", performance.now() - started, reported.json.length);
-      if (saved) onChange(saved.markdown, saved.revision, reported.id);
-    } catch (error) {
-      onError?.(`Could not save: ${error instanceof Error ? error.message : String(error)}`);
-    }
+  // What the view reports changed, saved; the whole document only when the changes do not fit.
+  const received = (reported: PlumeChanges): Promise<void> => {
+    probeHooks()?.document(reported.id, reported.changes);
+    const started = performance.now();
+    return saveReported(
+      session,
+      reported,
+      async () => (await native.current?.document()) ?? null,
+    ).then((result) => {
+      probeHooks()?.timing(
+        "whole" in result && result.whole
+          ? "save on Hermes (whole document)"
+          : "save on Hermes (changes)",
+        performance.now() - started,
+        reported.changes.length,
+      );
+      saved(reported.id, result);
+    });
   };
 
   const handle: EditorWebViewRef = {
@@ -107,7 +148,7 @@ export function PlumeEditorView({
     complete: async (command, args) => (await native.current?.complete(command, args)) ?? false,
     flush: async () => {
       const reported = await native.current?.flush();
-      if (reported) received(reported);
+      if (reported) await received(reported);
     },
   };
   useImperativeHandle(ref, () => handle);
@@ -125,26 +166,25 @@ export function PlumeEditorView({
     return () => subscription.remove();
   }, []);
 
-  const receivedLatest = useRef(received);
+  const savedLatest = useRef(saved);
   useEffect(() => {
-    receivedLatest.current = received;
+    savedLatest.current = saved;
   });
 
-  // Edits whose save failed last time this document was open are shown again: save them now.
+  // Edits whose save failed last time this document was open are shown again: save them now. The
+  // engine was opened with them, so they are its baseline as well as this session's.
   useEffect(() => {
     const kept = session.kept(docId);
-    if (kept)
-      latest.current.flush().then(
-        () => receivedLatest.current(kept),
-        () => {},
-      );
+    if (kept) savedLatest.current(docId, saveDocument(session, kept));
   }, [docId, session]);
+
   // Dev builds' end-to-end probe; without it there are no hooks and this does nothing.
   const attached = document !== null;
   useEffect(() => {
     if (!attached) return;
     probeHooks()?.attach(docId, {
       probe: (steps) => native.current!.probe(steps),
+      document: async () => (await native.current?.document()) ?? null,
       handle: {
         command: (command) => latest.current.command(command),
         flush: () => latest.current.flush(),
@@ -161,7 +201,7 @@ export function PlumeEditorView({
       insets={{ top: insets?.top ?? 0, bottom: insets?.bottom ?? 0 }}
       editable={editable}
       placeholder={placeholder}
-      onDocument={({ nativeEvent }) => received(nativeEvent)}
+      onDocument={({ nativeEvent }) => void received(nativeEvent)}
       onTypeahead={({ nativeEvent }) => {
         const state = nativeEvent.trigger
           ? { trigger: nativeEvent.trigger, query: nativeEvent.query }
