@@ -1,22 +1,43 @@
 import { editNatively, LINE_BREAK, OBJECT } from "../src/index";
-import type { Block, Intent, Point, SelectionRange, Session, Update, ViewNode } from "../src/index";
+import type {
+  Block,
+  Container,
+  Decoration,
+  DecorationSpec,
+  Intent,
+  MarkValue,
+  Point,
+  SelectionRange,
+  Session,
+  Update,
+  ViewNode,
+} from "../src/index";
+import { marksAt } from "../src/patch";
 
 type Loose<T> = T extends unknown ? Omit<T, "rev" | "seq"> : never;
 
 export type Exchange = { intent: Loose<Intent> | null; update: Update; ms: number };
 
+// Grid tables are placed on the editor's own CSS grid, so every block stays a child of the
+// editor and offsets in it stay what the browser's selection gives.
+const GRID = 60;
+
 // An adapter for the browser that behaves like the native ones will: the browser's text
 // input changes text inside a block by itself, everything else is refused and sent to the
 // engine, and what the engine answers is applied block by block. No prosemirror-view.
 export class DomView {
-  private blocks: Block[] = [];
+  blocks: Block[] = [];
+  selection: SelectionRange | null = null;
   private elements = new Map<string, HTMLElement>();
   private rev = 0;
-  private selection: SelectionRange | null = null;
   private composing = false;
   private applying = false;
   // Blocks whose patch waited for a composition to end.
   private deferred = new Set<string>();
+  // Where the browser just deleted text itself, and the marks text typed there gets.
+  private carried: { at: Point; marks: readonly MarkValue[] } | null = null;
+  // A press of the mouse: the browser's next selection is the person's, even over whole blocks.
+  private pointing = false;
   private stop: () => void;
 
   constructor(
@@ -27,6 +48,7 @@ export class DomView {
     const snapshot = session.snapshot();
     this.rev = snapshot.rev;
     this.blocks = [...snapshot.blocks];
+    this.selection = snapshot.selection;
     root.replaceChildren(...this.blocks.map((block) => this.create(block)));
     this.stop = session.subscribe((update) => {
       this.apply(update);
@@ -38,6 +60,7 @@ export class DomView {
     root.addEventListener("compositionstart", this.compositionStart);
     root.addEventListener("compositionend", this.compositionEnd);
     root.addEventListener("click", this.click);
+    root.addEventListener("mousedown", this.mouseDown);
     document.addEventListener("selectionchange", this.selectionChange);
   }
 
@@ -49,6 +72,7 @@ export class DomView {
     this.root.removeEventListener("compositionstart", this.compositionStart);
     this.root.removeEventListener("compositionend", this.compositionEnd);
     this.root.removeEventListener("click", this.click);
+    this.root.removeEventListener("mousedown", this.mouseDown);
     document.removeEventListener("selectionchange", this.selectionChange);
   }
 
@@ -73,13 +97,29 @@ export class DomView {
     this.root.focus();
   }
 
+  decorate(group: string, decorations: readonly DecorationSpec[]) {
+    this.session.setDecorations(group, decorations);
+  }
+
   send(intent: Loose<Intent>): Update {
+    const carried = this.carried;
+    this.carried = null;
+    const stays =
+      intent.type === "select" &&
+      carried !== null &&
+      samePoint(intent.anchor, carried.at) &&
+      samePoint(intent.head, carried.at);
+    if (stays) this.carried = carried;
     const start = performance.now();
     const update = this.session.dispatch({ ...intent, rev: this.rev } as Intent);
     const ms = performance.now() - start;
-    this.apply(update, intent.type === "select");
+    this.apply(update, intent.type === "select" && !update.patches.length);
     this.onExchange({ intent, update, ms });
     return update;
+  }
+
+  private get wholeSelected() {
+    return Boolean(this.selection?.blocks || this.selection?.cells);
   }
 
   private apply(update: Update, keepSelection = false) {
@@ -109,6 +149,7 @@ export class DomView {
       if (this.composing && !patch.text && !patch.whole) this.deferred.add(block.key);
       else this.render(block);
     }
+    this.tint();
     if (!keepSelection && !this.composing) this.showSelection();
   }
 
@@ -135,8 +176,12 @@ export class DomView {
     const gutter: HTMLElement[] = [];
     let level = 0;
     let fill: string | null = null;
+    const table = block.containers.find((container) => container.style.grid);
+    const cell = block.containers.find((container) => container.style.cell);
     block.containers.forEach((container, index) => {
       const { style } = container;
+      // Inside a grid cell the cell is the box: what is around the table does not indent it.
+      if (table && index >= block.containers.indexOf(table)) return;
       const leads = index >= block.lead;
       if (style.fill) fill = style.fill;
       if (style.bar) {
@@ -144,13 +189,23 @@ export class DomView {
         level++;
       }
       if (style.indent) level += style.indent;
-      if (style.title && leads) gutter.push(make("span", "title", {}, style.title));
+      if (leads && foldable(container)) {
+        gutter.push(
+          make("span", "fold-marker", {
+            "data-event": "toggle",
+            "data-target": container.key,
+            "data-label": folded(container) ? "▸" : "▾",
+            style: `left:${level * 26 - 18}px`,
+          }),
+        );
+      }
+      if (style.title && leads) gutter.push(make("span", "title", { "data-label": style.title }));
       if (style.marker && leads) {
         const marker = make("span", `marker ${style.marker.kind}`, {
           style: `left:${(level - 1) * 26}px`,
         });
-        if (style.marker.kind === "bullet") marker.textContent = "•";
-        if (style.marker.kind === "number") marker.textContent = `${style.marker.value}.`;
+        if (style.marker.kind === "bullet") marker.dataset.label = "•";
+        if (style.marker.kind === "number") marker.dataset.label = `${style.marker.value}.`;
         if (style.marker.kind === "checkbox") {
           const box = make("input", "", {
             type: "checkbox",
@@ -165,14 +220,43 @@ export class DomView {
     });
     element.style.paddingLeft = `${level * 26}px`;
     element.dataset.fill = fill ?? "";
+    element.style.gridColumn = "1 / -1";
+    element.style.textAlign = "";
+    if (table && cell) {
+      const columns = Math.max(1, table.style.grid!.columns);
+      const place = cell.style.cell!;
+      const start = 1 + Math.round((place.column * GRID) / columns);
+      const end = 1 + Math.round(((place.column + place.colspan) * GRID) / columns);
+      element.style.gridColumn = `${start} / ${end}`;
+      element.style.paddingLeft = "";
+      element.classList.add("cell");
+      element.classList.toggle("header", place.header);
+      element.dataset.table = table.key;
+      element.dataset.row = String(place.row);
+      element.dataset.column = String(place.column);
+      if (place.align) element.style.textAlign = place.align;
+    }
 
     const text = make("div", "text");
     if (block.kind === "atom") {
       text.contentEditable = "false";
-      text.append(drawView(block.view ?? { kind: "text", text: block.type }));
+      text.append(drawView(block.view ?? { kind: "text", text: block.type }, block.key));
     } else {
       text.append(...inline(block));
     }
+    // The handle a person drags or taps to take the whole block (a list item's line stands for
+    // the item).
+    if (!cell && block.type !== "fold") {
+      gutter.push(
+        make("span", "handle", {
+          title: "Select the block",
+          "data-label": "⠿",
+          style: `left:${level * 26 - 40}px`,
+        }),
+      );
+    }
+    // Labels in the gutter are drawn by CSS (`data-label`), not text: text before an editable
+    // line ends the browser's composition there, as it would not in a native view.
     for (const part of gutter) part.contentEditable = "false";
     element.replaceChildren(...gutter, text);
   }
@@ -221,9 +305,49 @@ export class DomView {
   }
 
   private syncSelection(): SelectionRange | null {
+    // Selected blocks or cells are the engine's: the browser shows no selection of its own,
+    // until the mouse puts one.
+    if (this.wholeSelected && !this.pointing) return this.selection;
+    this.pointing = false;
     const read = this.readSelection();
     if (read && !sameRange(read, this.selection)) this.send({ type: "select", ...read });
     return this.selection;
+  }
+
+  // Blocks and cells selected as wholes are tinted; the caret is hidden meanwhile.
+  private tint() {
+    for (const element of this.root.querySelectorAll(".whole")) element.classList.remove("whole");
+    const range = this.selection;
+    if (!range?.blocks && !range?.cells) return;
+    const a = this.index(range.anchor.block);
+    const b = this.index(range.head.block);
+    if (range.blocks) {
+      for (let at = Math.min(a, b); at <= Math.max(a, b); at++)
+        this.elements.get(this.blocks[at]!.key)?.classList.add("whole");
+      return;
+    }
+    const place = (block: Block) => block.containers.find((c) => c.style.cell)?.style.cell;
+    const from = place(this.blocks[a]!);
+    const to = place(this.blocks[b]!);
+    if (!from || !to) return;
+    const table = this.elements.get(this.blocks[a]!.key)?.dataset.table;
+    for (const block of this.blocks) {
+      const cell = place(block);
+      const element = this.elements.get(block.key);
+      if (!cell || element?.dataset.table !== table) continue;
+      const inside =
+        cell.row >= Math.min(from.row, to.row) &&
+        cell.row <= Math.max(from.row, to.row) &&
+        cell.column >= Math.min(from.column, to.column) &&
+        cell.column <= Math.max(from.column, to.column);
+      if (inside) element?.classList.add("whole");
+    }
+  }
+
+  // Shows the engine's selection: after a `select` the view did not make itself (a script's,
+  // a host's).
+  reveal() {
+    this.showSelection();
   }
 
   private showSelection() {
@@ -233,9 +357,18 @@ export class DomView {
     if (!range || document.activeElement !== this.root) return;
     const selection = document.getSelection();
     if (!selection) return;
-    const block = this.blocks[this.index(range.anchor.block)]!;
     this.applying = true;
-    if (block.kind === "atom" && range.anchor.block === range.head.block) {
+    queueMicrotask(() => (this.applying = false));
+    if (range.blocks || range.cells) {
+      // Keys still come here: a collapsed selection in the first tinted block holds focus.
+      const first = this.domAt({ block: range.anchor.block, offset: 0 });
+      if (first) selection.setBaseAndExtent(first.node, first.offset, first.node, first.offset);
+      return;
+    }
+    const block = this.blocks[this.index(range.anchor.block)]!;
+    // An object is selected when the range covers it; a caret beside it is only a caret.
+    const covers = range.anchor.offset !== range.head.offset;
+    if (block.kind === "atom" && range.anchor.block === range.head.block && covers) {
       const at = this.index(block.key);
       this.elements.get(block.key)?.classList.add("selected");
       selection.setBaseAndExtent(this.root, at, this.root, at + 1);
@@ -245,7 +378,6 @@ export class DomView {
       if (anchor && head)
         selection.setBaseAndExtent(anchor.node, anchor.offset, head.node, head.offset);
     }
-    queueMicrotask(() => (this.applying = false));
   }
 
   private domAt(point: Point): { node: Node; offset: number } | null {
@@ -273,7 +405,8 @@ export class DomView {
     if (!range) return event.preventDefault();
     const { from, to } = this.ordered(range);
     const block = this.blocks[this.index(from.block)]!;
-    const inside = from.block === to.block && block.kind === "text";
+    const whole = this.wholeSelected;
+    const inside = !whole && from.block === to.block && block.kind === "text";
     const collapsed = inside && from.offset === to.offset;
     const refuse = (intent: Loose<Intent>) => {
       event.preventDefault();
@@ -282,26 +415,27 @@ export class DomView {
 
     if (type === "insertText" || type === "insertReplacementText") {
       if (inside) return;
-      return refuse({ type: "edit", from, to, text: event.data ?? "", applied: false });
+      const text = event.data ?? event.dataTransfer?.getData("text/plain") ?? "";
+      return refuse({ type: "edit", from: range.anchor, to: range.head, text, applied: false });
     }
     if (type === "insertParagraph") return refuse({ type: "split" });
     if (type === "insertLineBreak") return refuse({ type: "lineBreak" });
     if (type.startsWith("delete")) {
       const backward = !type.endsWith("Forward");
+      const direction = backward ? "backward" : "forward";
+      if (whole) return refuse({ type: "delete", direction, unit: "character" });
       if (!collapsed) {
         if (inside) return;
         return refuse({ type: "edit", from, to, text: "", applied: false });
       }
       const atEdge = backward ? from.offset === 0 : from.offset === block.text.length;
       if (!atEdge) return;
-      return refuse({
-        type: "delete",
-        direction: backward ? "backward" : "forward",
-        unit: "character",
-      });
+      return refuse({ type: "delete", direction, unit: "character" });
     }
     if (type === "insertFromPaste" || type === "insertFromDrop" || type === "insertFromYank") {
-      return refuse({ type: "paste", text: event.dataTransfer?.getData("text/plain") ?? "" });
+      const text = event.dataTransfer?.getData("text/plain") ?? "";
+      const html = event.dataTransfer?.getData("text/html") ?? "";
+      return refuse(html ? { type: "paste", text, html } : { type: "paste", text });
     }
     if (type === "historyUndo") return refuse({ type: "command", name: "undo" });
     if (type === "historyRedo") return refuse({ type: "command", name: "redo" });
@@ -344,15 +478,22 @@ export class DomView {
       }
     }
     const inserted = text.slice(from, text.length - (held.text.length - to));
-    this.blocks[index] = editNatively(held, from, to, inserted);
+    const at = { block: held.key, offset: from };
+    // Typed where the browser just deleted: the deleted text's marks (editNatively's rule).
+    const carried = this.carried;
+    const marks =
+      carried && samePoint(carried.at, at) && from === to && inserted ? carried.marks : undefined;
+    this.blocks[index] = editNatively(held, from, to, inserted, marks);
+    const deleted = !inserted && to > from ? { at, marks: marksAt(held, from) } : null;
     this.send({
       type: "edit",
-      from: { block: held.key, offset: from },
+      from: at,
       to: { block: held.key, offset: to },
       text: inserted,
       applied: true,
       composing: (event as InputEvent).isComposing || this.composing,
     });
+    this.carried = deleted;
     if (!this.composing) this.tidy(held.key);
   };
 
@@ -388,18 +529,80 @@ export class DomView {
     });
   };
 
+  // Whether the caret is on the first or last line of its block's text, as a native view asks
+  // its layout.
+  private onEdgeLine(edge: "first" | "last"): boolean {
+    const selection = document.getSelection();
+    const range = this.selection;
+    if (!selection?.rangeCount || !range) return false;
+    const text = this.textOf(range.head.block);
+    if (!text) return true;
+    const caret = selection.getRangeAt(0).getBoundingClientRect();
+    const box = text.getBoundingClientRect();
+    if (!caret.height) return true;
+    return edge === "first"
+      ? caret.top - box.top < caret.height * 0.75
+      : box.bottom - caret.bottom < caret.height * 0.75;
+  }
+
+  // The keys "Keys an adapter sends" in AGENTS.md lists; the rest stay native.
+  private sends(name: string, key: string): boolean {
+    if (this.wholeSelected || name === "Escape") return true;
+    const range = this.selection;
+    if (!range) return false;
+    const index = this.index(range.head.block);
+    const block = this.blocks[index]!;
+    const next = this.blocks[index + 1];
+    const previous = this.blocks[index - 1];
+    const inCell = block.containers.some((container) => container.style.cell);
+    const collapsed = samePoint(range.anchor, range.head);
+    const atEnd = range.head.offset === block.text.length;
+    const atStart = range.head.offset === 0;
+    if (key === "ArrowDown" || key === "ArrowUp") {
+      const down = key === "ArrowDown";
+      if (!this.onEdgeLine(down ? "last" : "first") && block.kind === "text") return false;
+      if (inCell) return true;
+      if (name.startsWith("Shift-")) return false;
+      if (down) {
+        const lastOfContainer =
+          !next ||
+          next.containers.map((c) => c.key).join() !== block.containers.map((c) => c.key).join();
+        return next?.type === "fold" || ((block.code || block.kind === "atom") && lastOfContainer);
+      }
+      return previous?.type === "fold";
+    }
+    if (key === "ArrowRight" || key === "ArrowLeft") {
+      const right = key === "ArrowRight";
+      if (name === `Shift-${key}`) return inCell && collapsed && (right ? atEnd : atStart);
+      if (name !== key || !collapsed) return false;
+      if (right) {
+        if (!atEnd) return false;
+        const lastOfContainer =
+          !next ||
+          next.containers.map((c) => c.key).join() !== block.containers.map((c) => c.key).join();
+        return next?.type === "fold" || ((block.code || block.kind === "atom") && lastOfContainer);
+      }
+      return atStart && previous?.type === "fold";
+    }
+    return false;
+  }
+
   private keyDown = (event: KeyboardEvent) => {
     if (event.isComposing) return;
     const modified = event.metaKey || event.ctrlKey || event.altKey;
-    if (!modified && event.key !== "Tab") return;
     let key = event.key;
     if (/^Key[A-Z]$/.test(event.code)) key = event.code.slice(3).toLowerCase();
     if (/^Digit\d$/.test(event.code)) key = event.code.slice(5);
     if (["Meta", "Control", "Alt", "Shift"].includes(key)) return;
     const name = `${event.altKey ? "Alt-" : ""}${event.ctrlKey ? "Ctrl-" : ""}${event.metaKey ? "Meta-" : ""}${event.shiftKey ? "Shift-" : ""}${key}`;
     this.syncSelection();
+    // Typed characters and Return arrive as input; with blocks selected they are intents too.
+    const typing =
+      !modified && (key.length === 1 || key === "Enter" || key === "Backspace" || key === "Delete");
+    if (typing && !(this.wholeSelected && key.length > 1)) return;
+    if (!modified && key !== "Tab" && !this.sends(name, key)) return;
     const update = this.send({ type: "key", key: name });
-    if (update.handled || event.key === "Tab") event.preventDefault();
+    if (update.handled || key === "Tab" || this.wholeSelected) event.preventDefault();
   };
 
   private click = (event: MouseEvent) => {
@@ -410,21 +613,35 @@ export class DomView {
       this.send({ type: "event", key: control.dataset.target, name: control.dataset.event! });
       return;
     }
-    const element = target.closest<HTMLElement>(".block.atom");
-    if (element?.dataset.key) {
-      const key = element.dataset.key;
-      this.root.focus();
-      this.send({
-        type: "select",
-        anchor: { block: key, offset: 0 },
-        head: { block: key, offset: 1 },
-      });
-      this.showSelection();
-    }
+    const handle = target.closest<HTMLElement>(".handle");
+    const element = target.closest<HTMLElement>(".block");
+    const key = element?.dataset.key;
+    if (!key) return;
+    const block = this.blocks[this.index(key)]!;
+    if (block.kind !== "atom" && !handle) return;
+    this.root.focus();
+    // A block's handle (here: a click in its left margin with Alt) selects it as a block.
+    this.send(
+      handle
+        ? {
+            type: "select",
+            anchor: { block: key, offset: 0 },
+            head: { block: key, offset: 0 },
+            blocks: true,
+          }
+        : { type: "select", anchor: { block: key, offset: 0 }, head: { block: key, offset: 1 } },
+    );
+    this.showSelection();
+  };
+
+  private mouseDown = () => {
+    this.pointing = true;
   };
 
   private selectionChange = () => {
     if (this.applying || this.composing || document.activeElement !== this.root) return;
+    if (this.wholeSelected && !this.pointing) return;
+    this.pointing = false;
     const read = this.readSelection();
     if (!read || sameRange(read, this.selection)) return;
     this.send({ type: "select", ...read });
@@ -432,6 +649,13 @@ export class DomView {
       element.classList.remove("selected");
   };
 }
+
+const foldable = (container: Container) =>
+  container.type === "callout" &&
+  container.attrs.fold !== null &&
+  container.attrs.fold !== undefined;
+const folded = (container: Container) =>
+  container.attrs.fold === "-" || container.attrs.fold === "closed";
 
 function make(
   tag: string,
@@ -446,20 +670,44 @@ function make(
   return element;
 }
 
+// A caret of someone else's: drawn in the text, never part of it.
+function caretOf(decoration: Decoration): HTMLElement {
+  const name = typeof decoration.attrs.name === "string" ? decoration.attrs.name : "";
+  const caret = make("span", `caret deco-${decoration.group}`, {
+    "data-caret": "",
+    contenteditable: "false",
+  });
+  if (name) caret.append(make("span", "caret-name", {}, name));
+  return caret;
+}
+
 function inline(block: Block): Node[] {
   const { text, runs, atoms } = block;
+  const decorations = block.decorations ?? [];
   const nodes: Node[] = [];
   const cuts = new Set<number>([0, text.length]);
   for (const run of runs) cuts.add(run.from).add(run.to);
+  for (const decoration of decorations) cuts.add(decoration.from).add(decoration.to);
   for (let index = 0; index < text.length; index++) {
     if (text[index] === OBJECT || text[index] === LINE_BREAK) cuts.add(index).add(index + 1);
   }
+  const carets = decorations.filter((decoration) => decoration.from === decoration.to);
   const edges = [...cuts].sort((a, b) => a - b);
-  for (let index = 0; index + 1 < edges.length; index++) {
+  for (let index = 0; index < edges.length; index++) {
     const from = edges[index]!;
+    for (const caret of carets) if (caret.from === from) nodes.push(caretOf(caret));
+    if (index + 1 === edges.length) break;
     const to = edges[index + 1]!;
     const run = runs.find((candidate) => candidate.from <= from && candidate.to >= to);
-    const classes = run ? run.marks.map((mark) => `mark-${mark.type}`).join(" ") : "";
+    const marked = decorations
+      .filter(
+        (decoration) =>
+          decoration.from <= from && decoration.to >= to && decoration.from < decoration.to,
+      )
+      .map((decoration) => `deco deco-${decoration.group} deco-${decoration.type}`);
+    const classes = [...(run ? run.marks.map((mark) => `mark-${mark.type}`) : []), ...marked].join(
+      " ",
+    );
     if (text[from] === LINE_BREAK) {
       nodes.push(make("br", "", { "data-break": "" }));
     } else if (text[from] === OBJECT) {
@@ -468,7 +716,7 @@ function inline(block: Block): Node[] {
         "data-atom": "",
         contenteditable: "false",
       });
-      element.append(drawView(atom?.view ?? { kind: "text", text: "?" }));
+      element.append(drawView(atom?.view ?? { kind: "text", text: "?" }, null));
       nodes.push(element);
     } else if (classes) {
       nodes.push(make("span", classes, {}, text.slice(from, to)));
@@ -482,7 +730,8 @@ function inline(block: Block): Node[] {
   return nodes;
 }
 
-function drawView(view: ViewNode): HTMLElement {
+// `target`: the block a button in the drawing sends its event to (a fold row's "unfold").
+function drawView(view: ViewNode, target: string | null): HTMLElement {
   switch (view.kind) {
     case "text":
       return make("span", `view-text ${view.style ?? "body"}`, {}, view.text);
@@ -495,10 +744,15 @@ function drawView(view: ViewNode): HTMLElement {
     case "icon":
       return make("span", "icon", {}, view.name);
     case "button":
-      return make("button", "", { "data-event": view.event }, view.label);
+      return make(
+        "button",
+        "",
+        target ? { "data-event": view.event, "data-target": target } : { "data-event": view.event },
+        view.label,
+      );
     case "stack": {
       const stack = make("span", `stack ${view.axis}`);
-      stack.append(...view.children.map(drawView));
+      stack.append(...view.children.map((child) => drawView(child, target)));
       return stack;
     }
     case "component": {
@@ -512,14 +766,16 @@ function drawView(view: ViewNode): HTMLElement {
         }
         return table;
       }
-      return drawView(view.fallback);
+      return drawView(view.fallback, target);
     }
   }
 }
 
-function readText(element: Node): string {
+const isCaret = (node: Node) => node instanceof HTMLElement && node.dataset.caret !== undefined;
+
+export function readText(element: Node): string {
   if (element.nodeType === Node.TEXT_NODE) return (element as Text).data;
-  if (!(element instanceof HTMLElement)) return "";
+  if (!(element instanceof HTMLElement) || isCaret(element)) return "";
   if (element.dataset.atom !== undefined) return OBJECT;
   if (element.tagName === "BR") return element.dataset.break !== undefined ? LINE_BREAK : "";
   let text = "";
@@ -540,6 +796,10 @@ function unitsBefore(root: HTMLElement, node: Node, offset: number): number {
       return;
     }
     if (!(current instanceof HTMLElement)) return;
+    if (isCaret(current)) {
+      if (current.contains(node)) done = true;
+      return;
+    }
     if (current.dataset.atom !== undefined) {
       if (current.contains(node)) done = true;
       else units += 1;
@@ -574,7 +834,7 @@ function nodeAt(root: HTMLElement, offset: number): { node: Node; offset: number
       else left -= length;
       return;
     }
-    if (!(current instanceof HTMLElement)) return;
+    if (!(current instanceof HTMLElement) || isCaret(current)) return;
     const single = current.dataset.atom !== undefined || current.tagName === "BR";
     if (single) {
       const parent = current.parentNode!;
@@ -592,12 +852,14 @@ function nodeAt(root: HTMLElement, offset: number): { node: Node; offset: number
   return found ?? { node: root, offset: root.childNodes.length };
 }
 
+const samePoint = (a: Point, b: Point) => a.block === b.block && a.offset === b.offset;
+
 function sameRange(a: SelectionRange, b: SelectionRange | null) {
   return (
     !!b &&
-    a.anchor.block === b.anchor.block &&
-    a.anchor.offset === b.anchor.offset &&
-    a.head.block === b.head.block &&
-    a.head.offset === b.head.offset
+    samePoint(a.anchor, b.anchor) &&
+    samePoint(a.head, b.head) &&
+    Boolean(a.blocks) === Boolean(b.blocks) &&
+    Boolean(a.cells) === Boolean(b.cells)
   );
 }

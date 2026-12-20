@@ -1,0 +1,167 @@
+{
+  "name": "HTML pasted: a Google Docs line into a paragraph, a list after it",
+  "schema": "lydie",
+  "preset": {},
+  "doc": {
+    "type": "doc",
+    "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Before after" }] }]
+  },
+  "start": {
+    "blocks": [
+      {
+        "key": "k1",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "Before after",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k1", "offset": 0 },
+      "head": { "block": "k1", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k1", "offset": 7 },
+        "head": { "block": "k1", "offset": 7 }
+      },
+      "expect": {
+        "blocks": ["k1"],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 7 },
+          "head": { "block": "k1", "offset": 7 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "paste",
+        "text": "Bold and plain ",
+        "html": "<meta charset=\"utf-8\"><b style=\"font-weight:normal;\" id=\"docs-internal-guid-1\"><span style=\"font-weight:700;\">Bold</span><span style=\"font-weight:400;\"> and plain </span></b>"
+      },
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "Before Bold and plain after",
+            "runs": [{ "from": 7, "to": 11, "marks": [{ "type": "bold" }] }],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 22 },
+          "head": { "block": "k1", "offset": 22 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k1", "offset": 27 },
+        "head": { "block": "k1", "offset": 27 }
+      },
+      "expect": {
+        "blocks": ["k1"],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 27 },
+          "head": { "block": "k1", "offset": 27 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "paste",
+        "text": "one\ntwo",
+        "html": "<ul><li>one</li><li><em>two</em></li></ul>"
+      },
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "Before Bold and plain afterone",
+            "runs": [{ "from": 7, "to": 11, "marks": [{ "type": "bold" }] }],
+            "atoms": [],
+            "code": false
+          },
+          {
+            "key": "k4",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k2", "type": "bulletList", "attrs": {}, "style": { "indent": 1 } },
+              {
+                "key": "k3",
+                "type": "listItem",
+                "attrs": {},
+                "style": { "marker": { "kind": "bullet" } }
+              }
+            ],
+            "lead": 0,
+            "kind": "text",
+            "text": "two",
+            "runs": [{ "from": 0, "to": 3, "marks": [{ "type": "italic" }] }],
+            "atoms": [],
+            "code": false
+          },
+          {
+            "key": "k5",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k4", "offset": 3 },
+          "head": { "block": "k4", "offset": 3 }
+        },
+        "format": { "marks": ["italic"], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    }
+  ]
+}

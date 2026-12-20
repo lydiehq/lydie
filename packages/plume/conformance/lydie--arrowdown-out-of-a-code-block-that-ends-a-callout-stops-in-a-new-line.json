@@ -1,0 +1,211 @@
+{
+  "name": "ArrowDown out of a code block that ends a callout stops in a new line",
+  "schema": "lydie",
+  "preset": {},
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "callout",
+        "attrs": { "kind": "note", "title": null, "fold": null },
+        "content": [
+          {
+            "type": "codeBlock",
+            "attrs": { "language": null },
+            "content": [{ "type": "text", "text": "code" }]
+          }
+        ]
+      },
+      { "type": "paragraph", "content": [{ "type": "text", "text": "after" }] }
+    ]
+  },
+  "start": {
+    "blocks": [
+      {
+        "key": "k2",
+        "type": "codeBlock",
+        "attrs": { "language": null },
+        "containers": [
+          {
+            "key": "k1",
+            "type": "callout",
+            "attrs": { "kind": "note", "title": null, "fold": null },
+            "style": { "fill": "info" }
+          }
+        ],
+        "lead": 0,
+        "kind": "text",
+        "text": "code",
+        "runs": [],
+        "atoms": [],
+        "code": true
+      },
+      {
+        "key": "k3",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "after",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k2", "offset": 0 },
+      "head": { "block": "k2", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "codeBlock", "attrs": { "language": null } } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k2", "offset": 4 },
+        "head": { "block": "k2", "offset": 4 }
+      },
+      "expect": {
+        "blocks": ["k2", "k3"],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 4 },
+          "head": { "block": "k2", "offset": 4 }
+        },
+        "format": { "marks": [], "block": { "type": "codeBlock", "attrs": { "language": null } } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "key", "key": "ArrowDown" },
+      "expect": {
+        "blocks": [
+          "k2",
+          {
+            "key": "k4",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              {
+                "key": "k1",
+                "type": "callout",
+                "attrs": { "kind": "note", "title": null, "fold": null },
+                "style": { "fill": "info" }
+              }
+            ],
+            "lead": 1,
+            "kind": "text",
+            "text": "",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k3"
+        ],
+        "selection": {
+          "anchor": { "block": "k4", "offset": 0 },
+          "head": { "block": "k4", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    },
+    {
+      "do": "type",
+      "text": "y",
+      "expect": {
+        "blocks": [
+          "k2",
+          {
+            "key": "k4",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              {
+                "key": "k1",
+                "type": "callout",
+                "attrs": { "kind": "note", "title": null, "fold": null },
+                "style": { "fill": "info" }
+              }
+            ],
+            "lead": 1,
+            "kind": "text",
+            "text": "y",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k3"
+        ],
+        "selection": {
+          "anchor": { "block": "k4", "offset": 1 },
+          "head": { "block": "k4", "offset": 1 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k2", "offset": 4 },
+        "head": { "block": "k2", "offset": 4 }
+      },
+      "expect": {
+        "blocks": ["k2", "k4", "k3"],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 4 },
+          "head": { "block": "k2", "offset": 4 }
+        },
+        "format": { "marks": [], "block": { "type": "codeBlock", "attrs": { "language": null } } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "key", "key": "ArrowDown" },
+      "expect": {
+        "blocks": ["k2", "k4", "k3"],
+        "selection": {
+          "anchor": { "block": "k4", "offset": 0 },
+          "head": { "block": "k4", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k3", "offset": 0 },
+        "head": { "block": "k3", "offset": 0 }
+      },
+      "expect": {
+        "blocks": ["k2", "k4", "k3"],
+        "selection": {
+          "anchor": { "block": "k3", "offset": 0 },
+          "head": { "block": "k3", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    }
+  ]
+}

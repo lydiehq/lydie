@@ -81,7 +81,10 @@ An app with its own schema builds its own bundle and passes `{ schema, preset }`
 - `Session.changes()`: the top-level blocks that changed since the host last asked, so a host
   saves only those (`@lydie/markdown`'s `saveChanges` takes them).
 - `@lydie/plume-web`: the same preset inside `prosemirror-view`, so the web and the phone behave
-  the same.
+  the same. Its demo (`?pair`) shows a native-like adapter and prosemirror-view editing one
+  document through Yjs.
+- Conformance recordings (`conformance/`): scripts of what a person does, with what the view
+  must hold after each step, for every adapter to replay.
 - `@lydie/plume-yjs`: collaboration, a Yjs binding in y-prosemirror's layout.
 - `@lydie/plume/html`: reading and writing clipboard HTML without a DOM.
 - Proofs of adapters: iOS (`native/ios`, one UITextView on TextKit 2) and Rune (`native/rune`, a
@@ -109,5 +112,7 @@ From `packages/plume`:
 - `bun run test`: the tests. A reference view (`test/view.ts`) checks after every step that the
   view, the engine and a model built fresh from the document agree.
 - `bun run bundle`: `dist/plume.js` for native hosts.
+- `bun run conformance`: records the conformance scripts into `conformance/*.json`, which every
+  adapter replays (`conformance/README.md`); `bun demo/replay.ts` replays them through the demo.
 
 `AGENTS.md` has the rules the code follows and what an adapter must do.

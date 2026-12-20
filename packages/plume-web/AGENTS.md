@@ -44,8 +44,9 @@ as a peer. Never `prosemirror-keymap`, `-inputrules` or TipTap: the preset is th
 
 ## Tests
 
-`src/conformance.test.ts`: scripts of what a person does (type, compose, press a key, run a
-command, select, paste) run through a Plume `Session` (driven through Plume's reference view,
+`src/conformance.test.ts`: @lydie/plume's conformance recordings (`packages/plume/conformance`,
+what a person does: type, compose, press a key, run a command, select, paste, a change from
+elsewhere) run through a Plume `Session` (driven through Plume's reference view,
 `@lydie/plume/testing`, and checked with `expectInStep` after each step) and through this package
 in happy-dom with
 `standardPreset` and `lydiePreset`; after every step the documents, selections and format states
@@ -53,9 +54,17 @@ must be equal. Typing is `someProp("handleTextInput")` with prosemirror-view's o
 transaction (`readDOMChange`'s inside a textblock, `keypress`'s across blocks); keys are real
 `keydown` events as a US Mac keyboard sends them; a key nothing handled gets the browser's
 deletion as prosemirror-view reads it back. This proves the plugins and the preset, not the
-browser's DOM editing, IME or selection. `test/setup.ts` registers happy-dom.
+browser's DOM editing, IME or selection. Recordings with a step prosemirror-view has no part in
+(a tap on a container, blocks picked by their handles, HTML) are left to the native adapters; the
+test lists them. Grid tables also run on the web editor's schema, whose cells hold any blocks.
+`test/setup.ts` registers happy-dom.
 
 ## Demo
 
-`bun run demo` serves `demo/` on http://localhost:4321: the sample document in Lydie's preset,
-with a toolbar and a panel driven by `formatState`. `window.plume` is the editor.
+`bun run demo` serves `demo/` on http://localhost:4321: the sample document of @lydie/plume's
+demo in Lydie's preset (tables as grids), with a toolbar and a panel driven by `formatState`.
+`window.plume` is the editor. `?pair` shows what the phone and the web will do: the same
+document on two Y.Docs that exchange updates and awareness in the page, the phone's kind of
+adapter (@lydie/plume's demo view over a session from plume-yjs's `collaborate`) on the left and
+prosemirror-view with y-tiptap's plugins on the right, each showing the other's caret
+(`demo/pair.ts`; demo files reach those packages by path and are no package's API).

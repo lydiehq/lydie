@@ -15,17 +15,20 @@ type Pending =
 
 type Change = { add: Pending } | { remove: string };
 
-const pagesKey = new PluginKey<readonly Pending[]>("plumePages");
-let lastId = 0;
+// `asked` numbers the requests within one editor, so ids do not depend on what else ran.
+type Pages = { pending: readonly Pending[]; asked: number };
+
+const pagesKey = new PluginKey<Pages>("plumePages");
 
 // Where the pending pages' links go, mapped through every change. One whose place was deleted
 // is forgotten, and its answer does nothing.
 export function pendingPages(): Plugin {
-  return new Plugin<readonly Pending[]>({
+  return new Plugin<Pages>({
     key: pagesKey,
     state: {
-      init: () => [],
-      apply(tr, pending) {
+      init: () => ({ pending: [], asked: 0 }),
+      apply(tr, pages) {
+        const { pending, asked } = pages;
         let next = pending;
         if (tr.docChanged && pending.length) {
           const mapped: Pending[] = [];
@@ -36,9 +39,9 @@ export function pendingPages(): Plugin {
           next = mapped;
         }
         const change = tr.getMeta(pagesKey) as Change | undefined;
-        if (!change) return next;
-        if ("add" in change) return [...next, change.add];
-        return next.filter((page) => page.id !== change.remove);
+        if (!change) return next === pending ? pages : { pending: next, asked };
+        if ("add" in change) return { pending: [...next, change.add], asked: asked + 1 };
+        return { pending: next.filter((page) => page.id !== change.remove), asked };
       },
     },
   });
@@ -61,7 +64,8 @@ function mapPending(page: Pending, tr: Transaction): Pending | null {
   return { ...page, start, from, to };
 }
 
-const pending = (state: EditorState) => pagesKey.getState(state) ?? [];
+const pending = (state: EditorState) => pagesKey.getState(state)?.pending ?? [];
+const nextId = (state: EditorState) => `page${(pagesKey.getState(state)?.asked ?? 0) + 1}`;
 
 const onLine = (state: EditorState) =>
   ["paragraph", "heading"].includes(state.selection.$from.parent.type.name);
@@ -84,7 +88,7 @@ export const turnIntoPage: Command = (state, dispatch) => {
   const start = $from.before();
   if (pending(state).some((page) => page.kind === "line" && page.start === start)) return true;
   const block = $from.parent;
-  const id = `page${++lastId}`;
+  const id = nextId(state);
   const page: Pending = {
     id,
     kind: "line",
@@ -101,7 +105,7 @@ export const insertSubPage =
   (title: string): Command =>
   (state, dispatch) => {
     if (!onLine(state)) return false;
-    const id = `page${++lastId}`;
+    const id = nextId(state);
     dispatch?.(ask(state, { id, kind: "caret", at: state.selection.from }, title));
     return true;
   };

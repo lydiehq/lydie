@@ -106,11 +106,13 @@ class Line {
     );
   }
 
-  finish(): PMNode[] {
+  // `open`: the line ends the slice, which goes on into the line it is pasted into, so a space
+  // at its end stays (as ProseMirror's parser keeps it at an open end).
+  finish(open = false): PMNode[] {
     const nodes = this.nodes;
     while (nodes.length && nodes[nodes.length - 1]!.type.name === "hardBreak") nodes.pop();
     const last = nodes[nodes.length - 1];
-    if (last?.isText && last.text!.endsWith(" ")) {
+    if (!open && last?.isText && last.text!.endsWith(" ")) {
       const text = last.text!.replace(/ +$/, "");
       if (text) nodes[nodes.length - 1] = last.type.schema.text(text, last.marks);
       else nodes.pop();
@@ -259,13 +261,18 @@ class Reader {
   }
 
   // `nodes` as blocks: inline runs between blocks become paragraphs.
-  blocks(nodes: HTMLNode[], context: Context, parent: HTMLElement | null = null): PMNode[] {
+  blocks(
+    nodes: HTMLNode[],
+    context: Context,
+    parent: HTMLElement | null = null,
+    open = false,
+  ): PMNode[] {
     const out: PMNode[] = [];
     let line = new Line(this.schema);
-    const flush = () => {
+    const flush = (last = false) => {
       if (!line.empty) {
         const paragraph = this.node("paragraph");
-        const content = line.finish();
+        const content = line.finish(last && open);
         if (paragraph && content.length) out.push(paragraph.create(null, content));
       }
       line = new Line(this.schema);
@@ -282,13 +289,12 @@ class Reader {
         continue;
       }
       flush();
+      const inner = { ...context, marks: marksFor(node, context) };
+      const end = open && node === nodes[nodes.length - 1];
       if (BLOCK.has(node.tag)) out.push(...this.block(node, context, parent));
-      else
-        out.push(
-          ...this.blocks(node.children, { ...context, marks: marksFor(node, context) }, node),
-        );
+      else out.push(...this.blocks(node.children, inner, node, end));
     }
-    flush();
+    flush(true);
     return out;
   }
 
@@ -480,7 +486,8 @@ class Reader {
 // names (StarterKit's and Lydie's), open at both ends as ProseMirror opens a parsed slice.
 export function readHTML(html: string, schema: Schema): Slice {
   const tree = parseHTMLTree(html);
-  const blocks = new Reader(schema).blocks(tree.children, { schema, marks: Mark.none, pre: false });
+  const context = { schema, marks: Mark.none, pre: false };
+  const blocks = new Reader(schema).blocks(tree.children, context, null, true);
   if (!blocks.length) return Slice.empty;
   return Slice.maxOpen(Fragment.from(blocks));
 }

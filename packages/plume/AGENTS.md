@@ -194,14 +194,33 @@ view, the engine's incremental model and a model built fresh from the document a
 behaviour goes through both; the random-editing test in `src/session.test.ts` runs them over Lydie's
 fixture documents.
 
+## Conformance
+
+`conformance/*.json` are recordings every adapter replays: a script's steps at the adapter's
+level (native typing, intents, remote changes, decorations) with what the view must hold after
+each (blocks with ordinal keys, selection, toolbar marks and block, handled, requests).
+`conformance/README.md` is the format and how to replay it. The scripts are
+`test/conformance-scripts.ts`; `bun run conformance` records them, and `src/conformance.test.ts`
+fails when a recording no longer matches the engine. plume-web's conformance test takes its
+scripts from these files. The host has `transact(id, steps)` for a recording's remote steps.
+
 ## Demo
 
 `bun run demo` serves `demo/` on http://localhost:4320: a page that edits through the engine. Its
 adapter (`demo/view.ts`) works the way the native ones will. The browser changes text inside one
 block by itself and the adapter reports what the text became; everything else is refused and sent
-as an intent; patches are applied block by block. There is no `prosemirror-view` in it. The panel
-beside the page lists each intent and the patches it was answered with. `window.plume.view.mismatch()`
-says whether the screen, the adapter and the engine agree.
+as an intent; patches are applied block by block. There is no `prosemirror-view` in it. It draws
+what the protocol carries: decorations (a find box, a collaborator's caret and name), fold rows
+and foldable markers, blocks and cells selected as wholes, grid tables (on the editor's CSS grid,
+so every block stays a child of the editor), objects; it pastes HTML through `@lydie/plume/html`
+and keeps the marks of text it deleted for what is typed there. The panel beside the page lists
+each intent with its patches and requests (the page answers `createSubPage` itself), and what a
+save would send (`changes()`). Labels in the gutter are CSS, not text: text before an editable
+line ends a browser's composition. `window.plume.view.mismatch()` says whether the screen, the
+adapter and the engine agree. `bun demo/replay.ts` replays every conformance recording through
+this adapter in headless Chromium (typing and composing through the browser's own input) and
+says which pass. plume-web's demo (`?pair`) shows this adapter and prosemirror-view side by side
+on two Y.Docs.
 
 ## Drawing a grid
 

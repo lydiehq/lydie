@@ -301,3 +301,100 @@ h2 {
     display: none;
   }
 }
+
+/* Grid tables sit on the editor's grid: every block spans it, a cell its columns. */
+.editor {
+  display: grid;
+  grid-template-columns: repeat(60, minmax(0, 1fr));
+  align-content: start;
+}
+.block {
+  position: relative;
+}
+.block.cell {
+  border: 1px solid var(--line);
+  margin: 0 -1px -1px 0;
+  padding: 4px 8px;
+}
+.block.cell.header .text {
+  font-weight: 600;
+}
+.block.whole {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-radius: 4px;
+}
+.block.whole .text {
+  caret-color: transparent;
+}
+.handle {
+  position: absolute;
+  top: 0.15em;
+  width: 16px;
+  color: var(--soft);
+  opacity: 0;
+  cursor: grab;
+  user-select: none;
+}
+.block:hover > .handle {
+  opacity: 0.7;
+}
+.fold-marker {
+  position: absolute;
+  top: 0.1em;
+  cursor: pointer;
+  color: var(--soft);
+  user-select: none;
+}
+.deco-find {
+  background: color-mix(in srgb, #f5c400 45%, transparent);
+  border-radius: 2px;
+}
+.caret {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  border-left: 2px solid #d4553b;
+  height: 1.2em;
+  vertical-align: text-bottom;
+  margin: 0 -1px;
+}
+.caret-name {
+  position: absolute;
+  bottom: 100%;
+  left: -2px;
+  font-size: 10px;
+  line-height: 1.4;
+  padding: 0 4px;
+  border-radius: 3px 3px 3px 0;
+  color: white;
+  background: #d4553b;
+  white-space: nowrap;
+  user-select: none;
+}
+.find {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+.find input {
+  font: inherit;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.save {
+  font-size: 12px;
+  font-family: ui-monospace, monospace;
+  padding-left: 18px;
+}
+
+.marker::before,
+.title::before,
+.fold-marker::before,
+.handle::before {
+  content: attr(data-label);
+}

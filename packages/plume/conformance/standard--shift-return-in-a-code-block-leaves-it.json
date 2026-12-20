@@ -1,0 +1,116 @@
+{
+  "name": "Shift-Return in a code block leaves it",
+  "schema": "standard",
+  "preset": {},
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "codeBlock",
+        "attrs": { "language": null },
+        "content": [{ "type": "text", "text": "x" }]
+      }
+    ]
+  },
+  "start": {
+    "blocks": [
+      {
+        "key": "k1",
+        "type": "codeBlock",
+        "attrs": { "language": null },
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "x",
+        "runs": [],
+        "atoms": [],
+        "code": true
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k1", "offset": 0 },
+      "head": { "block": "k1", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "codeBlock", "attrs": { "language": null } } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k1", "offset": 1 },
+        "head": { "block": "k1", "offset": 1 }
+      },
+      "expect": {
+        "blocks": ["k1"],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 1 },
+          "head": { "block": "k1", "offset": 1 }
+        },
+        "format": { "marks": [], "block": { "type": "codeBlock", "attrs": { "language": null } } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "lineBreak" },
+      "expect": {
+        "blocks": [
+          "k1",
+          {
+            "key": "k2",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 0 },
+          "head": { "block": "k2", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    },
+    {
+      "do": "type",
+      "text": "y",
+      "expect": {
+        "blocks": [
+          "k1",
+          {
+            "key": "k2",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "y",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 1 },
+          "head": { "block": "k2", "offset": 1 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    }
+  ]
+}

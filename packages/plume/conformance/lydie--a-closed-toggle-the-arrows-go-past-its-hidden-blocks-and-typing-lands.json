@@ -1,0 +1,218 @@
+{
+  "name": "a closed toggle: the arrows go past its hidden blocks, and typing lands there",
+  "schema": "lydie",
+  "preset": {},
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "callout",
+        "attrs": { "kind": "toggle", "title": null, "fold": "-" },
+        "content": [
+          { "type": "paragraph", "content": [{ "type": "text", "text": "Line" }] },
+          { "type": "paragraph", "content": [{ "type": "text", "text": "inside" }] }
+        ]
+      },
+      { "type": "paragraph", "content": [{ "type": "text", "text": "after" }] }
+    ]
+  },
+  "start": {
+    "blocks": [
+      {
+        "key": "k2",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [
+          {
+            "key": "k1",
+            "type": "callout",
+            "attrs": { "kind": "toggle", "title": null, "fold": "-" },
+            "style": { "fill": "neutral" }
+          }
+        ],
+        "lead": 0,
+        "kind": "text",
+        "text": "Line",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k3",
+        "type": "fold",
+        "attrs": {},
+        "containers": [
+          {
+            "key": "k1",
+            "type": "callout",
+            "attrs": { "kind": "toggle", "title": null, "fold": "-" },
+            "style": { "fill": "neutral" }
+          }
+        ],
+        "lead": 1,
+        "kind": "atom",
+        "text": "￼",
+        "runs": [],
+        "atoms": [],
+        "code": false,
+        "view": { "kind": "button", "label": "1 hidden block", "event": "unfold" },
+        "label": "1 hidden block"
+      },
+      {
+        "key": "k4",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "after",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k2", "offset": 0 },
+      "head": { "block": "k2", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k2", "offset": 4 },
+        "head": { "block": "k2", "offset": 4 }
+      },
+      "expect": {
+        "blocks": ["k2", "k3", "k4"],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 4 },
+          "head": { "block": "k2", "offset": 4 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "key", "key": "ArrowDown" },
+      "expect": {
+        "blocks": ["k2", "k3", "k4"],
+        "selection": {
+          "anchor": { "block": "k4", "offset": 0 },
+          "head": { "block": "k4", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    },
+    {
+      "do": "type",
+      "text": "x",
+      "expect": {
+        "blocks": [
+          "k2",
+          "k3",
+          {
+            "key": "k4",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "xafter",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k4", "offset": 1 },
+          "head": { "block": "k4", "offset": 1 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k4", "offset": 0 },
+        "head": { "block": "k4", "offset": 0 }
+      },
+      "expect": {
+        "blocks": ["k2", "k3", "k4"],
+        "selection": {
+          "anchor": { "block": "k4", "offset": 0 },
+          "head": { "block": "k4", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "key", "key": "ArrowUp" },
+      "expect": {
+        "blocks": ["k2", "k3", "k4"],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 4 },
+          "head": { "block": "k2", "offset": 4 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    },
+    {
+      "do": "type",
+      "text": "y",
+      "expect": {
+        "blocks": [
+          {
+            "key": "k2",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              {
+                "key": "k1",
+                "type": "callout",
+                "attrs": { "kind": "toggle", "title": null, "fold": "-" },
+                "style": { "fill": "neutral" }
+              }
+            ],
+            "lead": 0,
+            "kind": "text",
+            "text": "Liney",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k3",
+          "k4"
+        ],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 5 },
+          "head": { "block": "k2", "offset": 5 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    }
+  ]
+}

@@ -235,3 +235,10 @@ test("copy gives HTML other apps read, with the hook", () => {
   });
   expect(copied?.html).toBe("<p><strong>Hi</strong> there</p>");
 });
+
+test("a space at the end of what was copied stays: the text goes on into the line it lands in", () => {
+  const slice = readHTML('<span style="font-weight:400;">and plain </span>', schema);
+  expect(slice.content.textBetween(0, slice.content.size)).toBe("and plain ");
+  const block = readHTML("<p>whole line </p><p>next </p>", schema);
+  expect(block.content.firstChild!.textContent).toBe("whole line");
+});

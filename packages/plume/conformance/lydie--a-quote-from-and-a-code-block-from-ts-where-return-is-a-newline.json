@@ -1,0 +1,213 @@
+{
+  "name": "a quote from '> ', and a code block from '```ts ' where Return is a newline",
+  "schema": "lydie",
+  "preset": {},
+  "doc": { "type": "doc", "content": [{ "type": "paragraph" }] },
+  "start": {
+    "blocks": [
+      {
+        "key": "k1",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k1", "offset": 0 },
+      "head": { "block": "k1", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "type",
+      "text": "> quoted",
+      "expect": {
+        "blocks": [
+          {
+            "key": "k3",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k2", "type": "blockquote", "attrs": {}, "style": { "bar": true } }
+            ],
+            "lead": 0,
+            "kind": "text",
+            "text": "quoted",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k1"
+        ],
+        "selection": {
+          "anchor": { "block": "k3", "offset": 6 },
+          "head": { "block": "k3", "offset": 6 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "split" },
+      "expect": {
+        "blocks": [
+          "k3",
+          {
+            "key": "k4",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k2", "type": "blockquote", "attrs": {}, "style": { "bar": true } }
+            ],
+            "lead": 1,
+            "kind": "text",
+            "text": "",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k1"
+        ],
+        "selection": {
+          "anchor": { "block": "k4", "offset": 0 },
+          "head": { "block": "k4", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "split" },
+      "expect": {
+        "blocks": [
+          "k3",
+          {
+            "key": "k5",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k1"
+        ],
+        "selection": {
+          "anchor": { "block": "k5", "offset": 0 },
+          "head": { "block": "k5", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    },
+    {
+      "do": "type",
+      "text": "```ts const a = 1;",
+      "expect": {
+        "blocks": [
+          "k3",
+          {
+            "key": "k5",
+            "type": "codeBlock",
+            "attrs": { "language": "ts" },
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "const a = 1;",
+            "runs": [],
+            "atoms": [],
+            "code": true
+          },
+          "k1"
+        ],
+        "selection": {
+          "anchor": { "block": "k5", "offset": 12 },
+          "head": { "block": "k5", "offset": 12 }
+        },
+        "format": { "marks": [], "block": { "type": "codeBlock", "attrs": { "language": "ts" } } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "split" },
+      "expect": {
+        "blocks": [
+          "k3",
+          {
+            "key": "k5",
+            "type": "codeBlock",
+            "attrs": { "language": "ts" },
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "const a = 1;\n",
+            "runs": [],
+            "atoms": [],
+            "code": true
+          },
+          "k1"
+        ],
+        "selection": {
+          "anchor": { "block": "k5", "offset": 13 },
+          "head": { "block": "k5", "offset": 13 }
+        },
+        "format": { "marks": [], "block": { "type": "codeBlock", "attrs": { "language": "ts" } } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    },
+    {
+      "do": "type",
+      "text": "- not a list",
+      "expect": {
+        "blocks": [
+          "k3",
+          {
+            "key": "k5",
+            "type": "codeBlock",
+            "attrs": { "language": "ts" },
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "const a = 1;\n- not a list",
+            "runs": [],
+            "atoms": [],
+            "code": true
+          },
+          "k1"
+        ],
+        "selection": {
+          "anchor": { "block": "k5", "offset": 25 },
+          "head": { "block": "k5", "offset": 25 }
+        },
+        "format": { "marks": [], "block": { "type": "codeBlock", "attrs": { "language": "ts" } } },
+        "handled": true,
+        "requests": [],
+        "composing": null
+      }
+    }
+  ]
+}

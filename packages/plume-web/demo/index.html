@@ -12,10 +12,18 @@
       <span class="muted"
         >The phone's preset (keys, commands, input rules) inside prosemirror-view.</span
       >
+      <a id="mode" href="?pair"></a>
     </header>
     <main>
+      <section class="page native-page" hidden>
+        <div class="pane-title">
+          The phone's adapter: Plume without prosemirror-view, on one Y.Doc
+        </div>
+        <div id="native" class="editor native" contenteditable="true" spellcheck="false"></div>
+      </section>
       <section class="page">
         <div id="toolbar" class="toolbar"></div>
+        <div class="pane-title web-title" hidden>The web: prosemirror-view, on the other Y.Doc</div>
         <div id="editor" class="editor"></div>
       </section>
       <aside>

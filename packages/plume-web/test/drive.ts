@@ -4,6 +4,7 @@ import { expectInStep, ReferenceView } from "@lydie/plume/testing";
 import type { Node as PMNode, Schema } from "prosemirror-model";
 import { NodeSelection, Selection, TextSelection } from "prosemirror-state";
 import type { EditorState } from "prosemirror-state";
+import { Step as PMStep } from "prosemirror-transform";
 import type { EditorView } from "prosemirror-view";
 
 import { createEditor } from "../src/editor";
@@ -20,7 +21,9 @@ export type Step =
   | { key: string }
   | { command: string; args?: unknown }
   | { select: At; to?: At }
-  | { paste: string };
+  | { paste: string }
+  // ProseMirror steps (JSON) from elsewhere, as a collaborator's change.
+  | { remote: unknown[] };
 
 export type Outcome = { doc: unknown; selection: unknown; format: FormatState };
 
@@ -79,6 +82,10 @@ export function sessionDriver(schema: Schema, doc: PMNode, preset: Preset): Driv
       else if ("select" in step) {
         const anchor = resolveAt(view.blocks, step.select);
         send({ type: "select", anchor, head: step.to ? resolveAt(view.blocks, step.to) : anchor });
+      } else if ("remote" in step) {
+        const tr = session.state.tr;
+        for (const json of step.remote) tr.step(PMStep.fromJSON(schema, json));
+        session.transact(tr);
       } else send({ type: "paste", text: step.paste });
       expectInStep(session, view, preset.definitions);
     },
@@ -224,6 +231,10 @@ export function webDriver(schema: Schema, doc: PMNode, preset: Preset): Driver {
       else if ("select" in step) {
         const selection = selectionAt(view.state, preset, step.select, step.to ?? step.select);
         view.dispatch(view.state.tr.setSelection(selection));
+      } else if ("remote" in step) {
+        const tr = view.state.tr;
+        for (const json of step.remote) tr.step(PMStep.fromJSON(schema, json));
+        view.dispatch(tr);
       } else view.pasteText(step.paste);
     },
     outcome: () => ({

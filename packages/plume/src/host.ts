@@ -1,5 +1,6 @@
 import { Schema } from "prosemirror-model";
 import type { MarkSpec, NodeSpec } from "prosemirror-model";
+import { Step } from "prosemirror-transform";
 
 import type { DecorationSpec } from "./decorations";
 import { standardPreset } from "./preset";
@@ -59,6 +60,15 @@ export function createHost(own?: { schema: Schema; preset: Preset }) {
     // The document as ProseMirror JSON, for saving and for checking a view against.
     document(id: number): string {
       return JSON.stringify(get(id).state.doc.toJSON());
+    },
+    // ProseMirror steps (an array of their JSON) made elsewhere, applied as a collaborator's
+    // change: what the conformance scripts' `remote` steps send.
+    transact(id: number, steps: string): string {
+      const session = get(id);
+      const tr = session.state.tr;
+      for (const step of JSON.parse(steps) as unknown[])
+        tr.step(Step.fromJSON(tr.doc.type.schema, step));
+      return JSON.stringify(session.transact(tr));
     },
     // Text arriving from elsewhere at the end of the document, as a collaborator's would.
     remote(id: number, text: string): string {

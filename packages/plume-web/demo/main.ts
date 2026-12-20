@@ -3,38 +3,11 @@ import { lydiePreset } from "@lydie/plume";
 import type { FormatState } from "@lydie/plume";
 import { Plugin } from "prosemirror-state";
 
+// The sample both demos open. Demo files reach across packages by path: they are no package's
+// API, and plume-web itself depends on neither the demo nor plume-yjs.
+import { SAMPLE } from "../../plume/demo/sample";
 import { createEditor, formatState } from "../src/index";
-
-const SAMPLE = `# Plume
-
-Type here. This is prosemirror-view, but every key, command and Markdown shortcut comes from the same preset the native editors run.
-
-Try \`- \`, \`1. \`, \`[] \`, \`> \` or \`# \` at the start of a line, and \`**bold**\`, \`*italic*\` or \`==highlight==\` anywhere. Backspace right after a shortcut takes it back.
-
-- A list item
-- Another, with a [[Wiki link]] in it
-  - Nested, press Tab and Shift-Tab
-
-1. Numbered
-2. Press Return at the end of the line above
-
-- [ ] A task, click its box
-- [x] A finished one
-
-> A quote
->
-> > [!tip] A callout inside it
-> > Containers are nodes here, as in any ProseMirror editor.
-
-\`\`\`ts
-const editor = createEditor(element, { schema, doc, preset });
-editor.command("bold");
-\`\`\`
-
----
-
-The last paragraph.
-`;
+import { openPair } from "./pair";
 
 const BUTTONS: {
   label: string;
@@ -62,7 +35,12 @@ const BUTTONS: {
   { label: "Redo", name: "redo" },
 ];
 
-const preset = lydiePreset(schema);
+const preset = lydiePreset(schema, { tables: "grid" });
+const pair = new URLSearchParams(location.search).has("pair");
+document.querySelector<HTMLAnchorElement>("#mode")!.href = pair ? "?" : "?pair";
+document.querySelector<HTMLAnchorElement>("#mode")!.textContent = pair
+  ? "One editor"
+  : "Side by side with the phone's adapter, through Yjs";
 const toolbar = document.querySelector<HTMLElement>("#toolbar")!;
 const panel = document.querySelector<HTMLElement>("#format")!;
 
@@ -106,11 +84,17 @@ const buttons = BUTTONS.map((button) => {
   return { ...button, element };
 });
 
-const editor = createEditor(document.querySelector<HTMLElement>("#editor")!, {
-  schema,
-  doc: parse(SAMPLE).doc,
-  preset,
-  plugins: [toolbarPlugin],
-});
+const editor = pair
+  ? openPair(
+      document.querySelector<HTMLElement>("#native")!,
+      document.querySelector<HTMLElement>("#editor")!,
+      [toolbarPlugin],
+    )
+  : createEditor(document.querySelector<HTMLElement>("#editor")!, {
+      schema,
+      doc: parse(SAMPLE).doc,
+      preset,
+      plugins: [toolbarPlugin],
+    });
 
 Object.assign(window, { plume: editor });
