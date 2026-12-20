@@ -63,7 +63,9 @@ turns off every time.
   flags from the values; `dates.ts`, day-first inferred from the export), checkbox, url, email,
   phone, files (export files become `importFileRef`s), relation (to the database most linked
   rows belong to; without links, the one with the property's name; none in the export: text, with
-  a warning), unique id (prefix from "TASK-12"). People become a
+  a warning. A link finds its row by path or Notion id, else by title among rows only a CSV has,
+  which have no id; links that find nothing are counted in a warning. Page icons in links and
+  table titles are not part of the title), unique id (prefix from "TASK-12"). People become a
   multi-select of names, created/edited by text, created/edited time dates, formulas and rollups
   their results (number, checkbox, date or text); each with one warning per property.
 - Two-way relations (`relations.ts`, `pairRelations`): the export has a property on each side and
