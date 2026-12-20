@@ -75,6 +75,12 @@ never TipTap. `@lydie/markdown` is for tests: Lydie's schema and fixture documen
     nothing: their change arrives in that dispatch's `Update`.
   - `afterDispatch(listener)`: once per intent, after all its transactions, before its `Update`
     is made (a binding publishes presence here).
+  - `changes()`: what changed at the top level since the last call (since opening, the first
+    time), for a host that saves only that: `{ replacements: [{ from, to, nodes }], count }` or
+    null. `from`–`to` are indexes into the document as it was at the last call, `nodes` the
+    nodes now there as JSON, in order and not overlapping; `count` is how many there are now.
+    Found by node identity (`topLevelChanges`), not from steps. `@lydie/markdown`'s `saveChanges`
+    takes them. The host has it as `changes(id)`.
   - `copy(range?)`, `can(name, args?)`, `state` (the ProseMirror `EditorState`), `blocks`.
   - `setDecorations(group, decorations)`: replaces one named group ("find", "threads",
     "presence") of ranges that are not in the document, given in ProseMirror positions
@@ -136,6 +142,13 @@ never TipTap. `@lydie/markdown` is for tests: Lydie's schema and fixture documen
   styled spans, links, images, tables) into the node and mark names StarterKit and Lydie use,
   leaving out what the schema lacks and keeping everything else as its text; `writeHTML` writes
   the same set. plume-web leaves HTML to the browser's parser.
+- The web's `/` menu, for a host's own: every entry has a preset command with the same result
+  (`packages/editor/src/slash-preset.test.ts` runs both): `setParagraph`, `setHeading({ level })`
+  and `setCodeBlock` set the block type as TipTap's `setNode` does (out of a list first when it
+  cannot be set inside one; the keys' `paragraph`, `heading` and `codeBlock` toggle), lists turn a
+  heading into a list item, `horizontalRule` puts the caret after the rule,
+  `insertTable({ rows, columns, header })` (TipTap's `cols` and `withHeaderRow` too) puts it in
+  the first cell, and `insertImage({ src, alt })` adds an image at the caret.
 - Tables: `tables: "object"` (the default, for both presets) makes a table one atom block whose
   cells change through the event `editCell`; `tables: "grid"` makes the table, its rows and its
   cells containers (`gridTables(preset)` does it to any preset), so a cell's paragraphs are
@@ -147,7 +160,11 @@ never TipTap. `@lydie/markdown` is for tests: Lydie's schema and fixture documen
   cell's first or last line go to the cell above or below, or out of the table; Shift-Arrow at a
   cell's edge selects cells (`CellSelection`, JSON id `plumeCells`), as does a `select` from one
   cell into another; typed text clears them into the head cell; Backspace and Delete empty them,
-  or remove the table when all are selected. A container style's `at.outer` is the containers
+  or remove the table when all are selected. Pasting is prosemirror-tables' too
+  (`pasteIntoTable`, the grid's `paste`): copied cells go in cell by cell from the caret's cell,
+  the table growing where they reach past it; into selected cells they are repeated or cut to
+  fill them, and other content goes into each. In Lydie's preset ArrowDown from the last row of
+  a table that ends its container stops in a new line there, as below other closed blocks. A container style's `at.outer` is the containers
   around it (a cell takes its row from there).
 - `textblockTypeRule`, `wrappingRule`, `markRule`: input rules that run after the text is in the
   document, since the native view has already shown it, and each is its own undo step
@@ -230,7 +247,8 @@ intent instead, and moves natively when the answer is `handled: false`
 `createHost()` (`src/host.ts`) is the engine with strings of JSON in and out and sessions by number.
 `bun run bundle` writes it as one plain script, `dist/plume.js`, that sets `globalThis.Plume`; it
 runs in JavaScriptCore, QuickJS and Hermes as it is. Besides `open`, `dispatch` and `snapshot`
-it has `decorate(id, group, json)` (an array of `DecorationSpec`, answered with an `Update`). Each
+it has `decorate(id, group, json)` (an array of `DecorationSpec`, answered with an `Update`) and
+`changes(id)` (`Session.changes()` as JSON). Each
 Update's `requests` is for the host to act on. `standardSchema` is the schema a host gets when it
 sends none.
 
@@ -279,9 +297,7 @@ What this adapter had to learn:
 ## Not built yet
 
 The real adapters (iOS and Rune have proofs; Android has none), drawing grids in
-the iOS and Rune adapters (the engine has them, `tables: "grid"`), copying cells as a table
-another table takes cell by cell (prosemirror-tables' paste into cells), opening a document
-lazily. In Lydie's preset now, as the web has
+the iOS and Rune adapters (the engine has them, `tables: "grid"`), opening a document lazily. In Lydie's preset now, as the web has
 them: TipTap's Delete that hoists a branching nested list, the line below a container's last
 code block or object (no undo step, gone again when left unused), and block selection across
 parents and past a container's edge (the web's `blocksBetween`, `extendBlocks`, `moveBlocks`).

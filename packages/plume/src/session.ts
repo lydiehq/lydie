@@ -7,6 +7,8 @@ import { canSplit, ReplaceStep, StepMap } from "prosemirror-transform";
 import type { Mappable } from "prosemirror-transform";
 
 import { BlockSelection, typeOverBlocks } from "./block-selection";
+import { topLevelChanges } from "./changes";
+import type { Changes } from "./changes";
 import type { DecorationSpec } from "./decorations";
 import type { Definitions } from "./define";
 import { installFastIndex } from "./fast-index";
@@ -102,6 +104,7 @@ export class Session {
   private afterListeners = new Set<(intent: Intent) => void>();
   private requests: Request[] = [];
   private dispatching = false;
+  private reported: PMNode;
 
   constructor(private config: SessionConfig) {
     installFastIndex();
@@ -121,6 +124,16 @@ export class Session {
     }
     this.model = new TextModel(doc, config.definitions);
     this.shown = this.model.blocks;
+    this.reported = doc;
+  }
+
+  // What changed at the top level since the last call (since opening, the first time), for a
+  // host that saves only that: null when nothing did.
+  changes(): Changes | null {
+    const { doc } = this.state;
+    const changes = topLevelChanges(this.reported.content, doc.content);
+    this.reported = doc;
+    return changes;
   }
 
   get blocks(): readonly Block[] {

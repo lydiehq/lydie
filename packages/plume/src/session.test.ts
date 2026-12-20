@@ -259,6 +259,8 @@ test("random editing keeps the view, the engine and the document in step", () =>
   const keys = ["Tab", "Shift-Tab", "Shift-ArrowRight", "Shift-ArrowDown", "ArrowDown", "Escape"];
   for (const [index, [source, using]] of sources.entries()) {
     const { session, view } = open(readFileSync(join(FIXTURES, source), "utf8"), using);
+    // What a host saving only the changes holds: the top level as JSON, kept up by `changes`.
+    const mirror = (session.state.doc.toJSON() as { content: unknown[] }).content;
     let seed = 1234 + index;
     const random = (below: number) => {
       seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -329,6 +331,14 @@ test("random editing keeps the view, the engine and the document in step", () =>
         view.send({ type: "lineBreak" });
       }
       try {
+        if (step % 7 === 0 || roll >= 98) {
+          const changes = session.changes();
+          for (const { from, to, nodes } of [...(changes?.replacements ?? [])].reverse()) {
+            mirror.splice(from, to - from, ...nodes);
+          }
+          if (changes) expect(changes.count).toBe(mirror.length);
+          expect(mirror).toEqual((session.state.doc.toJSON() as { content: unknown[] }).content);
+        }
         expectInStep(session, view);
       } catch (error) {
         throw new Error(`${source} step ${step}: ${String(error)}`, { cause: error });

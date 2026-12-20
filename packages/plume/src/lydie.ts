@@ -429,5 +429,13 @@ export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): P
     ].filter((plugin) => plugin !== null),
     paste: lydiePaste,
   };
-  return options.tables === "grid" && n.table ? gridTables(lydie) : lydie;
+  if (options.tables !== "grid" || !n.table) return lydie;
+  // The web's line below: ArrowDown from a table's last row, the table ending its container,
+  // stops in a new line there before the grid's ArrowDown leaves the table.
+  const grid = gridTables(lydie);
+  const keys = grid.keymap ?? {};
+  return {
+    ...grid,
+    keymap: { ...keys, ArrowDown: chainCommands(lineBelow(true), keys.ArrowDown ?? never) },
+  };
 }

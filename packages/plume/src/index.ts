@@ -4,6 +4,8 @@ export { standardSchema } from "./schema";
 export { Session } from "./session";
 export type { CommandFactory, Preset, SessionConfig, UndoState } from "./session";
 export { TextModel } from "./model";
+export { topLevelChanges } from "./changes";
+export type { Changes, Replacement } from "./changes";
 export { childStart } from "./fast-index";
 export type { DecorationSpec } from "./decorations";
 export { editNatively } from "./patch";

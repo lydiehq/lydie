@@ -15,7 +15,8 @@ import { dirname, join } from "node:path";
 import { Fragment, Node, Schema } from "prosemirror-model";
 
 import { longMarkdown } from "../../../scripts/seed/text.ts";
-import { extract, parse, reconcile, save, schema, serialize } from "../src/index";
+import { extract, parse, reconcile, save, saveChanges, schema, serialize } from "../src/index";
+import type { BlockReplacement } from "../src/index";
 import { clearParseCache } from "../src/parse";
 import { saveVerifiedInFull } from "../src/save";
 
@@ -123,6 +124,44 @@ median(
   5,
 );
 median(`app: session, ${SESSION} saves (original as string)`, () => session((r) => r.source), 5);
+// The phone: its native editor runs in another JavaScript context, so a save gets text. Today
+// the whole document as JSON; with Plume's `changes()`, only the replaced top-level blocks.
+const wholeTexts = docs.map((doc) => JSON.stringify(doc));
+const changeTexts = docs.map((doc, k) => {
+  const at = paragraphs[(k * 37) % paragraphs.length]!;
+  return JSON.stringify([{ from: at, to: at + 1, nodes: [doc.content![at]] }]);
+});
+median(
+  `phone: ${SESSION} saves, whole document JSON`,
+  () => {
+    let original = seedParse;
+    for (const text of wholeTexts)
+      original = save({ original, doc: JSON.parse(text) as Json }).parse;
+  },
+  5,
+  () => {},
+);
+median(
+  `phone: ${SESSION} saves, changed blocks only`,
+  () => {
+    let original = seedParse;
+    let doc = seedParse.doc;
+    for (const text of changeTexts) {
+      const result = saveChanges({
+        original,
+        doc,
+        replacements: JSON.parse(text) as BlockReplacement[],
+      });
+      original = result.parse;
+      doc = result.doc;
+    }
+  },
+  5,
+  () => {},
+);
+console.log(
+  `phone: JSON per save, whole ${(wholeTexts[0]!.length / 1e3).toFixed(0)} KB, changes ${changeTexts[0]!.length} B`,
+);
 // The editor's own nodes, which share the blocks an edit left alone: only those convert again.
 const editorSchema = new Schema(schema.spec);
 const opened = Node.fromJSON(editorSchema, seedJson);

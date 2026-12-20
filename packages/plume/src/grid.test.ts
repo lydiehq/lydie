@@ -183,3 +183,23 @@ describe("a table as a grid", () => {
     expectInStep(session, view);
   });
 });
+
+test("ArrowDown from the last row of a table that ends a callout stops in a new line below it", () => {
+  const { session, view, caretIn, press, index } = table(
+    "> [!note]\n> | A | B |\n> | --- | --- |\n> | c | d |\n\nafter\n",
+  );
+  caretIn("A", 1);
+  press("ArrowDown");
+  expect(session.state.selection.$head.parent.textContent).toBe("c");
+  caretIn("d", 1);
+  press("ArrowDown");
+  const callout = session.state.doc.firstChild!;
+  expect(callout.childCount).toBe(2);
+  expect(callout.lastChild!.toJSON()).toEqual({ type: "paragraph" });
+  expect(session.state.selection.$head.parent).toBe(callout.lastChild!);
+  // Left unused, it goes again.
+  caretIn("after");
+  expect(session.state.doc.firstChild!.childCount).toBe(1);
+  expect(index("after")).toBeGreaterThan(0);
+  expectInStep(session, view);
+});

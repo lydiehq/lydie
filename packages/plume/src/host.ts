@@ -51,6 +51,11 @@ export function createHost(own?: { schema: Schema; preset: Preset }) {
     decorate(id: number, group: string, json: string): string {
       return JSON.stringify(get(id).setDecorations(group, JSON.parse(json) as DecorationSpec[]));
     },
+    // The top-level nodes that changed since the last call, for saving only those (`Changes`,
+    // or null).
+    changes(id: number): string {
+      return JSON.stringify(get(id).changes());
+    },
     // The document as ProseMirror JSON, for saving and for checking a view against.
     document(id: number): string {
       return JSON.stringify(get(id).state.doc.toJSON());

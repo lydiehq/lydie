@@ -1158,3 +1158,24 @@ describe("the web editor's leftovers", () => {
     expectInStep(session, view);
   });
 });
+
+test("insertImage puts the image at the caret, in the line, and the caret after it", () => {
+  const { session, view, caretIn } = editor("Before after\n");
+  caretIn("Before after", 7);
+  view.send({
+    type: "command",
+    name: "insertImage",
+    args: { src: "https://a.co/i.png", alt: "A" },
+  });
+  expect(session.state.doc.firstChild!.toJSON()).toEqual({
+    type: "paragraph",
+    content: [
+      { type: "text", text: "Before " },
+      { type: "image", attrs: { src: "https://a.co/i.png", alt: "A", title: null } },
+      { type: "text", text: "after" },
+    ],
+  });
+  expect(session.state.selection.from).toBe(9);
+  expect(view.send({ type: "command", name: "insertImage", args: {} }).handled).toBe(false);
+  expectInStep(session, view);
+});

@@ -20,7 +20,7 @@ import { redo, undo } from "prosemirror-history";
 import { Fragment } from "prosemirror-model";
 import type { Attrs, MarkType, Node as PMNode, NodeType, Schema } from "prosemirror-model";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
-import { TextSelection } from "prosemirror-state";
+import { NodeSelection, Selection, TextSelection } from "prosemirror-state";
 import type { Command, EditorState } from "prosemirror-state";
 
 import {
@@ -30,6 +30,7 @@ import {
   moveBlockSelection,
   selectBlock,
 } from "./block-selection";
+import { orAfterClearing } from "./clear-nodes";
 import type { BlockDefinition } from "./define";
 import { gridTables } from "./grid";
 import { markRule, textblockTypeRule, wrappingRule } from "./input-rules";
@@ -181,7 +182,7 @@ export function standardPreset(schema: Schema, options: PresetOptions = {}): Pre
         dispatch(tr.setSelection(TextSelection.create(tr.doc, anchor, head)));
         return true;
       }
-      return wrapInList(list)(state, dispatch);
+      return orAfterClearing(wrapInList(list))(state, dispatch);
     };
 
   const toggleWrap =
@@ -195,6 +196,17 @@ export function standardPreset(schema: Schema, options: PresetOptions = {}): Pre
       return wrapIn(type)(state, dispatch);
     };
 
+  // TipTap's setNode: the block's own attributes, then those given; out of its wrappers first
+  // where the type cannot be set inside them (a heading in a list item).
+  const setNode =
+    (type: NodeType | undefined, attrs?: Record<string, unknown>): Command =>
+    (state, dispatch) => {
+      if (!type) return false;
+      const { $anchor, $head } = state.selection;
+      const own = $anchor.sameParent($head) ? $anchor.parent.attrs : {};
+      return orAfterClearing(setBlockType(type, { ...own, ...attrs }))(state, dispatch);
+    };
+
   const toggleBlock =
     (type: NodeType | undefined, attrs?: Record<string, unknown>): Command =>
     (state, dispatch) => {
@@ -203,14 +215,82 @@ export function standardPreset(schema: Schema, options: PresetOptions = {}): Pre
       return block(active ? n.paragraph : type, active ? undefined : attrs)(state, dispatch);
     };
 
+  // TipTap's setHorizontalRule: the caret goes into the block after the rule, or a new line
+  // made there when there is none.
   const insertRule: Command = (state, dispatch) => {
     if (!n.horizontalRule) return false;
-    dispatch?.(state.tr.replaceSelectionWith(n.horizontalRule.create()));
+    if (!dispatch) return true;
+    const { selection } = state;
+    const rule = n.horizontalRule.create();
+    const tr =
+      selection instanceof NodeSelection
+        ? state.tr.insert(selection.$to.pos, rule)
+        : state.tr.replaceSelectionWith(rule);
+    // Right after what went in, as TipTap's insertContent leaves the selection.
+    let end = tr.doc.content.size;
+    tr.steps[tr.steps.length - 1]!.getMap().forEach((_from, _to, _newFrom, newTo) => (end = newTo));
+    const { $to } = Selection.near(tr.doc.resolve(end), -1);
+    const after = $to.nodeAfter;
+    if (after?.isTextblock) tr.setSelection(TextSelection.create(tr.doc, $to.pos + 1));
+    else if (after?.isBlock) tr.setSelection(NodeSelection.create(tr.doc, $to.pos));
+    else if (after) tr.setSelection(TextSelection.create(tr.doc, $to.pos));
+    else {
+      const end = $to.end();
+      const line = $to.parent.type.contentMatch.defaultType?.create();
+      if (line) tr.insert(end, line).setSelection(TextSelection.create(tr.doc, end + 1));
+    }
+    dispatch(tr);
     return true;
   };
 
+  // TipTap's insertTable: a header row when asked, and the caret in the first cell.
+  const insertTable =
+    (args: unknown): Command =>
+    (state, dispatch) => {
+      const given = (args ?? {}) as Record<string, unknown>;
+      const count = (value: unknown, fallback: number) =>
+        Number.isInteger(value) && (value as number) > 0 ? (value as number) : fallback;
+      const rows = count(given.rows, 3);
+      const columns = count(given.columns ?? given.cols, 3);
+      const header = (given.header ?? given.withHeaderRow) !== false;
+      const { table, tableRow, tableCell, tableHeader } = n;
+      if (!table || !tableRow || !tableCell) return false;
+      const line = (type: NodeType) =>
+        tableRow.createChecked(
+          null,
+          Array.from({ length: columns }, () => type.createAndFill()!),
+        );
+      const lines = Array.from({ length: rows }, (_, index) =>
+        line(header && index === 0 && tableHeader ? tableHeader : tableCell),
+      );
+      if (dispatch) {
+        const offset = state.selection.from + 1;
+        const tr = state.tr.replaceSelectionWith(table.createChecked(null, lines));
+        dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(offset))));
+      }
+      return true;
+    };
+
+  const insertImage =
+    (args: unknown): Command =>
+    (state, dispatch) => {
+      const { src, alt, title } = (args ?? {}) as Record<string, unknown>;
+      if (!n.image || typeof src !== "string" || !src) return false;
+      const image = n.image.create({
+        src,
+        alt: typeof alt === "string" ? alt : null,
+        title: typeof title === "string" ? title : null,
+      });
+      dispatch?.(state.tr.replaceSelectionWith(image));
+      return true;
+    };
+
   const sink = first(...items.map((item) => sinkListItem(item)));
   const raise = first(...items.map((item) => liftListItem(item)));
+  const language = (args: unknown) => {
+    const value = (args as { language?: unknown } | undefined)?.language;
+    return typeof value === "string" ? { language: value } : undefined;
+  };
   const level = (args: unknown) => {
     const value = Number((args as { level?: unknown } | undefined)?.level ?? 1);
     return { level: Math.min(6, Math.max(1, Math.trunc(value) || 1)) };
@@ -238,6 +318,12 @@ export function standardPreset(schema: Schema, options: PresetOptions = {}): Pre
     paragraph: () => block(n.paragraph),
     heading: (args) => toggleBlock(n.heading, level(args)),
     codeBlock: () => toggleBlock(n.codeBlock),
+    // The `/` menu's: these set the block type, where the keys toggle it.
+    setParagraph: () => setNode(n.paragraph),
+    setHeading: (args) => setNode(n.heading, level(args)),
+    setCodeBlock: (args) => setNode(n.codeBlock, language(args)),
+    insertTable,
+    insertImage,
     bulletList: () => toggleList(n.bulletList, n.listItem),
     orderedList: () => toggleList(n.orderedList, n.listItem),
     taskList: () => toggleList(n.taskList, n.taskItem),

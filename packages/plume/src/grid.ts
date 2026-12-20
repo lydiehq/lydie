@@ -3,11 +3,11 @@
 // without what needs a DOM. Table nodes go by `tableRole` (prosemirror-tables' schemas) or by
 // TipTap's names.
 import { Fragment, Slice } from "prosemirror-model";
-import type { Node as PMNode, NodeType, ResolvedPos } from "prosemirror-model";
+import type { Node as PMNode, NodeType, ResolvedPos, Schema } from "prosemirror-model";
 import { Selection, SelectionRange, TextSelection } from "prosemirror-state";
 import type { Command, EditorState, Transaction } from "prosemirror-state";
 import type { Mappable } from "prosemirror-transform";
-import { canSplit } from "prosemirror-transform";
+import { canSplit, Transform } from "prosemirror-transform";
 
 import type { BlockDefinition } from "./define";
 import type { Preset } from "./session";
@@ -455,6 +455,217 @@ export const shiftArrowInTable =
     return true;
   };
 
+// Pasting cells, as prosemirror-tables' handlePaste: cells copied from a table go into the
+// table cell by cell from the caret's cell, growing it where they reach past its edge; into
+// selected cells they are repeated or cut to fill them, and anything else pasted there goes
+// into each of them. Spans are left out: Markdown tables have none.
+type Cells = { width: number; height: number; rows: Fragment[] };
+
+function typesOf(schema: Schema) {
+  const all = Object.values(schema.nodes);
+  const find = (role: string, name: string) =>
+    all.find((type) => type.spec.tableRole === role) ?? schema.nodes[name];
+  return {
+    row: find("row", "tableRow"),
+    cell: find("cell", "tableCell"),
+    header: find("header_cell", "tableHeader"),
+  };
+}
+
+function fitSlice(type: NodeType, slice: Slice): PMNode {
+  const node = type.createAndFill()!;
+  return new Transform(node).replace(0, node.content.size, slice).doc;
+}
+
+export function pastedCells(slice: Slice): Cells | null {
+  if (slice.size === 0) return null;
+  let { content, openStart, openEnd } = slice;
+  while (
+    content.childCount === 1 &&
+    ((openStart > 0 && openEnd > 0) || isTable(content.child(0)))
+  ) {
+    openStart--;
+    openEnd--;
+    content = content.child(0).content;
+  }
+  const first = content.child(0);
+  const { row } = typesOf(first.type.schema);
+  if (!row) return null;
+  const rows: Fragment[] = [];
+  if (isRow(first)) {
+    for (let index = 0; index < content.childCount; index++) {
+      let cells = content.child(index).content;
+      const left = index ? 0 : Math.max(0, openStart - 1);
+      const right = index < content.childCount - 1 ? 0 : Math.max(0, openEnd - 1);
+      if (left || right) cells = fitSlice(row, new Slice(cells, left, right)).content;
+      rows.push(cells);
+    }
+  } else if (isCell(first)) {
+    rows.push(
+      openStart || openEnd
+        ? fitSlice(row, new Slice(content, openStart, openEnd)).content
+        : content,
+    );
+  } else return null;
+  // Short rows take empty cells, so the cells make a rectangle.
+  const widths = rows.map((cells) => {
+    let width = 0;
+    cells.forEach((cell) => (width += span(cell, "colspan")));
+    return width;
+  });
+  const width = Math.max(...widths);
+  const { cell } = typesOf(first.type.schema);
+  const empty = cell?.createAndFill();
+  rows.forEach((cells, index) => {
+    if (widths[index]! < width && empty) {
+      rows[index] = cells.append(
+        Fragment.from(Array.from({ length: width - widths[index]! }, () => empty)),
+      );
+    }
+  });
+  return { width, height: rows.length, rows };
+}
+
+// The cells repeated or cut to fill `width` by `height`.
+function clipCells({ width, height, rows }: Cells, newWidth: number, newHeight: number): Cells {
+  if (width !== newWidth) {
+    rows = rows.map((cells) => {
+      const out: PMNode[] = [];
+      for (let column = 0, index = 0; column < newWidth; index++) {
+        const cell = cells.child(index % cells.childCount);
+        out.push(cell);
+        column += span(cell, "colspan");
+      }
+      return Fragment.from(out);
+    });
+    width = newWidth;
+  }
+  if (height !== newHeight) {
+    rows = Array.from({ length: newHeight }, (_, row) => rows[row % height]!);
+    height = newHeight;
+  }
+  return { width, height, rows };
+}
+
+// prosemirror-tables' TableMap.positionAt: where the cell at `row`, `column` starts, or the end
+// of the row when it has none there.
+function positionAt(table: PMNode, row: number, column: number): number {
+  const grid = gridOf(table);
+  let rowStart = 0;
+  for (let index = 0; index < row; index++) rowStart += table.child(index).nodeSize;
+  const rowEnd = rowStart + table.child(row).nodeSize;
+  let at = column + row * grid.width;
+  const rowEndIndex = (row + 1) * grid.width;
+  while (at < rowEndIndex && grid.map[at]! < rowStart) at++;
+  return at === rowEndIndex ? rowEnd - 1 : grid.map[at]!;
+}
+
+// prosemirror-tables' growTable: empty columns and rows until the table is `width` by `height`.
+function growTable(tr: Transaction, tablePos: number, width: number, height: number) {
+  const table = tr.doc.nodeAt(tablePos)!;
+  const grid = gridOf(table);
+  const { cell, header, row } = typesOf(table.type.schema);
+  if (!cell || !row) return;
+  const emptyCell = () => cell.createAndFill()!;
+  const emptyHeader = () => (header ?? cell).createAndFill()!;
+  if (width > grid.width) {
+    let rowEnd = tablePos + 1;
+    const inserts: [number, PMNode[]][] = [];
+    for (let index = 0; index < grid.height; index++) {
+      const line = table.child(index);
+      rowEnd += line.nodeSize;
+      const last = line.lastChild;
+      const add = last === null || !isHeaderCell(last) ? emptyCell : emptyHeader;
+      inserts.push([rowEnd - 1, Array.from({ length: width - grid.width }, add)]);
+    }
+    for (const [at, cells] of inserts.reverse()) tr.insert(at, cells);
+  }
+  if (height > grid.height) {
+    const grown = tr.doc.nodeAt(tablePos)!;
+    const last = (grid.height - 1) * grid.width;
+    const cells = Array.from({ length: Math.max(grid.width, width) }, (_, index) => {
+      const above = index < grid.width ? grown.nodeAt(grid.map[last + index]!) : null;
+      return above && isHeaderCell(above) ? emptyHeader() : emptyCell();
+    });
+    const rows = Array.from({ length: height - grid.height }, () => row.create(null, cells));
+    tr.insert(tablePos + grown.nodeSize - 1, rows);
+  }
+}
+
+function insertCells(
+  state: EditorState,
+  tablePos: number,
+  at: { top: number; left: number },
+  cells: Cells,
+): Transaction {
+  const { top, left } = at;
+  const right = left + cells.width;
+  const bottom = top + cells.height;
+  const tr = state.tr;
+  growTable(tr, tablePos, right, bottom);
+  const table = tr.doc.nodeAt(tablePos)!;
+  const start = tablePos + 1;
+  const replaced = tr.mapping.maps.length;
+  for (let row = top; row < bottom; row++) {
+    const mapping = tr.mapping.slice(replaced);
+    const from = mapping.map(start + positionAt(table, row, left));
+    const to = mapping.map(start + positionAt(table, row, right));
+    tr.replace(from, to, new Slice(cells.rows[row - top]!, 0, 0));
+  }
+  const after = tr.doc.nodeAt(tablePos)!;
+  tr.setSelection(
+    new CellSelection(
+      tr.doc.resolve(start + positionAt(after, top, left)),
+      tr.doc.resolve(start + positionAt(after, bottom - 1, right - 1)),
+    ),
+  );
+  return tr;
+}
+
+// The grid's paste: null where it leaves the paste to the preset.
+export function pasteIntoTable(
+  state: EditorState,
+  clip: { text: string | null; fragment: Slice | null },
+): Transaction | null {
+  const { selection, schema } = state;
+  const $cell = selectionCell(state);
+  if (!$cell) return null;
+  let slice = clip.fragment;
+  if (!slice && clip.text && schema.nodes.paragraph) {
+    const line = clip.text.replace(/\r\n?|\n/g, " ");
+    slice = new Slice(Fragment.from(schema.nodes.paragraph.create(null, schema.text(line))), 1, 1);
+  }
+  if (!slice) return null;
+  let cells = pastedCells(slice);
+  const tablePos = $cell.before(-1);
+  const table = $cell.node(-1);
+  const grid = gridOf(table);
+  if (selection instanceof CellSelection) {
+    const { cell } = typesOf(schema);
+    if (!cells && cell) {
+      try {
+        cells = { width: 1, height: 1, rows: [Fragment.from(fitSlice(cell, slice))] };
+      } catch {
+        return null;
+      }
+    }
+    if (!cells) return null;
+    const start = selection.$anchorCell.start(-1);
+    const a = rectOf(grid, selection.$anchorCell.pos - start);
+    const h = rectOf(grid, selection.$headCell.pos - start);
+    const left = Math.min(a.left, h.left);
+    const top = Math.min(a.top, h.top);
+    const clipped = clipCells(
+      cells,
+      Math.max(a.right, h.right) - left,
+      Math.max(a.bottom, h.bottom) - top,
+    );
+    return insertCells(state, tablePos, { top, left }, clipped);
+  }
+  if (!cells) return null;
+  return insertCells(state, tablePos, rectOf(grid, $cell.pos - $cell.start(-1)), cells);
+}
+
 const alignOf = (cell: PMNode): "left" | "center" | "right" | null => {
   const align = cell.attrs.align;
   return align === "left" || align === "center" || align === "right" ? align : null;
@@ -533,5 +744,11 @@ export function gridTables(preset: Preset): Preset {
   before("Shift-ArrowDown", shiftArrowInTable("vert", 1));
   before("Shift-ArrowLeft", shiftArrowInTable("horiz", -1));
   before("Shift-ArrowRight", shiftArrowInTable("horiz", 1));
-  return { ...preset, definitions: { ...preset.definitions, blocks }, keymap };
+  const paste = preset.paste;
+  return {
+    ...preset,
+    definitions: { ...preset.definitions, blocks },
+    keymap,
+    paste: (state, clip) => pasteIntoTable(state, clip) ?? paste?.(state, clip) ?? null,
+  };
 }

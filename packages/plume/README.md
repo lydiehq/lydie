@@ -76,7 +76,10 @@ An app with its own schema builds its own bundle and passes `{ schema, preset }`
 ## What exists
 
 - The engine, with Lydie's preset: what the web editor does with keys, Markdown shortcuts, lists,
-  toggles, callouts, block selection and tables, whether a table is one object or a grid of cells.
+  toggles, callouts, block selection, the `/` menu's commands and tables, whether a table is one
+  object or a grid of cells (with cells copied and pasted as the web's tables do).
+- `Session.changes()`: the top-level blocks that changed since the host last asked, so a host
+  saves only those (`@lydie/markdown`'s `saveChanges` takes them).
 - `@lydie/plume-web`: the same preset inside `prosemirror-view`, so the web and the phone behave
   the same.
 - `@lydie/plume-yjs`: collaboration, a Yjs binding in y-prosemirror's layout.
@@ -87,8 +90,11 @@ An app with its own schema builds its own bundle and passes `{ schema, preset }`
 ## What does not exist yet
 
 - Finished adapters. iOS and Rune are proofs and Android has none. Neither proof draws tables as
-  grids yet.
-- Opening a document lazily: a long document is built whole when it opens.
+  grids yet, and the bundle for native hosts does not include the HTML reader.
+- Opening a long document in steps. It is parsed and built whole before anything shows: on a
+  phone without a JIT that is most of the time to open it.
+- Saving in time proportional to the change alone. With `changes()` a save no longer converts
+  every block, but it still passes over every top-level block once.
 - A repository of its own. Plume lives in Lydie's for now and goes by Lydie's preset where a
   choice had to be made.
 
