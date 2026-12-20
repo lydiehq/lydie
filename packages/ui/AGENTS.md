@@ -87,7 +87,9 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   `indicator="switch"` shows a checkable item's state as a switch at the end instead of a check;
   Menu `popoverClassName`; MenuSection `description`, a muted line under its title), Modal (motion: backdrop fades 150 ms, dialog
   scales from 95 % over 200 ms on `ease-out-strong`, both ways, via react-aria's isEntering/isExiting;
-  `@starting-style` does not work inside react-aria's overlay), NumberField, PickerDialog (modal search over a
+  `@starting-style` does not work inside react-aria's overlay; a modal still closing 1 s after it
+  was closed is unmounted, since React Aria waits forever on an exit transition that was
+  cancelled, and its invisible backdrop would take every click), NumberField, PickerDialog (modal search over a
   list: the command palette and quick switcher; ARIA combobox; items may carry an `icon` and
   `breadcrumbs`; `height="fixed"` keeps the list one height while typing; `onHighlight(item)` when the item
   Enter would choose changes, which the palette and quick switcher use to fetch a page ahead;
