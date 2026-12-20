@@ -1,4 +1,5 @@
-import type { FormatState, Preset } from "@lydie/plume";
+import { formatState } from "@lydie/plume";
+import type { FormatState, Preset, Request } from "@lydie/plume";
 import { history } from "prosemirror-history";
 import type { Node as PMNode, Schema } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
@@ -6,7 +7,6 @@ import type { Plugin } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 import type { DirectEditorProps } from "prosemirror-view";
 
-import { formatState } from "./mirror";
 import { isMac, plumePlugins, runCommand } from "./plugins";
 import { plainViews } from "./views";
 
@@ -19,6 +19,7 @@ export type EditorConfig = {
   plugins?: Plugin[];
   history?: boolean;
   mac?: boolean;
+  onRequest?: (request: Request, view: EditorView) => void;
   // Over plain ones for the node types the schema gives no toDOM.
   nodeViews?: DirectEditorProps["nodeViews"];
   // Anything else prosemirror-view takes, e.g. dispatchTransaction or editable.
@@ -43,7 +44,7 @@ export function createEditor(element: HTMLElement, config: EditorConfig): Editor
   const state = EditorState.create({
     doc,
     plugins: [
-      ...plumePlugins(preset, { mac: config.mac ?? isMac() }),
+      ...plumePlugins(preset, { mac: config.mac ?? isMac(), onRequest: config.onRequest }),
       ...(config.history === false ? [] : [history()]),
       ...(config.plugins ?? []),
     ],

@@ -13,8 +13,10 @@ import {
   codeBlockBackspace,
   codeBlockExit,
   duplicateBlock,
+  editLink,
   indent,
   listBackspace,
+  listDelete,
   moveBlock,
   outdent,
   selectBlockText,
@@ -23,6 +25,8 @@ import {
   turnIntoCommand,
   turnIntoText,
 } from "./lydie/keys";
+import { lydiePaste } from "./lydie/paste";
+import { caretOutOfFolds, trailingParagraph } from "./lydie/plugins";
 import { lydieInputRules, parseWikiLink } from "./lydie/rules";
 import {
   backspaceAfterCallout,
@@ -32,6 +36,7 @@ import {
   indentIntoToggle,
   isClosed,
   isFoldable,
+  isToggle,
   outdentFromToggle,
   toggleBackspace,
   toggleEnter,
@@ -39,6 +44,7 @@ import {
 import { TURN_INTO_TYPES } from "./lydie/turn-into";
 import type { TurnIntoType } from "./lydie/turn-into";
 import { standardPreset } from "./preset";
+import type { PresetOptions } from "./preset";
 import type { CommandFactory, Preset } from "./session";
 
 const FILLS = { note: "info", tip: "success", warning: "warning", danger: "danger" } as const;
@@ -62,8 +68,8 @@ const argsOf = (args: unknown) => (args ?? {}) as Record<string, unknown>;
 
 // Lydie's own nodes and the web editor's behaviour on top of the standard ones, by name: it works
 // with any schema that has them. It moves out with the first adapter that is not Lydie's.
-export function lydiePreset(schema: Schema): Preset {
-  const preset = standardPreset(schema);
+export function lydiePreset(schema: Schema, options: PresetOptions = {}): Preset {
+  const preset = standardPreset(schema, options);
   const n = schema.nodes;
   const standardKeys = preset.keymap ?? {};
   const standardCommands = preset.commands ?? {};
@@ -134,6 +140,7 @@ export function lydiePreset(schema: Schema): Preset {
     duplicateBlock: () => duplicateBlock,
     moveBlock: (args) => moveBlock(argsOf(args).direction === "down" ? "down" : "up"),
     activateBlock: () => activateBlock,
+    editLink: () => editLink,
     callout: (args) => {
       const { kind, title, fold } = argsOf(args);
       return toggleCallout({
@@ -210,12 +217,13 @@ export function lydiePreset(schema: Schema): Preset {
       clearFirstBlock,
       standardKeys.Backspace,
     ),
-    Delete: first(command(deleteAtCalloutEdge), standardKeys.Delete),
+    Delete: first(command(deleteAtCalloutEdge), listDelete(schema), standardKeys.Delete),
     Tab: first(toggleIndent, indent),
     "Shift-Tab": first(toggleOutdent, outdent, liftItems),
     ArrowDown: codeBlockArrowDown,
     ArrowUp: codeBlockArrowUp,
     "Mod-Enter": activateBlock,
+    "Mod-k": editLink,
     "Mod-d": duplicateBlock,
     "Mod-Shift-ArrowUp": moveBlock("up"),
     "Mod-Shift-ArrowDown": moveBlock("down"),
@@ -224,9 +232,8 @@ export function lydiePreset(schema: Schema): Preset {
   };
   for (const [digit, bound] of Object.entries(digits)) {
     keymap[`Mod-Alt-${digit}`] = bound;
-    // Notion's Ctrl+Shift digits off macOS. The preset does not know the platform, so these are
-    // bound on Apple keyboards too, where the web leaves Ctrl-Shift alone.
-    if (Number(digit) <= 6) keymap[`Ctrl-Shift-${digit}`] = bound;
+    // Notion's Ctrl+Shift digits off macOS; on a Mac the web leaves Ctrl-Shift alone.
+    if (!options.mac && Number(digit) <= 6) keymap[`Ctrl-Shift-${digit}`] = bound;
   }
 
   return {
@@ -241,6 +248,9 @@ export function lydiePreset(schema: Schema): Preset {
             fill: FILLS[node.attrs.kind as keyof typeof FILLS] ?? "neutral",
             ...(node.attrs.title ? { title: String(node.attrs.title) } : {}),
           }),
+          // A closed callout shows nothing of its content, a closed toggle its line.
+          folded: isClosed,
+          shownWhenFolded: (node) => (isToggle(node) ? 1 : 0),
           on: {
             toggle:
               ({ node, pos }) =>
@@ -252,6 +262,14 @@ export function lydiePreset(schema: Schema): Preset {
                     "fold",
                     foldValue(isClosed(node), node.attrs.fold),
                   ),
+                );
+                return true;
+              },
+            unfold:
+              ({ node, pos }) =>
+              (state, dispatch) => {
+                dispatch?.(
+                  state.tr.setNodeAttribute(pos, "fold", foldValue(true, node.attrs.fold)),
                 );
                 return true;
               },
@@ -310,5 +328,7 @@ export function lydiePreset(schema: Schema): Preset {
     keymap,
     commands,
     inputRules: lydieInputRules(schema),
+    plugins: [trailingParagraph(schema), caretOutOfFolds()].filter((plugin) => plugin !== null),
+    paste: lydiePaste,
   };
 }

@@ -16,10 +16,10 @@ import {
   wrapIn,
 } from "prosemirror-commands";
 import { redo, undo } from "prosemirror-history";
-import type { NodeType, Schema } from "prosemirror-model";
+import type { Attrs, MarkType, NodeType, Schema } from "prosemirror-model";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
 import { TextSelection } from "prosemirror-state";
-import type { Command } from "prosemirror-state";
+import type { Command, EditorState } from "prosemirror-state";
 
 import type { BlockDefinition } from "./define";
 import { markRule, textblockTypeRule, wrappingRule } from "./input-rules";
@@ -28,9 +28,27 @@ import type { CommandFactory, Preset } from "./session";
 
 const never: Command = () => false;
 
+// TipTap's deleteCurrentNode, in its Delete: an empty block goes as a whole.
+const deleteCurrentNode: Command = (state, dispatch) => {
+  const { $anchor } = state.selection;
+  const current = $anchor.parent;
+  if (current.content.size > 0) return false;
+  for (let depth = $anchor.depth; depth > 0; depth--) {
+    if ($anchor.node(depth).type !== current.type) continue;
+    dispatch?.(state.tr.delete($anchor.before(depth), $anchor.after(depth)));
+    return true;
+  }
+  return false;
+};
+
+export type PresetOptions = {
+  // Whether keys are an Apple keyboard's: some shortcuts are bound only off one.
+  mac?: boolean;
+};
+
 // Blocks, keys, commands and input rules for the node and mark names TipTap's StarterKit
 // uses. Names the schema lacks are left out.
-export function standardPreset(schema: Schema): Preset {
+export function standardPreset(schema: Schema, _options: PresetOptions = {}): Preset {
   const n = schema.nodes;
   const m = schema.marks;
   const lists = [n.bulletList, n.orderedList, n.taskList].filter((type) => type !== undefined);
@@ -98,9 +116,14 @@ export function standardPreset(schema: Schema): Preset {
 
   const first = (...commands: (Command | false | undefined)[]) =>
     chainCommands(...commands.filter((command): command is Command => !!command));
-  const mark = (name: string): Command => (m[name] ? toggleMark(m[name]) : never);
+  const mark = (name: string): Command => {
+    const type = m[name];
+    return type ? checkedLocally(toggleMark(type), (state) => markApplies(state, type)) : never;
+  };
   const block = (type: NodeType | undefined, attrs?: Record<string, unknown>): Command =>
-    type ? setBlockType(type, attrs) : never;
+    type
+      ? checkedLocally(setBlockType(type, attrs), (state) => blockTypeApplies(state, type, attrs))
+      : never;
 
   const lineBreak: Command = (state, dispatch) => {
     if (!n.hardBreak || state.selection.$from.parent.type.spec.code) return false;
@@ -117,12 +140,13 @@ export function standardPreset(schema: Schema): Preset {
         const node = $from.node(depth);
         if (!lists.includes(node.type)) continue;
         if (node.type === list) return liftListItem(item)(state, dispatch);
+        if (!dispatch) return true;
         const children: ReturnType<NodeType["create"]>[] = [];
         node.forEach((child) => children.push(item.create(null, child.content)));
         const pos = $from.before(depth);
         const tr = state.tr.replaceWith(pos, pos + node.nodeSize, list.create(null, children));
         // The new list has the same shape, so every position inside it still holds.
-        dispatch?.(tr.setSelection(TextSelection.create(tr.doc, anchor, head)));
+        dispatch(tr.setSelection(TextSelection.create(tr.doc, anchor, head)));
         return true;
       }
       return wrapInList(list)(state, dispatch);
@@ -205,7 +229,7 @@ export function standardPreset(schema: Schema): Preset {
     ),
     "Shift-Enter": first(newlineInCode, lineBreak),
     Backspace: first(deleteSelection, joinBackward, selectNodeBackward),
-    Delete: first(deleteSelection, joinForward, selectNodeForward),
+    Delete: first(deleteSelection, deleteCurrentNode, joinForward, selectNodeForward),
     Tab: sink,
     "Shift-Tab": raise,
     "Mod-b": mark("bold"),
@@ -285,4 +309,54 @@ export function standardPreset(schema: Schema): Preset {
 function sameAttrs(attrs: Record<string, unknown>, wanted: Record<string, unknown>) {
   for (const name in wanted) if (attrs[name] !== wanted[name]) return false;
   return true;
+}
+
+// ProseMirror's mark and block-type checks walk the document's top level from the start
+// (`nodesBetween`), and resolve the position before the block afresh. For a selection inside
+// one textblock the answer follows from the selection alone; `check` gives it, or null when it
+// cannot. Running the command is ProseMirror's.
+function checkedLocally(command: Command, check: (state: EditorState) => boolean | null): Command {
+  return (state, dispatch, view) => {
+    if (!dispatch) {
+      const answer = check(state);
+      if (answer !== null) return answer;
+    }
+    return command(state, dispatch, view);
+  };
+}
+
+function inOneTextblock(state: EditorState) {
+  const { $from, $to } = state.selection;
+  return (
+    state.selection.ranges.length === 1 &&
+    $from.depth > 0 &&
+    $from.parent.isTextblock &&
+    $from.sameParent($to)
+  );
+}
+
+// prosemirror-commands' `markApplies`, as `toggleMark` calls it.
+function markApplies(state: EditorState, type: MarkType): boolean | null {
+  const { selection } = state;
+  if (selection.empty && !(selection as TextSelection).$cursor) return false;
+  if (!inOneTextblock(state)) return null;
+  const { $from, $to } = selection;
+  if ($from.parent.type.allowsMarkType(type)) return true;
+  let can = false;
+  $from.parent.nodesBetween($from.parentOffset, $to.parentOffset, (node) => {
+    if (can) return false;
+    can = node.inlineContent && node.type.allowsMarkType(type);
+  });
+  return can;
+}
+
+// prosemirror-commands' `setBlockType` check.
+function blockTypeApplies(state: EditorState, type: NodeType, attrs?: Attrs): boolean | null {
+  if (!inOneTextblock(state)) return null;
+  const { $from } = state.selection;
+  const node = $from.parent;
+  if (node.hasMarkup(type, attrs)) return false;
+  if (node.type === type) return true;
+  const index = $from.index($from.depth - 1);
+  return $from.node($from.depth - 1).canReplaceWith(index, index + 1, type);
 }

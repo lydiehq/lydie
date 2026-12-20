@@ -105,8 +105,8 @@ export function run() {
   measure("typing a character", 4, 500, (index) => {
     session.dispatch(edit(index % 6 === 5 ? " " : "a"));
   });
-  // Not typing: one frame is the budget. Most of it is ProseMirror finding positions, which
-  // is linear in the number of top-level blocks.
+  // Not typing: one frame is the budget. Most of it is ProseMirror rebuilding the top level of
+  // the document, which is linear in the number of top-level blocks.
   measure("Return, then Backspace", 16, 200, (index) => {
     session.dispatch(
       index % 2 ? { type: "delete", direction: "backward", unit: "character" } : { type: "split" },

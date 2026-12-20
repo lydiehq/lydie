@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { parse } from "@lydie/markdown";
 import { Slice } from "prosemirror-model";
 
-import { folding, preset } from "../test/open";
+import { preset } from "../test/open";
 import { OBJECT, TextModel } from "./index";
 
 const FIXTURES = join(import.meta.dir, "../../markdown/fixtures/ofm");
@@ -92,7 +92,7 @@ test("folded content is left out of the blocks, and positions outside it still r
   const doc = parse(
     "before\n\n> [!warning]- Folded\n> Body one\n>\n> - item\n\n> [!toggle]-\n> Line\n>\n> hidden\n\nafter\n",
   ).doc;
-  const model = new TextModel(doc, folding.definitions);
+  const model = new TextModel(doc, preset.definitions);
   expect(
     model.blocks.map((block) => [
       block.type,

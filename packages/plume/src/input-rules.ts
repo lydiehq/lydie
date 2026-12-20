@@ -1,6 +1,6 @@
 import type { Attrs, MarkType, Node as PMNode, NodeType } from "prosemirror-model";
-import type { EditorState, Transaction } from "prosemirror-state";
-import { canJoin, findWrapping } from "prosemirror-transform";
+import type { EditorState, Selection, Transaction } from "prosemirror-state";
+import { canJoin, findWrapping, StepMap } from "prosemirror-transform";
 
 // Unlike prosemirror-inputrules, a rule runs after the text is in the document: `start` to
 // `end` is the matched text. The native view has already shown it.
@@ -19,6 +19,10 @@ type AttrsOf = Attrs | null | ((match: RegExpExecArray) => Attrs | null);
 const attrsOf = (attrs: AttrsOf | undefined, match: RegExpExecArray) =>
   typeof attrs === "function" ? attrs(match) : (attrs ?? null);
 
+// The meta every rule's transaction carries, under the name TipTap's rules use, so its
+// Collaboration extension and Plume's Yjs binding start a new undo step for it.
+export const INPUT_RULE = "inputRule";
+
 export function runInputRules(state: EditorState, rules: readonly InputRule[]): Transaction | null {
   const { selection } = state;
   if (!selection.empty) return null;
@@ -34,9 +38,26 @@ export function runInputRules(state: EditorState, rules: readonly InputRule[]): 
     const match = rule.match.exec(before);
     if (!match) continue;
     const tr = rule.handler(state, match, $cursor.pos - match[0].length, $cursor.pos);
-    if (tr) return tr;
+    if (tr) return tr.setMeta(INPUT_RULE, true);
   }
   return null;
+}
+
+// The transaction a rule made, and the selection before it.
+export type AppliedRule = { tr: Transaction; selection: Selection };
+
+// Backspace right after an input rule takes the rule back and leaves what was typed, as
+// prosemirror-inputrules' undoInputRule does. The typed text is still in the document before
+// the rule, so inverting the rule's steps is enough.
+export function undoInputRule(
+  state: EditorState,
+  { tr: rule, selection }: AppliedRule,
+): Transaction {
+  const tr = state.tr;
+  for (let index = rule.steps.length - 1; index >= 0; index--) {
+    tr.step(rule.steps[index]!.invert(rule.docs[index]!));
+  }
+  return tr.setSelection(selection.map(tr.doc, StepMap.empty));
 }
 
 export function textblockTypeRule(match: RegExp, type: NodeType, attrs?: AttrsOf): InputRule {

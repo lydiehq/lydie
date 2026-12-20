@@ -30,7 +30,7 @@ export function createHost(own?: { schema: Schema; preset: Preset }) {
     open(config: string): string {
       const { schema: spec, doc, mac } = JSON.parse(config) as HostConfig;
       const schema = spec ? new Schema(spec) : (own?.schema ?? standardSchema);
-      const preset = !spec && own ? own.preset : standardPreset(schema);
+      const preset = !spec && own ? own.preset : standardPreset(schema, { mac });
       const session = new Session({
         ...preset,
         schema,

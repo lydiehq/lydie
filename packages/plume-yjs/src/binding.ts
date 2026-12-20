@@ -1,5 +1,5 @@
-import { Session } from "@lydie/plume";
-import type { CommandFactory, SessionConfig } from "@lydie/plume";
+import { INPUT_RULE, Session } from "@lydie/plume";
+import type { CommandFactory, DecorationSpec, SessionConfig, UndoState } from "@lydie/plume";
 import { Fragment } from "prosemirror-model";
 import type { Node as PMNode, Schema } from "prosemirror-model";
 import { Plugin, PluginKey } from "prosemirror-state";
@@ -26,9 +26,11 @@ export type AwarenessLike = {
   getLocalState(): Record<string, unknown> | null;
   setLocalState(state: Record<string, unknown> | null): void;
   setLocalStateField(field: string, value: unknown): void;
-  on(event: "change", listener: () => void): void;
-  off(event: "change", listener: () => void): void;
+  on(event: "change", listener: (changes: AwarenessChanges) => void): void;
+  off(event: "change", listener: (changes: AwarenessChanges) => void): void;
 };
+
+type AwarenessChanges = { added: number[]; updated: number[]; removed: number[] };
 
 export type CaretUser = { name?: string; color?: string; [key: string]: unknown };
 
@@ -72,6 +74,8 @@ export class YBinding {
   readonly plugin: Plugin;
   readonly commands: { undo: CommandFactory; redo: CommandFactory };
   readonly keymap: Record<string, Command>;
+  // For `SessionConfig.undo`: the session runs without prosemirror-history.
+  readonly undo: UndoState;
 
   private session: Session | null = null;
   // The state a transaction is producing, before the session holds it.
@@ -86,6 +90,7 @@ export class YBinding {
   private published: CursorJSON | null = null;
   private publishedEntry: unknown = null;
   private caretListeners = new Set<() => void>();
+  private detach: (() => void)[] = [];
   private readonly awareness: AwarenessLike | undefined;
   private readonly user: CaretUser | undefined;
 
@@ -140,6 +145,10 @@ export class YBinding {
       "Mod-Shift-z": history("redo"),
       "Mod-y": history("redo"),
     };
+    this.undo = {
+      canUndo: () => this.undoManager.undoStack.length > 0,
+      canRedo: () => this.undoManager.redoStack.length > 0,
+    };
   }
 
   // The document the fragment holds now, for the session's `doc`. Unchanged blocks of later
@@ -157,20 +166,46 @@ export class YBinding {
     this.doc.on("afterAllTransactions", this.afterAllTransactions);
     this.type.observeDeep(this.typeChanged);
     if (this.awareness) {
-      this.awareness.on("change", this.notifyCarets);
+      this.awareness.on("change", this.awarenessChanged);
       if (this.user) this.awareness.setLocalStateField("user", this.user);
     }
     if (session.state.doc !== this.initial) this.rerender(session);
+    // Presence once per intent, and after changes from elsewhere, as y-prosemirror's cursor
+    // plugin does once per view update.
+    const publish = () => this.publish(session.state);
+    this.detach.push(session.afterDispatch(publish), session.subscribe(publish));
     this.publish(session.state);
+  }
+
+  // Draws the other people's carets and selections in the session as the decoration group
+  // "presence": a "caret" at each head, and a "selection" over each range, with the person in
+  // `attrs` (`clientId`, `name`, `color`).
+  showCarets(): () => void {
+    let shown: DecorationSpec[] = [];
+    const show = () => {
+      const session = this.session;
+      if (!session) return;
+      const specs = caretDecorations(this.carets());
+      if (sameSpecs(specs, shown)) return;
+      shown = specs;
+      session.setDecorations("presence", specs);
+    };
+    show();
+    const stop = this.onCarets(show);
+    return () => {
+      stop();
+      if (shown.length) this.session?.setDecorations("presence", []);
+    };
   }
 
   destroy() {
     if (!this.session) return;
+    for (const detach of this.detach.splice(0)) detach();
     this.type.unobserveDeep(this.typeChanged);
     this.doc.off("beforeAllTransactions", this.beforeAllTransactions);
     this.doc.off("afterAllTransactions", this.afterAllTransactions);
     if (this.awareness) {
-      this.awareness.off("change", this.notifyCarets);
+      this.awareness.off("change", this.awarenessChanged);
       this.release();
     }
     this.undoManager.destroy();
@@ -210,6 +245,14 @@ export class YBinding {
     this.caretListeners.add(listener);
     return () => this.caretListeners.delete(listener);
   }
+
+  // Publishing this person's own selection changes nothing `carets()` lists.
+  private awarenessChanged = ({ added, updated, removed }: AwarenessChanges) => {
+    const own = this.awareness?.clientID;
+    const changed = [...added, ...updated, ...removed];
+    if (changed.length && changed.every((id) => id === own)) return;
+    this.notifyCarets();
+  };
 
   private notifyCarets = () => {
     for (const listener of this.caretListeners) listener();
@@ -265,10 +308,11 @@ export class YBinding {
     this.pending = newState;
     try {
       if (tr.docChanged && !tr.getMeta(bindingKey)) {
+        // An input rule is its own undo step, as TipTap's Collaboration extension makes it.
+        if (tr.getMeta(INPUT_RULE)) this.undoManager.stopCapturing();
         this.previousSelection = this.startsUndoStep() ? this.relativeSelection(oldState) : null;
         this.write(tr, newState);
       }
-      this.publish(newState);
     } finally {
       this.pending = null;
     }
@@ -437,24 +481,53 @@ function sameSelection(a: CursorJSON, b: CursorJSON) {
   );
 }
 
-export type CollaborativeSessionConfig = Omit<SessionConfig, "doc" | "history">;
+function caretDecorations(carets: readonly RemoteCaret[]): DecorationSpec[] {
+  const specs: DecorationSpec[] = [];
+  for (const { clientId, user, anchor, head } of carets) {
+    const attrs = { clientId, name: user.name, color: user.color };
+    if (anchor !== head) {
+      specs.push({
+        id: `${clientId}:selection`,
+        type: "selection",
+        from: Math.min(anchor, head),
+        to: Math.max(anchor, head),
+        attrs,
+      });
+    }
+    specs.push({ id: String(clientId), type: "caret", from: head, to: head, attrs });
+  }
+  return specs;
+}
+
+function sameSpecs(a: readonly DecorationSpec[], b: readonly DecorationSpec[]) {
+  return a.length === b.length && JSON.stringify(a) === JSON.stringify(b);
+}
+
+export type CollaborativeSessionConfig = Omit<SessionConfig, "doc" | "history" | "undo">;
+
+export type CollaborateOptions = BindingOptions & {
+  // Draw the other people's carets in the session (`YBinding.showCarets`).
+  carets?: boolean;
+};
 
 // A session over the fragment: its document, the binding's plugin, and undo and redo from the
 // Y.UndoManager in place of prosemirror-history.
 export function collaborate(
   config: CollaborativeSessionConfig,
   fragment: Y.XmlFragment,
-  options?: BindingOptions,
+  options: CollaborateOptions = {},
 ) {
   const binding = new YBinding(fragment, options);
   const session = new Session({
     ...config,
     doc: binding.initialDoc(config.schema),
     history: false,
+    undo: binding.undo,
     plugins: [...(config.plugins ?? []), binding.plugin],
     commands: { ...config.commands, ...binding.commands },
     keymap: { ...config.keymap, ...binding.keymap },
   });
   binding.attach(session);
+  if (options.carets) binding.showCarets();
   return { session, binding };
 }

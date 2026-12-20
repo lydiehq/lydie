@@ -25,6 +25,17 @@ never TipTap. `@lydie/markdown` is for tests: Lydie's schema and fixture documen
   shows it: the "no JIT" column is the one that counts. Its "host" lines split opening a document
   into its parts; building blocks avoids spreads, closures and `for...of`, which cost the most
   without a JIT.
+- ProseMirror walks a fragment's children from the first to find a position
+  (`Fragment.findIndex`) and to match content (`ContentMatch.matchFragment`, behind every
+  `canReplace`). `src/fast-index.ts` replaces both walks for fragments with many children with a
+  chunked table and a memo, derived from the previous fragment when typing replaces one child. It
+  patches ProseMirror's prototypes once, from the `Session` constructor; it answers exactly what
+  the originals answer (`fast-index.test.ts` compares them), and removing it is one call.
+- `Update.format.can` is computed again only when the selection's context changes (`Availability`
+  in `format.ts`: the types and attributes of the nodes around it and their neighbours, edges,
+  stored marks, undo). A tracked command must not depend on the caret's offset inside a block. A
+  preset's mark and block-type checks answer from the selection (`checkedLocally` in
+  `preset.ts`), since ProseMirror's walk the top level from the start.
 - Decorations change only the blocks they are on: a block whose pieces changed gets an `update`
   without `text`, the rest keep their objects. Only decorations in the part of the document an
   update touched are cut again (`Decorations.sync`).
@@ -40,10 +51,23 @@ never TipTap. `@lydie/markdown` is for tests: Lydie's schema and fixture documen
 ## Public API (`src/index.ts`)
 
 - `createHost()`, `standardSchema`: see "Hosts in another language".
-- `new Session({ schema, doc?, ...preset, plugins?, history?, mac? })`: one document being edited.
+- `new Session({ schema, doc?, ...preset, plugins?, history?, undo?, mac? })`: one document being
+  edited. `undo` says whether there is something to undo and redo when `history` is false (a
+  Yjs binding's undo manager).
   - `snapshot()`: the blocks, selection and format a view starts from.
-  - `dispatch(intent)`: what the person did, answered with an `Update` (patches, selection, format).
-  - `transact(tr)`: a change from elsewhere; subscribers (`subscribe`) get its `Update`.
+  - `dispatch(intent)`: what the person did, answered with an `Update` (patches, selection, format,
+    requests). A `command` intent with `block` (a block's or container's key) runs as if the
+    selection were on that block, and leaves the selection where it was ("turn into" from a
+    block's menu).
+  - `Update.requests`: what commands ask of the host, which only the app can do: `{ type:
+"openLink", node, attrs }` (Mod-Enter on a wiki link) and `{ type: "host", name, payload }`
+    ("editLink" from Mod-k, with the link's `href`). A command makes one with `request(tr, ...)`
+    (the transaction meta `REQUEST`); the host JSON carries them in each Update.
+  - `transact(tr)`: a change from elsewhere; subscribers (`subscribe`) get its `Update`. During
+    a dispatch (from a plugin or an `afterDispatch` listener) it and `setDecorations` send
+    nothing: their change arrives in that dispatch's `Update`.
+  - `afterDispatch(listener)`: once per intent, after all its transactions, before its `Update`
+    is made (a binding publishes presence here).
   - `copy(range?)`, `can(name, args?)`, `state` (the ProseMirror `EditorState`), `blocks`.
   - `setDecorations(group, decorations)`: replaces one named group ("find", "threads",
     "presence") of ranges that are not in the document, given in ProseMirror positions
@@ -58,17 +82,39 @@ never TipTap. `@lydie/markdown` is for tests: Lydie's schema and fixture documen
   container's `on.unfold`). Positions inside the hidden content map to the fold block; a
   selection on it selects the container. Unfolding is a transaction like any other: the fold
   block is spliced out and the hidden blocks in.
-- `standardPreset(schema)`: block definitions, keymap, commands, input rules.
+- `standardPreset(schema, { mac? })`, `lydiePreset(schema, { mac? })`: block definitions, keymap,
+  commands, input rules, and for Lydie `plugins` and `paste`. `mac` leaves out shortcuts the
+  web binds only off Apple keyboards (Notion's Ctrl-Shift digits). A `Preset` may hold
+  `plugins` (appendTransaction rules; a session's own `plugins` replace them when spread over the
+  preset, so list both, as `collaborate` does) and `paste(state, { text, fragment })`, tried
+  before the default paste (`fragment` a `Slice` or null).
+- Lydie's preset beyond keys, as the web editor has it: the document ends in an empty paragraph
+  (TipTap's TrailingNode), a caret in a closed toggle's hidden blocks goes to the end of its
+  line, closed callouts fold (`"-"` and `"closed"` alike; a toggle shows its line), a heading
+  pasted into a list item's, to-do's, quote's or toggle's line goes in as text, and a URL pasted
+  over a selection links it. Delete at the end of a list item joins the next item (TipTap's
+  ListKeymap) and Delete in an empty block removes it (TipTap's `deleteCurrentNode`).
 - `textblockTypeRule`, `wrappingRule`, `markRule`: input rules that run after the text is in the
-  document, since the native view has already shown it. A `delete backward character` intent
+  document, since the native view has already shown it. A rule's transaction carries the meta
+  `INPUT_RULE` ("inputRule", TipTap's name), so a collaborative undo starts a step there. A `delete backward character` intent
   right after a rule fired (no transaction between) takes the rule back and leaves the typed text.
-- `editNatively(block, from, to, text)`: what a view must show after changing text itself
-  (inserted text takes the formatting of the character before it; decorations move as above).
-  Adapters follow this rule so plain typing needs no patch.
+- `runInputRules(state, rules)`, `undoInputRule(state, applied)`, `pasteText(state, text)`,
+  `formatState(state, preset)`: what the Session does besides the preset, for
+  `@lydie/plume-web` to do the same inside prosemirror-view.
+- `editNatively(block, from, to, text, marks?)`: what a view must show after changing text
+  itself. The rule every adapter (iOS, Rune) implements, so plain typing needs no patch:
+  inserted text takes the formatting of the character before it, except text typed where the
+  view itself just deleted text (an `edit` with empty `text`, and the caret not moved since),
+  which takes the marks the first deleted character had. Decorations move as above. The
+  engine does the same to the document, as prosemirror-view does after a deletion the browser
+  made: a deletion inside a block, by `edit` or by a `delete` intent no key handled, keeps its
+  marks for the next text typed (`ensureMarks`). Where a view and the engine still differ, the
+  engine's patch puts the view right.
 - Types: `Block`, `Container`, `Decoration`, `DecorationSpec`, `Intent`, `Update`, `Patch`, `Point`, `ViewNode`, `BlockDefinition`.
 
 ## Tests
 
+`@lydie/plume/testing` (`test/index.ts`) exports the helpers below for the other Plume packages.
 `test/view.ts` is a reference adapter without a text view: it changes text itself, applies patches,
 and throws when a patch does not fit what it holds. `expectInStep` (`test/open.ts`) checks that the
 view, the engine's incremental model and a model built fresh from the document agree. New
@@ -89,8 +135,9 @@ says whether the screen, the adapter and the engine agree.
 `createHost()` (`src/host.ts`) is the engine with strings of JSON in and out and sessions by number.
 `bun run bundle` writes it as one plain script, `dist/plume.js`, that sets `globalThis.Plume`; it
 runs in JavaScriptCore, QuickJS and Hermes as it is. Besides `open`, `dispatch` and `snapshot`
-it has `decorate(id, group, json)` (an array of `DecorationSpec`, answered with an `Update`). `standardSchema` is the schema a host gets when
-it sends none.
+it has `decorate(id, group, json)` (an array of `DecorationSpec`, answered with an `Update`). Each
+Update's `requests` is for the host to act on. `standardSchema` is the schema a host gets when it
+sends none.
 
 ## iOS proof (`native/ios`)
 
@@ -136,4 +183,7 @@ What this adapter had to learn:
 
 ## Not built yet
 
-The real adapters (iOS and Rune have proofs; web and Android have none), the Yjs binding, pasting HTML, editing inside tables.
+The real adapters (iOS and Rune have proofs; Android has none), pasting HTML, editing inside
+tables. From the web editor: block selection (Escape selects a block, and the keys on selected
+blocks), its arrow-key rules (past a closed toggle's hidden blocks, out of code and math, the line
+below a container's last block), and TipTap's Delete that hoists a branching nested list.

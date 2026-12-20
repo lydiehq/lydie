@@ -1,20 +1,24 @@
-import { normalizeKey } from "@lydie/plume";
-import type { InputRule, Preset } from "@lydie/plume";
+import { normalizeKey, pasteText, REQUEST, runInputRules, undoInputRule } from "@lydie/plume";
+import type { AppliedRule, InputRule, Preset, Request } from "@lydie/plume";
 import { Slice } from "prosemirror-model";
 import { Plugin, PluginKey } from "prosemirror-state";
 import type { Command, EditorState } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
 import { keyNames } from "./keys";
-import { canRunIn, pasteText, runInputRules, undoRule } from "./mirror";
-import type { Ruled } from "./mirror";
 
 export type PlumeOptions = {
   // What "Mod" means in key names. By default, whether the browser runs on an Apple platform.
   mac?: boolean;
+  // What the preset's commands ask of the host (`Update.requests` in a Session), once the view
+  // shows the state they were made in.
+  onRequest?: (request: Request, view: EditorView) => void;
 };
 
-type Installed = { preset: Preset; mac: boolean; ruled: Ruled | null };
+// `asked`: the requests of the transactions that made this state.
+type Installed = { preset: Preset; mac: boolean; ruled: AppliedRule | null; asked: Request[] };
+
+const NO_REQUESTS: Request[] = [];
 
 export const plumeKey = new PluginKey<Installed>("plume");
 
@@ -52,7 +56,7 @@ export function plumePlugins(preset: Preset, options: PlumeOptions = {}): Plugin
     keymap.set(normalizeKey(name, mac), command);
   }
   const rules = preset.inputRules ?? [];
-  const installed: Installed = { preset, mac, ruled: null };
+  const installed: Installed = { preset, mac, ruled: null, asked: NO_REQUESTS };
 
   return [
     new Plugin<Installed>({
@@ -61,15 +65,25 @@ export function plumePlugins(preset: Preset, options: PlumeOptions = {}): Plugin
         init: () => installed,
         // Only the transaction right after a rule may take it back.
         apply: (tr, value) => {
-          const ruled = (tr.getMeta(plumeKey) as Ruled | undefined) ?? null;
-          return ruled === value.ruled ? value : { ...value, ruled };
+          const appended = tr.getMeta("appendedTransaction") !== undefined;
+          // A transaction a plugin appends to the rule's (the trailing paragraph) keeps it.
+          const ruled =
+            (tr.getMeta(plumeKey) as AppliedRule | undefined) ?? (appended ? value.ruled : null);
+          const made = (tr.getMeta(REQUEST) as Request[] | undefined) ?? NO_REQUESTS;
+          const asked = appended ? value.asked.concat(made) : made;
+          if (
+            ruled === value.ruled &&
+            (asked === value.asked || (!asked.length && !value.asked.length))
+          )
+            return value;
+          return { ...value, ruled, asked: asked.length ? asked : NO_REQUESTS };
         },
       },
       props: {
         handleKeyDown(view, event) {
           const { ruled } = plumeKey.getState(view.state)!;
           if (ruled && keyNames(event, mac)[0] === "Backspace") {
-            view.dispatch(undoRule(view.state, ruled));
+            view.dispatch(undoInputRule(view.state, ruled));
             return true;
           }
           for (const name of keyNames(event, mac)) {
@@ -88,13 +102,18 @@ export function plumePlugins(preset: Preset, options: PlumeOptions = {}): Plugin
           plainPaste.set(view, text);
           return Slice.empty;
         },
-        handlePaste(view) {
+        handlePaste(view, event, slice) {
           const text = plainPaste.get(view);
-          if (text === undefined) return false;
           plainPaste.delete(view);
-          const tr = pasteText(view.state, text);
+          const { state } = view;
+          const clip =
+            text === undefined
+              ? { text: event.clipboardData?.getData("text/plain") || null, fragment: slice }
+              : { text, fragment: null };
+          const tr =
+            preset.paste?.(state, clip) ?? (text === undefined ? null : pasteText(state, text));
           if (tr) view.dispatch(tr.scrollIntoView().setMeta("paste", true));
-          return true;
+          return text !== undefined || tr !== null;
         },
         handleDOMEvents: {
           paste(view) {
@@ -111,11 +130,16 @@ export function plumePlugins(preset: Preset, options: PlumeOptions = {}): Plugin
         },
       },
       view: (view) => ({
-        update: () => {
+        update: (_view, previous) => {
           if (waiting.has(view) && !view.composing) queueMicrotask(() => settle(view, rules));
+          const { asked } = plumeKey.getState(view.state)!;
+          if (asked.length && asked !== plumeKey.getState(previous)?.asked) {
+            for (const request of asked) options.onRequest?.(request, view);
+          }
         },
       }),
     }),
+    ...(preset.plugins ?? []),
   ];
 }
 
@@ -129,6 +153,6 @@ export function runCommand(view: EditorView, name: string, args?: unknown): bool
 }
 
 export function canRun(state: EditorState, name: string, args?: unknown): boolean {
-  const plume = installed(state);
-  return plume ? canRunIn(state, plume.preset, name, args) : false;
+  const factory = installed(state)?.preset.commands?.[name];
+  return factory ? factory(args)(state) : false;
 }

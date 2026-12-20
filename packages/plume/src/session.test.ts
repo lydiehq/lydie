@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { expectInStep, find, folding, open } from "../test/open";
+import { expectInStep, find, open } from "../test/open";
 
 const FIXTURES = join(import.meta.dir, "../../markdown/fixtures/ofm");
 
@@ -107,6 +107,20 @@ test("bold switched on before typing arrives as formatting, never as text", () =
   expectInStep(session, view);
 });
 
+test("text typed where the view deleted a letter takes the deleted letter's marks", () => {
+  for (const [markdown, letter, runs] of [
+    ["**bold**x\n", 4, [{ from: 0, to: 4, marks: [{ type: "bold" }] }]],
+    ["x**bold**\n", 1, [{ from: 1, to: 5, marks: [{ type: "bold" }] }]],
+  ] as const) {
+    const { session, view, at, caret } = open(markdown);
+    caret(0, letter + 1);
+    view.type("", at(0, letter), at(0, letter + 1));
+    expect(view.type("y").patches).toEqual([]);
+    expect(view.blocks[0]!.runs).toEqual(runs);
+    expectInStep(session, view);
+  }
+});
+
 test("an edit the view made across blocks gets those blocks back whole", () => {
   const { session, view, at } = open("one\n\ntwo\n\nthree\n");
   const [first, second] = view.blocks;
@@ -159,7 +173,7 @@ test("a new item renumbers the ones after it without touching their text", () =>
     (patch) => patch.type === "update" && patch.block.key === last,
   );
   expect(renumbered).toEqual({ type: "update", block: session.blocks[2]! });
-  expect(view.blocks.map((block) => block.containers[1]!.style.marker)).toEqual([
+  expect(view.blocks.slice(0, 3).map((block) => block.containers[1]!.style.marker)).toEqual([
     { kind: "number", value: 1 },
     { kind: "number", value: 2 },
     { kind: "number", value: 3 },
@@ -196,7 +210,7 @@ test("a change from elsewhere reaches the view while it is typing in another blo
 });
 
 test("unfolding a callout puts its blocks in place of the fold block, and folding takes them out", () => {
-  const { session, view } = open("> [!toggle]-\n> Line\n>\n> hidden\n\nafter\n", folding);
+  const { session, view } = open("> [!toggle]-\n> Line\n>\n> hidden\n\nafter\n");
   const [line, fold] = view.blocks;
   expect(fold!.type).toBe("fold");
   const unfolded = view.send({ type: "event", key: fold!.key, name: "unfold" });
@@ -231,7 +245,7 @@ test("random editing keeps the view, the engine and the document in step", () =>
     "paragraph",
   ];
   for (const [index, source] of sources.entries()) {
-    const { session, view } = open(readFileSync(join(FIXTURES, source), "utf8"), folding);
+    const { session, view } = open(readFileSync(join(FIXTURES, source), "utf8"));
     let seed = 1234 + index;
     const random = (below: number) => {
       seed = (seed * 1664525 + 1013904223) >>> 0;

@@ -3,6 +3,7 @@ export type {
   AwarenessLike,
   BindingOptions,
   CaretUser,
+  CollaborateOptions,
   CollaborativeSessionConfig,
   RemoteCaret,
 } from "./binding";

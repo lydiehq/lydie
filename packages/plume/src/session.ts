@@ -1,4 +1,4 @@
-import { history, redoDepth, undoDepth } from "prosemirror-history";
+import { history } from "prosemirror-history";
 import { Fragment, Mark, Slice } from "prosemirror-model";
 import type { Node as PMNode, Schema } from "prosemirror-model";
 import { EditorState, NodeSelection, Selection, TextSelection } from "prosemirror-state";
@@ -8,12 +8,26 @@ import type { Mappable } from "prosemirror-transform";
 
 import type { DecorationSpec } from "./decorations";
 import type { Definitions } from "./define";
-import { runInputRules } from "./input-rules";
-import type { InputRule } from "./input-rules";
+import { installFastIndex } from "./fast-index";
+import { Availability, canRun, formatState } from "./format";
+import { runInputRules, undoInputRule } from "./input-rules";
+import type { AppliedRule, InputRule } from "./input-rules";
 import { normalizeKey } from "./keys";
 import { TextModel } from "./model";
-import { diff, editNatively } from "./patch";
-import type { Block, FormatState, Intent, Point, SelectionRange, Snapshot, Update } from "./types";
+import { pasteText } from "./paste";
+import { diff, editNatively, marksAt } from "./patch";
+import { request, requestsOf } from "./requests";
+import type {
+  Block,
+  FormatState,
+  Intent,
+  MarkValue,
+  Point,
+  Request,
+  SelectionRange,
+  Snapshot,
+  Update,
+} from "./types";
 
 export type CommandFactory = (args: unknown) => Command;
 
@@ -24,19 +38,36 @@ export type Preset = {
   // Commands whose availability every update reports, for toolbars.
   track?: string[];
   inputRules?: InputRule[];
+  // ProseMirror plugins the behaviour needs (appendTransaction rules). A session's `plugins`
+  // replace them when spread over a preset: list both.
+  plugins?: Plugin[];
+  // Tried before the default paste. `fragment` is what was copied as ProseMirror content, `text`
+  // the plain text; either may be missing.
+  paste?: (
+    state: EditorState,
+    clip: { text: string | null; fragment: Slice | null },
+  ) => Transaction | null;
+};
+
+// Whether there is something to undo and redo, where undo is not prosemirror-history's.
+export type UndoState = {
+  canUndo(state: EditorState): boolean;
+  canRedo(state: EditorState): boolean;
 };
 
 export type SessionConfig = Preset & {
   schema: Schema;
   // A document or its JSON. Without one, the schema's smallest valid document.
   doc?: PMNode | unknown;
-  plugins?: Plugin[];
   history?: boolean;
+  // What `Update.format` says about undo when `history` is false (collaboration).
+  undo?: UndoState;
   // Decides what "Mod" means in key names.
   mac?: boolean;
 };
 
 type EditIntent = Extract<Intent, { type: "edit" }>;
+type Carried = { block: string; offset: number; marks: readonly MarkValue[] };
 
 // One document being edited. The session lives where the view lives, so `dispatch` answers
 // before the next keystroke: an adapter is never ahead of the engine by more than the edit it
@@ -51,15 +82,21 @@ export class Session {
   private stale = new Set<string>();
   private composing: { from: number; to: number } | null = null;
   // The input rule that made the last transaction, and where the caret was before it.
-  private ruled: { tr: Transaction; selection: Selection } | null = null;
+  private ruled: AppliedRule | null = null;
   private lost = false;
+  // What the view gives text typed where it just deleted text itself (`editNatively`).
+  private carried: Carried | null = null;
   // Plain typing changes nothing a toolbar shows, so what commands can run is kept across it.
   private plain = false;
-  private couldRun: Record<string, boolean> | null = null;
+  private available = new Availability();
   private keymap = new Map<string, Command>();
   private listeners = new Set<(update: Update) => void>();
+  private afterListeners = new Set<(intent: Intent) => void>();
+  private requests: Request[] = [];
+  private dispatching = false;
 
   constructor(private config: SessionConfig) {
+    installFastIndex();
     const { schema } = config;
     const doc =
       config.doc === undefined
@@ -102,14 +139,32 @@ export class Session {
   dispatch(intent: Intent): Update {
     const ack = intent.seq ?? null;
     if (intent.rev !== undefined && intent.rev !== this.rev) this.lost = true;
-    const handled = this.lost ? false : this.handle(intent);
+    const carried = this.carried;
+    this.carried = null;
+    this.dispatching = true;
+    let handled: boolean;
+    try {
+      handled = this.lost ? false : this.handle(intent, carried);
+      for (const listener of this.afterListeners) listener(intent);
+    } finally {
+      this.dispatching = false;
+    }
     return this.flush(ack, handled);
   }
 
-  // Changes that do not come from the view: collaboration, the host app.
+  // Called once per intent, after all its transactions and before its Update is made: what a
+  // binding publishes about the selection goes here, not in every transaction.
+  afterDispatch(listener: (intent: Intent) => void): () => void {
+    this.afterListeners.add(listener);
+    return () => this.afterListeners.delete(listener);
+  }
+
+  // Changes that do not come from the view: collaboration, the host app. During a dispatch
+  // (from a plugin or an `afterDispatch` listener) they arrive in that dispatch's Update, and
+  // this one has no patches.
   transact(tr: Transaction): Update {
     this.apply(tr);
-    return this.broadcast();
+    return this.dispatching ? this.unsent() : this.broadcast();
   }
 
   // Replaces one named group ("find", "threads", "presence"). The decorations then follow
@@ -117,12 +172,27 @@ export class Session {
   setDecorations(group: string, decorations: readonly DecorationSpec[]): Update {
     this.model.update(this.state.doc);
     this.model.decorate(group, decorations);
-    return this.broadcast();
+    return this.dispatching ? this.unsent() : this.broadcast();
   }
 
   // Where each group's decorations are now, in positions of the current document.
   get decorations(): Map<string, DecorationSpec[]> {
     return this.model.decorationSpecs();
+  }
+
+  private unsent(): Update {
+    this.model.update(this.state.doc);
+    return {
+      rev: this.rev,
+      ack: null,
+      handled: true,
+      reset: null,
+      patches: [],
+      selection: this.selection(),
+      composing: this.composingRange(),
+      format: formatState(this.state, this.config, this.available.get(this.state, this.config)),
+      requests: [],
+    };
   }
 
   private broadcast(): Update {
@@ -137,8 +207,7 @@ export class Session {
   }
 
   can(name: string, args?: unknown): boolean {
-    const factory = this.config.commands?.[name];
-    return factory ? factory(args)(this.state) : false;
+    return canRun(this.state, this.config, name, args);
   }
 
   // What a copy or a cut puts on the clipboard.
@@ -156,6 +225,8 @@ export class Session {
     this.ruled = null;
     const { state, transactions } = this.state.applyTransaction(tr);
     for (const applied of transactions) {
+      const asked = requestsOf(applied);
+      if (asked.length) this.requests.push(...asked);
       if (!applied.docChanged) continue;
       const mapping = mappingOf(applied);
       if (this.composing) {
@@ -168,10 +239,10 @@ export class Session {
     this.state = state;
   };
 
-  private handle(intent: Intent): boolean {
+  private handle(intent: Intent, carried: Carried | null): boolean {
     switch (intent.type) {
       case "edit":
-        return this.edit(intent);
+        return this.edit(intent, carried);
       case "compositionEnd":
         this.composing = null;
         this.inputRules();
@@ -180,6 +251,7 @@ export class Session {
         const selection = this.toSelection(intent.anchor, intent.head);
         if (!selection) return this.lose();
         if (!selection.eq(this.state.selection)) this.apply(this.state.tr.setSelection(selection));
+        else this.carried = carried;
         return true;
       }
       case "split":
@@ -194,7 +266,9 @@ export class Session {
         return this.paste(intent.text, intent.fragment);
       case "command": {
         const factory = this.config.commands?.[intent.name];
-        return factory ? factory(intent.args)(this.state, this.apply) : false;
+        if (!factory) return false;
+        if (intent.block === undefined) return factory(intent.args)(this.state, this.apply);
+        return this.onBlock(intent.block, factory(intent.args));
       }
       case "event": {
         this.model.update(this.state.doc);
@@ -212,6 +286,31 @@ export class Session {
     }
   }
 
+  // Runs `command` as if the selection were on the block, then puts the selection back where it
+  // was, mapped through what the command changed.
+  private onBlock(key: string, command: Command): boolean {
+    this.model.update(this.state.doc);
+    const found = this.model.locate(key);
+    if (!found) return false;
+    const { pos, node } = found;
+    const { state } = this;
+    const on = node.isTextblock
+      ? TextSelection.create(state.doc, pos + 1)
+      : NodeSelection.isSelectable(node)
+        ? NodeSelection.create(state.doc, pos)
+        : null;
+    if (!on) return false;
+    let made: Transaction | null = null;
+    const ran = command(state.apply(state.tr.setSelection(on)), (tr) => (made = tr));
+    if (!made) return ran;
+    const done = made as Transaction;
+    const tr = state.tr;
+    for (const step of done.steps) tr.step(step);
+    request(tr, ...requestsOf(done));
+    this.apply(tr.setSelection(state.selection.map(tr.doc, tr.mapping)));
+    return ran;
+  }
+
   private lose() {
     this.lost = true;
     return false;
@@ -222,7 +321,7 @@ export class Session {
     return command ? command(this.state, this.apply) : false;
   }
 
-  private edit(intent: EditIntent): boolean {
+  private edit(intent: EditIntent, carried: Carried | null): boolean {
     this.model.update(this.state.doc);
     const { text } = intent;
     let a = this.model.toPos(intent.from);
@@ -243,7 +342,19 @@ export class Session {
     if (intent.applied) {
       const block = inside && (code || !text.includes("\n")) ? this.blockShown(from.block) : null;
       if (block && to.offset <= block.text.length) {
-        this.edited.set(block.key, editNatively(block, from.offset, to.offset, text));
+        const typedAt =
+          carried?.block === block.key &&
+          carried.offset === from.offset &&
+          to.offset === from.offset;
+        const marks = typedAt ? carried.marks : undefined;
+        this.edited.set(block.key, editNatively(block, from.offset, to.offset, text, marks));
+        if (!text && to.offset > from.offset) {
+          this.carried = {
+            block: block.key,
+            offset: from.offset,
+            marks: marksAt(block, from.offset),
+          };
+        }
       } else {
         // The view changed more than one block's text: its blocks are sent again whole.
         let within = false;
@@ -259,6 +370,8 @@ export class Session {
       this.state.storedMarks ??
       (a === b ? $a.marks() : ($a.marksAcross(doc.resolve(b)) ?? Mark.none));
     const marks = typed.filter((mark) => parent.type.allowsMarkType(mark.type));
+    // Text typed after a deletion takes the deleted text's marks, as prosemirror-view has it.
+    const deleted = !text && inside && b > a ? $a.marksAcross(doc.resolve(b)) : null;
     const { schema } = this.config;
     const tr = this.state.tr;
     let end: number;
@@ -283,6 +396,7 @@ export class Session {
     }
     if (!tr.docChanged) return true;
     tr.setSelection(Selection.near(tr.doc.resolve(end), -1));
+    if (deleted) tr.ensureMarks(deleted);
     this.apply(tr);
     this.composing = intent.composing && inside ? { from: end - text.length, to: end } : null;
 
@@ -316,18 +430,9 @@ export class Session {
     return true;
   }
 
-  // Backspace right after an input rule takes the rule back and leaves what was typed, as
-  // prosemirror-inputrules' undoInputRule does. The typed text is still in the document
-  // before the rule, so inverting the rule's steps is enough.
   private undoRule(): boolean {
-    const ruled = this.ruled;
-    if (!ruled) return false;
-    const { tr: rule, selection } = ruled;
-    const tr = this.state.tr;
-    for (let index = rule.steps.length - 1; index >= 0; index--) {
-      tr.step(rule.steps[index]!.invert(rule.docs[index]!));
-    }
-    this.apply(tr.setSelection(selection.map(tr.doc, StepMap.empty)));
+    if (!this.ruled) return false;
+    this.apply(undoInputRule(this.state, this.ruled));
     return true;
   }
 
@@ -338,7 +443,7 @@ export class Session {
     }
     const { selection } = this.state;
     if (!selection.empty) {
-      this.apply(this.state.tr.deleteSelection());
+      this.deleteKeepingMarks(selection.from, selection.to);
       return true;
     }
     const $cursor = selection.$from;
@@ -350,30 +455,43 @@ export class Session {
     const at = $cursor.parentOffset;
     const target = boundary(text, at, direction, unit);
     if (target === at) return false;
-    this.apply(this.state.tr.delete(start + Math.min(at, target), start + Math.max(at, target)));
+    this.deleteKeepingMarks(start + Math.min(at, target), start + Math.max(at, target));
     return true;
+  }
+
+  // What the platform does with a deletion no key handled, as prosemirror-view reads it back:
+  // inside a block, text typed next takes the deleted text's marks.
+  private deleteKeepingMarks(from: number, to: number) {
+    const { doc } = this.state;
+    const $from = doc.resolve(from);
+    const $to = doc.resolve(to);
+    const tr = this.state.tr.delete(from, to);
+    const marks = $from.sameParent($to) && $from.parent.isTextblock ? $from.marksAcross($to) : null;
+    if (marks) tr.ensureMarks(marks);
+    this.apply(tr);
   }
 
   private paste(text: string | undefined, fragment: unknown): boolean {
     const { schema } = this.config;
     const { state } = this;
-    if (fragment !== undefined && fragment !== null) {
-      const slice = isSliceJSON(fragment)
-        ? Slice.fromJSON(schema, fragment)
-        : new Slice(Fragment.fromJSON(schema, fragment), 0, 0);
+    const slice =
+      fragment === undefined || fragment === null
+        ? null
+        : isSliceJSON(fragment)
+          ? Slice.fromJSON(schema, fragment)
+          : new Slice(Fragment.fromJSON(schema, fragment), 0, 0);
+    const own = this.config.paste?.(state, { text: text ?? null, fragment: slice });
+    if (own) {
+      this.apply(own);
+      return true;
+    }
+    if (slice) {
       this.apply(state.tr.replaceSelection(slice));
       return true;
     }
-    if (!text) return false;
-    const parent = state.selection.$from.parent;
-    const lines = text.replace(/\r\n?/g, "\n").split("\n");
-    const textblock = schema.topNodeType.contentMatch.defaultType;
-    if (lines.length === 1 || parent.type.spec.code || !textblock?.isTextblock) {
-      this.apply(state.tr.insertText(lines.join("\n")));
-      return true;
-    }
-    const blocks = lines.map((line) => textblock.create(null, line ? schema.text(line) : null));
-    this.apply(state.tr.replaceSelection(new Slice(Fragment.from(blocks), 1, 1)));
+    const tr = text ? pasteText(state, text) : null;
+    if (!tr) return false;
+    this.apply(tr);
     return true;
   }
 
@@ -393,6 +511,7 @@ export class Session {
         selection,
         composing: null,
         format,
+        requests: this.requests.splice(0),
       };
     }
     const patches = diff(this.shown, next, this.stale, this.edited, this.model.takeUnchanged());
@@ -409,6 +528,7 @@ export class Session {
       selection: this.selection(),
       composing: this.composingRange(),
       format: this.format(),
+      requests: this.requests.splice(0),
     };
   }
 
@@ -444,39 +564,10 @@ export class Session {
   }
 
   private format(): FormatState {
-    const { state } = this;
-    const { selection } = state;
-    const { $from, from, to, empty } = selection;
-    let marks: string[];
-    if (empty) {
-      marks = (state.storedMarks ?? $from.marks()).map((mark) => mark.type.name);
-    } else {
-      marks = [];
-      for (const name in state.schema.marks) {
-        if (state.doc.rangeHasMark(from, to, state.schema.marks[name]!)) marks.push(name);
-      }
-    }
-    const node = selection instanceof NodeSelection ? selection.node : $from.parent;
-    const containers: string[] = [];
-    for (let depth = 1; depth < $from.depth; depth++) containers.push($from.node(depth).type.name);
-    let can = this.plain ? this.couldRun : null;
-    if (!can) {
-      can = {};
-      for (const name of this.config.track ?? []) can[name] = this.can(name);
-    }
-    this.couldRun = can;
+    const can =
+      (this.plain && this.available.last()) || this.available.get(this.state, this.config);
     this.plain = false;
-    return {
-      marks,
-      block:
-        node.isTextblock || node.isAtom || node.isLeaf
-          ? { type: node.type.name, attrs: node.attrs }
-          : null,
-      containers,
-      can,
-      canUndo: undoDepth(state) > 0,
-      canRedo: redoDepth(state) > 0,
-    };
+    return formatState(this.state, this.config, can);
   }
 }
 

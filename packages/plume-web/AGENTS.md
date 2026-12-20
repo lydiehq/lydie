@@ -13,31 +13,36 @@ as a peer. Never `prosemirror-keymap`, `-inputrules` or TipTap: the preset is th
 
 ## Public API (`src/index.ts`)
 
-- `plumePlugins(preset, { mac? })`: the preset as ProseMirror plugins. Keys go by Plume's names
+- `plumePlugins(preset, { mac?, onRequest? })`: the preset as ProseMirror plugins, its own
+  `plugins` last. `onRequest(request, view)` gets what the preset's commands ask of the host (a
+  Session's `Update.requests`) once the view shows the state they were made in. Keys go by Plume's names
   (`keyNames(event, mac)`, tried in prosemirror-keymap's order; `event.code` for letters and
   digits when a modifier is down, except AltGr off a Mac). Input rules run once the text is in
   the document (`handleTextInput` inserts, then the rules run), never during a composition, and
   on `compositionend` once prosemirror-view has read the composed text. Backspace right after a
-  rule takes it back. Plain-text paste is the Session's (one paragraph per line).
+  rule takes it back (also when a plugin appended a transaction to the rule's). A paste tries the
+  preset's `paste` first; plain text is then the Session's (one paragraph per line).
 - `runCommand(view, name, args)`, `canRun(state, name, args)`: the preset's named commands.
-- `formatState(state, preset)`: what the Session's `Update.format` reports, for toolbars.
-- `createEditor(element, { schema, doc?, preset, plugins?, history?, mac?, nodeViews?, props? })`:
+- `formatState(state, preset)` (`@lydie/plume`'s): what the Session's `Update.format` reports,
+  for toolbars.
+- `createEditor(element, { schema, doc?, preset, plugins?, history?, mac?, onRequest?, nodeViews?, props? })`:
   an `EditorView` with those plugins and prosemirror-history; `{ view, destroy, command, format }`.
 - `plainViews(schema, preset)`: plain DOM for node and mark types without `toDOM` (Plume's schemas
   are headless). `createEditor` puts them under the `nodeViews` given.
 
 ## Rules
 
-- `src/mirror.ts` copies what the Session does privately (input rules, rule undo, plain paste,
-  format). Change it only together with `@lydie/plume/src/session.ts`, or better, replace it with
-  imports once Plume exports them.
+- What the Session does besides the preset (input rules, rule undo, plain paste, format) comes
+  from `@lydie/plume`'s exports, never a copy.
 - Behaviour belongs in the preset, not here. A difference from the Session is a bug in one of
   them or a script with `differs` in the conformance test, saying why.
 
 ## Tests
 
 `src/conformance.test.ts`: scripts of what a person does (type, compose, press a key, run a
-command, select, paste) run through a Plume `Session` and through this package in happy-dom with
+command, select, paste) run through a Plume `Session` (driven through Plume's reference view,
+`@lydie/plume/testing`, and checked with `expectInStep` after each step) and through this package
+in happy-dom with
 `standardPreset` and `lydiePreset`; after every step the documents, selections and format states
 must be equal. Typing is `someProp("handleTextInput")` with prosemirror-view's own default
 transaction (`readDOMChange`'s inside a textblock, `keypress`'s across blocks); keys are real

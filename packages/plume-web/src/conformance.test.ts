@@ -4,9 +4,11 @@ import { parse, schema as lydieSchema } from "@lydie/markdown";
 import { lydiePreset, standardPreset, standardSchema } from "@lydie/plume";
 import type { Preset } from "@lydie/plume";
 import type { Schema } from "prosemirror-model";
+import { TextSelection } from "prosemirror-state";
 
-import { sessionDriver, webDriver } from "../test/drive";
+import { macKeyEvent, sessionDriver, webDriver } from "../test/drive";
 import type { Outcome, Step } from "../test/drive";
+import { createEditor } from "./editor";
 
 // Each script runs through a Plume Session and through prosemirror-view with the same preset;
 // after every step both hold the same document, selection and toolbar state.
@@ -132,8 +134,6 @@ const SCRIPTS: Script[] = [
     name: "Backspace over a plain letter after bold, then typing",
     doc: "**bold**x\n",
     steps: [{ select: [0, -1] }, { key: "Backspace" }, { type: "y" }],
-    differs:
-      "the browser deletes the letter and prosemirror-view keeps its marks (none) for the next one; the Session types with the marks before the caret (bold)",
   },
   {
     name: "block types by key: Option shortcuts and Shift digits",
@@ -243,6 +243,24 @@ const SCRIPTS: Script[] = [
     ],
   },
   {
+    name: "Delete at the end of an item, in an empty item and in an empty line",
+    doc: "- a\n- b\n-\n- c\n\nx\n",
+    steps: [
+      { select: [0, -1] },
+      { key: "Delete" },
+      { select: [1, 0] },
+      { key: "Delete" },
+      { select: [-1, -1] },
+      { key: "Enter" },
+      { key: "Delete" },
+    ],
+  },
+  {
+    name: "a URL pasted over a selection",
+    doc: "a word\n",
+    steps: [{ select: [0, 2], to: [0, 6] }, { paste: "https://example.com" }],
+  },
+  {
     name: "an input rule waits for a composition to end",
     doc: "\n",
     steps: [{ compose: "# " }, { type: "x" }],
@@ -250,8 +268,12 @@ const SCRIPTS: Script[] = [
 ];
 
 const PRESETS: { name: string; schema: Schema; preset: Preset }[] = [
-  { name: "standard", schema: standardSchema, preset: standardPreset(standardSchema) },
-  { name: "lydie", schema: lydieSchema, preset: lydiePreset(lydieSchema) },
+  {
+    name: "standard",
+    schema: standardSchema,
+    preset: standardPreset(standardSchema, { mac: true }),
+  },
+  { name: "lydie", schema: lydieSchema, preset: lydiePreset(lydieSchema, { mac: true }) },
 ];
 
 afterEach(() => {
@@ -276,6 +298,27 @@ for (const { name: presetName, schema, preset } of PRESETS) {
         expect({ step: index, ...web.outcome() }).toEqual({ step: index, ...expected });
       }
       web.destroy();
+      session.destroy();
     });
   }
 }
+
+test("what the preset's commands ask of the host reaches onRequest", () => {
+  const element = document.createElement("div");
+  document.body.append(element);
+  const requests: unknown[] = [];
+  const doc = lydieSchema.nodeFromJSON(parse("a [link](https://a.co)\n").doc.toJSON());
+  const editor = createEditor(element, {
+    schema: lydieSchema,
+    doc,
+    preset: lydiePreset(lydieSchema, { mac: true }),
+    mac: true,
+    onRequest: (request) => requests.push(request),
+  });
+  editor.view.dispatch(editor.view.state.tr.setSelection(TextSelection.create(doc, 4)));
+  editor.view.dom.dispatchEvent(
+    new KeyboardEvent("keydown", { ...macKeyEvent("Mod-k"), bubbles: true, cancelable: true }),
+  );
+  expect(requests).toEqual([{ type: "host", name: "editLink", payload: { href: "https://a.co" } }]);
+  editor.destroy();
+});

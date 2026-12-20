@@ -6,34 +6,7 @@ import { lydiePreset, Session, TextModel } from "../src/index";
 import type { Block, DecorationSpec, Definitions, Point, Preset } from "../src/index";
 import { ReferenceView } from "./view";
 
-export const preset = lydiePreset(schema);
-
-const callout = preset.definitions.blocks.callout;
-if (callout?.tier !== "container") throw new Error("test: Lydie's preset has no callout");
-
-// Callouts written folded ("> [!note]-") hide their content; a toggle keeps its line.
-export const folding: Preset = {
-  ...preset,
-  definitions: {
-    ...preset.definitions,
-    blocks: {
-      ...preset.definitions.blocks,
-      callout: {
-        ...callout,
-        folded: (node) => node.attrs.fold === "-",
-        shownWhenFolded: (node) => (node.attrs.kind === "toggle" ? 1 : 0),
-        on: {
-          unfold:
-            ({ pos }) =>
-            (state, dispatch) => {
-              dispatch?.(state.tr.setNodeAttribute(pos, "fold", "+"));
-              return true;
-            },
-        },
-      },
-    },
-  },
-};
+export const preset = lydiePreset(schema, { mac: true });
 
 const definitionsOf = new WeakMap<Session, Definitions>();
 
@@ -56,10 +29,11 @@ const unkeyed = (blocks: readonly Block[]) =>
 
 // The view holds what the engine holds, and the engine's incremental model is what a fresh
 // one would be.
-export function expectInStep(session: Session, view: ReferenceView) {
+// `definitions` for a session `open` did not make; by default Lydie's.
+export function expectInStep(session: Session, view: ReferenceView, definitions?: Definitions) {
   session.state.doc.check();
   expect(view.blocks).toEqual([...session.blocks]);
-  const definitions = definitionsOf.get(session) ?? preset.definitions;
+  definitions ??= definitionsOf.get(session) ?? preset.definitions;
   const fresh = new TextModel(session.state.doc, definitions);
   for (const [group, specs] of session.decorations) fresh.decorate(group, specs);
   expect(unkeyed(session.blocks)).toEqual(unkeyed(fresh.blocks));

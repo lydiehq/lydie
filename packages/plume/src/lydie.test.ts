@@ -2,7 +2,10 @@
 // fold is "+" or "-" rather than "open" or "closed".
 import { describe, expect, test } from "bun:test";
 
-import { expectInStep, open } from "../test/open";
+import { schema } from "@lydie/markdown";
+
+import { expectInStep, open, preset } from "../test/open";
+import { lydiePreset, Session } from "./index";
 
 type Json = {
   type: string;
@@ -46,7 +49,13 @@ const callout = (kind: string, ...content: Json[]): Json => ({
 function editor(markdown: string) {
   const opened = open(markdown);
   const { session, view } = opened;
-  const blocks = () => (session.state.doc.toJSON() as Json).content!;
+  // Without the empty paragraph the preset keeps at the end, as the web's tests leave it out.
+  const blocks = () => {
+    const content = (session.state.doc.toJSON() as Json).content!;
+    const last = content[content.length - 1]!;
+    const trailing = content.length > 1 && last.type === "paragraph" && !last.content;
+    return trailing ? content.slice(0, -1) : content;
+  };
   // The caret `offset` into the first block whose text is `value`.
   const caretIn = (value: string, offset = 0) => {
     const index = view.blocks.findIndex((block) => block.text === value);
@@ -498,4 +507,276 @@ test("a URL typed before a space becomes a link, without the full stop after it"
     },
     text(". "),
   ]);
+});
+
+const quote = (...content: Json[]): Json => ({ type: "blockquote", content });
+const tasks = (...items: Json[]): Json => ({ type: "taskList", content: items });
+const column = (...content: Json[]): Json => ({ type: "column", attrs: { width: null }, content });
+const row = (...columns: Json[]): Json => ({ type: "columnList", content: columns });
+
+// Expected values are what @lydie/editor (TipTap) does with the same keys: its tests where it
+// has them, else the editor run on the same document.
+describe("Delete and Backspace as the web has them", () => {
+  test.each([
+    [
+      "Delete at the end of an item joins the next item's line",
+      "- a\n- b\n\nx\n",
+      ["a", 1],
+      "forward",
+      [ul(li(p("ab"))), p("x")],
+      { text: "ab", offset: 1 },
+    ],
+    [
+      "Delete at the end of a nested list's last item joins the outer list's next line",
+      "- a\n  - b\n- c\n\nx\n",
+      ["b", 1],
+      "forward",
+      [ul(li(p("a"), ul(li(p("bc"))))), p("x")],
+      { text: "bc", offset: 1 },
+    ],
+    [
+      "Delete at the end of a to-do joins the next to-do",
+      "- [ ] a\n- [ ] b\n\nx\n",
+      ["a", 1],
+      "forward",
+      [tasks(task(false, "ab")), p("x")],
+      { text: "ab", offset: 1 },
+    ],
+    [
+      "Delete in an empty item removes the item",
+      "- a\n- \n- c\n\nx\n",
+      ["", 0],
+      "forward",
+      [ul(li(p("a")), li(p("c"))), p("x")],
+      { text: "c", offset: 0 },
+    ],
+    [
+      "Backspace at the start of a quote's later block takes it out",
+      "> a\n>\n> b\n\nx\n",
+      ["b", 0],
+      "backward",
+      [quote(p("a")), p("b"), p("x")],
+      { text: "b", offset: 0 },
+    ],
+    [
+      "Backspace at the start of a line after a quote joins the quote's last line",
+      "> a\n\nb\n",
+      ["b", 0],
+      "backward",
+      [quote(p("ab"))],
+      { text: "ab", offset: 1 },
+    ],
+    [
+      "Backspace at the start of the first block, a code block, makes it text",
+      "```\nx\n```\n\nb\n",
+      ["x", 0],
+      "backward",
+      [p("x"), p("b")],
+      { text: "x", offset: 0 },
+    ],
+  ] as const)("%s", (_name, markdown, [at, offset], direction, expected, after) => {
+    const { session, view, blocks, caretIn, caret } = editor(markdown);
+    caretIn(at, offset);
+    view.send({ type: "delete", direction, unit: "character" });
+    expect(blocks()).toEqual([...expected] as Json[]);
+    expect(caret()).toEqual(after);
+    expectInStep(session, view);
+  });
+
+  test("Delete in an empty line before a list removes the line", () => {
+    const { session, view, blocks, caretIn, caret } = editor("a\n\n- b\n");
+    caretIn("a", 1);
+    view.send({ type: "split" });
+    view.send({ type: "delete", direction: "forward", unit: "character" });
+    expect(blocks()).toEqual([p("a"), ul(li(p("b")))]);
+    expect(caret()).toEqual({ text: "b", offset: 0 });
+    expectInStep(session, view);
+  });
+
+  test("Backspace in an empty heading at the start of the document makes it a paragraph", () => {
+    const { session, view, blocks, caretIn, backspace } = editor("# x\n\nb\n");
+    caretIn("x", 1);
+    backspace();
+    backspace();
+    expect(blocks()).toEqual([p(), p("b")]);
+    expectInStep(session, view);
+  });
+});
+
+describe("commands", () => {
+  test("callout and directive wrap the block; callout again unwraps it", () => {
+    const { session, view, blocks, caretIn } = editor("hi\n");
+    caretIn("hi");
+    view.send({ type: "command", name: "callout", args: { kind: "danger" } });
+    expect(blocks()).toEqual([
+      { type: "callout", attrs: { kind: "danger", title: null, fold: null }, content: [p("hi")] },
+    ]);
+    view.send({ type: "command", name: "callout" });
+    expect(blocks()).toEqual([p("hi")]);
+    view.send({ type: "command", name: "directive", args: { name: "aside" } });
+    expect(blocks()).toEqual([
+      { type: "directive", attrs: { name: "aside", attrs: {} }, content: [p("hi")] },
+    ]);
+    expectInStep(session, view);
+  });
+
+  test("inserts wiki links, footnote references, inline math and embeds", () => {
+    const { session, view, blocks, caretIn } = editor("\n");
+    caretIn("");
+    for (const [name, args] of [
+      ["insertWikiLink", { target: "Note" }],
+      ["insertFootnoteReference", { label: "a" }],
+      ["insertMathInline", { latex: "y" }],
+    ] as const) {
+      expect(view.send({ type: "command", name, args }).handled).toBe(true);
+    }
+    expect(blocks()[0]!.content!.map((node) => node.type)).toEqual([
+      "wikiLink",
+      "footnoteReference",
+      "mathInline",
+    ]);
+    view.send({ type: "command", name: "insertEmbed", args: { target: "Other" } });
+    expect(blocks().some((block) => block.type === "embed")).toBe(true);
+    expectInStep(session, view);
+  });
+
+  test("insertColumns replaces an empty line, else goes after the block, two to five", () => {
+    const { session, view, blocks, caretIn, caret } = editor("Intro\n");
+    caretIn("Intro", 5);
+    view.send({ type: "split" });
+    view.send({ type: "command", name: "insertColumns", args: { count: 3 } });
+    expect(blocks()).toEqual([p("Intro"), row(column(p()), column(p()), column(p()))]);
+    expect(session.state.selection.$from.node(-1).type.name).toBe("column");
+    expect(session.state.selection.$from.index(1)).toBe(0);
+    caretIn("Intro", 3);
+    view.send({ type: "command", name: "insertColumns", args: { count: 9 } });
+    expect(blocks().map((block) => block.content?.length)).toEqual([1, 5, 3]);
+    expect(caret()).toEqual({ text: "", offset: 0 });
+    expectInStep(session, view);
+  });
+});
+
+describe("what the preset adds besides keys", () => {
+  test("a document that ends in anything but a paragraph gets an empty one to type in", () => {
+    const { session, caretIn } = editor("- a\n");
+    caretIn("a", 1);
+    expect((session.state.doc.toJSON() as Json).content).toEqual([ul(li(p("a"))), p()]);
+  });
+
+  test("closing the toggle the caret is in puts the caret at the end of its line", () => {
+    const { session, view, caretIn, press, caret } = editor("> [!toggle]+\n> line\n>\n> body\n");
+    caretIn("body", 2);
+    press("Mod-Enter");
+    expect(view.blocks.map((block) => block.type)).toEqual(["paragraph", "fold", "paragraph"]);
+    expect(caret()).toEqual({ text: "line", offset: 4 });
+    expectInStep(session, view);
+  });
+
+  test("a callout closed as the web writes it folds too, and unfolds the same way", () => {
+    const doc = {
+      type: "doc",
+      content: [
+        {
+          ...toggle("-", p("line"), p("body")),
+          attrs: { kind: "toggle", title: null, fold: "closed" },
+        },
+      ],
+    };
+    const session = new Session({ ...preset, schema, doc, mac: true });
+    const fold = session.blocks[1]!;
+    expect(fold.type).toBe("fold");
+    session.dispatch({ type: "event", key: fold.key, name: "unfold" });
+    expect(session.state.doc.firstChild!.attrs.fold).toBe("open");
+    expect(session.blocks.map((block) => block.text)).toEqual(["line", "body", ""]);
+  });
+
+  test.each([
+    ["an open slice", { content: [h(1, "Big")], openStart: 1, openEnd: 1 }],
+    ["a whole heading", { content: [h(1, "Big")] }],
+  ])("a heading pasted into a toggle's line goes in as its text (%s)", (_name, fragment) => {
+    const { session, view, blocks, caretIn } = editor("> [!toggle]-\n> abc\n");
+    caretIn("abc", 3);
+    view.send({ type: "paste", fragment });
+    expect(blocks()).toEqual([toggle("-", p("abcBig"))]);
+    expectInStep(session, view);
+  });
+
+  test("a heading pasted into an empty paragraph still makes it a heading", () => {
+    const { blocks, caretIn, view } = editor("\n");
+    caretIn("");
+    view.send({ type: "paste", fragment: { content: [h(1, "Big")], openStart: 1, openEnd: 1 } });
+    expect(blocks()).toEqual([h(1, "Big")]);
+  });
+
+  test("a URL pasted over a selection links it", () => {
+    const { session, view, blocks, at } = editor("word\n");
+    view.send({ type: "select", anchor: at(0, 0), head: at(0, 4) });
+    view.send({ type: "paste", text: "https://example.com" });
+    expect(blocks()).toEqual([
+      {
+        type: "paragraph",
+        content: [
+          {
+            ...text("word"),
+            marks: [{ type: "link", attrs: { href: "https://example.com", title: null } }],
+          },
+        ],
+      },
+    ]);
+    expectInStep(session, view);
+  });
+
+  test("Ctrl-Shift digits change the block off Apple keyboards only", () => {
+    for (const mac of [false, true]) {
+      const opened = open("line\n", lydiePreset(schema, { mac }));
+      opened.caret(0, 0);
+      expect(opened.view.send({ type: "key", key: "Ctrl-Shift-1" }).handled).toBe(!mac);
+      expect(opened.session.state.doc.firstChild!.type.name).toBe(mac ? "paragraph" : "heading");
+    }
+  });
+
+  test("Mod-Enter beside a wiki link asks the host to open it", () => {
+    const { view, typeEach } = editor("\n");
+    typeEach("see [[Note]]");
+    expect(view.send({ type: "key", key: "Mod-Enter" }).requests).toEqual([
+      {
+        type: "openLink",
+        node: "wikiLink",
+        attrs: { target: "Note", heading: null, blockId: null, alias: null },
+      },
+    ]);
+  });
+
+  test("Mod-k asks for the link editor on a selection or a link, and is left alone otherwise", () => {
+    const { session, view, at, caretIn } = editor("go [here](https://a.co) now\n");
+    caretIn("go here now", 1);
+    expect(view.send({ type: "key", key: "Mod-k" }).handled).toBe(false);
+    caretIn("go here now", 5);
+    expect(view.send({ type: "key", key: "Mod-k" }).requests).toEqual([
+      { type: "host", name: "editLink", payload: { href: "https://a.co" } },
+    ]);
+    const { from, to } = session.state.selection;
+    expect(session.state.doc.textBetween(from, to)).toBe("here");
+    view.send({ type: "select", anchor: at(0, 8), head: at(0, 11) });
+    expect(view.send({ type: "key", key: "Mod-k" }).requests).toEqual([
+      { type: "host", name: "editLink", payload: { href: null } },
+    ]);
+    expect(view.requests).toHaveLength(2);
+  });
+
+  test("a command given a block acts on that block and leaves the caret where it was", () => {
+    const { session, view, blocks, caretIn, caret } = editor("one\n\ntwo\n");
+    caretIn("one", 2);
+    const two = view.blocks[1]!.key;
+    const update = view.send({
+      type: "command",
+      name: "turnInto",
+      args: { type: "heading1" },
+      block: two,
+    });
+    expect(update.handled).toBe(true);
+    expect(blocks()).toEqual([p("one"), h(1, "two")]);
+    expect(caret()).toEqual({ text: "one", offset: 2 });
+    expectInStep(session, view);
+  });
 });

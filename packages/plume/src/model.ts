@@ -406,12 +406,14 @@ export class TextModel {
           definition?.tier === "container" && definition.style
             ? definition.style(node, { parent, index })
             : {};
-        // A container whose own attributes and style are unchanged keeps its chain, so the
-        // blocks under it are not sent again because a sibling changed.
+        // A container whose type, attributes and style are unchanged keeps its chain, so the
+        // blocks under it are not sent again because a sibling changed. Attributes are
+        // compared by value: a Yjs change builds new attribute objects.
         if (
           cached &&
           cached.outer === outer &&
-          cached.node.attrs === node.attrs &&
+          cached.node.type === node.type &&
+          (cached.node.attrs === node.attrs || sameJSON(cached.node.attrs, node.attrs)) &&
           sameJSON(cached.chain[cached.chain.length - 1]!.style, style)
         ) {
           chain = cached.chain;

@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { parse, schema } from "@lydie/markdown";
+import { expectInStep, preset, ReferenceView } from "@lydie/plume/testing";
 import {
   absolutePositionToRelativePosition,
   createDecorations,
@@ -15,8 +16,6 @@ import { TextSelection } from "prosemirror-state";
 import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
 
-import { expectInStep, preset } from "../../plume/test/open";
-import { ReferenceView } from "../../plume/test/view";
 import { HeadlessEditor } from "../test/tiptap";
 import { collaborate } from "./index";
 
@@ -60,6 +59,7 @@ function pair(doc: PMNode, { live = false } = {}) {
   const { session, binding } = collaborate(config, phoneDoc.getXmlFragment("default"), {
     awareness: phoneAwareness,
     user: { name: "Phone", color: "#336699" },
+    carets: true,
   });
   const view = new ReferenceView(session);
   const web = new HeadlessEditor(schema, webDoc.getXmlFragment("default"));
@@ -119,6 +119,8 @@ function textblocks(doc: PMNode) {
 }
 
 test("a document written through the binding has the web editor's Yjs layout and reads back", () => {
+  // Without the preset's plugins: the trailing paragraph would be written too.
+  const config = { ...preset, schema, mac: true, plugins: [] };
   const names = readdirSync(FIXTURES).filter((name) => name.endsWith(".md"));
   expect(names.length).toBeGreaterThan(10);
   for (const name of names) {
@@ -221,6 +223,13 @@ test("a Plume session and the web editor editing at once converge", () => {
 
 test("a remote edit in one block keeps every other block's node, key and block object", () => {
   const { session, view, web } = pair(fixture("lists.md"), { live: true });
+  // The first transaction adds the preset's trailing paragraph; measure from after it.
+  const first = view.blocks[0]!.key;
+  view.send({
+    type: "select",
+    anchor: { block: first, offset: 1 },
+    head: { block: first, offset: 1 },
+  });
   const textblockNodes = () => {
     const nodes: PMNode[] = [];
     session.state.doc.descendants((node) => void (node.isTextblock && nodes.push(node)));
@@ -236,10 +245,8 @@ test("a remote edit in one block keeps every other block's node, key and block o
   expect(nodesAfter.filter((node, index) => node !== nodesBefore[index])).toEqual([nodesAfter[3]!]);
   const after = session.blocks;
   expect(after.map((block) => block.key)).toEqual(before.map((block) => block.key));
-  const firstList = before[0]!.containers[0]!.key;
-  const outside = (block: (typeof after)[number]) => block.containers[0]?.key !== firstList;
-  expect(after.filter(outside).length).toBeGreaterThan(20);
-  expect(after.filter((block, index) => outside(block) && block !== before[index])).toEqual([]);
+  const changed = after.filter((block, index) => block !== before[index]);
+  expect(changed.map((block) => block.text)).toEqual(["deeper!"]);
   expectInStep(session, view);
 });
 
@@ -251,7 +258,7 @@ test("undo takes back this person's edits and leaves the other person's", () => 
     anchor: { block: first!.key, offset: 3 },
     head: { block: first!.key, offset: 3 },
   });
-  view.type("A");
+  expect(view.type("A").format).toMatchObject({ canUndo: true, canRedo: false });
   view.send({
     type: "select",
     anchor: { block: second!.key, offset: 0 },
@@ -260,7 +267,10 @@ test("undo takes back this person's edits and leaves the other person's", () => 
   web.dispatch(web.state.tr.insertText("B", textblocks(web.state.doc)[1]!.to));
   expect(view.text()).toBe("oneA\ntwoB");
 
-  view.send({ type: "key", key: "Mod-z" });
+  expect(view.send({ type: "key", key: "Mod-z" }).format).toMatchObject({
+    canUndo: false,
+    canRedo: true,
+  });
   expect(view.text()).toBe("one\ntwoB");
   expect(web.state.doc.textBetween(0, web.state.doc.content.size, "\n")).toBe("one\ntwoB");
   expect(view.selection!.head).toEqual({ block: first!.key, offset: 3 });
@@ -272,8 +282,26 @@ test("undo takes back this person's edits and leaves the other person's", () => 
   expectInStep(session, view);
 });
 
+test("undo after a Markdown shortcut takes back the shortcut, not the line typed before it", () => {
+  const { view } = pair(parse("\n").doc, { live: true });
+  view.send({
+    type: "select",
+    anchor: { block: view.blocks[0]!.key, offset: 0 },
+    head: { block: view.blocks[0]!.key, offset: 0 },
+  });
+  for (const char of ["-", " ", "x"]) view.type(char);
+  expect(view.blocks[0]!.containers.map((container) => container.type)).toEqual([
+    "bulletList",
+    "listItem",
+  ]);
+  view.send({ type: "key", key: "Mod-z" });
+  expect(view.blocks.map((block) => [block.type, block.containers.length, block.text])).toEqual([
+    ["paragraph", 0, "- "],
+  ]);
+});
+
 test("carets cross between the phone and the web under the web's awareness fields", () => {
-  const { binding, view, web, webDoc, webAwareness, syncAwareness } = pair(
+  const { session, binding, view, web, webDoc, webAwareness, syncAwareness } = pair(
     parse("hello\n\nworld\n").doc,
     { live: true },
   );
@@ -307,4 +335,10 @@ test("carets cross between the phone and the web under the web's awareness field
   expect(binding.carets()).toEqual([
     { clientId: webDoc.clientID, user: { name: "Web", color: "#aa0000" }, anchor: 2, head: 2 },
   ]);
+  // And the phone draws the web's caret, after "h".
+  const attrs = { clientId: webDoc.clientID, name: "Web", color: "#aa0000" };
+  expect(view.blocks[0]!.decorations).toEqual([
+    { id: String(webDoc.clientID), group: "presence", type: "caret", attrs, from: 1, to: 1 },
+  ]);
+  expectInStep(session, view);
 });

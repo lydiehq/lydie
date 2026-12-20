@@ -1,13 +1,21 @@
 // The web editor's keys that need no DOM: TipTap's list, quote and code block handlers, Lydie's
 // indent handler and Notion's block shortcuts.
-import { exitCode, joinTextblockBackward, lift, setBlockType } from "prosemirror-commands";
+import {
+  exitCode,
+  joinBackward,
+  joinTextblockBackward,
+  joinTextblockForward,
+  lift,
+  setBlockType,
+} from "prosemirror-commands";
 import { Fragment, Slice } from "prosemirror-model";
-import type { Node as PMNode, NodeType, Schema } from "prosemirror-model";
+import type { MarkType, Node as PMNode, NodeType, ResolvedPos, Schema } from "prosemirror-model";
 import { liftListItem, sinkListItem } from "prosemirror-schema-list";
 import { NodeSelection, Selection, TextSelection } from "prosemirror-state";
 import type { Command, EditorState, Transaction } from "prosemirror-state";
-import { liftTarget, Mapping } from "prosemirror-transform";
+import { joinPoint, liftTarget, Mapping } from "prosemirror-transform";
 
+import { request } from "../requests";
 import { foldValue, isClosed, isFoldable, isToggle } from "./toggles";
 import { turnInto, turnIntoTargets } from "./turn-into";
 import type { TurnIntoType } from "./turn-into";
@@ -143,6 +151,61 @@ export function listBackspace(schema: Schema): Command {
     return false;
   };
 }
+
+// TipTap's list keymap for Delete at the end of an item: the next item's line joins this one
+// (a nested list's first item when it is deeper, the outer list's next line when it is higher).
+export function listDelete(schema: Schema): Command {
+  const items = [schema.nodes.listItem, schema.nodes.taskItem].filter((type) => type !== undefined);
+  return (state, dispatch) => {
+    const { selection } = state;
+    if (!selection.empty) return false;
+    for (const item of items) {
+      const depth = itemDepth(selection.$from, item);
+      if (depth === null) continue;
+      const { $from } = selection;
+      if ($from.pos + 1 !== $from.end(depth)) continue;
+      const next = nextItemDepth(state, $from, item);
+      if (next !== null && next > depth) {
+        const tr = state.tr.setSelection(TextSelection.create(state.doc, $from.pos + 4));
+        if (!then(state, tr, lift) || !then(state, tr, joinBackward)) continue;
+        dispatch?.(tr);
+        return true;
+      }
+      if (next !== null && next < depth) return joinTextblockForward(state, dispatch);
+      if (joinItemForward(state, dispatch)) return true;
+    }
+    return false;
+  };
+}
+
+function itemDepth($pos: ResolvedPos, item: NodeType): number | null {
+  for (let depth = $pos.depth; depth > 0; depth--) if ($pos.node(depth).type === item) return depth;
+  return null;
+}
+
+// TipTap's getNextListDepth: the depth of the item just past the end of this one.
+function nextItemDepth(state: EditorState, $from: ResolvedPos, item: NodeType): number | null {
+  const at = $from.pos + 3;
+  if (at > state.doc.content.size) return null;
+  return itemDepth(state.doc.resolve(at), item);
+}
+
+// TipTap's joinItemForward.
+const joinItemForward: Command = (state, dispatch) => {
+  try {
+    const point = joinPoint(state.doc, state.selection.$from.pos, 1);
+    if (point === null || point === undefined) return false;
+    const $point = state.doc.resolve(point);
+    const { nodeBefore, nodeAfter } = $point;
+    if (!nodeBefore || !nodeAfter) return false;
+    if (nodeBefore.type.spec.isolating || nodeAfter.type.spec.isolating) return false;
+    const tr = state.tr.join(point, 2);
+    dispatch?.(tr);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 // TipTap's blockquote Backspace: a quote's later block leaves it, and a line after a quote joins
 // the quote's last line.
@@ -319,10 +382,16 @@ export function moveBlock(direction: "up" | "down"): Command {
   };
 }
 
-// Notion's Mod-Enter: ticks the task at the caret, else folds the foldable callout around it.
-// Always taken, so it never becomes a line break.
+// Notion's Mod-Enter: follows a selected wiki link, ticks the task at the caret, follows a wiki
+// link beside the caret, else folds the foldable callout around it. Always taken, so it never
+// becomes a line break.
 export const activateBlock: Command = (state, dispatch) => {
-  const { $from } = state.selection;
+  const { selection } = state;
+  if (selection instanceof NodeSelection && selection.node.type.name === "wikiLink") {
+    dispatch?.(request(state.tr, openLink(selection.node)));
+    return true;
+  }
+  const { $from } = selection;
   for (let depth = $from.depth; depth > 0; depth--) {
     const node = $from.node(depth);
     if (node.type.name !== "taskItem") continue;
@@ -332,6 +401,13 @@ export const activateBlock: Command = (state, dispatch) => {
         checked: !node.attrs.checked,
       }),
     );
+    return true;
+  }
+  const link = selection.empty
+    ? [$from.nodeAfter, $from.nodeBefore].find((node) => node?.type.name === "wikiLink")
+    : undefined;
+  if (link) {
+    dispatch?.(request(state.tr, openLink(link)));
     return true;
   }
   for (let depth = $from.depth; depth > 0; depth--) {
@@ -347,6 +423,56 @@ export const activateBlock: Command = (state, dispatch) => {
   }
   return true;
 };
+
+const openLink = (node: PMNode) =>
+  ({ type: "openLink", node: node.type.name, attrs: node.attrs }) as const;
+
+// Mod-k: the host's link editor for the selection, or for the link around the caret, which
+// becomes the selection. With neither, the key is left to the host (a command palette).
+export const editLink: Command = (state, dispatch) => {
+  const link = state.schema.marks.link;
+  const { selection } = state;
+  if (!selection.empty) {
+    let href: unknown = null;
+    if (link) {
+      state.doc.nodesBetween(selection.from, selection.to, (node) => {
+        href ??= link.isInSet(node.marks)?.attrs.href ?? null;
+      });
+    }
+    dispatch?.(request(state.tr, { type: "host", name: "editLink", payload: { href } }));
+    return true;
+  }
+  const { $from } = selection;
+  const mark = link?.isInSet(state.storedMarks ?? $from.marks());
+  const range = link && mark ? markRange($from, link) : null;
+  if (!mark || !range) return false;
+  const tr = state.tr.setSelection(TextSelection.create(state.doc, range.from, range.to));
+  dispatch?.(request(tr, { type: "host", name: "editLink", payload: { href: mark.attrs.href } }));
+  return true;
+};
+
+// TipTap's getMarkRange: the text around `$pos` that carries the mark.
+function markRange($pos: ResolvedPos, type: MarkType): { from: number; to: number } | null {
+  const { parent } = $pos;
+  let start = parent.childAfter($pos.parentOffset);
+  if (!start.node || !type.isInSet(start.node.marks)) start = parent.childBefore($pos.parentOffset);
+  if (!start.node) return null;
+  const mark = type.isInSet(start.node.marks);
+  if (!mark) return null;
+  let first = start.index;
+  let from = $pos.start() + start.offset;
+  let last = first + 1;
+  let to = from + start.node.nodeSize;
+  while (first > 0 && mark.isInSet(parent.child(first - 1).marks)) {
+    first--;
+    from -= parent.child(first).nodeSize;
+  }
+  while (last < parent.childCount && mark.isInSet(parent.child(last).marks)) {
+    to += parent.child(last).nodeSize;
+    last++;
+  }
+  return { from, to };
+}
 
 export const toggleAllCallouts: Command = (state, dispatch) => {
   const callouts: { pos: number; node: PMNode }[] = [];

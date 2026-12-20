@@ -1,12 +1,12 @@
-import { Session, TextModel } from "@lydie/plume";
-import type { FormatState, Intent, Point, Preset, SelectionRange, Update } from "@lydie/plume";
+import { formatState, Session, TextModel } from "@lydie/plume";
+import type { FormatState, Intent, Point, Preset } from "@lydie/plume";
+import { expectInStep, ReferenceView } from "@lydie/plume/testing";
 import type { Node as PMNode, Schema } from "prosemirror-model";
 import { NodeSelection, Selection, TextSelection } from "prosemirror-state";
 import type { EditorState } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
 import { createEditor } from "../src/editor";
-import { formatState } from "../src/mirror";
 import { waitingForComposition } from "../src/plugins";
 import { waitFor } from "./wait";
 
@@ -32,25 +32,31 @@ type Driver = {
 
 const codePoints = (text: string) => [...text];
 
+type Loose = Intent extends infer T ? (T extends unknown ? Omit<T, "rev" | "seq"> : never) : never;
+
 function resolveAt(blocks: readonly { key: string; text: string }[], [index, offset]: At): Point {
   const block = blocks.at(index)!;
   return { block: block.key, offset: offset < 0 ? block.text.length + 1 + offset : offset };
 }
 
+// The Session as an adapter drives it: through Plume's reference view, which changes text
+// inside a block itself and applies the patches, and is checked against the engine each step.
 export function sessionDriver(schema: Schema, doc: PMNode, preset: Preset): Driver {
   const session = new Session({ ...preset, schema, doc, mac: true });
-  let { rev, selection, format } = session.snapshot();
-  const send = (intent: Intent) => {
-    const update: Update = session.dispatch({ ...intent, rev });
+  const view = new ReferenceView(session);
+  let format = session.snapshot().format;
+  const send = (intent: Loose) => {
+    const update = view.send(intent);
     if (update.reset) throw new Error("session lost track of the driver");
-    ({ rev, selection, format } = update);
+    format = update.format;
   };
   const edit = (text: string, composing = false) => {
-    const range = selection as SelectionRange;
-    const inside =
-      range.anchor.block === range.head.block &&
-      session.blocks.some((block) => block.key === range.head.block && block.kind === "text");
-    send({ type: "edit", from: range.anchor, to: range.head, text, applied: inside, composing });
+    const { anchor, head } = view.selection!;
+    const inside = anchor.block === head.block && view.block(head.block).kind === "text";
+    if (inside) {
+      const [from, to] = anchor.offset <= head.offset ? [anchor, head] : [head, anchor];
+      format = view.type(text, from, to, composing).format;
+    } else send({ type: "edit", from: anchor, to: head, text, applied: false, composing });
   };
   return {
     async run(step) {
@@ -71,20 +77,17 @@ export function sessionDriver(schema: Schema, doc: PMNode, preset: Preset): Driv
         else send({ type: "key", key });
       } else if ("command" in step) send({ type: "command", name: step.command, args: step.args });
       else if ("select" in step) {
-        const anchor = resolveAt(session.blocks, step.select);
-        send({
-          type: "select",
-          anchor,
-          head: step.to ? resolveAt(session.blocks, step.to) : anchor,
-        });
+        const anchor = resolveAt(view.blocks, step.select);
+        send({ type: "select", anchor, head: step.to ? resolveAt(view.blocks, step.to) : anchor });
       } else send({ type: "paste", text: step.paste });
+      expectInStep(session, view, preset.definitions);
     },
     outcome: () => ({
       doc: session.state.doc.toJSON(),
       selection: session.state.selection.toJSON(),
       format,
     }),
-    destroy() {},
+    destroy: () => view.destroy(),
   };
 }
 

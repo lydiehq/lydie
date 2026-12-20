@@ -99,7 +99,10 @@ export type Intent = (
   | { type: "delete"; direction: "backward" | "forward"; unit: "character" | "word" | "line" }
   | { type: "key"; key: string }
   | { type: "paste"; text?: string; fragment?: unknown }
-  | { type: "command"; name: string; args?: unknown }
+  // With `block`, the command runs as if the selection were on that block (its start, or the
+  // block itself when it is an object or a container): "turn into" from a block's menu. The
+  // selection stays where it was.
+  | { type: "command"; name: string; args?: unknown; block?: string }
   // On a block, a container (its marker) or, with `offset`, an inline object.
   | { type: "event"; key: string; offset?: number; name: string; payload?: unknown }
 ) & {
@@ -126,6 +129,13 @@ export type FormatState = {
   canRedo: boolean;
 };
 
+// What the engine asks of the host: something only the app can do, named by a command.
+export type Request =
+  // Follow a link node (`node` is its type, a wiki link's target is in `attrs`).
+  | { type: "openLink"; node: string; attrs: Attrs }
+  // Anything else, by name: "editLink" opens the link editor for the selection.
+  | { type: "host"; name: string; payload?: unknown };
+
 export type Update = {
   rev: number;
   ack: number | null;
@@ -137,6 +147,8 @@ export type Update = {
   selection: SelectionRange | null;
   composing: { block: string; from: number; to: number } | null;
   format: FormatState;
+  // In the order the commands made them; usually none.
+  requests: Request[];
 };
 
 export type Snapshot = {
