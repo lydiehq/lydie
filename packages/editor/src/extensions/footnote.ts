@@ -1,5 +1,7 @@
 import { mergeAttributes, Node } from "@tiptap/core";
 
+import { plumeCommand } from "./plume";
+
 // `[^label]` in text and `[^label]: …` definitions. Both carry the label as written, so numbering
 // and ordering stay whatever the Markdown source says.
 export type FootnoteAttrs = { label: string };
@@ -45,10 +47,7 @@ export const FootnoteReference = Node.create({
 
   addCommands() {
     return {
-      insertFootnoteReference:
-        (label) =>
-        ({ commands }) =>
-          commands.insertContent({ type: this.name, attrs: { label } }),
+      insertFootnoteReference: (label) => plumeCommand("insertFootnoteReference", label),
     };
   },
 });

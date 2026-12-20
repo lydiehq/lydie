@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { Editor, isMacOS } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
 
+import { markActions } from "../formatting";
+import { BlockSelection } from "./block-selection";
 import { createLydieExtensions } from "./index";
 
 let editor: Editor | undefined;
@@ -52,18 +54,13 @@ function press(target: Editor, shortcut: string) {
   return view.someProp("handleKeyDown", (f) => f(view, event)) ?? false;
 }
 
+const bold = markActions.find((action) => action.id === "bold")!;
+
 const blocks = (target: Editor) => (target.getJSON() as JSONContent).content ?? [];
 
-// What the editor adds around Plume's preset to keep what TipTap did.
-describe("around the preset", () => {
-  it("takes a rule back on Backspace although the trailing paragraph followed it", () => {
-    const target = createEditor();
-    type(target, "- ");
-    expect(blocks(target)[0]?.type).toBe("bulletList");
-    press(target, "Backspace");
-    expect(blocks(target)[0]).toEqual(p(text("- ")));
-  });
-
+// Plume's preset as it reaches this editor: each case is a key, rule or paste that must get past
+// TipTap's own handlers. The rules themselves are tested in @lydie/plume.
+describe("the preset inside TipTap", () => {
   it("takes only the rule back on Mod-z right after it, leaving what was typed", () => {
     const target = createEditor();
     type(target, "# ");
@@ -96,19 +93,17 @@ describe("around the preset", () => {
       }),
     );
   });
-});
 
-// Where the preset differs from the TipTap code it replaced. Each asserts what TipTap did; when
-// the preset learns it, the test passes and must become a plain one.
-describe("differs from TipTap", () => {
-  it.failing("Mod-b on a partly bold selection makes all of it bold", () => {
+  it("Mod-b on a partly bold selection makes all of it bold", () => {
     const target = createEditor(doc(p(text("ab", ["bold"]), text("cd"))));
     target.commands.setTextSelection({ from: 1, to: 5 });
+    expect(bold.isActive(target)).toBe(false);
     press(target, "Mod-b");
     expect(blocks(target)[0]).toEqual(p(text("abcd", ["bold"])));
+    expect(bold.isActive(target)).toBe(true);
   });
 
-  it.failing("Shift-Return in a code block leaves it", () => {
+  it("Shift-Return in a code block leaves it", () => {
     const target = createEditor(doc({ type: "codeBlock", content: [text("x")] }));
     press(target, "Shift-Enter");
     expect(blocks(target)[0]).toEqual({
@@ -119,17 +114,41 @@ describe("differs from TipTap", () => {
     expect(target.state.selection.$from.parent.type.name).toBe("paragraph");
   });
 
-  it.failing("Return keeps the marks the line ends with for the next line", () => {
+  it("Return keeps the marks the line ends with for the next line", () => {
     const target = createEditor(doc(p(text("ab", ["bold"]))));
     press(target, "Enter");
     type(target, "x");
     expect(blocks(target)[1]).toEqual(p(text("x", ["bold"])));
   });
 
-  it.failing("taking a rule back also removes the paragraph appended after it", () => {
+  it("taking a rule back also removes the paragraph appended after it", () => {
     const target = createEditor();
     type(target, "- ");
     press(target, "Backspace");
     expect(blocks(target)).toEqual([p(text("- "))]);
+  });
+});
+
+// Where the preset still differs from what TipTap and ProseMirror did. Each asserts the old
+// behaviour; when the preset learns it, the test passes and must become a plain one.
+describe("still differs from TipTap", () => {
+  it.failing("plain text pasted over several lines drops its blank lines", () => {
+    const target = createEditor();
+    target.view.pasteText("one\n\ntwo");
+    expect(blocks(target)).toEqual([p(text("one")), p(text("two"))]);
+  });
+
+  it.failing("plain text pasted over several lines takes the marks at the caret", () => {
+    const target = createEditor(doc(p(text("ab", ["bold"]))));
+    target.view.pasteText("x\ny");
+    expect(blocks(target)).toEqual([p(text("abx", ["bold"])), p(text("y", ["bold"]))]);
+  });
+
+  it.failing("Shift-Tab on selected blocks with nothing to lift is still taken", () => {
+    const target = createEditor(doc(p(text("a")), p(text("b"))));
+    target.view.dispatch(
+      target.state.tr.setSelection(BlockSelection.create(target.state.doc, 0, 6)),
+    );
+    expect(press(target, "Shift-Tab")).toBe(true);
   });
 });

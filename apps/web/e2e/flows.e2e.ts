@@ -596,13 +596,30 @@ describe("typing", () => {
     );
   }
 
-  // "{Enter}", "{Shift+Tab}", "{Mod+b}" press keys; the rest is typed a character at a time.
+  // Plain text pasted where the focus is, as the browser hands a paste to the page.
+  async function paste(text: string) {
+    await page.evaluate((plain) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", plain);
+      const event = new ClipboardEvent("paste", {
+        clipboardData: data,
+        bubbles: true,
+        cancelable: true,
+      });
+      document.activeElement?.dispatchEvent(event);
+    }, text);
+  }
+
+  // "{Enter}", "{Shift+Tab}", "{Mod+b}" press keys, "{paste text}" pastes text; the rest is
+  // typed a character at a time.
   async function keys(input: string) {
     for (const part of input.split(/(\{[^}]+\})/).filter(Boolean)) {
-      if (part.startsWith("{") && part.length > 2) {
+      if (part.startsWith("{paste ")) {
+        await paste(part.slice("{paste ".length, -1));
+      } else if (part.startsWith("{") && part.length > 2) {
         const key = part.slice(1, -1);
         await page.keyboard.press(key.replace("Mod", MOD));
-        if (key.startsWith("Arrow")) await caretSettled();
+        if (/^(Arrow|Home|End|Shift\+(Home|End|Arrow(Left|Right)))/.test(key)) await caretSettled();
       } else {
         await page.keyboard.type(part, { delay: 10 });
       }
@@ -656,6 +673,27 @@ describe("typing", () => {
       "one{Enter}two{ArrowLeft}{ArrowLeft}{ArrowLeft}{Backspace}",
       ["paragraph onetwo"],
     ],
+    ["Mod-d duplicates the block", "one{Mod+d}", ["paragraph one", "paragraph one"]],
+    [
+      "Mod-d on blocks selected with Escape and Shift-ArrowDown",
+      "one{Enter}two{ArrowUp}{Escape}{Shift+ArrowDown}{Mod+d}",
+      ["paragraph one", "paragraph two", "paragraph one", "paragraph two"],
+    ],
+    [
+      "Mod-Shift-ArrowDown moves selected blocks",
+      "one{Enter}two{Enter}three{ArrowUp}{ArrowUp}{Escape}{Shift+ArrowDown}{Mod+Shift+ArrowDown}",
+      ["paragraph three", "paragraph one", "paragraph two"],
+    ],
+    [
+      "a URL pasted over a selection links it",
+      "word{Shift+Home}{paste https://example.com}",
+      ["paragraph <link>word</link>"],
+    ],
+    [
+      "an image from Markdown",
+      "![dot](data:image/gif;base64,R0lGODlhAQABAAAAACw=)",
+      ["paragraph", "image"],
+    ],
   ];
 
   test("Markdown at the start of a line, marks, keys and undo, from real key events", async () => {
@@ -674,6 +712,40 @@ describe("typing", () => {
     }
     // One comparison, so a failure lists every case that differs.
     expect(got).toEqual(want);
+  });
+
+  test("the block menu turns the block it was opened for into another kind", async () => {
+    await createDoc(page, "Turning", "first");
+    await keys("{Enter}second");
+    const line = (await activeEditor(page).getByText("first", { exact: true }).boundingBox())!;
+    await page.mouse.move(5, line.y + line.height / 2);
+    await page.mouse.move(line.x + 10, line.y + line.height / 2, { steps: 8 });
+    await page.getByRole("button", { name: "Block options" }).click();
+    await page.getByRole("menuitem", { name: "Turn into" }).click();
+    await page.getByRole("menuitem", { name: "Heading 1", exact: true }).click();
+    await until(
+      async () => (await outline()).join() === "heading(level=1) first,paragraph second",
+      3000,
+      "the first block a heading",
+    );
+  });
+
+  test("Mod-Enter beside a wiki link opens its page", async () => {
+    await createDoc(page, "Linked");
+    await createDoc(page, "Linking");
+    await until(
+      async () => await activeEditor(page).evaluate((el) => el.contains(document.activeElement)),
+      3000,
+      "editor focus",
+    );
+    await keys("see [[Linked]]");
+    expect(await outline()).toEqual(["paragraph see {wikiLink Linked}"]);
+    await keys("{Mod+Enter}");
+    await until(
+      async () => (await activeTitle(page).inputValue()) === "Linked",
+      5000,
+      "Linked open",
+    );
   });
 
   // Chromium only: an IME's composition through the DevTools protocol, as a Japanese keyboard

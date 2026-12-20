@@ -24,7 +24,7 @@ import { PasteIntoLine } from "./paste-into-line";
 import {
   Plume,
   PlumeBlockKeys,
-  PlumeDeleteKey,
+  PlumeLinkKey,
   PlumeNotionKeys,
   PlumeRuleKeys,
   PlumeSimpleKeys,
@@ -134,10 +134,9 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
   const getSlashItems =
     typeof slashItems === "function" ? slashItems : () => slashItems ?? ([] as const);
 
-  // The two key routers sit among the schema's extensions: TipTap orders extensions of equal
-  // priority by their place in this list, the last first.
+  // A key router sits among the schema's extensions: TipTap orders extensions of equal priority
+  // by their place in this list, the last first.
   const schemaExtensions: AnyExtension[] = [
-    PlumeDeleteKey,
     LydieStarterKit.configure({
       code: false,
       codeBlock: false,
@@ -146,6 +145,8 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
       orderedList: false,
       // DragFeedback draws the drop line instead.
       dropcursor: false,
+      // Plume's preset ends the document in an empty paragraph (its trailingParagraph).
+      trailingNode: false,
       undoRedo: options.collaboration ? false : undefined,
     }),
     Code,
@@ -183,10 +184,7 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
   const behaviour: AnyExtension[] = [
     IndentHandler,
     KeyboardShortcuts.configure({ onOpenLink: options.onOpenLink ?? null }),
-    NotionShortcuts.configure({
-      createSubPage: options.createSubPage ?? null,
-      onOpenWikiLink: options.onOpenWikiLink ?? null,
-    }),
+    NotionShortcuts.configure({ createSubPage: options.createSubPage ?? null }),
     Toggle,
     CaretBelow,
     PasteIntoLine,
@@ -206,7 +204,11 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
       pageRender: options.pageRender ?? null,
     }),
     Selection,
-    Plume,
+    Plume.configure({
+      onOpenWikiLink: options.onOpenWikiLink ?? null,
+      onOpenLink: options.onOpenLink ?? null,
+    }),
+    ...(options.onOpenLink ? [PlumeLinkKey] : []),
     PlumeRuleKeys,
     PlumeSimpleKeys,
     PlumeNotionKeys,

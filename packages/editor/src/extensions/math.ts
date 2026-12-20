@@ -4,6 +4,8 @@ import type { EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { EditorView } from "@tiptap/pm/view";
 
+import { plumeCommand } from "./plume";
+
 // LaTeX source is the node's text content (no attributes), so it stays editable like code.
 // Without a node view the source is all there is; the React editor's view (`math-view.ts`)
 // typesets it with KaTeX and shows the source while the caret is inside (`data-editing`).
@@ -102,13 +104,7 @@ export const MathInline = Node.create({
 
   addCommands() {
     return {
-      insertMathInline:
-        (latex = "") =>
-        ({ commands }) =>
-          commands.insertContent({
-            type: this.name,
-            content: latex ? [{ type: "text", text: latex }] : [],
-          }),
+      insertMathInline: (latex = "") => plumeCommand("insertMathInline", latex),
     };
   },
 });
@@ -131,10 +127,7 @@ export const MathBlock = Node.create({
 
   addCommands() {
     return {
-      setMathBlock:
-        () =>
-        ({ commands }) =>
-          commands.setNode(this.name),
+      setMathBlock: () => plumeCommand("mathBlock"),
     };
   },
 

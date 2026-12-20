@@ -1,14 +1,16 @@
 // Notion's toggles on the Markdown schema: a callout of kind "toggle" whose first block is its
-// line (`> [!toggle]-` in Markdown; a heading there makes a toggle heading). This adds `turnInto`,
-// the arrow keys past a closed toggle, and keeps the caret out of its hidden blocks. Enter,
-// Backspace, Delete and Tab around toggles are Plume's preset's (plume.ts).
+// line (`> [!toggle]-` in Markdown; a heading there makes a toggle heading). This adds the commands
+// `turnInto` and `setFold` and the arrow keys past a closed toggle. Enter, Backspace, Delete and
+// Tab around toggles, and keeping the caret out of a closed toggle's hidden blocks, are Plume's
+// preset's (plume.ts).
 import { Extension } from "@tiptap/core";
 import type { Node as ProseMirrorNode, ResolvedPos } from "@tiptap/pm/model";
-import { Plugin, PluginKey, Selection, TextSelection } from "@tiptap/pm/state";
+import { Selection } from "@tiptap/pm/state";
 import type { EditorState } from "@tiptap/pm/state";
 
 import type { CalloutAttrs } from "./callout";
-import { canTurnRangeInto, isToggle, turnInto, turnIntoTargets } from "./turn-into";
+import { plumeCommand } from "./plume";
+import { isToggle } from "./turn-into";
 import type { TurnIntoType } from "./turn-into";
 
 declare module "@tiptap/core" {
@@ -33,24 +35,6 @@ function toggleOfLine($pos: ResolvedPos): { node: ProseMirrorNode; pos: number }
 
 const closed = (node: ProseMirrorNode) => (node.attrs as CalloutAttrs).fold === "closed";
 
-// The outermost closed toggle whose hidden blocks hold `$pos`.
-function hiddenIn($pos: ResolvedPos): { node: ProseMirrorNode; pos: number } | null {
-  for (let depth = 1; depth < $pos.depth; depth++) {
-    const node = $pos.node(depth);
-    if (isToggle(node) && closed(node) && $pos.index(depth) > 0) {
-      return { node, pos: $pos.before(depth) };
-    }
-  }
-  return null;
-}
-
-// The end of a toggle's line.
-function lineEnd(doc: ProseMirrorNode, togglePos: number): number {
-  const $inside = doc.resolve(togglePos + 1);
-  const found = TextSelection.findFrom($inside, 1, true);
-  return found ? found.$from.end() : togglePos + 1;
-}
-
 // The caret past a toggle (into what follows it), or null when nothing does.
 function after(state: EditorState, toggle: { node: ProseMirrorNode; pos: number }) {
   const end = toggle.pos + toggle.node.nodeSize;
@@ -65,14 +49,7 @@ export const Toggle = Extension.create({
 
   addCommands() {
     return {
-      turnInto:
-        (type, range) =>
-        ({ state, tr, dispatch }) => {
-          const target = range ?? turnIntoTargets(state);
-          if (!target) return false;
-          if (!dispatch) return canTurnRangeInto(tr.doc, target, type);
-          return turnInto(tr, target, type);
-        },
+      turnInto: (type, range) => plumeCommand("turnInto", { type, range }),
       setFold:
         (pos, fold) =>
         ({ state, tr, dispatch }) => {
@@ -104,26 +81,5 @@ export const Toggle = Extension.create({
       ArrowDown: skip(true),
       ArrowRight: skip(false),
     };
-  },
-
-  addProseMirrorPlugins() {
-    return [
-      new Plugin({
-        key: new PluginKey("toggleCaret"),
-        // A caret that lands in a closed toggle's hidden blocks (arrowing up into it, closing the
-        // toggle it is in) goes to the end of the toggle's line.
-        appendTransaction(transactions, _old, state) {
-          if (!transactions.some((tr) => tr.selectionSet || tr.docChanged)) return null;
-          if (transactions.some((tr) => tr.getMeta("y-sync$"))) return null;
-          const { selection } = state;
-          if (!(selection instanceof TextSelection) || !selection.empty) return null;
-          const hidden = hiddenIn(selection.$from);
-          if (!hidden) return null;
-          return state.tr.setSelection(
-            TextSelection.create(state.doc, lineEnd(state.doc, hidden.pos)),
-          );
-        },
-      }),
-    ];
   },
 });

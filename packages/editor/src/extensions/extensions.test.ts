@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 
-import { Editor, Extension } from "@tiptap/core";
+import { Editor, Extension, isMacOS } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 
@@ -173,7 +173,14 @@ describe("commands", () => {
       },
     });
     editor.commands.setTextSelection({ from: 1, to: 5 });
-    editor.commands.keyboardShortcut("Mod-k");
+    // A real keydown: TipTap's keyboardShortcut command keeps only document steps, and the link
+    // editor is asked for by the transaction the key makes.
+    const event = new KeyboardEvent("keydown", {
+      key: "k",
+      metaKey: isMacOS(),
+      ctrlKey: !isMacOS(),
+    });
+    editor.view.someProp("handleKeyDown", (f) => f(editor!.view, event));
     expect(opened).toBe(1);
   });
 

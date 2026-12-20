@@ -1,112 +1,106 @@
 # Moving the web editor onto Plume's preset
 
-The web editor is TipTap 3. Its typing rules and most of its keys now come from
-`@lydie/plume`'s `lydiePreset`, the same definitions the native editors run, installed into
-TipTap's view by `@lydie/plume-web` (`src/extensions/plume.ts`). This file says what moved, what
-did not and why, and where the two disagree.
+The web editor is TipTap 3. Its typing rules, most of its keys and most of its editing commands
+now come from `@lydie/plume`'s `lydiePreset`, the same definitions the native editors run,
+installed into TipTap's view by `@lydie/plume-web` (`src/extensions/plume.ts`). This file says
+what moved, what did not and why, and where the two still disagree.
 
 ## What runs through the preset
 
-- Block typing rules: `#`…`######`, `-`/`+`/`*`, `1.`, `[ ]`/`[x]`/`[]`, `>`, `"`, ` ``` `/`~~~`,
-  `---`, `[!kind]±`, `$$`, `[^1]:`, `:::name`, `![[x]]` (embed).
-- Mark and inline typing rules: `**`/`__`, `*`/`_`, `~~`, `~`, `==`, `` ` ``, `[[…]]`, `$x$`,
-  `[^1]`. Backspace right after a rule takes it back.
-- Marks by key (Mod-b, Mod-i, Mod-Shift-s, Mod-e, Mod-Shift-h), undo and redo (Mod-z,
-  Mod-Shift-z, Mod-y), Shift-Return.
-- Notion's block types by key (Mod-Alt-0…8, Ctrl-Shift-0…6 off macOS), Mod-Shift-7/8/9,
-  Mod-Shift-b, Mod-Alt-c, Mod-Alt-t, Mod-a.
-- Enter, Backspace, Delete, Tab and Shift-Tab: lists, quotes, code blocks, toggles (Enter in a
-  toggle's line, Backspace unwrapping it, Tab into and Shift-Tab out of it), Backspace and
-  Delete across a callout's edge, Tab on a selected node (LYD-378).
-- Commands: `toggleBold`, `toggleItalic`, `toggleStrike`, `toggleCode`, `toggleHighlight`,
-  `undo`, `redo`, `turnIntoText`, `toggleFoldableCallout`, `toggleAllCallouts` call the preset's.
+- Typing rules, all of them: block rules (`#`…`######`, `-`/`+`/`*`, `1.`, `[ ]`/`[x]`/`[]`,
+  `>`, `"`, ` ``` `/`~~~`, `---`, `[!kind]±`, `$$`, `[^1]:`, `:::name`, `![[x]]`), mark and
+  inline rules (`**`/`__`, `*`/`_`, `~~`, `~`, `==`, `` ` ``, `[[…]]`, `$x$`, `[^1]`) and
+  `![alt](src)`. Rules never fire in inline code, Return runs the rules that take in a newline,
+  Backspace right after a rule takes it back (with the trailing paragraph it brought), and each
+  rule is its own undo step.
+- Keys: marks (Mod-b, Mod-i, Mod-Shift-s, Mod-e, Mod-Shift-h), undo and redo, Shift-Return,
+  Notion's block types (Mod-Alt-0…8, Ctrl-Shift-0…6 off macOS), Mod-Shift-7/8/9, Mod-Shift-b,
+  Mod-Alt-c, Mod-Alt-t, Mod-a, Mod-Enter, Mod-d, Mod-Shift-ArrowUp/Down, Mod-k (with a host link
+  editor), and Enter, Backspace, Delete, Tab, Shift-Tab: lists, quotes, code blocks, toggles,
+  callout edges, a selected node, and blocks selected as blocks.
+- Commands, as thin calls into the preset's (`plumeCommand`): `toggleBold`, `toggleItalic`,
+  `toggleStrike`, `toggleCode`, `toggleHighlight`, `undo`, `redo`, `turnIntoText`,
+  `toggleFoldableCallout`, `toggleAllCallouts`, `turnInto(type, range?)` (the block menu and `/`
+  menu), `duplicateBlock`, `moveBlock`, `activateBlock`, `insertWikiLink`, `insertEmbed`,
+  `insertMathInline`, `setMathBlock`, `insertFootnoteReference`. The functions `turnInto`,
+  `canTurnInto`, `canTurnRangeInto`, `turnIntoTargets` and `turnIntoTypeOf` are the preset's.
+- Host requests: Mod-Enter beside a wiki link and Mod-k reach `onOpenWikiLink` and `onOpenLink`
+  as the preset's requests (plume-web's `onRequest`).
+- Plain-text paste: the preset's (`paste`), after TipTap's own paste handlers, which see a real
+  slice: a URL pasted over a selection still links it, Markdown paste rules still apply.
+- The trailing empty paragraph and keeping the caret out of a closed toggle's hidden blocks: the
+  preset's plugins. TipTap's TrailingNode is off.
 - Toolbar state: `markActions` and the H4/H5 actions read the preset's format state
-  (`editorFormat`).
+  (`editorFormat`). A mark shows as on when it covers the whole selection, as TipTap's
+  `isActive` had it.
 
-Deleted: `callout-edges.ts`, `toggle-indent.ts`, `input-rules.ts`, the keys in `toggle.ts`, most of
-`indent-handler.ts` and `notion-shortcuts.ts`, and every `addInputRules` in the Lydie nodes.
+The preset is made with `lydiePreset(schema, { fold: "editor", mac, blocks })`: folds are written
+`open`/`closed`, and `blocks` hands it the web's own selections of whole blocks
+(`BlockSelection`, and a table with all its cells selected), so Mod-d, Mod-Shift-Arrow and Tab
+act on them and keep them.
 
 How it is wired: TipTap runs keymaps by priority and, at equal priority, by place in the
 extension list. Each family of keys has a router that hands the key to the preset at the place
-the TipTap bindings it replaced had. Menus, block selection, column bars and a selected table
-still get their keys first. The preset's own plugin sits last and only handles typed text.
+the TipTap bindings it replaced had. Menus, block selection's other keys, column bars and a
+selected table still get their keys first. The preset's own plugin sits last and handles typed
+text and paste.
 
 ## What still runs through TipTap, and why
 
-- Node views, the `/`, `[[` and `+` menus, the drag handle, block selection and the marquee,
-  column and table resizing, the drop line, collaboration and carets: they need the DOM or
-  TipTap's React parts. A preset has no place for them.
-- HTML paste and plain-text paste. The preset's plain paste hands every other plugin an empty
-  slice, so a URL pasted over a selection no longer became a link and Markdown paste rules saw
-  nothing. It is switched off here.
-- `turnInto(type, range)` and `canTurnRangeInto`: the block menu and `/` items turn a given range,
-  and the preset's `turnInto` only takes the selection. So two ports of "Turn into" are in use:
-  the preset's (Mod-Alt-7 and the digit keys) and `turn-into.ts` (menus).
-- Mod-Enter (`activateBlock`): it also follows a wiki link at the caret through the host's
-  `onOpenWikiLink`. The preset cannot call out to the host.
-- Mod-d and Mod-Shift-ArrowUp/Down (`duplicateBlock`, `moveBlock`): with blocks selected
-  (`BlockSelection`) or a whole table (`CellSelection`) they act on those. The preset knows
-  neither and would turn them into a text selection.
+- Node views, the `/`, `[[` and `+` menus, the drag handle, block selection's drawing, the
+  marquee and its Shift-Arrow/Arrow/Enter/Backspace keys, column and table resizing, the drop
+  line, collaboration and carets: they need the DOM or TipTap's React parts.
+- HTML paste: ProseMirror's parser with TipTap's parse rules, and `paste-into-line.ts`.
 - Mod-Alt-9 and `insertSubPage`: they wait for the host to create a page.
-- Escape, Mod-k, arrow keys (math, caret below a container, closed toggles, inline atoms):
-  DOM measurements or host callbacks.
-- The image rule `![alt](src)`, autolinking, and the callout, wiki link, math, footnote and
-  directive insert commands: the preset has no image rule; the rest were not in this move.
-- Tab on a selected table (`indent-handler.ts`): the preset cannot see a `CellSelection`.
+- Escape (`EscapeSelectsBlock`), and the arrow keys (math, caret below a container, past a closed
+  toggle, from a selected inline node): they measure the DOM (`endOfTextblock`, coordinates).
+  The preset has its own versions for native views.
+- Tab on a selected table (`indent-handler.ts`): it puts the caret in the first cell; the
+  preset's Tab on selected blocks leaves a table alone.
+- The callout commands (`setCallout`, `toggleCallout`, `unsetCallout`) and `setDirective`: the
+  preset's `callout` lifts out of any callout where `toggleCallout` compares attributes, and its
+  `directive` drops the directive's attributes.
+- `openLinkEditor`, `setFold`: host calls and a plain attribute change, no editing logic.
+- Autolinking while typing: TipTap's Link.
 
 ## Differences from the old TipTap code
 
-Each is a test in `src/extensions/plume.test.ts`. Fixed here, around the preset ("around the
-preset"):
+Each is a test in `src/extensions/plume.test.ts` or `block-selection.test.ts`. The preset now
+does what TipTap did ("as TipTap did"): a mark key on a partly marked selection marks all of it,
+Shift-Return leaves a code block, Return keeps the line's marks, taking a rule back removes the
+trailing paragraph it brought, rules do not fire in inline code, "```ts" then Return makes a code
+block, Mod-z right after a rule takes only the rule back.
 
-- The preset wrote a typed fold as `+`/`-`; this schema keeps `open`/`closed`. The callout rule
-  is adapted, and a plugin rewrites any `+`/`-` fold the preset creates (Mod-Alt-7). Shown by
-  `extensions.test.ts` "`> [!tip]- `" and `notion-shortcuts.test.ts` "Mod-Alt-7".
-- Rules fired inside inline code. "leaves Markdown typed in inline code as text".
-- Rules did not run on Return ("```ts" then Return). "runs rules that end in a newline on Return".
-- Backspace could not take a rule back once TipTap's trailing paragraph followed it. "takes a
-  rule back on Backspace although the trailing paragraph followed it".
-- A URL pasted over text was not linked (the preset's plain paste). "links the selection a
-  plain-text URL is pasted over".
-- Mod-z right after a rule undid the typed text too ("# " gone, not back as text): the preset
-  dispatches the rule right after the typed text and the histories merged them; TipTap closed the
-  history before a rule. "takes only the rule back on Mod-z right after it".
+Still different (`it.failing` under "still differs from TipTap", asserting what TipTap and
+ProseMirror did):
 
-Still different (`it.failing`, asserting what TipTap did):
+- Plain text pasted over several lines keeps its blank lines as empty paragraphs; ProseMirror
+  dropped them.
+- Plain text pasted over several lines does not take the marks at the caret; ProseMirror's did.
+- Shift-Tab on blocks selected as blocks, with nothing to lift, goes on to the host (the page's
+  title); the editor used to take it and do nothing.
 
-- Mod-b (and `toggleBold` etc.) on a partly bold selection removes bold; TipTap made all of it
-  bold. The toolbar now agrees with the preset: a mark anywhere in the selection shows as on.
-- Shift-Return in a code block types a newline; TipTap left the block.
-- Return does not carry the marks the line ends with to the next line; TipTap kept them.
-- Taking a rule back leaves the trailing paragraph; TipTap removed it too.
+Not covered by a test:
 
-Not covered by a test: Enter, Backspace and Tab around toggles used to run before the `/` and
-`[[` menus; they now run after, so an open menu gets them. Delete across a callout's edge now runs
-after the list keymap's Delete instead of before it.
+- Enter, Backspace and Tab around toggles used to run before the `/` and `[[` menus; they now
+  run after, so an open menu gets them.
+- Mod-Enter beside a wiki link in an editor without `onOpenWikiLink` asks for nothing and does
+  nothing; it used to fold the callout around it instead. Every host the app has passes one.
+- Tests that press a key through TipTap's `keyboardShortcut` command miss what the key asks of
+  the host: the command keeps only document steps. `extensions.test.ts` "calls the host's link
+  editor on Mod-k" presses a real keydown for that reason.
 
 ## What is left
 
-What `@lydie/plume` must provide before the next families can move:
+What `@lydie/plume` would need for the rest to move:
 
-- A fold form: `lydiePreset(schema, { fold: "open-closed" })` or reading it from the schema, so
-  the callout rule, `callout`, `turnInto` and Enter in a toggle write this schema's form.
-- Rules guarded against code marks in `runInputRules` (the Session has the same bug), rules run on
-  Return as a typed newline, and rule undo that survives an appended transaction (plume-web
-  `apply` should keep `ruled` when `tr.getMeta("appendedTransaction")`).
-- A rule as its own undo step: plume-web's `applyRules` should close the history (and stop the
-  Yjs undo manager's capture) before dispatching the rule, as TipTap did; then
-  `ruleUndoStep` in `plume.ts` goes.
-- `markRule`/toggles that add a mark to a partly marked selection, Enter that keeps marks,
-  Shift-Return that leaves a code block (or a decision that the preset's behaviour is the one).
-- `turnInto` with a range argument, and `canTurnInto`/`canTurnRangeInto` exported.
-- A way to act on a selection the preset does not know: a `blockRange(state)` hook (or
-  `Selection.map` in `shifted`) so `duplicateBlock`, `moveBlock` and Tab keep a `BlockSelection` or
-  `CellSelection`.
-- Outgoing requests (being added) for Mod-Enter on a wiki link, Mod-Alt-9 and `insertSubPage`.
-- The `{ mac }` option (being added): the preset binds Ctrl-Shift digits on Apple keyboards too;
-  the routers here leave them out on macOS.
-- Exports instead of copies: `runInputRules`, the rule undo and the named rules (the editor finds
-  the callout rule by its pattern), and a plain-paste hook the host can turn off.
-- `formatState` reading `preset.undo` (with Yjs, `canUndo` is always false).
-- An image rule `![alt](src)`, and preset commands taking the editor's argument shapes for the
-  insert commands (`insertFootnoteReference("a")` takes a string here).
+- Plain paste as ProseMirror did it (blank lines dropped, the caret's marks kept), or a decision
+  that the native editors' paste is the one.
+- Shift-Tab on selected blocks with nothing to lift: taken, as the editor did, or a decision.
+- `callout` with TipTap's `toggleWrap` rule (lift only from a callout with the same attributes),
+  and `directive` keeping the attributes it is given.
+- A Tab for a selected table (the caret into its first cell) through `SelectedBlocks`, so
+  `indent-handler.ts` goes.
+- Escape and the arrow keys as the web needs them, with the DOM measurements left to the host
+  (a "can the caret leave the line" question plume-web answers with `endOfTextblock`).
+- Mod-Alt-9 and `insertSubPage` as requests that the host answers with a page to link.

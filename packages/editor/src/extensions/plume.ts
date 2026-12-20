@@ -1,55 +1,43 @@
-import { lydiePreset, normalizeKey } from "@lydie/plume";
-import type { FormatState, InputRule, Preset } from "@lydie/plume";
+import { firesOnReturn, lydiePreset, normalizeKey } from "@lydie/plume";
+import type { FormatState, Preset, Request, SelectedBlocks } from "@lydie/plume";
 import { formatState, keyNames, plumeKey, plumePlugins } from "@lydie/plume-web";
 import { Extension, isMacOS } from "@tiptap/core";
 import type { AnyExtension, CommandProps, Editor } from "@tiptap/core";
-import type { Schema } from "@tiptap/pm/model";
+import type { Node as ProseMirrorNode, Schema } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
-import type { EditorState, Transaction } from "@tiptap/pm/state";
+import type { EditorState } from "@tiptap/pm/state";
+import { CellSelection } from "@tiptap/pm/tables";
 import type { EditorView } from "@tiptap/pm/view";
 
-import { parseFold } from "./callout";
-import { changedRanges } from "./changed-ranges";
-import { startUndoStep } from "./undo-step";
+import { BlockSelection } from "./block-selection";
+import { wholeTable } from "./table-tools";
+import type { WikiLinkAttrs } from "./wiki-link";
 
-const CALLOUT_RULE = /^\[!([\w-]+)\]([+-])?\s$/.source;
+// The web's own selections of whole blocks, so the preset's Mod-d, Mod-Shift-Arrow and Tab act on
+// them and keep them: blocks selected as blocks, and a table with all its cells selected.
+const editorBlocks: SelectedBlocks = {
+  range(state) {
+    const { selection } = state;
+    if (selection instanceof BlockSelection) return { from: selection.from, to: selection.to };
+    if (!wholeTable(selection)) return null;
+    const $cell = selection.$anchorCell;
+    return { from: $cell.before($cell.depth - 1), to: $cell.after($cell.depth - 1) };
+  },
+  select(doc, from, to) {
+    const table = doc.nodeAt(from);
+    if (table?.type.spec.tableRole === "table" && from + table.nodeSize === to) {
+      return CellSelection.create(doc, from + 2, to - 2 - lastCell(table).nodeSize);
+    }
+    return BlockSelection.create(doc, from, to);
+  },
+};
 
-// The preset writes a typed fold as Markdown does ("+", "-"); this schema keeps "open" and
-// "closed".
-function foldAsEditor(rule: InputRule): InputRule {
-  if (rule.match.source !== CALLOUT_RULE) return rule;
-  return {
-    match: rule.match,
-    handler(state, match, start, end) {
-      const fold = parseFold(match[2]);
-      const editorMatch = Object.assign([...match], match) as RegExpExecArray;
-      if (fold) editorMatch[2] = fold;
-      return rule.handler(state, editorMatch, start, end);
-    },
-  };
-}
+const lastCell = (table: ProseMirrorNode) => table.lastChild!.lastChild!;
 
-// Text typed in inline code stays text, as TipTap's rules had it.
-function notInCode(rule: InputRule): InputRule {
-  return {
-    match: rule.match,
-    handler(state, match, start, end) {
-      const $end = state.doc.resolve(end);
-      const around = $end.nodeBefore ?? $end.nodeAfter;
-      if (around?.marks.some((mark) => mark.type.spec.code)) return null;
-      return rule.handler(state, match, start, end);
-    },
-  };
-}
-
-// Lydie's editing behaviour as Plume defines it for every surface (@lydie/plume), run inside this
-// editor's view by @lydie/plume-web.
+// Lydie's editing behaviour as Plume defines it for every surface (@lydie/plume), written in this
+// schema's form ("open"/"closed" folds), run inside this editor's view by @lydie/plume-web.
 export function editorPreset(schema: Schema): Preset {
-  const preset = lydiePreset(schema);
-  return {
-    ...preset,
-    inputRules: (preset.inputRules ?? []).map((rule) => notInCode(foldAsEditor(rule))),
-  };
+  return lydiePreset(schema, { fold: "editor", mac: isMacOS(), blocks: editorBlocks });
 }
 
 // Keys reach Plume only through the extensions that route them (plumeKeys), each where the
@@ -66,115 +54,52 @@ function plumeHandles(view: EditorView, event: KeyboardEvent): boolean {
   }
 }
 
-// Keys only when routed. Plain-text paste stays ProseMirror's: the preset's hands every other
-// plugin an empty slice, so TipTap's link on a pasted URL and its paste rules saw nothing.
-function asInstalled(plugin: Plugin): Plugin {
+function routedKeysOnly(plugin: Plugin): Plugin {
   const own = plugin.props.handleKeyDown;
-  const props = { ...plugin.spec.props };
-  delete props.clipboardTextParser;
-  delete props.handlePaste;
-  const events = { ...props.handleDOMEvents };
-  delete events.paste;
+  if (!own) return plugin;
   return new Plugin({
     ...plugin.spec,
     props: {
-      ...props,
-      handleDOMEvents: events,
-      ...(own
-        ? {
-            handleKeyDown(view, event) {
-              return routing && own.call(this, view, event);
-            },
-          }
-        : {}),
+      ...plugin.spec.props,
+      handleKeyDown(view, event) {
+        return routing && own.call(this, view, event);
+      },
     },
   });
 }
 
-const FOLDS: Record<string, string> = { "+": "open", "-": "closed" };
+export type PlumeOptions = {
+  onOpenWikiLink: ((attrs: WikiLinkAttrs) => void) | null;
+  onOpenLink: ((editor: Editor) => void) | null;
+};
 
-// The preset keeps a fold it creates in Markdown's form; this schema's is "open" or "closed".
-function foldForm(): Plugin {
-  return new Plugin({
-    key: new PluginKey("plumeFoldForm"),
-    appendTransaction(transactions, _old, state) {
-      let tr: Transaction | null = null;
-      for (const done of transactions) {
-        if (!done.docChanged) continue;
-        for (const [from, to] of changedRanges(done)) {
-          const size = state.doc.content.size;
-          state.doc.nodesBetween(Math.max(0, from - 1), Math.min(size, to + 1), (node, pos) => {
-            const fold = FOLDS[String(node.attrs.fold)];
-            if (node.type.name === "callout" && fold) {
-              tr ??= state.tr;
-              tr.setNodeAttribute(pos, "fold", fold);
-            }
-            return !node.isTextblock;
-          });
-        }
-      }
-      return tr;
-    },
-  });
-}
-
-// TipTap made a rule its own undo step, so Mod-z right after "# " leaves "# " typed; Plume
-// dispatches the rule right after the typed text, and the histories merged the two. Plume marks
-// the rule's transaction with itself (`AppliedRule.tr`).
-function ruleUndoStep(): Plugin {
-  return new Plugin({
-    key: new PluginKey("plumeRuleUndoStep"),
-    filterTransaction(tr, state) {
-      if ((tr.getMeta(plumeKey) as { tr?: Transaction } | undefined)?.tr === tr) {
-        startUndoStep(state, tr);
-      }
-      return true;
-    },
-  });
-}
-
-// TipTap ran its rules on Enter as if a newline were typed ("```ts" then Return makes a code
-// block); Plume runs rules on typed text only.
-function enterRunsRules(view: EditorView): boolean {
-  const { state } = view;
-  const preset = plumeKey.getState(state)?.preset;
-  if (!preset) return false;
-  const { selection } = state;
-  const { $from } = selection;
-  if (!selection.empty || !$from.parent.isTextblock || $from.parent.type.spec.code) return false;
-  const typed = state.apply(state.tr.insertText("\n"));
-  const at = typed.selection.from;
-  const before = typed.doc.textBetween(typed.selection.$from.start(), at, undefined, "\uFFFC");
-  const fires = (preset.inputRules ?? []).some((rule) => {
-    const match = rule.match.exec(before);
-    return match !== null && rule.handler(typed, match, at - match[0].length, at) !== null;
-  });
-  if (!fires) return false;
-  const plugin = plumeKey.get(state);
-  const from = selection.from;
-  return (
-    plugin?.props.handleTextInput?.call(plugin, view, from, from, "\n", () =>
-      view.state.tr.insertText("\n", from, from),
-    ) ?? false
-  );
-}
-
-export const Plume = Extension.create({
+export const Plume = Extension.create<PlumeOptions>({
   name: "plume",
-  // Below every other extension, so typing reaches the menus and block selection first. Keys come
-  // in through the routers below.
+  // Below every other extension, so typing and pasting reach the menus, block selection and
+  // TipTap's paste handlers first. Keys come in through the routers below.
   priority: 1,
 
+  addOptions() {
+    return { onOpenWikiLink: null, onOpenLink: null };
+  },
+
   addProseMirrorPlugins() {
-    const plugins = plumePlugins(editorPreset(this.editor.schema), { mac: isMacOS() });
-    return [...plugins.map(asInstalled), foldForm(), ruleUndoStep()];
+    const { editor, options } = this;
+    // What the preset's commands ask of the host: Mod-Enter on a wiki link, Mod-k.
+    const onRequest = (request: Request) => {
+      if (request.type === "openLink" && request.node === "wikiLink") {
+        options.onOpenWikiLink?.(request.attrs as WikiLinkAttrs);
+      } else if (request.type === "host" && request.name === "editLink") {
+        options.onOpenLink?.(editor);
+      }
+    };
+    const plugins = plumePlugins(editorPreset(editor.schema), { mac: isMacOS(), onRequest });
+    return plugins.map(routedKeysOnly);
   },
 });
 
 // Ahead of TipTap's keymaps: Backspace right after one of the preset's rules takes it back, and
-// Return runs the rules that end in a newline.
-const ruleKey = new PluginKey<unknown>("plumeRuleKeys");
-
+// Return runs the rules that take in a newline ("```ts" then Return).
 export const PlumeRuleKeys = Extension.create({
   name: "plumeRuleKeys",
   priority: 1000,
@@ -183,27 +108,16 @@ export const PlumeRuleKeys = Extension.create({
     const mac = isMacOS();
     return [
       new Plugin({
-        key: ruleKey,
-        // A transaction appended to a rule's (the trailing paragraph) would make Plume forget the
-        // rule, and Backspace would no longer take it back.
-        state: {
-          init: () => null as unknown,
-          apply: (tr, ruled) =>
-            tr.getMeta(plumeKey) ?? (tr.getMeta("appendedTransaction") ? ruled : null),
-        },
-        appendTransaction(_transactions, _old, state) {
-          const ruled = ruleKey.getState(state);
-          if (!ruled || plumeKey.getState(state)?.ruled) return null;
-          return state.tr.setMeta(plumeKey, ruled).setMeta("addToHistory", false);
-        },
+        key: new PluginKey("plumeRuleKeys"),
         props: {
           handleKeyDown(view, event) {
+            const plume = plumeKey.getState(view.state);
+            if (!plume) return false;
             const name = keyNames(event, mac)[0];
-            if (name === "Backspace" && plumeKey.getState(view.state)?.ruled) {
-              return plumeHandles(view, event);
-            }
-            if (name === "Enter") return enterRunsRules(view);
-            return false;
+            const takes =
+              (name === "Backspace" && plume.ruled !== null) ||
+              (name === "Enter" && firesOnReturn(view.state, plume.preset.inputRules ?? []));
+            return takes && plumeHandles(view, event);
           },
         },
       }),
@@ -280,8 +194,6 @@ export function editorFormat(editor: Editor): FormatState | null {
   return format;
 }
 
-// What moved to the preset is taken out of TipTap's extensions (`toPlume`): their typing rules,
-// their bindings, and commands, which call the preset's instead.
 const PLUME_RULES = new Set([
   "heading",
   "bulletList",
@@ -295,6 +207,7 @@ const PLUME_RULES = new Set([
   "strike",
   "code",
   "highlight",
+  "image",
 ]);
 
 // TipTap bindings taken out, by extension: all of them, or the keys listed.
@@ -314,7 +227,7 @@ const PLUME_KEYS: Record<string, "all" | string[]> = {
   codeBlock: ["Mod-Alt-c", "Enter", "Backspace"],
   listItem: ["Enter"],
   taskItem: ["Enter"],
-  listKeymap: ["Backspace"],
+  listKeymap: ["Backspace", "Delete"],
 };
 
 const PLUME_COMMANDS: Record<string, Record<string, string>> = {
@@ -339,8 +252,8 @@ export const PlumeSimpleKeys = plumeKeys("plumeSimpleKeys", 100, () => [
   "Shift-Enter",
 ]);
 
-// Notion's block types by digit and its other keys the preset has; Mod-Alt-9, Mod-Enter, Mod-d and
-// Mod-Shift-Arrow stay NotionShortcuts'.
+// Notion's keys the preset has; Mod-Alt-9 stays NotionShortcuts' (it waits for the host to make a
+// page).
 export const PlumeNotionKeys = plumeKeys("plumeNotionKeys", 110, (mac) => [
   ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map((digit) => `Mod-Alt-${digit}`),
   // Off macOS, Notion's Ctrl+Shift digits; macOS keeps Cmd+Shift+3…5 for screenshots.
@@ -352,20 +265,26 @@ export const PlumeNotionKeys = plumeKeys("plumeNotionKeys", 110, (mac) => [
   "Mod-Alt-c",
   "Mod-Alt-t",
   "Mod-a",
+  "Mod-Enter",
+  "Mod-d",
+  "Mod-Shift-ArrowUp",
+  "Mod-Shift-ArrowDown",
 ]);
 
-// After the menus' keys and the table's (a selected table's Tab and Backspace), before every
-// other block's: the preset's Enter, Backspace and Tab hold what lists, quotes, code blocks and
-// toggles did with them.
+// Mod-k, where KeyboardShortcuts had it, only with a host link editor: otherwise it goes on to
+// the host's command palette.
+export const PlumeLinkKey = plumeKeys("plumeLinkKey", 100, () => ["Mod-k"]);
+
+// After the menus' keys and the table's (a selected table's Tab, Backspace and Delete), before
+// every other block's: the preset's Enter, Backspace, Delete and Tab hold what lists, quotes,
+// code blocks, toggles and selected blocks did with them.
 export const PlumeBlockKeys = plumeKeys("plumeBlockKeys", 100, () => [
   "Enter",
   "Backspace",
+  "Delete",
   "Tab",
   "Shift-Tab",
 ]);
-
-// After the list keymap's Delete, which joins the next item into this one.
-export const PlumeDeleteKey = plumeKeys("plumeDeleteKey", 100, () => ["Delete"]);
 
 export function toPlume<T extends AnyExtension>(extension: T): T {
   const name = extension.name;

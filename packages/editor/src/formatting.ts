@@ -74,7 +74,8 @@ export const blockTypeActions: FormattingAction[] = [
   })),
 ];
 
-// As the preset's toggles read it: a mark anywhere in the selection is on, and pressing removes it.
+// As TipTap's isActive and the preset's toggles read it: on when it covers the whole selection,
+// where pressing takes it off.
 const hasMark = (editor: Editor, name: string) =>
   editorFormat(editor)?.marks.includes(name) ?? false;
 

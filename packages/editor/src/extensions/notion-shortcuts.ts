@@ -3,23 +3,19 @@
 // block a wiki link.
 import { Extension, getTextBetween, getTextSerializersFromSchema } from "@tiptap/core";
 import type { Editor } from "@tiptap/core";
-import { Fragment } from "@tiptap/pm/model";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
-import type { EditorState, Selection } from "@tiptap/pm/state";
-import { CellSelection } from "@tiptap/pm/tables";
+import type { EditorState } from "@tiptap/pm/state";
 
 import { BlockSelection } from "./block-selection";
 import { plumeCommand } from "./plume";
 import { wholeTable } from "./table-tools";
-import type { WikiLinkAttrs } from "./wiki-link";
 import { insertSubPageLink, linkContent, trackPosition } from "./wiki-link-suggestion";
 import type { CreateSubPage } from "./wiki-link-suggestion";
 
 export type NotionShortcutsOptions = {
   // Mod-Alt-9 (turn the line into a page), the `+` menu's "new page" and `insertSubPage` need it.
   createSubPage: CreateSubPage | null;
-  onOpenWikiLink: ((attrs: WikiLinkAttrs) => void) | null;
 };
 
 declare module "@tiptap/core" {
@@ -39,29 +35,6 @@ declare module "@tiptap/core" {
       insertSubPage: (title: string) => ReturnType;
     };
   }
-}
-
-const ITEMS = new Set(["listItem", "taskItem"]);
-
-// The blocks a block command acts on: a selected block node, the blocks the selection spans, or
-// the caret's block. A list item's first paragraph stands for the whole item, as in Notion where
-// nested blocks belong to the line above.
-export function blockRangeOf(state: EditorState): { from: number; to: number } | null {
-  const { selection } = state;
-  if (selection instanceof NodeSelection && selection.node.isBlock) {
-    return { from: selection.from, to: selection.to };
-  }
-  if (wholeTable(selection)) {
-    const $cell = selection.$anchorCell;
-    return { from: $cell.before($cell.depth - 1), to: $cell.after($cell.depth - 1) };
-  }
-  const range = selection.$from.blockRange(selection.$to);
-  if (!range) return null;
-  const parent = range.parent;
-  if (range.depth > 0 && ITEMS.has(parent.type.name) && range.startIndex === 0) {
-    return { from: range.$from.before(range.depth), to: range.$to.after(range.depth) };
-  }
-  return { from: range.start, to: range.end };
 }
 
 function textOf(editor: Editor, node: ProseMirrorNode) {
@@ -122,30 +95,6 @@ function pendingPageAt(editor: Editor, start: number) {
   return false;
 }
 
-// The selection moved along with the blocks it is in.
-function shifted(selection: Selection, doc: ProseMirrorNode, shift: number): Selection {
-  if (selection instanceof NodeSelection) return NodeSelection.create(doc, selection.from + shift);
-  if (selection instanceof CellSelection) {
-    return CellSelection.create(
-      doc,
-      selection.$anchorCell.pos + shift,
-      selection.$headCell.pos + shift,
-    );
-  }
-  if (selection instanceof BlockSelection) {
-    return BlockSelection.create(
-      doc,
-      selection.from + shift,
-      selection.to + shift,
-      selection.backward,
-    );
-  }
-  return TextSelection.between(
-    doc.resolve(selection.anchor + shift),
-    doc.resolve(selection.head + shift),
-  );
-}
-
 function canTurnIntoPage(state: EditorState) {
   const { $from } = state.selection;
   return ["paragraph", "heading"].includes($from.parent.type.name);
@@ -157,7 +106,7 @@ export const NotionShortcuts = Extension.create<NotionShortcutsOptions>({
   priority: 110,
 
   addOptions() {
-    return { createSubPage: null, onOpenWikiLink: null };
+    return { createSubPage: null };
   },
 
   addCommands() {
@@ -166,103 +115,10 @@ export const NotionShortcuts = Extension.create<NotionShortcutsOptions>({
       toggleFoldableCallout: () => plumeCommand("toggleFoldableCallout"),
       toggleAllCallouts: () => plumeCommand("toggleAllCallouts"),
 
-      duplicateBlock:
-        () =>
-        ({ state, tr, dispatch }) => {
-          const range = blockRangeOf(state);
-          if (!range) return false;
-          if (dispatch) {
-            const copy = state.doc.slice(range.from, range.to).content;
-            tr.insert(range.to, copy);
-            // Notion moves to the copy.
-            const shift = range.to - range.from;
-            tr.setSelection(shifted(state.selection, tr.doc, shift));
-          }
-          return true;
-        },
-
-      moveBlock:
-        (direction) =>
-        ({ state, tr, dispatch }) => {
-          const range = blockRangeOf(state);
-          if (!range) return false;
-          const $from = state.doc.resolve(range.from);
-          const parent = $from.parent;
-          const startIndex = $from.index();
-          const endIndex = state.doc.resolve(range.to).index($from.depth);
-          const moved = state.doc.slice(range.from, range.to).content;
-          let shift: number;
-          if (direction === "up") {
-            const before = startIndex > 0 ? parent.child(startIndex - 1) : null;
-            // At the edge: nothing to swap with, but the key is still ours.
-            if (!before) return true;
-            if (!dispatch) return true;
-            tr.replaceWith(
-              range.from - before.nodeSize,
-              range.to,
-              moved.append(Fragment.from(before)),
-            );
-            shift = -before.nodeSize;
-          } else {
-            const after = endIndex < parent.childCount ? parent.child(endIndex) : null;
-            if (!after) return true;
-            if (!dispatch) return true;
-            tr.replaceWith(
-              range.from,
-              range.to + after.nodeSize,
-              Fragment.from(after).append(moved),
-            );
-            shift = after.nodeSize;
-          }
-          tr.setSelection(shifted(state.selection, tr.doc, shift)).scrollIntoView();
-          return true;
-        },
-
-      activateBlock:
-        () =>
-        ({ state, tr, dispatch }) => {
-          const open = this.options.onOpenWikiLink;
-          const { selection } = state;
-          if (selection instanceof NodeSelection && selection.node.type.name === "wikiLink") {
-            if (!open) return false;
-            if (dispatch) open(selection.node.attrs as WikiLinkAttrs);
-            return true;
-          }
-          const { $from } = selection;
-          // A task is checked even with a link at the caret: checking is the block's own action.
-          for (let depth = $from.depth; depth > 0; depth--) {
-            const node = $from.node(depth);
-            if (node.type.name !== "taskItem") continue;
-            if (dispatch) {
-              tr.setNodeMarkup($from.before(depth), undefined, {
-                ...node.attrs,
-                checked: !node.attrs.checked,
-              });
-            }
-            return true;
-          }
-          if (selection.empty && open) {
-            const link = [$from.nodeAfter, $from.nodeBefore].find(
-              (node) => node?.type.name === "wikiLink",
-            );
-            if (link) {
-              if (dispatch) open(link.attrs as WikiLinkAttrs);
-              return true;
-            }
-          }
-          for (let depth = $from.depth; depth > 0; depth--) {
-            const node = $from.node(depth);
-            if (node.type.name !== "callout" || node.attrs.fold === null) continue;
-            if (dispatch) {
-              tr.setNodeMarkup($from.before(depth), undefined, {
-                ...node.attrs,
-                fold: node.attrs.fold === "open" ? "closed" : "open",
-              });
-            }
-            return true;
-          }
-          return false;
-        },
+      duplicateBlock: () => plumeCommand("duplicateBlock"),
+      moveBlock: (direction) => plumeCommand("moveBlock", direction),
+      // Opening a wiki link reaches the host as the preset's request (plume.ts).
+      activateBlock: () => plumeCommand("activateBlock"),
 
       insertSubPage:
         (title) =>
@@ -279,8 +135,8 @@ export const NotionShortcuts = Extension.create<NotionShortcutsOptions>({
     };
   },
 
-  // Notion's other keys (block types by digit, Mod-Alt-t, Mod-a) are Plume's preset's
-  // (plume.ts, PlumeNotionKeys).
+  // Notion's other keys (block types by digit, Mod-Enter, Mod-d, Mod-Shift-Arrow, Mod-Alt-t,
+  // Mod-a) are Plume's preset's (plume.ts, PlumeNotionKeys).
   addKeyboardShortcuts() {
     const editor = this.editor;
     const createSubPage = this.options.createSubPage;
@@ -291,14 +147,6 @@ export const NotionShortcuts = Extension.create<NotionShortcutsOptions>({
         void turnIntoPage(editor, createSubPage).catch(() => {});
         return true;
       },
-      // Notion has no hard break on Mod-Enter (Shift-Enter still is one), so it is always ours.
-      "Mod-Enter": () => {
-        editor.commands.activateBlock();
-        return true;
-      },
-      "Mod-d": () => editor.commands.duplicateBlock(),
-      "Mod-Shift-ArrowUp": () => editor.commands.moveBlock("up"),
-      "Mod-Shift-ArrowDown": () => editor.commands.moveBlock("down"),
     };
   },
 });
