@@ -545,15 +545,15 @@ final class SelfTest {
         view.scrollRectToVisible(editor.rect(block: firstCell).insetBy(dx: 0, dy: -250), animated: false)
         for _ in 0..<3 { view.layoutIfNeeded() }
         let grid = view.subviews.compactMap { $0 as? GridView }.first { $0.table == tables.first }
-        let cellViews = grid?.views ?? [:]
-        let shown = cells.allSatisfy { cellViews[editor.blocks[$0].key]?.textStorage.string == editor.blocks[$0].text }
+        let labels = grid?.labels ?? [:]
+        let shown = cells.allSatisfy { labels[editor.blocks[$0].key]?.block?.text == editor.blocks[$0].text }
         let hidden = ((editor.attribute(.font, block: firstCell) as? UIFont)?.pointSize ?? 99) < 1
         let below = editor.rect(block: lastCell + 1).minY
-        check("a table is drawn as a grid of cell text views over the room its hidden cells keep",
-            grid != nil && cellViews.count == cells.count && shown && hidden && (grid?.frame.height ?? 0) > 60
+        check("a table is drawn as a grid of its cells' text over the room its hidden cells keep",
+            grid != nil && labels.count == cells.count && shown && hidden && (grid?.frame.height ?? 0) > 60
                 && abs((grid?.contentSize.width ?? 0) - (grid?.frame.width ?? -1)) < 2
                 && below >= (grid?.frame.maxY ?? .infinity),
-            "grid \(grid?.frame ?? .null) content \(grid?.contentSize ?? .zero) views \(cellViews.count) of \(cells.count) shown \(shown) hidden \(hidden) next at \(below)")
+            "grid \(grid?.frame ?? .null) content \(grid?.contentSize ?? .zero) labels \(labels.count) of \(cells.count) shown \(shown) hidden \(hidden) next at \(below)")
 
         // A table wider than the page scrolls sideways.
         let wideCell = editor.blocks.firstIndex { $0.text == "Week" }
@@ -567,10 +567,16 @@ final class SelfTest {
         for _ in 0..<3 { view.layoutIfNeeded() }
 
         guard let engineCell = cells.first(where: { editor.blocks[$0].text == "Engine" }),
-            let cellView = cellViews[editor.blocks[engineCell].key]
+            let label = labels[editor.blocks[engineCell].key], let grid
         else { return check("typing in a cell", false, "no Engine cell") }
-        cellView.becomeFirstResponder()
-        cellView.selectedRange = NSRange(location: 6, length: 0)
+        // A tap at the end of the cell's text, as a finger would.
+        let tap = label.convert(CGPoint(x: label.bounds.width - 2, y: label.bounds.midY), to: grid)
+        editor.enterCell(editor.blocks[engineCell].key, at: tap)
+        guard let cellView = editor.activeCellView() else { return check("a tap puts the cell editor in a cell", false, "no cell editor") }
+        check("a tap on a cell puts the cell editor there, over its hidden label, caret at the end",
+            cellView.superview === label.superview && label.isHidden && cellView.selectedRange == NSRange(location: 6, length: 0)
+                && editor.selection?.head.block == editor.blocks[engineCell].key && editor.selection?.head.offset == 6,
+            "range \(cellView.selectedRange) head \(String(describing: editor.selection?.head))")
         let quiet = editor.quietEdits
         cellView.insertText("X")
         check("typing in a cell is shown by its text view and needs no patch",
@@ -579,22 +585,45 @@ final class SelfTest {
 
         let tabbed = editor.cellKey("Tab", in: cellView)
         let next = cells.first { editor.blocks[$0].text == "JavaScriptCore" }.map { editor.blocks[$0].key }
-        let nextView = next.flatMap { cellViews[$0] }
-        check("Tab goes to the next cell, its text selected, in its own text view",
-            tabbed && editor.activeCell == next && nextView?.isFirstResponder == true
-                && nextView?.selectedRange == NSRange(location: 0, length: 14),
-            "active \(editor.activeCell ?? "none") range \(String(describing: nextView?.selectedRange))")
+        let nextView = editor.activeCellView()
+        check("Tab goes to the next cell, its text selected, in the same cell editor moved there",
+            tabbed && editor.activeCell == next && nextView === cellView && cellView.isFirstResponder
+                && cellView.selectedRange == NSRange(location: 0, length: 14) && cellView.text == "JavaScriptCore"
+                && label.isHidden == false && label.block?.text == "EngineX",
+            "active \(editor.activeCell ?? "none") range \(cellView.selectedRange) text \(cellView.text ?? "")")
 
-        if let nextView { editor.cellKey("Shift-ArrowDown", in: nextView) }
+        editor.cellKey("Shift-ArrowDown", in: cellView)
         for _ in 0..<2 { view.layoutIfNeeded() }
         check("Shift-ArrowDown selects cells, which are tinted",
-            editor.selection?.cells == true && (grid?.tintedCells ?? 0) >= 2,
-            "cells \(editor.selection?.cells == true) tinted \(grid?.tintedCells ?? 0)")
+            editor.selection?.cells == true && grid.tintedCells >= 2,
+            "cells \(editor.selection?.cells == true) tinted \(grid.tintedCells)")
 
         editor.caret(block: 0, offset: 0)
         check("the page's text takes the keyboard back from the grid",
             view.isFirstResponder && editor.activeCell == nil && editor.selection?.head.block == editor.blocks[0].key
-                && (grid?.tintedCells ?? 1) == 0)
+                && grid.tintedCells == 0)
+
+        // A selection dragged in the page's text from the block above the table into a cell takes
+        // the whole table, as Notes does: its end moves past the table and every cell is tinted.
+        let before = firstCell - 1
+        let into = editor.start(engineCell) + 2
+        editor.caret(block: before, offset: 0, length: into - editor.start(before))
+        for _ in 0..<2 { view.layoutIfNeeded() }
+        // The next table follows at once: the selection goes past both.
+        let afterIndex = (lastCell + 1..<editor.blocks.count).first { editor.blocks[$0].gridCell == nil }
+        let after = afterIndex.map { editor.blocks[$0].key }
+        let range = view.selectedRange
+        let copied = editor.engine.copy()?["text"] as? String ?? ""
+        check("a selection from a paragraph into a cell takes the whole table",
+            editor.selection?.anchor == Point(block: editor.blocks[before].key, offset: 0)
+                && editor.selection?.head == after.map { Point(block: $0, offset: 0) }
+                && range.location == editor.start(before) && NSMaxRange(range) == afterIndex.map { editor.start($0) }
+                && grid.tintedCells == Set(cells.compactMap { index in editor.blocks[index].gridCell.map { editor.blocks[index].containers[$0.depth].key } }).count
+                && copied.contains("JavaScriptCore") && copied.contains("UITextView"),
+            "selection \(String(describing: editor.selection)) range \(range) tinted \(grid.tintedCells) copied \(copied.prefix(80))")
+        editor.caret(block: 0, offset: 0)
+        for _ in 0..<2 { view.layoutIfNeeded() }
+        check("leaving the selection clears the table's tint", grid.tintedCells == 0, "tinted \(grid.tintedCells)")
     }
 
     // Copy puts text, HTML and the fragment on the pasteboard; paste takes the fragment back while
@@ -649,8 +678,11 @@ final class SelfTest {
         let index = (middle..<editor.blocks.count).first { editor.blocks[$0].type == "paragraph" && editor.blocks[$0].containers.isEmpty } ?? middle
         start = CFAbsoluteTimeGetCurrent()
         editor.caret(block: index, offset: 10)
-        view.scrollRangeToVisible(view.selectedRange)
-        view.layoutIfNeeded()
+        // TextKit's estimates move as it lays out: scroll until the caret is on screen.
+        for _ in 0..<4 {
+            view.scrollRangeToVisible(view.selectedRange)
+            view.layoutIfNeeded()
+        }
         timings["jumpToMiddleMs"] = (CFAbsoluteTimeGetCurrent() - start) * 1000
 
         var keystrokes: [Double] = []
@@ -665,6 +697,7 @@ final class SelfTest {
             dispatches.append(editor.engine.lastDispatch)
         }
         timings["keystrokeMs"] = summary(keystrokes)
+        timings["gridsOnScreen"] = Double(view.subviews.filter { $0 is GridView }.count)
         timings["keystrokeWithLayoutMs"] = summary(laidOut)
         timings["keystrokeEngineMs"] = summary(dispatches)
 
@@ -696,8 +729,6 @@ final class SelfTest {
         var tabEngine: [Double] = []
         if let cellIndex {
             let key = editor.blocks[cellIndex].key
-            view.scrollRectToVisible(editor.rect(block: cellIndex).insetBy(dx: 0, dy: -250), animated: false)
-            for _ in 0..<3 { view.layoutIfNeeded() }
             editor.enterCell(key)
             for letter in " typed in a cell" {
                 let began = CFAbsoluteTimeGetCurrent()
@@ -720,7 +751,7 @@ final class SelfTest {
         }
         let typedInCell = cellIndex.map { editor.blocks[$0].text.hasSuffix("typed in a cell") } ?? false
         check("typing in the middle of a long document, and in a table cell there, stays in step",
-            typedInCell && tabs.count == 4, "cells \(tables.count) typed \(typedInCell)")
+            tables.isEmpty || (typedInCell && tabs.count == 4), "cells \(tables.count) typed \(typedInCell)")
         return timings
     }
 

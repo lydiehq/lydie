@@ -5,10 +5,12 @@
 #   ./build.sh -lydie       a page of Lydie's own nodes, on an engine with Lydie's schema
 #                           (-end: scrolled to its end; -focus: keyboard and formatting bar;
 #                           -ring: the embed selected; -cell: a table cell's sheet;
-#                           -grid [cells|wide]: typing in a grid cell, cells selected, or the
-#                           last cell of a table wider than the page)
+#                           -grid [cells|wide|across]: typing in a grid cell, cells selected,
+#                           the last cell of a table wider than the page, or a selection run
+#                           from the line above a table into it)
 #   ./build.sh -selftest    run the self-test (both schemas) and print its result
 #   ./build.sh -selftest -long    time a 5,000-block document (-blocks N for another size)
+#   ./build.sh -selftest -conformance    replay packages/plume/conformance (-only <part of a name>)
 # SIMULATOR=<udid> picks a device when more than one is booted.
 set -e
 cd "$(dirname "$0")"
@@ -17,10 +19,16 @@ SIM=${SIMULATOR:-booted}
 APP=build/PlumeProof.app
 ID=co.lydie.plume.proof
 rm -rf build && mkdir -p "$APP"
-# Lydie's engine is the phone app's own bundle entry. PLUME_TABLES=object draws tables as one
-# read-only object instead of a grid of cells.
-bun build ../../../../apps/mobile/modules/plume/engine.ts --outfile "$APP/lydie.js" --format iife --target browser \
-  --minify --define "PLUME_TABLES=\"${PLUME_TABLES:-grid}\"" >/dev/null
+# Lydie's engine is the phone app's own bundle entry, in both table modes (the conformance
+# recordings ask for either). lydie.js is the one the sample and the self-test use:
+# PLUME_TABLES=object draws tables as one read-only object instead of a grid of cells.
+for tables in grid object; do
+  bun build ../../../../apps/mobile/modules/plume/engine.ts --outfile "$APP/lydie-$tables.js" --format iife \
+    --target browser --minify --define "PLUME_TABLES=\"$tables\"" >/dev/null
+done
+cp "$APP/lydie-${PLUME_TABLES:-grid}.js" "$APP/lydie.js"
+mkdir -p "$APP/conformance"
+cp ../../conformance/*.json "$APP/conformance/"
 # The pod's deployment target, so nothing newer slips into PlumeKit.
 xcrun -sdk iphonesimulator swiftc -O -target arm64-apple-ios16.4-simulator \
   -module-name PlumeProof -parse-as-library Sources/PlumeKit/*.swift Sources/Proof/*.swift -o "$APP/PlumeProof"
@@ -33,7 +41,7 @@ rm -f "$DATA/Documents/selftest.json"
 xcrun simctl launch "$SIM" $ID "$@" >/dev/null
 case " $* " in
   *" -selftest "*)
-    for _ in $(seq 1 90); do [ -f "$DATA/Documents/selftest.json" ] && break; sleep 0.5; done
+    for _ in $(seq 1 360); do [ -f "$DATA/Documents/selftest.json" ] && break; sleep 0.5; done
     cat "$DATA/Documents/selftest.json"
     ;;
 esac

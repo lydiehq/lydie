@@ -81,7 +81,8 @@ final class EditorViewController: UIViewController {
         let size = arguments.firstIndex(of: "-blocks").flatMap { Int(arguments[$0 + 1]) } ?? 5000
         if arguments.contains("-long") {
             // Lydie's engine, so the long page has grid tables in it.
-            install(lydie: true, doc: Sample.long(blocks: size))
+            let tables = !arguments.contains("-notables")
+            install(lydie: !arguments.contains("-standard"), doc: Sample.long(blocks: size, tables: tables))
         } else if arguments.contains("-lydie") {
             install(lydie: true)
         } else {
@@ -92,9 +93,9 @@ final class EditorViewController: UIViewController {
 
     // A new editor, on the standard engine or on one with Lydie's schema and its sample page.
     @discardableResult
-    func install(lydie: Bool, doc: [String: Any]? = nil) -> PlumeEditor {
+    func install(lydie: Bool, doc: [String: Any]? = nil, bundle: String? = nil) -> PlumeEditor {
         editor?.textView.removeFromSuperview()
-        let name = lydie ? "lydie" : "plume"
+        let name = bundle ?? (lydie ? "lydie" : "plume")
         let script = try! String(contentsOf: Bundle.main.url(forResource: name, withExtension: "js")!, encoding: .utf8)
         editor = PlumeEditor(engine: Engine(script: script))
         editor.onChange = { [weak self] in self?.refresh() }
@@ -149,8 +150,20 @@ final class EditorViewController: UIViewController {
             text.scrollRectToVisible(editor.rect(block: engine).insetBy(dx: 0, dy: -250), animated: false)
             text.layoutIfNeeded()
             text.layoutIfNeeded()
-            editor.enterCell(editor.blocks[engine].key)
+            let mode = arguments.indices.contains(at + 1) ? arguments[at + 1] : ""
+            if mode != "across" { editor.enterCell(editor.blocks[engine].key) }
             if arguments.indices.contains(at + 1), arguments[at + 1] == "cells" { editor.keyInCell("Shift-ArrowDown") }
+            if arguments.indices.contains(at + 1), arguments[at + 1] == "across" {
+                // From the start of the line above the table into a cell, as a dragged handle would.
+                let first = editor.gridIndices(of: engine).first ?? engine
+                let above = (0..<first).last { editor.blocks[$0].kind == "text" } ?? 0
+                text.becomeFirstResponder()
+                // Once the keyboard is up: UIKit sets the selection again as it brings it.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in
+                    editor.caret(block: above, offset: 0, length: editor.start(engine) + 2 - editor.start(above))
+                    text.scrollRectToVisible(editor.rect(block: above).insetBy(dx: 0, dy: -40), animated: false)
+                }
+            }
         }
         if arguments.contains("-cell"), let table = editor.blocks.firstIndex(where: { $0.type == "table" }) {
             let frame = editor.rect(block: table)
@@ -165,7 +178,11 @@ final class EditorViewController: UIViewController {
             text.layoutIfNeeded()
             editor.selectObject(at: CGPoint(x: editor.rect(block: embed).midX, y: editor.rect(block: embed).midY))
         }
-        if ProcessInfo.processInfo.arguments.contains("-selftest") {
+        if ProcessInfo.processInfo.arguments.contains("-conformance") {
+            let arguments = ProcessInfo.processInfo.arguments
+            let only = arguments.firstIndex(of: "-only").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in Conformance(controller: self).run(only: only) }
+        } else if ProcessInfo.processInfo.arguments.contains("-selftest") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in SelfTest(controller: self).run() }
         }
     }
@@ -290,11 +307,11 @@ enum Sample {
         return url
     }
 
-    static func long(blocks: Int) -> [String: Any] {
+    static func long(blocks: Int, tables: Bool = true) -> [String: Any] {
         var content: [[String: Any]] = []
         var index = 0
         while content.count < blocks {
-            if index % 200 == 100 {
+            if tables && index % 200 == 100 {
                 let cell = { (type: String, text: String) -> [String: Any] in
                     ["type": type, "content": [["type": "paragraph", "content": [["type": "text", "text": text]]]]]
                 }

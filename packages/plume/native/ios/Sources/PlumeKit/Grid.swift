@@ -4,8 +4,9 @@ import UIKit
 // and UIKit owns its layout manager, so cells cannot sit side by side in it. The cells' blocks stay
 // in the main text view, flat and invisible, so offsets, patches and the session are the same as
 // for any block; over the room their table keeps there lies a GridView, which scrolls sideways when
-// the table is wider than the page, with one CellTextView per cell block. A cell's text view types
-// natively and reports to the editor like the main one; keys and selection go through the engine.
+// the table is wider than the page. Its cells are drawn as static text (`CellLabel`), measured
+// only when their block changes; the cell being edited gets the editor's one `CellTextView`, moved
+// there, so going from cell to cell never moves the keyboard to another view.
 // What it costs: a selection cannot run from a paragraph into a cell (the engine's cell selection
 // covers whole cells), and a cell's inline objects are drawn as pictures.
 
@@ -58,14 +59,67 @@ final class CellTextView: UITextView {
     override func cut(_ sender: Any?) { editor?.copy(cut: true) }
 }
 
-final class GridView: UIScrollView, UITextViewDelegate {
+// A cell's text when it is not being edited.
+final class CellLabel: UIView {
+    private(set) var block: Block?
+    private(set) var text = NSAttributedString()
+    private var measured: (width: CGFloat, height: CGFloat)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isOpaque = false
+        backgroundColor = .clear
+        contentMode = .redraw
+        isUserInteractionEnabled = false
+        isAccessibilityElement = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("not decoded") }
+
+    func show(_ block: Block, text: NSAttributedString) {
+        guard block != self.block else { return }
+        self.block = block
+        self.text = text
+        measured = nil
+        accessibilityLabel = block.text
+        setNeedsDisplay()
+    }
+
+    // The height the text takes at `width`, as a text view with no insets lays it out.
+    func height(at width: CGFloat, empty: () -> NSAttributedString) -> CGFloat {
+        if let measured, measured.width == width { return measured.height }
+        let sample = text.length > 0 ? text : empty()
+        let height = ceil(sample.boundingRect(
+            with: CGSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil
+        ).height)
+        measured = (width, height)
+        return height
+    }
+
+    override func draw(_ rect: CGRect) {
+        text.draw(with: bounds, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        setNeedsDisplay()
+    }
+}
+
+final class GridView: UIScrollView {
     let table: String
     private unowned let editor: PlumeEditor
-    private(set) var views: [String: CellTextView] = [:]
+    // The cells' text, by block key.
+    private(set) var labels: [String: CellLabel] = [:]
     private var boxes: [String: UIView] = [:]
     // Each cell's box, by its container key: where it is, for tinting selected cells.
     private var places: [String: (row: Int, column: Int, rows: Int, columns: Int)] = [:]
+    // What the grid was last laid out from: the same again lays out nothing.
+    private var drawn: (blocks: [Block], width: CGFloat, bound: String?)?
     private(set) var height: CGFloat = 0
+    // A block of the table, to find it again after the blocks around it change.
+    private(set) var anyBlock = ""
 
     init(table: String, editor: PlumeEditor) {
         self.table = table
@@ -74,6 +128,7 @@ final class GridView: UIScrollView, UITextViewDelegate {
         showsVerticalScrollIndicator = false
         alwaysBounceVertical = false
         clipsToBounds = true
+        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
     }
 
     required init?(coder: NSCoder) { fatalError("not decoded") }
@@ -86,13 +141,31 @@ final class GridView: UIScrollView, UITextViewDelegate {
         var column = 0
     }
 
-    // Lays the table's blocks out as its grid at `width`, reusing the views of blocks it had, and
-    // answers the height it takes.
+    // A tap on a cell puts the cell editor there, its caret where the tap was.
+    @objc private func tapped(_ tap: UITapGestureRecognizer) {
+        guard editor.textView.isEditable else { return }
+        for (key, label) in labels where !label.isHidden {
+            guard let box = label.superview, box.bounds.contains(tap.location(in: box)) else { continue }
+            let point = tap.location(in: label)
+            guard point.y >= -6, point.y <= label.bounds.height + 6 || box.subviews.filter({ $0 is CellLabel }).last === label
+            else { continue }
+            editor.enterCell(key, at: tap.location(in: self))
+            return
+        }
+    }
+
+    // Lays the table's blocks out as its grid at `width`, and answers the height it takes. Nothing
+    // is done when its blocks, the width and the cell being edited are what they were.
     @discardableResult
-    func update(blocks indices: [Int], width: CGFloat) -> CGFloat {
+    func update(blocks indices: [Int], width: CGFloat, force: Bool = false) -> CGFloat {
         let blocks = editor.blocks
+        let current = indices.map { blocks[$0] }
+        let editing = editor.boundCell.flatMap { key in current.contains { $0.key == key } ? key : nil }
+        if !force, let drawn, drawn.width == width, drawn.bound == editing, drawn.blocks == current { return height }
+        drawn = (current, width, editing)
         let styles = editor.styles
         guard let first = indices.first, let grid = blocks[first].gridCell?.table.style.grid else { return 0 }
+        anyBlock = blocks[first].key
 
         // The cells, in the order their blocks come: row by row, left to right.
         var cells: [Placed] = []
@@ -131,11 +204,13 @@ final class GridView: UIScrollView, UITextViewDelegate {
         let lefts = widths.indices.map { column in widths[..<column].compactMap { $0 }.reduce(0, +) }
         let total = widths.compactMap { $0 }.reduce(0, +)
 
-        // Each block's text view at its cell's width, then each row as tall as its tallest cell.
+        // Each block's text at its cell's width, then each row as tall as its tallest cell.
         let padding = (6 * styles.scale).rounded()
         var used = Set<String>()
+        var frames: [String: CGRect] = [:]
         var tall: [String: CGFloat] = [:]
         var rows = 0
+        let cellEditor = editing.map { _ in editor.cellEditor }
         for placed in cells {
             let span = max(1, placed.cell.colspan)
             let inner = (lefts.indices.contains(placed.column + span - 1) ? lefts[placed.column + span - 1] + (widths[placed.column + span - 1] ?? 0) : total)
@@ -144,11 +219,14 @@ final class GridView: UIScrollView, UITextViewDelegate {
             for index in placed.blocks {
                 let block = blocks[index]
                 used.insert(block.key)
-                let view = views[block.key] ?? makeView(block.key)
-                if view.shown != block && view.markedTextRange == nil { show(block, in: view, cell: placed.cell) }
-                let fits = view.sizeThatFits(CGSize(width: inner, height: .greatestFiniteMagnitude)).height
-                view.frame = CGRect(x: padding, y: y, width: inner, height: ceil(fits))
-                y += ceil(fits)
+                let label = labels[block.key] ?? makeLabel(block.key)
+                label.show(block, text: editor.cellText(block, cell: placed.cell))
+                var fits = label.height(at: inner) { editor.cellText(block, cell: placed.cell, sample: true) }
+                if block.key == editing, let cellEditor {
+                    fits = max(fits, ceil(cellEditor.sizeThatFits(CGSize(width: inner, height: .greatestFiniteMagnitude)).height))
+                }
+                frames[block.key] = CGRect(x: padding, y: y, width: inner, height: fits)
+                y += fits
             }
             tall[placed.key] = y + padding
             rows = max(rows, placed.row + max(1, placed.cell.rowspan))
@@ -175,25 +253,34 @@ final class GridView: UIScrollView, UITextViewDelegate {
             let right = lefts[last] + (widths[last] ?? 0)
             let bottomRow = min(placed.row + max(1, placed.cell.rowspan), rows) - 1
             let bottom = tops[bottomRow] + heights[bottomRow]
-            box.frame = CGRect(x: lefts[placed.column], y: tops[placed.row], width: right - lefts[placed.column], height: bottom - tops[placed.row])
+            let frame = CGRect(x: lefts[placed.column], y: tops[placed.row], width: right - lefts[placed.column], height: bottom - tops[placed.row])
+            if box.frame != frame { box.frame = frame }
             box.layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor
             box.backgroundColor = placed.cell.header ? .tertiarySystemFill : .clear
             places[placed.key] = (placed.row, placed.column, bottomRow - placed.row + 1, last - placed.column + 1)
             for index in placed.blocks {
-                guard let view = views[blocks[index].key] else { continue }
-                if view.superview !== box { box.addSubview(view) }
+                let key = blocks[index].key
+                guard let label = labels[key], let frame = frames[key] else { continue }
+                if label.superview !== box { box.addSubview(label) }
+                if label.frame != frame { label.frame = frame }
+                label.isHidden = key == editing
+                if key == editing, let cellEditor {
+                    if cellEditor.superview !== box { box.addSubview(cellEditor) }
+                    if cellEditor.frame != frame { cellEditor.frame = frame }
+                }
             }
         }
-        for (key, view) in views where !used.contains(key) {
-            view.removeFromSuperview()
-            views[key] = nil
+        for (key, label) in labels where !used.contains(key) {
+            label.removeFromSuperview()
+            labels[key] = nil
         }
         for (key, box) in boxes where !boxesUsed.contains(key) {
             box.removeFromSuperview()
             boxes[key] = nil
         }
-        contentSize = CGSize(width: total, height: heights.reduce(0, +))
-        height = contentSize.height
+        let size = CGSize(width: total, height: heights.reduce(0, +))
+        if contentSize != size { contentSize = size }
+        height = size.height
         tint()
         return height
     }
@@ -214,60 +301,62 @@ final class GridView: UIScrollView, UITextViewDelegate {
                 min(start.column, end.column)...max(start.column + start.columns - 1, end.column + end.columns - 1)
             )
         }
+        // A text selection running through the whole table selects all of it.
+        var whole = false
+        if area == nil, let selection = editor.selection, !selection.cells, !selection.blocks,
+            let a = editor.blockIndex(selection.anchor.block), let h = editor.blockIndex(selection.head.block),
+            let firstKey = drawn?.blocks.first?.key, let lastKey = drawn?.blocks.last?.key,
+            let first = editor.blockIndex(firstKey), let last = editor.blockIndex(lastKey)
+        {
+            whole = min(a, h) < first && max(a, h) > last
+        }
         for (key, box) in boxes {
             guard let place = places[key] else { continue }
-            let selected = area.map { $0.rows.contains(place.row) && $0.columns.contains(place.column) } ?? false
-            box.layer.backgroundColor = selected ? UIColor.tintColor.withAlphaComponent(0.18).cgColor : nil
+            let selected = whole || (area.map { $0.rows.contains(place.row) && $0.columns.contains(place.column) } ?? false)
+            let color = selected ? UIColor.tintColor.withAlphaComponent(0.18).cgColor : nil
+            if box.layer.backgroundColor != color { box.layer.backgroundColor = color }
         }
-        for view in views.values { view.tintColor = area == nil ? nil : .clear }
+        if let editing = drawn?.bound, labels[editing] != nil {
+            let clear = area != nil
+            if (editor.cellEditor.tintColor == .clear) != clear { editor.cellEditor.tintColor = clear ? .clear : nil }
+        }
     }
 
-    private func makeView(_ key: String) -> CellTextView {
-        let view = CellTextView(frame: .zero, textContainer: nil)
-        view.key = key
-        view.editor = editor
-        view.delegate = self
-        view.isScrollEnabled = false
-        view.backgroundColor = .clear
-        view.textContainerInset = .zero
-        view.textContainer.lineFragmentPadding = 0
-        view.inputAccessoryView = editor.textView.inputAccessoryView
-        view.isEditable = editor.textView.isEditable
-        views[key] = view
-        return view
-    }
-
-    private func show(_ block: Block, in view: CellTextView, cell: Cell) {
-        let selected = view.isFirstResponder ? view.selectedRange : nil
-        view.attributedText = editor.cellText(block, cell: cell)
-        view.shown = block
-        if let selected, NSMaxRange(selected) <= view.textStorage.length { view.selectedRange = selected }
-    }
-
-    // MARK: The cells' text views report to the editor
-
-    func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-        guard let view = textView as? CellTextView else { return true }
-        return editor.cellShouldChange(view, range, text)
-    }
-
-    func textViewDidChange(_ textView: UITextView) {
-        guard let view = textView as? CellTextView else { return }
-        editor.cellDidChange(view)
-    }
-
-    func textViewDidChangeSelection(_ textView: UITextView) {
-        guard let view = textView as? CellTextView, view.isFirstResponder else { return }
-        editor.cellSelectionChanged(view)
-    }
-
-    func textViewDidBeginEditing(_ textView: UITextView) {
-        guard let view = textView as? CellTextView else { return }
-        editor.cellBeganEditing(view)
+    private func makeLabel(_ key: String) -> CellLabel {
+        let label = CellLabel()
+        labels[key] = label
+        return label
     }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
         for box in boxes.values { box.layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor }
+    }
+}
+
+// The cell editor's delegate: what it does goes to the editor as a cell's edits.
+final class CellEditorDelegate: NSObject, UITextViewDelegate {
+    unowned let editor: PlumeEditor
+
+    init(editor: PlumeEditor) { self.editor = editor }
+
+    func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        guard let view = textView as? CellTextView, !view.key.isEmpty else { return true }
+        return editor.cellShouldChange(view, range, text)
+    }
+
+    func textViewDidChange(_ textView: UITextView) {
+        guard let view = textView as? CellTextView, !view.key.isEmpty else { return }
+        editor.cellDidChange(view)
+    }
+
+    func textViewDidChangeSelection(_ textView: UITextView) {
+        guard let view = textView as? CellTextView, view.isFirstResponder, !view.key.isEmpty else { return }
+        editor.cellSelectionChanged(view)
+    }
+
+    func textViewDidBeginEditing(_ textView: UITextView) {
+        guard let view = textView as? CellTextView, !view.key.isEmpty else { return }
+        editor.cellBeganEditing(view)
     }
 }

@@ -86,8 +86,9 @@ plugins/                  Expo config plugins
   - The placeholder is the WebView's ("Write something, or type / for blocks").
   - Return in the title puts the caret in the text (`FocusText`, for both editors).
   - Engine errors reach `onError` instead of ending the app.
-  - Tables are grids, a text view per cell, scrolling sideways when wide (PlumeKit's README,
-    "Grids"); Tab, Shift-Tab and the arrows move between cells through the engine.
+  - Tables are grids: cells drawn as text, one text view moved to the cell being edited, scrolling
+    sideways when wide (PlumeKit's README, "Grids"); Tab, Shift-Tab and the arrows move between
+    cells through the engine. A selection from outside a table into it takes the whole table.
   - Copy and cut put plain text and HTML on the pasteboard; paste prefers this view's own copy,
     then HTML, then plain text. Images are not pasted.
   - PlumeKit's own sheet: Mod-k edits a link's address.

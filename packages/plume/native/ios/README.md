@@ -12,7 +12,18 @@ SIMULATOR=<udid> ./build.sh -lydie -grid [cells|wide]   # a grid cell being edit
 SIMULATOR=<udid> ./build.sh -selftest        # both schemas; prints the result as JSON
 SIMCTL_CHILD_JSC_useJIT=false SIMULATOR=<udid> ./build.sh -selftest -long   # timings, 5,000+ blocks
 PLUME_TABLES=object SIMULATOR=<udid> ./build.sh -selftest   # tables as one object, edited in a sheet
+SIMULATOR=<udid> ./build.sh -selftest -conformance [-only <part of a name>]   # replay the recordings
 ```
+
+`-conformance` replays every recording in `packages/plume/conformance` (README there) on the
+engine bundle its options ask for (`plume.js`, `lydie-object.js` or `lydie-grid.js`): typing
+through the text view, keys through `hardwareKey` (`Mod` as `Meta`), Return, Backspace and forward
+delete as the keyboard makes them, pastes through a pasteboard, taps through the tap handlers,
+remote steps through `transact`. After each step it compares the blocks as the adapter holds
+them, the text each block shows, the selection (and the text view's range), the toolbar's state,
+`handled`, the requests and `mismatch()`, and reports the first difference with what was sent.
+A recording the adapter cannot honour yet goes in `Conformance.expectedToDiffer` with the reason;
+one listed there that passes fails the run. `HAND-TEST.md` is what only a person can check.
 
 The Lydie engine is the phone app's own bundle entry (`apps/mobile/modules/plume/engine.ts`),
 built with `--define PLUME_TABLES=...`: `grid` (the default) or `object`. The long page is on that
@@ -32,7 +43,7 @@ mode and text size: `xcrun simctl ui <udid> appearance dark`, `... content_size 
 - `Decorations.swift`: everything laid over the text (markers, bars, callout fills, objects,
   other people's carets).
 - `Objects.swift`: attachments and the views drawn for them.
-- `Grid.swift`: tables drawn as grids, a text view per cell (below).
+- `Grid.swift`: tables drawn as grids, cells as static text and one cell editor (below).
 - `TextView.swift`: the `UITextView` subclass: undo, hardware keys, the edit menu.
 
 ## What an adapter author must know
@@ -65,6 +76,10 @@ mode and text size: `xcrun simctl ui <udid> appearance dark`, `... content_size 
 - **`closestPosition(to:)` is wrong during layout.** Called from inside the text view's
   `layoutSubviews` it answered the end of the document. Find the first fragment on screen from
   `textViewportLayoutController.viewportRange` and enumerate backwards instead.
+- **Programmatic `insertText` and `deleteBackward` ask no delegate.** The keyboard's do. A helper
+  that types for a test calls the delegate first (`press`, `pressInCell`, `backspaceInCell`).
+- **Smart delete is off.** UIKit removes a space beside a deleted selection; the engine and the
+  web do not, so `smartInsertDeleteType` is `.no` on both text views.
 - **Setting the selection is expensive.** Programmatic `selectedRange` costs 8–10 ms in the
   simulator whatever the document's size: UIKit syncs the keyboard's state, tokenizer included.
   Don't set it when it is already right.
@@ -116,15 +131,25 @@ mode and text size: `xcrun simctl ui <udid> appearance dark`, `... content_size 
 stay in the main text storage, where the engine's offsets need them, but drawn hidden
 (`Shape.hidden`: a 0.5 pt clear font and line height). The table's first cell block reserves the
 grid's height above itself (`paragraphSpacingBefore`, measured by the grid and kept in
-`gridHeights`). Over that space `Decorations` places a `GridView`: a scroll view, sideways for
-tables wider than the page, holding one `CellTextView` per cell block.
+`gridHeights`). Over that space `Decorations` places a `GridView`, for tables on or near the screen only: a scroll
+view, sideways for tables wider than the page. Its cells are static text (`CellLabel`), each
+measured once per change of its block. The cell being edited gets the editor's one `CellTextView`
+(`cellEditor`), moved into that cell over its hidden label (`bindCell`); Tab re-binds it to the
+next cell, so the keyboard never moves to another view. A grid lays itself out again only when its
+blocks, its width or the bound cell change: a keystroke outside a table touches no table.
 
-- **Typing** in a cell is native, as in the main view: the cell view's change is copied into the
-  hidden text and reported to the engine as `edit` with `applied: true`. A patch is applied to both.
+- **Typing** in a cell is native, as in the main view: the cell editor's change is copied into the
+  hidden text and reported to the engine as `edit` with `applied: true`. A patch is applied to the
+  hidden text and to the cell editor when it is on that cell.
 - **Keys** a cell sends to the engine (Tab, Shift-Tab, arrows at a cell's edge, Return, all keys
   while `selection.cells`) go through `cellKey`. The keyboard follows the engine's selection into
-  the head's cell (`followSelection`). A `cells` selection is tinted and the cell views' tint goes
+  the head's cell (`followSelection`). A `cells` selection is tinted and the cell editor's tint goes
   clear, so no caret or highlight shows.
+- **A tap** on a cell's text binds the cell editor there, its caret where the finger was.
+- **A selection across a table**: a selection made in the page's text that reaches from outside a
+  table into its hidden cells takes the whole table, as Notes does (`pastGrids`): the end inside
+  moves past the table (past tables that follow one another too), the engine gets an ordinary
+  text selection around it, and every cell is tinted.
 - **Columns**: each cell takes the next free column in its row; a cell spanning rows pushes the
   cells below it on. Columns without a width share what is left; past the page, a column is as
   wide as its widest line.
@@ -133,9 +158,13 @@ tables wider than the page, holding one `CellTextView` per cell block.
 
 What it costs:
 
-- A selection cannot run from a paragraph into a cell; a cell's own selection stays inside it.
+- A selection inside a table stays in one cell, or is whole cells; one from outside takes the table.
 - Inline objects in a cell are drawn as images, not views.
-- Moving the keyboard between cells is a first-responder change: Tab takes 85–125 ms in the
-  simulator (the long test), of which the engine is 3 ms; most is `becomeFirstResponder` on the
-  next cell's view (about 55 ms) and setting its selection (25 ms). One text view that moves from
-  cell to cell would avoid it.
+- Tab takes about 40 ms in the simulator (the long test): 26 ms is UIKit setting the cell editor's
+  selection to the next cell's text, 5 ms giving it that text, 3 ms the engine.
+
+TextKit 2 gets its viewport wrong on a page with grids: the hidden cells throw its estimates off,
+and its viewport range can start screens above what the view shows. `Decorations` then starts at
+the fragment under the area's top (`textLayoutFragment(for:)`), but only then: asking by point lays
+the document out up to that point, which made every later keystroke on a long page without tables
+six times slower.

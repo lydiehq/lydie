@@ -11,6 +11,8 @@ public final class Engine {
     public private(set) var lastDispatch = 0.0
     public private(set) var slowestDispatch = 0.0
     public var failure: String?
+    // Each intent as it is sent, for a harness that reports what an adapter did.
+    public var onDispatch: ((String) -> Void)?
 
     public init(script: String) {
         context.evaluateScript(script)
@@ -46,8 +48,10 @@ public final class Engine {
     public func dispatch(_ intent: [String: Any]) -> Update {
         var sent = intent
         sent["rev"] = rev
+        let json = string(sent)
+        onDispatch?(json)
         let start = CFAbsoluteTimeGetCurrent()
-        let result = plume.invokeMethod("dispatch", withArguments: [session, string(sent)])
+        let result = plume.invokeMethod("dispatch", withArguments: [session, json])
         lastDispatch = (CFAbsoluteTimeGetCurrent() - start) * 1000
         slowestDispatch = max(slowestDispatch, lastDispatch)
         let update = Update(parse(result))
@@ -57,6 +61,13 @@ public final class Engine {
 
     public func remote(_ text: String) -> Update {
         let update = Update(parse(plume.invokeMethod("remote", withArguments: [session, text])))
+        rev = update.rev
+        return update
+    }
+
+    // ProseMirror steps made elsewhere (an array of their JSON), applied as a collaborator's change.
+    public func transact(steps: String) -> Update {
+        let update = Update(parse(plume.invokeMethod("transact", withArguments: [session, steps])))
         rev = update.rev
         return update
     }

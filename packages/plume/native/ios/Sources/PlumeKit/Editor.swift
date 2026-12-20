@@ -26,6 +26,9 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     private var flushScheduled = false
     private var selectedAtTouch = false
     private var laidOutHeight: CGFloat = 0
+    // The last typed text changed more than itself (an input rule fired, most likely): Backspace
+    // goes to the engine, which takes a rule back. The engine's update does not say.
+    private var afterRule = false
     // Where the text view just deleted text itself, and the marks text typed there takes.
     private var carried: (block: String, offset: Int, marks: [MarkValue])?
     // The object whose one character is selected: drawn with a ring.
@@ -37,6 +40,26 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     private var gridHeights: [String: CGFloat] = [:]
     // The block whose cell text view has the keyboard, when a grid cell is being edited.
     public private(set) var activeCell: String?
+    // The one text view that edits a grid cell, moved to the cell being edited.
+    private var cellEditorView: CellTextView?
+    private lazy var cellDelegate = CellEditorDelegate(editor: self)
+    var cellEditor: CellTextView {
+        if let cellEditorView { return cellEditorView }
+        let view = CellTextView(frame: .zero, textContainer: nil)
+        view.editor = self
+        view.delegate = cellDelegate
+        view.isScrollEnabled = false
+        view.backgroundColor = .clear
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        view.inputAccessoryView = textView.inputAccessoryView
+        view.isEditable = textView.isEditable
+        view.smartInsertDeleteType = .no
+        cellEditorView = view
+        return view
+    }
+    // The cell block the cell editor is on, if any.
+    var boundCell: String? { cellEditorView.flatMap { $0.key.isEmpty ? nil : $0.key } }
     private(set) lazy var decorations = Decorations(editor: self)
     // After anything the toolbar shows may have changed.
     public var onChange: (() -> Void)?
@@ -68,6 +91,11 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         view === textView || ((view as? CellTextView)?.editor === self)
     }
 
+    // The engine's last answer, and the requests of every answer since `requests` was emptied.
+    public private(set) var lastUpdate: Update?
+    public var requests: [Request] = []
+    public var isComposing: Bool { composing }
+
     public private(set) var resyncs = 0
     public private(set) var patchesApplied = 0
     public private(set) var quietEdits = 0
@@ -85,6 +113,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         textView.textStorage.delegate = self
         textView.engineUndo.editor = self
         textView.textContainerInset = UIEdgeInsets(top: 16, left: 16, bottom: 40, right: 16)
+        // The engine deletes what is selected and nothing else, as the web does.
+        textView.smartInsertDeleteType = .no
         textView.alwaysBounceVertical = true
         textView.keyboardDismissMode = .interactive
         textView.onBackspaceAtStart = { [weak self] in
@@ -181,8 +211,15 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         send(intent)
     }
 
+    // The engine maps the selection through a change from elsewhere: the view takes it, as text
+    // inserted before the caret moves it.
     public func remote(_ text: String) {
-        apply(engine.remote(text), setSelection: false)
+        apply(engine.remote(text), setSelection: true)
+    }
+
+    // A collaborator's change as ProseMirror steps.
+    public func transact(steps: String) {
+        apply(engine.transact(steps: steps), setSelection: true)
     }
 
     @discardableResult
@@ -221,6 +258,11 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         let base = String(parts.last ?? "")
         if !modifiers.isDisjoint(with: ["Meta", "Ctrl", "Alt"]) { return true }
         if base == "Tab" || (base == "Enter" && !modifiers.isEmpty) { return true }
+        // Delete at a block's end: the engine's (it joins items, removes an empty line); UIKit does
+        // nothing at the end of the text.
+        if base == "Delete" && modifiers.isEmpty, let selection, selection.anchor == selection.head,
+            let index = index(selection.head.block), selection.head.offset == lengths[index]
+        { return true }
         guard modifiers.isEmpty, base.hasPrefix("Arrow") else { return false }
         return arrowRule(base)
     }
@@ -319,7 +361,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         guard range.length > 0 || selection?.blocks == true || selection?.cells == true else { return }
         syncSelection()
         if let copied = engine.copy(), let text = copied["text"] as? String {
-            var item: [String: Any] = [UTType.plainText.identifier: text]
+            // UTF-8 plain text, which `string` reads: without it UIKit makes the text from the HTML.
+            var item: [String: Any] = [UTType.utf8PlainText.identifier: text]
             if let html = copied["html"] as? String { item[UTType.html.identifier] = html }
             if let fragment = copied["fragment"], !(fragment is NSNull),
                 let data = try? JSONSerialization.data(withJSONObject: fragment, options: [.fragmentsAllowed])
@@ -523,6 +566,16 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     func blockIndex(_ key: String) -> Int? { index(key) }
 
+    // The blocks of the grid table a cell block is in, in order.
+    func gridIndices(of index: Int) -> [Int] {
+        guard let table = blocks[index].gridCell?.table.key else { return [] }
+        var first = index
+        while first > 0, blocks[first - 1].gridCell?.table.key == table { first -= 1 }
+        var last = index
+        while last + 1 < blocks.count, blocks[last + 1].gridCell?.table.key == table { last += 1 }
+        return Array(first...last)
+    }
+
     private func index(_ key: String) -> Int? {
         if let index = keys[key], index < blocks.count, blocks[index].key == key { return index }
         guard keysValid < blocks.count else { return nil }
@@ -561,8 +614,16 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             apply(engine.dispatch(["type": "select", "anchor": read.anchor.json, "head": read.head.json]), setSelection: false)
             return
         }
-        let range = range ?? textView.selectedRange
-        let read = SelectionRange(anchor: point(range.location), head: point(range.location + range.length))
+        var range = range ?? textView.selectedRange
+        var read = SelectionRange(anchor: point(range.location), head: point(range.location + range.length))
+        if let whole = pastGrids(read), let a = offset(whole.anchor), let h = offset(whole.head) {
+            read = whole
+            range = NSRange(location: a, length: h - a)
+            let wasApplying = applying
+            applying = true
+            textView.selectedRange = range
+            applying = wasApplying
+        }
         guard !same(read, selection) else { return }
         // The text view holds selected blocks as the range they cover; reading that back is
         // not a new selection.
@@ -571,12 +632,47 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         { return }
         carried = nil
         let update = engine.dispatch(["type": "select", "anchor": read.anchor.json, "head": read.head.json])
-        apply(update, setSelection: false)
+        // A caret put on an object selects the object: the view shows that (its ring) rather than
+        // keep its caret. Any other answer is left alone, so a drag is never fought.
+        let object = update.selection.flatMap { selected -> NSRange? in
+            guard selected != read, selected.anchor.block == selected.head.block, let index = index(selected.head.block),
+                blocks[index].kind == "atom", let a = offset(selected.anchor), let h = offset(selected.head), abs(h - a) == 1
+            else { return nil }
+            return NSRange(location: min(a, h), length: 1)
+        }
+        apply(update, setSelection: object != nil)
+    }
+
+    // A selection in the page's text that reaches from outside a table into its hidden cells takes
+    // the whole table, as Notes selects a table a selection runs through: the end inside moves
+    // past it. Nil when no end is in a table other than the other end's.
+    private func pastGrids(_ read: SelectionRange) -> SelectionRange? {
+        guard read.anchor != read.head, let a = index(read.anchor.block), let h = index(read.head.block) else { return nil }
+        let first = blocks[a].gridCell?.table.key
+        let last = blocks[h].gridCell?.table.key
+        guard first != last else { return nil }
+        var anchor = read.anchor
+        var head = read.head
+        // Past tables that follow one another too.
+        if last != nil {
+            var end = h
+            while end < blocks.count, blocks[end].gridCell != nil, let table = gridIndices(of: end).last { end = table + 1 }
+            head = end < blocks.count ? Point(block: blocks[end].key, offset: 0) : Point(block: blocks[end - 1].key, offset: lengths[end - 1])
+        }
+        if first != nil {
+            var start = a
+            while start >= 0, blocks[start].gridCell != nil, let table = gridIndices(of: start).first { start = table - 1 }
+            anchor = start >= 0 ? Point(block: blocks[start].key, offset: lengths[start]) : Point(block: blocks[0].key, offset: 0)
+        }
+        return SelectionRange(anchor: anchor, head: head)
     }
 
     // MARK: Applying what the engine answers
 
     private func apply(_ update: Update, setSelection: Bool) {
+        lastUpdate = update
+        afterRule = false
+        requests += update.requests
         reportFailure()
         selection = update.selection
         format = update.format
@@ -620,6 +716,18 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
                 if !(composing && deferred.contains(key)) { restyleParagraph(index) }
             }
             storage.endEditing()
+            decorations.invalidate()
+        }
+        // The cell editor shows its cell as the engine now has it.
+        if let bound = boundCell, let index = index(bound), let cell = blocks[index].gridCell, let view = cellEditorView,
+            view.shown != blocks[index], view.markedTextRange == nil
+        {
+            let kept = view.selectedRange
+            applying = true
+            view.attributedText = cellText(blocks[index], cell: cell.cell)
+            view.shown = blocks[index]
+            if NSMaxRange(kept) <= view.textStorage.length { view.selectedRange = kept }
+            applying = false
             decorations.invalidate()
         }
         let inCell = update.selection.flatMap { index($0.head.block) }.map { blocks[$0].gridCell != nil } ?? false
@@ -756,6 +864,21 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         guard let index = index(from.block) else { return true }
         let block = blocks[index]
         let inside = from.block == to.block && block.kind == "text"
+        let caret = textView.selectedRange
+        if text.isEmpty && range.length == 1 && caret.length == 0 {
+            // Backspace right after an input rule: the engine takes the rule back.
+            if afterRule && NSMaxRange(range) == caret.location {
+                syncSelection()
+                send(["type": "delete", "direction": "backward", "unit": "character"])
+                return false
+            }
+            // Forward delete over a block's end: the engine's Delete (it joins lists as the web does).
+            if range.location == caret.location && !inside {
+                syncSelection()
+                send(["type": "delete", "direction": "forward", "unit": "character"])
+                return false
+            }
+        }
         if text == "\n" && !(inside && block.code) {
             syncSelection(range)
             send(["type": "split"])
@@ -864,6 +987,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
                 return
             }
             apply(update, setSelection: !marked)
+            afterRule = !change.text.isEmpty && (!update.patches.isEmpty || update.reset != nil)
         }
         if !marked { compositionEnded() }
     }
@@ -925,9 +1049,41 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     // MARK: Grid cells
 
     func activeCellView() -> CellTextView? {
-        guard let activeCell else { return nil }
-        let view = decorations.cellView(activeCell)
-        return view?.isFirstResponder == true ? view : nil
+        guard let activeCell, let view = cellEditorView, view.key == activeCell, view.isFirstResponder else { return nil }
+        return view
+    }
+
+    // The cell editor on a cell block, showing its text, in its grid; nil when the block is not a
+    // cell. A table not drawn yet is scrolled to first.
+    @discardableResult
+    func bindCell(_ key: String) -> CellTextView? {
+        guard let index = index(key), let cell = blocks[index].gridCell else { return nil }
+        let view = cellEditor
+        if view.key != key {
+            // TextKit's estimates move as it lays out what it scrolls to: a few rounds reach it.
+            for _ in 0..<4 where decorations.grid(for: cell.table.key) == nil {
+                textView.scrollRangeToVisible(NSRange(location: start(index), length: lengths[index]))
+                textView.layoutIfNeeded()
+            }
+            let wasApplying = applying
+            applying = true
+            view.key = key
+            view.shown = nil
+            if view.markedTextRange == nil { view.attributedText = cellText(blocks[index], cell: cell.cell) }
+            view.shown = blocks[index]
+            applying = wasApplying
+            decorations.refreshGrids()
+        }
+        return decorations.grid(for: cell.table.key) == nil ? nil : view
+    }
+
+    // The cell editor off its cell, the cell drawn as text again.
+    private func unbindCell() {
+        guard let view = cellEditorView, !view.key.isEmpty else { return }
+        view.key = ""
+        view.shown = nil
+        view.removeFromSuperview()
+        decorations.refreshGrids()
     }
 
     private func cellShape(_ block: Block) -> Shape {
@@ -942,10 +1098,12 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     // A cell block's text as its cell's text view shows it: no indent, a header bold, inline
     // objects as pictures (a cell's text view has no overlay to draw them).
-    func cellText(_ block: Block, cell: Cell) -> NSAttributedString {
+    // `sample`: one letter in the cell's style, to measure an empty cell's line by.
+    func cellText(_ block: Block, cell: Cell, sample: Bool = false) -> NSAttributedString {
         let shape = cellShape(block)
         let extra = cell.header ? ["bold"] : []
         let base = styles.attributes(shape, marks: extra)
+        if sample { return NSAttributedString(string: "X", attributes: base) }
         let string = NSMutableAttributedString(string: block.text, attributes: base)
         for run in block.runs where run.to <= string.length && run.to > run.from {
             let range = NSRange(location: run.from, length: run.to - run.from)
@@ -976,7 +1134,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         if applying || view.markedTextRange != nil { return true }
         guard let selection, index(view.key) != nil else { return true }
         if selection.cells {
-            if text.isEmpty { send(["type": "key", "key": "Backspace"]) }
+            if text.isEmpty { send(["type": "delete", "direction": "backward", "unit": "character"]) }
             else if text == "\n" { send(["type": "key", "key": "Enter"]) }
             else { send(["type": "edit", "from": selection.anchor.json, "to": selection.head.json, "text": text, "applied": false]) }
             return false
@@ -1111,13 +1269,14 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         guard let selection else { return }
         if cell, let head = index(selection.head.block) {
             activeCell = blocks[head].key
-            guard let view = decorations.cellView(blocks[head].key) else { return }
+            guard let view = bindCell(blocks[head].key) else { return }
             focus(view, setSelection: setSelection)
             return
         }
-        guard let previous = activeCell else { return }
+        guard activeCell != nil else { return }
         activeCell = nil
-        if decorations.cellView(previous)?.isFirstResponder == true { textView.becomeFirstResponder() }
+        if cellEditorView?.isFirstResponder == true { textView.becomeFirstResponder() }
+        unbindCell()
     }
 
     // A cell's text view, made first responder with the engine's selection in it.
@@ -1125,7 +1284,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         guard let selection, activeCell == view.key else { return }
         let wasApplying = applying
         applying = true
-        if !view.isFirstResponder && (textView.isFirstResponder || decorations.anyCellIsFirstResponder) {
+        if !view.isFirstResponder && textView.isFirstResponder {
             view.becomeFirstResponder()
         }
         if setSelection && view.markedTextRange == nil {
@@ -1374,22 +1533,48 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     // MARK: For the self-test
 
-    // A grid cell's text view, by its block's key.
-    public func cellTextView(_ key: String) -> UITextView? { decorations.cellView(key) }
+    // The cell editor, on a grid cell's block.
+    public func cellTextView(_ key: String) -> UITextView? { bindCell(key) }
 
-    // Puts the keyboard in a cell's text view, its caret at `offset` (the end when nil), as a tap does.
+    // Puts the keyboard in a cell, its caret at `offset` (the end when nil), as a tap does.
     @discardableResult
     public func enterCell(_ key: String, offset: Int? = nil) -> Bool {
-        guard let view = decorations.cellView(key) else { return false }
+        guard let view = bindCell(key) else { return false }
+        activeCell = key
         view.becomeFirstResponder()
         view.selectedRange = NSRange(location: offset ?? view.textStorage.length, length: 0)
+        // The range may already have been there, which tells no delegate.
+        syncSelection()
         return true
     }
 
+    // A tap on a cell's text: the caret where the tap was (`point` in the grid's coordinates).
+    func enterCell(_ key: String, at point: CGPoint) {
+        guard let view = bindCell(key), let grid = view.superview?.superview else { return }
+        let inView = grid.convert(point, to: view)
+        let offset = view.closestPosition(to: inView).map { view.offset(from: view.beginningOfDocument, to: $0) }
+        enterCell(key, offset: offset)
+    }
+
     // Typed into the cell that has the keyboard, the way the keyboard types.
+    // The delegate is asked first, as the keyboard asks it (a programmatic insertText does not).
     public func pressInCell(_ text: String) {
+        for character in text {
+            guard let view = activeCellView() else { return }
+            let key = String(character)
+            if cellShouldChange(view, view.selectedRange, key) { view.insertText(key) }
+        }
+    }
+
+    // Backspace in the cell that has the keyboard, the way the keyboard deletes.
+    public func backspaceInCell() {
         guard let view = activeCellView() else { return }
-        for character in text { view.insertText(String(character)) }
+        var range = view.selectedRange
+        if range.length == 0 {
+            if range.location == 0 { return view.deleteBackward() }
+            range = NSRange(location: range.location - 1, length: 1)
+        }
+        if cellShouldChange(view, range, "") { view.deleteBackward() }
     }
 
     // A hardware key in the cell that has the keyboard.
@@ -1409,6 +1594,49 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             }
             flush()
         }
+    }
+
+    // Forward delete as UIKit does it with nothing to stop it: the next character, through the
+    // delegate.
+    public func deleteForward() {
+        var range = textView.selectedRange
+        if range.length == 0 {
+            guard range.location < textView.textStorage.length else { return }
+            range = NSRange(location: range.location, length: 1)
+        }
+        if textView(textView, shouldChangeTextIn: range, replacementText: ""),
+            let from = textView.position(from: textView.beginningOfDocument, offset: range.location),
+            let to = textView.position(from: from, offset: range.length), let span = textView.textRange(from: from, to: to)
+        {
+            textView.replace(span, withText: "")
+        }
+        flush()
+    }
+
+    // A selection made by touch in the page's text, from `anchor` to `head`; the text view holds
+    // no direction, so a backward one is read back forward. False when an end is in a grid cell.
+    @discardableResult
+    public func selectNatively(_ anchor: Point, _ head: Point) -> Bool {
+        guard let a = index(anchor.block), let h = index(head.block), blocks[a].gridCell == nil, blocks[h].gridCell == nil,
+            let from = offset(anchor), let to = offset(head)
+        else { return false }
+        if activeCellView() != nil { textView.becomeFirstResponder() }
+        activeCell = nil
+        unbindCell()
+        textView.selectedRange = NSRange(location: min(from, to), length: abs(to - from))
+        syncSelection()
+        return true
+    }
+
+    // A point's offset in the page's text.
+    func textOffset(_ point: Point) -> Int? { offset(point) }
+
+    // The text a block shows: the page's text, or for a grid cell its grid's.
+    func shownText(_ index: Int) -> String? {
+        if blocks[index].gridCell != nil, let shown = decorations.cellText(blocks[index].key) { return shown }
+        let storage = textView.textStorage
+        guard start(index) + lengths[index] <= storage.length else { return nil }
+        return storage.attributedSubstring(from: NSRange(location: start(index), length: lengths[index])).string
     }
 
     public func backspace() {
@@ -1471,8 +1699,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             if block.key != wanted.key || block.text != wanted.text || shown != wanted.text {
                 return "block \(index): shows \"\(shown)\", engine has \"\(wanted.text)\""
             }
-            if wanted.gridCell != nil, let cell = decorations.cellView(wanted.key), cell.textStorage.string != wanted.text {
-                return "cell \(index): its text view shows \"\(cell.textStorage.string)\", engine has \"\(wanted.text)\""
+            if wanted.gridCell != nil, let drawn = decorations.cellText(wanted.key), drawn != wanted.text {
+                return "cell \(index): its grid shows \"\(drawn)\", engine has \"\(wanted.text)\""
             }
             if wanted.gridCell == nil, let wrong = misformatted(wanted, at: start) {
                 return "block \(index) offset \(wrong): bold or italic differs from the engine's"

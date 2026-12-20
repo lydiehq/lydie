@@ -356,10 +356,13 @@ public struct Request {
     public let node: String?
     public let attrs: [String: JSON]
     public let name: String?
+    // A request that waits for the host's answer (`respond` with it).
+    public let id: String?
     public let payload: JSON
 
     init(_ object: Object) {
         type = object["type"] as? String ?? ""
+        id = object["id"] as? String
         node = object["node"] as? String
         attrs = readAttrs(object["attrs"])
         name = object["name"] as? String

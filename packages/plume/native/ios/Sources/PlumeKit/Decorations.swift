@@ -4,6 +4,7 @@ import UIKit
 // screen. UIKit owns the layout manager's delegate, so they cannot be drawn by layout fragments.
 // They are placed from TextKit 2's layout fragments after the text view's own layout pass, and
 // kept by container key, so a pass that finds nothing moved changes nothing.
+
 final class Decorations {
     private unowned let editor: PlumeEditor
     private var views: [String: UIView] = [:]
@@ -62,9 +63,21 @@ final class Decorations {
         // From the viewport back to the top of the area. UITextView's closestPosition answers the
         // end of the document while its own layout pass is running.
         var begin = manager.textViewportLayoutController.viewportRange?.location ?? content.documentRange.location
+        var top = CGFloat.infinity
         manager.enumerateTextLayoutFragments(from: begin, options: [.reverse, .ensuresLayout]) { fragment in
             begin = fragment.rangeInElement.location
-            return fragment.layoutFragmentFrame.minY + inset.top > area.minY
+            top = fragment.layoutFragmentFrame.minY + inset.top
+            return top > area.minY
+        }
+        // With grids on the page TextKit's viewport range can start screens above what it shows
+        // (their hidden cells throw its estimates off), and walking from there lays out every
+        // block between. Then start at the fragment under the area's top. Not always: asking by
+        // point lays out the document up to it, which makes later edits slower.
+        if top < area.minY - 4 * view.bounds.height,
+            let first = manager.textLayoutFragment(for: CGPoint(x: 0, y: max(0, area.minY - inset.top))),
+            first.layoutFragmentFrame.minY + inset.top <= area.minY
+        {
+            begin = first.rangeInElement.location
         }
 
         var lines: [Line] = []
@@ -203,9 +216,7 @@ final class Decorations {
                 let frame = CGRect(x: x, y: top - height, width: right - x, height: height)
                 if grid.frame != frame { grid.frame = frame }
             }
-            if let active = editor.activeCell, let view = grid.views[active], !view.isFirstResponder {
-                editor.focus(view)
-            }
+            gridWidths[table] = right - x
         }
 
         // An empty text has no layout fragment to place it by: then the first line's top.
@@ -409,15 +420,29 @@ final class Decorations {
         return fragment.layoutFragmentFrame.minY + line.minY + inset.top
     }
 
-    func cellView(_ key: String) -> CellTextView? {
-        for case let grid as GridView in views.values {
-            if let view = grid.views[key] { return view }
+    func grid(for table: String) -> GridView? { views["g" + table] as? GridView }
+
+    private var gridWidths: [String: CGFloat] = [:]
+
+    // The drawn grids laid out again now: the cell editor moved to or from one of their cells.
+    func refreshGrids() {
+        for grid in grids {
+            guard let any = editor.blockIndex(grid.anyBlock), let width = gridWidths[grid.table] else { continue }
+            let indices = editor.gridIndices(of: any)
+            guard !indices.isEmpty else { continue }
+            let height = grid.update(blocks: indices, width: width, force: true)
+            if height != grid.frame.height {
+                editor.setGridHeight(height, table: grid.table, first: indices[0])
+                grid.frame.size.height = height
+            }
         }
-        return nil
     }
 
-    var anyCellIsFirstResponder: Bool {
-        views.values.contains { ($0 as? GridView)?.views.values.contains { $0.isFirstResponder } ?? false }
+    // What a cell's grid shows for a block: the cell editor's text, or the label's.
+    func cellText(_ key: String) -> String? {
+        if editor.boundCell == key { return editor.cellEditor.textStorage.string }
+        for grid in grids { if let label = grid.labels[key] { return label.block?.text } }
+        return nil
     }
 
     var grids: [GridView] { views.values.compactMap { $0 as? GridView } }
