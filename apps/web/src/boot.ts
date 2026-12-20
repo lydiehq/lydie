@@ -6,6 +6,7 @@ import { startApp, syncBrowserTab, syncUrl } from "@lydie/app";
 import type { Host } from "@lydie/app";
 import { docIdOf } from "@lydie/plugin-api";
 
+import { appStarted } from "./after-index.ts";
 import { compose } from "./compose.ts";
 import { EMBED, SEED } from "./early.ts";
 import { cachedWorkspaceSlug, webBase } from "./hosted.ts";
@@ -60,6 +61,7 @@ async function boot(onProgress: (label: string) => void): Promise<Host> {
     services: composition.services,
   });
   performance.measure("lydie:start-app", { start: t0 });
+  appStarted();
   const welcome = composition.welcomeDocId;
   if (welcome) {
     // A hosted page arrives with the first sync: the shell paints now and the page opens then.

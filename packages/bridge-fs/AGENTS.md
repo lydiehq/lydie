@@ -19,7 +19,7 @@ linkKey, targetKey, uuid). External: `yaml` (reads `lydie.id` of .base files), `
 
 ```ts
 openVault({ folder, files?, databasePath?, dataDir?, actor?, watch?: boolean | WatchOptions, hooks?,
-            onError?, gettingStarted?, indexInBackground?, extractWorker? })
+            onError?, gettingStarted?, indexInBackground?, indexAfter?, extractWorker? })
   : Promise<Vault>
 // Node: the database, snapshots, device state, git and extraction threads around openVaultWith.
 // files: the folder's VaultFiles (see "Files port"). Default: nodeVaultFiles(realpath(folder),
@@ -34,7 +34,10 @@ Vault = { folder, workspaceId, databasePath, store, runtime, bridge, blob, index
 // operations' file writes, open documents, rescans and settings wait for it; `pathOf` and turning
 // MCP on (vault service) wait too. Callers hold back their own writes until `indexed` (the
 // desktop's VaultManager does for windows, the web app's `after-index.ts` for its backend):
-// indexing compares the database with the folder, and a change committed meanwhile could be undone. A
+// indexing compares the database with the folder, and a change committed meanwhile could be undone.
+// `indexAfter` (a promise) holds the index back until it settles, with the queue held from the
+// start: the web app passes "the first screen has its data", since index and app share one
+// database connection. A
 // folder opened for the first time while empty is indexed before resolving either way.
 // gettingStarted (desktop only; not the CLI or MCP): when this open writes `.lydie/workspace.json`
 // into a folder that held nothing but system files (.DS_Store, Thumbs.db, …), write the Getting

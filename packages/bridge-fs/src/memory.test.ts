@@ -526,6 +526,27 @@ describe("external changes", () => {
     }
   });
 
+  test("a background index waits for indexAfter, and holds the queue meanwhile", async () => {
+    const files = memoryVaultFiles({ "A.md": "a\n" });
+    nowhere = join(tempDir(), "not-on-disk");
+    const start = Promise.withResolvers<void>();
+    const vault = await openTestVault(nowhere, {
+      files,
+      watch: false,
+      indexInBackground: true,
+      indexAfter: start.promise,
+    });
+    let rescanned = false;
+    const rescan = vault.bridge.rescan().then(() => (rescanned = true));
+    await sleep(20);
+    expect(await titles(vault)).toEqual([]);
+    expect(rescanned).toBe(false);
+    start.resolve();
+    await vault.indexed;
+    await rescan;
+    expect(await titles(vault)).toEqual(["A"]);
+  });
+
   test("a failed index stops watching and applies nothing that was reported", async () => {
     const files = memoryVaultFiles({ "A.md": "a\n" });
     nowhere = join(tempDir(), "not-on-disk");

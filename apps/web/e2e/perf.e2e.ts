@@ -101,6 +101,16 @@ async function timeToPaint(action: string, done: string): Promise<number> {
   );
 }
 
+// The folder is indexed in the background after a load; steady-state numbers wait for it.
+async function indexed(): Promise<number> {
+  const handle = await page.waitForFunction(
+    () => performance.getEntriesByName("lydie:index")[0]?.duration,
+    undefined,
+    { timeout: 120_000 },
+  );
+  return (await handle.jsonValue()) as number;
+}
+
 const median = (values: number[]) =>
   [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
 
@@ -117,6 +127,7 @@ test("cold start to interactive", async () => {
   results.bootMs = await page.evaluate(
     () => (window as unknown as { __lydie: { bootMs: number } }).__lydie.bootMs,
   );
+  results.indexMs = await indexed();
   expect(median(times)).toBeLessThan(5000);
 });
 
@@ -125,6 +136,7 @@ test("tree: expanding a folder with 5,000 children is virtualised", async () => 
   await page.evaluate(() => localStorage.removeItem("lydie:plugin:document-tree:expanded:bench"));
   await page.reload();
   await page.getByTestId("tree-row").first().waitFor();
+  await indexed();
   // Scroll the (virtualised) tree to the folder first.
   const { id, index, total } = await page.evaluate(async () => {
     const { host } = (
