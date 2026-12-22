@@ -2,10 +2,9 @@
 // rows), group labels and column summaries. Pure functions.
 import {
   formatNumber,
-  isEmptyValue,
   numberConfig,
-  parseDateValue,
   rowValue,
+  summaryValue,
   valueText,
 } from "@lydie/plugin-api/databases";
 import type {
@@ -13,6 +12,8 @@ import type {
   DatabaseProperty,
   DatabaseView,
   GroupKey,
+  SummaryName,
+  SummaryValue,
   ViewColumn,
   ViewGroup,
   ViewRow,
@@ -211,24 +212,7 @@ export function groupLabel(key: GroupKey, property: DatabaseProperty | undefined
 
 // ---- Summaries
 
-export const SUMMARIES = [
-  "Count",
-  "Filled",
-  "Empty",
-  "Unique",
-  "Sum",
-  "Average",
-  "Median",
-  "Min",
-  "Max",
-  "Range",
-  "Checked",
-  "Unchecked",
-  "PercentChecked",
-  "Earliest",
-  "Latest",
-] as const;
-export type SummaryName = (typeof SUMMARIES)[number];
+export type { SummaryName } from "@lydie/plugin-api/databases";
 
 export const SUMMARY_LABELS: Record<SummaryName, string> = {
   Count: "Count all",
@@ -275,67 +259,46 @@ function summaryNumber(n: number, property: DatabaseProperty, between = false): 
   return formatNumber(n, config);
 }
 
+// One column's summary, from the value the backend computed or `summaryValue` over the rows.
+export function formatSummary(
+  name: string,
+  property: DatabaseProperty,
+  value: SummaryValue | undefined,
+): string {
+  if (value === undefined) return "";
+  if (value === null) return "–";
+  switch (name as SummaryName) {
+    case "Sum":
+    case "Min":
+    case "Max":
+    case "Range":
+      return summaryNumber(Number(value), property);
+    case "Average":
+    case "Median":
+      return summaryNumber(Number(value), property, true);
+    case "PercentChecked":
+      return `${Math.round(Number(value) * 100)}%`;
+    case "Earliest":
+    case "Latest":
+      return valueText({ ...property, type: "date" }, value);
+    default:
+      return String(value);
+  }
+}
+
 // One column's summary over all rows of the view.
 export function summarize(
   name: string,
   property: DatabaseProperty,
   rows: readonly ViewRow[],
 ): string {
-  const values = rows.map((row) => rowValue(property, row));
-  const filled = values.filter((v) => !isEmptyValue(v));
-  const numbers = filled.flatMap((v) => (typeof v === "number" ? [v] : []));
-  const sorted = [...numbers].sort((a, b) => a - b);
-  switch (name) {
-    case "Count":
-      return String(rows.length);
-    case "Filled":
-      return String(filled.length);
-    case "Empty":
-      return String(rows.length - filled.length);
-    case "Unique":
-      return String(new Set(filled.map((v) => JSON.stringify(v))).size);
-    case "Sum":
-      return summaryNumber(
-        numbers.reduce((a, b) => a + b, 0),
-        property,
-      );
-    case "Average":
-      return numbers.length
-        ? summaryNumber(numbers.reduce((a, b) => a + b, 0) / numbers.length, property, true)
-        : "–";
-    case "Median": {
-      if (!sorted.length) return "–";
-      const mid = Math.floor(sorted.length / 2);
-      return summaryNumber(
-        sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2,
-        property,
-        true,
-      );
-    }
-    case "Min":
-      return sorted.length ? summaryNumber(sorted[0]!, property) : "–";
-    case "Max":
-      return sorted.length ? summaryNumber(sorted.at(-1)!, property) : "–";
-    case "Range":
-      return sorted.length ? summaryNumber(sorted.at(-1)! - sorted[0]!, property) : "–";
-    case "Checked":
-      return String(values.filter((v) => v === true).length);
-    case "Unchecked":
-      return String(values.filter((v) => v !== true).length);
-    case "PercentChecked":
-      return rows.length
-        ? `${Math.round((values.filter((v) => v === true).length / rows.length) * 100)}%`
-        : "–";
-    case "Earliest":
-    case "Latest": {
-      const dates = filled
-        .map((v) => (property.type === "date" ? parseDateValue(v)?.start : String(v)))
-        .filter((d): d is string => Boolean(d))
-        .sort();
-      const pick = name === "Earliest" ? dates[0] : dates.at(-1);
-      return pick ? valueText({ ...property, type: "date" }, pick) : "–";
-    }
-    default:
-      return "";
-  }
+  return formatSummary(
+    name,
+    property,
+    summaryValue(
+      name,
+      property.type,
+      rows.map((row) => rowValue(property, row)),
+    ),
+  );
 }

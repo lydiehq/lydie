@@ -3,7 +3,8 @@
 // Bar, line and donut have one mark per group of the view's grouping; a heatmap has one cell per
 // day of a date property (the view grouped by that property, by day); a number is one figure over
 // every page. Counts come from the groups (exact for any number of pages); the other measures are
-// computed from the rows of the window, which `chartWindow` sizes to hold them.
+// the view's summaries per group (`measureSummary`), computed by the backend, or from the rows
+// when it leaves them out.
 import { rowValue } from "@lydie/plugin-api/databases";
 import type {
   ChartKind,
@@ -12,6 +13,7 @@ import type {
   Color,
   DatabaseProperty,
   GroupBy,
+  SummaryName,
   ViewGroup,
   ViewRow,
 } from "@lydie/plugin-api/databases";
@@ -78,6 +80,30 @@ export function heatmapDateProperty(
     (p) => p.type === "date" || p.type === "createdTime" || p.type === "updatedTime",
   );
   return dates.find((p) => p.id === settings?.datePropertyId) ?? dates[0];
+}
+
+// The summary that computes a measure over a group's pages, as `measureRows` does.
+export function measureSummary(measure: ChartMeasure): SummaryName | null {
+  switch (measure) {
+    case "count":
+      return null;
+    case "sum":
+      return "Sum";
+    case "average":
+      return "Average";
+    case "min":
+      return "Min";
+    case "max":
+      return "Max";
+    case "checked":
+      return "Checked";
+  }
+}
+
+// A measure the backend computed for a group: undefined when it did not.
+export function groupMeasure(group: ViewGroup, property: DatabaseProperty | undefined) {
+  const value = property ? group.summaries?.[property.id] : undefined;
+  return typeof value === "number" || value === null ? value : undefined;
 }
 
 // A measure over some pages. Null when nothing could be measured (no numbers, no property).
@@ -168,6 +194,8 @@ export type SeriesInput = {
   groupBy: GroupBy | null;
   measure: ChartMeasure;
   measureProperty: DatabaseProperty | undefined;
+  // Each group's measure as the backend computed it, instead of measuring `rows`.
+  computed?: boolean;
   // The line fills the buckets between the first and the last date with zeros.
   fillDates: boolean;
   cumulative: boolean;
@@ -202,7 +230,9 @@ export function series(input: SeriesInput): ChartPoint[] {
   const valueOf = (group: ViewGroup) =>
     measure === "count"
       ? group.count
-      : (measureRows(byGroup.get(group.key) ?? [], measure, input.measureProperty) ?? 0);
+      : ((input.computed
+          ? groupMeasure(group, input.measureProperty)
+          : measureRows(byGroup.get(group.key) ?? [], measure, input.measureProperty)) ?? 0);
 
   let groups = input.groups.filter((g) => g.subKey === null);
   if (dates) groups = groups.filter((g) => g.key !== null);
@@ -344,16 +374,21 @@ export function heatmap(
   };
 }
 
-// Day → value from a view grouped by day: counts from the groups, other measures from the rows.
+// Day → value from a view grouped by day: counts from the groups, other measures from the groups'
+// computed measures or from the rows.
 export function dayValues(
   groups: readonly ViewGroup[],
   rows: readonly ViewRow[],
   measure: ChartMeasure,
   property: DatabaseProperty | undefined,
+  computed = false,
 ): Map<string, number> {
   const out = new Map<string, number>();
-  if (measure === "count") {
-    for (const g of groups) if (g.key !== null && g.subKey === null) out.set(g.key, g.count);
+  if (measure === "count" || computed) {
+    for (const g of groups) {
+      if (g.key === null || g.subKey !== null) continue;
+      out.set(g.key, measure === "count" ? g.count : (groupMeasure(g, property) ?? 0));
+    }
     return out;
   }
   const byDay = new Map<string, ViewRow[]>();

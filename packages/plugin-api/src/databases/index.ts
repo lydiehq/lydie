@@ -44,6 +44,8 @@ export {
   splitUniqueId,
   STORED_TYPES,
   SUMMARY_FUNCTIONS,
+  SUMMARY_NAMES,
+  summaryValue,
   tryParseExpression,
   VIEW_TYPES,
 } from "@lydie/contract";
@@ -85,11 +87,14 @@ export type {
   RollupFunction,
   SelectOption,
   Sort,
+  SummaryName,
+  SummaryValue,
   ViewColumn,
   ViewConfig,
   ViewGroup,
   ViewLayout,
   ViewRow,
+  ViewSummaries,
   ViewType,
 } from "@lydie/contract";
 export type { DatabaseSummaryRow, DatabaseViewItem, DatabaseViewParams } from "../backend.ts";

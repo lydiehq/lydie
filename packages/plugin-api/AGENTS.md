@@ -412,9 +412,12 @@ app.editor.outline(markdown) → { headings, blocks }, app.editor.assignBlockId(
 // "@lydie/plugin-api/databases" (src/databases/)
 useDatabase(id | null) → { definition, isLoading, error }
 useDatabaseView(DatabaseViewParams | null) → ViewWindowState { rows, offset, total, groups, viewType,
-  isLoading, error }   // keeps the previous result while a new window/query loads
+  summaries, isLoading, error }   // keeps the previous result while a new window/query loads;
+  // with `aggregates: true` in the params, `summaries` (and each group's, when grouped once) holds
+  // the view's `config.summaries` the backend computed (null or a missing key: compute it from rows)
 useViewRows(DatabaseViewParams | null) → ViewRowsState { rows, total, groups, isLoading, error }
-  // every row of the view, live, in windows of 1,000 (an edit to any row arrives): summaries, charts
+  // every row of the view, live, in windows of 1,000 (an edit to any row arrives): the fallback
+  // for summaries and chart measures a backend did not compute (formulas, rollups, older backends)
 pageRowViewParams(definition, { title }) → DatabaseViewParams | null   // the view a page's own row
   // (computed values: relation titles, rollups, formulas) is read from: the properties panel's,
   // and what prefetchDoc starts

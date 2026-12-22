@@ -1838,6 +1838,17 @@ describe("summaries", () => {
       }`,
       { id },
     );
+    // The backend sums the pages: the chart reads no window of them.
+    await api(
+      `async (host) => {
+        const live = host.backend.live.bind(host.backend);
+        host.windowsRead = 0;
+        host.backend.live = (name, params) => {
+          if (name === "database.view" && (params.window?.limit ?? 100) > 0) host.windowsRead++;
+          return live(name, params);
+        };
+      }`,
+    );
     await database().getByRole("tab", { name: /Total/ }).click();
     const chart = database().getByTestId("chart-view");
     await until(
@@ -1845,5 +1856,6 @@ describe("summaries", () => {
       10_000,
       "a sum of 1,200",
     );
+    expect(await api<number>("async (host) => host.windowsRead")).toBe(0);
   });
 });
