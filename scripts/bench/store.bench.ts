@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { summaryValue } from "@lydie/contract";
-import type { ViewWindowInput } from "@lydie/contract";
+import type { ViewRow, ViewWindowInput } from "@lydie/contract";
 import { createRuntime } from "@lydie/runtime";
 import type { Runtime } from "@lydie/runtime";
 import { queries } from "@lydie/store";
@@ -444,11 +444,11 @@ describe(`store with ${NOTES} notes, ${ROWS} database rows, ${PROJECTS} related 
       me: seed.me,
       today: TODAY,
     };
-    // What a summary row did before the view computed summaries, and still does for a formula:
-    // read every page in windows of 1,000 and summarise them in JavaScript.
+    // The fallback, for what the view does not compute (a formula): every page, in windows of
+    // 1,000, summarised in JavaScript.
     const fromRows = async () => {
       const { total } = await store.queryView({ ...params, window: { limit: 0 } });
-      const rows = [];
+      const rows: ViewRow[] = [];
       for (let offset = 0; offset < total; offset += 1000) {
         rows.push(...(await store.queryView({ ...params, window: { offset, limit: 1000 } })).rows);
       }
@@ -472,11 +472,7 @@ describe(`store with ${NOTES} notes, ${ROWS} database rows, ${PROJECTS} related 
     expect(sql.map((v) => (typeof v === "number" ? Number(v.toPrecision(12)) : v))).toEqual(
       js.map((v) => (typeof v === "number" ? Number(v.toPrecision(12)) : v)),
     );
-    record(
-      `summary row from every row (${ROWS} rows, before)`,
-      await measure(fromRows, 5, 1),
-      2000,
-    );
+    record(`summary row from every row (${ROWS} rows)`, await measure(fromRows, 5, 1), 2000);
     record(`summary row in the view's query (${ROWS} rows)`, await measure(inSql, 10, 2), 100);
   });
 

@@ -412,7 +412,8 @@ app.editor.outline(markdown) → { headings, blocks }, app.editor.assignBlockId(
 // "@lydie/plugin-api/databases" (src/databases/)
 useDatabase(id | null) → { definition, isLoading, error }
 useDatabaseView(DatabaseViewParams | null) → ViewWindowState { rows, offset, total, groups, viewType,
-  summaries, isLoading, error }   // keeps the previous result while a new window/query loads;
+  summaries, answers, isLoading, error }   // keeps the previous result while a new window/query
+  // loads (`answers`: the params the result is for);
   // with `aggregates: true` in the params, `summaries` (and each group's, when grouped once) holds
   // the view's `config.summaries` the backend computed (null or a missing key: compute it from rows)
 useViewRows(DatabaseViewParams | null) → ViewRowsState { rows, total, groups, isLoading, error }

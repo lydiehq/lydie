@@ -858,12 +858,22 @@ async function summaryScenario(runtime: Runtime, db: string, P: Record<string, {
   for (let i = 0; i < 60; i++) {
     const values: Record<string, PropertyValue> = {};
     if (random() < 0.7) values[P.estimate!.id] = any([0, 1, 2.5, 0.1, 0.2, 7, -3, 13, 0.3]);
-    if (random() < 0.7) values[P.due!.id] = any(["2026-02-27", "2026-03-01T09:30", "2026-03-04/2026-03-06", "2025-12-31"]);
+    if (random() < 0.7)
+      values[P.due!.id] = any([
+        "2026-02-27",
+        "2026-03-01T09:30",
+        "2026-03-04/2026-03-06",
+        "2025-12-31",
+      ]);
     if (random() < 0.6) values[P.done!.id] = random() < 0.5;
     if (random() < 0.6) values[P.priority!.id] = any(["High", "Low"]);
     if (random() < 0.6) values[P.tags!.id] = any([["a"], ["b"], ["a", "b"]]);
     if (random() < 0.5) values[P.notes!.id] = any(["one", "two", "", "Two"]);
-    const row = await ops.database.createRow({ databaseId: db, title: any(["A", "b", "A", "Ç"]), values });
+    const row = await ops.database.createRow({
+      databaseId: db,
+      title: any(["A", "b", "A", "Ç"]),
+      values,
+    });
     if (random() < 0.4) {
       const key = any(keys);
       // Grouping by a date that holds no text differs between the engines; not what this checks.
@@ -922,7 +932,11 @@ describe("view summaries (SQL vs JavaScript)", () => {
           shape,
           result: round(expected),
         });
-        const { viewType: _, ...live } = await store.queryView({ ...input, me: ME, aggregates: true });
+        const { viewType: _, ...live } = await store.queryView({
+          ...input,
+          me: ME,
+          aggregates: true,
+        });
         const { hasMore: __, ...plain } = expected;
         expect(round(live)).toEqual(round(plain));
         compared += Object.keys(actual.summaries ?? {}).length;

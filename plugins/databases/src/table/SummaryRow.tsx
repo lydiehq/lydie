@@ -34,22 +34,25 @@ export function SummaryRow({ store, columns, frozen, frozenLefts, spacerFor }: P
     ...params,
     view: {
       ...params.view,
-      config: { ...params.view?.config, groupBy: null, subGroupBy: null },
+      config: { ...params.view?.config, summaries, groupBy: null, subGroupBy: null },
     },
   };
   const computed = useDatabaseView(
     active ? { ...ungrouped, window: { offset: 0, limit: 0 }, aggregates: true } : null,
   );
-  const missing =
-    !computed.isLoading &&
-    columns.some(
-      (c) => summaries[c.property.id] && computed.summaries?.[c.property.id] === undefined,
-    );
+  // While a changed summary loads, the result still answers the one before it.
+  const answered = (id: string) =>
+    computed.answers?.view?.config?.summaries?.[id] === summaries[id];
+  const missing = columns.some(
+    ({ property: { id } }) =>
+      summaries[id] && answered(id) && computed.summaries?.[id] === undefined,
+  );
   const all = useViewRows(missing ? ungrouped : null);
   // A row that moves between two windows while both re-read can show in both for a moment.
   const rows = all.isLoading ? null : uniqueRows(all.rows);
   const valueOf = (name: string, column: Column) => {
-    const value = computed.isLoading ? undefined : computed.summaries?.[column.property.id];
+    if (!answered(column.property.id)) return "…";
+    const value = computed.summaries?.[column.property.id];
     if (value !== undefined) return formatSummary(name, column.property, value);
     return rows ? summarize(name, column.property, rows) : "…";
   };

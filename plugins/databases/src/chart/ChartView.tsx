@@ -31,12 +31,12 @@ import {
   chartMeasure,
   compactNumber,
   dayValues,
+  groupMeasure,
   heatmap,
   heatmapDateProperty,
   heatmapStart,
   isDateGrouping,
   MAX_WEEKS,
-  groupMeasure,
   measureProperty,
   measureRows,
   measureSummary,
@@ -127,14 +127,14 @@ export function ChartView({ size = "page" }: Props) {
         }
       : null,
   );
+  // While another measure loads, the result still answers the one before it.
+  const pending = aggregated && counted.answers?.view?.config?.summaries?.[measured.id] !== summary;
   const computed =
     aggregated &&
-    !counted.isLoading &&
+    !pending &&
     counted.summaries?.[measured.id] !== undefined &&
     counted.groups.every((g) => g.subKey !== null || groupMeasure(g, measured) !== undefined);
-  const every = useViewRows(
-    drawable && needsRows && !computed && !(aggregated && counted.isLoading) ? query : null,
-  );
+  const every = useViewRows(drawable && needsRows && !computed && !pending ? query : null);
   const result = needsRows && !computed ? every : counted;
   const { ref, width } = useWidth();
   const height = size === "card" ? 200 : 320;

@@ -1800,13 +1800,19 @@ describe("summaries", () => {
         for (const [title, n] of [["A", 1], ["B", 2], ["C", 3]])
           await ops.createRow({ databaseId: id, title, values: { [p.id]: n } });
         const view = (await host.backend.query("database.get", { id }))[0].views[0];
-        await ops.updateView({ id: view.id, config: { summaries: { [p.id]: "Sum" } } });
+        const f = await ops.addProperty({
+          databaseId: id, name: "Double", type: "formula", config: { expression: "Points * 2" },
+        });
+        await ops.updateView({ id: view.id, config: { summaries: { [p.id]: "Sum", [f.id]: "Sum" } } });
         return p.id;
       }`,
       { id },
     );
     const sum = grid().getByTestId("summary-Points");
     await until(async () => (await sum.textContent()) === "6", 5000, "the sum of 1, 2 and 3");
+    // A formula is summarised from the pages, beside the sum the view computed.
+    const double = grid().getByTestId("summary-Double");
+    await until(async () => (await double.textContent()) === "12", 5000, "the formula's sum");
     await api(
       `async (host, { id, points }) => {
         const items = await host.backend.query("database.view", { databaseId: id, window: { limit: 10 } });
@@ -1816,6 +1822,7 @@ describe("summaries", () => {
       { id, points },
     );
     await until(async () => (await sum.textContent()) === "24", 5000, "the sum after B is 20");
+    await until(async () => (await double.textContent()) === "48", 5000, "the formula's new sum");
   });
 
   test("a chart's sum counts every page, past the first thousand", async () => {

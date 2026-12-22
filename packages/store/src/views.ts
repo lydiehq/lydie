@@ -559,7 +559,15 @@ function summaryParts(p: PropertyLike, i: number): SummaryParts {
   const j = raw(`d.j${i}`);
   if (p.type === "button") {
     const none = raw("NULL");
-    return { read: [], empty: raw("1"), num: none, on: raw("0"), key: none, date: none, text: none };
+    return {
+      read: [],
+      empty: raw("1"),
+      num: none,
+      on: raw("0"),
+      key: none,
+      date: none,
+      text: none,
+    };
   }
   const column = COLUMNS[p.type];
   if (column) {
@@ -680,8 +688,13 @@ type Aggregates = {
 function aggregates(q: ViewQuery, grouped: boolean, nulls: string): Aggregates | null {
   if (!q.aggregates) return null;
   const parts = new Map<string, SummaryParts>();
-  const columns: { id: string; parts: SummaryParts; column: SummaryColumn; at: number; width: number }[] =
-    [];
+  const columns: {
+    id: string;
+    parts: SummaryParts;
+    column: SummaryColumn;
+    at: number;
+    width: number;
+  }[] = [];
   let width = 0;
   let medians = 0;
   for (const { property, name } of viewSummaries(q.config, q.properties)) {
@@ -704,7 +717,6 @@ function aggregates(q: ViewQuery, grouped: boolean, nulls: string): Aggregates |
   // A page in several groups (list values) is in the view once.
   const pages = (source: string, exploded: boolean) =>
     raw(exploded ? `(SELECT * FROM ${source} GROUP BY id)` : source);
-  const ref = (name: string) => raw(name);
   return {
     reads: [...parts.values()].flatMap((x) => x.read),
     ctes: (source, exploded) =>
@@ -719,12 +731,12 @@ function aggregates(q: ViewQuery, grouped: boolean, nulls: string): Aggregates |
     width,
     whole: (source, exploded) =>
       sql`SELECT 2, NULL, NULL, NULL, ${raw(nulls)}, ${list(
-        (i) => sql`(SELECT m FROM ${ref(`mw${i}`)})`,
+        (i) => sql`(SELECT m FROM ${raw(`mw${i}`)})`,
       )} FROM ${pages(source, exploded)} d`,
     groups: grouped
       ? (source) =>
           sql`SELECT 3, d.g, NULL, NULL, ${raw(nulls)}, ${list(
-            (i) => sql`(SELECT m FROM ${ref(`mg${i}`)} WHERE ${ref(`mg${i}`)}.g IS d.g)`,
+            (i) => sql`(SELECT m FROM ${raw(`mg${i}`)} mg WHERE mg.g IS d.g)`,
           )} FROM ${raw(source)} d GROUP BY d.g`
       : null,
     read: (r) => {
@@ -983,7 +995,8 @@ export async function runViewQuery(read: Read, q: ViewQuery): Promise<ViewResult
       counts.set(countKey(sg, g), Number(r.n));
       total += Number(r.n);
     } else if (kind === 2) summaries = compiled.summaries?.(r);
-    else if (kind === 3 && compiled.summaries) groupSummaries.set(countKey(null, g), compiled.summaries(r));
+    else if (kind === 3 && compiled.summaries)
+      groupSummaries.set(countKey(null, g), compiled.summaries(r));
     else page.push({ row: toRowDoc(r), g, sg });
   }
   const prop = (id: string | undefined) => q.properties.find((p) => p.id === id);
