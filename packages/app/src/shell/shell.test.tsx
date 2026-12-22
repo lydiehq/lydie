@@ -228,6 +228,13 @@ describe("shell", () => {
     // Hidden views stay in the DOM.
     expect(screen.getAllByTestId("tab-view")).toHaveLength(3);
 
+    // The end of a new tab's opening transition re-renders the tab row. happy-dom runs none, so a
+    // fallback timer would end it, and `fireEvent.transitionEnd` loses the property's name.
+    for (const tab of tabs) {
+      const end = new Event("transitionend", { bubbles: true });
+      fireEvent(tab, Object.assign(end, { propertyName: "width" }));
+    }
+
     // "Typing" in tab Two: a body save and a tab-state write. Only Two's view renders.
     const rendersBefore = new Map(counts.renders);
     const titlesBefore = new Map(counts.titles);
@@ -1073,26 +1080,32 @@ describe("shell", () => {
     });
     const other = await backend.ops.doc.create({ workspaceId: WS, title: "Other" });
     const pathOf = (tabId: string) => host.layout.getTab(tabId)?.path;
+    // A page trashed before its first read counts as opened from the trash.
+    const openChild = async (mode?: "tab") => {
+      await act(async () => host.app.openDoc(child.id, mode && { mode }));
+      const row = () => backend.live("doc.get", { id: child.id }).getSnapshot().data[0];
+      await waitFor(() => row()?.document.deletedAt === null);
+    };
     render(<LydieApp host={host} />);
 
     // Back to the page before.
     await act(async () => host.app.openDoc(other.id));
     const first = host.app.activeTab()!.id;
-    await act(async () => host.app.openDoc(child.id));
+    await openChild();
     await act(async () => void (await backend.ops.doc.delete({ id: child.id })));
     await waitFor(() => pathOf(first) === docPath(other.id));
     expect(host.layout.getTab(first)!.forward).toEqual([]);
 
     // No history: to the parent.
     await act(async () => void (await backend.ops.doc.restore({ id: child.id })));
-    await act(async () => host.app.openDoc(child.id, { mode: "tab" }));
+    await openChild("tab");
     const second = host.app.activeTab()!.id;
     await act(async () => void (await backend.ops.doc.delete({ id: child.id })));
     await waitFor(() => pathOf(second) === docPath(folder.id));
 
     // The folder goes with its child: back would land on the folder, so to a new tab page.
     await act(async () => void (await backend.ops.doc.restore({ id: child.id })));
-    await act(async () => host.app.openDoc(child.id));
+    await openChild();
     expect(pathOf(second)).toBe(docPath(child.id));
     await act(async () => void (await backend.ops.doc.delete({ id: folder.id })));
     await waitFor(() => pathOf(second) === "/");
