@@ -2437,7 +2437,7 @@ export async function queryView(
   const port = dbs(ctx.tx);
   const query = await viewQueryOf(
     def,
-    { config, window, me: userOf(ctx), now: new Date(now).toISOString(), today },
+    { config, window, me: userOf(ctx), now: new Date(now).toISOString(), today, aggregates: true },
     {
       byId: async (ids) =>
         (await Promise.all(ids.map((id) => port.property(id)))).filter(
@@ -2452,7 +2452,7 @@ export async function queryView(
     [...(await loadDocs(ctx.tx, ids)).values()].filter((d) => !d.deletedAt),
   );
   const vctx: ViewContext = { ...queryContext(query, related), now };
-  return runView(rows, { config, database: database.config }, window, vctx);
+  return runView(rows, { config, database: database.config, aggregates: true }, window, vctx);
 }
 
 export { bucketOf };

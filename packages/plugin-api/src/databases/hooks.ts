@@ -1,4 +1,10 @@
-import type { DatabaseDefinition, ViewGroup, ViewRow, ViewType } from "@lydie/contract";
+import type {
+  DatabaseDefinition,
+  ViewGroup,
+  ViewRow,
+  ViewSummaries,
+  ViewType,
+} from "@lydie/contract";
 import { useState, useSyncExternalStore } from "react";
 
 import type { DatabaseViewItem, DatabaseViewParams, LiveHandle, LiveState } from "../backend.ts";
@@ -24,6 +30,11 @@ export type ViewWindowState = {
   // Every group (and sub-group) with its count and the position of its first row.
   groups: readonly ViewGroup[];
   viewType: ViewType | null;
+  // With `aggregates`: the view's summaries the backend computed (null: none, compute them from
+  // the rows); each group carries its own in `summaries` when the view is grouped once.
+  summaries: ViewSummaries | null;
+  // The query this result answers: the previous one while a new one loads, null before the first.
+  answers: DatabaseViewParams | null;
   // Nothing to show yet (first load).
   isLoading: boolean;
   error: Error | undefined;
@@ -35,6 +46,8 @@ const EMPTY: ViewWindowState = Object.freeze({
   total: 0,
   groups: Object.freeze([]) as readonly ViewGroup[],
   viewType: null,
+  summaries: null,
+  answers: null,
   isLoading: true,
   error: undefined,
 });
@@ -51,12 +64,16 @@ const IDLE_HANDLE: LiveHandle<DatabaseViewItem> = {
   subscribe: () => () => {},
 };
 
-function toWindow(state: LiveState<DatabaseViewItem>): ViewWindowState {
+function toWindow(
+  state: LiveState<DatabaseViewItem>,
+  params: DatabaseViewParams | null,
+): ViewWindowState {
   const rows: ViewRow[] = [];
   const groups: ViewGroup[] = [];
   let total = 0;
   let offset = 0;
   let viewType: ViewType | null = null;
+  let summaries: ViewSummaries | null = null;
   for (const item of state.data) {
     if (item.kind === "row") rows.push(item.row);
     else if (item.kind === "group") groups.push(item.group);
@@ -64,6 +81,7 @@ function toWindow(state: LiveState<DatabaseViewItem>): ViewWindowState {
       total = item.total;
       offset = item.offset;
       viewType = item.viewType;
+      summaries = item.summaries ?? null;
     }
   }
   return {
@@ -72,6 +90,8 @@ function toWindow(state: LiveState<DatabaseViewItem>): ViewWindowState {
     total,
     groups,
     viewType,
+    summaries,
+    answers: state.isLoading ? null : params,
     isLoading: state.isLoading,
     error: state.error,
   };
@@ -84,7 +104,11 @@ export function createWindowCache() {
   let state: LiveState<DatabaseViewItem> | null = null;
   let result = EMPTY;
   let ready: { databaseId: string | null; window: ViewWindowState } | null = null;
-  return (handle: LiveHandle<DatabaseViewItem>, databaseId: string | null): ViewWindowState => {
+  return (
+    handle: LiveHandle<DatabaseViewItem>,
+    params: DatabaseViewParams | null,
+  ): ViewWindowState => {
+    const databaseId = params?.databaseId ?? null;
     const next = handle.getSnapshot();
     if (key === handle.key && state === next) return result;
     key = handle.key;
@@ -93,7 +117,7 @@ export function createWindowCache() {
     if (next.isLoading && ready) {
       result = ready.window;
     } else {
-      result = toWindow(next);
+      result = toWindow(next, params);
       if (!next.isLoading && !next.error) ready = { databaseId, window: result };
     }
     return result;
@@ -107,7 +131,7 @@ export function useDatabaseView(params: DatabaseViewParams | null): ViewWindowSt
   const backend = useBackend();
   const handle = params ? backend.live("database.view", params) : IDLE_HANDLE;
   const [snapshotOf] = useState(createWindowCache);
-  const getSnapshot = () => snapshotOf(handle, params?.databaseId ?? null);
+  const getSnapshot = () => snapshotOf(handle, params);
   return useSyncExternalStore(handle.subscribe, getSnapshot, getSnapshot);
 }
 
@@ -178,7 +202,7 @@ function createRowsCache() {
       result = ready ?? LOADING_ROWS;
       return result;
     }
-    const windows = next.map(toWindow);
+    const windows = next.map((state) => toWindow(state, null));
     result = {
       rows: windows.flatMap((w) => w.rows),
       total: nextShape.total,
@@ -192,9 +216,9 @@ function createRowsCache() {
 }
 
 // Every row of a view, live: read in windows of 1,000 (the most one query returns), each a live
-// query of its own, so an edit to any row arrives. For what needs them all at once: a column's
-// summary, a chart's sums. A `window` in `params` gives its group or range; the hook sets the
-// offset and limit.
+// query of its own, so an edit to any row arrives. For what needs them all at once, when the
+// backend did not compute it (`aggregates`): a formula column's summary, a chart's sums of a
+// rollup. A `window` in `params` gives its group or range; the hook sets the offset and limit.
 export function useViewRows(params: DatabaseViewParams | null): ViewRowsState {
   const backend = useBackend();
   const scope = params?.window;

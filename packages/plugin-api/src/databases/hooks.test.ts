@@ -24,14 +24,16 @@ const loading: LiveState<DatabaseViewItem> = { data: [], isLoading: true, error:
 describe("createWindowCache", () => {
   test("keeps the last result while another window of the same database loads", () => {
     const snapshot = createWindowCache();
-    const first = snapshot(handle("a:1", loaded("r1")), "a");
-    expect(snapshot(handle("a:2", loading), "a")).toBe(first);
+    const first = snapshot(handle("a:1", loaded("r1")), { databaseId: "a" });
+    const next = snapshot(handle("a:2", loading), { databaseId: "a", window: { offset: 100 } });
+    expect(next).toBe(first);
+    expect(next.answers).toEqual({ databaseId: "a" });
   });
 
   test("shows nothing of another database while it loads", () => {
     const snapshot = createWindowCache();
-    snapshot(handle("a:1", loaded("r1")), "a");
-    const next = snapshot(handle("b:1", loading), "b");
+    snapshot(handle("a:1", loaded("r1")), { databaseId: "a" });
+    const next = snapshot(handle("b:1", loading), { databaseId: "b" });
     expect(next.rows).toEqual([]);
     expect(next.isLoading).toBe(true);
   });

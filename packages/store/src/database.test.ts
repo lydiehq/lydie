@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 
+import { SUMMARY_NAMES } from "@lydie/contract";
 import type {
   FilterNode,
   GroupBy,
@@ -817,6 +818,135 @@ describe("database view parity (SQL vs JavaScript)", () => {
   });
 });
 
+// Summaries over seeded random values of every shape a page can hold, set through the
+// operations and hand-edited as a file could hold them.
+async function summaryScenario(runtime: Runtime, db: string, P: Record<string, { id: string }>) {
+  const { ops } = runtime;
+  const extra = [
+    { id: "01934000-0000-0000-0000-00000000a001", name: "Ref", type: "uniqueId" as const },
+    { id: "01934000-0000-0000-0000-00000000a002", name: "Edited", type: "updatedTime" as const },
+    { id: "01934000-0000-0000-0000-00000000a003", name: "Edited by", type: "updatedBy" as const },
+    { id: "01934000-0000-0000-0000-00000000a004", name: "Go", type: "button" as const },
+  ];
+  for (const p of extra) await ops.database.addProperty({ databaseId: db, ...p });
+  let seed = 7;
+  const random = () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648;
+  };
+  const any = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)]!;
+  const messy = [
+    "",
+    [],
+    "x",
+    "Zed",
+    "12",
+    "2026-01-05",
+    "2026-01-05T08:00/2026-02-01",
+    "2025-06-30/2025-07-02",
+    3,
+    2.75,
+    0.1,
+    -1,
+    1e3,
+    true,
+    false,
+    ["a"],
+    ["a", "b"],
+  ];
+  const keys = ["Estimate", "Notes", "Due", "Done", "Tags", "Owner", "Status", "Priority", "Link"];
+  for (let i = 0; i < 60; i++) {
+    const values: Record<string, PropertyValue> = {};
+    if (random() < 0.7) values[P.estimate!.id] = any([0, 1, 2.5, 0.1, 0.2, 7, -3, 13, 0.3]);
+    if (random() < 0.7)
+      values[P.due!.id] = any([
+        "2026-02-27",
+        "2026-03-01T09:30",
+        "2026-03-04/2026-03-06",
+        "2025-12-31",
+      ]);
+    if (random() < 0.6) values[P.done!.id] = random() < 0.5;
+    if (random() < 0.6) values[P.priority!.id] = any(["High", "Low"]);
+    if (random() < 0.6) values[P.tags!.id] = any([["a"], ["b"], ["a", "b"]]);
+    if (random() < 0.5) values[P.notes!.id] = any(["one", "two", "", "Two"]);
+    const row = await ops.database.createRow({
+      databaseId: db,
+      title: any(["A", "b", "A", "Ç"]),
+      values,
+    });
+    if (random() < 0.4) {
+      const key = any(keys);
+      // Grouping by a date that holds no text differs between the engines; not what this checks.
+      const value = any(key === "Due" ? messy.filter((v) => typeof v === "string") : messy);
+      await ops.doc.setProperties({ id: row.id, set: { [key]: value as PropertyValue } });
+    }
+  }
+}
+
+describe("view summaries (SQL vs JavaScript)", () => {
+  it("agree for every summary and property type, over the view and per group", async () => {
+    const { memory, sqlite, db, P, store } = await both();
+    for (const runtime of [memory, sqlite]) await summaryScenario(runtime, db, P);
+    const properties = (await memory.ops.database.get({ id: db })).properties;
+    const g = (propertyId: string, extra: Partial<GroupBy> = {}): GroupBy => ({
+      propertyId,
+      direction: "asc",
+      ...extra,
+    });
+    const shapes: ViewConfigInput[] = [
+      {},
+      { groupBy: g(P.priority.id) },
+      { groupBy: g(P.tags.id) },
+      { groupBy: g(P.due.id, { dateBucket: "month" }) },
+      { groupBy: g(P.status.id), subGroupBy: g(P.priority.id) },
+      { filter: { type: "condition", propertyId: P.estimate.id, op: "gt", value: 0 } },
+      { sorts: [{ propertyId: P.title.id }], limit: 25, groupBy: g(P.done.id) },
+      { filter: { type: "expression", expression: 'Notes.contains("o") || Estimate > 5' } },
+    ];
+    // SQLite adds fractions with compensation (see views.ts): sums and averages may differ from
+    // JavaScript's in the last bits.
+    const round = (x: unknown): unknown =>
+      typeof x === "number"
+        ? Number(x.toPrecision(12))
+        : Array.isArray(x)
+          ? x.map(round)
+          : x && typeof x === "object"
+            ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, round(v)]))
+            : x;
+    let compared = 0;
+    for (const name of SUMMARY_NAMES) {
+      const summaries = Object.fromEntries(properties.map((p) => [p.id, name]));
+      for (const shape of shapes) {
+        const input = {
+          databaseId: db,
+          view: { type: "table" as const, config: { ...shape, summaries } },
+          window: { limit: 0 },
+          today: TODAY,
+        };
+        const [expected, actual] = await Promise.all([
+          memory.ops.database.query(input),
+          sqlite.ops.database.query(input),
+        ]);
+        expect({ name, shape, result: round(actual) }).toEqual({
+          name,
+          shape,
+          result: round(expected),
+        });
+        const { viewType: _, ...live } = await store.queryView({
+          ...input,
+          me: ME,
+          aggregates: true,
+        });
+        const { hasMore: __, ...plain } = expected;
+        expect(round(live)).toEqual(round(plain));
+        compared += Object.keys(actual.summaries ?? {}).length;
+      }
+    }
+    // Every stored property and column, for each summary that applies to it.
+    expect(compared).toBeGreaterThan(SUMMARY_NAMES.length * shapes.length * 10);
+  }, 120_000);
+});
+
 describe("row templates (LYD-209)", () => {
   it("are left out of views, counts and groups in SQL and JavaScript, and listed on their own", async () => {
     const { memory, sqlite, db, P, store } = await both();
@@ -998,6 +1128,35 @@ describe("live views", () => {
             JSON.stringify(i.row.computed[P.project.id]).includes("Renamed project"),
         ),
       );
+    } finally {
+      await view.close();
+    }
+  });
+
+  it("re-emit their summaries when a value changes, without reading rows", async () => {
+    const { store, runtime } = await openTestStore();
+    const { db, P } = await scenario(runtime);
+    const view = store.liveView({
+      databaseId: db,
+      view: { config: { summaries: { [P.estimate.id]: "Sum" }, groupBy: null } },
+      window: { limit: 0 },
+      today: TODAY,
+      aggregates: true,
+    });
+    const sum = (items: readonly { kind: string }[]) => {
+      const meta = items.find((i) => i.kind === "meta") as { summaries?: Record<string, unknown> };
+      return meta?.summaries?.[P.estimate.id];
+    };
+    try {
+      const before = sum(await nextLive(view, (items) => sum(items) !== undefined)) as number;
+      const row = await runtime.ops.database.createRow({ databaseId: db, title: "Late" });
+      await runtime.ops.database.setValues({
+        databaseId: db,
+        rowIds: [row.id],
+        set: { [P.estimate.id]: 250 },
+      });
+      const after = await nextLive(view, (items) => sum(items) === before + 250);
+      expect(after.filter((i) => i.kind === "row")).toHaveLength(0);
     } finally {
       await view.close();
     }

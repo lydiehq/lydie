@@ -789,6 +789,13 @@ export const ViewRow = z
   .meta({ id: "ViewRow" });
 export type ViewRow = z.infer<typeof ViewRow>;
 
+// propertyId → the value of the view's summary of that column (config.summaries). Only summaries a
+// backend computes are present (see engineSummarizes); a reader computes any other from the rows.
+export const ViewSummaries = z
+  .record(z.string(), z.union([z.number(), z.string(), z.null()]))
+  .meta({ id: "ViewSummaries" });
+export type ViewSummaries = z.infer<typeof ViewSummaries>;
+
 export const ViewGroup = z
   .object({
     key: GroupKey,
@@ -796,6 +803,9 @@ export const ViewGroup = z
     count: z.number().int().min(0),
     // Position of the group's first row in the full ordered result.
     start: z.number().int().min(0),
+    summaries: ViewSummaries.optional().describe(
+      "The view's summaries over this group's pages, when asked for and the view is not sub-grouped.",
+    ),
   })
   .meta({ id: "ViewGroup" });
 export type ViewGroup = z.infer<typeof ViewGroup>;
@@ -806,6 +816,10 @@ export const ViewResult = z
     offset: z.number().int().min(0),
     rows: z.array(ViewRow),
     groups: z.array(ViewGroup),
+    summaries: ViewSummaries.optional().describe(
+      "The view's summaries (config.summaries) over all its pages, each page once. Absent when " +
+        "the backend does not compute them; a summary missing from it was not computed.",
+    ),
     hasMore: z
       .boolean()
       .optional()

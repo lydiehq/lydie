@@ -48,6 +48,7 @@ export {
   scalarsOf,
   sortRank,
   toViewRow,
+  viewSummaries,
 } from "./view.ts";
 export type {
   Computed,
