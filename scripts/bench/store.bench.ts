@@ -14,6 +14,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { summaryValue } from "@lydie/contract";
 import type { ViewWindowInput } from "@lydie/contract";
 import { createRuntime } from "@lydie/runtime";
 import type { Runtime } from "@lydie/runtime";
@@ -423,6 +424,60 @@ describe(`store with ${NOTES} notes, ${ROWS} database rows, ${PROJECTS} related 
       ),
       150,
     );
+  });
+
+  it("summarises a whole view", async () => {
+    const TODAY = "2026-06-15";
+    const p = seed.properties;
+    // Property id, key (as seed.ts adds them), type, summary.
+    const wanted = [
+      [p.estimate!, "estimate", "number", "Sum"],
+      [p.done!, "done", "checkbox", "PercentChecked"],
+      [p.status!, "status", "status", "Unique"],
+      [p.due!, "due", "date", "Earliest"],
+    ] as const;
+    const params = {
+      databaseId: seed.databaseId,
+      view: {
+        config: { summaries: Object.fromEntries(wanted.map(([id, , , name]) => [id, name])) },
+      },
+      me: seed.me,
+      today: TODAY,
+    };
+    // What a summary row did before the view computed summaries, and still does for a formula:
+    // read every page in windows of 1,000 and summarise them in JavaScript.
+    const fromRows = async () => {
+      const { total } = await store.queryView({ ...params, window: { limit: 0 } });
+      const rows = [];
+      for (let offset = 0; offset < total; offset += 1000) {
+        rows.push(...(await store.queryView({ ...params, window: { offset, limit: 1000 } })).rows);
+      }
+      return wanted.map(([, key, type, name]) =>
+        summaryValue(
+          name,
+          type,
+          rows.map((r) => r.properties[key] ?? null),
+        ),
+      );
+    };
+    const inSql = async () => {
+      const { summaries } = await store.queryView({
+        ...params,
+        window: { limit: 0 },
+        aggregates: true,
+      });
+      return wanted.map(([id]) => summaries?.[id]);
+    };
+    const [js, sql] = [await fromRows(), await inSql()];
+    expect(sql.map((v) => (typeof v === "number" ? Number(v.toPrecision(12)) : v))).toEqual(
+      js.map((v) => (typeof v === "number" ? Number(v.toPrecision(12)) : v)),
+    );
+    record(
+      `summary row from every row (${ROWS} rows, before)`,
+      await measure(fromRows, 5, 1),
+      2000,
+    );
+    record(`summary row in the view's query (${ROWS} rows)`, await measure(inSql, 10, 2), 100);
   });
 
   it("runs database views", async () => {

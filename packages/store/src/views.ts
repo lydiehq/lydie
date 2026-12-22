@@ -3,8 +3,9 @@
 // @lydie/runtime's JavaScript engine (`runView`); parity.test.ts checks they agree.
 //
 // What runs where:
-// - SQL: filters, sorts, grouping (incl. exploding list values), group counts, the window, and
-//   calendar ranges, for every stored type and the document columns; and filters, sorts and
+// - SQL: filters, sorts, grouping (incl. exploding list values), group counts, the window,
+//   calendar ranges and the view's summaries (over the view and per group, see `summaryColumns`),
+//   for every stored type and the document columns; and filters, sorts and
 //   groups by rollups that @lydie/runtime's `rollupPlan` admits (LYD-486): a rollup of a stored
 //   property or a document column, with a counting, numeric (sum, average, min, max, range of
 //   numbers) or checkbox function, or earliest/latest of a list or a column. Each is one
@@ -18,6 +19,7 @@
 //   startsWith, endsWith), or use a raw Bases expression filter. Measured in the bench.
 // One known difference: SQLite (3.43+) adds with compensation, so a sum or average of fractions
 // can differ from JavaScript's in the last bit, which only matters for an exact comparison.
+import { summaryValue } from "@lydie/contract";
 import type {
   DatabaseProperty,
   FilterNode,
@@ -26,6 +28,7 @@ import type {
   GroupKey,
   ViewResult,
   ViewRow,
+  ViewSummaries,
 } from "@lydie/contract";
 import {
   computeCells,
@@ -40,8 +43,9 @@ import {
   runView,
   scalarsOf,
   schemaMap,
+  viewSummaries,
 } from "@lydie/runtime";
-import type { RollupPlan, RowDoc, ViewContext, ViewQuery } from "@lydie/runtime";
+import type { PropertyLike, RollupPlan, RowDoc, ViewContext, ViewQuery } from "@lydie/runtime";
 
 type Row = Record<string, unknown>;
 export type Read = (sql: string, params: unknown[]) => Promise<Row[]>;
@@ -533,7 +537,212 @@ function grouping(g: GroupBy, p: DatabaseProperty, alias: string, rollup?: Rollu
   return { key, tier, rank: (k) => sql`lower(${k})`, join: joinFrag };
 }
 
-export type CompiledView = { sql: string; params: unknown[] };
+// What a summary reads of a page's value, as summaryValue reads the stored JSON value or the
+// document's column: whether it is empty, its number, whether it is `true`, a key that is equal
+// exactly when JSON.stringify is (texts, numbers, booleans and JSON as different SQLite types),
+// and a date's start (`date`: before a "/" at or after the 11th character). `read` takes the
+// value out of the page once, into the view's rows (`f`): its JSON type, scalar and JSON text of a
+// list or object, as columns `t<i>`, `v<i>`, `j<i>` that the parts read from the rows as `d`.
+type SummaryParts = {
+  read: Frag[];
+  empty: Frag;
+  num: Frag;
+  on: Frag;
+  key: Frag;
+  date: Frag;
+  text: Frag;
+};
+
+function summaryParts(p: PropertyLike, i: number): SummaryParts {
+  const t = raw(`d.t${i}`);
+  const v = raw(`d.v${i}`);
+  const j = raw(`d.j${i}`);
+  if (p.type === "button") {
+    const none = raw("NULL");
+    return { read: [], empty: raw("1"), num: none, on: raw("0"), key: none, date: none, text: none };
+  }
+  const column = COLUMNS[p.type];
+  if (column) {
+    return {
+      read: [sql`${raw(column)} AS v${raw(String(i))}`],
+      empty: sql`(${v} IS NULL OR ${v} = '')`,
+      num: raw("NULL"),
+      on: raw("0"),
+      key: sql`NULLIF(${v}, '')`,
+      date: sql`NULLIF(${v}, '')`,
+      text: v,
+    };
+  }
+  const path = pathOf(p.key);
+  const n = raw(String(i));
+  const real = sql`CAST(${v} AS REAL)`;
+  const tail = sql`instr(substr(${v}, 11), '/')`;
+  return {
+    read: [
+      sql`json_type(d.props, ${path}) AS t${n}`,
+      sql`(d.props ->> ${path}) AS v${n}`,
+      sql`(CASE WHEN json_type(d.props, ${path}) IN ('array', 'object')
+        THEN (d.props -> ${path}) END) AS j${n}`,
+    ],
+    empty: sql`(${t} IS NULL OR ${t} = 'null' OR (${t} = 'text' AND ${v} = '') OR ${j} IS '[]')`,
+    num: sql`(CASE WHEN ${t} IN ('integer', 'real') THEN ${real} END)`,
+    on: sql`(${t} IS 'true')`,
+    key: sql`(CASE ${t} WHEN 'text' THEN NULLIF(${v}, '') WHEN 'integer' THEN ${real}
+      WHEN 'real' THEN ${real} WHEN 'true' THEN x'01' WHEN 'false' THEN x'00'
+      ELSE CAST('J' || NULLIF(${j}, '[]') AS BLOB) END)`,
+    date:
+      p.type === "date"
+        ? sql`(CASE WHEN ${t} = 'text' AND ${v} <> '' THEN
+            (CASE WHEN ${tail} > 0 THEN substr(${v}, 1, 9 + ${tail}) ELSE ${v} END) END)`
+        : raw("NULL"),
+    text: sql`(CASE WHEN ${t} = 'text' THEN ${v} END)`,
+  };
+}
+
+// The SQL columns of one summary over a set of pages, and how to read its value back. The
+// median is a window of its own (`median`), read for the group. Earliest and latest compare text
+// by bytes, which only orders as JavaScript's sort does for ASCII; a column with other text there
+// is left to the reader (undefined).
+type SummaryColumn = {
+  cols: (median: (i: number) => Frag) => Frag[];
+  read: (values: readonly unknown[]) => ViewSummaries[string] | undefined;
+  median?: number;
+};
+
+function summaryColumn(x: SummaryParts, name: string, index: number): SummaryColumn | null {
+  const count = (cond: Frag) => sql`count(CASE WHEN ${cond} THEN 1 END)`;
+  const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+  const one = (e: Frag): SummaryColumn => ({ cols: () => [e], read: ([v]) => num(v) });
+  switch (name) {
+    case "Count":
+      return one(raw("count(*)"));
+    case "Filled":
+      return one(count(sql`NOT ${x.empty}`));
+    case "Empty":
+      return one(count(x.empty));
+    case "Unique":
+      return one(sql`count(DISTINCT ${x.key})`);
+    case "Sum":
+      return one(sql`total(${x.num})`);
+    case "Average":
+      return one(sql`avg(${x.num})`);
+    case "Median":
+      return { cols: (median) => [median(index)], read: ([v]) => num(v), median: index };
+    case "Min":
+      return one(sql`min(${x.num})`);
+    case "Max":
+      return one(sql`max(${x.num})`);
+    case "Range":
+      return one(sql`max(${x.num}) - min(${x.num})`);
+    case "Checked":
+      return one(count(x.on));
+    case "Unchecked":
+      return one(sql`count(*) - ${count(x.on)}`);
+    case "PercentChecked":
+      return one(sql`CAST(${count(x.on)} AS REAL) / count(*)`);
+    case "Earliest":
+    case "Latest": {
+      const ascii = sql`max(CASE WHEN ${x.date} IS NOT NULL
+        AND length(${x.text}) <> length(CAST(${x.text} AS BLOB)) THEN 1 ELSE 0 END)`;
+      const pick = name === "Earliest" ? sql`min(${x.date})` : sql`max(${x.date})`;
+      return {
+        cols: () => [pick, ascii],
+        read: ([v, other]) => (Number(other) ? undefined : ((v as string | null) ?? null)),
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+// The median of a summary's numbers per group `g` of `pages` (alias d): the middle one, or the
+// mean of the two middle ones, as summaryValue takes them.
+function median(num: Frag, pages: Frag, g: Frag): Frag {
+  return sql`SELECT g, CASE WHEN c % 2 = 1 THEN max(x) ELSE (min(x) + max(x)) / 2.0 END AS m
+    FROM (SELECT g, x, row_number() OVER (PARTITION BY g ORDER BY x) AS rn,
+        count(*) OVER (PARTITION BY g) AS c
+      FROM (SELECT ${g} AS g, ${num} AS x FROM ${pages} d) WHERE x IS NOT NULL)
+    WHERE rn IN ((c + 1) / 2, (c + 2) / 2) GROUP BY g`;
+}
+
+// The view's summaries in SQL, over the view's rows (`source`), which carry the values they read
+// (`reads`, added to `f`). Kind 2 is one row over the whole view (each page once, also when it
+// has no pages), kind 3 one per group with pages when the view is grouped but not sub-grouped.
+type Aggregates = {
+  reads: Frag[];
+  ctes: (source: string, exploded: boolean) => Frag[];
+  width: number;
+  whole: (source: string, exploded: boolean) => Frag;
+  groups: ((source: string) => Frag) | null;
+  read: (r: Row) => ViewSummaries;
+};
+
+function aggregates(q: ViewQuery, grouped: boolean, nulls: string): Aggregates | null {
+  if (!q.aggregates) return null;
+  const parts = new Map<string, SummaryParts>();
+  const columns: { id: string; parts: SummaryParts; column: SummaryColumn; at: number; width: number }[] =
+    [];
+  let width = 0;
+  let medians = 0;
+  for (const { property, name } of viewSummaries(q.config, q.properties)) {
+    let x = parts.get(property.id);
+    if (!x) parts.set(property.id, (x = summaryParts(property, parts.size)));
+    const column = summaryColumn(x, name, name === "Median" ? medians++ : -1);
+    if (!column) continue;
+    const n = column.cols(() => raw("NULL")).length;
+    columns.push({ id: property.id, parts: x, column, at: width, width: n });
+    width += n;
+  }
+  if (columns.length === 0) return null;
+  const list = (medianOf: (i: number) => Frag) =>
+    join(
+      columns.flatMap(({ column, at }) =>
+        column.cols(medianOf).map((e, i) => sql`${e} AS a${raw(String(at + i))}`),
+      ),
+      ", ",
+    );
+  // A page in several groups (list values) is in the view once.
+  const pages = (source: string, exploded: boolean) =>
+    raw(exploded ? `(SELECT * FROM ${source} GROUP BY id)` : source);
+  const ref = (name: string) => raw(name);
+  return {
+    reads: [...parts.values()].flatMap((x) => x.read),
+    ctes: (source, exploded) =>
+      columns.flatMap(({ parts: x, column }) => {
+        if (column.median === undefined) return [];
+        const i = raw(String(column.median));
+        return [
+          sql`mw${i} AS (${median(x.num, pages(source, exploded), raw("NULL"))})`,
+          ...(grouped ? [sql`mg${i} AS (${median(x.num, raw(source), raw("d.g"))})`] : []),
+        ];
+      }),
+    width,
+    whole: (source, exploded) =>
+      sql`SELECT 2, NULL, NULL, NULL, ${raw(nulls)}, ${list(
+        (i) => sql`(SELECT m FROM ${ref(`mw${i}`)})`,
+      )} FROM ${pages(source, exploded)} d`,
+    groups: grouped
+      ? (source) =>
+          sql`SELECT 3, d.g, NULL, NULL, ${raw(nulls)}, ${list(
+            (i) => sql`(SELECT m FROM ${ref(`mg${i}`)} WHERE ${ref(`mg${i}`)}.g IS d.g)`,
+          )} FROM ${raw(source)} d GROUP BY d.g`
+      : null,
+    read: (r) => {
+      const out: ViewSummaries = {};
+      for (const { id, column, at, width: n } of columns) {
+        const value = column.read(Array.from({ length: n }, (_, i) => r[`a${at + i}`]));
+        if (value !== undefined) out[id] = value;
+      }
+      return out;
+    },
+  };
+}
+
+export type CompiledView = {
+  sql: string;
+  params: unknown[];
+  summaries?: (row: Row) => ViewSummaries;
+};
 
 // The statement: kind 0 rows are (group, subGroup, count) for every group, kind 1 rows the window.
 // The rollups a view filters, sorts or groups by, each with its `ru` column. Callers check
@@ -598,8 +807,13 @@ export function compileView(q: ViewQuery): CompiledView {
   }
   if (c.filter) where.push(filter(c.filter, q.properties, ctx));
 
+  const nulls =
+    "NULL AS id, NULL AS title, NULL AS sort_key, NULL AS props, NULL AS created_at, " +
+    "NULL AS updated_at, NULL AS created_by, NULL AS updated_by";
+  const agg = aggregates(q, !!g && !sg, nulls);
   // f holds what ordering needs, each JSON value read once: the group keys (tiers and ranks are
-  // derived from them) and per sort either the raw value (scalar sorts) or [emptiness, key].
+  // derived from them) and per sort either the raw value (scalar sorts) or [emptiness, key]; and
+  // the values the summaries read.
   const cols: Frag[] = [
     raw("d.id AS id"),
     raw("d.sort_key AS sort_key"),
@@ -611,6 +825,7 @@ export function compileView(q: ViewQuery): CompiledView {
       const [empty, key] = s.key();
       return sql`${empty} AS e${n}, ${key} AS k${n}`;
     }),
+    ...(agg?.reads ?? []),
   ];
   const joins = [g?.join, sg?.join].filter((j): j is Frag => !!j);
   // Rollups are computed once per row of the database, in `ru` (materialized, so SQLite does not
@@ -675,17 +890,21 @@ export function compileView(q: ViewQuery): CompiledView {
       );
     }
   }
-  const nulls =
-    "NULL AS id, NULL AS title, NULL AS sort_key, NULL AS props, NULL AS created_at, " +
-    "NULL AS updated_at, NULL AS created_by, NULL AS updated_by";
+  const exploded = joins.length > 0;
+  if (agg) ctes.push(...agg.ctes(source, exploded));
+  const pad = agg
+    ? raw(Array.from({ length: agg.width }, (_, i) => `, NULL AS a${i}`).join(""))
+    : raw("");
   // The window sorts ids and keys only; the 100 rows' JSON is read after the LIMIT.
   const needsDoc = !!w.range;
   const statement = sql`WITH ${join(ctes, ", ")}
-    SELECT 0 AS kind, g, sg, count(*) AS n, ${raw(nulls)} FROM ${raw(source)} GROUP BY g, sg
+    SELECT 0 AS kind, g, sg, count(*) AS n, ${raw(nulls)}${pad} FROM ${raw(source)} GROUP BY g, sg
+    ${agg ? sql`UNION ALL ${agg.whole(source, exploded)}` : raw("")}
+    ${agg?.groups ? sql`UNION ALL ${agg.groups(source)}` : raw("")}
     UNION ALL
     SELECT * FROM (
       SELECT 1, w.g, w.sg, NULL, d.id, d.title, d.sort_key, json(d.props),
-             d.created_at, d.updated_at, d.created_by, d.updated_by
+             d.created_at, d.updated_at, d.created_by, d.updated_by${pad}
       FROM (
         SELECT ${raw(source)}.* FROM ${raw(source)}
         ${needsDoc ? raw(`JOIN doc_props d ON d.id = ${source}.id`) : raw("")}
@@ -695,7 +914,11 @@ export function compileView(q: ViewQuery): CompiledView {
       ) w
       JOIN doc_props d ON d.id = w.id
       ORDER BY ${order("w")})`;
-  return { sql: statement.s, params: statement.p };
+  return {
+    sql: statement.s,
+    params: statement.p,
+    ...(agg ? { summaries: agg.read } : {}),
+  };
 }
 
 const ROW_COLUMNS =
@@ -729,6 +952,7 @@ export async function runViewQuery(read: Read, q: ViewQuery): Promise<ViewResult
   const spec = {
     config: q.config,
     database: { filter: q.databaseFilter, templateIds: q.templateIds ?? [] },
+    aggregates: q.aggregates ?? false,
   };
   const lookup = {
     targets: new Map(q.targets.map((t) => [t.id, t])),
@@ -749,13 +973,18 @@ export async function runViewQuery(read: Read, q: ViewQuery): Promise<ViewResult
   const counts = new Map<string, number>();
   const page: { row: RowDoc; g: GroupKey; sg: GroupKey }[] = [];
   let total = 0;
+  let summaries: ViewSummaries | undefined;
+  const groupSummaries = new Map<string, ViewSummaries>();
   for (const r of result) {
     const g = (r.g ?? null) as GroupKey;
     const sg = (r.sg ?? null) as GroupKey;
-    if (Number(r.kind) === 0) {
+    const kind = Number(r.kind);
+    if (kind === 0) {
       counts.set(countKey(sg, g), Number(r.n));
       total += Number(r.n);
-    } else page.push({ row: toRowDoc(r), g, sg });
+    } else if (kind === 2) summaries = compiled.summaries?.(r);
+    else if (kind === 3 && compiled.summaries) groupSummaries.set(countKey(null, g), compiled.summaries(r));
+    else page.push({ row: toRowDoc(r), g, sg });
   }
   const prop = (id: string | undefined) => q.properties.find((p) => p.id === id);
   const gp = q.config.groupBy ? prop(q.config.groupBy.propertyId) : undefined;
@@ -781,5 +1010,27 @@ export async function runViewQuery(read: Read, q: ViewQuery): Promise<ViewResult
     subGroup: sgp ? sg : null,
     computed: computeCells(row, ctx),
   }));
-  return { total, offset: q.window.offset, rows, groups: groupList(q.config, gp, sgp, counts) };
+  let groups = groupList(q.config, gp, sgp, counts);
+  const out: ViewResult = { total, offset: q.window.offset, rows, groups };
+  if (!summaries) return out;
+  out.summaries = summaries;
+  if (gp && !sgp) {
+    // A group without pages has no kind 3 row: its summaries are those of no pages.
+    const none = emptySummaries(q);
+    groups = groups.map((group) => ({
+      ...group,
+      summaries: groupSummaries.get(countKey(null, group.key)) ?? none,
+    }));
+    out.groups = groups;
+  }
+  return out;
+}
+
+function emptySummaries(q: ViewQuery): ViewSummaries {
+  const out: ViewSummaries = {};
+  for (const { property, name } of viewSummaries(q.config, q.properties)) {
+    const value = summaryValue(name, property.type, []);
+    if (value !== undefined) out[property.id] = value;
+  }
+  return out;
 }

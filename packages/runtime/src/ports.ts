@@ -356,6 +356,9 @@ export type ViewQuery = {
   me: string | null;
   now: string;
   today: string;
+  // Also compute the view's summaries (ViewResult.summaries, ViewGroup.summaries). A backend
+  // may leave them out: readers then compute them from the rows.
+  aggregates?: boolean;
 };
 
 export type DatabasesRead = {

@@ -7,6 +7,7 @@ import type {
   ViewGroup,
   ViewResult,
   ViewRow,
+  ViewSummaries,
   ViewType,
   ViewWindowInput,
 } from "@lydie/contract";
@@ -37,14 +38,23 @@ export type ViewParams = {
   me?: string | null;
   // The user's local date (YYYY-MM-DD) for relative date filters; default the device's.
   today?: string;
+  // Also compute the view's summaries (on the meta item, and on each group when grouped once).
+  aggregates?: boolean;
 };
 
 // What a live view holds, flattened so it fits a plain live query: the window's rows in order,
-// then every group header, then one meta item with the total.
+// then every group header, then one meta item with the total (and the summaries, when asked for).
 export type ViewItem =
   | { kind: "row"; key: string; row: ViewRow }
   | { kind: "group"; key: string; group: ViewGroup }
-  | { kind: "meta"; key: "meta"; total: number; offset: number; viewType: ViewType };
+  | {
+      kind: "meta";
+      key: "meta";
+      total: number;
+      offset: number;
+      viewType: ViewType;
+      summaries?: ViewSummaries;
+    };
 
 export type LiveView = LiveQuery<ViewItem> & {
   // The same data as a ViewResult (rows keep their identity), or null while loading.
@@ -106,6 +116,7 @@ export function createViews(db: CommonPowerSyncDatabase) {
           me: params.me ?? null,
           now: new Date().toISOString(),
           today: params.today ?? localToday(),
+          ...(params.aggregates ? { aggregates: true } : {}),
         },
         { byId: ofIds("id"), ofDatabases: ofIds("database_id") },
       ),
@@ -186,6 +197,7 @@ export function createViews(db: CommonPowerSyncDatabase) {
             total: next.total,
             offset: next.offset,
             viewType: next.viewType,
+            ...(next.summaries ? { summaries: next.summaries } : {}),
           },
         ];
         const seen = new Map<string, { item: ViewItem; json: string }>();
@@ -208,6 +220,7 @@ export function createViews(db: CommonPowerSyncDatabase) {
             offset: next.offset,
             rows: items.flatMap((i) => (i.kind === "row" ? [i.row] : [])),
             groups: items.flatMap((i) => (i.kind === "group" ? [i.group] : [])),
+            ...(next.summaries ? { summaries: next.summaries } : {}),
           };
           state = { data: items, isLoading: false, error: undefined };
           emit();
