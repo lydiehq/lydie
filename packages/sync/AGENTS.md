@@ -31,7 +31,9 @@ built by the app and injected (`createRuntime` option).
 
 ```ts
 // Session and scope
-createSession({ baseUrl, secrets, fetch?, version?, client?, checkTimeoutMs? }): Session
+createSession({ baseUrl, secrets, fetch?, version?, client?, checkTimeoutMs?, revokeLater? }): Session
+  // revokeLater: a sign-out that did not reach the server is made up for at the next load or sign-in;
+  // the token stays in `secrets` until then, so only where that is a real secret store (the phone)
   // client: "desktop/<version>" or "web/<version>", sent as `Lydie-Client` on every request. The
   // core answers a build below its floor with 426 `client_outdated` (CLIENT_OUTDATED in
   // @lydie/contract); session.outdated (Observable<boolean>) is true from that answer until any
@@ -66,7 +68,8 @@ createSignedOutUsers(kv).{ list, deleted, add(userId, { deleted? }), remove }   
 forgetSignedOutUsers({ kv, currentUserId, unsynced(userId), remove(userId) }) → { removed, kept }
   // run at start (web, desktop renderer for its IndexedDB bodies, desktop main for the database)
   // and whenever no window has a copy open; a copy with unsynced changes is kept, not discarded
-hasUnsyncedChanges(store, bodies?)   // operation log, attachment uploads, dirty Yjs bodies
+hasUnsyncedChanges(store, bodies?)   // operation log, changes the server refused and nobody
+  // dismissed, attachment uploads, dirty Yjs bodies
 
 // Composition
 createHostedBackendParts({ scope, baseUrl, version, secrets, openStore, createRuntime, blob?,
@@ -137,7 +140,10 @@ createCollab({ api | token, persistence, url?, user?, reconnect?, compactEvery?,
   // providers use Hocuspocus' sessionAwareness (each one its own session on the server), so a
   // document closed and opened again at once never reaches the closing connection
   // { open(docId): CollabDocument, warm(docId, holdMs?), status, setUser(user), pushPending(timeoutMs?),
-  //   forgetUnreadable(readable), close() }
+  //   forgetUnreadable(readable), discard(docId), flush(), wake(), close() }
+  // flush: stores what waits in memory now, for an app that gets no `pagehide` (the phone, going
+  // to the background). wake: reconnects at once after the app was suspended, also over a socket
+  // that still looks connected.
 forgetUnreadableWhenSynced(collab, synced, readable)   // each time sync catches up, drops the stored
   // bodies of documents the user can no longer read (not open, no unsent edits); hosted parts do it
   // warm: opens a document ahead of its being asked for and holds it `holdMs` (10 s), so an
@@ -145,9 +151,13 @@ forgetUnreadableWhenSynced(collab, synced, readable)   // each time sync catches
   // device, or the server's has arrived), else a promise for when it is; a document the server
   // lacks (gated) does not resolve it, so callers bound the wait. Hover prefetch and the apps'
   // background fetch of likely pages (`apps/web/src/warm-bodies.ts`) use it.
-CollabDocument { id, ydoc, awareness, state: Observable<CollabDocState>, loaded, whenSynced(ms?), release() }
+CollabDocument { id, ydoc, awareness, state: Observable<CollabDocState>, loaded, hasBody(), body,
+  whenSynced(ms?), release() }   // hasBody false: `ydoc` is empty because nothing has arrived
 CollabDocState { status: loading|offline|connecting|syncing|synced|unavailable|auth-expired, readOnly,
-  level, unsyncedChanges, reason, lastSyncedAt }
+  level, unsyncedChanges, reason, lastSyncedAt, keptUnsent }
+  // keptUnsent: access ended (or the page was deleted) with changes here that the server never
+  // took. The stored copy then stays, dirty, instead of being cleared; `Collab.discard(docId)`
+  // forgets it. Until then it is tried again at each start and counts as unsynced
   // a local copy that cannot be read is "offline", readOnly, with the error as reason, and never
   // connects (`loaded` rejects); opening it again after the last release tries again
 YjsPersistence { load, append, replace, clear, setDirty, dirty }

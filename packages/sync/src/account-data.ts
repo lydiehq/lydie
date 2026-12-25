@@ -1,6 +1,7 @@
 import type { Store } from "@lydie/store";
 
 import type { YjsPersistence } from "./collab/persistence.ts";
+import { REJECTED_KEY } from "./sync.ts";
 import type { KeyValueStorage } from "./types.ts";
 
 const SIGNED_OUT_KEY = "lydie.signed-out-users";
@@ -49,12 +50,15 @@ export function createSignedOutUsers(kv: KeyValueStorage) {
 }
 
 // Whether a copy holds changes the server does not have yet: operations not uploaded, attachment
-// bytes not uploaded, page bodies edited offline.
+// bytes not uploaded, page bodies edited offline. Changes it refused count until they are dismissed:
+// this copy is the only place that has them.
 export async function hasUnsyncedChanges(
-  store: Pick<Store, "oplog" | "uploads">,
+  store: Pick<Store, "oplog" | "uploads" | "meta">,
   bodies?: Pick<YjsPersistence, "dirty"> | null,
 ): Promise<boolean> {
   if (!(await store.oplog.isEmpty())) return true;
+  const refused = await store.meta.get(REJECTED_KEY);
+  if (refused !== null && refused !== "[]") return true;
   const uploads = await store.uploads.list();
   if (uploads.some((upload) => upload.state !== "uploaded" && upload.state !== "rejected")) {
     return true;

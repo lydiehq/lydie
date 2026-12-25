@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { createFakeCore } from "../test/fake-core.ts";
+import { waitFor } from "../test/wait.ts";
 import { isApiError } from "./http.ts";
 import type { ApiError } from "./http.ts";
 import {
@@ -209,6 +210,26 @@ describe("session", () => {
     await session.workspaces().catch(() => {});
     expect(session.state.get().status).toBe("expired");
     expect((await session.load()).status).toBe("expired");
+  });
+
+  test("a sign-out that did not reach the server ends the session there at the next start", async () => {
+    const core = createFakeCore();
+    const secrets = memorySecrets();
+    const start = () =>
+      createSession({ baseUrl: "http://core.test", secrets, fetch: core.fetch, revokeLater: true });
+    const session = start();
+    await session.signIn({ email: "ada@x.dev", password: "password1234" });
+    const token = session.token()!;
+    core.hook = () => "network";
+    await session.signOut();
+    expect(core.sessions.has(token)).toBe(true);
+    core.hook = null;
+    expect((await start().load()).status).toBe("signed-out");
+    await waitFor(() => !core.sessions.has(token));
+    // Nothing of it stays behind.
+    await waitFor(
+      async () => (await secrets.get("lydie.ended-sessions:http://core.test")) === null,
+    );
   });
 
   test("sign-out forgets the token", async () => {

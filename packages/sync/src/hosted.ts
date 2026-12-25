@@ -11,7 +11,7 @@ import type { ImageProxy } from "./images.ts";
 import { createHostedSearch } from "./search.ts";
 import type { HostedSearch } from "./search.ts";
 import { createSession, hostedDatabaseName } from "./session.ts";
-import type { Session, SessionUser, WindowScope } from "./session.ts";
+import type { Session, SessionState, SessionUser, WindowScope } from "./session.ts";
 import { createHostedSync, toBackendStatus } from "./sync.ts";
 import type { BackendStatusShape, HostedSync, SyncStatus } from "./sync.ts";
 import { createObservable } from "./types.ts";
@@ -198,16 +198,18 @@ export async function createHostedBackendParts<R>(
     ...(options.blob ? { blob: options.blob } : {}),
     ...(options.put ? { put: options.put } : {}),
   });
+  const isSignedIn = (next: SessionState) =>
+    next.status === "signed-in" && next.user.id === user.id;
   const collabUser: CollabUser = { name: user.name || user.email, color: colourFor(user.id) };
   const collab = options.yjs
     ? createCollab({
         api: session.api,
         persistence: options.yjs(user, store),
         gate: (docId, signal) => whenServerHas(store, docId, signal),
+        // As this account: these documents never connect as another one.
         signedIn: {
-          get: () => session.state.get().status === "signed-in",
-          subscribe: (listener) =>
-            session.state.subscribe((next) => listener(next.status === "signed-in")),
+          get: () => isSignedIn(session.state.get()),
+          subscribe: (listener) => session.state.subscribe((next) => listener(isSignedIn(next))),
         },
         user: collabUser,
         ...(options.WebSocketPolyfill ? { WebSocketPolyfill: options.WebSocketPolyfill } : {}),
@@ -233,8 +235,11 @@ export async function createHostedBackendParts<R>(
   const stopParts = () =>
     (stopping ??= (async () => {
       offForget();
+      // First, and before anything is awaited: the session may be another account's by now, and
+      // this account's queue must not go out with its token.
+      const stopped = sync.stop();
       await collab?.close();
-      await sync.stop();
+      await stopped;
     })());
   const needsReopen = createObservable(false);
   const offSession = session.state.subscribe((next) => {

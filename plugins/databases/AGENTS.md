@@ -321,7 +321,7 @@ Obsidian and read by the file bridge) set nothing off.
   groups (exact at any size) and other measures from the view's summaries per group
   (`aggregates: true`). The table's summary row (`SummaryRow.tsx`) reads the same field. Both read
   every page of the view (`useViewRows`; a heatmap only its weeks) for what the backend leaves
-  out: formulas, rollups, a backend without summaries, and titles of relation groups. `chart-model.ts` is pure and tested; `ChartView.tsx`
+  out: formulas, rollups, a backend without summaries, and titles of relation groups. `chart-model.ts` in the contract (what to ask the view for, the figures, axes) is pure and tested; `ChartView.tsx`
   draws in SVG by hand, marks in `currentColor` with literal `text-*` classes (option colours, or
   the chart's one colour), and animates in with `--animate-chart-*` from @lydie/ui. Display for a
   chart is only "Chart" (draw as, measure, of, days from, weeks, goal, running total, colour) and

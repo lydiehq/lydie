@@ -214,6 +214,58 @@ describe("collab provider", () => {
     await doc.whenSynced();
   });
 
+  test("wake replaces a socket that died without saying so, and keeps what was typed meanwhile", async () => {
+    const s = await server();
+    let dead = false;
+    // As a phone's socket after the app was suspended: open by its own account, and silent.
+    class Suspended extends WebSocket {
+      private readonly early = !dead;
+      override send(data: string | ArrayBuffer) {
+        if (!(dead && this.early)) super.send(data);
+      }
+      override addEventListener(type: string, listener: (event: Event) => void) {
+        super.addEventListener(type, (event: Event) => {
+          if (!(dead && this.early)) listener(event);
+        });
+      }
+    }
+    const phone = createCollab({
+      token: async () => ({
+        url: s.url,
+        token: "ada",
+        expiresAt: new Date(Date.now() + 900_000).toISOString(),
+      }),
+      persistence: createMemoryYjsPersistence(),
+      WebSocketPolyfill: Suspended,
+    });
+    cleanups.push(() => phone.close());
+    const mine = phone.open("doc-wake");
+    const theirs = client(s, "grace").open("doc-wake");
+    await Promise.all([mine.whenSynced(), theirs.whenSynced()]);
+
+    dead = true;
+    mine.ydoc.getText("body").insert(0, "phone ");
+    theirs.ydoc.getText("body").insert(0, "web ");
+    await theirs.whenSynced();
+    expect(text(mine)).toBe("phone ");
+    phone.wake();
+    await waitFor(() => text(theirs) === text(mine) && text(mine).includes("web"));
+    expect(text(mine)).toContain("phone");
+  });
+
+  test("flush stores what was typed before it resolves", async () => {
+    const persistence = createMemoryYjsPersistence();
+    const s = await server();
+    const collab = client(s, "ada", persistence, undefined, () => new Promise(() => {}));
+    const doc = collab.open("doc-flush");
+    await doc.loaded;
+    doc.ydoc.getText("body").insert(0, "last words");
+    await collab.flush();
+    const copy = new Y.Doc();
+    for (const update of await persistence.load("doc-flush")) Y.applyUpdate(copy, update);
+    expect(copy.getText("body").toJSON()).toBe("last words");
+  });
+
   test("starts read-only for view access and flips with lydie.access", async () => {
     const s = await server();
     s.setAccess("bob", "doc-4", "view");
@@ -249,6 +301,34 @@ describe("collab provider", () => {
     let rejected = false;
     await doc.whenSynced(500).catch(() => (rejected = true));
     expect(rejected).toBe(true);
+  });
+
+  test("access that ends while changes are unsent keeps the copy until it is discarded", async () => {
+    const s = await server();
+    const persistence = createMemoryYjsPersistence();
+    const first = client(s, "bob", persistence);
+    const doc = first.open("doc-kept");
+    await doc.whenSynced();
+    s.setAccess("bob", "doc-kept", "none");
+    await s.stop();
+    doc.ydoc.getText("body").insert(0, "never sent");
+    await s.restart();
+    await waitFor(() => status(doc) === "unavailable");
+    expect(doc.state.get()).toMatchObject({ readOnly: true, keptUnsent: true });
+    const stored = async () => {
+      const copy = new Y.Doc();
+      for (const update of await persistence.load("doc-kept")) Y.applyUpdate(copy, update);
+      return copy.getText("body").toJSON();
+    };
+    await first.flush();
+    expect(await stored()).toBe("never sent");
+    // What an editor still held when it heard.
+    doc.ydoc.getText("body").insert(10, ", nor this");
+    await first.close();
+    expect(await stored()).toBe("never sent, nor this");
+    expect(await persistence.dirty()).toEqual(["doc-kept"]);
+    await client(s, "bob", persistence).discard("doc-kept");
+    expect(await persistence.stored()).toEqual([]);
   });
 
   test("a document never accessible is unavailable at once", async () => {
@@ -309,6 +389,45 @@ describe("collab provider", () => {
     await doc.whenSynced(10_000);
     expect(collab.status.get().connection).toBe("connected");
     expect(await s.text("doc-ended")).toBe("kept");
+  });
+
+  test("a document the server closes for its session asks again at once, on the same socket", async () => {
+    const s = await server();
+    let ended = false;
+    const signedIn = createObservable(true);
+    const collab = createCollab({
+      token: async () => {
+        if (ended) throw new ApiError("auth", "The session has ended", 401);
+        return { url: s.url, token: "ada", expiresAt: new Date(Date.now() + 9e5).toISOString() };
+      },
+      persistence: createMemoryYjsPersistence(),
+      signedIn,
+    });
+    cleanups.push(() => collab.close());
+    const doc = collab.open("doc-session");
+    await doc.whenSynced();
+    const closeAll = () => {
+      for (const connection of s.hocuspocus.documents.get("doc-session")!.getConnections()) {
+        connection.close({ code: 4401, reason: "unauthenticated" });
+      }
+    };
+
+    // Only the token had run out.
+    const seen: string[] = [];
+    doc.state.subscribe((state) => seen.push(state.status));
+    closeAll();
+    await waitFor(() => seen.includes("connecting") && status(doc) === "synced");
+
+    ended = true;
+    signedIn.set(false);
+    closeAll();
+    await waitFor(() => status(doc) === "auth-expired");
+    doc.ydoc.getText("body").insert(0, "kept");
+    ended = false;
+    signedIn.set(true);
+    await doc.whenSynced(5000);
+    expect(await s.text("doc-session")).toBe("kept");
+    expect(s.sockets()).toBe(1);
   });
 
   test("warm fetches a document ahead of its opening and holds it; a stored copy is here at once", async () => {

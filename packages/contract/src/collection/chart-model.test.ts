@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import type { DatabaseProperty, ViewGroup, ViewRow } from "@lydie/plugin-api/databases";
-
+import type { DatabaseProperty, ViewGroup, ViewRow } from "../database/index.ts";
 import {
   axisLabel,
   axisRange,

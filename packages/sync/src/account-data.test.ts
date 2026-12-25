@@ -1,8 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { closeTestStores, createDoc, openTestStore } from "../test/store.ts";
+import { waitFor } from "../test/wait.ts";
 import { createSignedOutUsers, forgetSignedOutUsers, hasUnsyncedChanges } from "./account-data.ts";
 import { createMemoryYjsPersistence } from "./collab/persistence.ts";
+import type { ApiClient } from "./http.ts";
+import type { SessionState } from "./session.ts";
+import { createHostedSync } from "./sync.ts";
+import { createObservable } from "./types.ts";
 import type { KeyValueStorage } from "./types.ts";
 
 afterEach(() => closeTestStores());
@@ -30,6 +35,17 @@ describe("hasUnsyncedChanges", () => {
     expect(await hasUnsyncedChanges(store)).toBe(true);
     await store.uploads.set("att-1", "uploaded");
     expect(await hasUnsyncedChanges(store)).toBe(false);
+  });
+
+  test("a change the server refused, until it is dismissed", async () => {
+    const { store } = await openTestStore();
+    const api = { post: async () => ({ results: [] }) } as unknown as ApiClient;
+    const session = createObservable<SessionState>({ status: "signed-out" });
+    await store.meta.set("sync_rejected", JSON.stringify([{ operationId: "op-1" }]));
+    expect(await hasUnsyncedChanges(store)).toBe(true);
+    const sync = createHostedSync({ store, api, session, powersync: false });
+    sync.dismissRejected();
+    await waitFor(async () => !(await hasUnsyncedChanges(store)));
   });
 
   test("a page body edited offline", async () => {

@@ -4,6 +4,7 @@ import * as Y from "yjs";
 
 import { backoffDelay } from "../backoff.ts";
 import type { BackoffOptions } from "../backoff.ts";
+import { requireSecure } from "../connector.ts";
 import { isApiError, messageOf } from "../http.ts";
 import type { ApiClient } from "../http.ts";
 import { createObservable, jsonEqual } from "../types.ts";
@@ -42,6 +43,9 @@ export type CollabDocState = {
   // Why it is unavailable ("forbidden", "deleted", "not_found") or the last connection problem.
   reason: string | null;
   lastSyncedAt: string | null;
+  // Unavailable while it had local changes the server never took. The copy on this device is kept
+  // for them, and tried again when the document is next opened or pushed, until `discard`.
+  keptUnsent: boolean;
 };
 
 export type CollabUser = { name: string; color: string };
@@ -56,6 +60,11 @@ export type CollabDocument = {
   readonly state: Observable<CollabDocState>;
   // Resolves when the local copy is in `ydoc` (bind the editor after this, or show a spinner).
   readonly loaded: Promise<void>;
+  // Whether the body is here: this device had a copy, or the server's has arrived. Before that
+  // `ydoc` is empty although the page may not be.
+  hasBody(): boolean;
+  // Resolves when the body is here, or will not come (unavailable, released).
+  readonly body: Promise<void>;
   // Resolves when the server has every local change (status "synced"); rejects when the document
   // becomes unavailable or the timeout passes.
   whenSynced(timeoutMs?: number): Promise<void>;
@@ -122,6 +131,14 @@ export type Collab = {
   // removed it, or the access to it), unless it is open here or holds edits the server has not
   // acknowledged (those find out when they connect). Resolves with the documents forgotten.
   forgetUnreadable(readable: (docId: string) => Promise<boolean>): Promise<string[]>;
+  // Forgets the copy kept for a document's unsent changes (`keptUnsent`).
+  discard(docId: string): Promise<void>;
+  // Writes what still waits in memory to the device now. A page does this by itself when it is
+  // hidden; an app that gets no such event calls it when it goes to the background.
+  flush(): Promise<void>;
+  // Connects again at once, after the app was suspended: the socket may have died without saying
+  // so, and a retry may be sitting out its delay.
+  wake(): void;
   close(): Promise<void>;
 };
 
@@ -167,6 +184,17 @@ type Entry = {
   abort: AbortController;
 };
 
+class Socket extends HocuspocusProviderWebsocket {
+  // Takes the connection for dead, as the socket does itself after half a minute of silence, and
+  // connects again.
+  replace() {
+    if (this.status === "connected") {
+      this.emit("close", { event: { code: 4408, reason: "resumed" } });
+    }
+    void this.connect();
+  }
+}
+
 export function createCollab(options: CollabOptions): Collab {
   const compactEvery = options.compactEvery ?? 200;
   const flushMs = options.flushMs ?? 500;
@@ -178,7 +206,7 @@ export function createCollab(options: CollabOptions): Collab {
   // Documents `warm` holds open, each until its timer lets it go.
   const warmed = new Map<string, { doc: CollabDocument; timer: ReturnType<typeof setTimeout> }>();
   let user = options.user ?? null;
-  let socket: HocuspocusProviderWebsocket | null = null;
+  let socket: Socket | null = null;
   let socketUrl = options.url ?? null;
   let connection: CollabConnection = "idle";
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -213,7 +241,10 @@ export function createCollab(options: CollabOptions): Collab {
       options.token ??
       (() => {
         if (!options.api) throw new Error("createCollab needs `api` or `token`");
-        return options.api.get<CollabToken>("/v1/collab/token");
+        const { api } = options;
+        return api
+          .get<CollabToken>("/v1/collab/token")
+          .then((made) => ({ ...made, url: requireSecure(made.url, api) }));
       });
     fetching ??= fetchToken()
       .then((t) => {
@@ -233,7 +264,7 @@ export function createCollab(options: CollabOptions): Collab {
   let socketAttempt = 0;
   // The backoff between token attempts; `close` ends it early.
   let socketWait: { timer: ReturnType<typeof setTimeout>; wake: () => void } | null = null;
-  let socketReady: Promise<HocuspocusProviderWebsocket> | null = null;
+  let socketReady: Promise<Socket> | null = null;
 
   function setConnection(next: CollabConnection) {
     if (connection === next) return;
@@ -242,7 +273,7 @@ export function createCollab(options: CollabOptions): Collab {
     publish();
   }
 
-  function ensureSocket(): Promise<HocuspocusProviderWebsocket> {
+  function ensureSocket(): Promise<Socket> {
     if (socket) {
       if (idleTimer) clearTimeout(idleTimer);
       idleTimer = null;
@@ -277,7 +308,7 @@ export function createCollab(options: CollabOptions): Collab {
       }
       if (closed) throw new Error("Collab is closed");
       socketAttempt = 0;
-      const created = new HocuspocusProviderWebsocket({
+      const created = new Socket({
         url: socketUrl,
         delay: options.reconnect?.delayMs ?? 1000,
         minDelay: options.reconnect?.delayMs ?? 1000,
@@ -379,13 +410,17 @@ export function createCollab(options: CollabOptions): Collab {
     provider?.destroy();
     if (entry.retryTimer) clearTimeout(entry.retryTimer);
     entry.retryTimer = null;
-    if (entry.flushTimer) clearTimeout(entry.flushTimer);
-    entry.flushTimer = null;
-    entry.unwritten = [];
-    // The user lost access (or the page is gone): do not keep a readable copy on the device.
-    persist(entry, () => options.persistence.clear(entry.id));
-    entry.dirty = false;
-    refresh(entry, { reason, readOnly: true });
+    if (entry.dirty) {
+      // Nobody else has these changes.
+      flush(entry);
+    } else {
+      if (entry.flushTimer) clearTimeout(entry.flushTimer);
+      entry.flushTimer = null;
+      entry.unwritten = [];
+      // The user lost access (or the page is gone): do not keep a readable copy on the device.
+      persist(entry, () => options.persistence.clear(entry.id));
+    }
+    refresh(entry, { reason, readOnly: true, keptUnsent: entry.dirty });
     entry.gotBody();
   }
 
@@ -466,6 +501,12 @@ export function createCollab(options: CollabOptions): Collab {
         return;
       }
       refresh(entry);
+      // The server ended this document's session but left the socket, so the socket's own reconnect
+      // never asks again: a new token does, or its refusal says that the session is over.
+      if (event.reason === "unauthenticated") {
+        token = null;
+        void provider.authenticate();
+      }
     });
     provider.attach();
     if (user) entry.awareness.setLocalStateField("user", user);
@@ -483,6 +524,7 @@ export function createCollab(options: CollabOptions): Collab {
         unsyncedChanges: 0,
         reason: null,
         lastSyncedAt: null,
+        keptUnsent: false,
       },
       jsonEqual,
     );
@@ -516,8 +558,19 @@ export function createCollab(options: CollabOptions): Collab {
     };
     const onUpdate = (update: Uint8Array, origin: unknown) => {
       if (origin === FROM_DISK) return;
-      if (entry.lifecycle === "unavailable" || entry.lifecycle === "loadFailed") return;
+      if (entry.lifecycle === "loadFailed") return;
       const local = !(origin instanceof HocuspocusProvider);
+      if (entry.lifecycle === "unavailable") {
+        if (!local) return;
+        // Typed before the editor heard. The copy may be cleared already, so all of it is kept.
+        entry.dirty = true;
+        persist(entry, async () => {
+          await options.persistence.replace(docId, Y.encodeStateAsUpdate(ydoc));
+          await options.persistence.setDirty(docId, true);
+        });
+        refresh(entry, { keptUnsent: true });
+        return;
+      }
       if (local && !entry.dirty) {
         entry.dirty = true;
         persist(entry, () => options.persistence.setDirty(docId, true));
@@ -583,6 +636,8 @@ export function createCollab(options: CollabOptions): Collab {
       awareness: entry.awareness,
       state: entry.state,
       loaded: entry.loaded,
+      hasBody: () => entry.hasBody,
+      body: entry.body,
       whenSynced: (timeoutMs) => whenSynced(entry, timeoutMs),
       release() {
         if (released) return;
@@ -744,6 +799,24 @@ export function createCollab(options: CollabOptions): Collab {
         forgotten.push(id);
       }
       return forgotten;
+    },
+    async discard(docId) {
+      const entry = entries.get(docId);
+      if (!entry) return options.persistence.clear(docId);
+      if (entry.lifecycle !== "unavailable") return;
+      entry.dirty = false;
+      persist(entry, () => options.persistence.clear(docId));
+      await entry.writes;
+      refresh(entry, { keptUnsent: false });
+    },
+    async flush() {
+      flushAll();
+      await Promise.all([...entries.values()].map((entry) => entry.writes));
+    },
+    wake() {
+      if (closed || connection === "auth-expired") return;
+      socketWait?.wake();
+      if (entries.size > 0) socket?.replace();
     },
     close() {
       closing ??= (async () => {

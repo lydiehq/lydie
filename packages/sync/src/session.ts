@@ -187,6 +187,9 @@ export type SessionOptions = {
   client?: string;
   // How long `check` waits for the server. Default CHECK_TIMEOUT_MS.
   checkTimeoutMs?: number;
+  // A sign-out that does not reach the server is made up for at the next `load` or sign-in, for
+  // which the token stays in `secrets` until then. Only where that is a real secret store.
+  revokeLater?: boolean;
 };
 
 export type Session = {
@@ -336,12 +339,52 @@ export function createSession(options: SessionOptions): Session {
         else await options.secrets.set(key, before);
         return false;
       }
-      if (next.status === "signed-in") refused = null;
+      if (next.status === "signed-in") {
+        refused = null;
+        void revokeEnded();
+      }
       state.set(next);
       return true;
     });
     saving = run.catch(() => {});
     return run;
+  }
+
+  // Sessions signed out here that the server has not heard of.
+  const endedKey = `lydie.ended-sessions:${baseUrl}`;
+  let revoking: Promise<void> = Promise.resolve();
+  const readEnded = async (): Promise<string[]> => {
+    try {
+      const value: unknown = JSON.parse((await options.secrets.get(endedKey)) ?? "[]");
+      return Array.isArray(value) ? value.filter((t): t is string => typeof t === "string") : [];
+    } catch {
+      return [];
+    }
+  };
+  function revokeEnded(): Promise<void> {
+    if (!options.revokeLater) return Promise.resolve();
+    revoking = revoking
+      .then(async () => {
+        const ended = await readEnded();
+        if (ended.length === 0) return;
+        const left: string[] = [];
+        for (const old of ended) {
+          await api
+            .send("POST", "/auth/sign-out", {
+              auth: false,
+              body: {},
+              headers: { authorization: `Bearer ${old}` },
+              timeoutMs: CHECK_TIMEOUT_MS,
+            })
+            .catch((error: unknown) => {
+              if (isApiError(error) && error.retryable) left.push(old);
+            });
+        }
+        if (left.length > 0) await options.secrets.set(endedKey, JSON.stringify(left));
+        else await options.secrets.delete(endedKey);
+      })
+      .catch(() => {});
+    return revoking;
   }
 
   // Still the session of this user (signed in or expired), not signed out or someone else.
@@ -387,6 +430,7 @@ export function createSession(options: SessionOptions): Session {
   }
 
   async function load(): Promise<SessionState> {
+    void revokeEnded();
     const raw = await options.secrets.get(key);
     if (!raw) {
       state.set({ status: "signed-out" });
@@ -525,8 +569,18 @@ export function createSession(options: SessionOptions): Session {
     },
 
     async signOut() {
-      if (token()) {
-        await api.post("/auth/sign-out").catch(() => {});
+      const ending = token();
+      if (ending) {
+        const timeout = options.revokeLater ? { timeoutMs: CHECK_TIMEOUT_MS } : {};
+        const reached = await api.post("/auth/sign-out", undefined, timeout).then(
+          () => true,
+          (error: unknown) => !(isApiError(error) && error.retryable),
+        );
+        if (!reached && options.revokeLater) {
+          await revoking;
+          const ended = [...(await readEnded()), ending];
+          await options.secrets.set(endedKey, JSON.stringify(ended)).catch(() => {});
+        }
       }
       challenge = null;
       await save(null, { status: "signed-out" });

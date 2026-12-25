@@ -4,8 +4,9 @@ import { createFakeCore } from "../test/fake-core.ts";
 import { closeTestStores, createDoc, crudCount, openTestStore, renameDoc } from "../test/store.ts";
 import { createConnector } from "./connector.ts";
 import { createApiClient } from "./http.ts";
+import type { ApiClient } from "./http.ts";
 import { createUploader } from "./upload.ts";
-import type { OplogPort } from "./upload.ts";
+import type { OplogPort, Uploader } from "./upload.ts";
 
 afterEach(() => closeTestStores());
 
@@ -112,4 +113,29 @@ describe("PowerSync connector", () => {
     await connector.uploadData(store.db);
     expect(await crudCount(store)).toBe(0);
   });
+});
+
+test("a server reached over TLS cannot send the sync token anywhere without it", async () => {
+  const { store } = await openTestStore();
+  const connectorTo = (baseUrl: string, endpoint: string) =>
+    createConnector({
+      api: {
+        baseUrl,
+        get: async () => ({ endpoint, token: "t", expiresAt: new Date().toISOString() }),
+      } as unknown as ApiClient,
+      uploader: { drain: async () => {} } as unknown as Uploader,
+      oplog: store.oplog,
+    });
+  const refused = await connectorTo("https://core.test", "http://sync.test")
+    .fetchCredentials()
+    .then(
+      () => null,
+      (error: Error) => error.message,
+    );
+  expect(refused).toBe("The server named an address that is not secure");
+  const local = await connectorTo(
+    "http://localhost:4100",
+    "http://localhost:4180",
+  ).fetchCredentials();
+  expect(local?.endpoint).toBe("http://localhost:4180");
 });

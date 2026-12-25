@@ -5,18 +5,23 @@
 // every page. Counts come from the groups (exact for any number of pages); the other measures are
 // the view's summaries per group (`measureSummary`), computed by the backend, or from the rows
 // when it leaves them out.
-import { rowValue } from "@lydie/plugin-api/databases";
+import { formatsNumbers } from "../database/index.ts";
 import type {
   ChartKind,
   ChartMeasure,
   ChartSettings,
   Color,
+  DatabaseDefinition,
   DatabaseProperty,
+  DatabaseView,
   GroupBy,
   SummaryName,
   ViewGroup,
   ViewRow,
-} from "@lydie/plugin-api/databases";
+} from "../database/index.ts";
+import { addDays, weekStart } from "./calendar-model.ts";
+import { formatNumber, numberConfig, rowValue } from "./values.ts";
+import type { ViewParams, ViewWindowState } from "./window.ts";
 
 // A heatmap without a number of weeks shows as many as fit, up to a year.
 export const MAX_WEEKS = 53;
@@ -133,30 +138,107 @@ export function measureRows(
   }
 }
 
-// ---- Dates
+export type ChartQuery = {
+  kind: ChartKind;
+  measure: ChartMeasure;
+  measured: DatabaseProperty | undefined;
+  dateProperty: DatabaseProperty | undefined;
+  groupBy: GroupBy | null;
+  groupProperty: DatabaseProperty | undefined;
+  weeks: number;
+  // Groups and summaries without a page: counts, and the measures a backend computes. Null when
+  // only the pages will do.
+  counted: ViewParams | null;
+  // Every page the chart covers, for what `counted` leaves out. Null when counts are enough.
+  pages: ViewParams | null;
+};
+
+// What a chart asks its view for: the view's own grouping, by day of a date for a heatmap, none
+// for a number. `params`: the view's query without a window.
+export function chartQuery(
+  { properties }: DatabaseDefinition,
+  view: DatabaseView,
+  params: ViewParams,
+  today: string,
+): ChartQuery {
+  const settings = view.config.layout.chart;
+  const kind = chartKind(settings);
+  const measure = chartMeasure(settings);
+  const measured = measureProperty(properties, settings);
+  const dateProperty = kind === "heatmap" ? heatmapDateProperty(properties, settings) : undefined;
+  const weeks = settings?.weeks ?? MAX_WEEKS;
+  let groupBy = kind === "number" ? null : view.config.groupBy;
+  if (kind === "heatmap")
+    groupBy = dateProperty
+      ? { propertyId: dateProperty.id, direction: "asc", dateBucket: "day" }
+      : null;
+  const groupProperty = properties.find((p) => p.id === groupBy?.propertyId);
+  const chart = { kind, measure, measured, dateProperty, groupBy, groupProperty, weeks };
+  if (kind === "heatmap" && !dateProperty) return { ...chart, counted: null, pages: null };
+
+  const config = { ...params.view?.config, groupBy, subGroupBy: null };
+  const query: ViewParams = { ...params, view: { ...params.view, config } };
+  const window = { offset: 0, limit: 0 };
+  // The pages carry the titles of a relation's groups.
+  const titles = groupProperty?.type === "relation";
+  if (measure === "count" && !titles)
+    return { ...chart, counted: { ...query, window }, pages: null };
+  const summary = measureSummary(measure);
+  const range = dateProperty && {
+    propertyId: dateProperty.id,
+    start: heatmapStart(today, weeks),
+    end: addDays(today, 1),
+  };
+  return {
+    ...chart,
+    counted:
+      measured && summary && !titles
+        ? {
+            ...query,
+            view: { ...query.view, config: { ...config, summaries: { [measured.id]: summary } } },
+            aggregates: true,
+            window,
+          }
+        : null,
+    pages: { ...query, ...(range ? { window: { range } } : {}) },
+  };
+}
+
+// Where a chart's figures come from, given what `counted` answered; "pending" while it still
+// answers the measure before this one.
+export function chartSource(
+  { counted, pages, measured }: ChartQuery,
+  result: Pick<ViewWindowState, "answers" | "groups" | "summaries">,
+): "counted" | "pages" | "pending" {
+  if (!pages) return "counted";
+  if (!counted || !measured) return "pages";
+  const { id } = measured;
+  const asked = counted.view?.config?.summaries?.[id];
+  if (result.answers?.view?.config?.summaries?.[id] !== asked) return "pending";
+  const computed =
+    result.summaries?.[id] !== undefined &&
+    result.groups.every((g) => g.subKey !== null || groupMeasure(g, measured) !== undefined);
+  return computed ? "counted" : "pages";
+}
+
+export function measureCaption(
+  measure: ChartMeasure,
+  property: DatabaseProperty | undefined,
+): string {
+  if (measure === "count" || !property) return "Pages";
+  if (measure === "checked") return property.name;
+  const word = { sum: "Total", average: "Average", min: "Lowest", max: "Highest" }[measure];
+  return `${word} ${property.name.toLowerCase()}`;
+}
+
+// A figure in the measured property's own format, else short.
+export function measureText(value: number, property: DatabaseProperty | undefined): string {
+  const config = property && formatsNumbers(property.type) ? numberConfig(property) : null;
+  if (config?.numberFormat && config.numberFormat !== "number") return formatNumber(value, config);
+  return compactNumber(value);
+}
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-function utc(day: string): Date {
-  return new Date(`${day.slice(0, 10)}T00:00:00Z`);
-}
-
-function iso(d: Date): string {
-  return d.toISOString().slice(0, 10);
-}
-
-export function addDays(day: string, n: number): string {
-  const d = utc(day);
-  d.setUTCDate(d.getUTCDate() + n);
-  return iso(d);
-}
-
-// Monday of the day's week.
-export function weekStart(day: string): string {
-  const d = utc(day);
-  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
-  return iso(d);
-}
 
 type Bucket = NonNullable<GroupBy["dateBucket"]>;
 
@@ -184,8 +266,6 @@ export function bucketLabel(key: string, bucket: Bucket, spansYears: boolean): s
   if (bucket === "month") return spansYears ? `${month} ${year.slice(2)}` : month;
   return `${month} ${Number(key.slice(8, 10))}`;
 }
-
-// ---- Bar, line, donut
 
 export type SeriesInput = {
   groups: readonly ViewGroup[];
@@ -289,7 +369,17 @@ function measureAll(input: SeriesInput): number {
   return measureRows(input.rows, input.measure, input.measureProperty) ?? 0;
 }
 
-// ---- Heatmap
+// Neighbours in a donut must differ, so groups without a colour of their own (no options: dates,
+// numbers, relations) take these in turn.
+const CYCLE: Color[] = ["blue", "purple", "pink", "orange", "yellow", "green", "red", "brown"];
+
+export function donutColors(points: readonly ChartPoint[], color: Color | undefined): Color[] {
+  let turn = 0;
+  return points.map((p) => {
+    if (p.color && p.color !== "default") return p.color;
+    return color ?? CYCLE[turn++ % CYCLE.length]!;
+  });
+}
 
 // The first day a heatmap of `weeks` columns ending in today's week shows.
 export function heatmapStart(today: string, weeks: number): string {
@@ -401,8 +491,6 @@ export function dayValues(
   for (const [day, list] of byDay) out.set(day, measureRows(list, measure, property) ?? 0);
   return out;
 }
-
-// ---- Axis
 
 // A "nice" top for an axis and its ticks: 1, 2 or 5 times a power of ten.
 export function niceScale(max: number, ticks = 4): { top: number; step: number } {

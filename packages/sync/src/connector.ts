@@ -11,6 +11,15 @@ import type { OplogPort, Uploader } from "./upload.ts";
 // What `/v1/sync/token` returns.
 export type SyncToken = { endpoint: string; token: string; expiresAt: string };
 
+// A service address the API hands out. From an API reached over TLS it is never one without, or a
+// token would travel in the clear.
+export function requireSecure(address: string, api: Pick<ApiClient, "baseUrl">): string {
+  if (/^https:/i.test(api.baseUrl) && !/^(?:https|wss):/i.test(address)) {
+    throw new Error("The server named an address that is not secure");
+  }
+  return address;
+}
+
 export type ConnectorOptions = {
   api: ApiClient;
   uploader: Uploader;
@@ -51,7 +60,10 @@ export function createConnector(options: ConnectorOptions): LydieConnector {
       // service rejects them, so nothing is cached here.
       const token = await options.api.get<SyncToken>("/v1/sync/token");
       return {
-        endpoint: options.endpoint ? options.endpoint(token.endpoint) : token.endpoint,
+        endpoint: requireSecure(
+          options.endpoint ? options.endpoint(token.endpoint) : token.endpoint,
+          options.api,
+        ),
         token: token.token,
         expiresAt: new Date(token.expiresAt),
       };

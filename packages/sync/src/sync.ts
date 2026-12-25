@@ -199,7 +199,10 @@ export type HostedSync = {
   flush(): Promise<void>;
 };
 
-const REJECTED_KEY = "sync_rejected";
+export const REJECTED_KEY = "sync_rejected";
+
+const userIdOf = (session: SessionState) =>
+  session.status === "signed-out" ? null : session.user.id;
 
 function parseRejected(saved: string | null): RejectedChange[] {
   if (!saved) return [];
@@ -223,8 +226,14 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
   const rejectedLimit = options.rejectedLimit ?? 200;
   const rejected = createObservable<readonly RejectedChange[]>([]);
   const warnings = createObservable<readonly UploadWarning[]>([]);
+  // Whose changes this queue holds. Another account's session is no session to this engine.
+  let owner = userIdOf(options.session.get());
+  const sessionStatus = (session: SessionState): SessionState["status"] => {
+    owner ??= userIdOf(session);
+    return userIdOf(session) === owner ? session.status : "signed-out";
+  };
   let facts: EngineFacts = {
-    session: options.session.get().status,
+    session: sessionStatus(options.session.get()),
     store: store.status.get(),
     uploadError: null,
     retryAt: null,
@@ -418,7 +427,11 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
     };
     lifecycle = { kind: "running", run };
     // An error from before a stop is not this run's.
-    update({ started: true, session: options.session.get().status, uploadError: null });
+    update({
+      started: true,
+      session: sessionStatus(options.session.get()),
+      uploadError: null,
+    });
     run.offs.push(
       store.status.subscribe((next) => {
         if (!isCurrent(run)) return;
@@ -430,14 +443,15 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
       options.session.subscribe((session) => {
         if (!isCurrent(run)) return;
         const was = facts.session;
-        update({ session: session.status });
-        if (session.status === "signed-in" && was !== "signed-in") {
+        const is = sessionStatus(session);
+        update({ session: is });
+        if (is === "signed-in" && was !== "signed-in") {
           // Signed in again: PowerSync needs fresh credentials, and the queue can move.
           void connect(run).catch((error: unknown) => {
             if (isCurrent(run)) noteError(error);
           });
           pump(run);
-        } else if (session.status !== "signed-in" && was === "signed-in") {
+        } else if (is !== "signed-in" && was === "signed-in") {
           if (options.powersync !== false) void store.db.disconnect();
         }
       }),
@@ -503,7 +517,7 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
       if (lifecycle.kind === "stopping" || lifecycle.kind === "stopped") {
         throw new Error("Sync is stopped");
       }
-      if (options.session.get().status !== "signed-in") throw new Error("Not signed in");
+      if (sessionStatus(options.session.get()) !== "signed-in") throw new Error("Not signed in");
       const signal = lifecycle.kind === "running" ? lifecycle.run.abort.signal : undefined;
       await connector.drain(signal);
       if (attachments) await mutex.run(() => attachments.run(signal));

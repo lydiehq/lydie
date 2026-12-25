@@ -163,6 +163,8 @@ main entry point, which servers load.
 //   use them too)
 // page-layout.ts: layoutOfPage, placeProperties (pinned, shown, hidden); calendar-model.ts: month
 //   and week grids, day arithmetic
+// chart-model.ts: chartQuery and chartSource (what a chart asks its view for, and whether that
+//   answered it), series, heatmap, measureText, axes
 // search.ts: withSearch; templates-model.ts: effectiveDefault and the "New" menu's items
 ```
 

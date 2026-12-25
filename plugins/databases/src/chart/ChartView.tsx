@@ -1,48 +1,32 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- the charts are SVG drawings, named with role="img" */
 // A chart view: the view's pages drawn as bars, a line, a donut, one number or a heatmap of days
-// (`chart-model.ts` decides what to draw; this file only draws it, in SVG by hand). It reads the
+// (`chart-model.ts` in the contract decides what to draw; this file only draws it, in SVG by hand). It reads the
 // view like the others do (saved view, personal changes, search) and asks for the grouping the
 // chart needs: the view's own, by day of a date property for a heatmap, none for a number.
 import {
-  formatNumber,
-  formatsNumbers,
-  numberConfig,
+  axisLabel,
+  axisRange,
+  chartQuery,
+  chartSource,
+  compactNumber,
+  dayValues,
+  donutColors,
+  heatmap,
+  isDateGrouping,
+  measureCaption,
+  measureRows,
+  measureText,
+  series,
   todayIso,
   useDatabaseView,
   useViewRows,
 } from "@lydie/plugin-api/databases";
-import type {
-  ChartSettings,
-  Color,
-  DatabaseProperty,
-  DatabaseViewParams,
-  GroupBy,
-} from "@lydie/plugin-api/databases";
+import type { ChartPoint, Color, DatabaseProperty } from "@lydie/plugin-api/databases";
 import { EmptyState, Skeleton } from "@lydie/plugin-api/ui";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useViewContext } from "../context.tsx";
-import {
-  addDays,
-  axisLabel,
-  axisRange,
-  chartKind,
-  chartMeasure,
-  compactNumber,
-  dayValues,
-  groupMeasure,
-  heatmap,
-  heatmapDateProperty,
-  heatmapStart,
-  isDateGrouping,
-  MAX_WEEKS,
-  measureProperty,
-  measureRows,
-  measureSummary,
-  series,
-} from "./chart-model.ts";
-import type { ChartPoint } from "./chart-model.ts";
 
 // Literal class names, so Tailwind finds them. Marks draw in `currentColor`.
 const TEXT: Record<Color, string> = {
@@ -57,9 +41,6 @@ const TEXT: Record<Color, string> = {
   pink: "text-pink-500",
   red: "text-red-500",
 };
-// Groups without a colour of their own (no options: dates, numbers, relations) take these in turn
-// in a donut, where neighbours must differ.
-const CYCLE: Color[] = ["blue", "purple", "pink", "orange", "yellow", "green", "red", "brown"];
 
 export type ChartSize = "page" | "card";
 
@@ -68,74 +49,16 @@ type Props = { size?: ChartSize };
 export function ChartView({ size = "page" }: Props) {
   const { definition, view, params } = useViewContext();
   const settings = view.config.layout.chart;
-  const kind = chartKind(settings);
-  const measure = chartMeasure(settings);
-  const properties = definition.properties;
-  const measured = measureProperty(properties, settings);
-  const dateProperty = kind === "heatmap" ? heatmapDateProperty(properties, settings) : undefined;
-  const weeks = settings?.weeks ?? MAX_WEEKS;
   const today = todayIso();
-
-  const groupBy: GroupBy | null =
-    kind === "number"
-      ? null
-      : kind === "heatmap"
-        ? dateProperty
-          ? { propertyId: dateProperty.id, direction: "asc", dateBucket: "day" }
-          : null
-        : view.config.groupBy;
-  const groupProperty = properties.find((p) => p.id === groupBy?.propertyId);
+  const query = chartQuery(definition, view, params, today);
+  const { kind, measure, measured, dateProperty, groupBy, groupProperty, weeks } = query;
   // Counts come from the groups, other measures from the view's summaries (whole, or per group)
   // when the backend computes them; else, and for relation titles, from the pages.
-  const summary = measured ? measureSummary(measure) : null;
-  const titles = groupProperty?.type === "relation";
-  const needsRows = measure !== "count" || titles;
-  const query: DatabaseViewParams = {
-    ...params,
-    view: {
-      ...params.view,
-      config: { ...params.view?.config, groupBy, subGroupBy: null },
-    },
-    ...(kind === "heatmap" && dateProperty && needsRows
-      ? {
-          window: {
-            range: {
-              propertyId: dateProperty.id,
-              start: heatmapStart(today, weeks),
-              end: addDays(today, 1),
-            },
-          },
-        }
-      : {}),
-  };
-  const drawable = kind !== "heatmap" || dateProperty !== undefined;
-  const aggregated = needsRows && !titles && summary !== null && measured !== undefined;
-  const counted = useDatabaseView(
-    drawable && (!needsRows || aggregated)
-      ? {
-          ...query,
-          ...(aggregated
-            ? {
-                view: {
-                  ...query.view,
-                  config: { ...query.view?.config, summaries: { [measured.id]: summary } },
-                },
-                aggregates: true,
-              }
-            : {}),
-          window: { offset: 0, limit: 0 },
-        }
-      : null,
-  );
-  // While another measure loads, the result still answers the one before it.
-  const pending = aggregated && counted.answers?.view?.config?.summaries?.[measured.id] !== summary;
-  const computed =
-    aggregated &&
-    !pending &&
-    counted.summaries?.[measured.id] !== undefined &&
-    counted.groups.every((g) => g.subKey !== null || groupMeasure(g, measured) !== undefined);
-  const every = useViewRows(drawable && needsRows && !computed && !pending ? query : null);
-  const result = needsRows && !computed ? every : counted;
+  const counted = useDatabaseView(query.counted);
+  const source = chartSource(query, counted);
+  const computed = query.pages !== null && source === "counted";
+  const every = useViewRows(source === "pages" ? query.pages : null);
+  const result = source === "counted" ? counted : every;
   const { ref, width } = useWidth();
   const height = size === "card" ? 200 : 320;
 
@@ -160,7 +83,7 @@ export function ChartView({ size = "page" }: Props) {
         value={value}
         property={measured}
         goal={settings?.goal}
-        caption={measureCaption(settings, measured)}
+        caption={measureCaption(measure, measured)}
         size={size}
       />
     );
@@ -172,7 +95,7 @@ export function ChartView({ size = "page" }: Props) {
         weeks={weeks}
         width={width}
         color={settings?.color ?? "green"}
-        unit={measure === "count" ? "pages" : measureCaption(settings, measured).toLowerCase()}
+        unit={measure === "count" ? "pages" : measureCaption(measure, measured).toLowerCase()}
       />
     );
   } else if (!groupProperty) {
@@ -189,7 +112,7 @@ export function ChartView({ size = "page" }: Props) {
       fillDates: kind === "line",
       cumulative: kind === "line" && settings?.cumulative === true,
     });
-    const format = (v: number) => formatValue(v, measure === "count" ? undefined : measured);
+    const format = (v: number) => measureText(v, measure === "count" ? undefined : measured);
     body =
       points.length === 0 ? (
         <Hint text="No pages to draw yet." />
@@ -248,20 +171,6 @@ function Hint({ text }: { text: string }) {
   return <EmptyState title={text} className="py-10" />;
 }
 
-function measureCaption(settings: ChartSettings | undefined, p: DatabaseProperty | undefined) {
-  const measure = chartMeasure(settings);
-  if (measure === "count" || !p) return "Pages";
-  if (measure === "checked") return p.name;
-  const word = { sum: "Total", average: "Average", min: "Lowest", max: "Highest" }[measure];
-  return `${word} ${p.name.toLowerCase()}`;
-}
-
-function formatValue(value: number, p: DatabaseProperty | undefined): string {
-  const config = p && formatsNumbers(p.type) ? numberConfig(p) : null;
-  if (config?.numberFormat && config.numberFormat !== "number") return formatNumber(value, config);
-  return compactNumber(value);
-}
-
 // ---- Number
 
 function NumberFigure({
@@ -277,9 +186,9 @@ function NumberFigure({
   caption: string;
   size: ChartSize;
 }) {
-  const text = value === null ? "–" : formatValue(value, property);
+  const text = value === null ? "–" : measureText(value, property);
   const share = goal && value !== null ? Math.max(0, Math.min(1, value / goal)) : null;
-  const goalText = goal === undefined ? "" : formatValue(goal, property);
+  const goalText = goal === undefined ? "" : measureText(goal, property);
   // "31 / 40" reads at a glance; "€143,600 / €150,000" does not fit a card, so the goal moves
   // under the bar.
   const inline = goalText !== "" && text.length + goalText.length <= 9;
@@ -664,13 +573,7 @@ function Donut({
     total > 0 ? (Math.max(0, p.value) / total) * circumference : 0,
   );
   const offsets = lengths.map((_, i) => lengths.slice(0, i).reduce((a, b) => a + b, 0));
-  const uncoloured = points.map((p) => !p.color || p.color === "default");
-  const colors = points.map((p, i): Color => {
-    if (!uncoloured[i]) return p.color!;
-    if (color) return color;
-    const turn = uncoloured.slice(0, i).filter(Boolean).length;
-    return CYCLE[turn % CYCLE.length]!;
-  });
+  const colors = donutColors(points, color);
   const focus = hover === null ? null : points[hover]!;
   return (
     // Side by side when there is room for both, the legend under the ring in a narrow card.

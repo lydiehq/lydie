@@ -3,8 +3,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { Store } from "@lydie/store";
 
 import { createFakeCore } from "../test/fake-core.ts";
-import { closeTestStores, openTestStore } from "../test/store.ts";
+import { closeTestStores, createDoc, openTestStore } from "../test/store.ts";
 import type { Collab } from "./collab/collab.ts";
+import { createMemoryYjsPersistence } from "./collab/persistence.ts";
 import { createHostedBackendParts, forgetUnreadableWhenSynced } from "./hosted.ts";
 import { createSession } from "./session.ts";
 import { createObservable } from "./types.ts";
@@ -60,6 +61,39 @@ describe("hosted window parts", () => {
     await Promise.all([parts.close(), parts.close()]);
     expect(closes).toBe(1);
   });
+});
+
+test("an account's queued changes never go out as the account that signs in after it", async () => {
+  const core = createFakeCore();
+  const secrets = memorySecrets();
+  const session = createSession({ baseUrl: "http://core.test", secrets, fetch: core.fetch });
+  await session.signIn({ email: "ada@x.dev", password: "password1234" });
+  const { store } = await openTestStore("synced");
+  const db = Object.create(store.db) as Store["db"];
+  db.connect = async () => {};
+  db.disconnect = async () => {};
+  const parts = await createHostedBackendParts({
+    scope: { kind: "hosted", workspaceId: "ws-1" },
+    baseUrl: "http://core.test",
+    version: "2026-11-12",
+    secrets,
+    session,
+    openStore: async () => ({ ...store, db, close: async () => {} }),
+    createRuntime: () => null,
+    // A page whose copy is slow to read keeps the collab pool from closing at once.
+    yjs: () => ({
+      ...createMemoryYjsPersistence(),
+      load: () => new Promise((resolve) => setTimeout(() => resolve([]), 100)),
+    }),
+  });
+  await parts.start();
+  parts.collab!.open("doc-1");
+  session.markExpired();
+  const { entry } = await createDoc(store, { workspaceId: "ws-1", title: "Ada's" });
+  await session.signIn({ email: "grace@x.dev", password: "password1234" });
+  await parts.close();
+  expect(core.uploads).toEqual([]);
+  expect((await store.oplog.list()).map((queued) => queued.id)).toEqual([entry.id]);
 });
 
 describe("forgetUnreadableWhenSynced", () => {

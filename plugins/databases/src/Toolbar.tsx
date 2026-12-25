@@ -5,9 +5,15 @@
 // and never saved.
 import {
   allColumns,
+  chartKind,
+  chartMeasure,
   COLORS,
   groupable,
   groupLabel,
+  heatmapDateProperty,
+  MAX_WEEKS,
+  measureCandidates,
+  measureProperty,
   movedColumns,
   sortable,
   TypeIcon,
@@ -41,14 +47,6 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DragEvent, ReactNode } from "react";
 
-import {
-  chartKind,
-  chartMeasure,
-  heatmapDateProperty,
-  MAX_WEEKS,
-  measureCandidates,
-  measureProperty,
-} from "./chart/chart-model.ts";
 import { useDraft, useViewContext } from "./context.tsx";
 import { useDragState } from "./drag-state.ts";
 import { FILTER_MENU, useFilterUi } from "./filter-ui.tsx";
