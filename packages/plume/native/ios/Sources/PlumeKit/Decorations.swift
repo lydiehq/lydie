@@ -88,7 +88,7 @@ final class Decorations {
             let frame = fragment.layoutFragmentFrame
             if frame.minY + inset.top > area.maxY { return false }
             let offset = content.offset(from: documentStart, to: fragment.rangeInElement.location)
-            let index = editor.locate(offset).index
+            guard let index = editor.locate(offset)?.index else { return false }
             let block = editor.blocks[index]
             if block.gridCell == nil && (block.kind == "atom" || !block.atoms.isEmpty) {
                 let start = editor.start(index)

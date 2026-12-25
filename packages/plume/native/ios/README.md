@@ -149,6 +149,9 @@ mode and text size: `xcrun simctl ui <udid> appearance dark`, `... content_size 
   offset itself: iOS 27 lets the text view's own pan begin on a view around both, and nothing scrolls.
 - **A shared page** (`openShared`) is a replica of a Yjs document the host holds. `onShared` tells of
   what the person did, at once; `editable`, `reason` and `gap` come with every answer.
+- **Before a page is open** (`Engine.isOpen`, `blocks` empty) the text view is not editable and cannot
+  become first responder, and nothing reaches the engine. An input method can still change the text
+  storage: `locate` and `point` answer nil then, and opening the page replaces what it left.
 - **A cell with an image or a list is not edited as text** in object mode: the engine answers
   `handled: false` to `editCell`, and the sheet says so and stays.
 - **`placeholder`** is drawn over the first line of an empty page (one empty paragraph), which has

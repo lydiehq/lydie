@@ -299,15 +299,23 @@ async function probeEarlyTyping(
   });
   const hooks = (globalThis as { __plumeProbe?: Partial<ProbeHooks> }).__plumeProbe!;
   const early: { blocks: number; focused: boolean; mismatch: string | null }[] = [];
-  let pressing: Promise<unknown> = Promise.resolve();
   let opened: ProbeView | null = null;
+  // Called as React mounts the view, which the native side knows a moment later; a view that is
+  // replaced before that is never found.
+  const pressEarly = async (view: Pick<ProbeView, "probe">) => {
+    while (early.length === 0 && opened === null) {
+      const seen = await view
+        .probe([{ op: "focus" }, { op: "press", text: "early\n" }, { op: "backspace" }])
+        .catch(() => null);
+      if (seen) {
+        early.push({ blocks: seen.texts.length, focused: seen.focused, mismatch: seen.mismatch });
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 2));
+      }
+    }
+  };
   hooks.mounted = (documentId, view) => {
-    if (documentId !== id) return;
-    pressing = view
-      .probe([{ op: "focus" }, { op: "press", text: "early\n" }, { op: "backspace" }])
-      .then(({ texts, focused, mismatch }) =>
-        early.push({ blocks: texts.length, focused, mismatch }),
-      );
+    if (documentId === id) void pressEarly(view);
   };
   hooks.attach = (documentId, view) => {
     if (documentId === id) opened = view;
@@ -334,7 +342,6 @@ async function probeEarlyTyping(
       { op: "caret", text: "Line 0 of a long page", at: "end" },
       { op: "press", text: ", at once" },
     ]);
-    await pressing;
     check(
       "keys pressed before a hosted page is open do nothing",
       early.length > 0 &&

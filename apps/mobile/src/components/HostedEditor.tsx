@@ -18,7 +18,8 @@ export type HostedEditorProps = {
   // The text to edit. Null while there is none to show: the view is then empty and only scrolls
   // what stands around it. Give the component another `key` when that changes.
   body: HostedBody | null;
-  // Whether the text view takes input.
+  // Whether the text view takes input, once the page is open in it: until then the native view takes
+  // none whatever this says.
   editable: boolean;
   framed: FramedEditor;
 };
@@ -47,7 +48,9 @@ export function HostedEditor({ ref, documentId, body, editable, framed }: Hosted
 
   useEffect(() => {
     const view = native.current;
-    if (!view || !body) return;
+    if (!view) return;
+    probeHooks()?.mounted?.(documentId, view);
+    if (!body) return;
     // It may have gone since this was rendered; the next render says so.
     const { kind } = body.status.get();
     if (kind !== "ready" && kind !== "read-only") return;

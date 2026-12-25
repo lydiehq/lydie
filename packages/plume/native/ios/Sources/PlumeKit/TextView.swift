@@ -19,6 +19,8 @@ final class EngineUndoManager: UndoManager {
 }
 
 public final class PlumeTextView: UITextView {
+    // No keyboard without a page to type on.
+    var hasDocument: (() -> Bool)?
     var onBackspaceAtStart: (() -> Void)?
     var onLayout: (() -> Void)?
     var onKey: ((String) -> Bool)?
@@ -31,6 +33,10 @@ public final class PlumeTextView: UITextView {
     // skips Swift's property initialisers, and lazy storage starts out empty either way.
     private(set) lazy var engineUndo = EngineUndoManager()
     private lazy var taken = Set<UIPress>()
+
+    public override var canBecomeFirstResponder: Bool {
+        super.canBecomeFirstResponder && (hasDocument?() ?? true)
+    }
 
     public override var undoManager: UndoManager? { engineUndo }
 

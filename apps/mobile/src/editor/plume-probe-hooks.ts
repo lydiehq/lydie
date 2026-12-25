@@ -39,6 +39,8 @@ export type ProbeRow = { title: string; place: string | null; pick: () => void }
 // What the editor views tell the probe, through `globalThis.__plumeProbe`, which only the probe
 // sets.
 export type ProbeHooks = {
+  // A hosted page's view is there, and its page not yet open in it.
+  mounted?(docId: string, view: Pick<ProbeView, "probe">): void;
   attach(docId: string, view: ProbeView): void;
   format(state: EditorFormatState): void;
   // The view reported its document (before the save).

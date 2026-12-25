@@ -110,9 +110,9 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         didSet { followEngine() }
     }
 
-    // A shared page can turn read-only with any answer of the engine's.
+    // Nothing is editable before a page is open, and a shared one can turn read-only with any answer.
     private func followEngine() {
-        let editable = isEditable && engine.takesEdits
+        let editable = isEditable && engine.takesEdits && !blocks.isEmpty
         if textView.isEditable != editable { textView.isEditable = editable }
         if let cellEditorView, cellEditorView.isEditable != editable { cellEditorView.isEditable = editable }
     }
@@ -152,6 +152,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         Self.withoutInlinePredictions(textView)
         textView.alwaysBounceVertical = true
         textView.keyboardDismissMode = .interactive
+        textView.hasDocument = { [weak self] in self?.blocks.isEmpty == false }
         textView.onBackspaceAtStart = { [weak self] in
             guard let self else { return }
             self.syncSelection()
@@ -181,6 +182,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         tap.delegate = self
         tap.cancelsTouchesInView = false
         textView.addGestureRecognizer(tap)
+        followEngine()
     }
 
     public func load(doc: Any?) {
@@ -204,11 +206,16 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     // MARK: Shared pages
 
-    public func use(_ engine: Engine) { self.engine = engine }
+    public func use(_ engine: Engine) {
+        self.engine = engine
+        followEngine()
+    }
 
     public func openShared(_ config: [String: Any]) throws -> SharedOutput {
         var config = config
         config["focused"] = isEditing
+        // Also when it does not open, which leaves nothing to edit.
+        defer { followEngine() }
         var start = CFAbsoluteTimeGetCurrent()
         let (snapshot, output) = try engine.openShared(config)
         openEngineMs = (CFAbsoluteTimeGetCurrent() - start) * 1000
@@ -399,6 +406,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     // Selects whole blocks, as a block's handle does.
     public func selectBlocks(_ first: Int, _ last: Int) {
+        guard blocks.indices.contains(first), blocks.indices.contains(last) else { return }
         let anchor = Point(block: blocks[first].key, offset: 0)
         let head = Point(block: blocks[last].key, offset: lengths[last])
         send(["type": "select", "anchor": anchor.json, "head": head.json, "blocks": true])
@@ -587,7 +595,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     // A block whose look depends on the one after it (the last in a callout) when that one changed.
     // A grid's first cell keeps the room its view measured above it.
     func setGridHeight(_ height: CGFloat, table key: String, first index: Int) {
-        guard gridHeights[key] != height, index < blocks.count else { return }
+        guard gridHeights[key] != height, blocks.indices.contains(index) else { return }
         gridHeights[key] = height
         let style = styles.paragraph(styles.shape(blocks[index], next: next(index)))
         let length = lengths[index] + (index < blocks.count - 1 ? 1 : 0)
@@ -638,7 +646,9 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     // MARK: Offsets in the text view and points in the document
 
+    // Past the last block, the text's end.
     func start(_ index: Int) -> Int {
+        guard blocks.indices.contains(index) else { return textView.textStorage.length }
         if index >= startsValid {
             var offset = startsValid == 0 ? 0 : starts[startsValid - 1] + lengths[startsValid - 1] + 1
             for at in startsValid...index {
@@ -654,8 +664,9 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         startsValid = min(startsValid, index)
     }
 
-    func locate(_ offset: Int) -> (index: Int, offset: Int) {
-        guard !blocks.isEmpty else { return (0, 0) }
+    // Nil when no page is open.
+    func locate(_ offset: Int) -> (index: Int, offset: Int)? {
+        guard !blocks.isEmpty else { return nil }
         _ = start(blocks.count - 1)
         var low = 0
         var high = blocks.count - 1
@@ -670,7 +681,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     // The blocks of the grid table a cell block is in, in order.
     func gridIndices(of index: Int) -> [Int] {
-        guard let table = blocks[index].gridCell?.table.key else { return [] }
+        guard blocks.indices.contains(index), let table = blocks[index].gridCell?.table.key else { return [] }
         var first = index
         while first > 0, blocks[first - 1].gridCell?.table.key == table { first -= 1 }
         var last = index
@@ -683,12 +694,12 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         guard keysValid < blocks.count else { return nil }
         for index in keysValid..<blocks.count { keys[blocks[index].key] = index }
         keysValid = blocks.count
-        if let index = keys[key], blocks[index].key == key { return index }
+        if let index = keys[key], index < blocks.count, blocks[index].key == key { return index }
         return nil
     }
 
-    private func point(_ offset: Int) -> Point {
-        let (index, inside) = locate(offset)
+    private func point(_ offset: Int) -> Point? {
+        guard let (index, inside) = locate(offset) else { return nil }
         return Point(block: blocks[index].key, offset: inside)
     }
 
@@ -703,7 +714,6 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     }
 
     public func syncSelection(_ range: NSRange? = nil) {
-        guard !blocks.isEmpty else { return }
         if range == nil, let cell = activeCellView() {
             // Selected cells are the engine's; the text view holds only the head's cell.
             if selection?.cells == true { return }
@@ -719,7 +729,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             return
         }
         let range = range ?? textView.selectedRange
-        let read = SelectionRange(anchor: point(range.location), head: point(range.location + range.length))
+        guard let anchor = point(range.location), let head = point(range.location + range.length) else { return }
+        let read = SelectionRange(anchor: anchor, head: head)
         guard !same(read, selection) else { return }
         // The text view holds selected blocks as the range they cover; reading that back is
         // not a new selection.
@@ -937,7 +948,9 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     // MARK: What the text view did
 
     public func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-        if applying || textView.markedTextRange != nil || blocks.isEmpty { return true }
+        if applying { return true }
+        if blocks.isEmpty { return false }
+        if textView.markedTextRange != nil { return true }
         // On selected blocks every key is the engine's, and typed text replaces them.
         if let selection, selection.blocks {
             if text.isEmpty { send(["type": "key", "key": "Backspace"]) }
@@ -945,9 +958,9 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             else { send(["type": "edit", "from": selection.anchor.json, "to": selection.head.json, "text": text, "applied": false]) }
             return false
         }
-        let from = point(range.location)
-        let to = point(range.location + range.length)
-        guard let index = index(from.block) else { return true }
+        guard let from = point(range.location), let to = point(range.location + range.length),
+            let index = index(from.block)
+        else { return false }
         let block = blocks[index]
         let inside = from.block == to.block && block.kind == "text"
         let caret = textView.selectedRange
@@ -1029,10 +1042,11 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         flushScheduled = false
         let changes = pending
         pending = []
+        // An input method or dictation asks no delegate. The page, once open, replaces what it left.
+        guard !blocks.isEmpty else { return }
         let marked = textView.markedTextRange != nil
         for (number, reported) in changes.enumerated() {
-            guard let change = narrowed(reported) else { continue }
-            let (index, inside) = locate(change.location)
+            guard let change = narrowed(reported), let (index, inside) = locate(change.location) else { continue }
             let block = blocks[index]
             let fits =
                 block.kind == "text" && inside + change.oldLength <= lengths[index]
@@ -1041,7 +1055,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             guard fits else {
                 // The text view changed more than one block. The engine is told, and the
                 // view starts over from what the engine then holds.
-                let to = point(change.location + change.oldLength)
+                let to = point(change.location + change.oldLength) ?? from
                 _ = engine.dispatch([
                     "type": "edit", "from": from.json, "to": to.json, "text": change.text, "applied": true,
                 ])
@@ -1102,7 +1116,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     private func nativeSelection(_ range: NSRange, unless end: Int, in cell: String? = nil) -> [String: Any]? {
         guard range.location != NSNotFound, range.length > 0 || range.location != end else { return nil }
         let at = { (offset: Int) in cell.map { Point(block: $0, offset: offset) } ?? self.point(offset) }
-        return ["anchor": at(range.location).json, "head": at(NSMaxRange(range)).json]
+        guard let anchor = at(range.location), let head = at(NSMaxRange(range)) else { return nil }
+        return ["anchor": anchor.json, "head": head.json]
     }
 
     // After an edit the view made itself its selection is the truth. The engine's is taken only when
@@ -1136,10 +1151,9 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     // The text the adapter holds for a range of the text view, separators included.
     private func held(_ location: Int, _ length: Int) -> String {
-        guard length > 0, !blocks.isEmpty else { return "" }
+        guard length > 0, var index = locate(location)?.index else { return "" }
         var result = ""
         let end = location + length
-        var index = locate(location).index
         while index < blocks.count {
             let start = self.start(index)
             if start >= end { break }
@@ -1277,7 +1291,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     // text within the block is typed natively.
     func cellShouldChange(_ view: CellTextView, _ range: NSRange, _ text: String) -> Bool {
         if applying || view.markedTextRange != nil { return true }
-        guard let selection, let index = index(view.key) else { return true }
+        guard let selection, let index = index(view.key) else { return false }
         if selection.cells || (blocks[index].kind == "atom" && text != "\n") {
             if text.isEmpty { send(["type": "delete", "direction": "backward", "unit": "character"]) }
             else if text == "\n" { send(["type": "key", "key": "Enter"]) }
@@ -1664,8 +1678,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     // Actions on what the caret is in, for VoiceOver: tick a task, open a link.
     private func accessibilityActions() -> [UIAccessibilityCustomAction] {
         var actions: [UIAccessibilityCustomAction] = []
-        guard !blocks.isEmpty else { return actions }
-        let (index, _) = locate(textView.selectedRange.location)
+        guard let index = locate(textView.selectedRange.location)?.index else { return actions }
         if let task = blocks[index].containers.last(where: { $0.style.marker?.kind == "checkbox" }) {
             let checked = task.style.marker?.checked == true
             let key = task.key
@@ -1794,6 +1807,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     // The text a block shows: the page's text, or for a grid cell its grid's.
     func shownText(_ index: Int) -> String? {
         // A cell's text is shown only by its grid; the page's text has placeholders there.
+        guard blocks.indices.contains(index) else { return nil }
         if blocks[index].gridCell != nil { return decorations.cellText(blocks[index].key) }
         let storage = textView.textStorage
         guard start(index) + lengths[index] <= storage.length else { return nil }
@@ -1811,6 +1825,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     }
 
     public func caret(block index: Int, offset: Int, length: Int = 0) {
+        guard blocks.indices.contains(index) else { return }
         if activeCellView() != nil { textView.becomeFirstResponder() }
         activeCell = nil
         textView.selectedRange = NSRange(location: start(index) + offset, length: length)
@@ -1818,6 +1833,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     }
 
     public func caretAtEnd(of index: Int) {
+        guard blocks.indices.contains(index) else { return }
         caret(block: index, offset: lengths[index])
     }
 
@@ -1850,6 +1866,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             return "\(blocks.count) blocks held, \(engineBlocks.count) in the engine"
         }
         let storage = textView.textStorage.string as NSString
+        guard !blocks.isEmpty else { return storage.length == 0 ? nil : "text and no page" }
         var start = 0
         for (index, block) in blocks.enumerated() {
             let wanted = engineBlocks[index]

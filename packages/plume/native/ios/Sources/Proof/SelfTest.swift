@@ -49,6 +49,7 @@ final class SelfTest {
             timings = long()
             return finish()
         }
+        withoutDocument()
         behaviour()
         deletionKeepsMarks()
         formatBar()
@@ -57,11 +58,88 @@ final class SelfTest {
         editor.textView.becomeFirstResponder()
         lydie { [self] in
             tally()
+            refusedCellSteps()
             imageSteps { [self] in
                 sharedSteps()
                 tally()
                 finish()
             }
+        }
+    }
+
+    // Between a view's first frame and its page's arrival a person may tap and type.
+    private func withoutDocument() {
+        let page = editor
+        let script = try! String(contentsOf: Bundle.main.url(forResource: "lydie", withExtension: "js")!, encoding: .utf8)
+        editor = PlumeEditor(engine: Engine(script: script))
+        let view = editor.textView
+        view.frame = CGRect(x: 0, y: 0, width: 300, height: 400)
+        controller.view.addSubview(view)
+        view.layoutIfNeeded()
+        let shut = !view.isEditable && !view.becomeFirstResponder() && !editor.isEditing
+        editor.press("a\nb ")
+        editor.backspace()
+        editor.deleteForward()
+        for key in ["Enter", "Tab", "ArrowDown", "Delete", "Meta-b", "Meta-z"] { editor.hardwareKey(key) }
+        editor.command("bold")
+        editor.paste("pasted")
+        editor.copy(cut: true)
+        editor.caret(block: 0, offset: 0)
+        editor.caretAtEnd(of: 0)
+        editor.selectBlocks(0, 1)
+        editor.syncSelection()
+        editor.toggle(container: "none")
+        editor.enterCell("none")
+        editor.setFocused(true)
+        editor.restyleAll()
+        _ = view.accessibilityCustomActions
+        check("keys pressed with no page open do nothing", shut && editor.edits == 0 && editor.blocks.isEmpty && view.text.isEmpty,
+            "shut \(shut) edits \(editor.edits) text \(view.text ?? "")")
+        // What asks no delegate and no `isEditable`: an input method, dictation.
+        view.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0))
+        view.unmarkText()
+        view.insertText("stray")
+        editor.flush()
+        settle()
+        editor.load(doc: ["type": "doc", "content": [["type": "paragraph"]]])
+        let focused = view.becomeFirstResponder()
+        editor.press("Hello")
+        check("the page then opens without them, and typing works", focused && view.isEditable && texts() == ["Hello"], "focused \(focused) \(texts())")
+        view.removeFromSuperview()
+        editor = page
+        editor.textView.becomeFirstResponder()
+    }
+
+    // The sheet of a cell with an image and a list, which text would replace.
+    private func refusedCellSteps() {
+        editor = controller.install(lydie: true, doc: ["type": "doc", "content": [["type": "paragraph"]]], bundle: "hosted-object")
+        let item: [String: Any] = ["type": "listItem", "content": [["type": "paragraph", "content": [["type": "text", "text": "Item"]]]]]
+        let contents: [(String, [String: Any])] = [
+            ("an image", ["type": "image", "attrs": ["src": "none", "alt": "none"]]),
+            ("a list", ["type": "bulletList", "content": [item]]),
+        ]
+        for (name, content) in contents {
+            let row: [String: Any] = ["type": "tableRow", "content": [["type": "tableCell", "content": [content]]]]
+            editor.load(doc: ["type": "doc", "content": [["type": "table", "content": [row]], ["type": "paragraph"]]])
+            let view = editor.textView
+            reveal(0)
+            let before = editor.engine.document()
+            let table = view.descendants(TableView.self).first
+            let opened = table.map { editor.openCell(at: $0.convert(CGPoint(x: $0.bounds.midX, y: $0.bounds.midY), to: view)) } ?? false
+            settle()
+            let sheet = editor.presentedSheet
+            sheet?.text.text = "typed"
+            sheet?.done()
+            settle()
+            var presented: UIViewController? = view.window?.rootViewController
+            while let next = presented?.presentedViewController { presented = next }
+            let alert = presented as? UIAlertController
+            let stays = (alert?.presentingViewController != nil) && sheet?.text.window != nil && sheet?.text.text == "typed"
+            check("the sheet of a cell with \(name) says why its text is not taken, and stays",
+                opened && alert?.message?.contains("an image or a list") == true && stays && before != nil && editor.engine.document() == before,
+                "opened \(opened) says \(alert?.message ?? "nothing") stays \(stays)")
+            view.window?.rootViewController?.dismiss(animated: false)
+            settle()
         }
     }
 

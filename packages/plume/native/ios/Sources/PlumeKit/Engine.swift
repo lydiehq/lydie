@@ -16,8 +16,10 @@ public final class Engine {
     private let name: String
     private var session = 0
     public private(set) var isShared = false
+    // Whether there is a document. Without one the view's calls change nothing.
+    public private(set) var isOpen = false
     // Whether the engine takes edits. A shared page can stop doing so with any answer.
-    public private(set) var takesEdits = true
+    public private(set) var takesEdits = false
     public var onShared: ((SharedOutput) -> Void)?
     private var reason: String?
     // The answer to a call of the app's, while it is made.
@@ -79,11 +81,17 @@ public final class Engine {
         if isShared { _ = try closeShared() }
         var config = config
         config["mac"] = true
+        isOpen = false
         takesEdits = config["editable"] as? Bool ?? true
         reason = nil
-        let (object, output) = try ask("openYjs", [string(config)])
+        let object: [String: Any], output: SharedOutput
+        do { (object, output) = try ask("openYjs", [string(config)]) } catch {
+            takesEdits = false
+            throw error
+        }
         session = object["id"] as? Int ?? 0
         isShared = true
+        isOpen = true
         let snapshot = Snapshot(object)
         rev = snapshot.rev
         slowestDispatch = 0
@@ -118,15 +126,12 @@ public final class Engine {
         guard isShared else { throw EngineError("no shared page is open") }
         let (_, output) = try ask("close", [session])
         isShared = false
-        isClosed = true
+        isOpen = false
         takesEdits = false
         return output
     }
 
-    private var isClosed = false
-
     private func ask(_ call: String, _ arguments: [Any]) throws -> ([String: Any], SharedOutput) {
-        isClosed = false
         asked = nil
         isAsked = true
         let object = parse(plume.invokeMethod(call, withArguments: arguments))
@@ -164,11 +169,11 @@ public final class Engine {
     // `json` is the document as ProseMirror JSON, passed on as text without being decoded here.
     public func open(json: String?) -> Snapshot {
         isShared = false
-        isClosed = false
-        takesEdits = true
         let config = "{\"mac\":true\(json.map { ",\"doc\":\($0)" } ?? "")}"
         let object = parse(plume.invokeMethod("open", withArguments: [config]))
         session = object["id"] as? Int ?? 0
+        isOpen = object["id"] != nil
+        takesEdits = isOpen
         let snapshot = Snapshot(object)
         rev = snapshot.rev
         slowestDispatch = 0
@@ -177,13 +182,13 @@ public final class Engine {
 
     // Nil when the engine could not answer (its exception is in `failure`).
     public func document() -> String? {
-        guard let text = plume.invokeMethod("document", withArguments: [session])?.toString(), text.hasPrefix("{")
+        guard isOpen, let text = plume.invokeMethod("document", withArguments: [session])?.toString(), text.hasPrefix("{")
         else { return nil }
         return text
     }
 
     public func dispatch(_ intent: [String: Any]) -> Update {
-        if isClosed { return Update(["rev": rev]) }
+        guard isOpen else { return Update(["rev": rev]) }
         var sent = intent
         sent["rev"] = rev
         let json = string(sent)
@@ -198,6 +203,7 @@ public final class Engine {
     }
 
     public func remote(_ text: String) -> Update {
+        guard isOpen else { return Update(["rev": rev]) }
         let update = Update(parse(plume.invokeMethod("remote", withArguments: [session, text])))
         rev = update.rev
         return update
@@ -205,6 +211,7 @@ public final class Engine {
 
     // ProseMirror steps made elsewhere (an array of their JSON), applied as a collaborator's change.
     public func transact(steps: String) -> Update {
+        guard isOpen else { return Update(["rev": rev]) }
         let update = Update(parse(plume.invokeMethod("transact", withArguments: [session, steps])))
         rev = update.rev
         return update
@@ -213,6 +220,7 @@ public final class Engine {
     // Replaces one group of decorations; `json` is an array of DecorationSpec, in ProseMirror
     // positions.
     public func decorate(group: String, json: String) -> Update {
+        guard isOpen else { return Update(["rev": rev]) }
         let update = Update(parse(plume.invokeMethod("decorate", withArguments: [session, group, json])))
         rev = update.rev
         return update
@@ -222,7 +230,7 @@ public final class Engine {
     // host's JSON: `{ replacements, count }` or "null". Each call starts the next from here, so only
     // the save may ask. Nil when the bundle's host has no `changes` or it threw.
     public func changes() -> String? {
-        guard let changes = plume.forProperty("changes"), !changes.isUndefined,
+        guard isOpen, let changes = plume.forProperty("changes"), !changes.isUndefined,
             let text = plume.invokeMethod("changes", withArguments: [session])?.toString(),
             text == "null" || text.hasPrefix("{")
         else { return nil }
@@ -232,7 +240,7 @@ public final class Engine {
     // What a copy of the selection puts on the pasteboard: `text`, `fragment` (a Slice's JSON) and,
     // when the bundle passes `htmlClipboard`, `html`. Nil when the bundle's host has no `copy`.
     public func copy() -> [String: Any]? {
-        guard let copy = plume.forProperty("copy"), !copy.isUndefined,
+        guard isOpen, let copy = plume.forProperty("copy"), !copy.isUndefined,
             let text = plume.invokeMethod("copy", withArguments: [session, ""])?.toString(),
             let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
         else { return nil }
@@ -240,6 +248,7 @@ public final class Engine {
     }
 
     public func snapshot() -> Snapshot {
+        guard isOpen else { return Snapshot(["rev": rev]) }
         let snapshot = Snapshot(parse(plume.invokeMethod("snapshot", withArguments: [session])))
         rev = snapshot.rev
         return snapshot
