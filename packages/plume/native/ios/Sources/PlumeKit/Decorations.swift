@@ -247,7 +247,7 @@ final class Decorations {
             }()
             placed[id] = attachment
             if object.frame != frame { object.frame = frame }
-            let selected = attachment === editor.selectedObject
+            let selected = attachment === editor.selectedObject && editor.isEditing
             object.layer.borderWidth = selected ? 2 : 0
             object.layer.borderColor = selected ? view.tintColor.cgColor : nil
             if selected && object.layer.cornerRadius == 0 { object.layer.cornerRadius = 4 }

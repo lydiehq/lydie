@@ -86,8 +86,8 @@ final class Conformance {
             return outcome
         }
         let preset = recording["preset"] as? [String: Any] ?? [:]
-        let bundle = recording["schema"] as? String == "standard"
-            ? "plume" : (preset["tables"] as? String == "grid" ? "lydie-grid" : "lydie-object")
+        let schema = recording["schema"] as? String ?? ""
+        let bundle = schema == "standard" ? "plume" : "\(schema)-\(preset["tables"] as? String ?? "object")"
         outcome["bundle"] = bundle
         outcome["steps"] = steps.count
 
@@ -113,6 +113,8 @@ final class Conformance {
                 handled = nil
                 sent = []
                 perform(step)
+                // Selecting what is selected already sends nothing: there is no answer to compare.
+                if handled == nil, sent.isEmpty, (step["intent"] as? [String: Any])?["type"] as? String == "select" { handled = true }
                 // What the adapter left for the main queue (UIKit's own follow-ups) runs before comparing.
                 RunLoop.main.run(until: Date().addingTimeInterval(0.01))
                 editor.textView.layoutIfNeeded()
@@ -230,6 +232,8 @@ final class Conformance {
             editor.flush()
         case "intent":
             intent(step["intent"] as? [String: Any] ?? [:])
+        case "replace":
+            replace(step)
         case "remote":
             let steps = step["steps"] ?? []
             let json = String(data: (try? JSONSerialization.data(withJSONObject: steps)) ?? Data("[]".utf8), encoding: .utf8)!
@@ -239,6 +243,26 @@ final class Conformance {
         default:
             break
         }
+    }
+
+    // The keyboard changing text it did not just type (autocorrection): one replacement through
+    // UITextInput, the caret then where the recording says the view put it.
+    private func replace(_ step: [String: Any]) {
+        guard let from = point(step["from"]), let to = point(step["to"]), let index = editor.blockIndex(from.block) else { return }
+        if editor.blocks[index].gridCell != nil { editor.enterCell(from.block, offset: to.offset) }
+        let view: UITextView = editor.activeCellView() ?? editor.textView
+        let base = view === editor.textView ? editor.start(index) : 0
+        guard let start = view.position(from: view.beginningOfDocument, offset: base + from.offset),
+            let end = view.position(from: view.beginningOfDocument, offset: base + to.offset),
+            let range = view.textRange(from: start, to: end)
+        else { return }
+        view.replace(range, withText: step["text"] as? String ?? "")
+        let selection = step["selection"] as? [String: Any]
+        if let anchor = point(selection?["anchor"]), let head = point(selection?["head"]), anchor.block == head.block {
+            let wanted = NSRange(location: base + min(anchor.offset, head.offset), length: abs(head.offset - anchor.offset))
+            if view.selectedRange != wanted { view.selectedRange = wanted }
+        }
+        editor.flush()
     }
 
     private func intent(_ intent: [String: Any]) {

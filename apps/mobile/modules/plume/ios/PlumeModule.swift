@@ -8,8 +8,43 @@ public class PlumeModule: Module {
     public func definition() -> ModuleDefinition {
         Name("Plume")
 
+        // At sign-out: the images the editors loaded, in memory and on disk, and the app's responses.
+        Function("clearNetworkCaches") {
+            DispatchQueue.main.async { PlumeEditor.clearImages() }
+            URLCache.shared.removeAllCachedResponses()
+        }
+
+        // What the app still asks of a hosted page's replica as its screen goes, by the key it was
+        // opened with. Not calls of the view: React may have removed that, and with it the event
+        // that told of the last key pressed.
+        AsyncFunction("yjsStateVector") { (key: String) -> String in
+            try PlumeView.replica(key).engine.stateVector()
+        }.runOnQueue(.main)
+
+        AsyncFunction("yjsState") { (key: String, vector: String) -> String in
+            let editor = try PlumeView.replica(key)
+            editor.flush()
+            return try editor.engine.state(vector: vector)
+        }.runOnQueue(.main)
+
+        AsyncFunction("closeYjs") { (key: String) -> [String: Any] in
+            let editor = try PlumeView.replica(key)
+            PlumeView.replicas[key] = nil
+            return try editor.closeShared().json
+        }.runOnQueue(.main)
+
+        // Keeps an account's database out of the device's backups. Files that do not exist are passed over.
+        Function("excludeFromBackup") { (paths: [String]) in
+            for path in paths where FileManager.default.fileExists(atPath: path) {
+                var url = URL(fileURLWithPath: path)
+                var values = URLResourceValues()
+                values.isExcludedFromBackup = true
+                try url.setResourceValues(values)
+            }
+        }
+
         View(PlumeView.self) {
-            Events("onDocument", "onState", "onScrolled", "onOpenLink", "onRequest", "onTypeahead", "onError")
+            Events("onDocument", "onState", "onScrolled", "onOpenLink", "onRequest", "onTypeahead", "onImage", "onYjs", "onError")
 
             // { id, json }: the document as ProseMirror JSON. A new id opens it; the same id
             // with other JSON replaces what is shown (a change from elsewhere), unless there are
@@ -20,13 +55,25 @@ public class PlumeModule: Module {
             }
 
             Prop("insets") { (view: PlumeView, insets: [String: Double]) in
-                view.setInsets(top: insets["top"] ?? 0, bottom: insets["bottom"] ?? 0)
+                view.setInsets(top: insets["top"] ?? 0, bottom: insets["bottom"] ?? 0, below: insets["below"] ?? 0)
             }
 
             Prop("editable") { (view: PlumeView, editable: Bool) in
                 if !editable { view.report() }
-                view.editor.textView.isEditable = editable
+                view.editor.isEditable = editable
             }
+
+            // The `testID`s of the views beside this one that lie over the text's top and below its end
+            // and move with it: a drag on one scrolls the text.
+            Prop("beside") { (view: PlumeView, beside: [String]) in
+                view.beside = beside
+            }
+
+            // The answer to an `onImage` ({ request, id, src, fresh }): { kind: "url", url },
+            // { kind: "missing" } or { kind: "later" }.
+            AsyncFunction("answerImage") { (view: PlumeView, request: Int, answer: [String: String]) in
+                view.answer(request: request, answer)
+            }.runOnQueue(.main)
 
             Prop("placeholder") { (view: PlumeView, placeholder: String?) in
                 view.editor.placeholder = placeholder
@@ -58,12 +105,42 @@ public class PlumeModule: Module {
                 view.report(emit: false)
             }.runOnQueue(.main)
 
+            // A hosted page: a replica of its Yjs document, which the app's JavaScript holds
+            // (apps/mobile/AGENTS.md, "The editor of hosted pages"). `onYjs` tells of what the person
+            // does, at once; these answer with their own.
+            AsyncFunction("checkYjs") { (view: PlumeView, state: String) -> [String: Any] in
+                let reason = try view.hosted().engine.checkShared(state: state)
+                return reason.map { ["ok": false, "reason": $0] } ?? ["ok": true]
+            }.runOnQueue(.main)
+
+            // `key`: the replica's name for the module's functions, until `closeYjs`.
+            AsyncFunction("openYjs") { (view: PlumeView, key: String, id: String, config: [String: Any]) -> [String: Any] in
+                try view.openShared(key: key, id: id, config: config)
+            }.runOnQueue(.main)
+
+            AsyncFunction("applyYjs") { (view: PlumeView, updates: [String]) -> [String: Any] in
+                let json = String(data: try JSONSerialization.data(withJSONObject: updates), encoding: .utf8)!
+                return try view.editor.shared("applyUpdates", json).json
+            }.runOnQueue(.main)
+
+            AsyncFunction("applyAwareness") { (view: PlumeView, update: String) -> [String: Any] in
+                try view.editor.shared("applyAwareness", update).json
+            }.runOnQueue(.main)
+
+            AsyncFunction("tickYjs") { (view: PlumeView) -> [String: Any] in
+                try view.editor.shared("tick").json
+            }.runOnQueue(.main)
+
             // The whole document ({ id, json }), for a save whose changes did not fit.
             AsyncFunction("document") { (view: PlumeView) -> [String: String]? in
                 view.wholeDocument()
             }.runOnQueue(.main)
         }
     }
+}
+
+struct NoReplica: LocalizedError {
+    var errorDescription: String? { "no hosted page is open under this key" }
 }
 
 final class PlumeView: ExpoView {
@@ -74,13 +151,20 @@ final class PlumeView: ExpoView {
     let onOpenLink = EventDispatcher()
     let onRequest = EventDispatcher()
     let onTypeahead = EventDispatcher()
+    let onImage = EventDispatcher()
+    let onYjs = EventDispatcher()
     let onError = EventDispatcher()
     // For the probe: how long the last open took, and the last report.
     private var timings: [String: Any] = [:]
 
     private var id = ""
     private var loaded = ""
+    var beside: [String] = []
+    // Images JavaScript has been asked for, until it answers.
+    private var images: [Int: (ImageSource) -> Void] = [:]
+    private var lastImage = 0
     private var dirty = false
+    private var isHosted = false
     // How many documents the view has been given: a save coming back must not add one.
     private var loads = 0
     private var keyboard = CGRect.null
@@ -93,7 +177,7 @@ final class PlumeView: ExpoView {
     private static let saveDelay = 0.4
 
     required init(appContext: AppContext? = nil) {
-        editor = PlumeEditor(engine: Engine(script: Self.script))
+        editor = PlumeEditor(engine: Engine(script: Self.script("plume-engine")))
         super.init(appContext: appContext)
         let textView = editor.textView
         textView.backgroundColor = .clear
@@ -102,7 +186,7 @@ final class PlumeView: ExpoView {
         addSubview(textView)
         editor.onChange = { [weak self] in self?.state() }
         editor.onDocumentChange = { [weak self] in self?.changed() }
-        editor.onScroll = { [weak self] offset in self?.onScrolled(["y": offset]) }
+        editor.onScroll = { [weak self] offset in self?.scrolled(offset) }
         // A tap on a wiki link pill ("wikiLink", its target) or on linked text ("link", its href).
         editor.onOpenLink = { [weak self] type, attrs in
             guard let self else { return }
@@ -119,6 +203,15 @@ final class PlumeView: ExpoView {
             guard let self else { return }
             guard let typeahead else { return self.onTypeahead(["id": self.id, "trigger": NSNull(), "query": ""]) }
             self.onTypeahead(["id": self.id, "trigger": typeahead.trigger, "query": typeahead.query])
+        }
+        editor.resolveImage = { [weak self] src, fresh, done in
+            // Asked while the view is being mounted, an event would have no one to hear it yet.
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.lastImage += 1
+                self.images[self.lastImage] = done
+                self.onImage(["request": self.lastImage, "id": self.id, "src": src, "fresh": fresh])
+            }
         }
         editor.onError = { [weak self] message in
             guard let self else { return }
@@ -139,29 +232,113 @@ final class PlumeView: ExpoView {
                 // As the WebView does, leaving the text saves it; moving into a cell is not leaving.
                 if note.name == UITextView.textDidEndEditingNotification {
                     DispatchQueue.main.async {
-                        if !self.editor.isEditing { self.report() }
+                        if !self.editor.isEditing {
+                            self.editor.setFocused(false)
+                            self.report()
+                        }
                         self.state()
                     }
                     return
                 }
+                self.editor.setFocused(true)
                 self.state()
             }
         }
     }
 
-    private static let script: String = {
+    // The hosted engine, which this view's page needs from its first call on.
+    @discardableResult
+    func hosted() -> PlumeEditor {
+        guard !isHosted else { return editor }
+        isHosted = true
+        let engine = Engine(script: Self.script("plume-hosted-engine"), name: "PlumeHosted")
+        engine.onShared = { [weak self] output in self?.onYjs(output.json) }
+        editor.use(engine)
+        return editor
+    }
+
+    // Editors with a hosted page open, held until the app closes it.
+    static var replicas: [String: PlumeEditor] = [:]
+
+    static func replica(_ key: String) throws -> PlumeEditor {
+        guard let editor = replicas[key] else { throw NoReplica() }
+        return editor
+    }
+
+    func openShared(key: String, id: String, config: [String: Any]) throws -> [String: Any] {
+        self.id = id
+        images = [:]
+        editor.imageScope = id
+        let output = try hosted().openShared(config)
+        Self.replicas[key] = editor
+        timings["openEngineMs"] = editor.openEngineMs
+        timings["openViewMs"] = editor.openViewMs
+        loads += 1
+        state()
+        return output.json
+    }
+
+    // `end`: where the text ends, for what the app puts below it.
+    private func scrolled(_ offset: CGFloat) {
+        onScrolled(["y": offset, "end": editor.textEnd])
+    }
+
+    private static var scripts: [String: String] = [:]
+
+    private static func script(_ name: String) -> String {
+        if let script = scripts[name] { return script }
         let bundles = [Bundle(for: PlumeView.self), Bundle.main]
         for bundle in bundles {
             let engine =
                 bundle.url(forResource: "PlumeEngine", withExtension: "bundle").flatMap(Bundle.init(url:)) ?? bundle
-            if let url = engine.url(forResource: "plume-engine", withExtension: "js"),
+            if let url = engine.url(forResource: name, withExtension: "js"),
                 let script = try? String(contentsOf: url, encoding: .utf8)
             {
+                scripts[name] = script
                 return script
             }
         }
-        fatalError("plume-engine.js is not in the app: run `bun run build:plume` before building")
-    }()
+        fatalError("\(name).js is not in the app: run `bun run build:plume` before building")
+    }
+
+    override func didMoveToSuperview() {
+        super.didMoveToSuperview()
+        editor.scrolls(
+            from: superview,
+            isHead: { [weak self] touched in
+                guard let self, !self.beside.isEmpty else { return false }
+                var view: UIView? = touched
+                while let at = view, at !== self.superview {
+                    if let name = at.accessibilityIdentifier, self.beside.contains(name) { return true }
+                    view = at.superview
+                }
+                return false
+            },
+            onDrag: { [weak self] in self?.cancelTouches() })
+    }
+
+    // React Native lets go of what was pressed, as its own scroll views have it do when they scroll:
+    // its touch handler is a gesture recognizer, which being disabled cancels.
+    private func cancelTouches() {
+        var view: UIView? = superview
+        while let at = view {
+            for recognizer in at.gestureRecognizers ?? []
+            where String(describing: type(of: recognizer)).contains("SurfaceTouchHandler") && recognizer.isEnabled {
+                recognizer.isEnabled = false
+                recognizer.isEnabled = true
+            }
+            view = at.superview
+        }
+    }
+
+    func answer(request: Int, _ answer: [String: String]) {
+        guard let done = images.removeValue(forKey: request) else { return }
+        switch answer["kind"] {
+        case "url": done(answer["url"].flatMap(URL.init(string:)).map(ImageSource.url) ?? .missing)
+        case "later": done(.later)
+        default: done(.missing)
+        }
+    }
 
     func open(id: String, json: String) {
         guard !json.isEmpty, id != self.id || json != loaded else { return }
@@ -178,6 +355,8 @@ final class PlumeView: ExpoView {
         CATransaction.setCompletionBlock { [weak self] in
             self?.timings["firstFrameMs"] = (CFAbsoluteTimeGetCurrent() - start) * 1000
         }
+        images = [:]
+        editor.imageScope = id
         editor.load(json: json)
         CATransaction.commit()
         timings["openEngineMs"] = editor.openEngineMs
@@ -186,15 +365,13 @@ final class PlumeView: ExpoView {
         state()
     }
 
-    func setInsets(top: Double, bottom: Double) {
-        var inset = editor.textView.textContainerInset
-        inset.top = top + 8
-        inset.bottom = bottom + 40
-        editor.textView.textContainerInset = inset
+    // `below`: room for what the app puts under the text.
+    func setInsets(top: Double, bottom: Double, below: Double) {
+        editor.setInsets(top: top + 8, bottom: bottom + below + 40)
+        scrolled(editor.textView.contentOffset.y)
         editor.textView.verticalScrollIndicatorInsets = UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
         bottomInset = CGFloat(bottom)
         avoidKeyboard()
-        editor.refreshGutter()
     }
 
     // The part of the view the keyboard covers, and the app's toolbar above it, as room below
@@ -218,6 +395,8 @@ final class PlumeView: ExpoView {
     }
 
     private func changed() {
+        // Unfolding a callout to read it is no edit, and a hosted page's edits were told already.
+        guard editor.isEditable, !isHosted else { return }
         dirty = true
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: Self.saveDelay, repeats: false) { [weak self] _ in
@@ -310,7 +489,7 @@ final class PlumeView: ExpoView {
             "keys": blocks().map(\.key), "texts": blocks().map(\.text), "loads": loads, "reports": Self.reports,
             "focused": editor.isEditing, "mismatch": editor.mismatch() ?? NSNull(),
             "failures": failures, "insetTop": editor.textView.textContainerInset.top,
-            "offset": editor.textView.contentOffset.y,
+            "offset": editor.textView.contentOffset.y, "images": editor.imageStates,
             "placeholder": editor.overlays["p"] != nil, "sheet": editor.presentedSheet?.text.text ?? NSNull(),
             "typeahead": editor.typeahead.map { ["trigger": $0.trigger, "query": $0.query] } ?? NSNull(),
             "timings": timings, "atoms": blocks().map { $0.atoms.map { ["type": $0.type, "attrs": $0.attrs.mapValues(\.any)] } },

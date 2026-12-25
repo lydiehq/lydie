@@ -71,6 +71,8 @@ final class CellLabel: UIView {
     private(set) var block: Block?
     private(set) var text = NSAttributedString()
     private var measured: (width: CGFloat, height: CGFloat)?
+    // A block that is an object, with the view that draws it.
+    private(set) var object: (attachment: PlumeAttachment, view: UIView)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -83,17 +85,40 @@ final class CellLabel: UIView {
 
     required init?(coder: NSCoder) { fatalError("not decoded") }
 
-    func show(_ block: Block, text: NSAttributedString) {
+    func show(_ block: Block, text: () -> NSAttributedString, object made: () -> PlumeAttachment) {
         guard block != self.block else { return }
         self.block = block
-        self.text = text
+        object?.view.removeFromSuperview()
+        object = nil
+        if block.kind == "atom" {
+            let attachment = made()
+            let view = attachment.view()
+            addSubview(view)
+            object = (attachment, view)
+            self.text = NSAttributedString()
+        } else {
+            self.text = text()
+        }
         measured = nil
+        isAccessibilityElement = object == nil
         accessibilityLabel = block.text
         setNeedsDisplay()
     }
 
+    // The cell editor is on the object: a ring, as in the page.
+    func ring(_ selected: Bool) {
+        guard let view = object?.view else { return }
+        view.layer.borderWidth = selected ? 2 : 0
+        view.layer.borderColor = selected ? tintColor.cgColor : nil
+    }
+
     // The height the text takes at `width`, as a text view with no insets lays it out.
     func height(at width: CGFloat, empty: () -> NSAttributedString) -> CGFloat {
+        if let object {
+            let size = object.attachment.size(width: width + 2)
+            object.view.frame = CGRect(origin: .zero, size: size.size)
+            return ceil(size.height)
+        }
         if let measured, measured.width == width { return measured.height }
         let sample = text.length > 0 ? text : empty()
         let height = ceil(sample.boundingRect(
@@ -120,6 +145,8 @@ final class GridView: UIScrollView {
     // The cells' text, by block key.
     private(set) var labels: [String: CellLabel] = [:]
     private var boxes: [String: UIView] = [:]
+    // The marker beside a list item in a cell, by the key of the block it is beside.
+    private var markers: [String: UILabel] = [:]
     // Each cell's box, by its container key: where it is, for tinting selected cells.
     private var places: [String: (row: Int, column: Int, rows: Int, columns: Int)] = [:]
     // What the grid was last laid out from: the same again lays out nothing.
@@ -151,6 +178,12 @@ final class GridView: UIScrollView {
     // A tap on a cell puts the cell editor there, its caret where the tap was.
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
         guard editor.textView.isEditable else { return }
+        for (key, marker) in markers where marker.bounds.insetBy(dx: -6, dy: -4).contains(tap.location(in: marker)) {
+            guard let index = editor.blockIndex(key),
+                let task = editor.blocks[index].containers.last(where: { $0.style.marker?.kind == "checkbox" })
+            else { continue }
+            return editor.toggle(container: task.key)
+        }
         for (key, label) in labels where !label.isHidden {
             guard let box = label.superview, box.bounds.contains(tap.location(in: box)) else { continue }
             let point = tap.location(in: label)
@@ -213,6 +246,8 @@ final class GridView: UIScrollView {
 
         // Each block's text at its cell's width, then each row as tall as its tallest cell.
         let padding = (6 * styles.scale).rounded()
+        let gap = (4 * styles.scale).rounded()
+        var marked = Set<String>()
         var used = Set<String>()
         var frames: [String: CGRect] = [:]
         var tall: [String: CGFloat] = [:]
@@ -227,12 +262,39 @@ final class GridView: UIScrollView {
                 let block = blocks[index]
                 used.insert(block.key)
                 let label = labels[block.key] ?? makeLabel(block.key)
-                label.show(block, text: editor.cellText(block, cell: placed.cell))
-                var fits = label.height(at: inner) { editor.cellText(block, cell: placed.cell, sample: true) }
-                if block.key == editing, let cellEditor {
-                    fits = max(fits, ceil(cellEditor.sizeThatFits(CGSize(width: inner, height: .greatestFiniteMagnitude)).height))
+                label.show(block, text: { editor.cellText(block, cell: placed.cell) }, object: { editor.cellObject(block) })
+                label.ring(block.key == editing)
+                // What the block is in inside its cell (a list, a quote) indents it.
+                let depth = block.gridCell?.depth ?? 0
+                let geometry = styles.geometry(block)
+                let indent = min(geometry.indent - geometry.ends[depth], max(0, inner - 40))
+                let wide = inner - indent
+                var fits = label.height(at: wide) { editor.cellText(block, cell: placed.cell, sample: true) }
+                if block.key == editing, label.object == nil, let cellEditor {
+                    fits = max(fits, ceil(cellEditor.sizeThatFits(CGSize(width: wide, height: .greatestFiniteMagnitude)).height))
                 }
-                frames[block.key] = CGRect(x: padding, y: y, width: inner, height: fits)
+                if index != placed.blocks.first { y += gap }
+                frames[block.key] = CGRect(x: padding + indent, y: y, width: wide, height: fits)
+                if let at = block.containers.indices.last(where: { $0 > depth && $0 >= block.lead && block.containers[$0].style.marker != nil }),
+                    let marker = block.containers[at].style.marker
+                {
+                    marked.insert(block.key)
+                    let beside = markers[block.key] ?? UILabel()
+                    markers[block.key] = beside
+                    beside.font = styles.body
+                    beside.textColor = .secondaryLabel
+                    beside.textAlignment = .right
+                    beside.adjustsFontSizeToFitWidth = true
+                    switch marker.kind {
+                    case "number": beside.text = "\(marker.value ?? 1)."
+                    case "checkbox": beside.text = marker.checked == true ? "\u{2611}\u{FE0E}" : "\u{2610}"
+                    default: beside.text = "\u{2022}"
+                    }
+                    beside.accessibilityLabel = marker.kind == "checkbox" ? (marker.checked == true ? "checked" : "not checked") : beside.text
+                    beside.frame = CGRect(
+                        x: padding + geometry.ends[at] - geometry.ends[depth] - styles.step, y: y,
+                        width: styles.step - 5, height: ceil(styles.body.lineHeight))
+                }
                 y += fits
             }
             tall[placed.key] = y + padding
@@ -270,7 +332,8 @@ final class GridView: UIScrollView {
                 guard let label = labels[key], let frame = frames[key] else { continue }
                 if label.superview !== box { box.addSubview(label) }
                 if label.frame != frame { label.frame = frame }
-                label.isHidden = key == editing
+                label.isHidden = key == editing && label.object == nil
+                if let marker = markers[key], marked.contains(key), marker.superview !== box { box.addSubview(marker) }
                 if key == editing, let cellEditor {
                     if cellEditor.superview !== box { box.addSubview(cellEditor) }
                     if cellEditor.frame != frame { cellEditor.frame = frame }
@@ -280,6 +343,10 @@ final class GridView: UIScrollView {
         for (key, label) in labels where !used.contains(key) {
             label.removeFromSuperview()
             labels[key] = nil
+        }
+        for (key, marker) in markers where !marked.contains(key) {
+            marker.removeFromSuperview()
+            markers[key] = nil
         }
         for (key, box) in boxes where !boxesUsed.contains(key) {
             box.removeFromSuperview()
@@ -323,8 +390,8 @@ final class GridView: UIScrollView {
             let color = selected ? UIColor.tintColor.withAlphaComponent(0.18).cgColor : nil
             if box.layer.backgroundColor != color { box.layer.backgroundColor = color }
         }
-        if let editing = drawn?.bound, labels[editing] != nil {
-            let clear = area != nil
+        if let editing = drawn?.bound, let label = labels[editing] {
+            let clear = area != nil || label.object != nil
             let cell = editor.cellEditor
             if cell.caretHidden != clear {
                 cell.caretHidden = clear

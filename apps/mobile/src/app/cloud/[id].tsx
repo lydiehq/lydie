@@ -1,7 +1,7 @@
 import { isSheet } from "@lydie/contract";
 import { queries } from "@lydie/store";
 import { Stack, useLocalSearchParams } from "expo-router";
-import { ScrollView, StyleSheet, Text } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { CollectionScreen } from "@/components/collection/CollectionScreen";
 import { HostedPageBody } from "@/components/HostedPageBody";
@@ -58,6 +58,22 @@ export default function HostedPageScreen() {
     );
   }
 
+  const children =
+    page && pages.data.length > 0
+      ? pages.data.map((child) => (
+          <PageRow key={child.id} page={child} onPrepare={prepare} onOpen={open} menu />
+        ))
+      : null;
+
+  if (page && !record) {
+    return (
+      <View style={[styles.screen, { backgroundColor: colors.surface }]}>
+        <Stack.Screen options={{ title: "" }} />
+        <HostedPageBody key={page.id} documentId={page.id} head={head} pages={children} />
+      </View>
+    );
+  }
+
   return (
     <ScrollView
       style={{ backgroundColor: colors.surface }}
@@ -70,10 +86,7 @@ export default function HostedPageScreen() {
       {page ? (
         <>
           {head}
-          {record ? null : <HostedPageBody key={page.id} documentId={page.id} />}
-          {pages.data.map((child) => (
-            <PageRow key={child.id} page={child} onPrepare={prepare} onOpen={open} menu />
-          ))}
+          {children}
         </>
       ) : isLoading ? null : (
         <Text style={[styles.missing, { color: colors.secondary }]}>
@@ -85,6 +98,7 @@ export default function HostedPageScreen() {
 }
 
 const styles = StyleSheet.create({
+  screen: { flex: 1 },
   content: { paddingBottom: 48 },
   missing: { fontSize: 15, textAlign: "center", marginTop: 48, paddingHorizontal: 20 },
 });

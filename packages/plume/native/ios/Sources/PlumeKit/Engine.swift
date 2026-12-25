@@ -1,12 +1,28 @@
 import Foundation
 import JavaScriptCore
+import Security
 
 // The engine bundle (dist/plume.js) in a JavaScriptCore context on the main thread, which is
-// the thread the text view lives on. Every call is synchronous.
+// the thread the text view lives on. Every call is synchronous. The script is evaluated at the first
+// call.
+//
+// A shared page (`openShared`, on a `createCollabHost` bundle) is a replica of its Yjs document:
+// every answer also carries what the others must hear. An answer to a call the app made is given to
+// the app; of what the view does itself `onShared` tells, at once and in order.
 public final class Engine {
     private let context = JSContext()!
-    private let plume: JSValue
+    private lazy var plume: JSValue = start()
+    private let script: () -> String
+    private let name: String
     private var session = 0
+    public private(set) var isShared = false
+    // Whether the engine takes edits. A shared page can stop doing so with any answer.
+    public private(set) var takesEdits = true
+    public var onShared: ((SharedOutput) -> Void)?
+    private var reason: String?
+    // The answer to a call of the app's, while it is made.
+    private var asked: SharedOutput?
+    private var isAsked = false
     public private(set) var rev = 0
     public private(set) var lastDispatch = 0.0
     public private(set) var slowestDispatch = 0.0
@@ -14,13 +30,131 @@ public final class Engine {
     // Each intent as it is sent, for a harness that reports what an adapter did.
     public var onDispatch: ((String) -> Void)?
 
-    public init(script: String) {
-        context.evaluateScript(script)
-        plume = context.objectForKeyedSubscript("Plume")
+    // `name`: the global the script puts its host in.
+    public init(script: @escaping @autoclosure () -> String, name: String = "Plume") {
+        self.script = script
+        self.name = name
+    }
+
+    private func start() -> JSValue {
+        // Yjs makes its client id with it, and two clients with one id corrupt a page: without
+        // randomness it throws.
+        let random: @convention(block) (Int) -> [Int]? = { count in
+            var bytes = [UInt8](repeating: 0, count: count)
+            guard SecRandomCopyBytes(kSecRandomDefault, count, &bytes) == errSecSuccess else { return nil }
+            return bytes.map(Int.init)
+        }
+        context.evaluateScript("""
+            (function (random) {
+              globalThis.crypto = {
+                getRandomValues(array) {
+                  const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+                  const values = random(bytes.length);
+                  if (!values) throw new Error("no secure randomness");
+                  bytes.set(values);
+                  return array;
+                },
+              };
+            })
+            """)?.call(withArguments: [unsafeBitCast(random, to: AnyObject.self)])
+        context.evaluateScript(script())
         context.exceptionHandler = { [weak self] _, exception in
             self?.failure = exception?.toString()
             NSLog("plume engine: %@", exception?.toString() ?? "unknown")
         }
+        return context.objectForKeyedSubscript(name)
+    }
+
+    // MARK: Shared pages
+
+    // Whether a page's state can be edited here without losing any of it; the reason when not.
+    public func checkShared(state: String) throws -> String? {
+        let answer = parse(plume.invokeMethod("checkYjs", withArguments: [string(["state": state])]))
+        try throwFailure()
+        return answer["ok"] as? Bool == true ? nil : answer["reason"] as? String ?? "unknown"
+    }
+
+    // `config`: { state, user: { name, color }, editable, focused }.
+    public func openShared(_ config: [String: Any]) throws -> (Snapshot, SharedOutput) {
+        if isShared { _ = try closeShared() }
+        var config = config
+        config["mac"] = true
+        takesEdits = config["editable"] as? Bool ?? true
+        reason = nil
+        let (object, output) = try ask("openYjs", [string(config)])
+        session = object["id"] as? Int ?? 0
+        isShared = true
+        let snapshot = Snapshot(object)
+        rev = snapshot.rev
+        slowestDispatch = 0
+        return (snapshot, output)
+    }
+
+    // `applyUpdates` (a JSON array of base64), `applyAwareness` (base64) or `tick`.
+    public func shared(_ call: String, _ argument: String? = nil) throws -> (Update, SharedOutput) {
+        guard isShared else { throw EngineError("no shared page is open") }
+        let (object, output) = try ask(call, [session] + (argument.map { [$0] } ?? []))
+        let update = Update(object)
+        rev = update.rev
+        return (update, output)
+    }
+
+    // Others see this person's caret only while they edit.
+    public func setFocused(_ focused: Bool) -> Update? {
+        guard isShared else { return nil }
+        let update = Update(parse(plume.invokeMethod("setFocused", withArguments: [session, focused])))
+        rev = update.rev
+        return update
+    }
+
+    public func stateVector() throws -> String { try text("stateVector", []) }
+
+    // What a replica with this state vector lacks.
+    public func state(vector: String) throws -> String { try text("state", [vector]) }
+
+    // The last answer tells the others this person left. Until a page is opened again the view's
+    // calls change nothing.
+    public func closeShared() throws -> SharedOutput {
+        guard isShared else { throw EngineError("no shared page is open") }
+        let (_, output) = try ask("close", [session])
+        isShared = false
+        isClosed = true
+        takesEdits = false
+        return output
+    }
+
+    private var isClosed = false
+
+    private func ask(_ call: String, _ arguments: [Any]) throws -> ([String: Any], SharedOutput) {
+        isClosed = false
+        asked = nil
+        isAsked = true
+        let object = parse(plume.invokeMethod(call, withArguments: arguments))
+        isAsked = false
+        try throwFailure()
+        guard let output = asked else { throw EngineError("\(call) did not answer for a shared page") }
+        return (object, output)
+    }
+
+    private func text(_ call: String, _ arguments: [Any]) throws -> String {
+        guard isShared else { throw EngineError("no shared page is open") }
+        let answer = plume.invokeMethod(call, withArguments: [session] + arguments)
+        try throwFailure()
+        return answer?.toString() ?? ""
+    }
+
+    private func throwFailure() throws {
+        guard let failure else { return }
+        self.failure = nil
+        throw EngineError(failure)
+    }
+
+    private func heard(_ object: [String: Any]) {
+        guard let output = SharedOutput(object) else { return }
+        let changed = output.editable != takesEdits || output.reason != reason
+        takesEdits = output.editable
+        reason = output.reason
+        if isAsked { asked = output } else if changed || !output.yjs.isEmpty || !output.awareness.isEmpty { onShared?(output) }
     }
 
     public func open(doc: Any?) -> Snapshot {
@@ -29,6 +163,9 @@ public final class Engine {
 
     // `json` is the document as ProseMirror JSON, passed on as text without being decoded here.
     public func open(json: String?) -> Snapshot {
+        isShared = false
+        isClosed = false
+        takesEdits = true
         let config = "{\"mac\":true\(json.map { ",\"doc\":\($0)" } ?? "")}"
         let object = parse(plume.invokeMethod("open", withArguments: [config]))
         session = object["id"] as? Int ?? 0
@@ -46,6 +183,7 @@ public final class Engine {
     }
 
     public func dispatch(_ intent: [String: Any]) -> Update {
+        if isClosed { return Update(["rev": rev]) }
         var sent = intent
         sent["rev"] = rev
         let json = string(sent)
@@ -121,6 +259,40 @@ public final class Engine {
             if failure == nil { failure = "the engine answered \(value?.toString() ?? "nothing")" }
             return ["rev": rev, "handled": false]
         }
+        heard(object)
         return object
+    }
+}
+
+public struct EngineError: LocalizedError {
+    public let message: String
+    public var errorDescription: String? { message }
+
+    init(_ message: String) { self.message = message }
+}
+
+// What an answer about a shared page says beside the view's own update.
+public struct SharedOutput {
+    // This side's changes since the last answer, as base64 Yjs updates.
+    public let yjs: [String]
+    // This person's presence when it changed, as a base64 awareness update.
+    public let awareness: [String]
+    public let editable: Bool
+    // What the schema has no place for, which makes the page read-only.
+    public let reason: String?
+    // An update came that builds on one this side never got.
+    public let gap: Bool
+
+    init?(_ object: [String: Any]) {
+        guard let yjs = object["yjs"] as? [String] else { return nil }
+        self.yjs = yjs
+        awareness = object["awareness"] as? [String] ?? []
+        editable = object["editable"] as? Bool ?? false
+        reason = object["reason"] as? String
+        gap = object["gap"] as? Bool ?? false
+    }
+
+    public var json: [String: Any] {
+        ["yjs": yjs, "awareness": awareness, "editable": editable, "reason": reason ?? NSNull(), "gap": gap]
     }
 }

@@ -58,19 +58,23 @@ final class PlumeAttachment: NSTextAttachment {
     var event: ((String) -> Void)?
     // The key of the block it is in.
     var block: String?
-    var imageURL: (String) -> URL?
-    fileprivate(set) var loaded: UIImage?
-    fileprivate(set) var failed = false
+    private let images: ImageLoader
+    private(set) var loaded: UIImage?
+    // The last try to load it ended without an image; the next view of it tries again.
+    private(set) var failed = false
+    // The view that shows it now.
+    fileprivate var changed: (() -> Void)?
+    private var asks = 0
 
-    init(content: ObjectContent, font: UIFont, scale: CGFloat, label: String, link: LinkTarget?, imageURL: @escaping (String) -> URL?) {
+    init(content: ObjectContent, font: UIFont, scale: CGFloat, label: String, link: LinkTarget?, images: ImageLoader) {
         self.content = content
         self.font = font
         self.scale = scale
         self.link = link
-        self.imageURL = imageURL
+        self.images = images
         super.init(data: nil, ofType: nil)
         accessibilityLabel = label
-        if case .image(let src, _, _) = content, let image = ImageStore.shared.cached(src) { loaded = image }
+        if case .image(let src, _, _) = content { loaded = images.cached(src) }
     }
 
     required init?(coder: NSCoder) { fatalError("not decoded") }
@@ -141,11 +145,25 @@ final class PlumeAttachment: NSTextAttachment {
         return view
     }
 
-    fileprivate func finished(_ image: UIImage?) {
-        let before = loaded
-        loaded = image
-        failed = image == nil
-        if image != nil && before == nil { resized?() }
+    // Asked by every view made for it until it is loaded: when the page opens, and when the image
+    // scrolls back. An answer may never come (the app was leaving), so a new view does not wait for
+    // the last one's.
+    fileprivate func ask(_ src: String) {
+        guard loaded == nil else { return }
+        asks += 1
+        let number = asks
+        images.load(src) { [weak self] result in
+            guard let self, self.loaded == nil else { return }
+            if case .image(let image) = result {
+                self.loaded = image
+                self.failed = false
+                self.changed?()
+                self.resized?()
+            } else if number == self.asks {
+                if case .later = result { self.failed = false } else { self.failed = true }
+                self.changed?()
+            }
+        }
     }
 }
 
@@ -355,21 +373,12 @@ final class ImageObjectView: UIView {
         symbol.tintColor = .tertiaryLabel
         symbol.contentMode = .scaleAspectFit
         for view in [image, symbol, placeholder] { addSubview(view) }
-        if let loaded = attachment.loaded {
-            show(loaded)
-        } else {
-            showPlaceholder(failed: attachment.failed)
-            guard !attachment.failed else { return }
-            guard let url = attachment.imageURL(src) else {
-                attachment.finished(nil)
-                showPlaceholder(failed: true)
-                return
-            }
-            ImageStore.shared.load(src: src, url: url) { [weak self, weak attachment] loaded in
-                attachment?.finished(loaded)
-                if let loaded { self?.show(loaded) } else { self?.showPlaceholder(failed: true) }
-            }
+        attachment.changed = { [weak self, weak attachment] in
+            guard let self, let attachment else { return }
+            if let loaded = attachment.loaded { self.show(loaded) } else { self.showPlaceholder(failed: attachment.failed) }
         }
+        attachment.changed?()
+        attachment.ask(src)
     }
 
     required init?(coder: NSCoder) { fatalError("not decoded") }
@@ -399,39 +408,103 @@ final class ImageObjectView: UIView {
     }
 }
 
-// Images by source, loaded once and shared by every attachment that shows them.
+// Where an image is loaded from, as the host answers for its `src`.
+public enum ImageSource {
+    case url(URL)
+    // No such file, or an address that is no image's.
+    case missing
+    // Not now (offline, still being uploaded).
+    case later
+}
+
+enum ImageResult {
+    case image(UIImage)
+    case missing
+    case later
+    case unreachable
+}
+
+// One editor's images: asks its host where each is, then loads it.
+final class ImageLoader {
+    // The page they are in: a file's name means another file on another page.
+    var scope = ""
+    // `fresh`: the last address did not load (a signed one ends), so one made before will not do.
+    var resolve: (_ src: String, _ fresh: Bool, _ done: @escaping (ImageSource) -> Void) -> Void = { src, _, done in
+        done(PlumeEditor.url(src).map(ImageSource.url) ?? .missing)
+    }
+
+    private func key(_ src: String) -> String { "\(scope)\n\(src)" }
+
+    func cached(_ src: String) -> UIImage? { ImageStore.shared.cached(key(src)) }
+
+    func load(_ src: String, fresh: Bool = false, done: @escaping (ImageResult) -> Void) {
+        let key = key(src)
+        resolve(src, fresh) { [weak self] source in
+            switch source {
+            case .missing: done(.missing)
+            case .later: done(.later)
+            case .url(let url):
+                ImageStore.shared.load(key: key, url: url) { result in
+                    if case .unreachable = result, !fresh, let self { return self.load(src, fresh: true, done: done) }
+                    done(result)
+                }
+            }
+        }
+    }
+}
+
+// Images loaded, by page and source, shared by every attachment that shows them. Failures are not
+// kept.
 final class ImageStore {
     static let shared = ImageStore()
     private let cache = NSCache<NSString, UIImage>()
-    private var failed = Set<String>()
-    private var waiting: [String: [(UIImage?) -> Void]] = [:]
+    private var waiting: [String: [(ImageResult) -> Void]] = [:]
+    // Raised by `clear`: what was being loaded for the account before is not kept.
+    private var generation = 0
+    // Its own, so a page's images neither send nor leave the app's cookies.
+    private lazy var session: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.httpCookieStorage = nil
+        configuration.urlCache = URLCache(memoryCapacity: 4 << 20, diskCapacity: 100 << 20, directory: Self.directory)
+        return URLSession(configuration: configuration)
+    }()
+    private static let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+        .appendingPathComponent("plume-images")
 
-    func cached(_ src: String) -> UIImage? { cache.object(forKey: src as NSString) }
+    func cached(_ key: String) -> UIImage? { cache.object(forKey: key as NSString) }
 
-    func load(src: String, url: URL, done: @escaping (UIImage?) -> Void) {
-        if let image = cached(src) { return done(image) }
-        if failed.contains(src) { return done(nil) }
-        if waiting[src] != nil {
-            waiting[src]?.append(done)
+    func load(key: String, url: URL, done: @escaping (ImageResult) -> Void) {
+        if let image = cached(key) { return done(.image(image)) }
+        let load = "\(generation)\n\(key)\n\(url.absoluteString)"
+        if waiting[load] != nil {
+            waiting[load]?.append(done)
             return
         }
-        waiting[src] = [done]
+        waiting[load] = [done]
+        let started = generation
         let finish: (Data?) -> Void = { data in
             let image = data.flatMap { UIImage(data: $0) }?.preparingForDisplay()
             DispatchQueue.main.async { [self] in
-                if let image { cache.setObject(image, forKey: src as NSString) } else { failed.insert(src) }
-                let callbacks = waiting.removeValue(forKey: src) ?? []
-                for callback in callbacks { callback(image) }
+                if let image, started == generation { cache.setObject(image, forKey: key as NSString) }
+                let result: ImageResult = data == nil ? .unreachable : image.map(ImageResult.image) ?? .missing
+                for callback in waiting.removeValue(forKey: load) ?? [] { callback(result) }
             }
         }
-        if url.isFileURL {
+        if url.isFileURL || url.scheme?.lowercased() == "data" {
             DispatchQueue.global(qos: .userInitiated).async { finish(try? Data(contentsOf: url)) }
         } else {
-            URLSession.shared.dataTask(with: url) { data, response, _ in
-                let ok = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? true
+            session.dataTask(with: url) { data, response, _ in
+                let ok = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
                 finish(ok ? data : nil)
             }.resume()
         }
+    }
+
+    func clear() {
+        generation += 1
+        cache.removeAllObjects()
+        session.getAllTasks { tasks in tasks.forEach { $0.cancel() } }
+        session.configuration.urlCache?.removeAllCachedResponses()
     }
 }
 
@@ -439,10 +512,11 @@ final class ImageStore {
 // the sheet Mod-k opens for a link's address: one line, a web address keyboard.
 final class CellEditor: UIViewController {
     let text = UITextView()
-    private let commit: (String) -> Void
+    // Why the text was not taken, or nil.
+    private let commit: (String) -> String?
     private let url: Bool
 
-    init(title: String, text value: String, url: Bool = false, commit: @escaping (String) -> Void) {
+    init(title: String, text value: String, url: Bool = false, commit: @escaping (String) -> String?) {
         self.commit = commit
         self.url = url
         super.init(nibName: nil, bundle: nil)
@@ -488,7 +562,12 @@ final class CellEditor: UIViewController {
     }
 
     func done() {
-        commit(url ? text.text.trimmingCharacters(in: .whitespacesAndNewlines) : text.text)
+        if let refused = commit(url ? text.text.trimmingCharacters(in: .whitespacesAndNewlines) : text.text) {
+            // The sheet stays, with what was typed.
+            let alert = UIAlertController(title: nil, message: refused, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            return present(alert, animated: UIView.areAnimationsEnabled)
+        }
         dismiss(animated: UIView.areAnimationsEnabled)
     }
 }

@@ -21,6 +21,8 @@ export type ProbeView = {
     focused: boolean;
     mismatch: string | null;
     failures: string[];
+    images: string[];
+    insetTop: number;
     placeholder: boolean;
     sheet: string | null;
     typeahead: { trigger: string; query: string } | null;

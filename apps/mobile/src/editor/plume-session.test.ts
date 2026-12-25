@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { parse, save, schema } from "@lydie/markdown";
 import { lydiePreset, Session } from "@lydie/plume";
 
-import { createPlumeSession, plumeDraws, saveReported } from "./plume-session";
+import { createPlumeSession, saveReported, undrawnNode } from "./plume-session";
 import type { Saved } from "./plume-session";
 
 test("an edit in the native view is saved into the Markdown it was loaded from", () => {
@@ -21,8 +21,8 @@ test("an edit in the native view is saved into the Markdown it was loaded from",
 });
 
 test("Lydie's own nodes are ones the native view draws", () => {
-  expect(plumeDraws("- [ ] a task with a [[Link]]\n\n> [!note] A callout\n> text\n")).toBe(true);
-  expect(plumeDraws("| a | b |\n| - | - |\n| 1 | 2 |\n")).toBe(true);
+  expect(undrawnNode("- [ ] a task with a [[Link]]\n\n> [!note] A callout\n> text\n")).toBeNull();
+  expect(undrawnNode("| a | b |\n| - | - |\n| 1 | 2 |\n")).toBeNull();
 });
 
 test("edits whose save failed come back, still unsaved, when the document is opened again", () => {

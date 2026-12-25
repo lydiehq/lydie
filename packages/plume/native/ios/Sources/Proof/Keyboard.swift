@@ -1,7 +1,8 @@
 import UIKit
 
 // What UITests/KeyboardTests.swift types into with the simulator's real keyboard:
-// -keyboard plain (a UITextView), page (the editor) or cell (a table's first cell).
+// -keyboard plain (a UITextView), page (the editor), cell (a table's first cell) or head (a long page
+// with a head over its top and a bar over its bottom, as the app has them).
 // One label says what the view holds, for the test to read; another every call and edit UIKit made
 // on the plain view.
 final class KeyboardViewController: UIViewController {
@@ -27,7 +28,8 @@ final class KeyboardViewController: UIViewController {
             let paragraph: [String: Any] = ["type": "paragraph"]
             let cell: [String: Any] = ["type": "tableCell", "content": [paragraph]]
             let table: [String: Any] = ["type": "table", "content": [["type": "tableRow", "content": [cell, cell]]]]
-            editor.load(doc: ["type": "doc", "content": mode == "cell" ? [table, paragraph] : [paragraph]])
+            let lines: [[String: Any]] = (1...80).map { ["type": "paragraph", "content": [["type": "text", "text": "Line \($0)"]]] }
+            editor.load(doc: ["type": "doc", "content": mode == "head" ? lines : mode == "cell" ? [table, paragraph] : [paragraph]])
             self.editor = editor
             text = editor.textView
         }
@@ -42,7 +44,34 @@ final class KeyboardViewController: UIViewController {
         view.addSubview(state)
         view.addSubview(trace)
         view.addSubview(text)
+        if mode == "head", let editor { addHead(over: text, of: editor) }
         Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in self?.report() }
+    }
+
+    private var presses = 0
+
+    // The head as React Native puts it: beside the text view, moved up as the text scrolls.
+    private func addHead(over text: UITextView, of editor: PlumeEditor) {
+        let area = UIView(frame: text.frame)
+        area.clipsToBounds = true
+        view.addSubview(area)
+        text.frame = area.bounds
+        area.addSubview(text)
+        let head = UIView(frame: CGRect(x: 0, y: 0, width: area.bounds.width, height: 140))
+        head.backgroundColor = .secondarySystemBackground
+        head.accessibilityIdentifier = "head"
+        head.isAccessibilityElement = false
+        let button = UIButton(type: .system, primaryAction: UIAction(title: "Property") { [weak self] _ in self?.presses += 1 })
+        button.frame = CGRect(x: 0, y: 80, width: area.bounds.width, height: 60)
+        head.addSubview(button)
+        area.addSubview(head)
+        let bar = UIButton(type: .system, primaryAction: UIAction(title: "Bar") { _ in })
+        bar.frame = CGRect(x: 0, y: 250, width: area.bounds.width, height: 50)
+        bar.backgroundColor = .tertiarySystemBackground
+        area.addSubview(bar)
+        editor.setInsets(top: 148, bottom: 60)
+        editor.onScroll = { offset in head.transform = CGAffineTransform(translationX: 0, y: -offset) }
+        editor.scrolls(from: area, isHead: { $0.isDescendant(of: head) })
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -50,6 +79,7 @@ final class KeyboardViewController: UIViewController {
         if let plain { plain.becomeFirstResponder() }
         guard let editor else { return }
         editor.textView.layoutIfNeeded()
+        if presses == 0, editor.blocks.count > 50 { return }
         editor.textView.becomeFirstResponder()
         if let cell = editor.blocks.first(where: { $0.gridCell != nil }) { editor.enterCell(cell.key) }
     }
@@ -67,6 +97,7 @@ final class KeyboardViewController: UIViewController {
             let range = (cell ?? editor.textView).selectedRange
             held = [
                 "text": editor.blocks[index].text, "caret": range.location - start, "length": range.length,
+                "scrolled": Int(editor.textView.contentOffset.y), "presses": presses,
                 "engine": engine?.head.offset ?? -1, "mismatch": editor.mismatch() ?? "",
                 "blocks": editor.blocks.map { ($0.containers.map(\.type) + [$0.type]).joined(separator: "/") },
             ]

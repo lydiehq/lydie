@@ -6,8 +6,8 @@ import type { BlockReplacement, ParseResult } from "@lydie/markdown";
 
 import type { EditorFormatState, EditorLink } from "./protocol";
 
-// The nodes the native view draws. A page with any other node opens in the WebView. Tables are
-// drawn but not edited inside; columns are stacked.
+// The nodes the native view draws: today all of Markdown's. A page with a node added to the schema
+// since opens read-only. Columns are stacked.
 const DRAWN = new Set([
   "doc",
   "paragraph",
@@ -49,13 +49,14 @@ function parseOnce(markdown: string): ParseResult {
   return lastParse.parsed;
 }
 
-export function plumeDraws(markdown: string): boolean {
-  let drawn = true;
+// The first kind of node in a page that the view does not draw, or null.
+export function undrawnNode(markdown: string): string | null {
+  let undrawn: string | null = null;
   parseOnce(markdown).doc.descendants((node) => {
-    if (!DRAWN.has(node.type.name)) drawn = false;
-    return drawn;
+    if (!undrawn && !DRAWN.has(node.type.name)) undrawn = node.type.name;
+    return undrawn === null;
   });
-  return drawn;
+  return undrawn;
 }
 
 type Node = ReturnType<typeof importDoc>;

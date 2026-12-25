@@ -152,3 +152,99 @@ public final class PlumeTextView: UITextView {
         set { super.accessibilityCustomActions = newValue }
     }
 }
+
+// Scrolls the text with a drag that starts on the page's head: a view beside the text view, over its
+// top, whose touches never reach it. (Moving the text view's own pan to a view around both does not
+// work: iOS lets it begin and the text view stays still.)
+final class HeadPan: NSObject, UIGestureRecognizerDelegate {
+    private weak var scroll: UIScrollView?
+    private let isHead: (UIView) -> Bool
+    private let began: () -> Void
+    private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
+    private var from: CGFloat = 0
+    private var velocity: CGFloat = 0
+    private var link: CADisplayLink?
+
+    init(scroll: UIScrollView, area: UIView, isHead: @escaping (UIView) -> Bool, began: @escaping () -> Void) {
+        self.scroll = scroll
+        self.isHead = isHead
+        self.began = began
+        super.init()
+        pan.delegate = self
+        pan.maximumNumberOfTouches = 1
+        area.addGestureRecognizer(pan)
+    }
+
+    func remove() {
+        stop()
+        pan.view?.removeGestureRecognizer(pan)
+    }
+
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard let view = touch.view, isHead(view) else { return false }
+        stop()
+        return true
+    }
+
+    // Sideways is a swipe back, or the head's own.
+    func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        let velocity = pan.velocity(in: pan.view)
+        return abs(velocity.y) > abs(velocity.x)
+    }
+
+    private func edges(_ scroll: UIScrollView) -> ClosedRange<CGFloat> {
+        let inset = scroll.adjustedContentInset
+        let top = -inset.top
+        return top...max(top, scroll.contentSize.height + inset.bottom - scroll.bounds.height)
+    }
+
+    @objc private func panned(_ pan: UIPanGestureRecognizer) {
+        guard let scroll else { return }
+        let edges = edges(scroll)
+        switch pan.state {
+        case .began:
+            from = scroll.contentOffset.y
+            pan.setTranslation(.zero, in: pan.view)
+            began()
+        case .changed:
+            let wanted = from - pan.translation(in: pan.view).y
+            let inside = min(max(wanted, edges.lowerBound), edges.upperBound)
+            scroll.contentOffset.y = inside + (wanted - inside) * 0.4
+        case .ended:
+            velocity = -pan.velocity(in: pan.view).y
+            if edges.contains(scroll.contentOffset.y), abs(velocity) > 50 { return start() }
+            settle(scroll, edges)
+        default:
+            settle(scroll, edges)
+        }
+    }
+
+    private func settle(_ scroll: UIScrollView, _ edges: ClosedRange<CGFloat>) {
+        guard !edges.contains(scroll.contentOffset.y) else { return }
+        let y = min(max(scroll.contentOffset.y, edges.lowerBound), edges.upperBound)
+        scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: y), animated: true)
+    }
+
+    private func start() {
+        link?.invalidate()
+        let link = CADisplayLink(target: self, selector: #selector(slow(_:)))
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    private func stop() {
+        link?.invalidate()
+        link = nil
+    }
+
+    // As UIScrollView slows: its rate is per millisecond.
+    @objc private func slow(_ link: CADisplayLink) {
+        guard let scroll, !scroll.isTracking else { return stop() }
+        let elapsed = CGFloat(link.targetTimestamp - link.timestamp)
+        let edges = edges(scroll)
+        let wanted = scroll.contentOffset.y + velocity * elapsed
+        velocity *= pow(scroll.decelerationRate.rawValue, elapsed * 1000)
+        scroll.contentOffset.y = min(max(wanted, edges.lowerBound), edges.upperBound)
+        if abs(velocity) < 10 || !edges.contains(wanted) { stop() }
+    }
+}

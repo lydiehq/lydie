@@ -1,12 +1,12 @@
-import { requireNativeView } from "expo";
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Ref } from "react";
 import { AppState, StyleSheet } from "react-native";
-import type { NativeSyntheticEvent, StyleProp, ViewStyle } from "react-native";
+import type { StyleProp, ViewStyle } from "react-native";
 
 import type { EditorWebViewRef } from "./EditorWebView";
+import { answerImage, PlumeNativeView } from "./plume-native";
+import type { NativeRef, ResolveImage } from "./plume-native";
 import { probeHooks } from "./plume-probe-hooks";
-import type { ProbeView } from "./plume-probe-hooks";
 import {
   createPlumeSession,
   saveDocument,
@@ -15,42 +15,9 @@ import {
   toFormatState,
   toPlumeCommand,
 } from "./plume-session";
-import type { PlumeChanges, PlumeDocument, PlumeState, Saved } from "./plume-session";
+import type { PlumeChanges, PlumeDocument, Saved } from "./plume-session";
 import type { EditorFormatState, EditorInsets, EditorLink } from "./protocol";
 import type { Typeahead } from "./typeahead";
-
-type NativeRef = {
-  command(name: string, args: Record<string, unknown> | null): Promise<void>;
-  complete(name: string, args: Record<string, unknown> | null): Promise<boolean>;
-  flush(): Promise<PlumeChanges | null>;
-  document(): Promise<PlumeDocument | null>;
-  probe: ProbeView["probe"];
-};
-
-type NativeProps = {
-  ref?: Ref<NativeRef>;
-  document: PlumeDocument;
-  insets: { top: number; bottom: number };
-  editable: boolean;
-  placeholder?: string;
-  onDocument: (event: NativeSyntheticEvent<PlumeChanges>) => void;
-  onTypeahead: (
-    event: NativeSyntheticEvent<{
-      id: string;
-      trigger: Typeahead["trigger"] | null;
-      query: string;
-    }>,
-  ) => void;
-  onError: (event: NativeSyntheticEvent<{ id: string; message: string }>) => void;
-  onState: (event: NativeSyntheticEvent<PlumeState>) => void;
-  onScrolled: (event: NativeSyntheticEvent<{ y: number }>) => void;
-  onOpenLink: (
-    event: NativeSyntheticEvent<{ id: string; type: string; attrs: Record<string, unknown> }>,
-  ) => void;
-  style?: StyleProp<ViewStyle>;
-};
-
-const NativeView = requireNativeView<NativeProps>("Plume");
 
 type Props = {
   ref?: Ref<EditorWebViewRef>;
@@ -58,11 +25,18 @@ type Props = {
   markdown: string;
   editable?: boolean;
   insets?: Partial<EditorInsets>;
+  // The `testID`s of views beside this one that move with the text: a drag that starts on one scrolls
+  // it.
+  beside?: string[];
+  // Where an image loads from. Asked again when it scrolls back without having loaded, and with
+  // `fresh` when the last address did not load.
+  resolveImage?: ResolveImage;
   onChange: (markdown: string, revision: number, changedId: string) => void;
   onState?: (state: EditorFormatState) => void;
   onOpenLink?: (link: EditorLink, docId: string) => void;
   onError?: (message: string) => void;
-  onScrolled?: (offset: number) => void;
+  // `end`: where the text ends in what scrolls.
+  onScrolled?: (offset: number, end: number) => void;
   // Shown on an empty page.
   placeholder?: string;
   // An unfinished `[[query` or `/query` before the caret, as the person types; null when it ends.
@@ -70,14 +44,15 @@ type Props = {
   style?: StyleProp<ViewStyle>;
 };
 
-// The native editor, taking what `EditorWebView` takes: a page it can draw (`plumeDraws`) opens
-// in a text view of the system's own instead of the WebView.
+// The native editor of a page on this phone, taking what `EditorWebView` takes.
 export function PlumeEditorView({
   ref,
   docId,
   markdown,
   editable = true,
   insets,
+  beside,
+  resolveImage,
   onChange,
   onState,
   onOpenLink,
@@ -195,12 +170,14 @@ export function PlumeEditorView({
 
   if (!document) return null;
   return (
-    <NativeView
+    <PlumeNativeView
       ref={native}
       document={document}
       insets={{ top: insets?.top ?? 0, bottom: insets?.bottom ?? 0 }}
       editable={editable}
+      beside={beside}
       placeholder={placeholder}
+      onImage={(event) => void answerImage(native.current, resolveImage, event)}
       onDocument={({ nativeEvent }) => void received(nativeEvent)}
       onTypeahead={({ nativeEvent }) => {
         const state = nativeEvent.trigger
@@ -214,7 +191,7 @@ export function PlumeEditorView({
         onError?.(nativeEvent.message);
       }}
       onState={({ nativeEvent }) => onState?.(toFormatState(nativeEvent))}
-      onScrolled={({ nativeEvent }) => onScrolled?.(nativeEvent.y)}
+      onScrolled={({ nativeEvent }) => onScrolled?.(nativeEvent.y, nativeEvent.end)}
       onOpenLink={({ nativeEvent }) => {
         const link = toEditorLink(nativeEvent.type, nativeEvent.attrs);
         if (link) onOpenLink?.(link, nativeEvent.id);

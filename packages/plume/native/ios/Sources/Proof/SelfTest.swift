@@ -57,7 +57,11 @@ final class SelfTest {
         editor.textView.becomeFirstResponder()
         lydie { [self] in
             tally()
-            finish()
+            imageSteps { [self] in
+                sharedSteps()
+                tally()
+                finish()
+            }
         }
     }
 
@@ -512,6 +516,7 @@ final class SelfTest {
             deviceSteps()
         }
         autocorrectSteps()
+        insetSteps()
 
         // Images load when their view is first laid out: show the end of the page too.
         view.scrollRangeToVisible(NSRange(location: view.textStorage.length - 1, length: 0))
@@ -793,6 +798,220 @@ final class SelfTest {
             view.unmarkText()
         }
         editor.caret(block: 0, offset: 0)
+    }
+
+    // The page's head grows and shrinks over the text while its properties are edited.
+    private func insetSteps() {
+        let view = editor.textView
+        let old = view.textContainerInset
+        let block = editor.blocks.lastIndex { $0.kind == "text" && $0.containers.isEmpty && $0.length > 0 }!
+        func onScreen() -> CGFloat { editor.rect(block: block).minY - view.contentOffset.y }
+        view.resignFirstResponder()
+        reveal(block)
+        let scrolled = onScreen()
+        editor.setInsets(top: old.top + 60, bottom: old.bottom)
+        let grown = onScreen()
+        editor.setInsets(top: old.top, bottom: old.bottom)
+        check("scrolled down, the text stays where it is when the head's height changes",
+            view.contentOffset.y > old.top && abs(grown - scrolled) < 1 && abs(onScreen() - scrolled) < 1,
+            "at \(scrolled), grown \(grown), back \(onScreen())")
+        view.contentOffset.y = 0
+        view.layoutIfNeeded()
+        let top = editor.rect(block: 0).minY
+        editor.setInsets(top: old.top + 60, bottom: old.bottom)
+        check("at the top of the page the text moves down with its head",
+            view.contentOffset.y == 0 && abs(editor.rect(block: 0).minY - top - 60) < 1, "offset \(view.contentOffset.y)")
+        editor.setInsets(top: old.top, bottom: old.bottom)
+        editor.caret(block: 0, offset: 0)
+        view.becomeFirstResponder()
+    }
+
+    // The host answers where an image is later, or not yet; an address that ended is asked for again.
+    private func imageSteps(done: @escaping () -> Void) {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let png = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 20), format: format).pngData { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 40, height: 20))
+        }
+        let good = FileManager.default.temporaryDirectory.appendingPathComponent("selftest-image.png")
+        try? png.write(to: good)
+        let gone = FileManager.default.temporaryDirectory.appendingPathComponent("no-such-image.png")
+        func image(_ src: String) -> [String: Any] { ["type": "image", "attrs": ["src": src, "alt": src]] }
+        let lines: [[String: Any]] = (0..<120).map { ["type": "paragraph", "content": [["type": "text", "text": "Line \($0)"]]] }
+        let cell: [String: Any] = ["type": "tableCell", "content": [
+            ["type": "paragraph", "content": [["type": "text", "text": "First"]]], image("slow"),
+            ["type": "bulletList", "content": [["type": "listItem", "content": [["type": "paragraph", "content": [["type": "text", "text": "Item"]]]]]]],
+        ]]
+        let doc: [String: Any] = ["type": "doc", "content": [
+            image("slow"), image("ended"), image("later"), ["type": "table", "content": [["type": "tableRow", "content": [cell]]]],
+        ] + lines]
+        PlumeEditor.clearImages()
+        editor = controller.install(lydie: true, doc: ["type": "doc", "content": [["type": "paragraph"]]], bundle: "hosted-grid")
+        var asked: [String] = []
+        var online = false
+        editor.resolveImage = { src, fresh, answer in
+            asked.append(fresh ? "\(src) again" : src)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                switch src {
+                case "ended": answer(.url(fresh ? good : gone))
+                case "later": answer(online ? .url(good) : .later)
+                default: answer(.url(good))
+                }
+            }
+        }
+        editor.imageScope = "a page"
+        editor.load(doc: doc)
+        let view = editor.textView
+        view.layoutIfNeeded()
+        let first = editor.imageStates
+        later { [self] in
+        view.layoutIfNeeded()
+        check("images show their alt text until the host answers, and an address that ended is asked for again",
+            first == ["waiting", "waiting", "waiting"] && editor.imageStates == ["loaded", "loaded", "waiting"]
+                && asked.contains("ended again") && asked.filter { $0 == "later" }.count == 1,
+            "\(first) then \(editor.imageStates) asked \(asked)")
+
+        let grid = view.subviews.compactMap { $0 as? GridView }.first
+        let object = editor.blocks.first { $0.kind == "atom" && $0.gridCell != nil }.flatMap { grid?.labels[$0.key] }
+        let cells = editor.blocks.filter { $0.gridCell != nil }.compactMap { grid?.labels[$0.key]?.frame }
+        let apart = zip(cells, cells.dropFirst()).allSatisfy { $0.maxY <= $1.minY }
+        check("a cell draws its paragraphs, its image once loaded and its list, one under the other",
+            object?.object?.attachment.loaded != nil && cells.count == 3 && apart && cells[2].minX > cells[0].minX + 10
+                && abs((object?.frame.height ?? 0) - 20) < 2,
+            "frames \(cells) loaded \(object?.object?.attachment.loaded != nil)")
+        if let key = object?.block?.key {
+            editor.enterCell(key, offset: 0)
+            let ringed = object?.object?.view.layer.borderWidth == 2 && editor.selection?.head == Point(block: key, offset: 1)
+            editor.backspaceInCell()
+            check("an image in a cell is selected with a ring, and Backspace removes it",
+                ringed && !editor.blocks.contains { $0.key == key && $0.kind == "atom" }, "ringed \(ringed) \(String(describing: editor.selection))")
+        }
+
+        online = true
+        reveal(editor.blocks.count - 1)
+        view.contentOffset.y = 0
+        view.layoutIfNeeded()
+        later { [self] in
+        check("an image that could not load is tried again when it scrolls back",
+            editor.imageStates == ["loaded", "loaded", "loaded"], "\(editor.imageStates) asked \(asked)")
+
+        PlumeEditor.clearImages()
+        asked = []
+        editor.load(doc: doc)
+        view.layoutIfNeeded()
+        check("cleared images are asked for again", editor.imageStates.allSatisfy { $0 == "waiting" }, "\(editor.imageStates)")
+        later { [self] in
+
+        editor.isEditable = false
+        let before = editor.engine.document()
+        view.layoutIfNeeded()
+        if let marker = editor.blocks.first(where: { $0.containers.contains { $0.style.marker != nil } })?.containers.last { editor.toggle(container: marker.key) }
+        check("a page opened to read is not changed by its checkboxes", editor.engine.document() == before)
+        editor.isEditable = true
+        done()
+        }
+        }
+        }
+    }
+
+    // After what the main queue has: answers and loads arrive on it.
+    private func later(_ next: @escaping () -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: next)
+    }
+
+    // Two views, each with its own replica of one hosted page: what one says the other is told, as the
+    // app's relay does between a view and the page's document.
+    private func sharedSteps() {
+        let script = try! String(contentsOf: Bundle.main.url(forResource: "shared", withExtension: "js")!, encoding: .utf8)
+        let maya = controller.install(lydie: true, doc: ["type": "doc", "content": [["type": "paragraph"]]])
+        editor = maya
+        let ben = PlumeEditor(engine: Engine(script: script, name: "PlumeHosted"))
+        ben.textView.frame = CGRect(x: 0, y: 0, width: 300, height: 400)
+        maya.use(Engine(script: script, name: "PlumeHosted"))
+        var said: [SharedOutput] = []
+        maya.engine.onShared = { said.append($0) }
+        func user(_ name: String) -> [String: Any] { ["name": name, "color": "#AF52DE"] }
+        func tell(_ other: PlumeEditor, _ output: SharedOutput) throws -> SharedOutput? {
+            var last: SharedOutput?
+            if !output.yjs.isEmpty {
+                let json = String(data: try JSONSerialization.data(withJSONObject: output.yjs), encoding: .utf8)!
+                last = try other.shared("applyUpdates", json)
+            }
+            for update in output.awareness { last = try other.shared("applyAwareness", update) }
+            return last
+        }
+        func hear() throws {
+            let heard = said
+            said = []
+            for output in heard { _ = try tell(ben, output) }
+        }
+        do {
+            _ = try maya.openShared(["user": user("Maya"), "editable": true])
+            maya.textView.becomeFirstResponder()
+            maya.setFocused(true)
+            maya.press("- Hello")
+            maya.press("\nWorld")
+            let state = try maya.engine.state(vector: "AA==")
+            let refused = try ben.engine.checkShared(state: state)
+            said = []
+            _ = try ben.openShared(["state": state, "user": user("Ben"), "editable": true])
+            let same = maya.blocks.map(\.text) == ben.blocks.map(\.text) && maya.blocks.first?.text == "Hello"
+            check("a hosted page opens in another view from its Yjs state", refused == nil && same, "\(ben.blocks.map(\.text)) \(refused ?? "")")
+
+            // Longer than what one undo takes back together.
+            Thread.sleep(forTimeInterval: 0.6)
+            maya.press("!")
+            let atOnce = said.count == 1 && said[0].yjs.count == 1 && said[0].awareness.count == 1
+            try hear()
+            ben.textView.layoutIfNeeded()
+            check("a keystroke is told at once, and shows in the other view with the caret and its name",
+                atOnce && ben.blocks[1].text == "World!" && ben.blocks[1].decorations.contains { $0.group == "presence" && $0.attrs["name"]?.string == "Maya" }
+                    && ben.mismatch() == nil,
+                "at once \(atOnce) ben \(ben.blocks.map(\.text)) \(ben.blocks[1].decorations.map(\.group)) \(ben.mismatch() ?? "")")
+
+            // Ben types above Maya's caret; her own undo leaves his text.
+            var bens: [SharedOutput] = []
+            ben.engine.onShared = { bens.append($0) }
+            ben.caret(block: 0, offset: 0)
+            ben.press("Oh. ")
+            for output in bens { _ = try tell(maya, output) }
+            let caret = maya.textView.selectedRange == NSRange(location: maya.start(1) + 6, length: 0)
+            check("the other's typing arrives without moving the caret in its text, or being said back",
+                maya.blocks[0].text == "Oh. Hello" && caret && maya.textView.isFirstResponder && said.allSatisfy { $0.yjs.isEmpty },
+                "\(maya.blocks.map(\.text)) \(maya.textView.selectedRange) said \(said.map(\.yjs.count))")
+            maya.command("undo")
+            check("undo takes back this person's typing, not the other's",
+                maya.blocks[0].text.hasPrefix("Oh. ") && maya.blocks[1].text != "World!", "\(maya.blocks.map(\.text))")
+            maya.command("redo")
+
+            // One update lost: the next says so, and the whole difference fills it.
+            said = []
+            maya.press("?")
+            let lost = said
+            said = []
+            maya.caret(block: 0, offset: 0)
+            maya.press("X")
+            var gap = false
+            for output in said { gap = try tell(ben, output)?.gap == true || gap }
+            let missing = try maya.engine.state(vector: ben.engine.stateVector())
+            let filled = try ben.shared("applyUpdates", "[\"\(missing)\"]")
+            check("a lost update shows as a gap, which the difference between the two fills",
+                !lost.isEmpty && gap && !filled.gap && ben.blocks.map(\.text) == maya.blocks.map(\.text),
+                "gap \(gap) then \(filled.gap) \(ben.blocks.map(\.text)) \(maya.blocks.map(\.text))")
+
+            // Access withdrawn: closed, and opened again to read.
+            let last = try maya.closeShared()
+            let shut = !maya.textView.isEditable && !last.awareness.isEmpty
+            maya.syncSelection()
+            var refuses = false
+            do { _ = try maya.shared("tick") } catch { refuses = true }
+            _ = try maya.openShared(["state": try ben.engine.state(vector: "AA=="), "user": user("Maya"), "editable": false])
+            check("a page closed takes no input, and one opened to read stays so",
+                shut && refuses && !maya.textView.isEditable && maya.blocks.map(\.text) == ben.blocks.map(\.text), "shut \(shut) refuses \(refuses)")
+        } catch {
+            check("a hosted page in two views", false, error.localizedDescription)
+        }
     }
 
     // What HAND-TEST.md asks of a person, as far as a headless simulator reaches: an input method's

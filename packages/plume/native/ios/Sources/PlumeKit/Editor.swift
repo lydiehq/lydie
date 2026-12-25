@@ -7,7 +7,8 @@ import UniformTypeIdentifiers
 // reconciled from the text storage where it does not.
 public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIGestureRecognizerDelegate {
     public let textView: PlumeTextView
-    public let engine: Engine
+    // Another one (`use`) for a page of another kind.
+    public private(set) var engine: Engine
     public private(set) var blocks: [Block] = []
     private var lengths: [Int] = []
     // Where each block begins in the text view; right below `startsValid`, worked out on demand.
@@ -26,6 +27,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     private var flushScheduled = false
     private var selectedAtTouch = false
     private var laidOutHeight: CGFloat = 0
+    private var headPan: HeadPan?
+    private var contentHeight: CGFloat = 0
     // Whether the text view's tint is clear (no caret or highlight). Kept here: with Increase
     // Contrast, `tintColor` answers an adjusted colour, never `.clear`.
     public private(set) var caretHidden = false
@@ -69,7 +72,10 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     public var onChange: (() -> Void)?
     // After the document changed, from the keyboard or from a command.
     public var onDocumentChange: (() -> Void)?
+    // Also when the text grew or shrank, which moves its end.
     public var onScroll: ((CGFloat) -> Void)?
+    // Where the text ends, in the text view's content.
+    public var textEnd: CGFloat { textView.contentSize.height - textView.textContainerInset.bottom }
     // A tap on a link: an inline object's node type and attrs, or "link" and the mark's attrs.
     public var onOpenLink: ((_ type: String, _ attrs: [String: JSON]) -> Void)?
     // What a command asks of the host by name: "editLink" (Mod-k) with the link's href.
@@ -84,8 +90,32 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     public var placeholder: String? {
         didSet { decorations.invalidate() }
     }
-    // Where an image's `src` is loaded from; nil shows its alt text.
-    public var imageURL: (String) -> URL? = PlumeEditor.url
+    let images = ImageLoader()
+    // Where an image's `src` is loaded from, answered on the main thread, now or later. Until then,
+    // and when there is none, its alt text shows. Asked again when the image scrolls back or the page
+    // is opened again, and at once with `fresh` when the address it gave did not load.
+    public var resolveImage: (_ src: String, _ fresh: Bool, _ done: @escaping (ImageSource) -> Void) -> Void {
+        get { images.resolve }
+        set { images.resolve = newValue }
+    }
+    // The page the images are in, set before it is loaded.
+    public var imageScope: String {
+        get { images.scope }
+        set { images.scope = newValue }
+    }
+    // Every image any editor loaded, in memory and on disk: at sign-out.
+    public static func clearImages() { ImageStore.shared.clear() }
+    // Whether the page can be changed: its text, its cells and its checkboxes.
+    public var isEditable: Bool = true {
+        didSet { followEngine() }
+    }
+
+    // A shared page can turn read-only with any answer of the engine's.
+    private func followEngine() {
+        let editable = isEditable && engine.takesEdits
+        if textView.isEditable != editable { textView.isEditable = editable }
+        if let cellEditorView, cellEditorView.isEditable != editable { cellEditorView.isEditable = editable }
+    }
     public var hasSelection: Bool { textView.selectedRange.length > 0 || (activeCellView()?.selectedRange.length ?? 0) > 0 }
     // The keyboard is in the page: its text or one of its grid's cells.
     public var isEditing: Bool { textView.isFirstResponder || activeCellView() != nil }
@@ -130,6 +160,10 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         textView.onLayout = { [weak self] in
             guard let self else { return }
             self.decorations.layout()
+            if self.textView.contentSize.height != self.contentHeight {
+                self.contentHeight = self.textView.contentSize.height
+                self.onScroll?(self.textView.contentOffset.y)
+            }
             // The keyboard came or went: UIKit keeps its own caret in view, not a cell's.
             let height = self.textView.bounds.height
             if height != self.laidOutHeight {
@@ -168,6 +202,44 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         openViewMs = (CFAbsoluteTimeGetCurrent() - start) * 1000
     }
 
+    // MARK: Shared pages
+
+    public func use(_ engine: Engine) { self.engine = engine }
+
+    public func openShared(_ config: [String: Any]) throws -> SharedOutput {
+        var config = config
+        config["focused"] = isEditing
+        var start = CFAbsoluteTimeGetCurrent()
+        let (snapshot, output) = try engine.openShared(config)
+        openEngineMs = (CFAbsoluteTimeGetCurrent() - start) * 1000
+        start = CFAbsoluteTimeGetCurrent()
+        show(snapshot)
+        openViewMs = (CFAbsoluteTimeGetCurrent() - start) * 1000
+        return output
+    }
+
+    // Something the others did, or the clock: `Engine.shared`. What was typed and not reported yet
+    // goes first, or the engine would answer to a text the view no longer has.
+    public func shared(_ call: String, _ argument: String? = nil) throws -> SharedOutput {
+        if !pending.isEmpty { flush() }
+        let (update, output) = try engine.shared(call, argument)
+        apply(update, setSelection: true)
+        return output
+    }
+
+    public func closeShared() throws -> SharedOutput {
+        if !pending.isEmpty { flush() }
+        let output = try engine.closeShared()
+        followEngine()
+        return output
+    }
+
+    // The text or one of its cells began or ended being edited.
+    public func setFocused(_ focused: Bool) {
+        guard let update = engine.setFocused(focused) else { return }
+        apply(update, setSelection: false)
+    }
+
     private func reportFailure() {
         guard let failure = engine.failure else { return }
         engine.failure = nil
@@ -179,10 +251,16 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         format = snapshot.format
         applying = true
         replaceAll(snapshot.blocks)
+        // A page that begins with an object opens with it selected.
+        if let selection, isObject(selection), let at = offset(selection.anchor) {
+            textView.selectedRange = NSRange(location: at, length: 1)
+        }
         applying = false
+        noteObjectSelection()
         pending = []
         deferred = []
         reportFailure()
+        followEngine()
         noteTypeahead()
         onChange?()
     }
@@ -399,6 +477,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     }
 
     public func toggle(container key: String) {
+        guard textView.isEditable else { return }
         send(["type": "event", "key": key, "name": "toggle"], setSelection: false)
     }
 
@@ -463,7 +542,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     private func object(_ content: ObjectContent, font: UIFont, label: String, link: LinkTarget?, block: String) -> PlumeAttachment {
         let attachment = PlumeAttachment(
-            content: content, font: font, scale: styles.scale, label: label, link: link, imageURL: imageURL)
+            content: content, font: font, scale: styles.scale, label: label, link: link, images: images)
         attachment.resized = { [weak self, weak attachment] in
             guard let self, let attachment else { return }
             self.relayout(attachment, in: block)
@@ -634,7 +713,9 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
                 head: Point(block: cell.key, offset: NSMaxRange(picked)))
             guard !same(read, selection) else { return }
             carried = nil
-            apply(engine.dispatch(["type": "select", "anchor": read.anchor.json, "head": read.head.json]), setSelection: false)
+            let update = engine.dispatch(["type": "select", "anchor": read.anchor.json, "head": read.head.json])
+            // A caret put on an object in a cell selects the object, as in the page.
+            apply(update, setSelection: update.selection.map { $0 != read && isObject($0) } ?? false)
             return
         }
         let range = range ?? textView.selectedRange
@@ -752,6 +833,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         typingAttributes()
         noteObjectSelection()
         noteTypeahead()
+        followEngine()
         onChange?()
         if update.reset != nil || !update.patches.isEmpty { onDocumentChange?() }
         for request in update.requests {
@@ -922,6 +1004,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     public func textViewDidBeginEditing(_ textView: UITextView) {
         activeCell = nil
+        if selectedObject != nil { decorations.invalidate() }
     }
 
     public func textViewDidChange(_ textView: UITextView) {
@@ -1129,6 +1212,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     private func cellShape(_ block: Block) -> Shape {
         var shape = Shape()
+        if block.code { shape.font = Styles.code }
+        if block.type == "heading" { shape.font = min(max(block.attrs["level"]?.int ?? 1, 1), 6) }
         switch block.gridCell?.cell.align {
         case "center": shape.align = .center
         case "right": shape.align = .right
@@ -1145,6 +1230,10 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         let extra = cell.header ? ["bold"] : []
         let base = styles.attributes(shape, marks: extra)
         if sample { return NSAttributedString(string: "X", attributes: base) }
+        // An object is drawn by its label; the cell editor only has the keyboard for it.
+        if block.kind == "atom" {
+            return NSAttributedString(string: block.text, attributes: base.merging([.foregroundColor: UIColor.clear]) { $1 })
+        }
         let string = NSMutableAttributedString(string: block.text, attributes: base)
         for run in block.runs where run.to <= string.length && run.to > run.from {
             let range = NSRange(location: run.from, length: run.to - run.from)
@@ -1169,12 +1258,27 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         return string
     }
 
+    // An object that is a block of its own in a cell: an image, a divider.
+    func cellObject(_ block: Block) -> PlumeAttachment {
+        let label = block.label ?? block.type
+        let attachment = PlumeAttachment(
+            content: ObjectContent(block.view, label: label, inline: false), font: styles.body, scale: styles.scale,
+            label: label, link: nil, images: images)
+        attachment.block = block.key
+        attachment.event = { [weak self] name in self?.event(name, block: block.key) }
+        attachment.resized = { [weak self] in
+            self?.decorations.refreshGrids()
+            self?.decorations.invalidate()
+        }
+        return attachment
+    }
+
     // While cells are selected every key and typed text is the engine's; Return is a cell key;
     // text within the block is typed natively.
     func cellShouldChange(_ view: CellTextView, _ range: NSRange, _ text: String) -> Bool {
         if applying || view.markedTextRange != nil { return true }
-        guard let selection, index(view.key) != nil else { return true }
-        if selection.cells {
+        guard let selection, let index = index(view.key) else { return true }
+        if selection.cells || (blocks[index].kind == "atom" && text != "\n") {
             if text.isEmpty { send(["type": "delete", "direction": "backward", "unit": "character"]) }
             else if text == "\n" { send(["type": "key", "key": "Enter"]) }
             else { send(["type": "edit", "from": selection.anchor.json, "to": selection.head.json, "text": text, "applied": false]) }
@@ -1455,7 +1559,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         else { return false }
         while let next = presenter.presentedViewController { presenter = next }
         let editor = CellEditor(title: cell.row == 0 ? "Header" : "Cell", text: cell.text) { [weak self] text in
-            self?.editCell(block: cell.block, row: cell.row, column: cell.column, text: text)
+            guard let self, !self.editCell(block: cell.block, row: cell.row, column: cell.column, text: text) else { return nil }
+            return "This cell has an image or a list, which text would replace. Edit it in Lydie on a computer."
         }
         let sheet = UINavigationController(rootViewController: editor)
         if let controller = sheet.sheetPresentationController {
@@ -1473,6 +1578,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         while let next = presenter.presentedViewController { presenter = next }
         let editor = CellEditor(title: "Link", text: href ?? "", url: true) { [weak self] address in
             self?.command("link", args: ["href": address])
+            return nil
         }
         let sheet = UINavigationController(rootViewController: editor)
         if let controller = sheet.sheetPresentationController {
@@ -1491,10 +1597,13 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         return (editor.text, { [weak editor] in editor?.done() })
     }
 
-    public func editCell(block key: String, row: Int, column: Int, text: String) {
+    // False for a cell with an image or a list, which text would replace.
+    @discardableResult
+    public func editCell(block key: String, row: Int, column: Int, text: String) -> Bool {
         send(
             ["type": "event", "key": key, "name": "editCell", "payload": ["row": row, "column": column, "text": text]],
-            setSelection: false)
+            setSelection: false
+        ).handled
     }
 
     // Selects the object under a point: its one character, which on a block object is the
@@ -1784,5 +1893,39 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     // Kept for the Expo wrapper, which asks for markers again after changing insets.
     public func refreshGutter() {
         decorations.invalidate()
+    }
+
+    // The room above and below the text. When the room above changes, what is being read or written
+    // stays where it is on screen; only at the top of the page does the text move with its head.
+    public func setInsets(top: CGFloat, bottom: CGFloat) {
+        let old = textView.textContainerInset
+        guard old.top != top || old.bottom != bottom else { return }
+        let offset = textView.contentOffset
+        textView.textContainerInset = UIEdgeInsets(top: top, left: old.left, bottom: bottom, right: old.right)
+        decorations.invalidate()
+        guard old.top != top, textView.window != nil else { return }
+        textView.layoutIfNeeded()
+        let stays = isEditing || offset.y >= old.top
+        let wanted = max(-textView.adjustedContentInset.top, offset.y + (stays ? top - old.top : 0))
+        if textView.contentOffset.y != wanted { textView.contentOffset.y = wanted }
+    }
+
+    // Lets a drag that starts on the page's head, a view beside the text view that lies over its top,
+    // scroll the text. `area` is around both; `isHead` says whether a touched view is in the head;
+    // `onDrag` that such a drag began, so what was pressed is let go. No area ends it.
+    public func scrolls(from area: UIView?, isHead: @escaping (UIView) -> Bool = { _ in false }, onDrag: @escaping () -> Void = {}) {
+        headPan?.remove()
+        headPan = area.map { HeadPan(scroll: textView, area: $0, isHead: isHead, began: onDrag) }
+    }
+
+    // For checks: each image on the page, "loaded", "failed" or "waiting".
+    public var imageStates: [String] {
+        var states: [String] = []
+        let storage = textView.textStorage
+        storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, _, _ in
+            guard let attachment = value as? PlumeAttachment, case .image = attachment.content else { return }
+            states.append(attachment.loaded != nil ? "loaded" : attachment.failed ? "failed" : "waiting")
+        }
+        return states
     }
 }

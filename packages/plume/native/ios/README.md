@@ -16,8 +16,9 @@ SIMULATOR=<udid> ./build.sh -selftest -conformance [-only <part of a name>]   # 
 ```
 
 `-conformance` replays every recording in `packages/plume/conformance` (README there) on the
-engine bundle its options ask for (`plume.js`, `lydie-object.js` or `lydie-grid.js`): typing
-through the text view, keys through `hardwareKey` (`Mod` as `Meta`), Return, Backspace and forward
+engine bundle its schema and options ask for (`plume.js`, `lydie-object.js`, `lydie-grid.js`,
+`hosted-object.js` or `hosted-grid.js`, the last two from `hosted.ts`): typing through the text view,
+autocorrection through `UITextInput.replace(_:withText:)`, keys through `hardwareKey` (`Mod` as `Meta`), Return, Backspace and forward
 delete as the keyboard makes them, pastes through a pasteboard, taps through the tap handlers,
 remote steps through `transact`. After each step it compares the blocks as the adapter holds
 them, the text each block shows, the selection (and the text view's range), the toolbar's state,
@@ -29,12 +30,13 @@ one listed there that passes fails the run. `HAND-TEST.md` is what only a person
 software keyboard, headlessly: `UITests/KeyboardTests.swift` is an XCUITest bundle built with
 `swiftc` into a copy of Xcode's `XCTRunner.app` and run from a hand-written `.xctestrun`, so there is
 no Xcode project. Each test taps the same keys into a plain `UITextView`, the page and a table's cell
-(`-keyboard plain|page|cell`) and wants the same text and caret; it prints every edit UIKit made on
+(`-keyboard plain|page|cell`; `head` is the page with a head over it, for a drag that starts there) and wants the same text and caret; it prints every edit UIKit made on
 the plain one. About five minutes. It needs an English keyboard first in the simulator's list.
 
 The Lydie engine is the phone app's own bundle entry (`apps/mobile/modules/plume/engine.ts`),
 built with `--define PLUME_TABLES=...`: `grid` (the default) or `object`. The long page is on that
-engine too, with a grid table every 200 blocks.
+engine too, with a grid table every 200 blocks. `shared.js` is the app's engine for hosted pages, on
+which the self-test has two replicas edit one page.
 
 `SIMULATOR` defaults to `booted`, which is ambiguous when more than one simulator runs. Nothing
 here opens the Simulator window. Screenshots: `xcrun simctl io <udid> screenshot <file>`; dark
@@ -51,7 +53,9 @@ mode and text size: `xcrun simctl ui <udid> appearance dark`, `... content_size 
   other people's carets).
 - `Objects.swift`: attachments and the views drawn for them.
 - `Grid.swift`: tables drawn as grids, cells as static text and one cell editor (below).
-- `TextView.swift`: the `UITextView` subclass: undo, hardware keys, the edit menu.
+- `TextView.swift`: the `UITextView` subclass: undo, hardware keys, the edit menu, and `HeadPan`.
+- `Engine.swift`: the script in JavaScriptCore, evaluated when first needed, and its calls, those of a
+  shared page (`openShared`) too.
 
 ## What an adapter author must know
 
@@ -136,6 +140,17 @@ mode and text size: `xcrun simctl ui <udid> appearance dark`, `... content_size 
   (at a block's start or after a space) goes to `onTypeahead`. The host shows a list, and
   `complete(_:command:args:)` replaces the typed range: it selects the range, then
   `insertWikiLink` replaces it, or the range is deleted and a block command runs.
+- **Images** come from the host: `resolveImage(src, fresh, done)`. One that did not load is asked for
+  once more with `fresh`, failures are not remembered, and the cache is keyed by `imageScope` (the
+  page) and source.
+- **A head over the text** belongs to the host, in `setInsets`. A change of the inset moves the offset
+  with it while the text is edited or the head is off screen, so the text stays still; at the top of
+  the page the text moves with the head. A drag on the head goes through `HeadPan`, which moves the
+  offset itself: iOS 27 lets the text view's own pan begin on a view around both, and nothing scrolls.
+- **A shared page** (`openShared`) is a replica of a Yjs document the host holds. `onShared` tells of
+  what the person did, at once; `editable`, `reason` and `gap` come with every answer.
+- **A cell with an image or a list is not edited as text** in object mode: the engine answers
+  `handled: false` to `editCell`, and the sheet says so and stays.
 - **`placeholder`** is drawn over the first line of an empty page (one empty paragraph), which has
   no layout fragment to place it by.
 

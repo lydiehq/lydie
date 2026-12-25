@@ -22,7 +22,7 @@ src/core/session.ts       the account: keychain adapter, requests, Google; sessi
 src/core/hosted-workspace.ts  a hosted workspace over its synced database, sync's words, sign-out
 src/core/hosted-body.ts   a hosted page's text: status, and the native view attached to it
 src/core/hosted-replica.ts  the relay between the page's document and the replica in the native view
-src/core/hosted-engine.ts the engine for hosted pages: the web's schema (bundled for the native view)
+src/core/hosted-engine.ts the engine for hosted pages: `@lydie/markdown/hosted-schema` (bundled for the native view)
 src/core/hosted-images.ts an image reference in a hosted page → a signed URL
 src/core/local-images.ts  the same for the notes on this phone → a file, and adding one
 src/core/page-cover.ts    a page's `cover` as a colour, a gradient or an image
@@ -107,9 +107,10 @@ plugins/                  Expo config plugins
   after 5 s anyway. Edits whose save failed stay in the page (`document-session.ts`) and come back,
   still unsaved, when their document is opened again.
 
-- Native editor (experiment, iOS, off by default): `EXPO_PUBLIC_PLUME=1` opens a page in a
-  `UITextView` driven by `@lydie/plume` instead of the WebView, when every node on it is one the view
-  draws (`plumeDraws` in `src/editor/plume-session.ts`); any other page stays in the WebView. The
+- Native editor (iOS, off by default): `EXPO_PUBLIC_PLUME=1` opens every page in a `UITextView` driven
+  by `@lydie/plume`. A page with a block the view cannot draw (`undrawnNode` in
+  `src/editor/plume-session.ts`; none in the schema today) is read-only, with a line naming the block.
+  The WebView is left for builds without the flag and for Android. The
   Swift code that edits is PlumeKit (`packages/plume/native/ios`), with no React Native in it;
   `modules/plume` wraps it and `plugins/with-plume-kit.js` adds its pod. The engine runs in
   JavaScriptCore inside the view from `modules/plume/ios/plume-engine.js`, built by
@@ -123,8 +124,12 @@ plugins/                  Expo config plugins
   that. Nothing else may call `changes`: each call moves the baseline. `flush` answers with the
   changes instead of sending `onDocument`: a page flushes as it is removed, and events from a
   native view on its way out never reach JavaScript.
+- `components/EditorFrame.tsx` is what every editor stands in, folder pages and hosted ones: the head
+  over the top of the text, subpages under its end, the toolbar and the `[[` and `/` lists. A drag on
+  the head scrolls the text: the native view finds the frame's head and foot by their `testID`s
+  (`beside`).
 - The native editor does what the WebView editor does, in its own way:
-  - A page decides once whether it opens natively (`plumeDraws` parses the whole body; on a long
+  - A page decides once whether it can be edited (`undrawnNode` parses the whole body; on a long
     page that is hundreds of milliseconds on Hermes).
   - Leaving the text, turning editing off, leaving the screen and the app's going to the background
     report the document.
@@ -140,6 +145,10 @@ plugins/                  Expo config plugins
     cells through the engine. A selection from outside a table into it takes the whole table.
   - Copy and cut put plain text and HTML on the pasteboard; paste prefers this view's own copy,
     then HTML, then plain text. Images are not pasted.
+  - Images: the view asks with `onImage` (`{ src, fresh }`), `answerImage` in
+    `src/editor/plume-native.ts` asks the resolver and calls back. An address that does not load is
+    asked for once more with `fresh: true`; failures are not remembered, and images are kept by page
+    and source, since a bare file name is another file on another page.
   - PlumeKit's own sheet: Mod-k edits a link's address.
   - Typing `[[` or `/` opens `TypeaheadList` above the toolbar: pages from the store's search, each
     with where it lives ("In <parent>" or "At the top"), or the web editor's `/` list as the
@@ -217,17 +226,21 @@ plugins/                  Expo config plugins
 
 The app's JavaScript (Hermes) holds the page's Y.Doc, its storage and the connection. The native view's
 JavaScriptCore holds a replica (`createCollabHost`, `packages/plume-yjs/AGENTS.md`). `hosted-replica.ts`
-relays base64 Yjs and awareness updates between them. `components/HostedEditor.tsx` stands in for the
-view: replace its content, keep its props.
+relays base64 Yjs and awareness updates between them. `components/HostedEditor.tsx` attaches the view
+to the page's body; `HostedPageBody.tsx` lays it out and says what state the text is in.
 
 **The script.** Two engines, since folder pages need Markdown's schema and hosted pages the web's:
-`globalThis.Plume = createHost(...)` as now, and `globalThis.PlumeHosted = createHostedEngine()` from
-`src/core/hosted-engine.ts`. A hosted view calls `PlumeHosted` for everything, `dispatch` too. Before the
-first `openYjs`, Swift sets `globalThis.crypto = { getRandomValues }`: fill the typed array's bytes in
+`modules/plume/engine.ts` sets `globalThis.Plume`, `modules/plume/hosted.ts` sets
+`globalThis.PlumeHosted`. `bun run build:plume` builds both, and `pod install` fails when either is
+missing. A view evaluates a script when it first needs it, and a hosted view calls `PlumeHosted` for
+everything, `dispatch` too. Before the first `openYjs`, Swift sets `globalThis.crypto = { getRandomValues }`: fill the typed array's bytes in
 place from `SecRandomCopyBytes` and return the same array. The engine throws without it.
 
-**Calls** (AsyncFunctions of the view, on the main queue, where the text view and the engine are). The
-relay makes them one at a time and implements `Replica` with them:
+**Calls** (AsyncFunctions on the main queue, where the text view and the engine are). The relay makes
+them one at a time through `replicaOf` (`src/editor/plume-native.ts`), which implements `Replica`.
+`yjsStateVector`, `yjsState` and `closeYjs` are functions of the module, by the key `openYjs` was given:
+as a screen goes React may have removed the view, and a call of the view then fails with the last key
+pressed still in it. The module holds the replica until `closeYjs`.
 
 | Call             | Engine function              | Argument                                                      | Answer                                            |
 | ---------------- | ---------------------------- | ------------------------------------------------------------- | ------------------------------------------------- |
@@ -241,9 +254,9 @@ relay makes them one at a time and implements `Replica` with them:
 | `closeYjs`       | `close(id)`                  | none                                                          | `YjsAnswer`                                       |
 
 `YjsAnswer` is `{ yjs: string[], awareness: string[], editable: boolean, reason: string | null, gap: boolean }`:
-those five fields of the engine's answer. The rest of the answer is the view's own update: apply it to
-the text view before answering. `closeYjs` then `openYjs` on the same view happens when editing is
-allowed or withdrawn. After `closeYjs`, or on a view that has none open, reject.
+those five fields of the engine's answer. The rest is the view's own update, applied to the text view
+before answering. `closeYjs` then `openYjs` on the same view happens when editing is
+allowed or withdrawn. Calls with none open reject.
 
 **Events.** `onYjs` with a `YjsAnswer`, for every engine call the view makes itself (`dispatch`,
 `setFocused`, commands), when `yjs` or `awareness` is not empty or `editable` or `reason` changed; send it
@@ -255,28 +268,22 @@ editing, takes no input while `editable` is false (the prop, or the last answer'
 `changes`, `document` or `onDocument`. It has no save timer, and no `tick` timer: the relay calls it every
 ten seconds.
 
-**In `HostedEditor`:** once the native view is there, `const attached = body.attach(replica)`; pass `onYjs`
-to `attached.received` and `onError` to `attached.failed`; `attached.detach()` on unmount.
-`HostedPageBody` flushes as the slide starts and the core when the app leaves the foreground. The
-status is an error after `failed` until the person presses "Try again" (`body.retry()`). `cloud/[id]`
-is a ScrollView with the page's head above and its pages below, and the text view scrolls itself: as
-in `PageEditor`, the head has to lie over the text, so this screen's layout changes with the wiring.
+**In `HostedEditor`:** `body.attach(replica)` once the native view is there, `onYjs` to
+`attached.received`, `onError` to `attached.failed`, `attached.detach()` on unmount. `HostedPageBody`
+flushes as the slide starts and the core when the app leaves the foreground. The status is an error after `failed` until the person presses "Try again" (`body.retry()`). The native view
+stays mounted whatever the status, so the title above it is never mounted again.
 
 **Images.** `useCore().hosted!.resolveImage({ documentId, src, fresh? })` answers `{ kind: "url", url }`,
-`{ kind: "missing" }` or `{ kind: "later" }`. The view asks by an event (`onImage` with `{ src, fresh }`)
-and gets the answer by a call. The URL is signed: no headers, one hour. On an HTTP error ask once more
-with `fresh: true`. `ImageStore` must not remember a failure for good, nor key hosted images by a bare
-file name, which is another file on another page.
+`{ kind: "missing" }` or `{ kind: "later" }`. The URL is signed: no
+headers, one hour. The view asks as on a folder page.
 
-**Account data.** `core.ts` calls two synchronous functions of the `Plume` module when it has them:
-`excludeFromBackup(paths: string[])` sets `URLResourceValues.isExcludedFromBackup` on the files that
-exist (op-sqlite keeps databases in `Library/`, which is backed up); `clearNetworkCaches()` runs
-`URLCache.shared.removeAllCachedResponses()` and empties `ImageStore`. Until then hosted notes are in
-device backups, and images stay cached after a sign-out. Android needs backup rules in its manifest.
+**Account data.** `core.ts` calls two synchronous functions of the `Plume` module:
+`excludeFromBackup(paths)` for the databases (op-sqlite keeps them in `Library/`, which is backed up)
+and, at sign-out, `clearNetworkCaches()`, which empties the image cache too. Android needs backup rules
+in its manifest.
 
-**Probe.** `EXPO_PUBLIC_CLOUD_PROBE=1` opens a page of its own once `HostedEditor` calls
-`probeHooks()?.attach(documentId, view)` as `PlumeEditorView` does. It checks that the text shows, typing
-reaches the server, a change through the API appears with the keyboard still up, both sides' changes
+**Probe.** `EXPO_PUBLIC_CLOUD_PROBE=1` opens a page of its own against a local core. It checks that the
+text shows, typing reaches the server, a change through the API appears with the keyboard still up, both sides' changes
 arrive after the background, and typing right before leaving is kept. At "background" in
 `Documents/cloud-probe-moment.txt` a script may send the app away and bring it back within 20 s; else
 the probe only makes the calls, and says `wasAway: false`.
@@ -296,7 +303,7 @@ was not yet written to the database.
 
 ## Not done yet
 
-The text of hosted pages (step by step: read it, then edit it live), creating an account, adding images
+Creating an account, adding images
 and files to a page, image covers in hosted workspaces, choosing a cover or an icon, making or changing
 views and properties, moving a page to another section, a page's place among its siblings, menus on
 Android.

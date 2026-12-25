@@ -1,19 +1,28 @@
 import { useNavigation } from "expo-router";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import type { ReactNode } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 
+import { EditorFrame } from "@/components/EditorFrame";
 import { FormButton } from "@/components/FormControls";
 import { HostedEditor } from "@/components/HostedEditor";
 import { bodyLine, useHostedBody } from "@/core/use-hosted-body";
+import type { EditorWebViewRef } from "@/editor";
 import { useTheme } from "@/theme";
 
-type Props = { documentId: string };
+type Props = {
+  documentId: string;
+  // The page's title and properties, above its text, and the pages in it, below.
+  head: ReactNode;
+  pages: ReactNode;
+};
 
-// The text of a hosted page. Give it the page's id as its `key`.
-export function HostedPageBody({ documentId }: Props) {
+// A hosted page with its text. Give it the page's id as its `key`.
+export function HostedPageBody({ documentId, head, pages }: Props) {
   const { body, status } = useHostedBody(documentId);
   const { colors } = useTheme();
   const navigation = useNavigation();
+  const editor = useRef<EditorWebViewRef>(null);
   const line = bodyLine(status);
   const shown = status.kind === "ready" || status.kind === "read-only";
 
@@ -29,20 +38,38 @@ export function HostedPageBody({ documentId }: Props) {
   }, [navigation, body]);
 
   return (
-    <View style={styles.body}>
-      {status.kind === "loading" ? <ActivityIndicator /> : null}
-      {line ? <Text style={[styles.line, { color: colors.secondary }]}>{line}</Text> : null}
-      {body && status.kind === "error" ? (
-        <FormButton title="Try again" onPress={() => body.retry()} />
-      ) : null}
-      {body && shown ? (
-        <HostedEditor documentId={documentId} body={body} editable={status.kind === "ready"} />
-      ) : null}
-    </View>
+    <EditorFrame
+      editor={editor}
+      head={
+        <>
+          {head}
+          {status.kind === "loading" ? <ActivityIndicator style={styles.loading} /> : null}
+          {line ? <Text style={[styles.line, { color: colors.secondary }]}>{line}</Text> : null}
+          {body && status.kind === "error" ? (
+            <View style={styles.retry}>
+              <FormButton title="Try again" onPress={() => body.retry()} />
+            </View>
+          ) : null}
+        </>
+      }
+      foot={pages}
+    >
+      {(framed) => (
+        <HostedEditor
+          key={shown ? "text" : "none"}
+          ref={editor}
+          documentId={documentId}
+          body={shown ? body : null}
+          editable={status.kind === "ready"}
+          framed={framed}
+        />
+      )}
+    </EditorFrame>
   );
 }
 
 const styles = StyleSheet.create({
-  body: { paddingVertical: 12, gap: 12 },
-  line: { fontSize: 15, lineHeight: 21, paddingHorizontal: 20 },
+  loading: { paddingVertical: 12 },
+  line: { fontSize: 15, lineHeight: 21, paddingHorizontal: 20, paddingBottom: 12 },
+  retry: { paddingBottom: 12 },
 });

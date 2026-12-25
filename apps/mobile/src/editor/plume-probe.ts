@@ -10,10 +10,11 @@ import type { useRouter } from "expo-router";
 
 import type { Core } from "@/core/core";
 import { createPage, renamePage, saveBody } from "@/core/pages";
+import { cloud } from "@/core/session-native";
 
 import type { EditorFormatState } from "./index";
 import type { ProbeHooks, ProbeRow, ProbeView } from "./plume-probe-hooks";
-import { plumeDraws } from "./plume-session";
+import { undrawnNode } from "./plume-session";
 
 const START = [
   "Intro paragraph.",
@@ -61,6 +62,10 @@ const EDITED = [
   "",
 ].join("\n");
 
+// One dot, as a file inside its address.
+const DOT =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
 type Router = ReturnType<typeof useRouter>;
 
 export async function runProbe(
@@ -68,6 +73,12 @@ export async function runProbe(
   router: Router,
   mode: "full" | "speed" = "full",
 ): Promise<void> {
+  // It makes and edits pages: never where they could reach an account.
+  if (core.hosted || (cloud && cloud.session.state.get().status !== "signed-out")) {
+    write("plume-probe.json", JSON.stringify({ passed: false, steps: [], refused: true }));
+    console.warn("plume probe: refused, there is an account on this phone");
+    return;
+  }
   if (mode === "speed") return runSpeed(core, router);
   const steps: { name: string; ok: boolean; detail: string }[] = [];
   const check = (name: string, ok: boolean, detail: unknown = "") =>
@@ -408,6 +419,26 @@ export async function runProbe(
     await native().probe([{ op: "backspace" }]);
     router.back();
     await pause(800);
+
+    const pictured = createPage(core);
+    view = null;
+    docId = pictured.id;
+    await pictured.created;
+    await saveBody(core, pictured.id, `![dot](${DOT})\n\n![gone](no-such-file.png)\n`);
+    router.push({ pathname: "/d/[id]", params: { id: pictured.id } });
+    await until(() => view !== null, 10_000, "the page with images did not open");
+    let images: string[] = [];
+    for (let tries = 0; tries < 20 && !images.includes("loaded"); tries++) {
+      await pause(200);
+      ({ images } = await native().probe([]));
+    }
+    check(
+      "an image loads where JavaScript says, and one that is nowhere shows as failed",
+      images.join() === "loaded,failed",
+      images,
+    );
+    router.back();
+    await pause(800);
     docId = page;
     check(
       "leaving the page saves what was typed last",
@@ -495,8 +526,7 @@ async function runSpeed(core: Core, router: Router): Promise<void> {
   const tree = time("JSONParseMs (Hermes)", () => JSON.parse(json) as Record<string, unknown>);
   time("nodeFromJSONMs (Hermes)", () => schema.nodeFromJSON(tree));
   time("parseAgainMs (Hermes, warm)", () => parse(markdown));
-  time("plumeDrawsMs (Hermes, parses)", () => plumeDraws(markdown));
-  time("plumeDrawsAgainMs (Hermes, cached)", () => plumeDraws(markdown));
+  time("undrawnNodeMs (Hermes, cached parse)", () => undrawnNode(markdown));
   const edited = JSON.parse(json) as { content: { content?: { text?: string }[] }[] };
   const middle = edited.content[Math.floor(edited.content.length / 2)]!;
   if (middle.content?.[0]?.text) middle.content[0].text += "x";

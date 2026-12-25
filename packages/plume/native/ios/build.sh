@@ -25,8 +25,13 @@ rm -rf build && mkdir -p "$APP"
 for tables in grid object; do
   bun build ../../../../apps/mobile/modules/plume/engine.ts --outfile "$APP/lydie-$tables.js" --format iife \
     --target browser --minify --define "PLUME_TABLES=\"$tables\"" >/dev/null
+  bun build hosted.ts --outfile "$APP/hosted-$tables.js" --format iife \
+    --target browser --minify --define "PLUME_TABLES=\"$tables\"" >/dev/null
 done
 cp "$APP/lydie-${PLUME_TABLES:-grid}.js" "$APP/lydie.js"
+# The phone app's engine for hosted pages, whose replicas the self-test has edit one page.
+bun build ../../../../apps/mobile/modules/plume/hosted.ts --outfile "$APP/shared.js" --format iife \
+  --target browser --minify >/dev/null
 mkdir -p "$APP/conformance"
 cp ../../conformance/*.json "$APP/conformance/"
 # The pod's deployment target, so nothing newer slips into PlumeKit.

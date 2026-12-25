@@ -11,6 +11,8 @@ final class KeyboardTests: XCTestCase {
         var engine: Int?
         var mismatch: String?
         var blocks: [String]?
+        var scrolled: Int?
+        var presses: Int?
     }
 
     private var app = XCUIApplication(bundleIdentifier: "co.lydie.plume.proof")
@@ -104,6 +106,32 @@ final class KeyboardTests: XCTestCase {
             XCTAssertEqual(now.caret, 6, mode)
             XCTAssertEqual(now.engine, 6, mode)
         }
+    }
+
+    // The page's head lies beside the text view, not in it: a drag on it scrolls the text all the same,
+    // and lets go of what it started on.
+    func testADragOnTheHeadScrollsTheText() {
+        app.terminate()
+        app.launchArguments = ["-keyboard", "head"]
+        app.launch()
+        let property = app.buttons["Property"]
+        XCTAssertTrue(property.waitForExistence(timeout: 10))
+        property.tap()
+        XCTAssertEqual(settled().presses, 1, "a tap on the head still presses")
+        let at = property.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        // Short enough to end on the button it began on.
+        at.press(forDuration: 0.05, thenDragTo: at.withOffset(CGVector(dx: 0, dy: -30)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        let short = settled()
+        XCTAssertGreaterThan(short.scrolled ?? 0, 5)
+        XCTAssertEqual(short.presses, 1, "the drag let go of the button")
+        let bar = app.buttons["Bar"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        bar.press(forDuration: 0.05, thenDragTo: bar.withOffset(CGVector(dx: 0, dy: -100)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        XCTAssertEqual(settled().scrolled, short.scrolled, "a drag on the bar is not the text's")
+        let text = app.textViews.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        text.press(forDuration: 0.05, thenDragTo: text.withOffset(CGVector(dx: 0, dy: -120)), withVelocity: .fast, thenHoldForDuration: 0)
+        let far = settled()
+        XCTAssertGreaterThan(far.scrolled ?? 0, (short.scrolled ?? 0) + 50, "a drag on the text scrolls as before")
+        print("KEYBOARD head \(short.scrolled ?? -1) \(short.presses ?? -1) far \(far.scrolled ?? -1)")
     }
 
     // Input rules see what smart punctuation left.
