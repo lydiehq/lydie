@@ -30,7 +30,9 @@
       "extends": "base",
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_PLUME": "1"
+        "EXPO_PUBLIC_PLUME": "1",
+        "EXPO_PUBLIC_LYDIE_API_URL": "https://api.lydie.co",
+        "EXPO_PUBLIC_LYDIE_WEB_URL": "https://app.lydie.co"
       }
     }
   }
