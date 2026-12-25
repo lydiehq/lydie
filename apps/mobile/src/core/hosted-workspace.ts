@@ -36,7 +36,7 @@ export type HostedWorkspace = {
   search(query: string, limit: number): Promise<SearchHit[]>;
   // The text of a page. Close it when its screen goes.
   openBody(documentId: string): HostedBody;
-  resolveImage(request: ImageRequest): Promise<ImageAnswer>;
+  resolveImage: (request: ImageRequest) => Promise<ImageAnswer>;
   // What was written here on pages that are gone from this phone and never reached the server.
   // Kept until `discardText`; a page that comes back takes it up again.
   keptTexts(): Promise<KeptText[]>;
@@ -166,6 +166,19 @@ export async function openHostedWorkspace(options: {
       await parts.close();
     },
   };
+}
+
+// The app is leaving the foreground. Storing what was typed comes first; `mark` keeps the account's
+// files out of backups and may fail.
+export async function leaveForeground(
+  hosted: Pick<HostedWorkspace, "pause">,
+  mark: () => void,
+): Promise<void> {
+  try {
+    await hosted.pause();
+  } finally {
+    mark();
+  }
 }
 
 const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;

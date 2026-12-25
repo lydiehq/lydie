@@ -7,7 +7,7 @@ import { PageMark } from "@/components/PageMark";
 import { PageMenu } from "@/components/PageMenu";
 import type { ExtraAction } from "@/components/PageMenu";
 import { rowValues } from "@/core/collection-row";
-import type { Names } from "@/core/collection-row";
+import type { Names, RowValue } from "@/core/collection-row";
 import type { PageKind } from "@/core/page-kind";
 import { useTheme } from "@/theme";
 
@@ -34,6 +34,7 @@ export const CollectionRow = memo(function CollectionRow({ row, menu, regroup, .
     <PageMenu
       page={row}
       kind={menu}
+      label={spokenRow(row, rowValues(rest.properties, row, rest.names))}
       extra={regroup && onRegroup ? { ...regroup, onPress: onRegroup } : undefined}
     >
       {(onHold) => (
@@ -51,6 +52,9 @@ export const CollectionRow = memo(function CollectionRow({ row, menu, regroup, .
   );
 });
 
+const spokenRow = (row: ViewRow, values: readonly RowValue[]) =>
+  [row.title, ...values.map((value) => value.text)].join(", ");
+
 type RowProps = Omit<Props, "row" | "menu" | "regroup"> & {
   row: ViewRow;
   onLongPress?: () => void;
@@ -62,7 +66,7 @@ function Row({ row, properties, names, height, onPrepare, onOpen, onLongPress }:
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[row.title, ...values.map((value) => value.text)].join(", ")}
+      accessibilityLabel={spokenRow(row, values)}
       onPressIn={() => onPrepare(row.id)}
       onPress={() => onOpen(row.id)}
       onLongPress={onLongPress}

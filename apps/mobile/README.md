@@ -37,7 +37,8 @@ EXPO_PUBLIC_LYDIE_API_URL=http://localhost:4100 bun run dev   # a hosted core on
 (`http://localhost:3000`). The API does not tell it, so without the setting a page's menu has no
 "Copy link".
 
-The simulator reaches `localhost`. A phone needs the computer's address on the network, also in the
+An http address works only in a development build (or with the cloud probe on), and only on a local
+network. The simulator reaches `localhost`. A phone needs the computer's address on the network, also in the
 sync and collaboration addresses the core hands out.
 
 ## The editor's page

@@ -87,8 +87,8 @@ export type CoreState =
   | { kind: "failed"; hosted: boolean; error: unknown };
 
 export type CoreHost = {
-  getSnapshot(): CoreState;
-  subscribe(listener: () => void): () => void;
+  getSnapshot: () => CoreState;
+  subscribe: (listener: () => void) => () => void;
   // Leaves the workspace that is open and opens another; the last one asked for wins. Resolves
   // when nothing is moving any more.
   open(scope: WindowScope): Promise<void>;

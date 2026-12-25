@@ -10,9 +10,10 @@ import { isSheet } from "@lydie/contract";
 import type { ViewParams } from "@lydie/contract/collection";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
+import { useHeaderHeight } from "expo-router/react-navigation";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { FlatList, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { FlatList, Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { CollectionRow } from "@/components/collection/CollectionRow";
 import { GroupHeader } from "@/components/collection/GroupHeader";
@@ -45,6 +46,9 @@ export function CollectionBoard({ definition, view, head, search, readOnly, onAd
   const { width, fontScale } = useWindowDimensions();
   const { colors } = useTheme();
   const router = useRouter();
+  // On iOS the screen goes under the bar, and only one scroll view could be inset for it by itself.
+  const header = useHeaderHeight();
+  const top = Platform.OS === "ios" ? header : 0;
   const names = useNames();
   const [column, setColumn] = useState(0);
   const params = listParams(definition, view, useAsking(), search);
@@ -74,7 +78,7 @@ export function CollectionBoard({ definition, view, head, search, readOnly, onAd
   });
 
   return (
-    <View style={styles.board}>
+    <View style={[styles.board, { paddingTop: top }]}>
       {head}
       <FlatList
         horizontal
@@ -196,7 +200,7 @@ function Column({
       )}
       ListEmptyComponent={
         isLoading ? null : (
-          <Text style={[styles.empty, { color: colors.tertiary }]}>No pages here</Text>
+          <Text style={[styles.empty, { color: colors.secondary }]}>No pages here</Text>
         )
       }
     />

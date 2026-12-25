@@ -63,7 +63,7 @@ export type RelayState =
   // The replica holds the page. `unsupported`: it is read-only for what it cannot show.
   | { kind: "open"; unsupported: string | null }
   | { kind: "opening" }
-  // The native side failed. What it handed over is in the app's document.
+  // The native side failed. What its replica still held is fetched once more (`flush` waits for it).
   | { kind: "failed"; message: string }
   | { kind: "closed" };
 
@@ -101,7 +101,9 @@ export function createRelay(options: RelayOptions): Relay {
   let pull = false;
   let tick = false;
   let working: Promise<void> | null = null;
-  let flushed: (() => void)[] = [];
+  const flushed: (() => void)[] = [];
+  // Letting go of the replica, once the relay is over.
+  let ending: Promise<void> | null = null;
 
   // The replica's own client, as the others see this person.
   const mine = new Set<number>();
@@ -130,7 +132,7 @@ export function createRelay(options: RelayOptions): Relay {
       // One before it was lost.
       if (answer.yjs.length > 0 && incomplete()) pull = true;
     }
-    for (const update of answer.awareness) {
+    for (const update of isOver() ? [] : answer.awareness) {
       applyAwarenessUpdate(awareness, fromBase64(update), FROM_REPLICA);
     }
     if (answer.gap && filledAt !== version) difference = true;
@@ -164,6 +166,7 @@ export function createRelay(options: RelayOptions): Relay {
     writable = editable;
     const answer = await replica.open({ state: page, user, editable });
     opened = true;
+    if (isOver()) return;
     set({ kind: "open", unsupported: check?.ok === false ? check.reason : answer.reason });
     took(answer);
     for (const client of awareness.getStates().keys()) {
@@ -175,6 +178,12 @@ export function createRelay(options: RelayOptions): Relay {
     if (reopen || wanted !== openedFor) {
       reopen = false;
       await openReplica();
+    } else if (pull || flushed.length > 0) {
+      // Before what others wrote: that goes through the view, which may be on its way out.
+      pull = false;
+      const waiting = flushed.length;
+      await takeMissing();
+      for (const done of flushed.splice(0, waiting)) done();
     } else if (difference) {
       difference = false;
       updates.length = 0;
@@ -183,15 +192,6 @@ export function createRelay(options: RelayOptions): Relay {
       took(await replica.applyUpdates([toBase64(Y.encodeStateAsUpdate(ydoc, vector))]));
     } else if (updates.length > 0) {
       took(await replica.applyUpdates(updates.splice(0).map(toBase64)));
-    } else if (pull || flushed.length > 0) {
-      pull = false;
-      const waiting = flushed;
-      flushed = [];
-      try {
-        await takeMissing();
-      } finally {
-        for (const done of waiting) done();
-      }
     } else if (presence.size > 0) {
       const clients = [...presence].filter((client) => awareness.meta.has(client));
       presence.clear();
@@ -216,18 +216,30 @@ export function createRelay(options: RelayOptions): Relay {
       });
   }
 
-  function stop() {
+  function end(over: RelayState & { kind: "failed" | "closed" }) {
+    state = over;
     ydoc.off("update", onUpdate);
     awareness.off("update", onAwareness);
     clearInterval(timer);
-    for (const done of flushed.splice(0)) done();
     if (mine.size > 0) removeAwarenessStates(awareness, [...mine], FROM_REPLICA);
+    ending = letGo(over.kind === "failed").finally(() => {
+      for (const done of flushed.splice(0)) done();
+    });
+  }
+
+  // The replica outlives its view, and stays in memory until it is closed.
+  async function letGo(failed: boolean) {
+    const settled = working ?? Promise.resolve();
+    if (failed) await within(LEAVE_MS, settled.then(takeMissing)).catch(() => {});
+    const last = settled.then(() => replica.close());
+    const answer = await within(LEAVE_MS, last).catch(() => undefined);
+    if (answer && writable) for (const update of answer.yjs) take(fromBase64(update));
   }
 
   function fail(message: string) {
     if (isOver()) return;
-    stop();
-    set({ kind: "failed", message });
+    end({ kind: "failed", message });
+    options.onChange();
   }
 
   function onUpdate(update: Uint8Array, origin: unknown) {
@@ -278,7 +290,7 @@ export function createRelay(options: RelayOptions): Relay {
       removeAwarenessStates(awareness, [...mine], "lydie.announce");
     },
     flush() {
-      if (isOver()) return Promise.resolve();
+      if (ending) return ending;
       return new Promise((resolve) => {
         flushed.push(resolve);
         work();
@@ -286,21 +298,8 @@ export function createRelay(options: RelayOptions): Relay {
     },
     async close() {
       await within(LEAVE_MS, this.flush());
-      if (isOver()) return;
-      stop();
-      state = { kind: "closed" };
-      if (!opened) return;
-      await within(
-        LEAVE_MS,
-        (working ?? Promise.resolve()).then(() => replica.close()),
-      ).then(
-        (answer) => {
-          if (answer && writable) {
-            for (const update of answer.yjs) take(fromBase64(update));
-          }
-        },
-        () => {},
-      );
+      if (!ending) end({ kind: "closed" });
+      await ending;
     },
   };
 }

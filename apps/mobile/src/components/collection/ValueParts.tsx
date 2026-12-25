@@ -1,25 +1,33 @@
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import type { RowValue } from "@/core/collection-row";
 import { useTheme } from "@/theme";
 
-type Props = { parts: readonly RowValue[]; size?: number };
+type Props = {
+  parts: readonly RowValue[];
+  size?: number;
+  // On as many lines as they need. Otherwise one, without the values that do not fit whole.
+  wrap?: boolean;
+};
 
-// Values in one line, options as chips: what does not fit is cut at the edge.
-export function ValueParts({ parts, size = 13 }: Props) {
+export function ValueParts({ parts, size = 13, wrap = false }: Props) {
   const { colors, options } = useTheme();
+  const { fontScale } = useWindowDimensions();
   const text = { fontSize: size, lineHeight: size + 5 };
+  // They wrap here too: what goes to a second line is outside the height.
+  const line = { height: Math.ceil(text.lineHeight * fontScale) + 2 * CHIP_PADDING };
   return (
-    <View style={styles.parts}>
+    <View style={[styles.parts, wrap ? styles.lines : line]}>
       {parts.map(({ key, text: words, color }) => (
         <Text
           key={key}
           numberOfLines={1}
           style={[
             text,
+            styles.part,
             color
               ? [styles.chip, { backgroundColor: options[color].fill, color: options[color].text }]
-              : [styles.plain, { color: colors.secondary }],
+              : [!wrap && styles.plain, { color: colors.secondary }],
           ]}
         >
           {words}
@@ -29,8 +37,25 @@ export function ValueParts({ parts, size = 13 }: Props) {
   );
 }
 
+const CHIP_PADDING = 1;
+
 const styles = StyleSheet.create({
-  parts: { flexDirection: "row", alignItems: "center", gap: 8, overflow: "hidden" },
-  plain: { flexShrink: 0, maxWidth: 220 },
-  chip: { paddingHorizontal: 7, paddingVertical: 1, borderRadius: 5, overflow: "hidden" },
+  parts: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    alignContent: "flex-start",
+    columnGap: 8,
+    rowGap: 6,
+    overflow: "hidden",
+  },
+  lines: { flexShrink: 1, paddingVertical: 4 },
+  part: { maxWidth: "100%" },
+  plain: { maxWidth: 220 },
+  chip: {
+    paddingHorizontal: 7,
+    paddingVertical: CHIP_PADDING,
+    borderRadius: 5,
+    overflow: "hidden",
+  },
 });

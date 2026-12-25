@@ -7,6 +7,9 @@ import { useTheme } from "@/theme";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+// The days' cells do not grow with the text.
+const MOST_SCALE = 1.4;
+
 type Props = {
   // The days picked, first and last (the same for one day); null for none.
   from: string | null;
@@ -48,7 +51,11 @@ export function MonthGrid({ from, to, today, onPick }: Props) {
       </View>
       <View style={styles.grid}>
         {WEEKDAYS.map((day) => (
-          <Text key={day} style={[styles.weekday, { color: colors.tertiary }]}>
+          <Text
+            key={day}
+            maxFontSizeMultiplier={MOST_SCALE}
+            style={[styles.weekday, { color: colors.secondary }]}
+          >
             {day}
           </Text>
         ))}
@@ -72,6 +79,7 @@ export function MonthGrid({ from, to, today, onPick }: Props) {
                 ]}
               >
                 <Text
+                  maxFontSizeMultiplier={MOST_SCALE}
                   style={[
                     styles.number,
                     {

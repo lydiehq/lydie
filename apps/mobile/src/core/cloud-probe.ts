@@ -273,9 +273,89 @@ async function probeEditor(
     router.back();
     const left = await settles(async () => (await markdown()).includes("after the background!"));
     check("leaving the page right after typing loses nothing", left, await markdown());
+    await probeEarlyTyping(core, router, api, check);
     check("the native editor reported no errors", errors.length === 0, errors);
   } finally {
     delete (globalThis as { __plumeProbe?: unknown }).__plumeProbe;
+    await api.request("DELETE", `/v1/documents/${id}`).catch(() => {});
+  }
+}
+
+// Keys pressed from the moment a long page's view is there: none may be taken before the page is open,
+// and those pressed at once after that must be kept.
+async function probeEarlyTyping(
+  core: Core,
+  router: ReturnType<typeof useRouter>,
+  api: ApiClient,
+  check: (name: string, ok: boolean, detail?: unknown) => void,
+) {
+  const lines = Array.from({ length: 1500 }, (_, n) => `Line ${n} of a long page`);
+  const { id } = await api.post<{ id: string }>("/v1/documents", {
+    workspaceId: core.workspaceId,
+    parentId: null,
+    teamspaceId: null,
+    title: "Cloud probe, long",
+    markdown: `${lines.join("\n\n")}\n`,
+  });
+  const hooks = (globalThis as { __plumeProbe?: Partial<ProbeHooks> }).__plumeProbe!;
+  const early: { blocks: number; focused: boolean; mismatch: string | null }[] = [];
+  let pressing: Promise<unknown> = Promise.resolve();
+  let opened: ProbeView | null = null;
+  hooks.mounted = (documentId, view) => {
+    if (documentId !== id) return;
+    pressing = view
+      .probe([{ op: "focus" }, { op: "press", text: "early\n" }, { op: "backspace" }])
+      .then(({ texts, focused, mismatch }) =>
+        early.push({ blocks: texts.length, focused, mismatch }),
+      );
+  };
+  hooks.attach = (documentId, view) => {
+    if (documentId === id) opened = view;
+  };
+  const markdown = () =>
+    api
+      .get<{ body: { markdown: string } | null }>(`/v1/documents/${id}?includeBody=true`)
+      .then(({ body }) => body?.markdown ?? "");
+  try {
+    await until(
+      async () => (await titleHere(core, id)) !== undefined,
+      15_000,
+      () => "the long page did not sync down",
+    );
+    router.push({ pathname: "/cloud/[id]", params: { id } });
+    await until(
+      () => opened !== null,
+      30_000,
+      () => "the long page did not open",
+    );
+    const view: ProbeView = opened!;
+    const typed = await view.probe([
+      { op: "focus" },
+      { op: "caret", text: "Line 0 of a long page", at: "end" },
+      { op: "press", text: ", at once" },
+    ]);
+    await pressing;
+    check(
+      "keys pressed before a hosted page is open do nothing",
+      early.length > 0 &&
+        early.every((seen) => seen.blocks === 0 && !seen.focused && seen.mismatch === null),
+      early,
+    );
+    const wanted = [`${lines[0]}, at once`, ...lines.slice(1)].join("\n\n");
+    let server = "";
+    await until(
+      async () => (server = await markdown()).trim() === wanted,
+      30_000,
+      () => "",
+    ).catch(() => {});
+    check(
+      "what is typed as a long page opens reaches the server, and nothing else changes",
+      server.trim() === wanted && typed.focused && typed.mismatch === null,
+      { start: server.slice(0, 80), focused: typed.focused, mismatch: typed.mismatch },
+    );
+    router.back();
+  } finally {
+    delete hooks.mounted;
     await api.request("DELETE", `/v1/documents/${id}`).catch(() => {});
   }
 }

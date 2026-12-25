@@ -178,6 +178,22 @@ test("the probe's address check takes this computer and the local network only",
   expect(local.filter((address) => !isLocalAddress(address))).toEqual([]);
   expect(others.filter(isLocalAddress)).toEqual([]);
   // Without TLS an account is for those only.
-  expect(others.filter((address) => cloudUrl(address))).toEqual(["https://api.example.com"]);
-  expect(local.filter((address) => !cloudUrl(address))).toEqual([]);
+  expect(others.filter((address) => cloudUrl(address, true))).toEqual(["https://api.example.com"]);
+  expect(local.filter((address) => !cloudUrl(address, true))).toEqual([]);
+});
+
+test("a release build takes an https address only, unless it runs the probe", () => {
+  // As in a release build, there is no `__DEV__` here.
+  const probe = process.env.EXPO_PUBLIC_CLOUD_PROBE;
+  try {
+    delete process.env.EXPO_PUBLIC_CLOUD_PROBE;
+    expect(cloudUrl("http://localhost:4100")).toBeNull();
+    expect(cloudUrl("http://192.168.1.20:4100")).toBeNull();
+    expect(cloudUrl("https://api.example.com/")).toBe("https://api.example.com");
+    process.env.EXPO_PUBLIC_CLOUD_PROBE = "1";
+    expect(cloudUrl("http://localhost:4100")).toBe("http://localhost:4100");
+  } finally {
+    if (probe === undefined) delete process.env.EXPO_PUBLIC_CLOUD_PROBE;
+    else process.env.EXPO_PUBLIC_CLOUD_PROBE = probe;
+  }
 });

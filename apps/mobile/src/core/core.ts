@@ -10,7 +10,13 @@ import { Alert, AppState } from "react-native";
 
 import { assembleCore, createCoreHost } from "./core-host";
 import type { Core } from "./core-host";
-import { forgetSignedOut, openHostedWorkspace, removeOrphans, signOut } from "./hosted-workspace";
+import {
+  forgetSignedOut,
+  leaveForeground,
+  openHostedWorkspace,
+  removeOrphans,
+  signOut,
+} from "./hosted-workspace";
 import type { AccountCopies } from "./hosted-workspace";
 import { createLocalImages } from "./local-images";
 import { createImageFiles } from "./local-images-native";
@@ -46,9 +52,14 @@ type AccountNative = {
 const native = requireOptionalNativeModule<AccountNative>("Plume");
 
 function keepOutOfBackups(userId: string) {
-  const path = databasePath(userId);
-  // SQLite makes the last two again when it opens, without the mark.
-  if (path) native?.excludeFromBackup?.([path, `${path}-wal`, `${path}-shm`]);
+  try {
+    const path = databasePath(userId);
+    // SQLite makes the last two again when it opens, without the mark.
+    if (path) native?.excludeFromBackup?.([path, `${path}-wal`, `${path}-shm`]);
+  } catch (error) {
+    // Tried again each time the app leaves the foreground.
+    console.warn("Keeping notes out of backups", error);
+  }
 }
 
 const copies: AccountCopies = {
@@ -108,8 +119,9 @@ async function openHosted(workspaceId: string): Promise<Core> {
   const foreground = AppState.addEventListener("change", (state) => {
     if (state === "active") hosted.resume();
     else {
-      keepOutOfBackups(userId);
-      hosted.pause().catch((error: unknown) => console.warn("Storing pages", error));
+      leaveForeground(hosted, () => keepOutOfBackups(userId)).catch((error: unknown) =>
+        console.warn("Storing pages", error),
+      );
     }
   });
   // The pages on the phone show without waiting for the network.

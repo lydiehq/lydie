@@ -30,7 +30,7 @@ export type NewImage = {
 };
 
 export type LocalImages = {
-  resolve(request: Pick<ImageRequest, "documentId" | "src">): Promise<ImageAnswer>;
+  resolve: (request: Pick<ImageRequest, "documentId" | "src">) => Promise<ImageAnswer>;
   // Returns the Markdown that shows the image.
   add(image: NewImage): Promise<string>;
 };

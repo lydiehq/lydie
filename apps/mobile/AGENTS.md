@@ -201,6 +201,10 @@ plugins/                  Expo config plugins
 - The row opens its page itself, as before; `Link` is there for the menu alone. It hands the row a
   `style` that would break a pressed style, so its child is a component that ignores it.
 - The actions are native views and wait for live queries: a row has only "Open" until it is pressed.
+- `Link`'s view has no size and iOS leaves what is in it out of the accessibility tree, so `PageMenu`
+  puts a view around it that is the row to VoiceOver: its label, a button, and the menu's actions as
+  custom actions (from the start while a screen reader is on, else from the first press). What a row
+  has inside, as the arrow, must be an action there: an accessible view hides its children on iOS.
 - No preview: it would render the whole page, editor included.
 - Duplicate is `database.duplicateRows`, so only for rows, and not for a hosted page: its text is not
   in this database and the copy would lack it. A move checks access here first (`moveRefusal`); that

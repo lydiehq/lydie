@@ -36,7 +36,7 @@ export function SearchResults({ text, onPrepare, onOpen }: Props) {
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
       renderItem={({ item }) => (
-        <PageMenu page={item}>
+        <PageMenu page={item} label={[item.title, plainSnippet(item.snippet)].join(", ")}>
           {(onHold) => (
             <Hit
               hit={item}
@@ -84,10 +84,13 @@ function Hit({ hit, onPrepare, onOpen }: HitProps) {
   );
 }
 
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+const plainSnippet = (text: string) => oneLine(text.replace(/<\/?mark>/g, ""));
+
 // The store marks what matched with <mark></mark>.
 function Snippet({ text }: { text: string }) {
   const { colors } = useTheme();
-  const plain = text.replace(/\s+/g, " ").trim();
+  const plain = oneLine(text);
   if (!plain) return null;
   return (
     <Text numberOfLines={2} style={[styles.snippet, { color: colors.secondary }]}>

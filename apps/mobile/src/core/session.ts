@@ -17,16 +17,25 @@ import type {
 } from "@lydie/sync";
 
 // The hosted API this build talks to. There is no default: without the setting there is no
-// account, and nothing leaves the phone. Without TLS only on a local network, for development.
-export function cloudUrl(setting: string | undefined): string | null {
+// account, and nothing leaves the phone. Without TLS only on a local network, and only in a
+// development build or one that runs the probe.
+export function cloudUrl(
+  setting: string | undefined,
+  allowLocal: boolean = isDevelopment(),
+): string | null {
   try {
     const url = new URL(setting?.trim() ?? "");
     const address = url.toString().replace(/\/+$/, "");
     if (url.protocol === "https:") return address;
-    return url.protocol === "http:" && isLocalAddress(address) ? address : null;
+    return allowLocal && url.protocol === "http:" && isLocalAddress(address) ? address : null;
   } catch {
     return null;
   }
+}
+
+function isDevelopment(): boolean {
+  const { __DEV__: dev } = globalThis as { __DEV__?: boolean };
+  return dev === true || process.env.EXPO_PUBLIC_CLOUD_PROBE === "1";
 }
 
 // This computer, or an address only a local network has.

@@ -3,7 +3,15 @@ import { buttonLabel, isEditableType, rowValue } from "@lydie/contract/collectio
 import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { useEffect, useState } from "react";
-import { Linking, Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import {
+  Linking,
+  Pressable,
+  StyleSheet,
+  Switch,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 
 import { alertFailure } from "@/components/alert-failure";
 import { ValueParts } from "@/components/collection/ValueParts";
@@ -15,6 +23,8 @@ import { useCore } from "@/core/react";
 import { useTheme } from "@/theme";
 
 const INLINE = new Set<DatabaseProperty["type"]>(["text", "number", "url", "email", "phone"]);
+
+const NAME_WIDTH = 112;
 
 type Props = {
   property: DatabaseProperty;
@@ -29,6 +39,7 @@ export function PropertyRow({ property, row, names, readOnly, height }: Props) {
   const core = useCore();
   const router = useRouter();
   const { colors } = useTheme();
+  const { fontScale } = useWindowDimensions();
   const { type, name } = property;
   const value = rowValue(property, row);
   const parts = valueParts(property, row, names);
@@ -45,9 +56,9 @@ export function PropertyRow({ property, row, names, readOnly, height }: Props) {
 
   const plain =
     parts.length > 0 ? (
-      <ValueParts parts={parts} size={15} />
+      <ValueParts parts={parts} size={15} wrap />
     ) : (
-      <Text style={[styles.value, { color: colors.tertiary }]}>Empty</Text>
+      <Text style={[styles.value, { color: colors.secondary }]}>Empty</Text>
     );
   let content = plain;
   if (type === "checkbox") {
@@ -86,7 +97,13 @@ export function PropertyRow({ property, row, names, readOnly, height }: Props) {
   const address = addressOf(type, value);
   return (
     <View style={[styles.row, { minHeight: height }]}>
-      <Text numberOfLines={1} style={[styles.name, { color: colors.secondary }]}>
+      <Text
+        numberOfLines={1}
+        style={[
+          styles.name,
+          { width: NAME_WIDTH * Math.min(fontScale, 1.4), color: colors.secondary },
+        ]}
+      >
         {name}
       </Text>
       {content}
@@ -188,7 +205,7 @@ function ButtonValue({ property, rowId, readOnly }: ButtonProps) {
 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
-  name: { width: 112, fontSize: 15, lineHeight: 20 },
+  name: { fontSize: 15, lineHeight: 20 },
   value: { fontSize: 15, lineHeight: 20 },
   press: { flex: 1, justifyContent: "center", alignItems: "flex-start", overflow: "hidden" },
   button: {

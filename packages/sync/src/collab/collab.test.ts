@@ -282,6 +282,23 @@ describe("collab provider", () => {
     expect(doc.state.get().level).toBe("comment");
   });
 
+  test("changes made just before access is lowered stay unsent, and are sent if it comes back", async () => {
+    const s = await server();
+    const doc = client(s, "bob").open("doc-lowered");
+    await doc.whenSynced();
+    doc.ydoc.getText("body").insert(0, "sent");
+    await waitFor(() => !doc.state.get().unsent);
+    s.setAccess("bob", "doc-lowered", "view");
+    s.recheck();
+    // Before the message that says so is here.
+    doc.ydoc.getText("body").insert(4, ", too late");
+    await waitFor(() => doc.state.get().readOnly);
+    // A pause, since the point is that no acknowledgement comes.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(doc.state.get()).toMatchObject({ readOnly: true, unsent: true });
+    expect(await s.text("doc-lowered")).toBe("sent");
+  });
+
   test("revoked access (4403) makes the document unavailable and forgets the local copy", async () => {
     const s = await server();
     const persistence = createMemoryYjsPersistence();

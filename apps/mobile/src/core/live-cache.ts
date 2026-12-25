@@ -23,7 +23,7 @@ export type LiveCache = {
   close(): void;
 };
 
-type Held = { live: LiveQuery<unknown>; entry: LiveEntry<unknown>; release(): void };
+type Held = { live: LiveQuery<unknown>; entry: LiveEntry<unknown>; release: () => void };
 
 export function createLiveCache(
   store: Pick<Store, "live" | "liveView">,

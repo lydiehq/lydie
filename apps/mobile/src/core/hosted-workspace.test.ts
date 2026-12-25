@@ -8,7 +8,7 @@ import { assembleCore, createCoreHost } from "./core-host";
 import type { Core } from "./core-host";
 import { createPhone } from "./hosted-test-utils";
 import type { Phone } from "./hosted-test-utils";
-import { removeOrphans, signOut, UnsentChangesError } from "./hosted-workspace";
+import { leaveForeground, removeOrphans, signOut, UnsentChangesError } from "./hosted-workspace";
 import { openLocalWorkspace } from "./local-workspace";
 import { createPage, saveBody } from "./pages";
 
@@ -98,6 +98,23 @@ test("a database that came with a restored backup goes when nobody is signed in,
   await restored.load();
   await removeOrphans({ session: restored, copies });
   expect(await copies.list()).toEqual(["u1"]);
+});
+
+test("leaving the foreground stores what was typed before the files are marked, whatever the marking does", async () => {
+  const log: string[] = [];
+  const hosted = {
+    async pause() {
+      log.push("pause");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      log.push("stored");
+    },
+  };
+  const left = leaveForeground(hosted, () => {
+    log.push("mark");
+    throw new Error("no such file");
+  });
+  expect(await refusal(left)).toBe("no such file");
+  expect(log).toEqual(["pause", "stored", "mark"]);
 });
 
 test("moving between workspaces closes the one left before the next opens, and the last asked for wins", async () => {

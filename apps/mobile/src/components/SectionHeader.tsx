@@ -56,7 +56,7 @@ export const SectionHeader = memo(function SectionHeader({ section, onToggle, on
 
 export function EmptySection() {
   const { colors } = useTheme();
-  return <Text style={[styles.empty, { color: colors.tertiary }]}>No pages yet</Text>;
+  return <Text style={[styles.empty, { color: colors.secondary }]}>No pages yet</Text>;
 }
 
 const styles = StyleSheet.create({

@@ -11,7 +11,7 @@ import type { TrashEntry } from "@/core/trash";
 import { useTheme } from "@/theme";
 
 // The hosted service empties its trash on its own; the notes on this phone stay until deleted.
-const RETENTION_NOTICE = "Pages in the trash are deleted forever after 30 days.";
+const RETENTION_NOTICE = "Pages in the trash are deleted forever after 30\u00a0days.";
 
 const failed = alertFailure("That did not work");
 

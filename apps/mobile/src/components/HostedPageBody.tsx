@@ -1,7 +1,7 @@
 import { useNavigation } from "expo-router";
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Share, StyleSheet, Text, View } from "react-native";
 
 import { EditorFrame } from "@/components/EditorFrame";
 import { FormButton } from "@/components/FormControls";
@@ -48,6 +48,14 @@ export function HostedPageBody({ documentId, head, pages }: Props) {
           {body && status.kind === "error" ? (
             <View style={styles.retry}>
               <FormButton title="Try again" onPress={() => body.retry()} />
+            </View>
+          ) : null}
+          {body && "unsent" in status && status.kind === "read-only" && status.unsent ? (
+            <View style={styles.retry}>
+              <FormButton
+                title="Copy or share the text"
+                onPress={() => void Share.share({ message: body.text() })}
+              />
             </View>
           ) : null}
         </>

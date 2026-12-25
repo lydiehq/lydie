@@ -194,7 +194,7 @@ function Calendar({
                 accessible={false}
                 numberOfLines={1}
                 maxFontSizeMultiplier={1.4}
-                style={[styles.weekday, { color: colors.tertiary }]}
+                style={[styles.weekday, { color: colors.secondary }]}
               >
                 {name}
               </Text>
@@ -263,7 +263,7 @@ function Calendar({
       )}
       ListEmptyComponent={
         error || !isLoading ? (
-          <Text style={[styles.empty, { color: colors.tertiary }]}>
+          <Text style={[styles.empty, { color: colors.secondary }]}>
             {error
               ? `This view could not be read. ${error.message}`
               : search

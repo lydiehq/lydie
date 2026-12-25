@@ -49,7 +49,7 @@ export const GroupHeader = memo(function GroupHeader({
         >
           {label}
         </Text>
-        <Text style={[styles.count, { color: colors.tertiary }]}>{group.count}</Text>
+        <Text style={[styles.count, { color: colors.secondary }]}>{group.count}</Text>
         {onToggle ? (
           <View style={{ transform: [{ rotate: collapsed ? "0deg" : "90deg" }] }}>
             <SymbolView

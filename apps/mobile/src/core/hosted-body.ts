@@ -3,9 +3,11 @@
 import { queries } from "@lydie/store";
 import type { Store } from "@lydie/store";
 import type { Collab, CollabDocStatus, CollabUser, Observable } from "@lydie/sync";
+import * as Y from "yjs";
 
 import { createRelay, LEAVE_MS, within } from "./hosted-replica";
 import type { Relay, Replica, ReplicaAnswer } from "./hosted-replica";
+import { plainText } from "./hosted-text";
 
 // How the page's changes travel. Whatever it says, what is typed is kept on this phone.
 export type BodySync = Exclude<CollabDocStatus, "loading" | "unavailable">;
@@ -17,8 +19,9 @@ export type HostedBodyStatus =
   // The text is here and may be edited: a view can be attached.
   | { kind: "ready"; sync: BodySync }
   // The same, to read. `access`: this person may not edit it; `trash`: nobody can, it is in the
-  // trash; `unsupported`: it has something this version cannot show, named in `detail`.
-  | { kind: "read-only"; reason: "access" | "trash"; sync: BodySync }
+  // trash; `unsupported`: it has something this version cannot show, named in `detail`. `unsent`:
+  // what was written here before that never reached the server, and now cannot (`text`).
+  | { kind: "read-only"; reason: "access" | "trash"; sync: BodySync; unsent: boolean }
   | { kind: "read-only"; reason: "unsupported"; detail: string; sync: BodySync }
   // `unsent`: what was written here never reached the server and is kept (`keptTexts`).
   | { kind: "gone"; reason: "no-access" | "deleted"; unsent: boolean }
@@ -39,6 +42,8 @@ export type HostedBody = {
   attach(replica: Replica): AttachedView;
   // After a view failed: the status is what it was before, and a view can be attached again.
   retry(): void;
+  // The page's words as this phone has them.
+  text(): string;
   // Resolves when everything the view holds is stored on this phone, or it does not answer.
   flush(): Promise<void>;
   close(): Promise<void>;
@@ -64,12 +69,15 @@ export function openHostedBody(options: {
   // Why the last view stopped. It stays when that view goes, or a view that always fails would be
   // made again and again.
   let failure: string | null = null;
+  // The text was here once. A page made here has no body from the server when its access row comes,
+  // and must not go from under the person writing on it.
+  let here = false;
   let closed = false;
   let status: HostedBodyStatus = { kind: "loading" };
   const listeners = new Set<(status: HostedBodyStatus) => void>();
 
   function derive(): HostedBodyStatus {
-    const { status: at, reason, readOnly, level, keptUnsent } = doc.state.get();
+    const { status: at, reason, readOnly, level, keptUnsent, unsent } = doc.state.get();
     if (at === "unavailable") {
       const why = reason === "deleted" ? "deleted" : "no-access";
       return { kind: "gone", reason: why, unsent: keptUnsent };
@@ -81,7 +89,8 @@ export function openHostedBody(options: {
     if (at === "loading" || access.state.isLoading) return { kind: "loading" };
     // An empty document may only mean that nothing has arrived. A page without an access row has
     // not reached the server yet: it was made here, and is empty.
-    if (!doc.hasBody() && !(row && !row.level)) {
+    here ||= doc.hasBody() || (row !== undefined && !row.level);
+    if (!here) {
       const { connection } = collab.status.get();
       const cut = connection === "offline" || connection === "auth-expired";
       // Each retry is a moment of "connecting".
@@ -94,9 +103,9 @@ export function openHostedBody(options: {
     }
     // The connection hears of a change before the access row has synced down.
     if (readsOnly(level) || (level === null && readsOnly(row?.level))) {
-      return { kind: "read-only", reason: "access", sync: at };
+      return { kind: "read-only", reason: "access", sync: at, unsent };
     }
-    if (readOnly) return { kind: "read-only", reason: "trash", sync: at };
+    if (readOnly) return { kind: "read-only", reason: "trash", sync: at, unsent };
     return { kind: "ready", sync: at };
   }
 
@@ -180,6 +189,7 @@ export function openHostedBody(options: {
       failure = null;
       update();
     },
+    text: () => plainText([Y.encodeStateAsUpdate(doc.ydoc)]),
     flush,
     async close() {
       if (closed) return;

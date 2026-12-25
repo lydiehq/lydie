@@ -172,6 +172,81 @@ test("a page the engine would change by reading it opens read-only, and gives no
   expect(web.texts).toEqual(["one"]);
 });
 
+test("a view that is gone when someone else edits still gives up its last text, and is closed", async () => {
+  const { web, view, relay } = await relayed("one", "two");
+  view.delivers = false;
+  view.type("one", " last");
+  // The replica outlives the view it was shown in.
+  view.applyUpdates = () => Promise.reject(new Error("The view is gone"));
+  web.type("two", " theirs");
+  await until(() => relay.state().kind === "failed", "the failure");
+  await relay.flush();
+  expect(web.texts).toEqual(["one last", "two theirs"]);
+  expect(view.calls.filter((call) => call === "close")).toHaveLength(1);
+  await relay.close();
+  expect(view.calls.filter((call) => call === "close")).toHaveLength(1);
+});
+
+test("a flush takes the view's text before it hands over what others wrote", async () => {
+  const { web, view, relay } = await relayed("one", "two");
+  view.delivers = false;
+  view.type("one", " last");
+  view.calls.length = 0;
+  web.type("two", " theirs");
+  await relay.flush();
+  expect(web.texts).toEqual(["one last", "two theirs"]);
+  expect(view.calls).toEqual(["state"]);
+  await until(() => view.texts[1] === "two theirs", "the others' text in the view");
+});
+
+test("a failed view that was opened to be read gives nothing, and is closed too", async () => {
+  const { web, view, relay } = await relayed("one");
+  relay.setEditable(false);
+  await until(() => view.calls.filter((call) => call === "open").length === 2, "a new replica");
+  await relay.flush();
+  view.calls.length = 0;
+  relay.failed("The engine stopped");
+  await relay.flush();
+  expect(view.calls).toEqual(["close"]);
+  expect(web.texts).toEqual(["one"]);
+});
+
+test("a view closed while it is still opening is let go of, and does not come back", async () => {
+  const view = new NativeView();
+  view.latencyMs = 2_500;
+  const ydoc = new Y.Doc();
+  const relay = createRelay({
+    ydoc,
+    awareness: new Awareness(ydoc),
+    user: { name: "Maya", color: "#0090ff" },
+    replica: view,
+    editable: true,
+    onChange: () => {},
+  });
+  await relay.close();
+  await until(() => view.calls.includes("close"), "the replica's end");
+  expect(relay.state()).toEqual({ kind: "closed" });
+});
+
+test("text that was not sent when a page turns read-only is offered on the page", async () => {
+  const { phone, id, session, workspaceId } = await pageMadeOffline();
+  const hosted = await phone.openWorkspace(session, workspaceId);
+  const body = hosted.openBody(id);
+  await until(() => body.status.get().kind === "ready", "the page");
+  const view = new NativeView().bind(body);
+  await until(() => view.view, "the view");
+  view.type("", "My last thought");
+  // As sync writes them.
+  await hosted.store.db.execute("UPDATE documents SET scope_id = 's1' WHERE id = ?", [id]);
+  await hosted.store.db.execute(
+    "INSERT INTO access_scope_members (id, scope_id, workspace_id, level) VALUES ('m1', 's1', ?, 'view')",
+    [workspaceId],
+  );
+  await until(() => body.status.get().kind === "read-only", "reading only");
+  expect(body.status.get()).toMatchObject({ reason: "access", unsent: true });
+  expect(body.text()).toBe("My last thought");
+});
+
 test("leaving the foreground does not wait for a view that never answers", async () => {
   const { phone, id, session, workspaceId } = await pageMadeOffline();
   const hosted = await phone.openWorkspace(session, workspaceId);

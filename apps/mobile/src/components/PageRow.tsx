@@ -28,9 +28,14 @@ type Props = {
 
 export const PageRow = memo(function PageRow({ menu, ...row }: Props) {
   if (!menu) return <Row {...row} />;
-  const { onPrepare } = row;
+  const { page, expanded, onToggle, onPrepare } = row;
   return (
-    <PageMenu page={row.page} kind={menu === true ? undefined : menu}>
+    <PageMenu
+      page={page}
+      kind={menu === true ? undefined : menu}
+      expanded={expanded}
+      onToggle={onToggle ? () => onToggle(page.id) : undefined}
+    >
       {(onHold) => (
         <Row
           {...row}
@@ -55,11 +60,19 @@ function Row({
   disabled = false,
 }: Omit<Props, "menu">) {
   const { colors } = useTheme();
+  const toggles = expanded !== undefined && onToggle !== undefined;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={page.title}
-      accessibilityState={{ disabled }}
+      accessibilityState={{ disabled, ...(toggles ? { expanded } : {}) }}
+      // On iOS the row hides the arrow in it from a screen reader.
+      accessibilityActions={
+        toggles
+          ? [{ name: "toggle", label: expanded ? "Hide pages inside" : "Show pages inside" }]
+          : undefined
+      }
+      onAccessibilityAction={toggles ? () => onToggle(page.id) : undefined}
       disabled={disabled}
       onPressIn={() => onPrepare(page.id)}
       onPress={() => onOpen(page.id)}
@@ -75,7 +88,7 @@ function Row({
       <Text numberOfLines={1} style={[styles.title, { color: colors.text }]}>
         {page.title}
       </Text>
-      {expanded !== undefined && onToggle ? (
+      {toggles ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={expanded ? `Close ${page.title}` : `Show pages in ${page.title}`}

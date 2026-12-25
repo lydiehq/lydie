@@ -23,7 +23,7 @@ export const undoNotice = {
   show: (notice: UndoNotice) => set(notice),
   dismiss: () => set(null),
   getSnapshot: () => shown,
-  subscribe(listener: () => void) {
+  subscribe: (listener: () => void) => {
     listeners.add(listener);
     return () => void listeners.delete(listener);
   },

@@ -154,7 +154,8 @@ forgetUnreadableWhenSynced(collab, synced, readable)   // each time sync catches
 CollabDocument { id, ydoc, awareness, state: Observable<CollabDocState>, loaded, hasBody(), body,
   whenSynced(ms?), release() }   // hasBody false: `ydoc` is empty because nothing has arrived
 CollabDocState { status: loading|offline|connecting|syncing|synced|unavailable|auth-expired, readOnly,
-  level, unsyncedChanges, reason, lastSyncedAt, keptUnsent }
+  level, unsyncedChanges, reason, lastSyncedAt, keptUnsent, unsent }
+  // unsent: changes here that the server has not taken, also from before a restart
   // keptUnsent: access ended (or the page was deleted) with changes here that the server never
   // took. The stored copy then stays, dirty, instead of being cleared; `Collab.discard(docId)`
   // forgets it. Until then it is tried again at each start and counts as unsynced

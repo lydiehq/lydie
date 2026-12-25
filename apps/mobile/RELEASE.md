@@ -127,8 +127,9 @@ Before an App Store release (TestFlight's internal testing is not reviewed):
   the only provider.
 - **Deleting an account in the app**, which App Review asks of an app that can create one (guideline
   5.1.1). The phone cannot create accounts with a password, but a first Google sign-in makes one.
-- **`EXPO_PUBLIC_LYDIE_API_URL` in a profile.** No profile sets it, so EAS builds have only the notes on
-  the phone. Never set `EXPO_PUBLIC_CLOUD_PROBE` in one.
+- `EXPO_PUBLIC_LYDIE_API_URL` in a profile must be an https address: a release build takes no other and
+  then has only the notes on the phone. Never set `EXPO_PUBLIC_CLOUD_PROBE` in one: with it a release
+  build also takes a local http address.
 
 Before other people use hosted workspaces in the app:
 

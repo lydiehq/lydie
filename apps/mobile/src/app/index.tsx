@@ -151,7 +151,7 @@ export default function HomeScreen() {
           ListHeaderComponent={
             status ? (
               <Pressable accessibilityRole="button" onPress={() => router.push("/account")}>
-                <Text style={[styles.status, { color: colors.tertiary }]}>{syncLine(status)}</Text>
+                <Text style={[styles.status, { color: colors.secondary }]}>{syncLine(status)}</Text>
               </Pressable>
             ) : null
           }

@@ -60,8 +60,14 @@ export function bodyLine(status: HostedBodyStatus): string | null {
     case "error":
       return `The text of this page could not be shown. ${status.message}`;
     case "read-only":
-      if (status.reason === "access") return "You can read this page, not edit it.";
-      if (status.reason === "trash") return "This page is in the trash.";
+      if (status.reason !== "unsupported") {
+        return [
+          status.reason === "access"
+            ? "You can read this page, not edit it."
+            : "This page is in the trash.",
+          ...(status.unsent ? ["What you wrote last was not sent. It is only on this phone."] : []),
+        ].join(" ");
+      }
       return "This page has something this version of the app cannot edit. Update Lydie, or edit the page on the web.";
     case "ready":
       return status.sync === "offline" || status.sync === "auth-expired"

@@ -40,6 +40,9 @@ export type CollabDocState = {
   level: string | null;
   // Local changes the server has not acknowledged.
   unsyncedChanges: number;
+  // This device has changes the server never took, also from before a restart. On a document that
+  // became read-only it will not take them.
+  unsent: boolean;
   // Why it is unavailable ("forbidden", "deleted", "not_found") or the last connection problem.
   reason: string | null;
   lastSyncedAt: string | null;
@@ -355,7 +358,12 @@ export function createCollab(options: CollabOptions): Collab {
   function refresh(entry: Entry, patch: Partial<CollabDocState> = {}, notify = true) {
     // A closing entry keeps the state it had.
     if (entry.lifecycle === "closing") return;
-    const current = { ...entry.state.get(), ...patch, status: displayStatus(entry) };
+    const current = {
+      ...entry.state.get(),
+      ...patch,
+      status: displayStatus(entry),
+      unsent: entry.dirty,
+    };
     if (entry.lifecycle === "open") {
       current.unsyncedChanges = entry.provider?.unsyncedChanges ?? current.unsyncedChanges;
     }
@@ -525,6 +533,7 @@ export function createCollab(options: CollabOptions): Collab {
         reason: null,
         lastSyncedAt: null,
         keptUnsent: false,
+        unsent: false,
       },
       jsonEqual,
     );
@@ -574,6 +583,7 @@ export function createCollab(options: CollabOptions): Collab {
       if (local && !entry.dirty) {
         entry.dirty = true;
         persist(entry, () => options.persistence.setDirty(docId, true));
+        refresh(entry);
       }
       entry.unwritten.push(update);
       entry.flushTimer ??= setTimeout(() => flush(entry), flushMs);
