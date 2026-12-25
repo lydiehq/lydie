@@ -195,6 +195,9 @@ plus `syntax` (`wikilink`/`markdown`). `@lydie/store` reads old rows correctly.
 - Ids derived by hashing (`starterId`, bridge-fs `deriveId`) hash the workspace id in its ULID
   spelling (`hashSpelling`), so they are the ids they were before the change.
 
+`hasContent` and `trashQuestion` (`src/trash-rule.ts`) say whether an app asks before a page goes to
+the trash, and in what words.
+
 `slugify(text, fallback?)` (`src/slug.ts`) makes the readable part of a URL: a workspace's slug
 (`WORKSPACE_SLUG` is what one may be) and the title in a document's URL.
 

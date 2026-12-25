@@ -1,6 +1,7 @@
 import type { DatabaseDefinition, Document } from "@lydie/contract";
 import { StyleSheet, Text, View } from "react-native";
 
+import { PageCover } from "@/components/PageCover";
 import { PageMark } from "@/components/PageMark";
 import { PageTitle } from "@/components/PageTitle";
 import { PropertiesHead } from "@/components/property/PropertiesHead";
@@ -20,24 +21,27 @@ type Props = {
 export function PageHead({ page, collection, parent, autoFocus, readOnly = false, limit }: Props) {
   const { colors } = useTheme();
   return (
-    <View style={styles.head}>
-      {page.properties.icon ? (
-        <PageMark properties={page.properties} collection={collection} size={40} />
-      ) : null}
-      {readOnly ? (
-        <Text style={[styles.title, { color: colors.text }]}>{page.title}</Text>
-      ) : (
-        <PageTitle key={page.id} page={page} autoFocus={autoFocus} />
-      )}
-      {parent ? (
-        <PropertiesHead
-          key={page.id}
-          definition={parent}
-          page={page}
-          readOnly={readOnly}
-          limit={limit}
-        />
-      ) : null}
+    <View>
+      <PageCover page={page} />
+      <View style={styles.head}>
+        {page.properties.icon ? (
+          <PageMark properties={page.properties} collection={collection} size={40} />
+        ) : null}
+        {readOnly ? (
+          <Text style={[styles.title, { color: colors.text }]}>{page.title}</Text>
+        ) : (
+          <PageTitle key={page.id} page={page} autoFocus={autoFocus} />
+        )}
+        {parent ? (
+          <PropertiesHead
+            key={page.id}
+            definition={parent}
+            page={page}
+            readOnly={readOnly}
+            limit={limit}
+          />
+        ) : null}
+      </View>
     </View>
   );
 }

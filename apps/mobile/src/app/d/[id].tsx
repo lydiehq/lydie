@@ -8,7 +8,8 @@ import { CollectionScreen } from "@/components/collection/CollectionScreen";
 import { PageEditor } from "@/components/PageEditor";
 import { PageHead } from "@/components/PageHead";
 import { useDefinition } from "@/core/collection-hooks";
-import { useLive } from "@/core/react";
+import { COVER_HEIGHT, pageCover } from "@/core/page-cover";
+import { useCore, useLive } from "@/core/react";
 import { useTheme } from "@/theme";
 
 // Where the title has scrolled under the bar, which then shows it.
@@ -22,7 +23,9 @@ export default function PageScreen() {
   const [titleGone, setTitleGone] = useState(false);
   const found = data[0];
   const page = found && !found.document.deletedAt ? found.document : null;
-  const onScrolled = (offset: number) => setTitleGone(offset > TITLE_GONE);
+  const { hosted } = useCore();
+  const above = page && pageCover(page.properties, hosted !== null) ? COVER_HEIGHT : 0;
+  const onScrolled = (offset: number) => setTitleGone(offset > TITLE_GONE + above);
 
   // The page waits for its collection too: the head has its height from the start.
   const parent = useDefinition(page?.parentId ?? null);

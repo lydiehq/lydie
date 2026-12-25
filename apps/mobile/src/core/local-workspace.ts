@@ -9,7 +9,7 @@ import {
   createSnapshotVersions,
   uuid,
 } from "@lydie/runtime";
-import type { Runtime } from "@lydie/runtime";
+import type { Blob, Runtime } from "@lydie/runtime";
 import type { Store } from "@lydie/store";
 
 // Kept in the database itself, so the id and the notes it names are never apart.
@@ -29,10 +29,11 @@ export function handledOperations(): Operations {
   ) as unknown as Operations;
 }
 
-export async function openLocalWorkspace(store: Store): Promise<LocalWorkspace> {
+export async function openLocalWorkspace(store: Store, blob?: Blob): Promise<LocalWorkspace> {
   const runtime = createRuntime<Operations>({
     ...store.ports,
     registry: handledOperations(),
+    ...(blob ? { blob } : {}),
     // Snapshots in the same database: there is no folder or server to keep them.
     versions: createSnapshotVersions(store.versions),
     actor: { type: "user", id: "local" },

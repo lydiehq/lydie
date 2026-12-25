@@ -256,7 +256,9 @@ test("a new row lands in the view it was made in, from the default template", as
   });
   const { list, off } = await openList(view);
 
-  const { id, created } = createRow({ store, runtime }, await definition(), { viewId: view.id });
+  const { id, created } = createRow({ store, runtime, hosted: null }, await definition(), {
+    viewId: view.id,
+  });
   await created;
   await until(() => lines(list).length === 1);
   const made = await store.getDoc(id);
@@ -264,7 +266,7 @@ test("a new row lands in the view it was made in, from the default template", as
   expect(made?.body?.markdown).toBe("Steps\n");
 
   const grouped = await addView({ groupBy: { propertyId: status.id } });
-  const inGroup = createRow({ store, runtime }, await definition(), {
+  const inGroup = createRow({ store, runtime, hosted: null }, await definition(), {
     viewId: grouped.id,
     group: "Todo",
   });
@@ -273,7 +275,9 @@ test("a new row lands in the view it was made in, from the default template", as
 
   // A template in the trash is a default no more.
   await runtime.ops.doc.delete({ id: template.id });
-  const plain = createRow({ store, runtime }, await definition(), { viewId: view.id });
+  const plain = createRow({ store, runtime, hosted: null }, await definition(), {
+    viewId: view.id,
+  });
   await plain.created;
   expect((await store.getDoc(plain.id))?.document.properties).toEqual({ Status: "Doing" });
   off();

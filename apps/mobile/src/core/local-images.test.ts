@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { queries } from "@lydie/store";
 import { createDirectoryBlob, openNodeStore } from "@lydie/store/node";
 
+import { assembleCore } from "./core-host";
 import { createLocalImages } from "./local-images";
 import type { ImageFiles } from "./local-images";
 import { openLocalWorkspace } from "./local-workspace";
@@ -23,16 +24,18 @@ async function setup() {
   const dir = mkdtempSync(join(tmpdir(), "lydie-images-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const store = await openNodeStore({ path: join(dir, "workspace.sqlite") });
-  cleanups.push(() => store.close());
-  const workspace = await openLocalWorkspace(store);
-  const { runtime, workspaceId } = workspace;
   const blob = createDirectoryBlob(join(dir, "attachments"));
   const files: ImageFiles = {
     ...blob,
     has: (key) => blob.has!(key),
     urlOf: (key) => pathToFileURL(join(dir, "attachments", key.slice(0, 2), key)).href,
   };
-  const images = createLocalImages(workspace, files);
+  // As core.ts puts it together.
+  const workspace = await openLocalWorkspace(store, files);
+  const core = await assembleCore(workspace, null, createLocalImages(workspace, files));
+  cleanups.push(() => core.close());
+  const { runtime, workspaceId } = core;
+  const images = core.images!;
   const page = async (title: string) =>
     (await runtime.execute("doc.create", { workspaceId, title })).id;
   // What the image shows, or null.

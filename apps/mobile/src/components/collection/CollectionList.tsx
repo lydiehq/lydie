@@ -85,14 +85,7 @@ export function CollectionList({ definition, view, head, search, onAdd, onScroll
         onScrolled(contentOffset.y + contentInset.top);
       }}
       ListHeaderComponent={
-        <View onLayout={({ nativeEvent }) => setHeadHeight(nativeEvent.layout.height)}>
-          {head}
-          {view.type === "calendar" || view.type === "chart" ? (
-            <Text style={[styles.note, { color: colors.secondary }]}>
-              {view.type === "calendar" ? "Calendars" : "Charts"} show as a list on the phone
-            </Text>
-          ) : null}
-        </View>
+        <View onLayout={({ nativeEvent }) => setHeadHeight(nativeEvent.layout.height)}>{head}</View>
       }
       renderItem={({ item }) =>
         item.kind === "group" ? (
@@ -133,6 +126,5 @@ export function CollectionList({ definition, view, head, search, onAdd, onScroll
 
 const styles = StyleSheet.create({
   content: { paddingBottom: 48 },
-  note: { fontSize: 13, paddingHorizontal: 20, paddingBottom: 8 },
   empty: { fontSize: 15, textAlign: "center", marginTop: 48, paddingHorizontal: 20 },
 });

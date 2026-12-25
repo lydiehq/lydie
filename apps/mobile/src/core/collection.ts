@@ -292,17 +292,21 @@ export function createCollectionList(live: Pick<LiveCache, "view">): CollectionL
   };
 }
 
+// `withoutText`: it has the template's properties only. A hosted template's text is not in this
+// database, nor does the server add it.
+export type CreatedRow = { withoutText: boolean };
+
 // The collection's default template applies, as with "New" on the desktop, and so does what the
 // view's filter and the group imply, unless `values` (by property id) says otherwise. The id is
 // minted here, so the page can open at once.
 export function createRow(
-  core: Pick<Core, "store" | "runtime">,
+  core: Pick<Core, "store" | "runtime" | "hosted">,
   definition: DatabaseDefinition,
   input: { viewId?: string; group?: GroupKey; values?: Record<string, PropertyValue> } = {},
 ) {
   const { id: databaseId, config } = definition.database;
   const id = uuid();
-  const create = async () => {
+  const create = async (): Promise<CreatedRow> => {
     const templates = await core.store.query(queries.databaseTemplates(databaseId));
     const templateId = effectiveDefault(templates, config.defaultTemplateId);
     await core.runtime.execute("database.createRow", {
@@ -312,6 +316,7 @@ export function createRow(
       ...input,
       ...(templateId ? { templateId } : {}),
     });
+    return { withoutText: core.hosted !== null && Boolean(templateId) };
   };
   return { id, created: create() };
 }

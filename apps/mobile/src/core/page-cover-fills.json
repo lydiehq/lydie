@@ -1,0 +1,71 @@
+{
+  "colors": {
+    "gray": "#737373",
+    "brown": "#966543",
+    "red": "#fb2c36",
+    "orange": "#ff6900",
+    "yellow": "#fdc700",
+    "green": "#00c950",
+    "teal": "#00bba7",
+    "blue": "#2b7fff",
+    "indigo": "#615fff",
+    "purple": "#ad46ff",
+    "pink": "#f6339a",
+    "black": "#222222",
+    "sand": "#eadcc5",
+    "blush": "#fac9cc",
+    "mint": "#bcebd1",
+    "sky": "#b5def7",
+    "lavender": "#d7c9f3"
+  },
+  "gradients": {
+    "dawn": {
+      "color": "#ffc6a5",
+      "image": "linear-gradient(100deg, #f0dcb1 0%, #f5d5ac 10%, #facea7 20%, #fec7a2 30%, #ffc09c 40%, #ffb997 50%, #ffb69e 60%, #ffb3a4 70%, #ffb0aa 80%, #ffacb0 90%, #fda9b5 100%)"
+    },
+    "peach": {
+      "color": "#ff9868",
+      "image": "linear-gradient(100deg, #fec766 0%, #ffbf67 10%, #ffb767 20%, #ffae68 30%, #ffa668 40%, #ff9d69 50%, #ff9569 60%, #ff8c69 70%, #ff8269 80%, #ff7969 90%, #ff6f69 100%)"
+    },
+    "sunset": {
+      "color": "#e94e5a",
+      "image": "linear-gradient(100deg, #fa8f19 0%, #f9812e 10%, #f9723b 20%, #f86244 30%, #f6504b 40%, #f53a51 50%, #e23a64 60%, #d03774 70%, #be3381 80%, #ad2d8d 90%, #9d2398 100%)"
+    },
+    "berry": {
+      "color": "#cc2997",
+      "image": "linear-gradient(100deg, #fb4f87 0%, #ee4d8d 10%, #e14b93 20%, #d44899 30%, #c8459e 40%, #bc41a3 50%, #b03da7 60%, #a437ab 70%, #9931af 80%, #8e29b3 90%, #831eb7 100%)"
+    },
+    "dusk": {
+      "color": "#9a66be",
+      "image": "linear-gradient(100deg, #4d57b7 0%, #605ab9 10%, #735dbb 20%, #845fbd 30%, #9660be 40%, #a761c0 50%, #af62c1 55%, #b76abb 60%, #c678ad 70%, #d6869d 80%, #e6928b 90%, #f79e75 100%)"
+    },
+    "iris": {
+      "color": "#7361e4",
+      "image": "linear-gradient(100deg, #337aef 0%, #4777ee 10%, #5674ed 20%, #6270ed 30%, #6d6cec 40%, #7768eb 50%, #8064ea 60%, #8960e9 70%, #915be8 80%, #9856e7 90%, #a050e6 100%)"
+    },
+    "ocean": {
+      "color": "#0091ce",
+      "image": "linear-gradient(100deg, #1f58b6 0%, #1f64b9 10%, #1f6fbd 20%, #1f7ac1 30%, #2185c4 40%, #2290c7 50%, #249bca 60%, #27a6cd 70%, #2ab1d0 80%, #2dbcd3 90%, #31c7d5 100%)"
+    },
+    "lagoon": {
+      "color": "#51cec7",
+      "image": "linear-gradient(100deg, #30add6 0%, #3ab4d4 10%, #43bad1 20%, #4cc0ce 30%, #55c6cc 40%, #5dccc8 50%, #65d2c5 60%, #6dd8c2 70%, #75debe 80%, #7de4ba 90%, #85e9b6 100%)"
+    },
+    "meadow": {
+      "color": "#87d576",
+      "image": "linear-gradient(100deg, #37b880 0%, #4fbd7f 10%, #63c27d 20%, #74c77c 30%, #84cb7a 40%, #93d078 50%, #a1d476 60%, #afd973 70%, #bddd70 80%, #cae26d 90%, #d8e669 100%)"
+    },
+    "haze": {
+      "color": "#cedafd",
+      "image": "linear-gradient(100deg, #bae7f5 0%, #c1e2f6 10%, #c8def7 20%, #cedaf8 30%, #d5d6f9 40%, #dad1fa 50%, #ddcffa 55%, #e1d0f6 60%, #e9d1ee 70%, #f1d3e5 80%, #f9d4dd 90%, #ffd5d4 100%)"
+    },
+    "aurora": {
+      "color": "#00465a",
+      "image": "radial-gradient(60% 120% at 25% 0%, #0bc18dd9 0%, #0bc18dc3 10%, #0bc18dad 20%, #0bc18d98 30%, #0bc18d82 40%, #0bc18d6c 50%, #0bc18d57 60%, #0bc18d41 70%, #0bc18d2b 80%, #0bc18d16 90%, #0bc18d00 100%), radial-gradient(55% 130% at 80% 10%, #8f54dcd9 0%, #8f54dcc3 10%, #8f54dcad 20%, #8f54dc98 30%, #8f54dc82 40%, #8f54dc6c 50%, #8f54dc57 60%, #8f54dc41 70%, #8f54dc2b 80%, #8f54dc16 90%, #8f54dc00 100%), linear-gradient(#142643 0%, #142542 10%, #142340 20%, #14223e 30%, #13213c 40%, #131f3a 50%, #131e39 60%, #131d37 70%, #121b35 80%, #121a33 90%, #121932 100%)"
+    },
+    "night": {
+      "color": "#232849",
+      "image": "linear-gradient(100deg, #0f1624 0%, #14192c 10%, #191d35 20%, #1e213d 30%, #232546 40%, #28294f 50%, #2d2c59 60%, #333062 70%, #38346c 80%, #3e3876 90%, #433c80 100%)"
+    }
+  }
+}

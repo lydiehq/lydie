@@ -6,6 +6,7 @@ import { uuid } from "@lydie/runtime";
 import { queries, queryDefinition } from "@lydie/store";
 
 import { createRow } from "./collection";
+import type { CreatedRow } from "./collection";
 import type { Core } from "./core-host";
 import type { PageKind } from "./page-kind";
 import { createPage, UNTITLED } from "./pages";
@@ -79,16 +80,17 @@ export async function newPageInSection(core: Core, teamspaceId: string | null): 
   return id;
 }
 
-// Resolves to the new page's id. In a collection it is a row, made as its "New" makes one: with the
+// In a collection it is a row, made as its "New" makes one: with the
 // default template and its ids.
-export async function newPageInside(core: Core, id: string): Promise<string> {
+export async function newPageInside(core: Core, id: string): Promise<CreatedRow & { id: string }> {
   const [definition] = await queryDefinition(core.store, id);
   const made = definition ? createRow(core, definition) : createPage(core, id);
-  await made.created;
+  const created = await made.created;
+  const withoutText = "withoutText" in created && created.withoutText;
   // So it is there to see on the way back.
   const parent = core.tree.getSnapshot().rows.find((row) => row.id === id);
   if (parent && !parent.collection && !parent.expanded) core.tree.toggle(id);
-  return made.id;
+  return { id: made.id, withoutText };
 }
 
 export async function duplicateRow(

@@ -24,6 +24,8 @@ src/core/hosted-body.ts   a hosted page's text: status, and the native view atta
 src/core/hosted-replica.ts  the relay between the page's document and the replica in the native view
 src/core/hosted-engine.ts the engine for hosted pages: the web's schema (bundled for the native view)
 src/core/hosted-images.ts an image reference in a hosted page → a signed URL
+src/core/local-images.ts  the same for the notes on this phone → a file, and adding one
+src/core/page-cover.ts    a page's `cover` as a colour, a gradient or an image
 src/core/local-workspace.ts  the workspace over an opened store; free of React Native, tested in Bun
 src/core/page-tree.ts     the tree as flat rows, one live query per open level
 src/core/live-cache.ts    shared live queries that linger; a press starts the page's query
@@ -197,7 +199,7 @@ plugins/                  Expo config plugins
 - A list that does not know what a page is leaves `kind` out, and the menu looks it up on the press. A
   board adds its own action ("Change Status…") beside the page's "Move to…".
 - A page with text, with pages inside or that is a collection is asked about before it goes to the
-  trash (`asksBeforeTrash`), by the rule of @lydie/plugin-api's `confirmMoveToTrash`: change both.
+  trash (`asksBeforeTrash`), by the rule every Lydie app has (`hasContent` in @lydie/contract).
 - "Moved to trash" shows with Undo for six seconds (`undo-notice.ts`, `UndoBar` over the stack).
 
 ## Home's sections and the trash
@@ -282,8 +284,19 @@ the probe only makes the calls, and says `wasAway: false`.
 **What a kill loses:** what the view had not sent as `onYjs` yet, and, offline, up to half a second that
 was not yet written to the database.
 
+## Covers and local images
+
+- `page-cover-fills.json` is generated from the web's colours and gradients (`bun run build:covers`), as
+  the icon font is from its artwork (`bun run build:icons`). Tests fail until they are run again.
+- A cover is `COVER_HEIGHT` tall whatever its state, so the head's height never changes under the text.
+- `useCore().images` (null when hosted) finds and adds the images of the notes on this phone. The
+  runtime has the same files as its `blob`.
+- A hosted row made from a template has its properties only (`createRow` says `withoutText`): template
+  text is not in this database.
+
 ## Not done yet
 
-The text of hosted pages (step by step: read it, then edit it live), creating an account, attachments and images, editing files and making or changing
-views and properties, moving a page to another section, a page's place among its siblings,
-menus on Android, Lydie's own page icons (`doodle:`).
+The text of hosted pages (step by step: read it, then edit it live), creating an account, adding images
+and files to a page, image covers in hosted workspaces, choosing a cover or an icon, making or changing
+views and properties, moving a page to another section, a page's place among its siblings, menus on
+Android.

@@ -18,6 +18,7 @@ import {
 import { alertFailure } from "@/components/alert-failure";
 import { CalendarDays, weekHeight } from "@/components/collection/CalendarDays";
 import { CollectionRow } from "@/components/collection/CollectionRow";
+import { sayWithoutText } from "@/components/say-without-text";
 import { useOpenPage } from "@/components/use-open-page";
 import { createRow, placingDate } from "@/core/collection";
 import {
@@ -127,7 +128,10 @@ function Calendar({
       values: { [property.id]: day },
     });
     created
-      .then(() => open(id, { isNew: true }), alertFailure("Could not make a page"))
+      .then((made) => {
+        open(id, { isNew: true });
+        sayWithoutText(made);
+      }, alertFailure("Could not make a page"))
       .finally(() => {
         creating.current = false;
       });

@@ -10,6 +10,7 @@ import { CollectionBoard } from "@/components/collection/CollectionBoard";
 import { CollectionCalendar } from "@/components/collection/CollectionCalendar";
 import { CollectionChart } from "@/components/collection/CollectionChart";
 import { CollectionList } from "@/components/collection/CollectionList";
+import { sayWithoutText } from "@/components/say-without-text";
 import { useOpenPage } from "@/components/use-open-page";
 import { createRow } from "@/core/collection";
 import { useOpenView } from "@/core/collection-hooks";
@@ -49,7 +50,10 @@ export function CollectionScreen({ definition, head, readOnly = false, onScrolle
       ...(group === undefined ? {} : { group }),
     });
     created
-      .then(() => open(id, { isNew: true }), alertFailure("Could not make a page"))
+      .then((made) => {
+        open(id, { isNew: true });
+        sayWithoutText(made);
+      }, alertFailure("Could not make a page"))
       .finally(() => {
         creating.current = false;
       });

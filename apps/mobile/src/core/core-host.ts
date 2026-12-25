@@ -8,6 +8,7 @@ import type { WindowScope } from "@lydie/sync";
 import type { HostedWorkspace } from "./hosted-workspace";
 import { createLiveCache } from "./live-cache";
 import type { LiveCache } from "./live-cache";
+import type { LocalImages } from "./local-images";
 import { createPageTree } from "./page-tree";
 import type { PageTree } from "./page-tree";
 
@@ -19,6 +20,8 @@ export type Core = {
   tree: PageTree;
   // Null for the notes on this phone.
   hosted: HostedWorkspace | null;
+  // The images in the notes on this phone; null in a hosted workspace, which has `resolveImage`.
+  images: LocalImages | null;
   close(): Promise<void>;
 };
 
@@ -43,6 +46,7 @@ async function unsentPlaces(store: Store): Promise<Map<string, string>> {
 export async function assembleCore(
   workspace: Pick<Core, "store" | "runtime" | "workspaceId">,
   hosted: HostedWorkspace | null,
+  images: LocalImages | null = null,
 ): Promise<Core> {
   const { store, runtime, workspaceId } = workspace;
   // One hosted database has every workspace of the account.
@@ -68,6 +72,7 @@ export async function assembleCore(
     live,
     tree,
     hosted,
+    images,
     async close() {
       live.close();
       tree.close();

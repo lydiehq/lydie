@@ -144,7 +144,7 @@ test("a page made inside a collection is one of its rows, with the next id", asy
   const { ops } = core.runtime;
   const { database } = await ops.database.create({ workspaceId: core.workspaceId, title: "Bugs" });
   await ops.database.addProperty({ databaseId: database.id, name: "ID", type: "uniqueId" });
-  const row = await newPageInside(core, database.id);
+  const { id: row } = await newPageInside(core, database.id);
   expect((await core.store.getDoc(row))?.document).toMatchObject({
     parentId: database.id,
     properties: { ID: 1 },
@@ -155,6 +155,35 @@ test("a page made inside a collection is one of its rows, with the next id", asy
   const rows = await core.store.query(queries.children(core.workspaceId, database.id));
   expect(rows.map((r) => r.properties.ID)).toEqual([1, 2]);
   expect((await core.store.getDoc(rows[1]!.id))?.body?.markdown).toBe("Steps\n");
+});
+
+test("a hosted row from a template has its values, and says that its text is missing", async () => {
+  for (const core of [await localCore(), await hostedCore()]) {
+    const { ops } = core.runtime;
+    const { database } = await ops.database.create({
+      workspaceId: core.workspaceId,
+      title: "Bugs",
+    });
+    const points = await ops.database.addProperty({
+      databaseId: database.id,
+      name: "Points",
+      type: "number",
+    });
+    expect((await newPageInside(core, database.id)).withoutText).toBe(false);
+    const template = await ops.database.createRow({
+      databaseId: database.id,
+      title: "Template",
+      values: { [points.id]: 8 },
+    });
+    await ops.database.update({
+      id: database.id,
+      templateIds: [template.id],
+      defaultTemplateId: template.id,
+    });
+    const { id, withoutText } = await newPageInside(core, database.id);
+    expect(withoutText).toBe(core.hosted !== null);
+    expect((await core.store.getDoc(id))?.document.properties.Points).toBe(8);
+  }
 });
 
 test("a favorite is added and removed", async () => {

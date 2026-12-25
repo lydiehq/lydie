@@ -12,6 +12,8 @@ import { assembleCore, createCoreHost } from "./core-host";
 import type { Core } from "./core-host";
 import { forgetSignedOut, openHostedWorkspace, removeOrphans, signOut } from "./hosted-workspace";
 import type { AccountCopies } from "./hosted-workspace";
+import { createLocalImages } from "./local-images";
+import { createImageFiles } from "./local-images-native";
 import { openLocalWorkspace } from "./local-workspace";
 import { cloud } from "./session-native";
 
@@ -79,7 +81,9 @@ const copies: AccountCopies = {
 
 async function openLocal(): Promise<Core> {
   const store = await openNativeStore({ dbFilename: LOCAL_DATABASE });
-  return assembleCore(await openLocalWorkspace(store), null);
+  const files = createImageFiles();
+  const workspace = await openLocalWorkspace(store, files);
+  return assembleCore(workspace, null, createLocalImages(workspace, files));
 }
 
 async function openHosted(workspaceId: string): Promise<Core> {

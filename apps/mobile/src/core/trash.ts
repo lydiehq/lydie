@@ -1,4 +1,5 @@
 // The trash: what is in it, and what this person may do with each item. Free of React Native.
+import { hasContent } from "@lydie/contract";
 import type { AccessLevelValue, TrashItem } from "@lydie/contract";
 import { queries, queryDefinition } from "@lydie/store";
 
@@ -43,17 +44,20 @@ export async function emptyTrash(core: Pick<Core, "runtime" | "workspaceId">): P
   await core.runtime.execute("trash.empty", { workspaceId: core.workspaceId });
 }
 
-// Whether to ask before a page goes to the trash, by the web's rule (`confirmMoveToTrash` in
-// @lydie/plugin-api): it has text, pages inside, or is a collection.
+// A hosted page's text is not in this database, so there only pages inside and collections ask.
 export async function asksBeforeTrash(
   core: Pick<Core, "store" | "workspaceId">,
   id: string,
 ): Promise<boolean> {
   const { store, workspaceId } = core;
-  if ((await store.getDoc(id))?.body?.markdown.trim()) return true;
-  const [children, definition] = await Promise.all([
+  const [page, children, definition] = await Promise.all([
+    store.getDoc(id),
     store.query(queries.children(workspaceId, id)),
     queryDefinition(store, id),
   ]);
-  return children.length > 0 || definition.length > 0;
+  return hasContent({
+    markdown: page?.body?.markdown,
+    children: children.length,
+    database: definition.length > 0,
+  });
 }

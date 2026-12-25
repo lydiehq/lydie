@@ -8,7 +8,7 @@ import glyphs from "./page-icon-glyphs.json";
 test("the icon font is the web's artwork as it is now", async () => {
   const built = await buildPageIcons();
   const committed = await Bun.file(new URL("../../assets/page-icons.otf", import.meta.url)).bytes();
-  const hint = "run `bun scripts/build-page-icons.ts` in apps/mobile";
+  const hint = "run `bun run build:icons` in apps/mobile";
   expect(built.glyphs, hint).toEqual(glyphs);
   expect(Buffer.compare(built.font, committed), hint).toBe(0);
   expect(Object.keys(ICON_COLORS)).toEqual(Object.keys(DOODLE_COLORS));

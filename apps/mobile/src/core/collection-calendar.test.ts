@@ -106,7 +106,7 @@ test("a page made on a day has that date, whatever the view's filter implies", a
   const view = await addCalendar({
     filter: { type: "condition", propertyId: due.id, op: "eq", value: "2027-01-01" },
   });
-  const { id, created } = createRow({ store, runtime }, await definition(), {
+  const { id, created } = createRow({ store, runtime, hosted: null }, await definition(), {
     viewId: view.id,
     values: { [due.id]: "2027-01-20" },
   });

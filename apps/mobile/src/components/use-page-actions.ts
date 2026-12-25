@@ -1,9 +1,11 @@
+import { trashQuestion } from "@lydie/contract";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import { Alert } from "react-native";
 
 import { alertFailure } from "@/components/alert-failure";
 import { copyText } from "@/components/copy-text";
+import { sayWithoutText } from "@/components/say-without-text";
 import { useOpenPage } from "@/components/use-open-page";
 import {
   duplicateRow,
@@ -49,14 +51,11 @@ export function useRunPageAction() {
       moveToTrash(page);
       return;
     }
-    Alert.alert(
-      `Move “${page.title.trim() || UNTITLED}” to the trash?`,
-      "You can restore it from the trash.",
-      [
-        { text: "Cancel", style: "cancel" },
-        { text: "Move to trash", style: "destructive", onPress: () => moveToTrash(page) },
-      ],
-    );
+    const { message, confirmLabel } = trashQuestion(page.title);
+    Alert.alert(message, "You can restore it from the trash.", [
+      { text: "Cancel", style: "cancel" },
+      { text: confirmLabel, style: "destructive", onPress: () => moveToTrash(page) },
+    ]);
   };
 
   const moveToTrash = ({ id }: Page) => {
@@ -79,10 +78,10 @@ export function useRunPageAction() {
         open(page.id);
         return;
       case "new-inside":
-        newPageInside(core, page.id).then(
-          (id) => open(id, { isNew: true }),
-          alertFailure("Could not make a page"),
-        );
+        newPageInside(core, page.id).then((made) => {
+          open(made.id, { isNew: true });
+          sayWithoutText(made);
+        }, alertFailure("Could not make a page"));
         return;
       case "rename":
         rename(page);
