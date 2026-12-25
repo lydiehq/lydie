@@ -813,6 +813,7 @@ export function compileView(q: ViewQuery): CompiledView {
   });
 
   const where: Frag[] = [sql`d.parent_id = ${q.databaseId}`, raw("d.deleted_at IS NULL")];
+  if (q.rowId) where.push(sql`d.id = ${q.rowId}`);
   if (q.databaseFilter) where.push(filter(q.databaseFilter, q.properties, ctx));
   if (q.templateIds?.length) {
     where.push(sql`d.id NOT IN (SELECT value FROM json_each(${JSON.stringify(q.templateIds)}))`);
@@ -974,8 +975,9 @@ export async function runViewQuery(read: Read, q: ViewQuery): Promise<ViewResult
   if (needsEvaluation(spec, q.properties, lookup)) {
     const rows = (
       await read(
-        `SELECT ${ROW_COLUMNS} FROM doc_props WHERE parent_id = ? AND deleted_at IS NULL`,
-        [q.databaseId],
+        `SELECT ${ROW_COLUMNS} FROM doc_props
+         WHERE parent_id = ? AND deleted_at IS NULL${q.rowId ? " AND id = ?" : ""}`,
+        [q.databaseId, ...(q.rowId ? [q.rowId] : [])],
       )
     ).map(toRowDoc);
     return runView(rows, spec, q.window, queryContext(q, await queryRelated(q, rows, load)));

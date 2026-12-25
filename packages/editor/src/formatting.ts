@@ -1,5 +1,6 @@
 import type { Editor } from "@tiptap/core";
 
+import { editorFormat } from "./extensions/plume";
 import { TURN_INTO_OPTIONS, turnIntoTargets, turnIntoTypeOf } from "./extensions/turn-into";
 import type { TurnIntoType } from "./extensions/turn-into";
 
@@ -65,38 +66,47 @@ export const blockTypeActions: FormattingAction[] = [
   ...([4, 5] as const).map((level): FormattingAction => ({
     id: `heading${level}`,
     label: `Heading ${level}`,
-    isActive: (editor) => editor.isActive("heading", { level }),
+    isActive: (editor) => {
+      const block = editorFormat(editor)?.block;
+      return block?.type === "heading" && block.attrs.level === level;
+    },
     run: (editor) => editor.chain().focus().setHeading({ level }).run(),
   })),
 ];
+
+// As TipTap's isActive and the preset's toggles read it: on when it covers the whole selection,
+// where pressing takes it off.
+const hasMark = (editor: Editor, name: string) =>
+  editorFormat(editor)?.marks.includes(name) ?? false;
 
 export const markActions: FormattingAction[] = [
   {
     id: "bold",
     label: "Bold",
     shortcut: "Mod-b",
-    isActive: (editor) => editor.isActive("bold"),
+    isActive: (editor) => hasMark(editor, "bold"),
     run: (editor) => editor.chain().focus().toggleBold().run(),
   },
   {
     id: "italic",
     label: "Italic",
     shortcut: "Mod-i",
-    isActive: (editor) => editor.isActive("italic"),
+    isActive: (editor) => hasMark(editor, "italic"),
     run: (editor) => editor.chain().focus().toggleItalic().run(),
   },
   {
     id: "strike",
     label: "Strike",
     shortcut: "Mod-Shift-s",
-    isActive: (editor) => editor.isActive("strike"),
+    isActive: (editor) => hasMark(editor, "strike"),
     run: (editor) => editor.chain().focus().toggleStrike().run(),
   },
   {
     id: "code",
     label: "Code",
     shortcut: "Mod-e",
-    isActive: (editor) => editor.isActive("code") || editor.isActive("codeBlock"),
+    isActive: (editor) =>
+      hasMark(editor, "code") || editorFormat(editor)?.block?.type === "codeBlock",
     // v1: inline code for a selection, a code block otherwise.
     run: (editor) => {
       if (editor.state.selection.empty) editor.chain().focus().toggleCodeBlock().run();
@@ -107,7 +117,7 @@ export const markActions: FormattingAction[] = [
     id: "highlight",
     label: "Highlight",
     shortcut: "Mod-Shift-h",
-    isActive: (editor) => editor.isActive("highlight"),
+    isActive: (editor) => hasMark(editor, "highlight"),
     run: (editor) => editor.chain().focus().toggleHighlight().run(),
   },
 ];

@@ -1,0 +1,493 @@
+import { Fragment, Mark, Slice } from "prosemirror-model";
+import type { Node as PMNode, NodeType, Schema } from "prosemirror-model";
+
+import { parseHTMLTree } from "./parse";
+import type { HTMLElement, HTMLNode } from "./parse";
+
+const BLOCK = new Set([
+  "address",
+  "article",
+  "aside",
+  "blockquote",
+  "body",
+  "center",
+  "dd",
+  "details",
+  "div",
+  "dl",
+  "dt",
+  "fieldset",
+  "figcaption",
+  "figure",
+  "footer",
+  "form",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "header",
+  "hr",
+  "html",
+  "li",
+  "main",
+  "nav",
+  "ol",
+  "p",
+  "pre",
+  "section",
+  "summary",
+  "table",
+  "tbody",
+  "td",
+  "tfoot",
+  "th",
+  "thead",
+  "tr",
+  "ul",
+]);
+
+const LISTS = new Set(["ul", "ol"]);
+
+const hasBlock = (node: HTMLNode): boolean =>
+  typeof node !== "string" && (BLOCK.has(node.tag) || node.children.some(hasBlock));
+
+const classes = (element: HTMLElement) => (element.attrs.class ?? "").split(/\s+/);
+
+function style(element: HTMLElement): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const part of (element.attrs.style ?? "").split(";")) {
+    const colon = part.indexOf(":");
+    if (colon > 0) {
+      found[part.slice(0, colon).trim().toLowerCase()] = part
+        .slice(colon + 1)
+        .trim()
+        .toLowerCase();
+    }
+  }
+  return found;
+}
+
+function textOf(node: HTMLNode): string {
+  if (typeof node === "string") return node;
+  if (node.tag === "br") return "\n";
+  return node.children.map(textOf).join("");
+}
+
+const safeHref = (href: string) => !/^\s*(javascript|vbscript|data):/i.test(href);
+
+type Context = { schema: Schema; marks: readonly Mark[]; pre: boolean };
+
+// Builds the inline content of one textblock, collapsing whitespace as a browser lays it out.
+class Line {
+  nodes: PMNode[] = [];
+  private space = true;
+
+  constructor(private schema: Schema) {}
+
+  text(value: string, marks: readonly Mark[], pre: boolean) {
+    let text = pre ? value : value.replace(/[ \t\n\r\f]+/g, " ");
+    if (!pre && this.space) text = text.replace(/^ /, "");
+    if (!text) return;
+    this.space = !pre && text.endsWith(" ");
+    this.nodes.push(this.schema.text(text, marks));
+  }
+
+  atom(node: PMNode, breaks = false) {
+    this.nodes.push(node);
+    this.space = breaks;
+  }
+
+  // A line of nothing but spaces and breaks is no line (Apple Notes' `<div><br></div>`).
+  get empty() {
+    return this.nodes.every(
+      (node) => (node.isText && !node.text!.trim()) || node.type.name === "hardBreak",
+    );
+  }
+
+  // `open`: the line ends the slice, which goes on into the line it is pasted into, so a space
+  // at its end stays (as ProseMirror's parser keeps it at an open end).
+  finish(open = false): PMNode[] {
+    const nodes = this.nodes;
+    while (nodes.length && nodes[nodes.length - 1]!.type.name === "hardBreak") nodes.pop();
+    const last = nodes[nodes.length - 1];
+    if (!open && last?.isText && last.text!.endsWith(" ")) {
+      const text = last.text!.replace(/ +$/, "");
+      if (text) nodes[nodes.length - 1] = last.type.schema.text(text, last.marks);
+      else nodes.pop();
+    }
+    return nodes;
+  }
+}
+
+function marksFor(element: HTMLElement, context: Context): readonly Mark[] {
+  const { schema } = context;
+  let marks = context.marks;
+  const add = (name: string, attrs?: Record<string, unknown>) => {
+    const type = schema.marks[name];
+    if (type) marks = type.create(attrs).addToSet(marks);
+  };
+  const remove = (name: string) => {
+    const type = schema.marks[name];
+    if (type) marks = type.removeFromSet(marks);
+  };
+  const css = style(element);
+  const weight = css["font-weight"];
+  const heavy = weight === "bold" || weight === "bolder" || Number(weight) >= 600;
+  const light =
+    weight === "normal" || weight === "lighter" || (Number(weight) > 0 && Number(weight) < 600);
+  switch (element.tag) {
+    case "b":
+    case "strong":
+      if (!light) add("bold");
+      break;
+    case "i":
+    case "em":
+      if (css["font-style"] !== "normal") add("italic");
+      break;
+    case "s":
+    case "del":
+    case "strike":
+      add("strike");
+      break;
+    case "code":
+    case "kbd":
+    case "samp":
+      if (!context.pre) add("code");
+      break;
+    case "mark":
+      add("highlight");
+      break;
+    case "u":
+    case "ins":
+      add("underline");
+      break;
+    case "a": {
+      const href = element.attrs.href;
+      if (href && safeHref(href)) add("link", { href });
+      break;
+    }
+  }
+  // Google Docs puts every format in a span's style.
+  if (heavy) add("bold");
+  else if (light && element.tag === "span") remove("bold");
+  if (css["font-style"] === "italic") add("italic");
+  const decoration = `${css["text-decoration"] ?? ""} ${css["text-decoration-line"] ?? ""}`;
+  if (decoration.includes("line-through")) add("strike");
+  if (decoration.includes("underline") && element.tag !== "a") add("underline");
+  return marks;
+}
+
+// Content a node type takes, made to fit: blocks it does not take are replaced by what they
+// hold, a textblock by a paragraph. Null when nothing fits.
+function fit(type: NodeType, attrs: Record<string, unknown> | null, blocks: PMNode[]) {
+  const content = Fragment.from(blocks);
+  if (type.validContent(content)) return type.create(attrs, content);
+  const flat = flatten(type, blocks);
+  return type.createAndFill(attrs, Fragment.from(flat));
+}
+
+function flatten(type: NodeType, blocks: PMNode[]): PMNode[] {
+  const out: PMNode[] = [];
+  const paragraph = type.schema.nodes.paragraph;
+  for (const block of blocks) {
+    if (
+      type.contentMatch.matchType(block.type) ||
+      type.validContent(Fragment.from([...out, block]))
+    ) {
+      out.push(block);
+    } else if (block.isTextblock && paragraph && block.type !== paragraph) {
+      out.push(paragraph.create(null, block.content));
+    } else if (!block.isLeaf && !block.isTextblock) {
+      out.push(...flatten(type, childrenOf(block)));
+    } else out.push(block);
+  }
+  return out;
+}
+
+const childrenOf = (node: PMNode) => {
+  const children: PMNode[] = [];
+  node.forEach((child) => children.push(child));
+  return children;
+};
+
+function checkboxOf(element: HTMLElement): boolean | null {
+  for (const child of element.children) {
+    if (typeof child === "string") {
+      if (child.trim()) return null;
+      continue;
+    }
+    if (child.tag === "input" && (child.attrs.type ?? "").toLowerCase() === "checkbox") {
+      return "checked" in child.attrs;
+    }
+    // Notion's export: <div class="checkbox checkbox-on">.
+    if (classes(child).includes("checkbox")) return classes(child).includes("checkbox-on");
+    if (BLOCK.has(child.tag) && child.tag !== "p" && child.tag !== "div") return null;
+    const inner = checkboxOf(child);
+    if (inner !== null) return inner;
+    if (textOf(child).trim()) return null;
+  }
+  return null;
+}
+
+function withoutCheckbox(nodes: HTMLNode[]): HTMLNode[] {
+  return nodes.flatMap((node): HTMLNode[] => {
+    if (typeof node === "string") return [node];
+    if (node.tag === "input" || classes(node).includes("checkbox")) return [];
+    return [{ ...node, children: withoutCheckbox(node.children) }];
+  });
+}
+
+function codeLanguage(pre: HTMLElement, parent: HTMLElement | null): string | null {
+  const from = (element: HTMLElement | null | undefined) => {
+    for (const name of element ? classes(element) : []) {
+      const match = /^(?:language|lang|highlight-source)-(.+)$/.exec(name);
+      if (match) return match[1]!;
+    }
+    return element?.attrs["data-language"] ?? element?.attrs.lang ?? null;
+  };
+  const code = pre.children.find(
+    (child): child is HTMLElement => typeof child !== "string" && child.tag === "code",
+  );
+  return from(code) ?? from(pre) ?? from(parent);
+}
+
+class Reader {
+  constructor(private schema: Schema) {}
+
+  private node(name: string) {
+    return this.schema.nodes[name];
+  }
+
+  // `nodes` as blocks: inline runs between blocks become paragraphs.
+  blocks(
+    nodes: HTMLNode[],
+    context: Context,
+    parent: HTMLElement | null = null,
+    open = false,
+  ): PMNode[] {
+    const out: PMNode[] = [];
+    let line = new Line(this.schema);
+    const flush = (last = false) => {
+      if (!line.empty) {
+        const paragraph = this.node("paragraph");
+        const content = line.finish(last && open);
+        if (paragraph && content.length) out.push(paragraph.create(null, content));
+      }
+      line = new Line(this.schema);
+    };
+    for (const node of nodes) {
+      if (typeof node === "string" || !hasBlock(node)) {
+        if (typeof node !== "string" && node.tag === "img" && !this.node("image")?.isInline) {
+          flush();
+          const image = this.image(node);
+          if (image) out.push(image);
+          continue;
+        }
+        this.inline(node, context, line);
+        continue;
+      }
+      flush();
+      const inner = { ...context, marks: marksFor(node, context) };
+      const end = open && node === nodes[nodes.length - 1];
+      if (BLOCK.has(node.tag)) out.push(...this.block(node, context, parent));
+      else out.push(...this.blocks(node.children, inner, node, end));
+    }
+    flush(true);
+    return out;
+  }
+
+  private inline(node: HTMLNode, context: Context, line: Line) {
+    if (typeof node === "string") {
+      line.text(node, context.marks, context.pre);
+      return;
+    }
+    if (node.tag === "br") {
+      const hardBreak = this.node("hardBreak");
+      if (hardBreak) line.atom(hardBreak.create(), true);
+      else line.text("\n", context.marks, false);
+      return;
+    }
+    if (node.tag === "img") {
+      const image = this.image(node);
+      if (image?.isInline)
+        line.atom(image.mark(context.marks.filter((mark) => image.type.allowsMarkType(mark.type))));
+      else if (node.attrs.alt) line.text(node.attrs.alt, context.marks, false);
+      return;
+    }
+    if (node.tag === "input") return;
+    const inner = { ...context, marks: marksFor(node, context) };
+    for (const child of node.children) this.inline(child, inner, line);
+  }
+
+  private image(element: HTMLElement): PMNode | null {
+    const type = this.node("image");
+    const src = element.attrs.src;
+    if (!type || !src || !safeHref(src) || src.startsWith("data:")) return null;
+    return type.create({ src, alt: element.attrs.alt || null, title: element.attrs.title || null });
+  }
+
+  private textblock(
+    name: string,
+    attrs: Record<string, unknown> | null,
+    element: HTMLElement,
+    context: Context,
+  ): PMNode[] {
+    const type = this.node(name) ?? this.node("paragraph");
+    if (!type) return [];
+    const line = new Line(this.schema);
+    for (const child of element.children) this.inline(child, context, line);
+    if (line.empty) return [];
+    return [type.create(name === type.name ? attrs : null, line.finish())];
+  }
+
+  private block(element: HTMLElement, context: Context, parent: HTMLElement | null): PMNode[] {
+    const { tag } = element;
+    const heading = /^h([1-6])$/.exec(tag);
+    if (heading) return this.textblock("heading", { level: Number(heading[1]) }, element, context);
+    if (tag === "p" || tag === "dt" || tag === "summary" || tag === "figcaption") {
+      return this.textblock("paragraph", null, element, context);
+    }
+    if (tag === "hr") {
+      const rule = this.node("horizontalRule");
+      return rule ? [rule.create()] : [];
+    }
+    if (tag === "pre") return this.code(element, parent);
+    if (tag === "blockquote") return this.wrap("blockquote", null, element, context);
+    if (LISTS.has(tag)) return this.list(element, context);
+    if (tag === "table") return this.table(element, context);
+    return this.blocks(element.children, context, element);
+  }
+
+  private wrap(
+    name: string,
+    attrs: Record<string, unknown> | null,
+    element: HTMLElement,
+    context: Context,
+  ) {
+    const blocks = this.blocks(element.children, context, element);
+    const type = this.node(name);
+    const made = type && blocks.length ? fit(type, attrs, blocks) : null;
+    return made ? [made] : blocks;
+  }
+
+  private code(pre: HTMLElement, parent: HTMLElement | null): PMNode[] {
+    const text = textOf(pre).replace(/^\n/, "").replace(/\n$/, "");
+    const type = this.node("codeBlock");
+    if (type) {
+      const language = codeLanguage(pre, parent);
+      return [type.create({ language }, text ? this.schema.text(text) : null)];
+    }
+    const paragraph = this.node("paragraph");
+    if (!paragraph) return [];
+    return text
+      .split("\n")
+      .filter((line) => line.trim())
+      .map((line) => paragraph.create(null, this.schema.text(line)));
+  }
+
+  private list(element: HTMLElement, context: Context): PMNode[] {
+    const items: { checked: boolean | null; blocks: PMNode[] }[] = [];
+    for (const child of element.children) {
+      if (typeof child === "string") {
+        if (child.trim()) items.push({ checked: null, blocks: this.blocks([child], context) });
+        continue;
+      }
+      // Google Docs nests a list beside the item it belongs to.
+      if (LISTS.has(child.tag) && items.length) {
+        items[items.length - 1]!.blocks.push(...this.list(child, context));
+        continue;
+      }
+      if (child.tag !== "li") {
+        items.push({ checked: null, blocks: this.blocks([child], context, element) });
+        continue;
+      }
+      const checked = checkboxOf(child);
+      const children = checked === null ? child.children : withoutCheckbox(child.children);
+      items.push({ checked, blocks: this.blocks(children, context, child) });
+    }
+    const tasks =
+      items.some((item) => item.checked !== null) ||
+      classes(element).includes("contains-task-list") ||
+      classes(element).includes("to-do-list");
+    const [listName, itemName] = tasks
+      ? ["taskList", "taskItem"]
+      : element.tag === "ol"
+        ? ["orderedList", "listItem"]
+        : ["bulletList", "listItem"];
+    const listType = this.node(listName);
+    const itemType = this.node(itemName);
+    if (!listType || !itemType) return items.flatMap((item) => item.blocks);
+    const made: PMNode[] = [];
+    for (const item of items) {
+      const attrs = tasks ? { checked: item.checked === true } : null;
+      const node = fit(itemType, attrs, item.blocks.length ? item.blocks : []);
+      if (node) made.push(node);
+    }
+    if (!made.length) return [];
+    const start = Number(element.attrs.start);
+    const attrs = listName === "orderedList" && Number.isInteger(start) ? { start } : null;
+    const list = fit(listType, attrs, made);
+    return list ? [list] : items.flatMap((item) => item.blocks);
+  }
+
+  private table(element: HTMLElement, context: Context): PMNode[] {
+    const rows: HTMLElement[] = [];
+    const collect = (node: HTMLElement) => {
+      for (const child of node.children) {
+        if (typeof child === "string") continue;
+        if (child.tag === "tr") rows.push(child);
+        else if (child.tag === "thead" || child.tag === "tbody" || child.tag === "tfoot")
+          collect(child);
+      }
+    };
+    collect(element);
+    const table = this.node("table");
+    const row = this.node("tableRow");
+    const header = this.node("tableHeader");
+    const cell = this.node("tableCell");
+    const cellsOf = (tr: HTMLElement) =>
+      tr.children.filter(
+        (child): child is HTMLElement =>
+          typeof child !== "string" && (child.tag === "td" || child.tag === "th"),
+      );
+    if (!table || !row || !cell) {
+      return rows.flatMap((tr) =>
+        cellsOf(tr).flatMap((td) => this.blocks(td.children, context, td)),
+      );
+    }
+    const made: PMNode[] = [];
+    for (const tr of rows) {
+      const cells: PMNode[] = [];
+      for (const td of cellsOf(tr)) {
+        const type = td.tag === "th" && header ? header : cell;
+        const css = style(td);
+        const align = td.attrs.align ?? css["text-align"] ?? null;
+        const attrs: Record<string, unknown> = {};
+        if ("colspan" in type.spec.attrs! && Number(td.attrs.colspan) > 1)
+          attrs.colspan = Number(td.attrs.colspan);
+        if ("rowspan" in type.spec.attrs! && Number(td.attrs.rowspan) > 1)
+          attrs.rowspan = Number(td.attrs.rowspan);
+        if ("align" in type.spec.attrs! && ["left", "center", "right"].includes(align ?? ""))
+          attrs.align = align;
+        const made = fit(type, attrs, this.blocks(td.children, context, td));
+        if (made) cells.push(made);
+      }
+      const line = fit(row, null, cells);
+      if (line) made.push(line);
+    }
+    const node = made.length ? fit(table, null, made) : null;
+    return node ? [node] : [];
+  }
+}
+
+// What other apps put on the pasteboard as HTML, as content of `schema`, by node and mark
+// names (StarterKit's and Lydie's), open at both ends as ProseMirror opens a parsed slice.
+export function readHTML(html: string, schema: Schema): Slice {
+  const tree = parseHTMLTree(html);
+  const context = { schema, marks: Mark.none, pre: false };
+  const blocks = new Reader(schema).blocks(tree.children, context, null, true);
+  if (!blocks.length) return Slice.empty;
+  return Slice.maxOpen(Fragment.from(blocks));
+}

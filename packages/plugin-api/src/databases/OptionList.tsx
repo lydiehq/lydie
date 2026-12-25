@@ -3,6 +3,8 @@
 // `OptionSettings` is one option, in the value picker.
 import { COLORS, optionIndex, STATUS_GROUPS, statusGroupOf } from "@lydie/contract";
 import type { Color, SelectOption, StatusGroup } from "@lydie/contract";
+import type { PropertyLike } from "@lydie/contract/collection";
+import { optionsOf } from "@lydie/contract/collection";
 import {
   AddRegular,
   Button,
@@ -19,8 +21,7 @@ import type { DragEvent, KeyboardEvent } from "react";
 import type { Backend, BackendOps } from "../backend.ts";
 import type { AppApi } from "../plugin.ts";
 import { useApp, useBackend, useOps, useTab } from "../react.tsx";
-import type { PropertyLike } from "./values.ts";
-import { OPTION_COLORS, optionsOf } from "./values.ts";
+import { OPTION_COLORS } from "./option-colors.ts";
 
 export const STATUS_GROUP_LABELS: Record<StatusGroup, string> = {
   todo: "To-do",

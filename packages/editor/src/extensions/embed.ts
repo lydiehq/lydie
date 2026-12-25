@@ -1,7 +1,7 @@
 import { mergeAttributes, Node } from "@tiptap/core";
 
-import { blockAtomInputRule } from "./input-rules";
-import { parseWikiLink, stringAttr } from "./wiki-link";
+import { plumeCommand } from "./plume";
+import { stringAttr } from "./wiki-link";
 import type { WikiLinkAttrs } from "./wiki-link";
 
 // `![[target#heading|alias]]` or `![[target#^blockId|alias]]`: a whole note, heading or block shown
@@ -63,28 +63,7 @@ export const Embed = Node.create({
 
   addCommands() {
     return {
-      insertEmbed:
-        (attrs) =>
-        ({ commands }) =>
-          commands.insertContent({
-            type: this.name,
-            attrs:
-              attrs.heading === undefined &&
-              attrs.blockId === undefined &&
-              attrs.alias === undefined
-                ? parseWikiLink(attrs.target)
-                : attrs,
-          }),
+      insertEmbed: (attrs) => plumeCommand("insertEmbed", attrs),
     };
-  },
-
-  addInputRules() {
-    return [
-      blockAtomInputRule({
-        find: /^!\[\[([^[\]]+)\]\]$/,
-        type: this.type,
-        getAttributes: (match) => parseWikiLink((match[1] ?? "").trim()),
-      }),
-    ];
   },
 });

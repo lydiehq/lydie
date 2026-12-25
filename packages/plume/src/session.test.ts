@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { expectInStep, open } from "../test/open";
+import { schema } from "@lydie/markdown";
+
+import { expectInStep, find, open } from "../test/open";
+import { lydiePreset } from "./index";
+import type { Preset } from "./index";
 
 const FIXTURES = join(import.meta.dir, "../../markdown/fixtures/ofm");
 
@@ -45,6 +49,44 @@ test("an input rule turns the typed text into a list item", () => {
   expectInStep(session, view);
 });
 
+test("Backspace right after an input rule takes it back and leaves the typed text", () => {
+  const { session, view, caret } = open("x\n\ny\n");
+  caret(0, 1);
+  view.send({ type: "split" });
+  view.type("-");
+  // The update says so, and an adapter knows the next Backspace takes the rule back.
+  expect(view.type(" ").ruled).toBe("bulletList");
+  expect(view.blocks[1]!.containers.map((container) => container.type)).toEqual([
+    "bulletList",
+    "listItem",
+  ]);
+  view.send({ type: "delete", direction: "backward", unit: "character" });
+  expect(view.ruled).toBeNull();
+  expect(view.blocks.map((block) => [block.text, block.containers.length])).toEqual([
+    ["x", 0],
+    ["- ", 0],
+    ["y", 0],
+  ]);
+  expect(view.selection!.head).toEqual({ block: view.blocks[1]!.key, offset: 2 });
+  expectInStep(session, view);
+});
+
+test("Backspace after typing past an input rule deletes a character as usual", () => {
+  const { session, view, caret } = open("x\n");
+  caret(0, 1);
+  view.send({ type: "split" });
+  view.type("-");
+  view.type(" ");
+  view.type("a");
+  view.send({ type: "delete", direction: "backward", unit: "character" });
+  expect(view.blocks[1]!.text).toBe("");
+  expect(view.blocks[1]!.containers.map((container) => container.type)).toEqual([
+    "bulletList",
+    "listItem",
+  ]);
+  expectInStep(session, view);
+});
+
 test("Return splits a block and Backspace at its start joins it back", () => {
   const { session, view, caret } = open("helloworld\n");
   const key = view.blocks[0]!.key;
@@ -69,6 +111,20 @@ test("bold switched on before typing arrives as formatting, never as text", () =
   expect(patch.type === "update" && patch.text).toBeUndefined();
   expect(view.blocks[0]!.runs).toEqual([{ from: 2, to: 3, marks: [{ type: "bold" }] }]);
   expectInStep(session, view);
+});
+
+test("text typed where the view deleted a letter takes the deleted letter's marks", () => {
+  for (const [markdown, letter, runs] of [
+    ["**bold**x\n", 4, [{ from: 0, to: 4, marks: [{ type: "bold" }] }]],
+    ["x**bold**\n", 1, [{ from: 1, to: 5, marks: [{ type: "bold" }] }]],
+  ] as const) {
+    const { session, view, at, caret } = open(markdown);
+    caret(0, letter + 1);
+    view.type("", at(0, letter), at(0, letter + 1));
+    expect(view.type("y").patches).toEqual([]);
+    expect(view.blocks[0]!.runs).toEqual(runs);
+    expectInStep(session, view);
+  }
 });
 
 test("an edit the view made across blocks gets those blocks back whole", () => {
@@ -123,7 +179,7 @@ test("a new item renumbers the ones after it without touching their text", () =>
     (patch) => patch.type === "update" && patch.block.key === last,
   );
   expect(renumbered).toEqual({ type: "update", block: session.blocks[2]! });
-  expect(view.blocks.map((block) => block.containers[1]!.style.marker)).toEqual([
+  expect(view.blocks.slice(0, 3).map((block) => block.containers[1]!.style.marker)).toEqual([
     { kind: "number", value: 1 },
     { kind: "number", value: 2 },
     { kind: "number", value: 3 },
@@ -159,8 +215,33 @@ test("a change from elsewhere reaches the view while it is typing in another blo
   expectInStep(session, view);
 });
 
+test("unfolding a callout puts its blocks in place of the fold block, and folding takes them out", () => {
+  const { session, view } = open("> [!toggle]-\n> Line\n>\n> hidden\n\nafter\n");
+  const [line, fold] = view.blocks;
+  expect(fold!.type).toBe("fold");
+  const unfolded = view.send({ type: "event", key: fold!.key, name: "unfold" });
+  expect(unfolded.patches.filter((patch) => patch.type === "splice")).toEqual([
+    { type: "splice", after: line!.key, remove: [fold!.key], insert: [session.blocks[1]!] },
+  ]);
+  expect(view.blocks.map((block) => block.text)).toEqual(["Line", "hidden", "after"]);
+  expectInStep(session, view);
+
+  session.transact(session.state.tr.setNodeAttribute(0, "fold", "-"));
+  expect(view.blocks.map((block) => block.type)).toEqual(["paragraph", "fold", "paragraph"]);
+  expect(view.blocks[0]!.key).toBe(line!.key);
+  expectInStep(session, view);
+});
+
 test("random editing keeps the view, the engine and the document in step", () => {
-  const sources = ["lists.md", "callouts.md", "obsidian-note.md", "columns.md", "code.md"];
+  const grid = lydiePreset(schema, { mac: true, tables: "grid" });
+  const sources: [string, Preset?][] = [
+    ["lists.md"],
+    ["callouts.md"],
+    ["obsidian-note.md"],
+    ["columns.md"],
+    ["code.md"],
+    ["tables.md", grid],
+  ];
   const typed = ["a", " ", "-", "#", "*", "x", "1", ".", ">", "`", "é", "😀", "["];
   const commands = [
     "bold",
@@ -177,8 +258,11 @@ test("random editing keeps the view, the engine and the document in step", () =>
     "heading",
     "paragraph",
   ];
-  for (const [index, source] of sources.entries()) {
-    const { session, view } = open(readFileSync(join(FIXTURES, source), "utf8"));
+  const keys = ["Tab", "Shift-Tab", "Shift-ArrowRight", "Shift-ArrowDown", "ArrowDown", "Escape"];
+  for (const [index, [source, using]] of sources.entries()) {
+    const { session, view } = open(readFileSync(join(FIXTURES, source), "utf8"), using);
+    // What a host saving only the changes holds: the top level as JSON, kept up by `changes`.
+    const mirror = (session.state.doc.toJSON() as { content: unknown[] }).content;
     let seed = 1234 + index;
     const random = (below: number) => {
       seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -188,13 +272,38 @@ test("random editing keeps the view, the engine and the document in step", () =>
       const block = view.blocks[random(view.blocks.length)]!;
       return { block: block.key, offset: random(block.text.length + 1) };
     };
+    const decorate = () => {
+      const size = session.state.doc.content.size;
+      const a = random(size + 1);
+      const b = random(size + 1);
+      session.setDecorations("find", find(session, "a"));
+      session.setDecorations("threads", [{ id: "t", type: "comment", from: a, to: b }]);
+      session.setDecorations("presence", [{ id: "p", type: "caret", from: a, to: a }]);
+      let callout: number | null = null;
+      session.state.doc.descendants((node, pos) => {
+        if (node.type.name === "callout") callout ??= pos;
+        return callout === null;
+      });
+      if (callout !== null) {
+        const fold = session.state.doc.nodeAt(callout)!.attrs.fold === "-" ? "+" : "-";
+        session.transact(session.state.tr.setNodeAttribute(callout, "fold", fold));
+      }
+    };
     for (let step = 0; step < 400; step++) {
+      if (step % 50 === 0) decorate();
       const roll = random(100);
       const head = view.selection?.head;
       const block = head ? view.block(head.block) : null;
       if (roll < 15 || !head || !block) {
         const anchor = point();
-        view.send({ type: "select", anchor, head: roll < 4 ? point() : anchor });
+        // In a table, a few blocks on is often another cell of it: cells get selected.
+        const near = () => {
+          const at = view.blocks.findIndex((shown) => shown.key === anchor.block);
+          const block = view.blocks[Math.min(view.blocks.length - 1, at + 1 + random(3))]!;
+          return { block: block.key, offset: random(block.text.length + 1) };
+        };
+        const head = roll < 4 ? point() : using && roll < 10 ? near() : anchor;
+        view.send({ type: "select", anchor, head });
       } else if (roll < 60) {
         const text = typed[random(typed.length)]!;
         if (
@@ -210,6 +319,8 @@ test("random editing keeps the view, the engine and the document in step", () =>
       } else if (roll < 82) {
         const unit = (["character", "word", "line"] as const)[random(3)]!;
         view.send({ type: "delete", direction: random(2) ? "backward" : "forward", unit });
+      } else if (roll < 95 && using && random(2)) {
+        view.send({ type: "key", key: keys[random(keys.length)]! });
       } else if (roll < 95) {
         view.send({
           type: "command",
@@ -222,6 +333,14 @@ test("random editing keeps the view, the engine and the document in step", () =>
         view.send({ type: "lineBreak" });
       }
       try {
+        if (step % 7 === 0 || roll >= 98) {
+          const changes = session.changes();
+          for (const { from, to, nodes } of [...(changes?.replacements ?? [])].reverse()) {
+            mirror.splice(from, to - from, ...nodes);
+          }
+          if (changes) expect(changes.count).toBe(mirror.length);
+          expect(mirror).toEqual((session.state.doc.toJSON() as { content: unknown[] }).content);
+        }
         expectInStep(session, view);
       } catch (error) {
         throw new Error(`${source} step ${step}: ${String(error)}`, { cause: error });

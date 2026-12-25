@@ -1310,7 +1310,7 @@ describe("shell", () => {
 
     await prefetchDoc(backend, task.id);
     const definition = backend.live("database.get", { id: tasks.database.id }).getSnapshot();
-    const params = pageRowViewParams(definition.data[0]!, { title: "Write copy" })!;
+    const params = pageRowViewParams(definition.data[0]!, task);
     const view = backend.live("database.view", params).getSnapshot();
     expect(view.isLoading).toBe(false);
     const item = view.data.find((i) => i.kind === "row" && i.row.id === task.id);

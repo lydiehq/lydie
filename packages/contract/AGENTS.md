@@ -148,6 +148,24 @@ planFolder(snapshot): FolderPlan
 Import it statically where files are read or written (the file bridge), or `await import()` it on
 first use from code that is on a startup path (`@lydie/runtime`'s `exportWorkspace`).
 
+`@lydie/contract/collection` (`src/collection/`): what showing and editing a database's views needs,
+free of the DOM and React, so the web plugin and the phone app share one implementation. Not in the
+main entry point, which servers load.
+
+```ts
+// values.ts: rowValue, relatedRows, valueText, formatDate, formatNumber, parseDateValue, optionFor, …
+// parse.ts: numbers, dates, checkboxes and lists typed or pasted as text
+// view-model.ts: allColumns, visibleColumns, tableItems, dataWindow, shapeOf, groupLabel, summaries
+// virtual.ts: windowFor, visibleRange, prefixSums, columnsInView
+// window.ts: ViewParams, ViewItem (what a live view is asked and answers), createWindowCache,
+//   pageRowViewParams(definition, { id }) (a page's own row, for its computed values)
+// implied.ts: impliedValues, groupedValues, groupMoveValues (@lydie/runtime's createRow and moveRow
+//   use them too)
+// page-layout.ts: layoutOfPage, placeProperties (pinned, shown, hidden); calendar-model.ts: month
+//   and week grids, day arithmetic
+// search.ts: withSearch; templates-model.ts: effectiveDefault and the "New" menu's items
+```
+
 `Document` mirrors the synced `documents` table: `id` (a UUID, minted client-side), `workspaceId`,
 `parentId` (nullable), `title`, `sortKey` (fractional index, siblings sort by `(sortKey, id)` in byte
 order), `properties` (typed frontmatter), `createdAt`, `updatedAt`, `deletedAt` (nullable, set while in

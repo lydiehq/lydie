@@ -1,0 +1,65 @@
+{
+  "name": "bold, italic, code, strike and highlight typed in Markdown",
+  "schema": "lydie",
+  "preset": {},
+  "doc": { "type": "doc", "content": [{ "type": "paragraph" }] },
+  "start": {
+    "blocks": [
+      {
+        "key": "k1",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k1", "offset": 0 },
+      "head": { "block": "k1", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "type",
+      "text": "a **bold** *it* `code` ~~gone~~ ==lit== end",
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "a bold it code gone lit end",
+            "runs": [
+              { "from": 2, "to": 6, "marks": [{ "type": "bold" }] },
+              { "from": 7, "to": 9, "marks": [{ "type": "italic" }] },
+              { "from": 10, "to": 14, "marks": [{ "type": "code" }] },
+              { "from": 15, "to": 19, "marks": [{ "type": "strike" }] },
+              { "from": 20, "to": 23, "marks": [{ "type": "highlight" }] }
+            ],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 27 },
+          "head": { "block": "k1", "offset": 27 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    }
+  ]
+}

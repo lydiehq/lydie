@@ -4,18 +4,34 @@
     "appVersionSource": "remote"
   },
   "build": {
+    "base": {
+      "bun": "1.5.0",
+      "ios": {
+        "image": "macos-tahoe-26.6-xcode-27.2"
+      }
+    },
     "development": {
+      "extends": "base",
       "developmentClient": true,
       "distribution": "internal",
       "env": {
-        "APP_VARIANT": "development"
+        "APP_VARIANT": "development",
+        "EXPO_PUBLIC_PLUME": "1"
       }
     },
     "preview": {
-      "distribution": "internal"
+      "extends": "base",
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_PLUME": "1"
+      }
     },
     "production": {
-      "autoIncrement": true
+      "extends": "base",
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_PLUME": "1"
+      }
     }
   }
 }

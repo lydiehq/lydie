@@ -534,6 +534,299 @@ describe("block handle", () => {
   });
 });
 
+// The editor's typing rules and keys, typed with real key events: the unit tests drive the same
+// rules through ProseMirror's props in happy-dom, which skips the browser's own input handling.
+describe("typing", () => {
+  // The open document, a block per line, indented by depth, with the attributes that matter here.
+  // Marks wrap their text as <mark>…</mark>. Trailing empty paragraphs are left out: Markdown
+  // cannot store them.
+  async function outline(): Promise<string[]> {
+    return await activeEditor(page).evaluate((root) => {
+      type Json = {
+        type: string;
+        attrs?: Record<string, unknown>;
+        content?: Json[];
+        text?: string;
+        marks?: { type: string }[];
+      };
+      const json: Json = (root as any).editor.getJSON();
+      const lines: string[] = [];
+      const inline = (node: Json): string => {
+        if (node.type === "wikiLink") return `{wikiLink ${String(node.attrs?.target)}}`;
+        if (node.type === "hardBreak") return "{br}";
+        let text = node.text ?? `{${node.type}}`;
+        for (const mark of node.marks ?? []) text = `<${mark.type}>${text}</${mark.type}>`;
+        return text;
+      };
+      const walk = (node: Json, depth: number) => {
+        const attrs = ["level", "language", "checked", "kind", "fold"]
+          .filter((key) => node.attrs?.[key] != null)
+          .map((key) => `${key}=${String(node.attrs![key])}`);
+        const head = attrs.length ? `${node.type}(${attrs.join(",")})` : node.type;
+        const children = node.content ?? [];
+        const inlineTypes = ["text", "wikiLink", "hardBreak"];
+        if (children.length && children.every((child) => inlineTypes.includes(child.type))) {
+          lines.push(`${"  ".repeat(depth)}${head} ${children.map(inline).join("")}`);
+          return;
+        }
+        lines.push(`${"  ".repeat(depth)}${head}`);
+        for (const child of children) walk(child, depth + 1);
+      };
+      const blocks = [...(json.content ?? [])];
+      while (blocks.length > 1 && blocks.at(-1)?.type === "paragraph" && !blocks.at(-1)?.content)
+        blocks.pop();
+      for (const block of blocks) walk(block, 0);
+      return lines;
+    });
+  }
+
+  // The browser moves the caret for arrow keys and ProseMirror reads it on `selectionchange`, a
+  // task later; a person's next key comes after it, a script's can come before.
+  async function caretSettled() {
+    await until(
+      async () =>
+        await activeEditor(page).evaluate((root) => {
+          const view = (root as any).editor.view;
+          const dom = getSelection();
+          if (!dom?.focusNode) return false;
+          return view.posAtDOM(dom.focusNode, dom.focusOffset) === view.state.selection.head;
+        }),
+      2000,
+      "the editor's caret to follow the browser's",
+    );
+  }
+
+  // Plain text pasted where the focus is, as the browser hands a paste to the page.
+  async function paste(text: string) {
+    await page.evaluate((plain) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", plain);
+      const event = new ClipboardEvent("paste", {
+        clipboardData: data,
+        bubbles: true,
+        cancelable: true,
+      });
+      document.activeElement?.dispatchEvent(event);
+    }, text);
+  }
+
+  // "{Enter}", "{Shift+Tab}", "{Mod+b}" press keys, "{paste text}" pastes text; the rest is
+  // typed a character at a time.
+  async function keys(input: string) {
+    for (const part of input.split(/(\{[^}]+\})/).filter(Boolean)) {
+      if (part.startsWith("{paste ")) {
+        await paste(part.slice("{paste ".length, -1));
+      } else if (part.startsWith("{") && part.length > 2) {
+        const key = part.slice(1, -1);
+        await page.keyboard.press(key.replace("Mod", MOD));
+        if (/^(Arrow|Home|End|Shift\+(Home|End|Arrow(Left|Right)))/.test(key)) await caretSettled();
+      } else {
+        await page.keyboard.type(part, { delay: 10 });
+      }
+    }
+  }
+
+  // Expected values are what Notion and the TipTap editor before Plume did.
+  const cases: [string, string, string[]][] = [
+    ["heading", "# Title{Enter}body", ["heading(level=1) Title", "paragraph body"]],
+    [
+      "list with Return, Tab and Shift-Tab",
+      "- one{Enter}{Tab}two{Enter}{Shift+Tab}three",
+      [
+        "bulletList",
+        "  listItem",
+        "    paragraph one",
+        "    bulletList",
+        "      listItem",
+        "        paragraph two",
+        "  listItem",
+        "    paragraph three",
+      ],
+    ],
+    [
+      "Return on an empty item leaves the list",
+      "- one{Enter}{Enter}after",
+      ["bulletList", "  listItem", "    paragraph one", "paragraph after"],
+    ],
+    [
+      "numbered list",
+      "1. first{Enter}second",
+      ["orderedList", "  listItem", "    paragraph first", "  listItem", "    paragraph second"],
+    ],
+    ["task", "[] buy milk", ["taskList", "  taskItem(checked=false)", "    paragraph buy milk"]],
+    ["quote", "> wise words", ["blockquote", "  paragraph wise words"]],
+    ["code fence", "```js{Enter}let a = 1", ["codeBlock(language=js) let a = 1"]],
+    ["callout", "> [!note] remember", ["callout(kind=note)", "  paragraph remember"]],
+    ["bold rule", "a **b** c", ["paragraph a <bold>b</bold> c"]],
+    ["highlight rule", "a ==b== c", ["paragraph a <highlight>b</highlight> c"]],
+    ["wiki link typed whole", "see [[Page]] now", ["paragraph see {wikiLink Page} now"]],
+    ["Mod-b", "a {Mod+b}b{Mod+b} c", ["paragraph a <bold>b</bold> c"]],
+    ["Backspace right after a rule takes it back", "- {Backspace}x", ["paragraph - x"]],
+    ["Mod-z right after a rule takes it back", "# {Mod+z}x", ["paragraph # x"]],
+    [
+      "Return in the middle of a paragraph splits it",
+      "onetwo{ArrowLeft}{ArrowLeft}{ArrowLeft}{Enter}",
+      ["paragraph one", "paragraph two"],
+    ],
+    [
+      "Backspace at a block's start joins it to the one before",
+      "one{Enter}two{ArrowLeft}{ArrowLeft}{ArrowLeft}{Backspace}",
+      ["paragraph onetwo"],
+    ],
+    ["Mod-d duplicates the block", "one{Mod+d}", ["paragraph one", "paragraph one"]],
+    [
+      "Mod-d on blocks selected with Escape and Shift-ArrowDown",
+      "one{Enter}two{ArrowUp}{Escape}{Shift+ArrowDown}{Mod+d}",
+      ["paragraph one", "paragraph two", "paragraph one", "paragraph two"],
+    ],
+    [
+      "Mod-Shift-ArrowDown moves selected blocks",
+      "one{Enter}two{Enter}three{ArrowUp}{ArrowUp}{Escape}{Shift+ArrowDown}{Mod+Shift+ArrowDown}",
+      ["paragraph three", "paragraph one", "paragraph two"],
+    ],
+    [
+      "a URL pasted over a selection links it",
+      "word{Shift+Home}{paste https://example.com}",
+      ["paragraph <link>word</link>"],
+    ],
+    [
+      "several lines pasted into bold text: its marks, no blank lines",
+      "{Mod+b}x{paste one\n\ntwo}",
+      ["paragraph <bold>xone</bold>", "paragraph <bold>two</bold>"],
+    ],
+    [
+      "callout from the / menu",
+      "/callout{Enter}remember",
+      ["callout(kind=note)", "  paragraph remember"],
+    ],
+    [
+      "Tab on a table Escape selected goes into its first cell",
+      "/table{Enter}{Escape}{Tab}x",
+      [
+        "table",
+        ...[0, 1, 2].flatMap((row) => [
+          "  tableRow",
+          ...[0, 1, 2].flatMap((column) => [
+            row === 0 ? "    tableHeader" : "    tableCell",
+            row === 0 && column === 0 ? "      paragraph x" : "      paragraph",
+          ]),
+        ]),
+      ],
+    ],
+    [
+      "typing over blocks selected with Escape and Shift-ArrowDown keeps them",
+      "one{Enter}two{ArrowUp}{Escape}{Shift+ArrowDown}x",
+      ["paragraph one", "paragraph two"],
+    ],
+    [
+      "Mod-Alt-9 turns the line into a sub-page",
+      "Plans{Mod+Alt+9}",
+      ["paragraph {wikiLink Plans}"],
+    ],
+    [
+      "Delete at the end of an item lifts a nested list's branching items",
+      "- a{Enter}{Tab}b{Enter}{Tab}c{ArrowUp}{ArrowUp}{End}{Delete}",
+      [
+        "bulletList",
+        "  listItem",
+        "    paragraph a",
+        "  listItem",
+        "    paragraph b",
+        "    bulletList",
+        "      listItem",
+        "        paragraph c",
+      ],
+    ],
+    [
+      "an image from Markdown",
+      "![dot](data:image/gif;base64,R0lGODlhAQABAAAAACw=)",
+      ["paragraph", "image"],
+    ],
+  ];
+
+  test("Markdown at the start of a line, marks, keys and undo, from real key events", async () => {
+    const got: Record<string, string[]> = {};
+    const want: Record<string, string[]> = {};
+    for (const [index, [name, input, expected]] of cases.entries()) {
+      await createDoc(page, `Typing ${index}`);
+      await until(
+        async () => await activeEditor(page).evaluate((el) => el.contains(document.activeElement)),
+        3000,
+        "editor focus",
+      );
+      await keys(input);
+      // Some outcomes arrive a moment later (a sub-page is created first).
+      await until(
+        async () => JSON.stringify(await outline()) === JSON.stringify(expected),
+        2000,
+        name,
+      ).catch(() => {});
+      got[name] = await outline();
+      want[name] = expected;
+    }
+    // One comparison, so a failure lists every case that differs.
+    expect(got).toEqual(want);
+  });
+
+  test("the block menu turns the block it was opened for into another kind", async () => {
+    await createDoc(page, "Turning", "first");
+    await keys("{Enter}second");
+    const line = (await activeEditor(page).getByText("first", { exact: true }).boundingBox())!;
+    await page.mouse.move(5, line.y + line.height / 2);
+    await page.mouse.move(line.x + 10, line.y + line.height / 2, { steps: 8 });
+    await page.getByRole("button", { name: "Block options" }).click();
+    await page.getByRole("menuitem", { name: "Turn into" }).click();
+    await page.getByRole("menuitem", { name: "Heading 1", exact: true }).click();
+    await until(
+      async () => (await outline()).join() === "heading(level=1) first,paragraph second",
+      3000,
+      "the first block a heading",
+    );
+  });
+
+  test("Mod-Enter beside a wiki link opens its page", async () => {
+    await createDoc(page, "Linked");
+    await createDoc(page, "Linking");
+    await until(
+      async () => await activeEditor(page).evaluate((el) => el.contains(document.activeElement)),
+      3000,
+      "editor focus",
+    );
+    await keys("see [[Linked]]");
+    expect(await outline()).toEqual(["paragraph see {wikiLink Linked}"]);
+    await keys("{Mod+Enter}");
+    await until(
+      async () => (await activeTitle(page).inputValue()) === "Linked",
+      5000,
+      "Linked open",
+    );
+  });
+
+  // Chromium only: an IME's composition through the DevTools protocol, as a Japanese keyboard
+  // sends it, inside a block a rule just made.
+  test.skipIf((process.env.BROWSER ?? "chromium") !== "chromium")(
+    "text composed with an IME lands once, in the block a rule made",
+    async () => {
+      await createDoc(page, "Composed", "- ");
+      const cdp = await context.newCDPSession(page);
+      for (const text of ["に", "にほ", "にほん"]) {
+        await cdp.send("Input.imeSetComposition", {
+          text,
+          selectionStart: text.length,
+          selectionEnd: text.length,
+        });
+      }
+      await cdp.send("Input.insertText", { text: "日本" });
+      await keys(" **go**");
+      expect(await outline()).toEqual([
+        "bulletList",
+        "  listItem",
+        "    paragraph 日本 <bold>go</bold>",
+      ]);
+    },
+  );
+});
+
 describe("settings", () => {
   test("reduce motion stops animations and transitions, also after a reload", async () => {
     // Elements on the page whose transition or animation takes time.

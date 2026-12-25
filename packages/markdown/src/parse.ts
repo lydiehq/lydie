@@ -65,21 +65,19 @@ type Ctx = {
 };
 
 export function detectEol(source: string): "\n" | "\r\n" | "\r" {
-  let lf = 0;
-  let crlf = 0;
-  let cr = 0;
-  for (let i = 0; i < source.length; i++) {
-    const c = source.charCodeAt(i);
-    if (c === 13) {
-      if (source.charCodeAt(i + 1) === 10) {
-        crlf++;
-        i++;
-      } else cr++;
-    } else if (c === 10) lf++;
-  }
+  // Without a JIT a loop over every character of a long text costs more than the rest of a
+  // save; counting with native search costs nothing for the usual text, which has no CR.
+  if (!source.includes("\r")) return "\n";
+  const crlf = occurrences(source, "\r\n");
+  const cr = occurrences(source, "\r") - crlf;
+  const lf = occurrences(source, "\n") - crlf;
   if (crlf > lf && crlf >= cr) return "\r\n";
   if (cr > lf && cr > crlf) return "\r";
   return "\n";
+}
+
+function occurrences(text: string, of: string): number {
+  return text.split(of).length - 1;
 }
 
 // Results are shared with later parses of the same text: never mutate one.

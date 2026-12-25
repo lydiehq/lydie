@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 
-import { Editor } from "@tiptap/core";
+import { Editor, isMacOS } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
 
@@ -122,6 +122,34 @@ describe("selected blocks and the keyboard", () => {
       expect(press(e, key)).toBe(true);
     }
     expect(content(e)).toEqual([p("A"), p("B"), p("C")]);
+  });
+
+  it("Mod-d and Mod-Shift-ArrowDown act on the blocks and keep them selected as blocks", () => {
+    const e = createEditor(p("A"), p("B"), p("C"));
+    e.view.dispatch(e.state.tr.setSelection(BlockSelection.create(e.state.doc, 0, find(e, "C"))));
+    const mod = { [isMacOS() ? "metaKey" : "ctrlKey"]: true };
+    const key = (init: KeyboardEventInit) =>
+      e.view.someProp("handleKeyDown", (f) => f(e.view, new KeyboardEvent("keydown", init)));
+    key({ key: "d", ...mod });
+    expect(content(e)).toEqual([p("A"), p("B"), p("A"), p("B"), p("C")]);
+    expect(selected(e)).toEqual(["A", "B"]);
+    key({ key: "ArrowDown", shiftKey: true, ...mod });
+    expect(content(e)).toEqual([p("A"), p("B"), p("C"), p("A"), p("B")]);
+    expect(selected(e)).toEqual(["A", "B"]);
+  });
+
+  it("Tab nests selected list items, which stay selected", () => {
+    const e = createEditor(bullets(item("One"), item("Two"), item("Three")));
+    const from = find(e, "Two", "listItem");
+    const to =
+      find(e, "Three", "listItem") + e.state.doc.nodeAt(find(e, "Three", "listItem"))!.nodeSize;
+    e.view.dispatch(e.state.tr.setSelection(BlockSelection.create(e.state.doc, from, to)));
+    expect(press(e, "Tab")).toBe(true);
+    expect(content(e)).toEqual([
+      bullets(item("One", bullets(item("Two"), item("Three")))),
+      { type: "paragraph" },
+    ]);
+    expect(selected(e)).toEqual(["Two", "Three"]);
   });
 
   it("stays on its blocks through an edit above them, and survives undo", () => {

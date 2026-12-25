@@ -1,0 +1,142 @@
+{
+  "name": "Mod-k asks to edit a link, Mod-Enter beside a wiki link asks to open it",
+  "schema": "lydie",
+  "preset": {},
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          { "type": "text", "text": "a " },
+          {
+            "type": "text",
+            "marks": [{ "type": "link", "attrs": { "href": "https://a.co", "title": null } }],
+            "text": "link"
+          },
+          { "type": "text", "text": " and " },
+          {
+            "type": "wikiLink",
+            "attrs": { "target": "Page", "heading": null, "blockId": null, "alias": null }
+          }
+        ]
+      }
+    ]
+  },
+  "start": {
+    "blocks": [
+      {
+        "key": "k1",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "a link and ￼",
+        "runs": [
+          {
+            "from": 2,
+            "to": 6,
+            "marks": [{ "type": "link", "attrs": { "href": "https://a.co", "title": null } }]
+          }
+        ],
+        "atoms": [
+          {
+            "at": 11,
+            "type": "wikiLink",
+            "attrs": { "target": "Page", "heading": null, "blockId": null, "alias": null },
+            "view": { "kind": "pill", "text": "Page", "tone": "link" },
+            "label": "Link to Page"
+          }
+        ],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k1", "offset": 0 },
+      "head": { "block": "k1", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k1", "offset": 3 },
+        "head": { "block": "k1", "offset": 3 }
+      },
+      "expect": {
+        "blocks": ["k1"],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 3 },
+          "head": { "block": "k1", "offset": 3 }
+        },
+        "format": { "marks": ["link"], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "key", "key": "Mod-k" },
+      "expect": {
+        "blocks": ["k1"],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 2 },
+          "head": { "block": "k1", "offset": 6 }
+        },
+        "format": { "marks": ["link"], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [{ "type": "host", "name": "editLink", "payload": { "href": "https://a.co" } }],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k1", "offset": 12 },
+        "head": { "block": "k1", "offset": 12 }
+      },
+      "expect": {
+        "blocks": ["k1"],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 12 },
+          "head": { "block": "k1", "offset": 12 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "key", "key": "Mod-Enter" },
+      "expect": {
+        "blocks": ["k1"],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 12 },
+          "head": { "block": "k1", "offset": 12 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [
+          {
+            "type": "openLink",
+            "node": "wikiLink",
+            "attrs": { "target": "Page", "heading": null, "blockId": null, "alias": null }
+          }
+        ],
+        "composing": null,
+        "ruled": null
+      }
+    }
+  ]
+}

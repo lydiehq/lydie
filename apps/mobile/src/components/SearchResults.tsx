@@ -2,31 +2,29 @@ import type { SearchHit } from "@lydie/contract";
 import { useEffect, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { searchPages } from "@/core/pages";
 import { useCore } from "@/core/react";
 import { useTheme } from "@/theme";
 
 type Props = { text: string; onPrepare: (id: string) => void; onOpen: (id: string) => void };
 
 export function SearchResults({ text, onPrepare, onOpen }: Props) {
-  const { store, workspaceId } = useCore();
+  const core = useCore();
   const { colors } = useTheme();
   const [found, setFound] = useState<{ text: string; hits: SearchHit[] } | null>(null);
 
   useEffect(() => {
     let stale = false;
-    store.search(workspaceId, text, { limit: 50 }).then(
-      (hits) => {
-        if (!stale) setFound({ text, hits });
-      },
-      (error: unknown) => {
-        console.error("Search failed", error);
-        if (!stale) setFound({ text, hits: [] });
-      },
-    );
+    searchPages(core, text, (hits) => {
+      if (!stale) setFound({ text, hits });
+    }).catch((error: unknown) => {
+      console.error("Search failed", error);
+      if (!stale) setFound({ text, hits: [] });
+    });
     return () => {
       stale = true;
     };
-  }, [store, workspaceId, text]);
+  }, [core, text]);
 
   return (
     <FlatList

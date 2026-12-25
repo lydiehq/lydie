@@ -1,0 +1,297 @@
+{
+  "name": "a text selection from outside a grid table into a cell takes the whole table",
+  "schema": "lydie",
+  "preset": { "tables": "grid" },
+  "differs": "the web keeps the selection the browser made over a table's edge; the engine widens a selection an adapter sends",
+  "doc": {
+    "type": "doc",
+    "content": [
+      { "type": "paragraph", "content": [{ "type": "text", "text": "before" }] },
+      {
+        "type": "table",
+        "content": [
+          {
+            "type": "tableRow",
+            "content": [
+              {
+                "type": "tableHeader",
+                "attrs": { "colspan": 1, "rowspan": 1, "colwidth": null, "align": null },
+                "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "A" }] }]
+              },
+              {
+                "type": "tableHeader",
+                "attrs": { "colspan": 1, "rowspan": 1, "colwidth": null, "align": null },
+                "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "B" }] }]
+              }
+            ]
+          },
+          {
+            "type": "tableRow",
+            "content": [
+              {
+                "type": "tableCell",
+                "attrs": { "colspan": 1, "rowspan": 1, "colwidth": null, "align": null },
+                "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "c" }] }]
+              },
+              {
+                "type": "tableCell",
+                "attrs": { "colspan": 1, "rowspan": 1, "colwidth": null, "align": null },
+                "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "d" }] }]
+              }
+            ]
+          }
+        ]
+      },
+      { "type": "paragraph", "content": [{ "type": "text", "text": "after" }] }
+    ]
+  },
+  "start": {
+    "blocks": [
+      {
+        "key": "k1",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "before",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k5",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [
+          {
+            "key": "k2",
+            "type": "table",
+            "attrs": {},
+            "style": { "grid": { "columns": 2, "widths": [null, null] } }
+          },
+          { "key": "k3", "type": "tableRow", "attrs": {}, "style": { "row": 0 } },
+          {
+            "key": "k4",
+            "type": "tableHeader",
+            "attrs": { "colspan": 1, "rowspan": 1, "colwidth": null, "align": null },
+            "style": {
+              "cell": {
+                "row": 0,
+                "column": 0,
+                "rowspan": 1,
+                "colspan": 1,
+                "header": true,
+                "align": null,
+                "width": null
+              }
+            }
+          }
+        ],
+        "lead": 0,
+        "kind": "text",
+        "text": "A",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k7",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [
+          {
+            "key": "k2",
+            "type": "table",
+            "attrs": {},
+            "style": { "grid": { "columns": 2, "widths": [null, null] } }
+          },
+          { "key": "k3", "type": "tableRow", "attrs": {}, "style": { "row": 0 } },
+          {
+            "key": "k6",
+            "type": "tableHeader",
+            "attrs": { "colspan": 1, "rowspan": 1, "colwidth": null, "align": null },
+            "style": {
+              "cell": {
+                "row": 0,
+                "column": 1,
+                "rowspan": 1,
+                "colspan": 1,
+                "header": true,
+                "align": null,
+                "width": null
+              }
+            }
+          }
+        ],
+        "lead": 2,
+        "kind": "text",
+        "text": "B",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k10",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [
+          {
+            "key": "k2",
+            "type": "table",
+            "attrs": {},
+            "style": { "grid": { "columns": 2, "widths": [null, null] } }
+          },
+          { "key": "k8", "type": "tableRow", "attrs": {}, "style": { "row": 1 } },
+          {
+            "key": "k9",
+            "type": "tableCell",
+            "attrs": { "colspan": 1, "rowspan": 1, "colwidth": null, "align": null },
+            "style": {
+              "cell": {
+                "row": 1,
+                "column": 0,
+                "rowspan": 1,
+                "colspan": 1,
+                "header": false,
+                "align": null,
+                "width": null
+              }
+            }
+          }
+        ],
+        "lead": 1,
+        "kind": "text",
+        "text": "c",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k12",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [
+          {
+            "key": "k2",
+            "type": "table",
+            "attrs": {},
+            "style": { "grid": { "columns": 2, "widths": [null, null] } }
+          },
+          { "key": "k8", "type": "tableRow", "attrs": {}, "style": { "row": 1 } },
+          {
+            "key": "k11",
+            "type": "tableCell",
+            "attrs": { "colspan": 1, "rowspan": 1, "colwidth": null, "align": null },
+            "style": {
+              "cell": {
+                "row": 1,
+                "column": 1,
+                "rowspan": 1,
+                "colspan": 1,
+                "header": false,
+                "align": null,
+                "width": null
+              }
+            }
+          }
+        ],
+        "lead": 2,
+        "kind": "text",
+        "text": "d",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k13",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "after",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k1", "offset": 0 },
+      "head": { "block": "k1", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k1", "offset": 2 },
+        "head": { "block": "k10", "offset": 1 }
+      },
+      "expect": {
+        "blocks": ["k1", "k5", "k7", "k10", "k12", "k13"],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 2 },
+          "head": { "block": "k13", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k13", "offset": 3 },
+        "head": { "block": "k7", "offset": 0 }
+      },
+      "expect": {
+        "blocks": ["k1", "k5", "k7", "k10", "k12", "k13"],
+        "selection": {
+          "anchor": { "block": "k13", "offset": 3 },
+          "head": { "block": "k1", "offset": 6 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "type",
+      "text": "x",
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "beforexer",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 7 },
+          "head": { "block": "k1", "offset": 7 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    }
+  ]
+}

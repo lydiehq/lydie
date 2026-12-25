@@ -16,11 +16,23 @@ import { Directive } from "./directive";
 import { DragFeedback } from "./drag-feedback";
 import { Embed } from "./embed";
 import { FootnoteDefinition, FootnoteReference } from "./footnote";
-import { IndentHandler } from "./indent-handler";
 import { KeyboardShortcuts } from "./keyboard-shortcuts";
 import { MathBlock, MathInline } from "./math";
 import { EscapeSelectsBlock, NotionShortcuts } from "./notion-shortcuts";
 import { PasteIntoLine } from "./paste-into-line";
+import {
+  Plume,
+  PlumeArrowKeys,
+  PlumeBlockKeys,
+  PlumeEscapeKey,
+  PlumeLinkKey,
+  PlumeNotionKeys,
+  PlumePageKey,
+  PlumeRuleKeys,
+  PlumeSimpleKeys,
+  PlumeTableTab,
+  toPlume,
+} from "./plume";
 import { RawBlock, RawInline } from "./raw";
 import { SlashCommands } from "./slash-commands";
 import type { SlashCommandItem, SuggestionRender } from "./slash-commands";
@@ -109,6 +121,12 @@ export type LydieExtensionsOptions = {
   extensions?: AnyExtension[];
 };
 
+const LydieStarterKit = StarterKit.extend({
+  addExtensions() {
+    return (this.parent?.() ?? []).map(toPlume);
+  },
+});
+
 // The Yjs binding. `createLydieExtensions` with `collaboration` needs it loaded.
 export const collaborationChunk = lazyChunk(() => import("./collaboration"));
 export const loadCollaboration = () => collaborationChunk.load();
@@ -119,8 +137,10 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
   const getSlashItems =
     typeof slashItems === "function" ? slashItems : () => slashItems ?? ([] as const);
 
+  // A key router sits among the schema's extensions: TipTap orders extensions of equal priority
+  // by their place in this list, the last first.
   const schemaExtensions: AnyExtension[] = [
-    StarterKit.configure({
+    LydieStarterKit.configure({
       code: false,
       codeBlock: false,
       link: false,
@@ -128,12 +148,15 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
       orderedList: false,
       // DragFeedback draws the drop line instead.
       dropcursor: false,
+      // Plume's preset ends the document in an empty paragraph (its trailingParagraph).
+      trailingNode: false,
       undoRedo: options.collaboration ? false : undefined,
     }),
     Code,
     OrderedList,
     TaskList,
     TaskItem.configure({ nested: true }),
+    PlumeBlockKeys,
     // Column widths are TableResize's, not prosemirror-tables' resizing.
     TableKit.configure({
       table: { resizable: false, cellMinWidth: MIN_TABLE_COLUMN_WIDTH, View: LydieTableView },
@@ -156,18 +179,15 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
     RawInline,
   ];
 
-  const withViews = schemaExtensions.map((extension) => {
+  const withViews = schemaExtensions.map(toPlume).map((extension) => {
     const view = options.nodeViews?.[extension.name as LydieNodeName];
     return view ? extension.extend({ addNodeView: () => view }) : extension;
   });
 
   const behaviour: AnyExtension[] = [
-    IndentHandler,
+    PlumeTableTab,
     KeyboardShortcuts.configure({ onOpenLink: options.onOpenLink ?? null }),
-    NotionShortcuts.configure({
-      createSubPage: options.createSubPage ?? null,
-      onOpenWikiLink: options.onOpenWikiLink ?? null,
-    }),
+    NotionShortcuts.configure({ createSubPage: options.createSubPage ?? null }),
     Toggle,
     CaretBelow,
     PasteIntoLine,
@@ -187,6 +207,18 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
       pageRender: options.pageRender ?? null,
     }),
     Selection,
+    Plume.configure({
+      onOpenWikiLink: options.onOpenWikiLink ?? null,
+      onOpenLink: options.onOpenLink ?? null,
+      createSubPage: options.createSubPage ?? null,
+    }),
+    ...(options.createSubPage ? [PlumePageKey] : []),
+    PlumeEscapeKey,
+    PlumeArrowKeys,
+    ...(options.onOpenLink ? [PlumeLinkKey] : []),
+    PlumeRuleKeys,
+    PlumeSimpleKeys,
+    PlumeNotionKeys,
   ];
   if (options.placeholder) {
     const text = options.placeholder;

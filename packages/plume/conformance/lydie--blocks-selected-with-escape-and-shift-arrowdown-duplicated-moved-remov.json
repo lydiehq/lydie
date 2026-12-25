@@ -1,0 +1,238 @@
+{
+  "name": "blocks selected with Escape and Shift-ArrowDown, duplicated, moved, removed",
+  "schema": "lydie",
+  "preset": {},
+  "doc": {
+    "type": "doc",
+    "content": [
+      { "type": "paragraph", "content": [{ "type": "text", "text": "one" }] },
+      { "type": "paragraph", "content": [{ "type": "text", "text": "two" }] },
+      { "type": "paragraph", "content": [{ "type": "text", "text": "three" }] }
+    ]
+  },
+  "start": {
+    "blocks": [
+      {
+        "key": "k1",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "one",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k2",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "two",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k3",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "three",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k1", "offset": 0 },
+      "head": { "block": "k1", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k1", "offset": 1 },
+        "head": { "block": "k1", "offset": 1 }
+      },
+      "expect": {
+        "blocks": ["k1", "k2", "k3"],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 1 },
+          "head": { "block": "k1", "offset": 1 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "key", "key": "Escape" },
+      "expect": {
+        "blocks": ["k1", "k2", "k3"],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 0 },
+          "head": { "block": "k1", "offset": 3 },
+          "blocks": true
+        },
+        "format": { "marks": [], "block": null },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "key", "key": "Shift-ArrowDown" },
+      "expect": {
+        "blocks": ["k1", "k2", "k3"],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 0 },
+          "head": { "block": "k2", "offset": 3 },
+          "blocks": true
+        },
+        "format": { "marks": [], "block": null },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "key", "key": "Mod-d" },
+      "expect": {
+        "blocks": [
+          "k1",
+          "k2",
+          {
+            "key": "k4",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "one",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          {
+            "key": "k5",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "two",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k3"
+        ],
+        "selection": {
+          "anchor": { "block": "k4", "offset": 0 },
+          "head": { "block": "k5", "offset": 3 },
+          "blocks": true
+        },
+        "format": { "marks": [], "block": null },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "key", "key": "Mod-Shift-ArrowUp" },
+      "expect": {
+        "blocks": [
+          "k1",
+          {
+            "key": "k2",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "one",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          {
+            "key": "k4",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "two",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k5",
+          "k3"
+        ],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 0 },
+          "head": { "block": "k4", "offset": 3 },
+          "blocks": true
+        },
+        "format": { "marks": [], "block": null },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "key", "key": "ArrowDown" },
+      "expect": {
+        "blocks": ["k1", "k2", "k4", "k5", "k3"],
+        "selection": {
+          "anchor": { "block": "k5", "offset": 0 },
+          "head": { "block": "k5", "offset": 3 },
+          "blocks": true
+        },
+        "format": { "marks": [], "block": null },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "delete", "direction": "backward", "unit": "character" },
+      "expect": {
+        "blocks": ["k1", "k2", "k4", "k3"],
+        "selection": {
+          "anchor": { "block": "k3", "offset": 0 },
+          "head": { "block": "k3", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    }
+  ]
+}

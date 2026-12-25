@@ -1,0 +1,499 @@
+:root {
+  color-scheme: light dark;
+  --ink: light-dark(#1c1b1a, #ecebe9);
+  --soft: light-dark(#6f6e69, #a09f9a);
+  --line: light-dark(#e6e4df, #34332f);
+  --paper: light-dark(#ffffff, #1e1d1b);
+  --desk: light-dark(#f7f6f3, #161514);
+  --accent: light-dark(#3b6fd4, #7aa2f7);
+  font:
+    15px/1.6 ui-sans-serif,
+    system-ui,
+    sans-serif;
+  color: var(--ink);
+  background: var(--desk);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+header {
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+.muted {
+  color: var(--soft);
+  font-size: 13px;
+}
+main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+}
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--paper);
+  border-right: 1px solid var(--line);
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--line);
+}
+button {
+  font: inherit;
+  font-size: 13px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+button:hover {
+  background: var(--desk);
+}
+button.active {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.editor {
+  flex: 1;
+  overflow: auto;
+  padding: 28px max(24px, calc(50% - 340px));
+}
+
+.ProseMirror {
+  outline: none;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  font-variant-ligatures: none;
+}
+.ProseMirror p {
+  margin: 6px 0;
+}
+.ProseMirror h1,
+.ProseMirror h2,
+.ProseMirror h3 {
+  font-weight: 650;
+  line-height: 1.25;
+  margin: 18px 0 6px;
+}
+.ProseMirror h1 {
+  font-size: 30px;
+}
+.ProseMirror h2 {
+  font-size: 23px;
+}
+.ProseMirror h3 {
+  font-size: 19px;
+}
+.ProseMirror ul,
+.ProseMirror ol {
+  padding-left: 24px;
+  margin: 4px 0;
+}
+.ProseMirror li > p {
+  margin: 2px 0;
+}
+.ProseMirror ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 4px;
+}
+.ProseMirror li[data-type="taskItem"] {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.ProseMirror li[data-type="taskItem"] > div {
+  flex: 1;
+}
+.ProseMirror li[data-checked="true"] > div {
+  color: var(--soft);
+  text-decoration: line-through;
+}
+.ProseMirror blockquote {
+  margin: 6px 0;
+  padding-left: 14px;
+  border-left: 3px solid var(--line);
+}
+.ProseMirror [data-type="callout"] {
+  background: light-dark(#eaf6ee, #1f2e25);
+  border-radius: 6px;
+  padding: 2px 12px;
+}
+.ProseMirror pre {
+  font:
+    13px/1.55 ui-monospace,
+    monospace;
+  background: var(--desk);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.ProseMirror hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 12px 0;
+}
+.ProseMirror hr.ProseMirror-selectednode,
+.ProseMirror .ProseMirror-selectednode {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.ProseMirror code {
+  font:
+    0.9em ui-monospace,
+    monospace;
+}
+.ProseMirror :not(pre) > code {
+  background: var(--desk);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 3px;
+}
+.ProseMirror mark {
+  background: light-dark(#fdeaa7, #6b5a1c);
+  color: inherit;
+  border-radius: 2px;
+}
+.plume-atom {
+  display: inline-block;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--desk);
+  border: 1px solid var(--line);
+  font-size: 0.92em;
+  color: var(--accent);
+}
+
+aside {
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 16px;
+}
+aside h2 {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--soft);
+  margin: 0 0 6px;
+}
+#format {
+  margin: 0;
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+}
+@media (max-width: 860px) {
+  main {
+    grid-template-columns: 1fr;
+  }
+  aside {
+    display: none;
+  }
+}
+
+/* The phone-like adapter's drawing, from packages/plume/demo/style.css, kept to its pane. */
+.native {
+  flex: 1;
+  overflow: auto;
+  padding: 28px max(24px, calc(50% - 340px));
+  outline: none;
+}
+.native {
+  display: grid;
+  grid-template-columns: repeat(60, minmax(0, 1fr));
+  align-content: start;
+}
+.native .block {
+  position: relative;
+  margin: 2px 0;
+}
+.native .block .text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-height: 1.6em;
+}
+.native .block.type-paragraph {
+  margin: 6px 0;
+}
+.native .block.type-heading .text {
+  font-weight: 650;
+  line-height: 1.25;
+}
+.native .block.level-1 {
+  margin-top: 18px;
+}
+.native .block.level-1 .text {
+  font-size: 30px;
+}
+.native .block.level-2 {
+  margin-top: 16px;
+}
+.native .block.level-2 .text {
+  font-size: 23px;
+}
+.native .block.level-3 {
+  margin-top: 12px;
+}
+.native .block.level-3 .text {
+  font-size: 19px;
+}
+.native .block.type-codeBlock .text,
+.native .block.type-mathBlock .text {
+  font:
+    13px/1.55 ui-monospace,
+    monospace;
+  background: var(--desk);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.native .marker {
+  position: absolute;
+  top: 0;
+  width: 22px;
+  text-align: right;
+  color: var(--soft);
+  user-select: none;
+}
+.native .marker.checkbox {
+  text-align: center;
+}
+.native .bar {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--line);
+}
+.native .title {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--soft);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  user-select: none;
+}
+.native .block[data-fill]:not([data-fill=""]) .text {
+  background: light-dark(#eef3fd, #222a3a);
+  padding: 2px 10px;
+  border-radius: 4px;
+}
+.native .block[data-fill="success"] .text {
+  background: light-dark(#eaf6ee, #1f2e25);
+}
+.native .block[data-fill="warning"] .text {
+  background: light-dark(#fdf4e3, #33291a);
+}
+.native .block[data-fill="danger"] .text {
+  background: light-dark(#fdecec, #351f1f);
+}
+.native .block.atom .text {
+  cursor: default;
+}
+.native .block.atom.selected .text {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.native hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 12px 0;
+}
+.native table {
+  border-collapse: collapse;
+  margin: 6px 0;
+}
+.native th,
+.native td {
+  border: 1px solid var(--line);
+  padding: 4px 10px;
+  text-align: left;
+}
+.native .mark-bold {
+  font-weight: 650;
+}
+.native .mark-italic {
+  font-style: italic;
+}
+.native .mark-strike {
+  text-decoration: line-through;
+}
+.native .mark-code {
+  font:
+    0.9em ui-monospace,
+    monospace;
+  background: var(--desk);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 3px;
+}
+.native .mark-highlight {
+  background: light-dark(#fdeaa7, #6b5a1c);
+  border-radius: 2px;
+}
+.native .mark-link {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.native .pill {
+  display: inline-block;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--desk);
+  border: 1px solid var(--line);
+  font-size: 0.92em;
+}
+.native .pill.link {
+  color: var(--accent);
+}
+.native .view-text.mono {
+  font-family: ui-monospace, monospace;
+  font-size: 13px;
+}
+.native .block {
+  position: relative;
+}
+.native .block.cell {
+  border: 1px solid var(--line);
+  margin: 0 -1px -1px 0;
+  padding: 4px 8px;
+}
+.native .block.cell.header .text {
+  font-weight: 600;
+}
+.native .block.whole {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-radius: 4px;
+}
+.native .block.whole .text {
+  caret-color: transparent;
+}
+.native .handle {
+  position: absolute;
+  top: 0.15em;
+  width: 16px;
+  color: var(--soft);
+  opacity: 0;
+  cursor: grab;
+  user-select: none;
+}
+.native .block:hover > .handle {
+  opacity: 0.7;
+}
+.native .fold-marker {
+  position: absolute;
+  top: 0.1em;
+  cursor: pointer;
+  color: var(--soft);
+  user-select: none;
+}
+.native .deco-find {
+  background: color-mix(in srgb, #f5c400 45%, transparent);
+  border-radius: 2px;
+}
+.native .caret {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  border-left: 2px solid #d4553b;
+  height: 1.2em;
+  vertical-align: text-bottom;
+  margin: 0 -1px;
+}
+.native .caret-name {
+  position: absolute;
+  bottom: 100%;
+  left: -2px;
+  font-size: 10px;
+  line-height: 1.4;
+  padding: 0 4px;
+  border-radius: 3px 3px 3px 0;
+  color: white;
+  background: #d4553b;
+  white-space: nowrap;
+  user-select: none;
+}
+.native .marker::before,
+.native .title::before,
+.native .fold-marker::before,
+.native .handle::before {
+  content: attr(data-label);
+}
+
+.pair main {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.pair .page + .page {
+  border-left: 1px solid var(--line);
+}
+.pane-title {
+  padding: 8px 20px;
+  font-size: 12px;
+  color: var(--soft);
+  border-bottom: 1px solid var(--line);
+}
+.ProseMirror-yjs-cursor {
+  position: relative;
+  margin: 0 -1px;
+  border-left: 2px solid;
+  word-break: normal;
+  pointer-events: none;
+}
+.ProseMirror-yjs-cursor > div {
+  position: absolute;
+  bottom: 100%;
+  left: -2px;
+  font-size: 10px;
+  line-height: 1.4;
+  padding: 0 4px;
+  border-radius: 3px 3px 3px 0;
+  color: white;
+  white-space: nowrap;
+}
+
+.ProseMirror table {
+  border-collapse: collapse;
+}
+.ProseMirror td,
+.ProseMirror th {
+  border: 1px solid var(--line);
+  padding: 4px 8px;
+}
+
+/* The plain views' fold button, in the margin as the native views draw it. */
+.ProseMirror [data-type="callout"] {
+  position: relative;
+}
+.plume-fold-toggle {
+  position: absolute;
+  left: -24px;
+  top: 6px;
+  border: none;
+  background: none;
+  padding: 0 4px;
+  color: var(--soft);
+}

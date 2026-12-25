@@ -1,8 +1,10 @@
-import { InputRule, mergeAttributes, Node, textblockTypeInputRule } from "@tiptap/core";
+import { mergeAttributes, Node } from "@tiptap/core";
 import { Plugin, PluginKey, Selection, TextSelection } from "@tiptap/pm/state";
 import type { EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { EditorView } from "@tiptap/pm/view";
+
+import { plumeCommand } from "./plume";
 
 // LaTeX source is the node's text content (no attributes), so it stays editable like code.
 // Without a node view the source is all there is; the React editor's view (`math-view.ts`)
@@ -102,31 +104,8 @@ export const MathInline = Node.create({
 
   addCommands() {
     return {
-      insertMathInline:
-        (latex = "") =>
-        ({ commands }) =>
-          commands.insertContent({
-            type: this.name,
-            content: latex ? [{ type: "text", text: latex }] : [],
-          }),
+      insertMathInline: (latex = "") => plumeCommand("insertMathInline", latex),
     };
-  },
-
-  addInputRules() {
-    const type = this.type;
-    return [
-      // `$x$`: opening `$` followed by a non-space, closing `$` preceded by one (Pandoc's rule,
-      // which keeps "$5 and $10" as text).
-      new InputRule({
-        find: /(?:^|[^$\\])\$([^\s$](?:[^$]*[^\s$])?)\$$/,
-        handler: ({ state, range, match }) => {
-          const latex = match[1] ?? "";
-          // Skip the character the pattern matched before the opening `$`, if any.
-          const start = range.from + match[0].length - latex.length - 2;
-          state.tr.replaceWith(start, range.to, type.create(null, state.schema.text(latex)));
-        },
-      }),
-    ];
   },
 });
 
@@ -148,15 +127,8 @@ export const MathBlock = Node.create({
 
   addCommands() {
     return {
-      setMathBlock:
-        () =>
-        ({ commands }) =>
-          commands.setNode(this.name),
+      setMathBlock: () => plumeCommand("mathBlock"),
     };
-  },
-
-  addInputRules() {
-    return [textblockTypeInputRule({ find: /^\$\$\s$/, type: this.type })];
   },
 
   // One plugin for both math nodes; it lives here because MathBlock is always installed.

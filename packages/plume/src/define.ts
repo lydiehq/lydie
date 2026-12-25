@@ -1,7 +1,7 @@
 import type { Node as PMNode } from "prosemirror-model";
 import type { Command } from "prosemirror-state";
 
-import type { ContainerStyle, ViewNode } from "./types";
+import type { Container, ContainerStyle, ViewNode } from "./types";
 
 export type EventContext = { node: PMNode; pos: number; payload: unknown };
 
@@ -16,8 +16,17 @@ export type BlockDefinition = Shared &
     | {
         tier: "container";
         // `index` is the node's place in its parent. At the top level it is always 0:
-        // keeping it there would cost a pass over the document on every edit.
-        style?: (node: PMNode, at: { parent: PMNode; index: number }) => ContainerStyle;
+        // keeping it there would cost a pass over the document on every edit. `outer` are the
+        // containers around it, outermost first (a cell reads its row's from there).
+        style?: (
+          node: PMNode,
+          at: { parent: PMNode; index: number; outer: readonly Container[] },
+        ) => ContainerStyle;
+        // Content the view does not hold. After the children `shownWhenFolded` leaves (none
+        // by default; a toggle's line) comes one block of type "fold" standing for the rest.
+        // Its tap is the event "unfold", handled by this container's `on.unfold`.
+        folded?: (node: PMNode) => boolean;
+        shownWhenFolded?: (node: PMNode) => number;
       }
     | {
         // A node with content (a table) is one object to the view: its content is not text.

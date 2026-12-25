@@ -237,16 +237,6 @@ export const BlockSelect = Extension.create({
       editor.view.dispatch(tr.deleteRange(selection.from, selection.to).scrollIntoView());
       return true;
     };
-    const nest = (out: boolean) => {
-      const { selection } = editor.state;
-      if (!(selection instanceof BlockSelection)) return false;
-      const item = selection.$from.nodeAfter!.type.name;
-      if (item === "listItem" || item === "taskItem") {
-        if (out) editor.commands.liftListItem(item);
-        else editor.commands.sinkListItem(item);
-      }
-      return true;
-    };
     return {
       "Shift-ArrowDown": () => select(editor.view, extendBlocks(editor.state, 1)),
       "Shift-ArrowUp": () => select(editor.view, extendBlocks(editor.state, -1)),
@@ -263,9 +253,7 @@ export const BlockSelect = Extension.create({
       },
       Backspace: remove,
       Delete: remove,
-      // The indent handler would type a tab over the blocks. Selected list items nest and lift.
-      Tab: () => nest(false),
-      "Shift-Tab": () => nest(true),
+      // Tab and Shift-Tab, Mod-d and Mod-Shift-Arrow on the blocks are Plume's preset's (plume.ts).
     };
   },
 

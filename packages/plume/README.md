@@ -1,0 +1,190 @@
+# Plume
+
+Plume edits rich text in native text views. It keeps ProseMirror's document model, transactions,
+commands, history and input rules, and replaces `prosemirror-view` with a text model and a small
+protocol, so a UITextView, an Android EditText or a Rust text widget can be the editor. It has no
+DOM and no Node APIs: the engine is plain JavaScript that runs in JavaScriptCore, Hermes and QuickJS.
+
+Plume is part of [Lydie](https://lydie.co) and is MIT licensed.
+
+## How it fits together
+
+```
+  ProseMirror state ── Session ── protocol (JSON) ── adapter ── native text view
+  (schema, commands,   (text model,   (blocks, intents,   (iOS, Rune, the
+   history, rules)      keys, rules)   patches)            web, a test view)
+```
+
+- The **engine** (`Session`) holds the ProseMirror state and a text model: the document as a flat
+  list of blocks, each a run of text with marks inside a chain of containers (lists, quotes,
+  callouts, table cells).
+- The **protocol** (`src/types.ts`) is plain JSON. A view gets blocks and sends intents: an edit
+  it already made, a key, a selection, a paste, a command. The answer is an `Update`: patches to
+  the blocks, the selection and the toolbar's state. Offsets are UTF-16 units inside one block.
+- An **adapter** draws the blocks in a native text view. Typing inside a block stays native; the
+  engine only corrects the view when it disagrees.
+- A **preset** is the behaviour: block definitions, keymap, commands and input rules.
+  `standardPreset` works with TipTap's StarterKit node names; `lydiePreset` adds Lydie's.
+
+## A session
+
+```ts
+import { parse, schema } from "@lydie/markdown";
+import { lydiePreset, Session } from "@lydie/plume";
+
+const session = new Session({
+  ...lydiePreset(schema, { mac: true }),
+  schema,
+  doc: parse("Hello\n").doc,
+  mac: true,
+});
+const { blocks, rev } = session.snapshot();
+const first = blocks[0]!.key;
+const at = { block: first, offset: 5 };
+session.dispatch({ type: "select", anchor: at, head: at, rev });
+
+// The view typed " world" itself and says so; nothing comes back to redraw.
+const update = session.dispatch({
+  type: "edit",
+  from: at,
+  to: at,
+  text: " world",
+  applied: true,
+  rev,
+});
+console.log(update.patches.length, session.state.doc.textContent); // 0 "Hello world"
+```
+
+## A host in another language
+
+`bun run bundle` writes `dist/plume.js`, one script that sets `globalThis.Plume`. A native app
+loads it into its JavaScript engine and talks to it in strings:
+
+```js
+const host = Plume.createHost();
+const opened = JSON.parse(host.open(JSON.stringify({ doc: null, mac: true })));
+const update = JSON.parse(
+  host.dispatch(opened.id, JSON.stringify({ type: "key", key: "Mod-b", rev: opened.rev })),
+);
+// update.handled is true and update.format.marks is ["bold"]: typing now types bold.
+// Apply update.patches to the view and put its caret at update.selection.
+host.close(opened.id);
+```
+
+An app with its own schema builds its own bundle and passes `{ schema, preset }` to `createHost`.
+Besides `open`, `dispatch`, `snapshot` and `close`, a host has `decorate(id, group, json)`,
+`transact(id, steps)` (ProseMirror steps from elsewhere), `changes(id)` (what to save) and
+`copy(id, range?)` (`{ text, fragment, html }` for the pasteboard). `open` with `editable: false`
+is a page to read: it selects and copies, and refuses whatever would change the document. Each Update's `requests` is for
+the host to act on.
+
+## Writing an adapter
+
+An adapter draws `Block`s (`src/types.ts`) in a native text view and sends `Intent`s. Everything
+it receives is plain JSON; offsets are UTF-16 code units inside one block. The conformance
+recordings (`conformance/README.md`) are the test an adapter passes; `native/ios/README.md` is
+what the iOS adapter learned on the way.
+
+**Typing stays native.** Inside one text block the view changes its own text and sends an `edit`
+with `applied: true`; the engine answers with no patch when the view shows what it would.
+`editNatively(block, from, to, text, marks?)` is what the view must hold afterwards: inserted
+text takes the formatting of the character before it, except text typed where the view just
+deleted text (an `edit` with empty `text`, the caret not moved since), which takes the deleted
+text's marks. Across blocks, or with blocks or cells selected, the view sends `edit` with
+`applied: false` and waits for the patches. When an input rule fires, the
+Update's `ruled` names it: the next Backspace (`delete` backward) takes the rule back and leaves
+what was typed.
+
+**Keys an adapter sends.** Native caret movement stays the default; these go to the engine as
+`key` intents, and when the answer is `handled: false` the view moves natively:
+
+- Escape.
+- While `selection.blocks` or `selection.cells` is set: every key, and typed text as `edit` with
+  `applied: false`. The view tints the blocks or cells and shows no caret.
+- ArrowDown on a block's last line, ArrowRight at its end: when the next block is a `fold`
+  block, or when this block is code (`code: true`) or a selected object and is the last of its
+  container (the engine adds a line below it).
+- ArrowDown with the caret at the very end of a code block, wherever the block is: the web's
+  code block takes it to the start of the next block (or out of the code at the document's end).
+- ArrowUp on a block's first line, ArrowLeft at its start: when the previous block is a `fold`
+  block.
+- In a cell (a block with a container whose `style.cell` is set): Tab and Shift-Tab, ArrowUp on
+  the first line and ArrowDown on the last (with or without Shift), Shift-ArrowLeft at the start
+  and Shift-ArrowRight at the end, Return.
+- Return, Shift-Return, Backspace and Delete at a block's edge are the intents `split`,
+  `lineBreak` and `delete`; shortcuts with a modifier, and Tab, are `key`s.
+
+**Selections.** A `SelectionRange` with `blocks: true` covers whole blocks (a block's handle
+sends `select` with `blocks: true`); with `cells: true`, the cells of a grid in the rectangle
+from the anchor's cell to the head's (anchor at the start of its cell, head at the end of its). A text selection from outside a grid table into one of its cells comes back widened
+over the whole table.
+
+**Folds.** A folded container shows its first `shownWhenFolded` children and then one atom block
+of type `"fold"`, a button whose tap is the `event` intent `"unfold"`. A foldable container's
+marker sends `"toggle"`, as a task's checkbox does.
+
+**Grids.** With `tables: "grid"` a table arrives as containers: each block in a cell has the
+table (`style.grid`: `columns`, and `widths` in points or null), the row (`style.row`) and the
+cell (`style.cell`: `row`, `column`, `rowspan`, `colspan`, `header`, `align`, `width`). Lay a
+table's blocks out as a grid, the blocks of each cell stacked in it; they arrive row by row,
+cells left to right. A cell's `column` counts the cells before it in its row: a cell spanning
+rows above pushes it on, which the adapter places (Markdown tables have no row spans). An
+adapter that cannot draw grids opens with `tables: "object"` and edits cells through the
+table's `editCell` event.
+
+**Requests.** `Update.requests` are what only the app can do: `openLink` (Mod-Enter on a wiki
+link) and `host` requests by name (`editLink`, `createSubPage`). One with an `id` waits for the
+command `respond` with `{ id, value }`.
+
+The Rune proof (`native/rune`, a Rust `TextEdit` with the bundle in QuickJS; build it with
+`CARGO_TARGET_DIR=~/Library/Caches/plume-rune-target`, the build is several GB) learned: Rune
+reports that the text changed, not what changed, so the adapter keeps the text it last agreed on
+and reads the edit from the difference; only keys can be taken before Rune acts
+(`on_input_key`), so typed and input-method text is reported after; offsets are UTF-8 bytes
+there and UTF-16 here.
+
+## What exists
+
+- The engine, with Lydie's preset: what the web editor does with keys, Markdown shortcuts, lists,
+  toggles, callouts, block selection, the `/` menu's commands and tables, whether a table is one
+  object or a grid of cells (with cells copied and pasted as the web's tables do).
+- `Session.changes()`: the top-level blocks that changed since the host last asked, so a host
+  saves only those (`@lydie/markdown`'s `saveChanges` takes them).
+- `@lydie/plume-web`: the same preset inside `prosemirror-view`, so the web and the phone behave
+  the same. Its demo (`?pair`) shows a native-like adapter and prosemirror-view editing one
+  document through Yjs.
+- Conformance recordings (`conformance/`): scripts of what a person does, with what the view
+  must hold after each step, for every adapter to replay.
+- `@lydie/plume-yjs`: collaboration, a Yjs binding in y-prosemirror's layout, and a host
+  (`@lydie/plume-yjs/host`) that keeps a replica of the page's Y.Doc beside the engine and
+  trades base64 updates with the app that holds the connection.
+- `@lydie/plume/html`: reading and writing clipboard HTML without a DOM.
+- Proofs of adapters: iOS (`native/ios`, one UITextView on TextKit 2) and Rune (`native/rune`, a
+  Rust text widget with QuickJS).
+
+## What does not exist yet
+
+- Finished adapters. iOS and Rune are proofs and Android has none. Rune draws neither grids nor
+  checkboxes, callouts or deep nesting.
+- Opening a long document in steps. It is parsed and built whole before anything shows: on a
+  phone without a JIT that is most of the time to open it.
+- Saving in time proportional to the change alone. With `changes()` a save no longer converts
+  every block, but it still passes over every top-level block once.
+- A repository of its own. Plume lives in Lydie's for now and goes by Lydie's preset where a
+  choice had to be made.
+
+## Running it
+
+From `packages/plume`:
+
+- `bun run demo`: a page on http://localhost:4320 that edits through the engine with a small
+  adapter of its own instead of `prosemirror-view`, and lists each intent and its patches.
+- `bun run bench`: timings for typing and opening on long documents, also without a JIT, which
+  is how phones run it.
+- `bun run test`: the tests. A reference view (`test/view.ts`) checks after every step that the
+  view, the engine and a model built fresh from the document agree.
+- `bun run bundle`: `dist/plume.js` for native hosts.
+- `bun run conformance`: records the conformance scripts into `conformance/*.json`, which every
+  adapter replays (`conformance/README.md`); `bun demo/replay.ts` replays them through the demo.
+
+`AGENTS.md` has the rules the code follows; `DESIGN-nested.md` why tables are grids of blocks.

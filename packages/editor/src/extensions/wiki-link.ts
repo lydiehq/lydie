@@ -1,7 +1,7 @@
 import { mergeAttributes, Node } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 
-import { inlineAtomInputRule } from "./input-rules";
+import { plumeCommand } from "./plume";
 
 // `[[target#heading|alias]]` or `[[target#^blockId|alias]]`. An empty target links inside the
 // current document (`[[#heading]]`).
@@ -110,22 +110,8 @@ export const WikiLink = Node.create<WikiLinkOptions>({
 
   addCommands() {
     return {
-      insertWikiLink:
-        (attrs) =>
-        ({ commands }) =>
-          commands.insertContent({ type: this.name, attrs }),
+      insertWikiLink: (attrs) => plumeCommand("insertWikiLink", attrs),
     };
-  },
-
-  addInputRules() {
-    return [
-      inlineAtomInputRule({
-        // Not after `!`: that is an embed.
-        find: /(?<!!)\[\[([^[\]]+)\]\]$/,
-        type: this.type,
-        getAttributes: (match) => parseWikiLink(match[1] ?? ""),
-      }),
-    ];
   },
 
   addProseMirrorPlugins() {

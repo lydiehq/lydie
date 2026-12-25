@@ -1,21 +1,34 @@
 import { Schema } from "prosemirror-model";
 import type { MarkSpec, NodeSpec } from "prosemirror-model";
+import { Step } from "prosemirror-transform";
 
+import type { DecorationSpec } from "./decorations";
+import { htmlClipboard } from "./html/index";
 import { standardPreset } from "./preset";
 import { standardSchema } from "./schema";
 import { Session } from "./session";
-import type { Intent } from "./types";
+import type { Preset } from "./session";
+import type { Intent, SelectionRange } from "./types";
 
 export type HostConfig = {
   // A schema as data (no toDOM or parseDOM). Without one, `standardSchema`.
   schema?: { nodes: Record<string, NodeSpec>; marks?: Record<string, MarkSpec> };
   doc?: unknown;
   mac?: boolean;
+  // False for a page the person may only read (`SessionConfig.editable`).
+  editable?: boolean;
 };
 
 // The engine for a host in another language: strings of JSON in, strings of JSON out, and
-// sessions by number. This is what the bundle puts on `globalThis.Plume`.
-export function createHost() {
+// sessions by number. This is what a bundle puts on `globalThis.Plume`. An app with its own
+// schema builds its own bundle and passes the schema and preset here.
+export function createHost(own?: { schema: Schema; preset: Preset }) {
+  return createHostParts(own).host;
+}
+
+// The host and its table of sessions, for a host that opens sessions its own way
+// (`@lydie/plume-yjs/host`) and numbers them with these.
+export function createHostParts(own?: { schema: Schema; preset: Preset }) {
   const sessions = new Map<number, Session>();
   let next = 1;
   const get = (id: number) => {
@@ -23,19 +36,28 @@ export function createHost() {
     if (!session) throw new Error(`plume: no session ${id}`);
     return session;
   };
-  return {
+  const add = (session: Session) => {
+    const id = next++;
+    sessions.set(id, session);
+    return id;
+  };
+  const host = {
     open(config: string): string {
-      const { schema: spec, doc, mac } = JSON.parse(config) as HostConfig;
-      const schema = spec ? new Schema(spec) : standardSchema;
+      const { schema: spec, doc, mac, editable } = JSON.parse(config) as HostConfig;
+      const schema = spec ? new Schema(spec) : (own?.schema ?? standardSchema);
+      // A host has no DOM: HTML on the pasteboard is read and written by @lydie/plume/html.
+      const preset =
+        !spec && own
+          ? own.preset
+          : { ...standardPreset(schema, { mac }), ...htmlClipboard(schema) };
       const session = new Session({
-        ...standardPreset(schema),
+        ...preset,
         schema,
         doc: doc ?? undefined,
         mac,
+        editable,
       });
-      const id = next++;
-      sessions.set(id, session);
-      return JSON.stringify({ id, ...session.snapshot() });
+      return JSON.stringify({ id: add(session), ...session.snapshot() });
     },
     dispatch(id: number, intent: string): string {
       return JSON.stringify(get(id).dispatch(JSON.parse(intent) as Intent));
@@ -43,9 +65,27 @@ export function createHost() {
     snapshot(id: number): string {
       return JSON.stringify(get(id).snapshot());
     },
+    // Replaces one group of decorations: `json` is an array of `DecorationSpec`.
+    decorate(id: number, group: string, json: string): string {
+      return JSON.stringify(get(id).setDecorations(group, JSON.parse(json) as DecorationSpec[]));
+    },
+    // The top-level nodes that changed since the last call, for saving only those (`Changes`,
+    // or null).
+    changes(id: number): string {
+      return JSON.stringify(get(id).changes());
+    },
     // The document as ProseMirror JSON, for saving and for checking a view against.
     document(id: number): string {
       return JSON.stringify(get(id).state.doc.toJSON());
+    },
+    // ProseMirror steps (an array of their JSON) made elsewhere, applied as a collaborator's
+    // change: what the conformance scripts' `remote` steps send.
+    transact(id: number, steps: string): string {
+      const session = get(id);
+      const tr = session.state.tr;
+      for (const step of JSON.parse(steps) as unknown[])
+        tr.step(Step.fromJSON(tr.doc.type.schema, step));
+      return JSON.stringify(session.transact(tr));
     },
     // Text arriving from elsewhere at the end of the document, as a collaborator's would.
     remote(id: number, text: string): string {
@@ -54,8 +94,15 @@ export function createHost() {
       const at = doc.lastChild?.isTextblock ? doc.content.size - 1 : doc.content.size;
       return JSON.stringify(session.transact(session.state.tr.insertText(text, at)));
     },
+    // What a copy or a cut puts on the pasteboard: `{ text, fragment, html }` (`html` when the
+    // preset writes HTML). `range` is a SelectionRange's JSON; without it, the selection.
+    copy(id: number, range?: string): string {
+      const parsed = range ? (JSON.parse(range) as SelectionRange) : undefined;
+      return JSON.stringify(get(id).copy(parsed));
+    },
     close(id: number) {
       sessions.delete(id);
     },
   };
+  return { host, add, get };
 }

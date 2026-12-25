@@ -22,7 +22,6 @@ import type {
   DatabaseProperty,
   DatabaseView,
   Document,
-  FilterNode,
   GroupKey,
   Operations,
   ParsedInputOf,
@@ -38,6 +37,7 @@ import type {
   ViewType,
   WrittenRow,
 } from "@lydie/contract";
+import { groupedValues, groupValue, impliedValues } from "@lydie/contract/collection";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 
 import type { ActivityHint } from "../activity.ts";
@@ -598,78 +598,6 @@ function checkUniqueIdKey(type: PropertyType, key: string) {
 
 const listOf = (v: unknown): string[] =>
   Array.isArray(v) ? v.map(String) : typeof v === "string" ? [v] : [];
-
-// The value that puts a row in a group (Notion's "drag to column" / "new in column").
-function groupValue(
-  p: DatabaseProperty,
-  key: GroupKey,
-  bucket: "day" | "week" | "month" | "year" = "month",
-): PropertyValue | undefined {
-  if (key === null) return null;
-  switch (p.type) {
-    case "select":
-    case "status":
-    case "text":
-    case "url":
-    case "email":
-    case "phone":
-      return key;
-    case "number":
-      return Number.isFinite(Number(key)) ? Number(key) : undefined;
-    case "checkbox":
-      return key === "true";
-    case "date":
-      return bucket === "year" ? `${key}-01-01` : bucket === "month" ? `${key}-01` : key;
-    case "multiSelect":
-    case "person":
-    case "relation":
-      return [key];
-    default:
-      return undefined;
-  }
-}
-
-// Values implied by a filter (Notion fills in what a new row needs to show up in the view): only
-// conditions joined by "and" that pin one value.
-function impliedValues(
-  node: FilterNode | null,
-  properties: readonly DatabaseProperty[],
-  me: string | null,
-  out: Record<string, PropertyValue>,
-) {
-  if (!node) return;
-  if (node.type === "group") {
-    if (node.combinator === "and")
-      for (const c of node.children) impliedValues(c, properties, me, out);
-    return;
-  }
-  if (node.type !== "condition") return;
-  const p = properties.find((x) => x.id === node.propertyId);
-  // Unique ids are assigned, never implied.
-  if (!p || !isStoredType(p.type) || p.type === "uniqueId") return;
-  const values =
-    node.value === undefined || node.value === null
-      ? []
-      : Array.isArray(node.value)
-        ? node.value
-        : [node.value];
-  const first = values[0];
-  const scalar = (v: unknown): string | number | boolean | null =>
-    typeof v === "object" && v !== null
-      ? "me" in v
-        ? me
-        : null
-      : (v as string | number | boolean);
-  const v = scalar(first);
-  if (v === null || v === undefined) return;
-  const list =
-    p.type === "multiSelect" || p.type === "person" || p.type === "relation" || p.type === "files";
-  if ((node.op === "eq" || (node.op === "in" && values.length === 1)) && !list)
-    out[p.id] = v as PropertyValue;
-  else if ((node.op === "contains" || (node.op === "in" && values.length === 1)) && list)
-    out[p.id] = [String(v)];
-  else if (node.op === "eq" && p.type === "checkbox") out[p.id] = v === true;
-}
 
 function userOf(ctx: { actor: MutationContext["actor"] }): string | null {
   if (ctx.actor.type === "user") return ctx.actor.id;
@@ -1936,15 +1864,14 @@ export const databaseHandlers: Handlers<Operations> = {
     const view = input.viewId ? await requireView(ctx.tx, input.viewId) : null;
     if (view) {
       impliedValues(view.config.filter, properties, userOf(ctx), values);
-      for (const [g, key] of [
-        [view.config.groupBy, input.group],
-        [view.config.subGroupBy, input.subGroup],
-      ] as const) {
-        if (!g || key === undefined) continue;
-        const p = properties.find((x) => x.id === g.propertyId);
-        const v = p && isStoredType(p.type) ? groupValue(p, key, g.dateBucket) : undefined;
-        if (p && v !== undefined) values[p.id] = v;
-      }
+      groupedValues(
+        properties,
+        [
+          [view.config.groupBy, input.group],
+          [view.config.subGroupBy, input.subGroup],
+        ],
+        values,
+      );
     }
     Object.assign(values, input.values);
     // A new row gets the next unique ids (never the template's), unless the caller gave them.

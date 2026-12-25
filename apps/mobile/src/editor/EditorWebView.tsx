@@ -21,6 +21,8 @@ export type EditorWebViewRef = {
   // Resolves once unsaved edits have gone through `onChange`. Await it before unmounting: what was
   // typed in the last moments is otherwise lost with the page.
   flush(): Promise<void>;
+  // Replaces the `[[query` or `/query` being typed with a command's result (native editor only).
+  complete?(command: string, args: Record<string, unknown> | null): Promise<boolean>;
 };
 
 type Props = {

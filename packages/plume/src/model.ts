@@ -1,5 +1,8 @@
 import type { Mark, Node as PMNode } from "prosemirror-model";
+import type { Mappable } from "prosemirror-transform";
 
+import { Decorations } from "./decorations";
+import type { DecorationSpec } from "./decorations";
 import { tierOf } from "./define";
 import type { Definitions } from "./define";
 import { LINE_BREAK, OBJECT } from "./types";
@@ -18,8 +21,11 @@ type Keyed = {
   key: string;
   node: PMNode;
   parent: Keyed | null;
-  kind: "root" | "container" | "text" | "atom";
+  // A "fold" stands for the children a folded container hides; its node is the container's.
+  kind: "root" | "container" | "text" | "atom" | "fold";
+  // A folded container's children are the ones it leaves in view, then its `fold`.
   children: Keyed[];
+  fold: Keyed | null;
   // Each cache holds what it was computed from, and is reused while that is unchanged.
   container: {
     node: PMNode;
@@ -31,6 +37,14 @@ type Keyed = {
 };
 
 const NO_CONTAINERS: readonly Container[] = [];
+const NO_ATTRS: Attrs = {};
+const NO_MARKS: readonly Mark[] = [];
+
+export type Unchanged = {
+  start: number;
+  end: number;
+  redecorated: { old: Block; block: Block }[];
+};
 
 // The document as the blocks a native text view holds, kept in step with the ProseMirror
 // document by node identity: an unchanged node keeps its key and its block object.
@@ -44,6 +58,9 @@ export class TextModel {
   private measured = 0;
   // How many blocks at each end are the same objects as when `takeUnchanged` was last called.
   private unchanged = { start: Infinity, end: Infinity };
+  private decorations = new Decorations();
+  // Blocks given new decorations outside the changed range, with the object they replaced.
+  private redecorated = new Map<string, Block>();
 
   constructor(
     doc: PMNode,
@@ -65,9 +82,15 @@ export class TextModel {
     root.node = doc;
     const old = root.children;
     const changed = this.reconcile(root);
-    if (!changed) return;
+    if (!changed) {
+      if (!this.decorations.idle) this.redecorate(this.decorations.sync(null, this.cut));
+      return;
+    }
     const { start, oldEnd, newEnd } = changed;
     this.measured = Math.min(this.measured, start);
+    const redecorate = this.decorations.idle
+      ? null
+      : this.decorations.sync({ from: this.startOf(start), to: this.startOf(newEnd) }, this.cut);
 
     const blocks = this.blocks;
     let removed = 0;
@@ -96,12 +119,81 @@ export class TextModel {
     this.blocks = blocks.slice(0, at).concat(inserted, blocks.slice(at + removed));
     this.unchanged.start = Math.min(this.unchanged.start, at);
     this.unchanged.end = Math.min(this.unchanged.end, blocks.length - at - removed);
+    if (redecorate?.length) this.redecorate(redecorate);
   }
 
-  takeUnchanged(): { start: number; end: number } {
-    const taken = this.unchanged;
+  // How many blocks at each end are the objects they were at the last call, and the blocks
+  // between those that only got other decorations (by key, with the object they replaced).
+  takeUnchanged(): Unchanged {
+    const redecorated: Unchanged["redecorated"] = [];
+    for (const [key, old] of this.redecorated) {
+      const block = this.byKey.get(key)?.flat?.blocks[0];
+      if (block) redecorated.push({ old, block });
+    }
+    const taken = { ...this.unchanged, redecorated };
     this.unchanged = { start: Infinity, end: Infinity };
+    this.redecorated = new Map();
     return taken;
+  }
+
+  // Replaces one named group of decorations. Call it with the model up to date.
+  decorate(group: string, specs: readonly DecorationSpec[]) {
+    const size = this.root.node.content.size;
+    const clamp = (pos: number) => Math.max(0, Math.min(size, pos));
+    this.decorations.set(
+      group,
+      specs.map((spec) => ({ ...spec, from: clamp(spec.from), to: clamp(spec.to) })),
+    );
+    this.redecorate(this.decorations.sync(null, this.cut));
+  }
+
+  // Every transaction's mapping goes through here, before `update` sees its document.
+  mapDecorations(mapping: Mappable) {
+    if (!this.decorations.idle) this.decorations.map(mapping);
+  }
+
+  decorationSpecs(): Map<string, DecorationSpec[]> {
+    return this.decorations.specs();
+  }
+
+  private cut = (from: number, to: number) => {
+    const start = this.toPoint(from, 1);
+    if (!start) return [];
+    if (from === to) return [{ key: start.block, from: start.offset, to: start.offset }];
+    const end = this.toPoint(to, -1);
+    if (!end) return [];
+    const pieces: { key: string; from: number; to: number }[] = [];
+    let keyed: Keyed | null = this.byKey.get(start.block)!;
+    let offset = start.offset;
+    while (keyed) {
+      const last = keyed.key === end.block;
+      const stop = last ? end.offset : lengthOf(keyed);
+      if (stop > offset) pieces.push({ key: keyed.key, from: offset, to: stop });
+      if (last) break;
+      keyed = nextLeaf(keyed);
+      offset = 0;
+    }
+    return pieces;
+  };
+
+  private redecorate(keys: readonly string[]) {
+    let copied = false;
+    for (const key of keys) {
+      const keyed = this.byKey.get(key);
+      const old = keyed?.flat?.blocks[0];
+      const list = this.decorations.list(key);
+      if (!keyed || !old || old.decorations === list) continue;
+      const { decorations: _, ...rest } = old;
+      const block: Block = list ? { ...rest, decorations: list } : rest;
+      if (!copied) {
+        this.blocks = this.blocks.slice();
+        copied = true;
+      }
+      replace(this.blocks, old, block);
+      for (let at: Keyed | null = keyed; at?.flat; at = at.parent)
+        replace(at.flat.blocks, old, block);
+      if (!this.redecorated.has(key)) this.redecorated.set(key, old);
+    }
   }
 
   has(key: string) {
@@ -109,21 +201,27 @@ export class TextModel {
   }
 
   kindOf(key: string) {
-    return this.byKey.get(key)?.kind ?? null;
+    const kind = this.byKey.get(key)?.kind;
+    return kind === "fold" ? "atom" : (kind ?? null);
   }
 
-  // The position before the node with this key, and the node.
+  // The position before the node with this key, and the node. A fold block is its container.
   locate(key: string): { pos: number; node: PMNode } | null {
-    const keyed = this.byKey.get(key);
+    const found = this.byKey.get(key);
+    const keyed = found?.kind === "fold" ? found.parent : found;
     if (!keyed || keyed.kind === "root") return null;
     return { pos: this.before(keyed), node: keyed.node };
   }
 
+  // A fold block's offset 0 is where the hidden children start, 1 the end of its container.
   toPos(point: Point): number | null {
     const keyed = this.byKey.get(point.block);
     if (!keyed) return null;
     const before = this.before(keyed);
     if (keyed.kind === "text") return before + 1 + sizeOfUnits(keyed.node, point.offset);
+    if (keyed.kind === "fold") {
+      return point.offset > 0 ? this.before(keyed.parent!) + keyed.node.nodeSize - 1 : before;
+    }
     return point.offset > 0 ? before + keyed.node.nodeSize : before;
   }
 
@@ -138,19 +236,21 @@ export class TextModel {
         return { block: current.key, offset: unitsOfSize(current.node, inside) };
       }
       if (current.kind === "atom") return { block: current.key, offset: 0 };
+      const index = $pos.index(depth);
       if (depth === $pos.depth) {
-        const index = $pos.index(depth);
-        const after = current.children[index];
-        const before = current.children[index - 1];
+        const after = slot(current, index);
+        const before = index > 0 ? slot(current, index - 1) : undefined;
         if (after && (bias === 1 || !before)) return edge(after, "start");
         return before ? edge(before, "end") : null;
       }
-      const next = current.children[$pos.index(depth)];
+      const next = slot(current, index);
       if (!next) return null;
+      if (next.kind === "fold") return { block: next.key, offset: 0 };
       current = next;
     }
   }
 
+  // A fold's position is where the children it hides start: after all its siblings.
   private before(keyed: Keyed): number {
     let pos = 0;
     let current = keyed;
@@ -164,31 +264,38 @@ export class TextModel {
       pos += 1;
       current = parent;
     }
+    return pos + this.startOf(this.root.children.indexOf(current));
+  }
+
+  // The position before the top-level node at `index`.
+  private startOf(index: number): number {
     const top = this.root.children;
-    const index = top.indexOf(current);
     const starts = this.starts;
     while (this.measured < index) {
       starts[this.measured + 1] = starts[this.measured]! + top[this.measured]!.node.nodeSize;
       this.measured++;
     }
-    return pos + starts[index]!;
+    return starts[index]!;
   }
 
-  private build(node: PMNode, parent: Keyed | null, kind?: "root"): Keyed {
+  private build(node: PMNode, parent: Keyed | null, kind?: "root" | "fold"): Keyed {
     const keyed: Keyed = {
-      key: kind ? "root" : `b${(this.nextKey++).toString(36)}`,
+      key: kind === "root" ? "root" : `b${(this.nextKey++).toString(36)}`,
       node,
       parent,
       kind: kind ?? tierOf(node, this.definitions),
       children: [],
+      fold: null,
       container: null,
       flat: null,
     };
     this.byKey.set(keyed.key, keyed);
     if (keyed.kind === "root" || keyed.kind === "container") {
-      for (let index = 0; index < node.childCount; index++) {
+      const shown = this.shown(node);
+      for (let index = 0; index < shown; index++) {
         keyed.children.push(this.build(node.child(index), keyed));
       }
+      this.refold(keyed);
     }
     return keyed;
   }
@@ -196,12 +303,33 @@ export class TextModel {
   private drop(keyed: Keyed) {
     this.byKey.delete(keyed.key);
     for (const child of keyed.children) this.drop(child);
+    if (keyed.fold) this.drop(keyed.fold);
+  }
+
+  // How many of a container's children are in view: all, or those a fold leaves.
+  private shown(node: PMNode): number {
+    const definition = this.definitions.blocks[node.type.name];
+    if (definition?.tier !== "container" || !definition.folded?.(node)) return node.childCount;
+    return Math.min(node.childCount, definition.shownWhenFolded?.(node) ?? 0);
+  }
+
+  // A fold block while children are hidden; its key lasts until they are shown again.
+  private refold(keyed: Keyed) {
+    const hides = keyed.node.childCount > keyed.children.length;
+    if (hides && keyed.fold) keyed.fold.node = keyed.node;
+    else if (hides) keyed.fold = this.build(keyed.node, keyed, "fold");
+    else if (keyed.fold) {
+      this.drop(keyed.fold);
+      keyed.fold = null;
+    }
   }
 
   // Unchanged children are found by identity from both ends. What is left in the middle is
   // paired in order, so a split or a join keeps the first block's key.
   private reconcile(parent: Keyed): { start: number; oldEnd: number; newEnd: number } | null {
-    const nodes = parent.node.content.content;
+    const all = parent.node.content.content;
+    const shown = parent.kind === "root" ? all.length : this.shown(parent.node);
+    const nodes = shown === all.length ? all : all.slice(0, shown);
     const old = parent.children;
     const count = nodes.length;
     let start = 0;
@@ -244,7 +372,10 @@ export class TextModel {
   private adopt(keyed: Keyed, node: PMNode): Keyed {
     if (keyed.node === node) return keyed;
     keyed.node = node;
-    if (keyed.kind === "container") this.reconcile(keyed);
+    if (keyed.kind === "container") {
+      this.reconcile(keyed);
+      this.refold(keyed);
+    }
     return keyed;
   }
 
@@ -273,14 +404,16 @@ export class TextModel {
         const definition = this.definitions.blocks[node.type.name];
         const style =
           definition?.tier === "container" && definition.style
-            ? definition.style(node, { parent, index })
+            ? definition.style(node, { parent, index, outer })
             : {};
-        // A container whose own attributes and style are unchanged keeps its chain, so the
-        // blocks under it are not sent again because a sibling changed.
+        // A container whose type, attributes and style are unchanged keeps its chain, so the
+        // blocks under it are not sent again because a sibling changed. Attributes are
+        // compared by value: a Yjs change builds new attribute objects.
         if (
           cached &&
           cached.outer === outer &&
-          cached.node.attrs === node.attrs &&
+          cached.node.type === node.type &&
+          (cached.node.attrs === node.attrs || sameJSON(cached.node.attrs, node.attrs)) &&
           sameJSON(cached.chain[cached.chain.length - 1]!.style, style)
         ) {
           chain = cached.chain;
@@ -293,7 +426,7 @@ export class TextModel {
 
     const flat = keyed.flat;
     if (flat && flat.node === node && flat.chain === chain && flat.lead === lead) {
-      for (const block of flat.blocks) out.push(block);
+      append(out, flat.blocks);
       return;
     }
 
@@ -301,26 +434,63 @@ export class TextModel {
     if (keyed.kind === "container") {
       blocks = [];
       const depth = outer.length;
-      for (let child = 0; child < keyed.children.length; child++) {
+      const children = slots(keyed);
+      for (let child = 0; child < children.length; child++) {
         const childLead = child === 0 ? Math.min(lead, depth) : depth + 1;
-        this.collect(keyed.children[child]!, chain, childLead, child, node, blocks);
+        this.collect(children[child]!, chain, childLead, child, node, blocks);
       }
     } else {
       blocks = [this.block(keyed, chain, lead)];
     }
     keyed.flat = { node, chain, lead, blocks };
-    for (const block of blocks) out.push(block);
+    append(out, blocks);
   }
 
+  // Opening a document builds every block, without a JIT on a phone: no spreads or closures.
   private block(keyed: Keyed, containers: readonly Container[], lead: number): Block {
     const node = keyed.node;
-    const base = { key: keyed.key, type: node.type.name, attrs: node.attrs, containers, lead };
-    if (keyed.kind === "atom") {
+    const { key } = keyed;
+    let block: Block;
+    if (keyed.kind === "text") {
+      block = this.textBlock(key, node, containers, lead);
+    } else if (keyed.kind === "fold") {
+      const hidden = node.childCount - keyed.parent!.children.length;
+      const label = `${hidden} hidden ${hidden === 1 ? "block" : "blocks"}`;
+      const view: ViewNode = { kind: "button", label, event: "unfold" };
+      block = {
+        key,
+        type: "fold",
+        attrs: NO_ATTRS,
+        containers,
+        lead,
+        kind: "atom",
+        text: OBJECT,
+        runs: [],
+        atoms: [],
+        code: false,
+        view,
+        label,
+      };
+    } else {
       const { view, label } = this.object(node);
-      return { ...base, kind: "atom", text: OBJECT, runs: [], atoms: [], code: false, view, label };
+      block = {
+        key,
+        type: node.type.name,
+        attrs: node.attrs,
+        containers,
+        lead,
+        kind: "atom",
+        text: OBJECT,
+        runs: [],
+        atoms: [],
+        code: false,
+        view,
+        label,
+      };
     }
-    const { text, runs, atoms } = this.inline(node);
-    return { ...base, kind: "text", text, runs, atoms, code: node.type.spec.code === true };
+    const decorations = this.decorations.list(key);
+    if (decorations) block.decorations = decorations;
+    return block;
   }
 
   private object(node: PMNode): { view: ViewNode; label: string } {
@@ -332,22 +502,25 @@ export class TextModel {
     };
   }
 
-  private inline(node: PMNode): { text: string; runs: MarkRun[]; atoms: InlineAtom[] } {
+  private textBlock(
+    key: string,
+    node: PMNode,
+    containers: readonly Container[],
+    lead: number,
+  ): Block {
     let text = "";
     const runs: MarkRun[] = [];
     const atoms: InlineAtom[] = [];
-    let open: { from: number; marks: readonly Mark[] } | null = null;
-    const close = (to: number) => {
-      if (open && open.marks.length && to > open.from) {
-        runs.push({ from: open.from, to, marks: open.marks.map(markValue) });
-      }
-      open = null;
-    };
-    node.forEach((child) => {
+    const children = node.content.content;
+    let from = 0;
+    let marks: readonly Mark[] = NO_MARKS;
+    for (let index = 0; index < children.length; index++) {
+      const child = children[index]!;
       const at = text.length;
-      if (!open || !sameMarks(open.marks, child.marks)) {
-        close(at);
-        open = { from: at, marks: child.marks };
+      if (!sameMarks(marks, child.marks)) {
+        if (marks.length && at > from) runs.push({ from, to: at, marks: marks.map(markValue) });
+        from = at;
+        marks = child.marks;
       }
       if (child.isText) {
         text += child.text;
@@ -355,26 +528,87 @@ export class TextModel {
         text += LINE_BREAK;
       } else {
         text += OBJECT;
-        atoms.push({ at, type: child.type.name, attrs: child.attrs, ...this.object(child) });
+        const { view, label } = this.object(child);
+        atoms.push({ at, type: child.type.name, attrs: child.attrs, view, label });
       }
-    });
-    close(text.length);
-    return { text, runs, atoms };
+    }
+    if (marks.length && text.length > from) {
+      runs.push({ from, to: text.length, marks: marks.map(markValue) });
+    }
+    const code = node.type.spec.code === true;
+    return {
+      key,
+      type: node.type.name,
+      attrs: node.attrs,
+      containers,
+      lead,
+      kind: "text",
+      text,
+      runs,
+      atoms,
+      code,
+    };
   }
+}
+
+function append(out: Block[], blocks: readonly Block[]) {
+  for (let index = 0; index < blocks.length; index++) out.push(blocks[index]!);
+}
+
+function replace(blocks: Block[], old: Block, block: Block) {
+  const index = blocks.indexOf(old);
+  if (index >= 0) blocks[index] = block;
+}
+
+function lengthOf(keyed: Keyed) {
+  return keyed.kind === "text" ? unitsOfSize(keyed.node, keyed.node.content.size) : 1;
+}
+
+// What a container holds in the text model, its fold last.
+function slots(keyed: Keyed): readonly Keyed[] {
+  return keyed.fold ? [...keyed.children, keyed.fold] : keyed.children;
+}
+
+function slot(keyed: Keyed, index: number): Keyed | undefined {
+  return index < keyed.children.length ? keyed.children[index] : (keyed.fold ?? undefined);
+}
+
+function firstLeaf(keyed: Keyed): Keyed | null {
+  if (keyed.kind !== "container") return keyed;
+  for (const child of slots(keyed)) {
+    const leaf = firstLeaf(child);
+    if (leaf) return leaf;
+  }
+  return null;
+}
+
+function nextLeaf(keyed: Keyed): Keyed | null {
+  let current = keyed;
+  while (current.parent) {
+    const siblings = slots(current.parent);
+    for (let index = siblings.indexOf(current) + 1; index < siblings.length; index++) {
+      const leaf = firstLeaf(siblings[index]!);
+      if (leaf) return leaf;
+    }
+    current = current.parent;
+  }
+  return null;
 }
 
 function edge(keyed: Keyed, side: "start" | "end"): Point | null {
   let current = keyed;
   while (current.kind === "container") {
     const next =
-      side === "start" ? current.children[0] : current.children[current.children.length - 1];
+      side === "start"
+        ? (current.children[0] ?? current.fold)
+        : (current.fold ?? current.children[current.children.length - 1]);
     if (!next) return null;
     current = next;
   }
   if (side === "start") return { block: current.key, offset: 0 };
   return {
     block: current.key,
-    offset: current.kind === "atom" ? 1 : unitsOfSize(current.node, current.node.content.size),
+    offset: current.kind === "text" ? unitsOfSize(current.node, current.node.content.size) : 1,
   };
 }
 

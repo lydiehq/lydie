@@ -1,11 +1,10 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- a group header is a row of the ARIA grid */
 // Body items that are not pages: a group's header (collapsible) and a "+ New" row per group.
-import type { DatabaseProperty, GroupKey } from "@lydie/plugin-api/databases";
+import type { DatabaseProperty, GroupKey, TableItem } from "@lydie/plugin-api/databases";
+import { groupLabel } from "@lydie/plugin-api/databases";
 import { AddRegular, Button, CollapseArrow } from "@lydie/plugin-api/ui";
 
 import { useViewContext } from "../context.tsx";
-import { groupLabel } from "../view-model.ts";
-import type { TableItem } from "../view-model.ts";
 import { LEADING } from "./TableRow.tsx";
 
 export function ExtraItem({

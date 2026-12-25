@@ -2,7 +2,8 @@
 // chevron beside it opens the collection's templates (saying what they are while there are none). "Edit templates…" lists them to open, rename,
 // duplicate, delete or make the default.
 import { useApp, useBackend, useQuerySelect, useTab } from "@lydie/plugin-api";
-import { isSheet } from "@lydie/plugin-api/databases";
+import { isSheet, newMenuItems, templateName } from "@lydie/plugin-api/databases";
+import type { TemplateRef } from "@lydie/plugin-api/databases";
 import {
   AddRegular,
   Button,
@@ -21,8 +22,6 @@ import { useRef, useState } from "react";
 
 import { useViewContext } from "./context.tsx";
 import { notifyError } from "./notify.ts";
-import { newMenuItems, templateName } from "./templates-model.ts";
-import type { TemplateRef } from "./templates-model.ts";
 import { createTemplate, deleteTemplate, renameTemplate, setDefaultTemplate } from "./templates.ts";
 import { AnchoredPopover, MenuButtonItem, PanelSection } from "./ui.tsx";
 

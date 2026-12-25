@@ -6,7 +6,7 @@ import { parse } from "@lydie/markdown";
 import { Slice } from "prosemirror-model";
 
 import { preset } from "../test/open";
-import { TextModel } from "./index";
+import { OBJECT, TextModel } from "./index";
 
 const FIXTURES = join(import.meta.dir, "../../markdown/fixtures/ofm");
 
@@ -86,4 +86,41 @@ test("blocks a whole-document replace left alone keep their keys and objects", (
   expect(model.blocks[2]).toBe(before[2]!);
   expect(model.blocks[1]!.key).toBe(before[1]!.key);
   expect(model.blocks[1]!.text).toBe("TWO");
+});
+
+test("folded content is left out of the blocks, and positions outside it still round-trip", () => {
+  const doc = parse(
+    "before\n\n> [!warning]- Folded\n> Body one\n>\n> - item\n\n> [!toggle]-\n> Line\n>\n> hidden\n\nafter\n",
+  ).doc;
+  const model = new TextModel(doc, preset.definitions);
+  expect(
+    model.blocks.map((block) => [
+      block.type,
+      block.text,
+      block.containers.map((container) => container.type),
+    ]),
+  ).toEqual([
+    ["paragraph", "before", []],
+    ["fold", OBJECT, ["callout"]],
+    ["paragraph", "Line", ["callout"]],
+    ["fold", OBJECT, ["callout"]],
+    ["paragraph", "after", []],
+  ]);
+  const [, warning, toggle] = [doc.child(0), doc.child(1), doc.child(2)];
+  const warningAt = doc.child(0).nodeSize;
+  const toggleAt = warningAt + warning.nodeSize;
+  const hidden = [
+    { from: warningAt + 1, to: warningAt + warning.nodeSize - 1, fold: model.blocks[1]!.key },
+    {
+      from: toggleAt + 1 + toggle.firstChild!.nodeSize,
+      to: toggleAt + toggle.nodeSize - 1,
+      fold: model.blocks[3]!.key,
+    },
+  ];
+  for (let pos = 0; pos <= doc.content.size; pos++) {
+    const point = model.toPoint(pos)!;
+    const inside = hidden.find((range) => pos > range.from && pos < range.to);
+    if (inside) expect(`${pos} ${point.block}`).toBe(`${pos} ${inside.fold}`);
+    else if (doc.resolve(pos).parent.isTextblock) expect(model.toPos(point)).toBe(pos);
+  }
 });

@@ -8,13 +8,13 @@ import type {
   DatabaseViewParams,
   ViewRow,
 } from "@lydie/plugin-api/databases";
+import { visibleColumns } from "@lydie/plugin-api/databases";
 import type { Matrix } from "@lydie/plugin-api/grid";
 
 import { notifyError } from "./notify.ts";
 import { mergeOverlay } from "./overlay.ts";
 import type { ViewOverlay } from "./overlay.ts";
 import { cellText } from "./table/cell-values.ts";
-import { visibleColumns } from "./view-model.ts";
 
 const BOM = "﻿";
 const PAGE = 1000;

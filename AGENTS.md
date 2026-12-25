@@ -12,8 +12,10 @@ Licence: AGPL-3.0; the packages marked MIT below are MIT.
 | `@lydie/runtime`                 | Runs operations in-process over ports (`Db`, `Blob`, `Search`, `Events`, `Clock`, `Actor`).                | contract                                                                   |
 | `@lydie/store`                   | Local SQLite schema and domain queries through the PowerSync client SDK. The only package that writes SQL. | contract, runtime                                                          |
 | `@lydie/markdown` (MIT)          | Lydie Markdown ⇄ ProseMirror, splice-preserving save, three-way merge. Runs headless.                      | nothing internal                                                           |
-| `@lydie/editor` (MIT)            | TipTap 3 extensions matching the `@lydie/markdown` schema.                                                 | markdown                                                                   |
+| `@lydie/editor` (MIT)            | TipTap 3 extensions matching the `@lydie/markdown` schema.                                                 | markdown, plume, plume-web                                                 |
 | `@lydie/plume` (MIT)             | Rich-text engine for native text views: ProseMirror state, a text model and a view protocol. No DOM.       | nothing internal (markdown in tests)                                       |
+| `@lydie/plume-web` (MIT)         | Plume's preset inside prosemirror-view: the web runs the keymap, commands and input rules the phone runs.  | plume (markdown in tests)                                                  |
+| `@lydie/plume-yjs` (MIT)         | Binds a Yjs fragment to a Plume session in y-prosemirror's layout, without a view.                         | plume (markdown in tests)                                                  |
 | `@lydie/ui` (MIT)                | Design system: react-aria-components + Tailwind 4.                                                         | nothing internal                                                           |
 | `@lydie/platform`                | Interface for folders, windows, menu actions, updater, secure storage, services. Types, small helpers.     | nothing internal                                                           |
 | `@lydie/plugin-api` (MIT)        | The public plugin surface.                                                                                 | contract, platform, ui, editor                                             |
@@ -29,7 +31,7 @@ Licence: AGPL-3.0; the packages marked MIT below are MIT.
 | `plugins/*`                      | Built-in features.                                                                                         | `@lydie/plugin-api` only                                                   |
 | `apps/web`, `apps/desktop`       | Thin shells implementing `@lydie/platform`.                                                                | every package above except cli (mcp-local: desktop only), plus `plugins/*` |
 | `apps/clipper`                   | Web clipper browser extension: saves a page to the hosted inbox (`inbox.capture`).                         | contract, markdown, editor, ui                                             |
-| `apps/mobile`                    | The phone app: native screens (Expo, React Native) over the shared core; the editor in a WebView.          | contract, runtime, store, markdown, sync, sdk, platform, editor            |
+| `apps/mobile`                    | The phone app: native screens (Expo, React Native) over the shared core; the editor in a WebView.          | contract, runtime, store, markdown, sync, sdk, platform, editor, plume     |
 
 The "May depend on" column is enforced by `scripts/check-boundaries.ts` (`bun run check:boundaries`),
 which is authoritative: change the table there first, then here.

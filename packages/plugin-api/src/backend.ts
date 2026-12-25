@@ -38,6 +38,7 @@ import type {
   WorkspaceMemberRow,
   WorkspaceRow,
 } from "@lydie/contract";
+import type { ViewItem, ViewParams } from "@lydie/contract/collection";
 
 export type OperationOptions = {
   // Undo stack to record on (the active tab's scope, see `historyScope`). Default "default".
@@ -170,34 +171,8 @@ export type LiveQueries = {
 
 export type DatabaseSummaryRow = Database & { title: string; parentId: string | null };
 
-export type DatabaseViewParams = {
-  databaseId: string;
-  // A saved view; default the database's first view.
-  viewId?: string;
-  // Ad-hoc changes over the saved view (a search, an unsaved filter).
-  view?: { type?: ViewType; config?: Partial<ViewConfigInput> };
-  window?: ViewWindowInput;
-  // The signed-in user's id, for "me" filters.
-  me?: string | null;
-  // The user's local date (YYYY-MM-DD) for relative date filters; default the device's.
-  today?: string;
-  // Also compute the view's summaries (`config.summaries`): on the meta item over the whole view,
-  // and on each group when the view is grouped but not sub-grouped. A backend may leave some or
-  // all out; compute those from the rows.
-  aggregates?: boolean;
-};
-
-export type DatabaseViewItem =
-  | { kind: "row"; key: string; row: ViewRow }
-  | { kind: "group"; key: string; group: ViewGroup }
-  | {
-      kind: "meta";
-      key: "meta";
-      total: number;
-      offset: number;
-      viewType: ViewType;
-      summaries?: ViewSummaries;
-    };
+export type DatabaseViewParams = ViewParams;
+export type DatabaseViewItem = ViewItem;
 
 export type LiveQueryName = keyof LiveQueries;
 export type LiveParams<N extends LiveQueryName> = LiveQueries[N]["params"];

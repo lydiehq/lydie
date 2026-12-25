@@ -25,6 +25,8 @@
     },
     "plugins": [
       "./plugins/with-sqlite-fts5",
+      "./plugins/with-scene-lifecycle",
+      "./plugins/with-plume-kit",
       "expo-router",
       [
         "expo-splash-screen",
@@ -48,7 +50,11 @@
     "extra": {
       "router": {
         "origin": false
+      },
+      "eas": {
+        "projectId": "53b472e6-3a26-48a2-90d5-35acc233c44a"
       }
-    }
+    },
+    "owner": "larssalling"
   }
 }

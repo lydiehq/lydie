@@ -9,21 +9,33 @@
 // one operation or one transaction: one undo step.
 import { Portal, useApp, useBackend, useOps, useTab } from "@lydie/plugin-api";
 import {
+  allColumns,
+  dataWindow,
   EditorPopover,
   isEditableType,
   isEmptyValue,
+  movedColumns,
+  PENDING_SHAPE,
+  placeholderItems,
   PropertyEditor,
   relatedRows,
   rowValue,
+  shapeOf,
+  tableItems,
   useDatabaseView,
   useMembers,
+  visibleColumns,
+  withColumn,
 } from "@lydie/plugin-api/databases";
 import type {
+  Column,
   DatabaseProperty,
   EditorCloseReason,
   GroupKey,
   PropertyValue,
+  TableItem,
   ViewRow,
+  ViewShape,
 } from "@lydie/plugin-api/databases";
 import {
   clipboardMatrix,
@@ -78,18 +90,6 @@ import type { MenuRow } from "../row-menu.tsx";
 import { PLACEHOLDERS } from "../skeleton.tsx";
 import { tableFromRows } from "../table-import.ts";
 import { writeTable } from "../table-write.ts";
-import {
-  allColumns,
-  dataWindow,
-  movedColumns,
-  PENDING_SHAPE,
-  placeholderItems,
-  shapeOf,
-  tableItems,
-  visibleColumns,
-  withColumn,
-} from "../view-model.ts";
-import type { Column, TableItem, ViewShape } from "../view-model.ts";
 import { BulkBar } from "./BulkBar.tsx";
 import { cellText, fillLine, needsRelationLookup, parseCell } from "./cell-values.ts";
 import type { Resolvers } from "./cell-values.ts";

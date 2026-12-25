@@ -23,7 +23,7 @@ export type LocalWorkspace = {
 };
 
 // The contract can be ahead of the runtime while a feature is being built.
-function handledOperations(): Operations {
+export function handledOperations(): Operations {
   return Object.fromEntries(
     Object.entries(operations).filter(([id]) => id in coreHandlers),
   ) as unknown as Operations;

@@ -23,6 +23,19 @@ export type Block = {
   code: boolean;
   view?: ViewNode;
   label?: string;
+  // Absent when the block has none.
+  decorations?: readonly Decoration[];
+};
+
+// A range that is not part of the document: a find match, a comment thread, someone else's
+// caret. One that spans blocks arrives as one piece in each, with the same id.
+export type Decoration = {
+  id: string;
+  group: string;
+  type: string;
+  attrs: Attrs;
+  from: number;
+  to: number;
 };
 
 export type Container = {
@@ -41,6 +54,20 @@ export type ContainerStyle = {
   title?: string;
   // Side by side where there is room, stacked where there is not.
   column?: { index: number; width: number | null };
+  // A table drawn as a grid (`tables: "grid"`): `columns` across, widths in points where the
+  // document has them. Its rows are containers with `row`, their cells containers with `cell`.
+  grid?: { columns: number; widths: readonly (number | null)[] };
+  row?: number;
+  // Where the cell sits: its first row and column, from 0, and how many it spans.
+  cell?: {
+    row: number;
+    column: number;
+    rowspan: number;
+    colspan: number;
+    header: boolean;
+    align: "left" | "center" | "right" | null;
+    width: number | null;
+  };
 };
 
 export type MarkRun = { from: number; to: number; marks: readonly MarkValue[] };
@@ -65,7 +92,12 @@ export type ViewNode =
   | { kind: "component"; name: string; props: unknown; fallback: ViewNode };
 
 export type Point = { block: string; offset: number };
-export type SelectionRange = { anchor: Point; head: Point };
+// With `blocks`, whole blocks are selected, from the anchor's block to the head's: the view tints
+// them and shows no caret, and sends every key and typed text as an intent while it lasts.
+// With `cells`, the cells of a grid in the rectangle from the anchor's cell to the head's: the
+// anchor at the start of its cell, the head at the end of its. The view tints them, shows no
+// caret, and sends keys and typed text as intents while it lasts.
+export type SelectionRange = { anchor: Point; head: Point; blocks?: true; cells?: true };
 
 export type Intent = (
   | {
@@ -80,13 +112,19 @@ export type Intent = (
       selection?: SelectionRange;
     }
   | { type: "compositionEnd" }
-  | { type: "select"; anchor: Point; head: Point }
+  // With `blocks`, the whole blocks from the anchor's to the head's (a tap on a block handle).
+  | { type: "select"; anchor: Point; head: Point; blocks?: boolean }
   | { type: "split" }
   | { type: "lineBreak" }
   | { type: "delete"; direction: "backward" | "forward"; unit: "character" | "word" | "line" }
   | { type: "key"; key: string }
-  | { type: "paste"; text?: string; fragment?: unknown }
-  | { type: "command"; name: string; args?: unknown }
+  // `fragment` is content copied from a Plume session; `html` what another app put on the
+  // pasteboard, read by the session's `parseHTML`.
+  | { type: "paste"; text?: string; fragment?: unknown; html?: string }
+  // With `block`, the command runs as if the selection were on that block (its start, or the
+  // block itself when it is an object or a container): "turn into" from a block's menu. The
+  // selection stays where it was.
+  | { type: "command"; name: string; args?: unknown; block?: string }
   // On a block, a container (its marker) or, with `offset`, an inline object.
   | { type: "event"; key: string; offset?: number; name: string; payload?: unknown }
 ) & {
@@ -113,6 +151,15 @@ export type FormatState = {
   canRedo: boolean;
 };
 
+// What the engine asks of the host: something only the app can do, named by a command.
+export type Request =
+  // Follow a link node (`node` is its type, a wiki link's target is in `attrs`).
+  | { type: "openLink"; node: string; attrs: Attrs }
+  // Anything else, by name: "editLink" opens the link editor for the selection. With an `id`
+  // the engine waits for the answer: the command `respond` with `{ id, value }`
+  // ("createSubPage": `value` is the link to the new page as ProseMirror JSON, or null).
+  | { type: "host"; name: string; payload?: unknown; id?: string };
+
 export type Update = {
   rev: number;
   ack: number | null;
@@ -124,6 +171,11 @@ export type Update = {
   selection: SelectionRange | null;
   composing: { block: string; from: number; to: number } | null;
   format: FormatState;
+  // In the order the commands made them; usually none.
+  requests: Request[];
+  // The input rule this intent ended with (its name), or null. While it is set, a `delete
+  // backward character` takes the rule back and leaves what was typed.
+  ruled: string | null;
 };
 
 export type Snapshot = {

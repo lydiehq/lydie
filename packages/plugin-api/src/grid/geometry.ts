@@ -1,9 +1,10 @@
-import type { Cell, Rect } from "./selection.ts";
 // Grid geometry from the model, never from the DOM: column offsets, frozen (sticky) leading columns,
 // fixed-height body items (rows, group headers, "add" rows), the rendered window and hit testing.
 // Content coordinates: x from the left edge of the scrolled content, y from its top (the sticky
 // header is the first `header` pixels). Pure functions.
-import { indexAt, prefixSums, visibleColumns } from "./virtual.ts";
+import { columnsInView as visibleColumns, indexAt, prefixSums } from "@lydie/contract/collection";
+
+import type { Cell, Rect } from "./selection.ts";
 
 export type GeometryInput = {
   columnWidths: readonly number[];

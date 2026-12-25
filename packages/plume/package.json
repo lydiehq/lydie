@@ -6,14 +6,17 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./html": "./src/html/index.ts",
+    "./testing": "./test/index.ts"
   },
   "scripts": {
     "test": "bun test ./src",
     "bench": "bun scripts/bench.ts",
     "bundle": "bun scripts/bundle.ts",
     "demo": "bun ./demo/index.html --port 4320",
-    "typecheck": "bun check && bun check -p demo/tsconfig.json"
+    "typecheck": "bun check && bun check -p demo/tsconfig.json",
+    "conformance": "bun scripts/conformance.ts"
   },
   "dependencies": {
     "prosemirror-commands": "^1.7.2",

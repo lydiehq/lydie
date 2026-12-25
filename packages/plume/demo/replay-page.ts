@@ -1,0 +1,116 @@
+// The conformance recordings (conformance/*.json) replayed through this demo's adapter, for
+// `demo/replay.ts` to drive in a browser. Typing and composing come from the browser itself
+// (the script presses keys); everything else is sent as the adapter sends it.
+import { Step } from "prosemirror-transform";
+
+import type { Block, Request, Update } from "../src/index";
+import { Ordinals, sessionFor } from "../test/conformance";
+import type { ConformanceScript, Expected } from "../test/conformance";
+import { DomView, readText } from "./view";
+
+type Recorded = ConformanceScript;
+
+export function installReplay(editor: HTMLElement) {
+  let view: DomView | null = null;
+  let session: ReturnType<typeof sessionFor> | null = null;
+  let ids = new Ordinals();
+  let held = new Map<string, Block>();
+  let last: Update | null = null;
+  let requests: Request[] = [];
+
+  const toKeys = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(toKeys);
+    if (!value || typeof value !== "object") return value;
+    const out: Record<string, unknown> = {};
+    for (const [name, item] of Object.entries(value)) {
+      out[name] =
+        (name === "block" || name === "key") && typeof item === "string" && /^k\d+$/.test(item)
+          ? ids.key(item)
+          : toKeys(item);
+    }
+    return out;
+  };
+
+  // What the adapter holds and shows against what the recording expects; the differences.
+  const check = (
+    expected: Omit<Expected, "handled" | "requests" | "ruled"> & Partial<Expected>,
+  ) => {
+    const differences: string[] = [];
+    ids.learn(view!.blocks);
+    const wanted = expected.blocks.map((block) =>
+      typeof block === "string" ? held.get(block)! : block,
+    );
+    held = new Map(wanted.map((block) => [block.key, block]));
+    const got = ids.blocks(view!.blocks);
+    if (got.length !== wanted.length)
+      differences.push(`${got.length} blocks, expected ${wanted.length}`);
+    for (const [index, block] of wanted.entries()) {
+      const mine = got[index];
+      if (JSON.stringify(mine) !== JSON.stringify(block)) {
+        differences.push(
+          `block ${index}: ${JSON.stringify(mine)} expected ${JSON.stringify(block)}`,
+        );
+      }
+    }
+    const shown = view!.mismatch();
+    if (shown) differences.push(`screen: ${shown}`);
+    const selection = ids.selection(view!.selection);
+    if (JSON.stringify(selection) !== JSON.stringify(expected.selection)) {
+      differences.push(
+        `selection ${JSON.stringify(selection)} expected ${JSON.stringify(expected.selection)}`,
+      );
+    }
+    if (last && expected.format) {
+      const format = { marks: last.format.marks, block: last.format.block };
+      if (JSON.stringify(format) !== JSON.stringify(expected.format))
+        differences.push(
+          `format ${JSON.stringify(format)} expected ${JSON.stringify(expected.format)}`,
+        );
+    }
+    if (last && expected.ruled !== undefined && last.ruled !== expected.ruled)
+      differences.push(`ruled ${last.ruled} expected ${expected.ruled}`);
+    if (last && expected.handled !== undefined && last.handled !== expected.handled)
+      differences.push(`handled ${last.handled} expected ${expected.handled}`);
+    if (expected.requests && JSON.stringify(requests) !== JSON.stringify(expected.requests))
+      differences.push(
+        `requests ${JSON.stringify(requests)} expected ${JSON.stringify(expected.requests)}`,
+      );
+    return differences;
+  };
+
+  const replay = {
+    open(script: Recorded): string[] {
+      view?.destroy();
+      ids = new Ordinals();
+      held = new Map();
+      last = null;
+      session = sessionFor(script, script.doc);
+      view = new DomView(editor, session, ({ update }) => {
+        last = update;
+        requests.push(...update.requests);
+      });
+      editor.focus();
+      view.reveal();
+      ids.learn(view.blocks);
+      return check(script.start);
+    },
+    // Before a step the browser drives: no updates yet, no requests.
+    begin() {
+      requests = [];
+    },
+    step(step: Recorded["steps"][number]) {
+      requests = [];
+      if (step.do === "intent") {
+        view!.send(toKeys(step.intent) as Parameters<DomView["send"]>[0]);
+        view!.reveal();
+      } else if (step.do === "remote") {
+        const tr = session!.state.tr;
+        for (const json of step.steps) tr.step(Step.fromJSON(session!.state.schema, json));
+        session!.transact(tr);
+      } else if (step.do === "decorate") view!.decorate(step.group, step.decorations);
+    },
+    check,
+    text: () => readText(editor),
+  };
+  Object.assign(window, { replay });
+}

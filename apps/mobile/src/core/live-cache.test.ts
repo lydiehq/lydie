@@ -6,7 +6,10 @@ import { createLiveCache } from "./live-cache.ts";
 
 function fakeStore() {
   const opened: { closed: boolean }[] = [];
-  const store: Pick<Store, "live"> = {
+  const store: Pick<Store, "live" | "liveView"> = {
+    liveView: () => {
+      throw new Error("Not a view");
+    },
     live: (() => {
       const state = { closed: false };
       opened.push(state);

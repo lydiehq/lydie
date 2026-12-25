@@ -4,7 +4,7 @@
 // cell re-renders the two cells it leaves and enters (the outline itself is the overlay's).
 import { docPath, PageLink, useApp } from "@lydie/plugin-api";
 import { ButtonValue, PropertyValueView, relatedRows, rowValue } from "@lydie/plugin-api/databases";
-import type { ViewRow } from "@lydie/plugin-api/databases";
+import type { Column, ViewRow } from "@lydie/plugin-api/databases";
 import { inRect, rectOf, useStoreSelector } from "@lydie/plugin-api/grid";
 import type { GridStore, GridStoreState } from "@lydie/plugin-api/grid";
 import {
@@ -22,7 +22,6 @@ import { useCoarsePointer } from "../coarse-pointer.ts";
 import { useViewContext } from "../context.tsx";
 import { FRESH_ROW, useFreshRow, useFreshStyle } from "../fresh-row.ts";
 import { barShare, barWidth } from "../skeleton.tsx";
-import type { Column } from "../view-model.ts";
 
 export const LEADING = 40;
 // The leading cell: the drag grip, then the selection box. The box's left edge is SELECT_X in the

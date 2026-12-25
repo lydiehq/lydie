@@ -1,0 +1,124 @@
+import UIKit
+
+// What UITests/KeyboardTests.swift types into with the simulator's real keyboard:
+// -keyboard plain (a UITextView), page (the editor) or cell (a table's first cell).
+// One label says what the view holds, for the test to read; another every call and edit UIKit made
+// on the plain view.
+final class KeyboardViewController: UIViewController {
+    private let state = UILabel()
+    private let trace = UILabel()
+    private var editor: PlumeEditor?
+    private var plain: TracingTextView?
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        let arguments = ProcessInfo.processInfo.arguments
+        let mode = arguments.firstIndex(of: "-keyboard").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
+        let text: UITextView
+        if mode == "plain" {
+            let view = TracingTextView(usingTextLayoutManager: true)
+            view.font = .preferredFont(forTextStyle: .body)
+            plain = view
+            text = view
+        } else {
+            let script = try! String(contentsOf: Bundle.main.url(forResource: "lydie", withExtension: "js")!, encoding: .utf8)
+            let editor = PlumeEditor(engine: Engine(script: script))
+            let paragraph: [String: Any] = ["type": "paragraph"]
+            let cell: [String: Any] = ["type": "tableCell", "content": [paragraph]]
+            let table: [String: Any] = ["type": "table", "content": [["type": "tableRow", "content": [cell, cell]]]]
+            editor.load(doc: ["type": "doc", "content": mode == "cell" ? [table, paragraph] : [paragraph]])
+            self.editor = editor
+            text = editor.textView
+        }
+        state.accessibilityIdentifier = "state"
+        state.font = .systemFont(ofSize: 11)
+        state.numberOfLines = 3
+        state.frame = CGRect(x: 16, y: 60, width: 360, height: 50)
+        text.frame = CGRect(x: 0, y: 120, width: view.bounds.width, height: 300)
+        trace.accessibilityIdentifier = "trace"
+        trace.font = .systemFont(ofSize: 4)
+        trace.frame = CGRect(x: 16, y: 108, width: 360, height: 8)
+        view.addSubview(state)
+        view.addSubview(trace)
+        view.addSubview(text)
+        Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in self?.report() }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if let plain { plain.becomeFirstResponder() }
+        guard let editor else { return }
+        editor.textView.layoutIfNeeded()
+        editor.textView.becomeFirstResponder()
+        if let cell = editor.blocks.first(where: { $0.gridCell != nil }) { editor.enterCell(cell.key) }
+    }
+
+    // text, caret as the view has it, caret as the engine has it, what is wrong; and block types.
+    private func report() {
+        var held: [String: Any] = [:]
+        if let plain {
+            held = ["text": plain.text ?? "", "caret": plain.selectedRange.location, "length": plain.selectedRange.length]
+        } else if let editor {
+            let cell = editor.activeCellView()
+            let engine = editor.engine.snapshot().selection
+            let index = engine.flatMap { editor.blockIndex($0.head.block) } ?? 0
+            let start = cell == nil ? editor.start(index) : 0
+            let range = (cell ?? editor.textView).selectedRange
+            held = [
+                "text": editor.blocks[index].text, "caret": range.location - start, "length": range.length,
+                "engine": engine?.head.offset ?? -1, "mismatch": editor.mismatch() ?? "",
+                "blocks": editor.blocks.map { ($0.containers.map(\.type) + [$0.type]).joined(separator: "/") },
+            ]
+        }
+        let json = (try? JSONSerialization.data(withJSONObject: held, options: .sortedKeys)).flatMap { String(data: $0, encoding: .utf8) }
+        if state.text != json { state.text = json }
+        if let lines = plain?.lines.joined(separator: "\n"), !lines.isEmpty, trace.text != lines { trace.text = lines }
+    }
+}
+
+final class TracingTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate {
+    // Lazy: property initialisers do not run for this initialiser (README).
+    private(set) lazy var lines: [String] = []
+    private lazy var turn = 0
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        delegate = self
+        textStorage.delegate = self
+        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { [weak self] _, _ in self?.turn += 1 }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
+
+    private func log(_ line: String) {
+        lines.append("turn \(turn)  \(line)  caret \(selectedRange.location)+\(selectedRange.length)")
+    }
+
+    private func offsets(_ range: UITextRange) -> String {
+        "\(offset(from: beginningOfDocument, to: range.start))..<\(offset(from: beginningOfDocument, to: range.end))"
+    }
+
+    override func insertText(_ text: String) { log("insertText \(text.debugDescription)"); super.insertText(text) }
+    override func deleteBackward() { log("deleteBackward"); super.deleteBackward() }
+    override func replace(_ range: UITextRange, withText text: String) {
+        log("replace \(offsets(range)) with \(text.debugDescription)")
+        super.replace(range, withText: text)
+    }
+    override func setMarkedText(_ text: String?, selectedRange: NSRange) {
+        log("setMarkedText \(text.debugDescription) \(selectedRange)")
+        super.setMarkedText(text, selectedRange: selectedRange)
+    }
+
+    func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        log("  shouldChange \(range.location)+\(range.length) \(text.debugDescription)")
+        return true
+    }
+    func textViewDidChange(_ textView: UITextView) { log("  didChange") }
+    func textViewDidChangeSelection(_ textView: UITextView) { log("  didChangeSelection") }
+    func textStorage(
+        _ storage: NSTextStorage, didProcessEditing mask: NSTextStorage.EditActions, range: NSRange, changeInLength delta: Int
+    ) {
+        guard mask.contains(.editedCharacters) else { return }
+        log("  storage \(range.location)+\(range.length - delta) -> \(storage.attributedSubstring(from: range).string.debugDescription)")
+    }
+}

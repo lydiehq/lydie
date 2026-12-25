@@ -5,5 +5,5 @@
     "lib": ["ES2023", "DOM"],
     "types": ["bun", "node"]
   },
-  "include": ["src/**/*.test.ts"]
+  "include": ["src/**/*.test.ts", "src/**/*.live.ts"]
 }

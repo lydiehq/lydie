@@ -22,10 +22,10 @@ import type {
 } from "@lydie/plugin-api";
 import { addAttachment, BLOB_GRACE_MS, scheduleBlobCollection, uuid } from "@lydie/runtime";
 import type { Blob as BlobPort, Events, Runtime } from "@lydie/runtime";
-import { queries } from "@lydie/store";
+import { liveDefinition, queries, queryDefinition } from "@lydie/store";
 import type { LiveQuery, Store, StoreQuery } from "@lydie/store";
 
-import { liveDefinition, liveView, queryDefinition, viewItems } from "./databases.ts";
+import { liveView, viewItems } from "./databases.ts";
 import type { PropertyIndex } from "./databases.ts";
 import { createLiveRegistry, liveKey, stabilize } from "./live-registry.ts";
 import {

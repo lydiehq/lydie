@@ -24,6 +24,18 @@ TypeScript changes only need Metro.
 The development build is "Lydie Dev" (`co.lydie.app.dev`, `lydie-dev://`) and can be installed beside
 the released app (`co.lydie.app`, `lydie://`). `APP_VARIANT=development` selects it.
 
+## Hosted workspaces
+
+A bundle with `EXPO_PUBLIC_LYDIE_API_URL` can sign in and open hosted workspaces. Without it the app has
+only the notes on the phone.
+
+```bash
+EXPO_PUBLIC_LYDIE_API_URL=http://localhost:4100 bun run dev   # a hosted core on this computer
+```
+
+The simulator reaches `localhost`. A phone needs the computer's address on the network, also in the
+sync and collaboration addresses the core hands out.
+
 ## The editor's page
 
 The editor runs in a WebView from one built file, `editor-web/dist/editor.html` (not committed).
@@ -35,6 +47,7 @@ Metro needs it, so `dev`, `ios`, `android`, `install:ios:simulator`, `export:ios
 ```bash
 bun run typecheck
 bun run test            # the core's composition on the Node driver, the editor's page and protocol
+bun run test:live       # sign-in and sync against a hosted core on this computer; skipped without one
 bun run test:e2e:editor # the editor's page in desktop browsers
 bun run export:ios      # the production Hermes bundle, into dist/
 ```

@@ -5,7 +5,8 @@ Licence: MIT.
 
 ## May depend on
 
-`@lydie/markdown`. `client/scripts/check-boundaries.ts` is authoritative and runs in CI. Not
+`@lydie/markdown`, `@lydie/plume` and `@lydie/plume-web` (the shared editing behaviour, see
+"Plume" below). `client/scripts/check-boundaries.ts` is authoritative and runs in CI. Not
 `@lydie/ui`: menus and toolbars are render slots the host fills with `@lydie/ui` components.
 
 ## Rules
@@ -78,7 +79,7 @@ Headless:
   touches are highlighted again, results are cached by language and text, and an unlabelled
   block's language is guessed (highlightAuto) when it is first seen and again `GUESS_DELAY` after
   typing in it pauses, never per key; `code-highlight.test.ts` checks it against a full rebuild),
-  IndentHandler, KeyboardShortcuts, NotionShortcuts, EscapeSelectsBlock, SlashCommands,
+  KeyboardShortcuts, NotionShortcuts, EscapeSelectsBlock, SlashCommands,
   DragFeedback (`drag-feedback.ts`, in place of StarterKit's dropcursor: the drop line,
   `.lydie-drop-indicator` with `data-kind="block" | "inline"`, spans the block's content box,
   not its padded border box; the dragged blocks get `.lydie-drag-source`; beside a block, where a
@@ -150,12 +151,12 @@ Headless:
   edge (toggles included) Backspace and Delete join text to the line shown beside it, never two
   callouts into one or text into a closed toggle's hidden blocks: an empty line after a callout
   goes, a line after one joins its last visible line, the first line of a callout or quote after
-  one is lifted out, Delete before a toggle unwraps it (`callout-edges.ts`, in place of
+  one is lifted out, Delete before a toggle unwraps it (Plume's preset, in place of
   ProseMirror's joinBackward/joinForward, which join the callout with the next one); Tab on blocks right
   after a toggle moves them into it, at the end, and opens it (a toggle nests; a list's first item
   goes in a list of its kind, joining one the toggle ends with; a later item still nests under the
   item above), Shift-Tab on blocks under a toggle's line moves them to just after it
-  (`toggle-indent.ts`; the caret, a selection of sibling blocks or a selected block, anywhere in the
+  (Plume's preset; the caret, a selection of sibling blocks or a selected block, anywhere in the
   line; not in code, math or tables, never a row of columns); ArrowDown/Right at
   the end of a closed toggle's line skip its hidden blocks, and a caret that lands in them (arrowing
   up, closing the toggle it is in) goes to the end of the line. A new toggle with nothing under its
@@ -209,8 +210,7 @@ stacked)`, `STACK_BELOW_REM` (40).
   `markActions`, `getActiveBlockType` (the first selected block's kind, which Notion checks in its
   menu), `getBlockTypeLabel` ("Multiple types" when the selection covers blocks of different kinds,
   as Notion's toolbar says, otherwise the active kind's label),
-  `setLinkHref` (ported from v1's formatting-actions), `defaultSlashItems`, `blockRangeOf(state)`
-  (the blocks a block command acts on), `linkContent(suggestion)` (what a `[[`/`+` pick inserts),
+  `setLinkHref` (ported from v1's formatting-actions), `defaultSlashItems`, `linkContent(suggestion)` (what a `[[`/`+` pick inserts),
   `pageSuggestionPluginKey`. Types: `CreateSubPage`; `WikiLinkSuggestion.create` marks the `+`
   menu's "new sub-page" entry.
 
@@ -342,6 +342,30 @@ query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
   classes) after its input; the input lies on the mark, invisible, and `editor-content.css`
   draws the mark from `:checked`.
 
+## Plume
+
+The typing rules, most keys and most editing commands are not TipTap's: they are `@lydie/plume`'s
+`lydiePreset`, the same definitions the phone's native editor runs, installed by
+`@lydie/plume-web` (`extensions/plume.ts`; what moved, what did not and why is in
+`MIGRATION.md`). `editorPreset(schema)` is `lydiePreset(schema, { fold: "editor", mac, blocks })`:
+folds written `open`/`closed`, and the web's `BlockSelection` and whole-table `CellSelection`
+handed to it, so Mod-d, Mod-Shift-Arrow and Tab act on them and keep them. `toPlume` takes the
+rules, bindings and commands that moved out of TipTap's own extensions. The key routers
+(`PlumeSimpleKeys`, `PlumeNotionKeys`, `PlumeBlockKeys`, `PlumeLinkKey` with `onOpenLink`,
+`PlumeRuleKeys`) hand a key to the preset at the place in TipTap's order the bindings they
+replace had, so menus, block selection and tables still get keys first; the preset's own plugin
+is last and takes typed text and plain-text paste, after TipTap's paste handlers. `Plume`'s
+options `onOpenWikiLink` and `onOpenLink` answer the preset's requests (Mod-Enter beside a wiki
+link, Mod-k). The preset's plugins end the document in an empty paragraph (StarterKit's
+TrailingNode is off) and keep the caret out of a closed toggle's hidden blocks.
+`plumeCommand(name, args)` is a preset command as a TipTap command (`toggleBold`, `undo`,
+`turnInto`, `duplicateBlock`, `moveBlock`, `activateBlock`, the insert commands and more are
+these). `turn-into.ts` keeps the menu's labels, `isToggle` and `TOGGLE_KIND`; its functions are
+the preset's. `editorFormat(editor)` is the preset's format state (marks covering the whole
+selection, block, containers, tracked commands), read once per state; `markActions` and the
+H4/H5 actions read it. A change to a moved behaviour goes in `@lydie/plume`, never back into a
+TipTap extension here.
+
 ## Input rules and shortcuts
 
 TipTap defaults as in v1 (`#`, `-`, `1.`, `[ ]`, `>`, ` ``` `, `---`, `**`, `*`, `~~`, `` ` ``,
@@ -384,12 +408,13 @@ Notion's shortcuts (`notion-shortcuts.ts`, priority 110, above TipTap's own bind
   (`onOpenWikiLink`), else folds/unfolds the foldable callout around it; never a hard break
   (Shift-Enter is), so it is always handled. Mod-d duplicates the block(s) below and moves into the
   copy; Mod-Shift-ArrowUp/Down move the block within its parent (a list item's first paragraph
-  stands for the item; a selected table, all its cells, is the table: `blockRangeOf`); Mod-Alt-t opens all foldable callouts, or closes all when any is open;
+  stands for the item; a selected table, all its cells, is the table, and blocks selected as
+  blocks stay selected); Mod-Alt-t opens all foldable callouts, or closes all when any is open;
   Mod-a selects the block's text, then (second press, empty block) the document.
-- Escape (`EscapeSelectsBlock`, priority 10 so suggestion menus and the links plugin get it first)
-  selects the top-level block as a NodeSelection; with one already selected (a top-level table:
-  all its cells, `wholeTable` in `table-tools.ts`) it returns false.
-  Typing over a selected container block appends to its end instead of replacing it.
+- Escape (the preset's, routed at priority 10 so suggestion menus and the links plugin get it
+  first) selects the top-level block as a NodeSelection (`SelectedBlocks.selectOne`); with blocks
+  or a whole table already selected it returns false. Typing over a selected container block
+  appends to its end instead of replacing it (`EscapeSelectsBlock`).
 - Typing: `" ` (and `“ `) → blockquote besides `> `; `~s~` → strike besides `~~s~~` (no space
   inside the tildes); `[] ` → to-do is TipTap's own rule.
 - `+` menu (`wiki-link-suggestion.ts`, with `createSubPage`): at the block start or after a space,
@@ -397,7 +422,9 @@ Notion's shortcuts (`notion-shortcuts.ts`, priority 110, above TipTap's own bind
   sub-page" (`create: true`, calls `createSubPage(query)` and inserts the link when it resolves,
   position mapped meanwhile), then `searchDocuments` hits.
 - `insertSubPage(title)` (command, with `createSubPage`): the same new sub-page and link at the
-  caret, for a host's `/` menu item; false outside paragraphs and headings.
+  caret, for a host's `/` menu item; false outside paragraphs and headings. It and Mod-Alt-9 are
+  the preset's: they ask for the page as a request, which `plume.ts` answers with the link (the
+  command `respond`).
 
 ## Columns
 
@@ -450,7 +477,9 @@ toggle's, list item's, to-do's or quote's line, through `view.pasteHTML`, which 
 props), `extensions/indent-handler.test.ts` (Tab and
 Shift-Tab on a selected block of every kind never remove it), `extensions/toggle-indent.test.ts` (Tab into
 and Shift-Tab out of toggles, Notion's Enter-Backspace-Tab flow), `extensions/callout-edges.test.ts`
-(Backspace and Delete across a callout's edge), `react/LydieEditor.test.tsx` (mount, update,
+(Backspace and Delete across a callout's edge), `extensions/plume.test.ts` (the preset's keys,
+rules and paste getting past TipTap's own handlers, what it does as TipTap did, and each known
+difference left, as `it.failing` asserting what TipTap did), `react/LydieEditor.test.tsx` (mount, update,
 controlled content, editable, Yjs, the drag handle on an editor useEditor destroyed before its
 effects ran (LYD-651), the drag handle after a drop and which block it is on, with
 stubbed block boxes and `posAtCoords`, its `+`), `react/block-handle.test.ts` (headless: what the

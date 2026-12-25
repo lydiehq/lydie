@@ -13,7 +13,6 @@ import {
   setCombinator,
   toRoot,
   updateCondition,
-  withSearch,
 } from "./filter-model.ts";
 
 const A = "01928000-0000-0000-0000-000000000000";
@@ -70,21 +69,5 @@ describe("filter model", () => {
     root = addGroup(root, [0], defaultCondition({ id: A, type: "text" }));
     const deep = addGroup(root, [0, 1], defaultCondition({ id: A, type: "text" }));
     expect(deep).toBe(root);
-  });
-
-  test("search joins the filter without exceeding its depth", () => {
-    expect(withSearch(null, TITLE, "  ")).toBeNull();
-    expect(withSearch(null, TITLE, "abc")).toEqual({
-      type: "condition",
-      propertyId: TITLE,
-      op: "contains",
-      value: "abc",
-    });
-    const and = addCondition(toRoot(null), [], defaultCondition({ id: A, type: "text" }));
-    const joined = withSearch(and, TITLE, "abc");
-    expect(joined?.type === "group" && joined.children).toHaveLength(2);
-    const or = setCombinator(and, [], "or");
-    const wrapped = withSearch(or, TITLE, "abc");
-    expect(wrapped?.type === "group" && wrapped.combinator).toBe("and");
   });
 });

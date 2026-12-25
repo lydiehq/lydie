@@ -11,6 +11,7 @@ import {
 } from "@lydie/plugin-api";
 import {
   ADDABLE_TYPES,
+  allColumns,
   formatsNumbers,
   groupable,
   isStoredType,
@@ -21,6 +22,7 @@ import {
   TYPE_LABELS,
   TypeIcon,
   useDatabase,
+  withColumn,
 } from "@lydie/plugin-api/databases";
 import type {
   DatabaseProperty,
@@ -60,7 +62,6 @@ import {
 import type { ReferenceItem } from "./formula-reference.ts";
 import { notifyError } from "./notify.ts";
 import { MenuButtonItem, PanelSection, PopoverButton } from "./ui.tsx";
-import { allColumns, withColumn } from "./view-model.ts";
 
 const TYPE_GROUPS: readonly { title: string; types: readonly PropertyType[] }[] = [
   {

@@ -1,0 +1,310 @@
+// Runs the conformance scripts (`conformance-scripts.ts`) through a Session and the reference
+// view and records, for each step, what the person did at the adapter's level and what the view
+// holds after it. `bun run conformance` writes the result to `conformance/`; `README.md` there
+// says how an adapter replays it.
+import { parse, schema as lydieSchema } from "@lydie/markdown";
+import type { Node as PMNode, Schema } from "prosemirror-model";
+import type { Step as PMStep } from "prosemirror-transform";
+
+import { htmlClipboard } from "../src/html/index";
+import { lydiePreset, Session, standardPreset, standardSchema } from "../src/index";
+import type { Block, DecorationSpec, Intent, Point, Preset, Update } from "../src/index";
+import { ReferenceView } from "./view";
+
+// A block by its index in the view (negative from the end) and an offset in it (negative from
+// its end: -1 is after the last character).
+export type At = [block: number, offset: number];
+
+export type AuthoredStep =
+  // Each code point typed at the selection, natively.
+  | { type: string }
+  | { compose: string }
+  // Return, Shift-Return, Backspace and Delete as the intents a view sends for them.
+  | { key: string }
+  | { command: string; args?: unknown }
+  | { select: At; to?: At; blocks?: true }
+  | { paste: string }
+  | { html: string; text: string }
+  // A tap on the block at `at`, or on its container `container` deep (0 outermost).
+  | { event: string; at: number; container?: number; offset?: number; payload?: unknown }
+  | { remote: (doc: PMNode) => PMStep[] }
+  | { decorate: string; decorations: DecorationSpec[] | ((doc: PMNode) => DecorationSpec[]) };
+
+export type AuthoredScript = {
+  name: string;
+  schema: "standard" | "lydie";
+  tables?: "grid";
+  doc: string;
+  steps: AuthoredStep[];
+  // Why plume-web, running the preset inside prosemirror-view, does not agree yet.
+  differs?: string;
+};
+
+export type ConformanceStep =
+  | { do: "type"; text: string }
+  | { do: "compose"; text: string }
+  | { do: "intent"; intent: Record<string, unknown> }
+  | { do: "remote"; steps: unknown[] }
+  | { do: "decorate"; group: string; decorations: DecorationSpec[] };
+
+export type Expected = {
+  // A block the same as in the expectation before is its id alone.
+  blocks: (Block | string)[];
+  selection: unknown;
+  format: { marks: string[]; block: unknown };
+  handled: boolean;
+  requests: unknown[];
+  composing: unknown;
+  ruled: string | null;
+};
+
+export type ConformanceScript = {
+  name: string;
+  schema: "standard" | "lydie";
+  preset: { tables?: "grid" };
+  differs?: string;
+  doc: unknown;
+  start: Omit<Expected, "handled" | "requests" | "ruled">;
+  steps: (ConformanceStep & { expect: Expected })[];
+};
+
+export function schemaFor(name: "standard" | "lydie"): Schema {
+  return name === "lydie" ? lydieSchema : standardSchema;
+}
+
+// The session a harness opens for a script: the schema's preset with the script's options, HTML
+// pasted through `@lydie/plume/html`, Mac keys.
+export function sessionFor(script: Pick<ConformanceScript, "schema" | "preset">, doc: unknown) {
+  const schema = schemaFor(script.schema);
+  const preset: Preset =
+    script.schema === "lydie"
+      ? lydiePreset(schema, { mac: true, ...script.preset })
+      : standardPreset(schema, { mac: true, ...script.preset });
+  return new Session({ ...preset, ...htmlClipboard(schema), schema, doc, mac: true });
+}
+
+// Keys become k1, k2, … in the order a view first holds them: each block's containers,
+// outermost first, then the block, block by block.
+export class Ordinals {
+  private ids = new Map<string, string>();
+
+  learn(blocks: readonly Block[]) {
+    for (const block of blocks) {
+      for (const container of block.containers) this.id(container.key);
+      this.id(block.key);
+    }
+  }
+
+  private id(key: string) {
+    let id = this.ids.get(key);
+    if (!id) this.ids.set(key, (id = `k${this.ids.size + 1}`));
+    return id;
+  }
+
+  // The key an ordinal stands for.
+  key(id: string): string {
+    for (const [key, ordinal] of this.ids) if (ordinal === id) return key;
+    throw new Error(`conformance: no key for ${id}`);
+  }
+
+  of(key: string): string {
+    const id = this.ids.get(key);
+    if (!id) throw new Error(`conformance: key ${key} was never shown`);
+    return id;
+  }
+
+  point(point: Point): Point {
+    return { block: this.of(point.block), offset: point.offset };
+  }
+
+  blocks(blocks: readonly Block[]): Block[] {
+    return blocks.map((block) => ({
+      ...block,
+      key: this.of(block.key),
+      containers: block.containers.map((container) => ({
+        ...container,
+        key: this.of(container.key),
+      })),
+    }));
+  }
+
+  selection(selection: Update["selection"]) {
+    if (!selection) return null;
+    return { ...selection, anchor: this.point(selection.anchor), head: this.point(selection.head) };
+  }
+
+  composing(composing: Update["composing"]) {
+    return composing ? { ...composing, block: this.of(composing.block) } : null;
+  }
+
+  intent(intent: Record<string, unknown>): Record<string, unknown> {
+    const out = { ...intent };
+    for (const name of ["from", "to", "anchor", "head"]) {
+      if (out[name]) out[name] = this.point(out[name] as Point);
+    }
+    if (intent.type === "event" || (intent.type === "command" && intent.block)) {
+      const field = intent.type === "event" ? "key" : "block";
+      out[field] = this.of(intent[field] as string);
+    }
+    return out;
+  }
+}
+
+const codePoints = (text: string) => [...text];
+
+function resolve(view: ReferenceView, [index, offset]: At): Point {
+  const block = view.blocks.at(index)!;
+  return { block: block.key, offset: offset < 0 ? block.text.length + 1 + offset : offset };
+}
+
+export function record(script: AuthoredScript): ConformanceScript {
+  const schema = schemaFor(script.schema);
+  const doc = schema.nodeFromJSON(parse(script.doc).doc.toJSON());
+  const preset = script.tables ? { tables: script.tables } : {};
+  const session = sessionFor({ schema: script.schema, preset }, doc);
+  const view = new ReferenceView(session);
+  const ids = new Ordinals();
+  ids.learn(view.blocks);
+  const snapshot = session.snapshot();
+  let shown = new Map<string, string>();
+  // The view's blocks, each written out only when it differs from the last expectation's.
+  const blocksNow = () => {
+    const next = new Map<string, string>();
+    const out = ids.blocks(view.blocks).map((block) => {
+      const json = JSON.stringify(block);
+      next.set(block.key, json);
+      return shown.get(block.key) === json ? block.key : block;
+    });
+    shown = next;
+    return out;
+  };
+  const out: ConformanceScript = {
+    name: script.name,
+    schema: script.schema,
+    preset,
+    ...(script.differs ? { differs: script.differs } : {}),
+    doc: doc.toJSON(),
+    start: {
+      blocks: blocksNow(),
+      selection: ids.selection(view.selection),
+      format: { marks: snapshot.format.marks, block: snapshot.format.block },
+      composing: null,
+    },
+    steps: [],
+  };
+
+  for (const authored of script.steps) {
+    const requested = view.requests.length;
+    const updates: Update[] = [];
+    const stop = session.subscribe((update) => updates.push(update));
+    const send = (intent: Record<string, unknown>) =>
+      updates.push(view.send(intent as Parameters<ReferenceView["send"]>[0]));
+    let step: ConformanceStep;
+    // What the view does with typed text: inside one text block it changes its own text and
+    // reports it; otherwise (blocks or cells selected, a range across blocks) it asks.
+    const edit = (text: string, composing: boolean) => {
+      const { anchor, head } = view.selection!;
+      const inside =
+        anchor.block === head.block &&
+        view.block(head.block).kind === "text" &&
+        !view.selection!.blocks &&
+        !view.selection!.cells;
+      if (inside) {
+        const [from, to] = anchor.offset <= head.offset ? [anchor, head] : [head, anchor];
+        updates.push(view.type(text, from, to, composing));
+      } else send({ type: "edit", from: anchor, to: head, text, applied: false, composing });
+    };
+    if ("type" in authored) {
+      step = { do: "type", text: authored.type };
+      for (const char of codePoints(authored.type)) edit(char, false);
+    } else if ("compose" in authored) {
+      step = { do: "compose", text: authored.compose };
+      for (const char of codePoints(authored.compose)) edit(char, true);
+      send({ type: "compositionEnd" });
+    } else if ("remote" in authored) {
+      const steps = authored.remote(session.state.doc);
+      const tr = session.state.tr;
+      for (const made of steps) tr.step(made);
+      session.transact(tr);
+      step = { do: "remote", steps: steps.map((made) => made.toJSON()) };
+    } else if ("decorate" in authored) {
+      const decorations =
+        typeof authored.decorations === "function"
+          ? authored.decorations(session.state.doc)
+          : authored.decorations;
+      session.setDecorations(authored.decorate, decorations);
+      step = { do: "decorate", group: authored.decorate, decorations };
+    } else {
+      const intent = intentOf(authored, view);
+      send(intent);
+      step = { do: "intent", intent: ids.intent(intent) };
+    }
+    stop();
+    ids.learn(view.blocks);
+    const last = updates[updates.length - 1] ?? view.last!;
+    out.steps.push({
+      ...step,
+      expect: {
+        blocks: blocksNow(),
+        selection: ids.selection(view.selection),
+        format: { marks: last.format.marks, block: last.format.block },
+        handled: last.handled,
+        requests: view.requests.slice(requested),
+        composing: ids.composing(last.composing),
+        ruled: last.ruled,
+      },
+    });
+  }
+  view.destroy();
+  return out;
+}
+
+function intentOf(step: AuthoredStep, view: ReferenceView): Record<string, unknown> {
+  if ("key" in step) {
+    const { key } = step;
+    if (key === "Enter") return { type: "split" };
+    if (key === "Shift-Enter") return { type: "lineBreak" };
+    if (key === "Backspace" || key === "Delete") {
+      const direction = key === "Backspace" ? "backward" : "forward";
+      return { type: "delete", direction, unit: "character" };
+    }
+    return { type: "key", key };
+  }
+  if ("command" in step) {
+    return step.args === undefined
+      ? { type: "command", name: step.command }
+      : { type: "command", name: step.command, args: step.args };
+  }
+  if ("select" in step) {
+    const anchor = resolve(view, step.select);
+    const head = step.to ? resolve(view, step.to) : anchor;
+    return step.blocks
+      ? { type: "select", anchor, head, blocks: true }
+      : { type: "select", anchor, head };
+  }
+  if ("paste" in step) return { type: "paste", text: step.paste };
+  if ("html" in step) return { type: "paste", text: step.text, html: step.html };
+  if ("event" in step) {
+    const block = view.blocks.at(step.at)!;
+    const key = step.container === undefined ? block.key : block.containers[step.container]!.key;
+    return {
+      type: "event",
+      key,
+      name: step.event,
+      ...(step.offset === undefined ? {} : { offset: step.offset }),
+      ...(step.payload === undefined ? {} : { payload: step.payload }),
+    };
+  }
+  throw new Error(`conformance: no intent for ${JSON.stringify(step)}`);
+}
+
+// File names from script names: lower case, words joined by dashes.
+export function fileName(script: Pick<ConformanceScript, "name" | "schema">) {
+  const slug = script.name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 70)
+    .replace(/-$/, "");
+  return `${script.schema}--${slug}.json`;
+}
