@@ -13,8 +13,9 @@ rest is unchecked and says so.
 - Config plugins: `with-sqlite-fts5`, `with-scene-lifecycle` (apps built with the iOS 27 SDK must
   use scenes or UIKit stops them at launch; remove it with Expo SDK 58) and `with-plume-kit` (adds
   the PlumeKit pod from `packages/plume/native/ios`).
-- `eas-build-post-install` (`package.json`) builds the editor's page and Plume's engine bundle,
-  which are not committed. Locally, `bun run build:editor` and `bun run build:plume` do the same.
+- `eas-build-post-install` (`package.json`) builds the editor's page. Plume's engine bundle is
+  built by its podspec during `pod install`: EAS runs the post-install hook after `pod install`,
+  which is too late for a pod's resources. Neither is committed. Locally, `bun run build:editor` and `bun run build:plume` do the same.
   The engine bundle draws tables as grids; a build that has to fall back to tables as one object,
   edited in a sheet, adds `--define PLUME_TABLES='"object"'` to `build:plume`.
 - The native editor is off unless the bundle is built with `EXPO_PUBLIC_PLUME=1`.
