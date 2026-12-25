@@ -127,7 +127,9 @@ type Prepare<O>, Prepares<R>, PrepareContext { versions, now, read(fn) }   // se
 //   (see "Activity"); QueryContext has `prepared?` too
 
 // Databases (src/database/, handlers/database.ts)
-runView(rows, { config, database? }, window, ctx): ViewResult   // the reference view engine (JS)
+runView(rows, { config, database?, aggregates? }, window, ctx): ViewResult   // the reference view
+  // engine (JS); `aggregates` adds `summaries` to the result and its groups
+viewSummaries(config, properties) → { property, name }[]   // the summaries an engine computes
 matchFilter, matchCondition, sortRank, groupKeys, groupRank, groupCmp, allGroupKeys, groupList,
 countKey, bucketOf, cellValue, computeCells, rollupValue, formulaValue, rowScope, needsEvaluation,
 resolveScalar, scalarsOf, dateKey, asciiLower, toViewRow; type ViewContext, RowDoc, PropertyLike, ViewSpec
@@ -139,7 +141,7 @@ rollupTarget(relation, targetId, ctx), isComputed(type), MAX_HOPS
 planRelated(properties, { targets, schemas }) → RelatedPlan   // relations each hop follows, from
 //   the relations themselves, rollups and what formulas read (refsIn)
 resolveSchemas(properties, targets, loadProperties) → DatabaseProperty[]  // ViewQuery.schemas
-viewQueryOf({ database, properties }, { config, window, me, now, today }, { byId, ofDatabases })
+viewQueryOf({ database, properties }, { config, window, me, now, today, aggregates? }, { byId, ofDatabases })
   → ViewQuery   // a view's query with its rollup targets and schemas; database.query and liveView
 loadRelated(rows, plan, load) → Map<id, RowDoc>   // one load (live docs among ids) per hop
 queryRelated(q: ViewQuery, rows, load), queryContext(q, related): ViewContext, schemaMap(props)

@@ -1,4 +1,10 @@
-import { Modal as RACModal, ModalOverlay, type ModalOverlayProps } from "react-aria-components";
+import { use, useEffect, useState } from "react";
+import {
+  Modal as RACModal,
+  ModalOverlay,
+  type ModalOverlayProps,
+  OverlayTriggerStateContext,
+} from "react-aria-components";
 import { tv, type VariantProps } from "tailwind-variants";
 
 // Motion: the backdrop fades (150 ms) while the dialog pops in from 95 % (200 ms,
@@ -36,8 +42,24 @@ export const modalStyles = tv({
   },
 });
 
+// React Aria unmounts a closing modal once the exit transitions it saw start have finished. A
+// transition cancelled midway never finishes, and React Aria then keeps the modal, whose invisible
+// backdrop takes every click in the window. Well past the longest exit, the modal goes regardless.
+const EXIT_LIMIT_MS = 1000;
+
 export function Modal(props: ModalOverlayProps & VariantProps<typeof modalStyles>) {
   const { children, size, ...rest } = props;
+  const trigger = use(OverlayTriggerStateContext);
+  // null: opened and closed by React Aria alone (defaultOpen), so there is no close to see.
+  const isOpen = props.isOpen ?? trigger?.isOpen ?? null;
+  const [overdue, setOverdue] = useState(false);
+  if (isOpen && overdue) setOverdue(false);
+  useEffect(() => {
+    if (isOpen !== false) return;
+    const timer = setTimeout(() => setOverdue(true), EXIT_LIMIT_MS);
+    return () => clearTimeout(timer);
+  }, [isOpen]);
+  if (isOpen === false && overdue) return null;
   return (
     <ModalOverlay
       {...rest}

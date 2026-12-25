@@ -1,6 +1,7 @@
 // Per-column summaries in a footer that sticks to the bottom while the body is taller than the
-// viewport. Values are over every page of the view, read live when any summary is set.
-import { useViewRows } from "@lydie/plugin-api/databases";
+// viewport. Values are over every page of the view, live: computed by the backend, or from every
+// row for the columns it leaves out (formulas, rollups, an older backend).
+import { useDatabaseView, useViewRows } from "@lydie/plugin-api/databases";
 import type { ViewRow } from "@lydie/plugin-api/databases";
 import { useStoreSelector } from "@lydie/plugin-api/grid";
 import type { GridStore } from "@lydie/plugin-api/grid";
@@ -8,7 +9,7 @@ import { DownRegular } from "@lydie/plugin-api/ui";
 
 import { useViewContext } from "../context.tsx";
 import { MenuButtonItem, PopoverButton } from "../ui.tsx";
-import { summariesFor, summarize, SUMMARY_LABELS } from "../view-model.ts";
+import { formatSummary, summariesFor, summarize, SUMMARY_LABELS } from "../view-model.ts";
 import type { Column, SummaryName } from "../view-model.ts";
 import { HEADER } from "./Header.tsx";
 import { LEADING } from "./TableRow.tsx";
@@ -29,19 +30,32 @@ export function SummaryRow({ store, columns, frozen, frozenLefts, spacerFor }: P
   const colEnd = useStoreSelector(store, (s) => s.viewport.colEnd);
   const summaries = view.config.summaries;
   const active = Object.keys(summaries).length > 0;
-  const all = useViewRows(
-    active
-      ? {
-          ...params,
-          view: {
-            ...params.view,
-            config: { ...params.view?.config, groupBy: null, subGroupBy: null },
-          },
-        }
-      : null,
+  const ungrouped = {
+    ...params,
+    view: {
+      ...params.view,
+      config: { ...params.view?.config, summaries, groupBy: null, subGroupBy: null },
+    },
+  };
+  const computed = useDatabaseView(
+    active ? { ...ungrouped, window: { offset: 0, limit: 0 }, aggregates: true } : null,
   );
+  // While a changed summary loads, the result still answers the one before it.
+  const answered = (id: string) =>
+    computed.answers?.view?.config?.summaries?.[id] === summaries[id];
+  const missing = columns.some(
+    ({ property: { id } }) =>
+      summaries[id] && answered(id) && computed.summaries?.[id] === undefined,
+  );
+  const all = useViewRows(missing ? ungrouped : null);
   // A row that moves between two windows while both re-read can show in both for a moment.
   const rows = all.isLoading ? null : uniqueRows(all.rows);
+  const valueOf = (name: string, column: Column) => {
+    if (!answered(column.property.id)) return "…";
+    const value = computed.summaries?.[column.property.id];
+    if (value !== undefined) return formatSummary(name, column.property, value);
+    return rows ? summarize(name, column.property, rows) : "…";
+  };
 
   const cell = (column: Column, col: number) => {
     const name = summaries[column.property.id];
@@ -65,7 +79,7 @@ export function SummaryRow({ store, columns, frozen, frozenLefts, spacerFor }: P
                   className="font-medium text-gray-700"
                   data-testid={`summary-${column.property.name}`}
                 >
-                  {rows ? summarize(name, column.property, rows) : "…"}
+                  {valueOf(name, column)}
                 </span>
               </span>
             ) : (

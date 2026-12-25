@@ -322,6 +322,9 @@ append, oldStr?, newStr, replaceAll? }` (Linear's `patch`), all or nothing. Old
   `{ oldStr, newStr }` edits are replacements, as before.
 - `database.writeRows` takes `markdown` per row and returns `rows: WrittenRow[]` (id, title,
   uniqueId, action). `ViewResult.hasMore` is set by `database.query`.
+  `ViewResult.summaries` and `ViewGroup.summaries` (propertyId → value of `config.summaries`) are
+  optional: a backend leaves out what it does not compute. `summaryValue(name, type, values)`
+  defines each summary; `engineSummarizes(name, type)` says which ones an engine computes.
 - Tools carry `title` both at the top and as `annotations.title` (Claude's directory portal reads
   the latter). The tool list drops the ±2^53 integer bounds.
 - Every top-level parameter states its type: a parameter that is only a `$ref` (Uuid, SortKey, an

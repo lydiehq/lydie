@@ -205,6 +205,10 @@ every row instead (`needsEvaluation`). The semantics are @lydie/runtime's `runVi
 checks 130 view cases and 517 rollup cases against it (452 of them compiled). Known difference: SQLite
 sums fractions with compensation, so a sum or average can differ from JS in the last bit. Bench
 (`view sorted + filtered by a sum rollup`): 33 → 10 ms at 5k rows, 43 → 16 ms at 10k.
+With `aggregates`, the same statement computes the view's summaries (`config.summaries`, over the
+view and per group; `summaryValue` in @lydie/contract defines them), except formulas and rollups, and
+earliest/latest of dates holding non-ASCII text, which are left out for the reader to compute.
+`liveView` carries them on its meta and group items, so a changed sum emits.
 `liveView` resolves `ViewQuery.schemas` with `resolveSchemas` and re-runs when rows of any collection a
 rollup reaches change. Why a
 derived JSONB table: reading `json_extract` through PowerSync's views was 2–3× slower (prototype:

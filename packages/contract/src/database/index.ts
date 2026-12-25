@@ -55,6 +55,8 @@ export {
   statusGroupOf,
 } from "./options.ts";
 export { rollupFormula } from "./rollup-formula.ts";
+export { engineSummarizes, SUMMARY_NAMES, summaryValue } from "./summaries.ts";
+export type { SummaryName, SummaryValue } from "./summaries.ts";
 export { operatorsFor, groupable, sortable, formatsNumbers } from "./types.ts";
 export {
   checkValue,

@@ -32,6 +32,7 @@ import type {
   ViewConfigInput,
   ViewGroup,
   ViewRow,
+  ViewSummaries,
   ViewType,
   ViewWindowInput,
   WorkspaceMemberRow,
@@ -180,12 +181,23 @@ export type DatabaseViewParams = {
   me?: string | null;
   // The user's local date (YYYY-MM-DD) for relative date filters; default the device's.
   today?: string;
+  // Also compute the view's summaries (`config.summaries`): on the meta item over the whole view,
+  // and on each group when the view is grouped but not sub-grouped. A backend may leave some or
+  // all out; compute those from the rows.
+  aggregates?: boolean;
 };
 
 export type DatabaseViewItem =
   | { kind: "row"; key: string; row: ViewRow }
   | { kind: "group"; key: string; group: ViewGroup }
-  | { kind: "meta"; key: "meta"; total: number; offset: number; viewType: ViewType };
+  | {
+      kind: "meta";
+      key: "meta";
+      total: number;
+      offset: number;
+      viewType: ViewType;
+      summaries?: ViewSummaries;
+    };
 
 export type LiveQueryName = keyof LiveQueries;
 export type LiveParams<N extends LiveQueryName> = LiveQueries[N]["params"];

@@ -253,7 +253,7 @@ async function removeIfEmpty(dir: string): Promise<boolean> {
 // ---- Paths from untrusted data (`.lydie/` travels with a shared vault)
 
 // Whether `target` is `root` or below it (both absolute, `root` a real path). The same rule as
-// apps/desktop's workspace-fs.ts. On Windows the comparison ignores case (path.win32.relative
+// apps/desktop's asset-path.ts. On Windows the comparison ignores case (path.win32.relative
 // does), a path on another drive or share is outside, and a `\\?\` prefix on either side is
 // read as the plain path it stands for.
 export function isInside(root: string, target: string, paths: PlatformPath = path): boolean {
