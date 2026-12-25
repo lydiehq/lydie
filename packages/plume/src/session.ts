@@ -1,8 +1,8 @@
 import { closeHistory, history } from "prosemirror-history";
 import { Fragment, Mark, Slice } from "prosemirror-model";
 import type { Node as PMNode, Schema } from "prosemirror-model";
-import { EditorState, NodeSelection, Selection, TextSelection } from "prosemirror-state";
-import type { Command, Plugin, Transaction } from "prosemirror-state";
+import { EditorState, NodeSelection, Plugin, Selection, TextSelection } from "prosemirror-state";
+import type { Command, Transaction } from "prosemirror-state";
 import { canSplit, ReplaceStep, StepMap } from "prosemirror-transform";
 import type { Mappable } from "prosemirror-transform";
 
@@ -74,6 +74,9 @@ export type SessionConfig = Preset & {
   undo?: UndoState;
   // Decides what "Mod" means in key names.
   mac?: boolean;
+  // False: the person may select and copy, and nothing they do changes the document; `transact`
+  // still does. Default true.
+  editable?: boolean;
 };
 
 type EditIntent = Extract<Intent, { type: "edit" }>;
@@ -105,6 +108,11 @@ export class Session {
   private requests: Request[] = [];
   private dispatching = false;
   private reported: PMNode;
+  private canEdit: boolean;
+  // The change from elsewhere a read-only session lets through, and whether it refused one of
+  // the person's since the last intent.
+  private outside: Transaction | null = null;
+  private refused = false;
 
   constructor(private config: SessionConfig) {
     installFastIndex();
@@ -115,9 +123,15 @@ export class Session {
         : isNode(config.doc)
           ? config.doc
           : schema.nodeFromJSON(config.doc);
+    this.canEdit = config.editable !== false;
     this.state = EditorState.create({
       doc,
-      plugins: [...(config.history === false ? [] : [history()]), ...(config.plugins ?? [])],
+      plugins: [
+        ...(config.history === false ? [] : [history()]),
+        ...(config.plugins ?? []),
+        // Also asked about what plugins append, so a trailing paragraph is not added either.
+        new Plugin({ filterTransaction: (tr) => this.canEdit || this.allows(tr) }),
+      ],
     });
     for (const [key, command] of Object.entries(config.keymap ?? {})) {
       this.keymap.set(normalizeKey(key, config.mac ?? false), command);
@@ -125,6 +139,23 @@ export class Session {
     this.model = new TextModel(doc, config.definitions);
     this.shown = this.model.blocks;
     this.reported = doc;
+  }
+
+  get editable(): boolean {
+    return this.canEdit;
+  }
+
+  setEditable(editable: boolean) {
+    this.canEdit = editable;
+  }
+
+  // In a read-only session: what comes from elsewhere, and what changes neither the document
+  // nor the marks to type with, nor asks the host for something to put in the document.
+  private allows(tr: Transaction): boolean {
+    if (tr === this.outside) return true;
+    return (
+      !tr.docChanged && !tr.storedMarksSet && !requestsOf(tr).some((asked) => asked.type === "host")
+    );
   }
 
   // What changed at the top level since the last call (since opening, the first time), for a
@@ -162,6 +193,7 @@ export class Session {
     if (intent.rev !== undefined && intent.rev !== this.rev) this.lost = true;
     const carried = this.carried;
     this.carried = null;
+    this.refused = false;
     this.dispatching = true;
     let handled: boolean;
     try {
@@ -170,7 +202,22 @@ export class Session {
     } finally {
       this.dispatching = false;
     }
-    return this.flush(ack, handled);
+    return this.flush(ack, handled && !this.refused);
+  }
+
+  // Several changes from elsewhere (`transact`, `setDecorations`) answered in one Update.
+  batch(run: () => void): Update {
+    if (this.dispatching) {
+      run();
+      return this.unsent();
+    }
+    this.dispatching = true;
+    try {
+      run();
+    } finally {
+      this.dispatching = false;
+    }
+    return this.broadcast();
   }
 
   // Called once per intent, after all its transactions and before its Update is made: what a
@@ -184,7 +231,13 @@ export class Session {
   // (from a plugin or an `afterDispatch` listener) they arrive in that dispatch's Update, and
   // this one has no patches.
   transact(tr: Transaction): Update {
-    this.apply(tr);
+    const { outside } = this;
+    this.outside = tr;
+    try {
+      this.apply(tr);
+    } finally {
+      this.outside = outside;
+    }
     return this.dispatching ? this.unsent() : this.broadcast();
   }
 
@@ -211,7 +264,7 @@ export class Session {
       patches: [],
       selection: this.selection(),
       composing: this.composingRange(),
-      format: formatState(this.state, this.config, this.available.get(this.state, this.config)),
+      format: this.formatWith(this.available.get(this.state, this.config)),
       requests: [],
       ruled: this.ruledName(),
     };
@@ -229,7 +282,7 @@ export class Session {
   }
 
   can(name: string, args?: unknown): boolean {
-    return canRun(this.state, this.config, name, args);
+    return this.canEdit && canRun(this.state, this.config, name, args);
   }
 
   // What a copy or a cut puts on the clipboard.
@@ -248,6 +301,7 @@ export class Session {
   private apply = (tr: Transaction): readonly Transaction[] => {
     this.ruled = null;
     const { state, transactions } = this.state.applyTransaction(tr);
+    if (!transactions.length) this.refused = true;
     for (const applied of transactions) {
       const asked = requestsOf(applied);
       if (asked.length) this.requests.push(...asked);
@@ -344,7 +398,8 @@ export class Session {
   // Return typed as a newline where a rule takes it in, as TipTap's rules ran on Enter.
   private ruleOnReturn(): boolean {
     const rules = this.config.inputRules;
-    if (!rules || this.composing || !firesOnReturn(this.state, rules)) return false;
+    if (!this.canEdit || !rules || this.composing || !firesOnReturn(this.state, rules))
+      return false;
     this.apply(this.state.tr.insertText("\n"));
     return this.inputRules();
   }
@@ -412,6 +467,13 @@ export class Session {
       }
     }
 
+    // What the view already shows is put back by the patches the blocks above get.
+    if (!this.canEdit) {
+      this.carried = null;
+      this.refused = true;
+      return false;
+    }
+
     const typed =
       this.state.storedMarks ??
       (a === b ? $a.marks() : ($a.marksAcross(doc.resolve(b)) ?? Mark.none));
@@ -467,7 +529,7 @@ export class Session {
 
   private inputRules() {
     const rules = this.config.inputRules;
-    if (!rules?.length || this.composing) return false;
+    if (!this.canEdit || !rules?.length || this.composing) return false;
     const tr = runInputRules(this.state, rules);
     if (!tr) return false;
     // Its own undo step, as TipTap made it: undo right after it leaves the text typed.
@@ -654,7 +716,14 @@ export class Session {
     const can =
       (this.plain && this.available.last()) || this.available.get(this.state, this.config);
     this.plain = false;
-    return formatState(this.state, this.config, can);
+    return this.formatWith(can);
+  }
+
+  private formatWith(can: FormatState["can"]): FormatState {
+    const format = formatState(this.state, this.config, can);
+    if (this.canEdit) return format;
+    const none = Object.fromEntries(Object.keys(can).map((name) => [name, false]));
+    return { ...format, can: none, canUndo: false, canRedo: false };
   }
 }
 

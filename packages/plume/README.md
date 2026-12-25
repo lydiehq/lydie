@@ -74,7 +74,8 @@ host.close(opened.id);
 An app with its own schema builds its own bundle and passes `{ schema, preset }` to `createHost`.
 Besides `open`, `dispatch`, `snapshot` and `close`, a host has `decorate(id, group, json)`,
 `transact(id, steps)` (ProseMirror steps from elsewhere), `changes(id)` (what to save) and
-`copy(id, range?)` (`{ text, fragment, html }` for the pasteboard). Each Update's `requests` is for
+`copy(id, range?)` (`{ text, fragment, html }` for the pasteboard). `open` with `editable: false`
+is a page to read: it selects and copies, and refuses whatever would change the document. Each Update's `requests` is for
 the host to act on.
 
 ## Writing an adapter
@@ -154,7 +155,9 @@ there and UTF-16 here.
   document through Yjs.
 - Conformance recordings (`conformance/`): scripts of what a person does, with what the view
   must hold after each step, for every adapter to replay.
-- `@lydie/plume-yjs`: collaboration, a Yjs binding in y-prosemirror's layout.
+- `@lydie/plume-yjs`: collaboration, a Yjs binding in y-prosemirror's layout, and a host
+  (`@lydie/plume-yjs/host`) that keeps a replica of the page's Y.Doc beside the engine and
+  trades base64 updates with the app that holds the connection.
 - `@lydie/plume/html`: reading and writing clipboard HTML without a DOM.
 - Proofs of adapters: iOS (`native/ios`, one UITextView on TextKit 2) and Rune (`native/rune`, a
   Rust text widget with QuickJS).

@@ -15,12 +15,20 @@ export type HostConfig = {
   schema?: { nodes: Record<string, NodeSpec>; marks?: Record<string, MarkSpec> };
   doc?: unknown;
   mac?: boolean;
+  // False for a page the person may only read (`SessionConfig.editable`).
+  editable?: boolean;
 };
 
 // The engine for a host in another language: strings of JSON in, strings of JSON out, and
 // sessions by number. This is what a bundle puts on `globalThis.Plume`. An app with its own
 // schema builds its own bundle and passes the schema and preset here.
 export function createHost(own?: { schema: Schema; preset: Preset }) {
+  return createHostParts(own).host;
+}
+
+// The host and its table of sessions, for a host that opens sessions its own way
+// (`@lydie/plume-yjs/host`) and numbers them with these.
+export function createHostParts(own?: { schema: Schema; preset: Preset }) {
   const sessions = new Map<number, Session>();
   let next = 1;
   const get = (id: number) => {
@@ -28,9 +36,14 @@ export function createHost(own?: { schema: Schema; preset: Preset }) {
     if (!session) throw new Error(`plume: no session ${id}`);
     return session;
   };
-  return {
+  const add = (session: Session) => {
+    const id = next++;
+    sessions.set(id, session);
+    return id;
+  };
+  const host = {
     open(config: string): string {
-      const { schema: spec, doc, mac } = JSON.parse(config) as HostConfig;
+      const { schema: spec, doc, mac, editable } = JSON.parse(config) as HostConfig;
       const schema = spec ? new Schema(spec) : (own?.schema ?? standardSchema);
       // A host has no DOM: HTML on the pasteboard is read and written by @lydie/plume/html.
       const preset =
@@ -42,10 +55,9 @@ export function createHost(own?: { schema: Schema; preset: Preset }) {
         schema,
         doc: doc ?? undefined,
         mac,
+        editable,
       });
-      const id = next++;
-      sessions.set(id, session);
-      return JSON.stringify({ id, ...session.snapshot() });
+      return JSON.stringify({ id: add(session), ...session.snapshot() });
     },
     dispatch(id: number, intent: string): string {
       return JSON.stringify(get(id).dispatch(JSON.parse(intent) as Intent));
@@ -92,4 +104,5 @@ export function createHost(own?: { schema: Schema; preset: Preset }) {
       sessions.delete(id);
     },
   };
+  return { host, add, get };
 }

@@ -7,6 +7,7 @@ import type { Command, EditorState, Transaction } from "prosemirror-state";
 import * as Y from "yjs";
 
 import { relativeSelection, restoreSelection, toAbsolute } from "./positions";
+import { unsupportedIn } from "./unsupported";
 import { deleteMapping } from "./y-tiptap/lib/utils/binding/deleteMapping";
 import { projectedMappings } from "./y-tiptap/lib/utils/binding/projectedMappings";
 import { replaceChangedChildren } from "./y-tiptap/lib/utils/binding/replaceChangedChildren";
@@ -43,6 +44,13 @@ export type BindingOptions = {
   // Reconcile the whole fragment on every change, as y-prosemirror does, instead of only the
   // top-level children that changed. For comparing the two.
   exhaustive?: boolean;
+  // Whether the person is editing from the start (`setFocused`). Default true.
+  focused?: boolean;
+  // With this, shared content the schema has no place for is left out of the session and
+  // reported here, in words, where y-prosemirror deletes it for everyone. The session must be
+  // read-only from then on (`setEditable(false)`, in this very call): writing a block back would
+  // still drop what its node does not hold.
+  onUnsupported?: (reason: string) => void;
 };
 
 // y-prosemirror's mapping from Yjs types to nodes, which also finds the type a node came from.
@@ -105,6 +113,12 @@ export class YBinding {
   private readonly awareness: AwarenessLike | undefined;
   private readonly user: CaretUser | undefined;
   private readonly exhaustive: boolean;
+  // y-tiptap's conversion reads these two from its metadata, which is this object.
+  readonly reportInvalidContent: ((error: Error) => void) | undefined;
+  deferTextMerge: (() => void) | undefined;
+  private readonly onUnsupported: ((reason: string) => void) | undefined;
+  // Top-level elements found to hold nothing unsupported since they last changed.
+  private supported = new WeakSet<object>();
 
   constructor(fragment: Y.XmlFragment, options: BindingOptions = {}) {
     if (!fragment.doc) throw new Error("The Yjs fragment must belong to a document");
@@ -113,6 +127,11 @@ export class YBinding {
     this.awareness = options.awareness;
     this.user = options.user;
     this.exhaustive = options.exhaustive === true;
+    this.focused = options.focused !== false;
+    this.onUnsupported = options.onUnsupported;
+    this.reportInvalidContent = options.onUnsupported
+      ? (error) => this.unsupported(error.message)
+      : undefined;
     const protectedNodes = options.protectedNodes ?? new Set(["paragraph"]);
     this.undoManager = new Y.UndoManager(fragment, {
       trackedOrigins: new Set([this]),
@@ -140,7 +159,7 @@ export class YBinding {
       return (_state, dispatch) => {
         const stack =
           direction === "undo" ? this.undoManager.undoStack : this.undoManager.redoStack;
-        if (!stack.length) return false;
+        if (!stack.length || !this.session?.editable) return false;
         if (dispatch) {
           this.undoDispatch = dispatch;
           try {
@@ -285,13 +304,37 @@ export class YBinding {
   }
 
   private content(schema: Schema) {
-    const nodes = this.type
-      .toArray()
+    const types = this.type.toArray();
+    // First: it says what is wrong better than the conversion's error does.
+    if (this.onUnsupported) {
+      for (const type of types) {
+        if (type instanceof Y.XmlElement) this.check(type, schema);
+        else this.unsupported("the page has text outside any block");
+      }
+    }
+    const nodes = types
       .map((type) =>
         type instanceof Y.XmlElement ? createNodeFromYElement(type, schema, this) : null,
       )
       .filter((node) => node !== null);
-    return Fragment.from(nodes);
+    const content = Fragment.from(nodes);
+    const { topNodeType } = schema;
+    if (!this.onUnsupported || !nodes.length || topNodeType.validContent(content)) return content;
+    this.unsupported("the page's blocks do not fit the schema");
+    return Fragment.from(nodes.filter((node) => topNodeType.contentMatch.matchType(node.type)));
+  }
+
+  private check(element: Y.XmlElement, schema: Schema) {
+    if (this.supported.has(element)) return;
+    const reason = unsupportedIn(element, schema);
+    if (reason) this.unsupported(reason);
+    else this.supported.add(element);
+  }
+
+  private unsupported(reason: string) {
+    // Merging this client's texts is a write too.
+    this.deferTextMerge = () => {};
+    this.onUnsupported?.(reason);
   }
 
   private rerender(session: Session) {
@@ -321,7 +364,8 @@ export class YBinding {
   };
 
   private applied(tr: Transaction, oldState: EditorState, newState: EditorState) {
-    if (!this.session) return;
+    // A read-only session changes only by what came from the fragment.
+    if (!this.session?.editable) return;
     this.pending = newState;
     try {
       if (tr.docChanged && !tr.getMeta(bindingKey)) {
@@ -471,8 +515,14 @@ export class YBinding {
       }
     });
     transaction.changed.forEach((_, type) => deleteMapping(this.mapping, type));
-    transaction.changedParentTypes.forEach((_, type) => deleteMapping(this.mapping, type));
+    transaction.changedParentTypes.forEach((_, type) => {
+      deleteMapping(this.mapping, type);
+      this.supported.delete(type);
+    });
 
+    if (this.onUnsupported) {
+      for (const element of elements ?? []) this.check(element, state.schema);
+    }
     let tr = state.tr.setMeta("addToHistory", false);
     const nodes = before?.every((node) => node instanceof PMNode) ? (before as PMNode[]) : null;
     if (!elements || !nodes || !this.replaceElements(tr, elements, nodes)) {

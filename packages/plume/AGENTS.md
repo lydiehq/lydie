@@ -60,9 +60,14 @@ DOM), never TipTap. `@lydie/markdown` in tests and the demo only (Lydie's schema
   `changes()` (the top-level replacements since the last call, for saving; `@lydie/markdown`'s
   `saveChanges` takes them), `copy(range?)`, `can(name, args?)`, `state`, `blocks`. During a
   dispatch, `transact` and `setDecorations` send nothing: their change arrives in that Update.
+- `editable: false` (or `setEditable(false)`): the person selects and copies; whatever they do
+  that would change the document is refused (`handled: false`, typed text put back), plugins'
+  appended changes too, and only `transact` changes it. `batch(run)`: several changes from
+  elsewhere in one Update.
 - `createHost(own?)`: the same with JSON strings and sessions by number, for a bundle
   (`bun run bundle` → `dist/plume.js`, `globalThis.Plume`); its default preset reads and writes
-  clipboard HTML. `standardSchema` is what a host gets when it sends no schema.
+  clipboard HTML. `open` takes `editable`. `createHostParts` is the host with its table of
+  sessions, for `@lydie/plume-yjs/host`. `standardSchema` is what a host gets when it sends no schema.
 - `standardPreset(schema, options)`, `lydiePreset(schema, options)`: block definitions, keymap,
   commands, input rules, plugins, paste. Options: `mac`; `tables: "object"` (default: a table is
   one object, cells change through `editCell`) or `"grid"` (cells are containers;

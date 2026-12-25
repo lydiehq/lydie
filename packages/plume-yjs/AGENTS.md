@@ -25,6 +25,15 @@ in tests only.
   comparing.
 - The binding writes Yjs from its plugin's state `apply`: code that looks ahead at a state
   builds it without plugins (Plume's `stateAfter`), or that state would be written.
+- Nothing the schema has no place for is ever deleted or written over by a host's session.
+  y-prosemirror deletes such content, and the deletion reaches everyone. With
+  `onUnsupported` the binding leaves it out of the session and says so, at open and whenever it
+  arrives; the session is read-only from that moment (`src/unsupported.ts` finds what conversion
+  passes over in silence: attributes). `collaborate` without it behaves as the web does.
+- The host (`src/host.ts`) runs in a bare JavaScriptCore: nothing it reaches may need a global
+  beyond "Required globals", a timer included. `bun run smoke:jsc` is the check.
+- `src/globals.ts` is imported before anything that imports yjs, as a side-effect import (the
+  formatter sorts the others). A file that imports yjs beside the host starts with it too.
 - Undo is a `Y.UndoManager` over this binding's writes; the session runs with `history: false`
   and the binding's `undo`. An input rule's transaction starts a new undo step, as TipTap's
   Collaboration does.
@@ -42,13 +51,53 @@ in tests only.
   "presence" in step (a "caret" at each head, a "selection" over each range, `attrs`
   `{ clientId, name, color }`) and returns a function that stops it.
 
+## The host (`@lydie/plume-yjs/host`)
+
+`createCollabHost({ schema, preset })`: @lydie/plume's `createHost` (strings of JSON, pages by
+number; `open` still opens plain ones) plus pages bound to a replica Y.Doc. Only base64 Yjs and
+awareness updates cross to the document's owner, which holds the connection.
+
+- `openYjs(config)`: `{ state?, version? (1 | 2), fragment? ("default"), user? ({ name, color }),
+mac?, editable?, focused? (false) }` → `{ id, ...snapshot, ...output }`.
+- Every answer about such a page carries `yjs: string[]` and `awareness: string[]` (this side's
+  updates since the last answer, V1), `editable`, `reason` (what the schema has no place for, or
+  null) and `gap` (an update builds on one that never arrived). `onUpdate(id, base64)` and
+  `onAwareness(id, base64)` can be set to get the same updates by callback instead.
+- `applyUpdate(id, base64)`, `applyUpdates(id, jsonArray)`, `applyAwareness(id, base64)`: one
+  Update for the view, however much changed. What came in is never sent back.
+- `setFocused(id, focused)`: a caret is published only while editing. `tick(id, now?)`: every 10
+  seconds or so; it renews this client's presence, which others drop after 30.
+- `state(id, vector?)`, `stateVector(id)`: for resyncing. `checkYjs(config)` → `{ ok }` or
+  `{ ok: false, reason }`; `openYjs` checks by itself. `close(id)` → the last output, with the
+  awareness update that says this person left.
+- `changes(id)` is null for these pages: the server makes their Markdown.
+
+The schema must be the web editor's shape: Markdown's schema with `image` as a block and
+`block+` in table cells (`webSchema` in `src/host.test.ts`), and the preset `fold: "editor"`.
+With Markdown's own, a page with an image opens read-only.
+
+### Required globals
+
+- `crypto.getRandomValues(typedArray)`, from the embedder: secure random bytes, filled in place
+  (over the array's bytes, not its elements) and the array returned. `openYjs` and `checkYjs`
+  throw without it; there is no fallback to `Math.random`, since two clients with one id corrupt a
+  document. It may be set after the script is evaluated, before the first `openYjs`.
+- Nothing else beyond the language. The bundle brings base64 (native on `Uint8Array` where the
+  engine has it) and defines `TextEncoder` if there is none.
+
 ## Tests
 
 `src/binding.test.ts` runs the binding against y-tiptap's real sync and undo plugins on a second
 Y.Doc (`test/tiptap.ts`, no DOM), over @lydie/markdown's fixtures, with Plume's reference view in
 step; an `exhaustive` session driven by the same edits must leave the same Yjs document.
+`src/host.test.ts` drives the host through JSON as an embedder does (`test/exchange.ts`).
+
+- `bun run smoke:jsc`: the bundled host in macOS's `jsc`, compilers off, every other global taken
+  away: random edits both ways, batches, and the error without randomness.
+- `bun run bench`: opening 5,000 paragraphs and a keystroke there, beside the plain host.
+- Random edits leave undo out: Yjs's `UndoManager` (`redoItem`) can bring text back between
+  neighbours in the wrong order, and replicas then place it differently. The web has it too.
 
 ## Not built yet
 
-Snapshots and version history; reporting invalid content (content the schema rejects is
-deleted, as y-prosemirror does without `onInvalidContent`). Opening converts every element.
+Snapshots and version history. Opening converts every element.

@@ -1,4 +1,4 @@
-export { createHost } from "./host";
+export { createHost, createHostParts } from "./host";
 export type { HostConfig } from "./host";
 export { standardSchema } from "./schema";
 export { Session } from "./session";

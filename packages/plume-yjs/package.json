@@ -4,12 +4,17 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "./src/globals.ts"
+  ],
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./host": "./src/host.ts"
   },
   "scripts": {
     "test": "bun test ./src",
+    "smoke:jsc": "bun scripts/jsc.ts smoke",
+    "bench": "bun scripts/jsc.ts bench",
     "typecheck": "bun check"
   },
   "dependencies": {
