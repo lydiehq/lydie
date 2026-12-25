@@ -4,12 +4,13 @@ import { openNativeStore } from "@lydie/store/react-native";
 import { createSignedOutUsers, hostedDatabaseName } from "@lydie/sync";
 import type { WindowScope } from "@lydie/sync";
 import { open as openDatabase } from "@op-engineering/op-sqlite";
+import { requireOptionalNativeModule } from "expo";
 import { File } from "expo-file-system";
-import { AppState } from "react-native";
+import { Alert, AppState } from "react-native";
 
 import { assembleCore, createCoreHost } from "./core-host";
 import type { Core } from "./core-host";
-import { forgetSignedOut, openHostedWorkspace, signOut } from "./hosted-workspace";
+import { forgetSignedOut, openHostedWorkspace, removeOrphans, signOut } from "./hosted-workspace";
 import type { AccountCopies } from "./hosted-workspace";
 import { openLocalWorkspace } from "./local-workspace";
 import { cloud } from "./session-native";
@@ -30,7 +31,38 @@ function databasePath(userId: string): string | null {
   }
 }
 
+const LOCAL_DATABASE = "lydie-local.db";
+const HOSTED_DATABASE = /^lydie-hosted-(.+)\.sqlite$/;
+
+// What only native code can do for an account's data; absent until the module has it (AGENTS.md).
+type AccountNative = {
+  // Keeps files out of the device's backups. By path, for files that exist.
+  excludeFromBackup?(paths: string[]): void;
+  // Forgets the images and responses kept from the network.
+  clearNetworkCaches?(): void;
+};
+const native = requireOptionalNativeModule<AccountNative>("Plume");
+
+function keepOutOfBackups(userId: string) {
+  const path = databasePath(userId);
+  // SQLite makes the last two again when it opens, without the mark.
+  if (path) native?.excludeFromBackup?.([path, `${path}-wal`, `${path}-shm`]);
+}
+
 const copies: AccountCopies = {
+  async list() {
+    let folder: string;
+    try {
+      // op-sqlite puts every database in one folder, and says which only for one that is open.
+      const db = openDatabase({ name: LOCAL_DATABASE, readOnly: true });
+      folder = db.getDbPath();
+      db.close();
+    } catch {
+      return [];
+    }
+    const { parentDirectory } = new File(`file://${encodeURI(folder)}`);
+    return parentDirectory.list().flatMap(({ name }) => HOSTED_DATABASE.exec(name)?.[1] ?? []);
+  },
   exists: async (userId) => databasePath(userId) !== null,
   open: (userId) => openNativeStore({ dbFilename: hostedDatabaseName(userId), mode: "synced" }),
   async remove(userId) {
@@ -46,7 +78,7 @@ const copies: AccountCopies = {
 };
 
 async function openLocal(): Promise<Core> {
-  const store = await openNativeStore({ dbFilename: "lydie-local.db" });
+  const store = await openNativeStore({ dbFilename: LOCAL_DATABASE });
   return assembleCore(await openLocalWorkspace(store), null);
 }
 
@@ -57,12 +89,24 @@ async function openHosted(workspaceId: string): Promise<Core> {
     workspaceId,
     openStore: openNativeStore,
   });
+  const userId = cloud.session.user()!.id;
+  keepOutOfBackups(userId);
   const core = await assembleCore(hosted, hosted);
+  const offKept = hosted.onKept(() =>
+    Alert.alert(
+      "A page is gone",
+      "What you wrote on it was not sent. It is kept on this phone, under Workspaces.",
+    ),
+  );
   const offReopen = hosted.needsReopen.subscribe((reopen) => {
     if (reopen) void openWorkspace(LOCAL);
   });
   const foreground = AppState.addEventListener("change", (state) => {
-    if (state === "active") hosted.sendNow();
+    if (state === "active") hosted.resume();
+    else {
+      keepOutOfBackups(userId);
+      hosted.pause().catch((error: unknown) => console.warn("Storing pages", error));
+    }
   });
   // The pages on the phone show without waiting for the network.
   hosted.start().catch((error: unknown) => console.warn("Sync did not start", error));
@@ -70,6 +114,7 @@ async function openHosted(workspaceId: string): Promise<Core> {
     ...core,
     close() {
       offReopen();
+      offKept();
       foreground.remove();
       return core.close();
     },
@@ -97,6 +142,7 @@ export async function signOutHere(options: { discard?: boolean } = {}): Promise<
     leave: () => openWorkspace(LOCAL),
     ...options,
   });
+  native?.clearNetworkCaches?.();
 }
 
 // After a sign-in: when it is another account than before, the one before leaves the phone too.
@@ -112,10 +158,12 @@ async function start(): Promise<void> {
   if (cloud) {
     try {
       const { session, kv, scopes } = cloud;
+      await cloud.settleInstall();
       const state = await session.load();
       // Not waited for: offline, or on a slow network, what is on the phone opens at once.
       void session.check();
       await forgetSignedOut({ session, kv, copies });
+      await removeOrphans({ session, copies });
       ({ scope } = await scopes.choose(state, LOCAL));
     } catch (error) {
       console.error("The account could not be read", error);

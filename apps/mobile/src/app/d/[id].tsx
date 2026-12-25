@@ -1,13 +1,12 @@
-import type { Document } from "@lydie/contract";
+import { isSheet } from "@lydie/contract";
 import { queries } from "@lydie/store";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { CollectionScreen } from "@/components/collection/CollectionScreen";
 import { PageEditor } from "@/components/PageEditor";
-import { PageMark } from "@/components/PageMark";
-import { PageTitle } from "@/components/PageTitle";
+import { PageHead } from "@/components/PageHead";
 import { useDefinition } from "@/core/collection-hooks";
 import { useLive } from "@/core/react";
 import { useTheme } from "@/theme";
@@ -25,22 +24,51 @@ export default function PageScreen() {
   const page = found && !found.document.deletedAt ? found.document : null;
   const onScrolled = (offset: number) => setTitleGone(offset > TITLE_GONE);
 
+  // The page waits for its collection too: the head has its height from the start.
+  const parent = useDefinition(page?.parentId ?? null);
+
   let content = null;
-  if (page && !collection.isLoading) {
+  if (page && !collection.isLoading && !parent.isLoading) {
     const definition = collection.data[0];
+    const inCollection = parent.data[0];
+    const record = inCollection !== undefined && isSheet(inCollection.database.config);
     const head = (
-      <PageHead page={page} collection={definition !== undefined} autoFocus={isNew === "1"} />
-    );
-    content = definition ? (
-      <CollectionScreen definition={definition} head={head} onScrolled={onScrolled} />
-    ) : (
-      <PageEditor
+      <PageHead
         page={page}
-        markdown={found?.body?.markdown ?? ""}
-        head={head}
-        onScrolled={onScrolled}
+        collection={definition !== undefined}
+        parent={inCollection}
+        autoFocus={isNew === "1"}
+        // A record is its values: there is no text for them to push down.
+        limit={record ? Number.POSITIVE_INFINITY : undefined}
       />
     );
+    if (definition) {
+      content = <CollectionScreen definition={definition} head={head} onScrolled={onScrolled} />;
+    } else if (record) {
+      content = (
+        <ScrollView
+          contentInsetAdjustmentBehavior="automatic"
+          automaticallyAdjustKeyboardInsets
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.record}
+          scrollEventThrottle={16}
+          onScroll={({ nativeEvent: { contentOffset, contentInset } }) =>
+            onScrolled(contentOffset.y + contentInset.top)
+          }
+        >
+          {head}
+        </ScrollView>
+      );
+    } else {
+      content = (
+        <PageEditor
+          page={page}
+          markdown={found?.body?.markdown ?? ""}
+          head={head}
+          onScrolled={onScrolled}
+        />
+      );
+    }
   } else if (!page && !isLoading) {
     content = (
       <Text style={[styles.missing, { color: colors.secondary }]}>
@@ -57,21 +85,8 @@ export default function PageScreen() {
   );
 }
 
-type HeadProps = { page: Document; collection: boolean; autoFocus: boolean };
-
-function PageHead({ page, collection, autoFocus }: HeadProps) {
-  return (
-    <View style={styles.head}>
-      {page.properties.icon ? (
-        <PageMark properties={page.properties} collection={collection} size={40} />
-      ) : null}
-      <PageTitle key={page.id} page={page} autoFocus={autoFocus} />
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  head: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12, gap: 8 },
+  record: { paddingBottom: 48 },
   missing: { fontSize: 15, textAlign: "center", marginTop: 48, paddingHorizontal: 20 },
 });

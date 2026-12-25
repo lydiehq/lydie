@@ -4,6 +4,8 @@ import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { PageMark } from "@/components/PageMark";
+import { PageMenu } from "@/components/PageMenu";
+import type { PageKind } from "@/core/page-kind";
 import { useTheme } from "@/theme";
 
 const INDENT = 20;
@@ -17,9 +19,32 @@ type Props = {
   onToggle?: (id: string) => void;
   onPrepare: (id: string) => void;
   onOpen: (id: string) => void;
+  // Shown but not to be pressed.
+  disabled?: boolean;
+  // A long hold opens the page's menu. `true` where the list does not know what the page is; left
+  // out where a row is only picked.
+  menu?: PageKind | true;
 };
 
-export const PageRow = memo(function PageRow({
+export const PageRow = memo(function PageRow({ menu, ...row }: Props) {
+  if (!menu) return <Row {...row} />;
+  const { onPrepare } = row;
+  return (
+    <PageMenu page={row.page} kind={menu === true ? undefined : menu}>
+      {(onHold) => (
+        <Row
+          {...row}
+          onPrepare={(id) => {
+            onHold();
+            onPrepare(id);
+          }}
+        />
+      )}
+    </PageMenu>
+  );
+});
+
+function Row({
   page,
   depth = 0,
   collection = false,
@@ -27,17 +52,22 @@ export const PageRow = memo(function PageRow({
   onToggle,
   onPrepare,
   onOpen,
-}: Props) {
+  disabled = false,
+}: Omit<Props, "menu">) {
   const { colors } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={page.title}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       onPressIn={() => onPrepare(page.id)}
       onPress={() => onOpen(page.id)}
       style={({ pressed }) => [
         styles.row,
-        { paddingLeft: 20 + depth * INDENT },
+        // A held row is lifted off the list and needs its own ground.
+        { paddingLeft: 20 + depth * INDENT, backgroundColor: colors.surface },
+        disabled && styles.disabled,
         pressed && { backgroundColor: colors.pressed },
       ]}
     >
@@ -50,6 +80,8 @@ export const PageRow = memo(function PageRow({
           accessibilityRole="button"
           accessibilityLabel={expanded ? `Close ${page.title}` : `Show pages in ${page.title}`}
           accessibilityState={{ expanded }}
+          // A hold here opens the row's menu too, and this press does not reach the row.
+          onPressIn={() => onPrepare(page.id)}
           onPress={() => onToggle(page.id)}
           style={styles.toggle}
         >
@@ -65,10 +97,11 @@ export const PageRow = memo(function PageRow({
       ) : null}
     </Pressable>
   );
-});
+}
 
 const styles = StyleSheet.create({
   row: { minHeight: 46, flexDirection: "row", alignItems: "center", gap: 10 },
+  disabled: { opacity: 0.4 },
   title: { flex: 1, fontSize: 17, paddingVertical: 10, paddingRight: 12 },
   // As tall as the row and 52 wide: the arrow is small, its target is not.
   toggle: { width: 52, alignSelf: "stretch", alignItems: "center", justifyContent: "center" },

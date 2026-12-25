@@ -33,6 +33,10 @@ only the notes on the phone.
 EXPO_PUBLIC_LYDIE_API_URL=http://localhost:4100 bun run dev   # a hosted core on this computer
 ```
 
+`EXPO_PUBLIC_LYDIE_WEB_URL` is the address of the web app of the same core
+(`http://localhost:3000`). The API does not tell it, so without the setting a page's menu has no
+"Copy link".
+
 The simulator reaches `localhost`. A phone needs the computer's address on the network, also in the
 sync and collaboration addresses the core hands out.
 

@@ -3,7 +3,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { DatabaseDefinition, DatabaseProperty, ViewConfigInput } from "@lydie/contract";
+import type {
+  DatabaseDefinition,
+  DatabaseProperty,
+  DatabaseView,
+  ViewConfigInput,
+} from "@lydie/contract";
 import type { Runtime } from "@lydie/runtime";
 import { queryDefinition } from "@lydie/store";
 import type { Store } from "@lydie/store";
@@ -18,10 +23,10 @@ import {
   openView,
   rememberedView,
   rememberView,
-  rowValues,
   setValues,
 } from "./collection";
 import type { CollectionList } from "./collection";
+import { rowValues } from "./collection-row";
 import { createLiveCache } from "./live-cache";
 import type { LiveCache } from "./live-cache";
 import { openLocalWorkspace } from "./local-workspace";
@@ -90,6 +95,16 @@ const lines = (list: CollectionList) => {
   );
 };
 
+const asking = { me: "local", today: "2027-01-05" };
+
+async function openList(view: DatabaseView) {
+  const list = createCollectionList(live);
+  const off = list.subscribe(() => {});
+  list.ask(listParams(await definition(), view, asking));
+  await until(() => !list.getSnapshot().isLoading);
+  return { list, off };
+}
+
 async function until(check: () => boolean | Promise<boolean>): Promise<void> {
   const deadline = Date.now() + 5000;
   while (!(await check())) {
@@ -119,9 +134,7 @@ test("a view's filter, sort and groups, without the templates, following changes
     sorts: [{ propertyId: points.id, direction: "desc" }],
     groupBy: { propertyId: status.id },
   });
-  const list = createCollectionList(live, listParams(view, "local"));
-  const off = list.subscribe(() => {});
-  await until(() => !list.getSnapshot().isLoading);
+  const { list, off } = await openList(view);
   // No page is done, and an empty group is only noise in a list.
   expect(lines(list)).toEqual(["# Todo", "Buy", "Paint", "# Doing", "Plan"]);
 
@@ -153,9 +166,7 @@ test("a long view is read around what is on screen", async () => {
     rows: Array.from({ length: 900 }, (_, i) => ({ title: `Row ${i}`, values: { Points: i } })),
   });
   const view = await addView({ sorts: [{ propertyId: points.id, direction: "asc" }] });
-  const list = createCollectionList(live, listParams(view, "local"));
-  const off = list.subscribe(() => {});
-  await until(() => !list.getSnapshot().isLoading);
+  const { list, off } = await openList(view);
   expect(list.getSnapshot().items).toHaveLength(900);
   expect(lines(list)[0]).toBe("Row 0");
   expect(lines(list)[700]).toBe("…");
@@ -178,11 +189,57 @@ test("a view sorted by a formula", async () => {
     config: { expression: "10 - Points" },
   });
   const view = await addView({ sorts: [{ propertyId: left.id, direction: "asc" }] });
-  const list = createCollectionList(live, listParams(view, "local"));
-  const off = list.subscribe(() => {});
-  await until(() => !list.getSnapshot().isLoading);
+  const { list, off } = await openList(view);
   expect(lines(list)).toEqual(["Large", "Middle", "Small"]);
   expect(list.getSnapshot().rowAt(0)?.computed[left.id]).toBe(5);
+  off();
+});
+
+test("a search narrows the list by title and id without blanking it, and the filter still holds", async () => {
+  const id = await runtime.ops.database.addProperty({
+    databaseId: tasks.database.id,
+    name: "ID",
+    type: "uniqueId",
+    config: { prefix: "T" },
+  });
+  await add("Paint the door", "Todo", 1);
+  await add("Buy paint", "Todo", 2);
+  await add("Paint the car", "Done", 3);
+  const view = await addView({
+    filter: { type: "condition", propertyId: status.id, op: "eq", value: "Todo" },
+    sorts: [{ propertyId: id.id, direction: "asc" }],
+  });
+  const { list, off } = await openList(view);
+  const seen: string[][] = [];
+  const watch = list.subscribe(() => seen.push(lines(list)));
+  const search = async (text: string) =>
+    list.ask(listParams(await definition(), view, asking, text));
+  await search("the door");
+  await until(() => lines(list).length === 1);
+  expect(lines(list)).toEqual(["Paint the door"]);
+  await search("T-2");
+  await until(() => lines(list)[0] === "Buy paint");
+  expect(lines(list)).toEqual(["Buy paint"]);
+  await search("");
+  await until(() => lines(list).length === 2);
+  expect(seen).not.toContainEqual([]);
+  watch();
+  off();
+});
+
+test("a filter on today follows the day it is asked with", async () => {
+  const databaseId = tasks.database.id;
+  const due = await runtime.ops.database.addProperty({ databaseId, name: "Due", type: "date" });
+  for (const day of ["2027-01-05", "2027-01-06"])
+    await runtime.ops.database.createRow({ databaseId, title: day, values: { [due.id]: day } });
+  const view = await addView({
+    filter: { type: "condition", propertyId: due.id, op: "eq", value: { relative: "today" } },
+  });
+  const { list, off } = await openList(view);
+  expect(lines(list)).toEqual(["2027-01-05"]);
+  list.ask(listParams(await definition(), view, { ...asking, today: "2027-01-06" }));
+  await until(() => lines(list)[0] === "2027-01-06");
+  expect(lines(list)).toEqual(["2027-01-06"]);
   off();
 });
 
@@ -197,9 +254,7 @@ test("a new row lands in the view it was made in, from the default template", as
   const view = await addView({
     filter: { type: "condition", propertyId: status.id, op: "eq", value: "Doing" },
   });
-  const list = createCollectionList(live, listParams(view, "local"));
-  const off = list.subscribe(() => {});
-  await until(() => !list.getSnapshot().isLoading);
+  const { list, off } = await openList(view);
 
   const { id, created } = createRow({ store, runtime }, await definition(), { viewId: view.id });
   await created;
@@ -207,6 +262,14 @@ test("a new row lands in the view it was made in, from the default template", as
   const made = await store.getDoc(id);
   expect(made?.document.properties).toEqual({ Status: "Doing", Points: 8 });
   expect(made?.body?.markdown).toBe("Steps\n");
+
+  const grouped = await addView({ groupBy: { propertyId: status.id } });
+  const inGroup = createRow({ store, runtime }, await definition(), {
+    viewId: grouped.id,
+    group: "Todo",
+  });
+  await inGroup.created;
+  expect((await store.getDoc(inGroup.id))?.document.properties.Status).toBe("Todo");
 
   // A template in the trash is a default no more.
   await runtime.ops.doc.delete({ id: template.id });

@@ -1,45 +1,38 @@
 import type { DatabaseDefinition, DatabaseView, GroupKey } from "@lydie/contract";
-import type { ViewParams } from "@lydie/contract/collection";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { isSheet } from "@lydie/contract";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { FlatList, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { CollectionRow } from "@/components/collection/CollectionRow";
 import { GroupHeader } from "@/components/collection/GroupHeader";
 import { useOpenPage } from "@/components/use-open-page";
-import { createCollectionList, listParams, listProperties } from "@/core/collection";
-import { useMe, useNames } from "@/core/collection-hooks";
+import { listProperties, takesPages } from "@/core/collection";
+import { useCollectionList, useNames } from "@/core/collection-hooks";
 import { itemsOnScreen, listHeights, listOffsets } from "@/core/collection-layout";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
-import { useCore } from "@/core/react";
 import { useTheme } from "@/theme";
 
 type Props = {
   definition: DatabaseDefinition;
   view: DatabaseView;
   head: ReactNode;
+  search: string;
+  // Makes a page in a group; left out where nothing can be made.
+  onAdd?: (group: GroupKey) => void;
   onScrolled: (offset: number) => void;
 };
 
-export function CollectionList({ definition, view, head, onScrolled }: Props) {
-  const { live } = useCore();
+export function CollectionList({ definition, view, head, search, onAdd, onScrolled }: Props) {
   const { colors } = useTheme();
   const { fontScale } = useWindowDimensions();
   const { prepare, open } = useOpenPage();
-  const me = useMe();
   const names = useNames();
   const [headHeight, setHeadHeight] = useState(0);
   // Where the list is scrolled to and how tall it is.
   const screen = useRef({ top: 0, height: 0 });
 
-  // By its text: the view is another object after every change to the collection, and a new list
-  // starts reading again. The saved filter is not in it: the query follows the saved view itself.
-  const question = JSON.stringify([listParams(view, me), view.config.groupBy?.collapsed ?? []]);
-  const list = useMemo(() => {
-    const [params, closed] = JSON.parse(question) as [ViewParams, GroupKey[]];
-    return createCollectionList(live, params, closed);
-  }, [live, question]);
-  const { items, rowAt, isLoading, error } = useSyncExternalStore(list.subscribe, list.getSnapshot);
+  const { list, items, rowAt, isLoading, error } = useCollectionList(definition, view, search);
 
   const properties = listProperties(definition, view);
   const grouping = definition.properties.find((p) => p.id === view.config.groupBy?.propertyId);
@@ -80,6 +73,7 @@ export function CollectionList({ definition, view, head, onScrolled }: Props) {
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       scrollEventThrottle={16}
       onLayout={({ nativeEvent }) => {
         screen.current.height = nativeEvent.layout.height;
@@ -108,6 +102,7 @@ export function CollectionList({ definition, view, head, onScrolled }: Props) {
             property={grouping}
             height={heights.group}
             onToggle={list.toggle}
+            onAdd={takesPages(grouping) ? onAdd : undefined}
           />
         ) : (
           <CollectionRow
@@ -117,13 +112,18 @@ export function CollectionList({ definition, view, head, onScrolled }: Props) {
             height={heights.row}
             onPrepare={prepare}
             onOpen={open}
+            menu={isSheet(definition.database.config) ? "record" : "row"}
           />
         )
       }
       ListEmptyComponent={
         isLoading ? null : (
           <Text style={[styles.empty, { color: colors.secondary }]}>
-            {error ? `This view could not be read. ${error.message}` : "No pages in this view"}
+            {error
+              ? `This view could not be read. ${error.message}`
+              : search
+                ? `No pages match “${search}”`
+                : "No pages in this view"}
           </Text>
         )
       }

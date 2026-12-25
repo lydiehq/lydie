@@ -1,7 +1,6 @@
 // A collection's views and rows on the phone, over the shared model in @lydie/contract/collection.
 // Views are made on the desktop and used here: nothing in this file changes one.
 import type {
-  Color,
   DatabaseDefinition,
   DatabaseProperty,
   DatabaseView,
@@ -11,23 +10,22 @@ import type {
   PropertyValue,
   ViewRow,
 } from "@lydie/contract";
+import { isStoredType } from "@lydie/contract";
 import {
   createWindowCache,
   dataWindow,
   effectiveDefault,
-  isEmptyValue,
-  optionFor,
   PENDING_SHAPE,
-  relatedRows,
-  rowValue,
   shapeOf,
   tableItems,
-  valueText,
+  titleProperty,
   visibleColumns,
+  withSearch,
 } from "@lydie/contract/collection";
 import type {
   TableItem,
   ViewItem,
+  ViewItemsState,
   ViewParams,
   ViewShape,
   ViewWindowState,
@@ -67,12 +65,37 @@ export function openView(
   return definition.views.find((v) => v.id === chosen) ?? definition.views[0] ?? null;
 }
 
-const placingDate = (view: DatabaseView): string | null =>
-  view.type === "calendar" ? (view.config.layout.calendarPropertyId ?? null) : null;
+// The date a calendar places its pages by: the view's, or the collection's first.
+export function placingDate(
+  { properties }: DatabaseDefinition,
+  view: DatabaseView,
+): DatabaseProperty | undefined {
+  if (view.type !== "calendar") return undefined;
+  return (
+    properties.find((p) => p.id === view.config.layout.calendarPropertyId) ??
+    properties.find((p) => p.type === "date")
+  );
+}
 
-// The query of a view drawn as a list. `me`: who "me" filters mean.
-export function listParams(view: DatabaseView, me: string): ViewParams {
-  const date = placingDate(view);
+// What every query of a view depends on besides the view.
+export type Asking = {
+  // Who "me" filters mean.
+  me: string;
+  // The day relative dates count from: a query keeps the one it was asked with.
+  today: string;
+};
+
+// The query of a view drawn as a list or a board, among the pages that match `search`.
+export function listParams(
+  definition: DatabaseDefinition,
+  view: DatabaseView,
+  { me, today }: Asking,
+  search = "",
+): ViewParams {
+  const date = placingDate(definition, view);
+  const uniqueIds = definition.properties.filter((p) => p.type === "uniqueId");
+  const { filter } = view.config;
+  const found = withSearch(filter, titleProperty(definition)?.id ?? null, search, uniqueIds);
   return {
     databaseId: view.databaseId,
     viewId: view.id,
@@ -80,13 +103,20 @@ export function listParams(view: DatabaseView, me: string): ViewParams {
       config: {
         // A list has one level of groups; a board's lanes would repeat them.
         subGroupBy: null,
+        ...(found === filter ? {} : { filter: found }),
         ...(date && view.config.sorts.length === 0
-          ? { sorts: [{ propertyId: date, direction: "asc" }] }
+          ? { sorts: [{ propertyId: date.id, direction: "asc" }] }
           : {}),
       },
     },
     me,
+    today,
   };
+}
+
+// Whether a page can be put in a group: a computed value cannot be set.
+export function takesPages(grouping: DatabaseProperty | undefined): boolean {
+  return grouping !== undefined && isStoredType(grouping.type);
 }
 
 // The properties a row shows under its title: the view's visible ones, but not what the group's
@@ -95,60 +125,11 @@ export function listProperties(
   definition: DatabaseDefinition,
   view: DatabaseView,
 ): DatabaseProperty[] {
-  const shown = visibleColumns(definition, view)
+  return visibleColumns(definition, view)
     .map((c) => c.property)
     .filter(
       (p) => p.type !== "title" && p.type !== "button" && p.id !== view.config.groupBy?.propertyId,
     );
-  // A calendar shows its date by where a page is; a list has to say it.
-  const date = definition.properties.find((p) => p.id === placingDate(view));
-  return date && !shown.includes(date) ? [date, ...shown] : shown;
-}
-
-export type RowValue = {
-  key: string;
-  text: string;
-  // Set for an option, which shows as a chip.
-  color?: Color;
-};
-
-const PEOPLE = new Set(["person", "createdBy", "updatedBy"]);
-
-// What a row's second line says. `names`: people by user id.
-export function rowValues(
-  properties: readonly DatabaseProperty[],
-  row: ViewRow,
-  names: ReadonlyMap<string, string>,
-): RowValue[] {
-  return properties.flatMap((property): RowValue[] => {
-    const value = rowValue(property, row);
-    if (isEmptyValue(value)) return [];
-    const { id, type } = property;
-    if (type === "select" || type === "status" || type === "multiSelect") {
-      const options = Array.isArray(value) ? value.map(String) : [String(value)];
-      return options.map((name) => ({
-        key: `${id}:${name}`,
-        text: name,
-        color: optionFor(property, name)?.color ?? "default",
-      }));
-    }
-    let text: string;
-    // "Yes" alone would not say what is: the property's name does.
-    if (type === "checkbox") text = value === true ? `✓ ${property.name}` : "";
-    else if (type === "files") {
-      const count = Array.isArray(value) ? value.length : 1;
-      text = count === 1 ? "1 file" : `${count} files`;
-    } else if (PEOPLE.has(type)) {
-      const people = Array.isArray(value) ? value.map(String) : [String(value)];
-      text = people.flatMap((person) => names.get(person) ?? []).join(", ");
-    } else if (type === "relation") {
-      const related = relatedRows(property, row);
-      text = related ? valueText(property, value, related) : "";
-    } else {
-      text = valueText(property, value);
-    }
-    return text ? [{ key: id, text }] : [];
-  });
 }
 
 export type ListItem = Exclude<TableItem, { kind: "add" }>;
@@ -161,9 +142,61 @@ export type CollectionListState = {
   error: Error | undefined;
 };
 
+const LOADING: ViewItemsState = { data: [], isLoading: true, error: undefined };
+
+export type ViewReader = {
+  getSnapshot: () => ViewWindowState;
+  subscribe: (listener: () => void) => () => void;
+  // Another window, search or day: what is shown stays until the answer is here.
+  ask: (params: ViewParams) => void;
+};
+
+export function createViewReader(live: Pick<LiveCache, "view">): ViewReader {
+  const listeners = new Set<() => void>();
+  const read = createWindowCache();
+  let asked: ViewParams | null = null;
+  let key = "";
+  let entry: LiveEntry<ViewItem> | null = null;
+  let off: (() => void) | null = null;
+  const emit = () => {
+    for (const listener of [...listeners]) listener();
+  };
+  const attach = () => {
+    if (!asked) return;
+    // From the cache again: the query may have closed since the last reader left.
+    entry = live.view(asked);
+    const before = off;
+    off = listeners.size > 0 ? entry.subscribe(emit) : null;
+    before?.();
+  };
+  return {
+    getSnapshot: () => read({ key, getSnapshot: () => entry?.getSnapshot() ?? LOADING }, asked),
+    subscribe(listener) {
+      listeners.add(listener);
+      if (listeners.size === 1) attach();
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size > 0) return;
+        off?.();
+        off = null;
+      };
+    },
+    ask(params) {
+      const next = JSON.stringify(params);
+      if (next === key) return;
+      key = next;
+      asked = params;
+      attach();
+      emit();
+    },
+  };
+}
+
 export type CollectionList = {
   getSnapshot: () => CollectionListState;
   subscribe: (listener: () => void) => () => void;
+  // The view to list, and the groups that start closed.
+  ask: (params: ViewParams, closed?: readonly GroupKey[]) => void;
   // The items [start, end) are on screen: reads the rows around them.
   show: (start: number, end: number) => void;
   // Opens or closes a group.
@@ -171,23 +204,22 @@ export type CollectionList = {
 };
 
 // A view as the items of one list, reading a window of its rows around what is on screen.
-export function createCollectionList(
-  live: Pick<LiveCache, "view">,
-  params: ViewParams,
-  closed: readonly GroupKey[] = [],
-): CollectionList {
+export function createCollectionList(live: Pick<LiveCache, "view">): CollectionList {
   const listeners = new Set<() => void>();
-  const readWindow = createWindowCache();
-  const collapsed = new Set(closed);
+  const reader = createViewReader(live);
+  let params: ViewParams | null = null;
+  let collapsed = new Set<GroupKey>();
   let shape: ViewShape = PENDING_SHAPE;
   let items: ListItem[] = [];
   let range = { start: 0, end: 0 };
-  let query = params;
-  let key = "";
-  let entry: LiveEntry<ViewItem>;
   let off: (() => void) | null = null;
   let window: ViewWindowState | null = null;
-  let state: CollectionListState;
+  let state: CollectionListState = {
+    items,
+    rowAt: () => undefined,
+    isLoading: true,
+    error: undefined,
+  };
 
   const layOut = () => {
     items = tableItems(shape.total, shape.groups, shape.groups.length > 0, [...collapsed]).filter(
@@ -196,31 +228,20 @@ export function createCollectionList(
     );
   };
 
-  const attach = () => {
-    entry = live.view(query);
-    const before = off;
-    off = listeners.size > 0 ? entry.subscribe(update) : null;
-    before?.();
-  };
-
   // Without the total: a window cut to it would be another query as soon as the total is known.
-  const ask = (): boolean => {
-    const next = dataWindow(items, range.start, range.end, undefined);
-    const nextKey = JSON.stringify(next);
-    if (nextKey === key) return false;
-    key = nextKey;
-    query = { ...params, window: next };
-    attach();
-    return true;
+  const ask = () => {
+    if (params)
+      reader.ask({ ...params, window: dataWindow(items, range.start, range.end, undefined) });
   };
 
   const refresh = (): boolean => {
-    let result = readWindow({ key, getSnapshot: entry.getSnapshot }, query);
+    let result = reader.getSnapshot();
     const next = shapeOf(shape, result);
     if (next !== shape) {
       shape = next;
       layOut();
-      if (ask()) result = readWindow({ key, getSnapshot: entry.getSnapshot }, query);
+      ask();
+      result = reader.getSnapshot();
     }
     if (result === window && items === state.items) return false;
     window = result;
@@ -234,17 +255,12 @@ export function createCollectionList(
     for (const listener of [...listeners]) listener();
   }
 
-  state = { items, rowAt: () => undefined, isLoading: true, error: undefined };
-  ask();
-  refresh();
-
   return {
     getSnapshot: () => state,
     subscribe(listener) {
       listeners.add(listener);
-      // The query may have closed since the last reader left.
       if (listeners.size === 1) {
-        attach();
+        off = reader.subscribe(update);
         refresh();
       }
       return () => {
@@ -254,10 +270,18 @@ export function createCollectionList(
         off = null;
       };
     },
+    ask(next, closed = []) {
+      params = next;
+      collapsed = new Set(closed);
+      layOut();
+      ask();
+      update();
+    },
     show(start, end) {
       if (start === range.start && end === range.end) return;
       range = { start, end };
-      if (ask()) update();
+      ask();
+      update();
     },
     toggle(group) {
       if (!collapsed.delete(group)) collapsed.add(group);
@@ -269,11 +293,12 @@ export function createCollectionList(
 }
 
 // The collection's default template applies, as with "New" on the desktop, and so does what the
-// view's filter and the group imply. The id is minted here, so the page can open at once.
+// view's filter and the group imply, unless `values` (by property id) says otherwise. The id is
+// minted here, so the page can open at once.
 export function createRow(
   core: Pick<Core, "store" | "runtime">,
   definition: DatabaseDefinition,
-  input: { viewId?: string; group?: GroupKey } = {},
+  input: { viewId?: string; group?: GroupKey; values?: Record<string, PropertyValue> } = {},
 ) {
   const { id: databaseId, config } = definition.database;
   const id = uuid();

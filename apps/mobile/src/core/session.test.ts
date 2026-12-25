@@ -2,8 +2,11 @@ import { afterEach, expect, test } from "bun:test";
 
 import { redirectSystemPath } from "../app/+native-intent";
 import {
+  asMobileApp,
+  cloudUrl,
   createMobileSession,
   createSecrets,
+  forgetEarlierInstall,
   isLocalAddress,
   ProviderSignInError,
   signInWithGoogle,
@@ -119,6 +122,42 @@ test("a session with a drawn picture fits the system's store and comes back at t
   });
 });
 
+test("an app installed again does not find the account of the installation before", async () => {
+  const baseUrl = "http://localhost:4100";
+  const values = new Map([[`lydie.session:${baseUrl}`, JSON.stringify({ token: "t", user })]]);
+  const secrets = {
+    get: async (key: string) => values.get(key) ?? null,
+    set: async (key: string, value: string) => void values.set(key, value),
+    delete: async (key: string) => void values.delete(key),
+  };
+  let installed = true;
+  const marker = { exists: () => installed, create: () => void (installed = true) };
+  await forgetEarlierInstall({ baseUrl, secrets, marker });
+  expect(values.size).toBe(1);
+  installed = false;
+  await forgetEarlierInstall({ baseUrl, secrets, marker });
+  expect(values.size).toBe(0);
+  expect(installed).toBe(true);
+});
+
+test("a request with the token follows no redirect", async () => {
+  const reached: string[] = [];
+  const server = Bun.serve({
+    port: 0,
+    fetch(request) {
+      const { pathname } = new URL(request.url);
+      reached.push(pathname);
+      return pathname === "/from" ? Response.redirect("/to") : new Response("ok");
+    },
+  });
+  servers.push(server);
+  const send = asMobileApp((input, init) => fetch(input, init), "iPhone");
+  const from = `http://localhost:${server.port}/from`;
+  const refused = await send(from, { headers: { authorization: "Bearer t" } }).catch(() => null);
+  expect(refused).toBeNull();
+  expect(reached).toEqual(["/from"]);
+});
+
 test("the probe's address check takes this computer and the local network only", () => {
   const local = [
     "http://localhost:4100",
@@ -138,4 +177,7 @@ test("the probe's address check takes this computer and the local network only",
   ];
   expect(local.filter((address) => !isLocalAddress(address))).toEqual([]);
   expect(others.filter(isLocalAddress)).toEqual([]);
+  // Without TLS an account is for those only.
+  expect(others.filter((address) => cloudUrl(address))).toEqual(["https://api.example.com"]);
+  expect(local.filter((address) => !cloudUrl(address))).toEqual([]);
 });

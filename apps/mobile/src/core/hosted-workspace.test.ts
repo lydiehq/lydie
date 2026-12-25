@@ -8,7 +8,7 @@ import { assembleCore, createCoreHost } from "./core-host";
 import type { Core } from "./core-host";
 import { createPhone } from "./hosted-test-utils";
 import type { Phone } from "./hosted-test-utils";
-import { signOut, UnsentChangesError } from "./hosted-workspace";
+import { removeOrphans, signOut, UnsentChangesError } from "./hosted-workspace";
 import { openLocalWorkspace } from "./local-workspace";
 import { createPage, saveBody } from "./pages";
 
@@ -49,7 +49,7 @@ test("no way of writing a body in a hosted workspace queues anything for the ser
   expect(creation).toMatchObject({ operation: "doc.create", input: { id, teamspaceId: null } });
 
   const { runtime } = hosted;
-  const refused = "Hosted pages cannot be edited on the phone yet";
+  const refused = "A hosted page's text is not written as Markdown here";
   expect(await refusal(saveBody(core, id, "text"))).toBe(refused);
   expect(await refusal(runtime.execute("doc.updateBody", { id, markdown: "text" }))).toBe(refused);
   expect(await refusal(runtime.execute("doc.update", { id, markdown: "text" }))).toBe(refused);
@@ -82,6 +82,22 @@ test("signing out keeps everything while changes are unsent, until they are give
   expect(session.state.get().status).toBe("signed-out");
   expect(readdirSync(phone.dir)).toEqual([]);
   expect((await phone.launch().load()).status).toBe("signed-out");
+});
+
+test("a database that came with a restored backup goes when nobody is signed in, unless it has unsent changes", async () => {
+  const { phone, session, core } = await signedInOffline();
+  await createPage(core).created;
+  await core.close();
+  await (await phone.copies.open("u2")).close();
+  const { copies } = phone;
+  await removeOrphans({ session, copies });
+  expect((await copies.list()).toSorted()).toEqual(["u1", "u2"]);
+
+  phone.keychain.clear();
+  const restored = phone.launch();
+  await restored.load();
+  await removeOrphans({ session: restored, copies });
+  expect(await copies.list()).toEqual(["u1"]);
 });
 
 test("moving between workspaces closes the one left before the next opens, and the last asked for wins", async () => {

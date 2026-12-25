@@ -4,8 +4,10 @@ import { LYDIE_VERSION, LydieError } from "@lydie/contract";
 import type { Operations, SearchHit } from "@lydie/contract";
 import { coreHandlers, createRuntime } from "@lydie/runtime";
 import type { Handlers, Runtime } from "@lydie/runtime";
+import { queries } from "@lydie/store";
 import type { Store } from "@lydie/store";
 import {
+  colourFor,
   createHostedBackendParts,
   createSignedOutUsers,
   forgetSignedOutUsers,
@@ -13,6 +15,11 @@ import {
 } from "@lydie/sync";
 import type { KeyValueStorage, Observable, RejectedChange, Session, SyncStatus } from "@lydie/sync";
 
+import { openHostedBody } from "./hosted-body";
+import type { HostedBody } from "./hosted-body";
+import { createImageResolver } from "./hosted-images";
+import type { ImageAnswer, ImageRequest } from "./hosted-images";
+import { plainText } from "./hosted-text";
 import { handledOperations } from "./local-workspace";
 
 export type HostedWorkspace = {
@@ -27,22 +34,35 @@ export type HostedWorkspace = {
   needsReopen: Observable<boolean>;
   // Pages by their text on the server: this phone has only the titles.
   search(query: string, limit: number): Promise<SearchHit[]>;
+  // The text of a page. Close it when its screen goes.
+  openBody(documentId: string): HostedBody;
+  resolveImage(request: ImageRequest): Promise<ImageAnswer>;
+  // What was written here on pages that are gone from this phone and never reached the server.
+  // Kept until `discardText`; a page that comes back takes it up again.
+  keptTexts(): Promise<KeptText[]>;
+  discardText(documentId: string): Promise<void>;
+  // Called when a page goes and leaves such a text.
+  onKept(listener: () => void): () => void;
   // Connects; the screens read the database meanwhile.
   start(): Promise<void>;
-  // Sends what waits without sitting out the retry delay.
-  sendNow(): void;
+  // The app is leaving the foreground: resolves when what was typed is stored on this phone.
+  pause(): Promise<void>;
+  // It is back: connects again and sends what waits, without sitting out the retry delay.
+  resume(): void;
   close(): Promise<void>;
 };
+
+export type KeptText = { documentId: string; text: string };
 
 export type OpenSyncedStore = (options: { dbFilename: string; mode: "synced" }) => Promise<Store>;
 
 export function bodiesBlocked(): LydieError {
-  return new LydieError("forbidden", "Hosted pages cannot be edited on the phone yet");
+  return new LydieError("forbidden", "A hosted page's text is not written as Markdown here");
 }
 
-// A hosted body is a shared document this phone does not read yet, so to it every page looks
-// empty. An uploaded Markdown body would replace what is there. Composite operations reach bodies
-// through these handlers too.
+// A hosted body is a shared document (hosted-body.ts) and the server makes its Markdown. The
+// database here has none, so to these operations every page looks empty, and an uploaded Markdown
+// body would replace what is there. Composite operations reach bodies through these handlers too.
 const withoutBodies: Handlers<Operations> = {
   "doc.updateBody": () => Promise.reject(bodiesBlocked()),
   "doc.restoreVersion": () => Promise.reject(bodiesBlocked()),
@@ -57,9 +77,10 @@ export async function openHostedWorkspace(options: {
   session: Session;
   workspaceId: string;
   openStore: OpenSyncedStore;
+  // Tests only: a WebSocket that can be slowed down and cut.
+  webSocket?: unknown;
 }): Promise<HostedWorkspace> {
   const { session, workspaceId } = options;
-  // No Yjs storage: without it there is no connection for bodies at all.
   const parts = await createHostedBackendParts({
     scope: { kind: "hosted", workspaceId },
     baseUrl: session.baseUrl,
@@ -68,6 +89,8 @@ export async function openHostedWorkspace(options: {
     // Used only without a `session`.
     secrets: { get: async () => null, set: async () => {}, delete: async () => {} },
     openStore: options.openStore,
+    yjs: (_user, store) => store.yjs,
+    ...(options.webSocket ? { WebSocketPolyfill: options.webSocket } : {}),
     createRuntime: ({ store, actor, versions }) =>
       createRuntime<Operations>({
         ...store.ports,
@@ -77,8 +100,15 @@ export async function openHostedWorkspace(options: {
         actor,
       }),
   });
+  const { user, store } = parts;
+  const collab = parts.collab!;
+  const bodies = new Set<HostedBody>();
+  const flushBodies = async () => {
+    await Promise.all([...bodies].map((body) => body.flush()));
+    await collab.flush();
+  };
   return {
-    store: parts.store,
+    store,
     runtime: parts.runtime,
     workspaceId,
     status: parts.status,
@@ -86,9 +116,55 @@ export async function openHostedWorkspace(options: {
     dismissRejected: () => parts.sync.dismissRejected(),
     needsReopen: parts.needsReopen,
     search: (query, limit) => parts.search({ workspaceId, query, limit }),
+    openBody(documentId) {
+      const body = openHostedBody({
+        documentId,
+        collab,
+        store,
+        user: { name: user.name || user.email, color: colourFor(user.id) },
+      });
+      bodies.add(body);
+      return {
+        ...body,
+        async close() {
+          await body.close();
+          bodies.delete(body);
+        },
+      };
+    },
+    resolveImage: createImageResolver({ api: session.api, store, workspaceId }),
+    async keptTexts() {
+      const kept: KeptText[] = [];
+      for (const documentId of await store.yjs.dirty()) {
+        // Still a page of this person's: it is sent when there is a connection.
+        if ((await store.query(queries.myAccess(documentId))).length > 0) continue;
+        const text = plainText(await store.yjs.load(documentId));
+        if (text) kept.push({ documentId, text });
+      }
+      return kept;
+    },
+    discardText: (documentId) => collab.discard(documentId),
+    onKept(listener) {
+      const told = new Set<string>();
+      return collab.status.subscribe(({ documents }) => {
+        for (const [id, { keptUnsent }] of Object.entries(documents)) {
+          if (!keptUnsent || told.has(id)) continue;
+          told.add(id);
+          listener();
+        }
+      });
+    },
     start: () => parts.start(),
-    sendNow: () => void parts.sync.flush().catch(() => {}),
-    close: () => parts.close(),
+    pause: flushBodies,
+    resume() {
+      collab.wake();
+      void parts.sync.flush().catch(() => {});
+    },
+    async close() {
+      // Before the pool: it lets go of the documents the views still write to.
+      await Promise.all([...bodies].map((body) => body.close()));
+      await parts.close();
+    },
   };
 }
 
@@ -117,6 +193,8 @@ export function syncLine(status: SyncStatus): string {
 
 // The databases of accounts on this phone.
 export type AccountCopies = {
+  // The accounts that have one, as their databases' names tell.
+  list(): Promise<string[]>;
   exists(userId: string): Promise<boolean>;
   open(userId: string): Promise<Store>;
   remove(userId: string): Promise<void>;
@@ -133,7 +211,7 @@ async function unsentIn(copies: AccountCopies, userId: string): Promise<boolean>
   if (!(await copies.exists(userId))) return false;
   const store = await copies.open(userId);
   try {
-    return await hasUnsyncedChanges(store);
+    return await hasUnsyncedChanges(store, store.yjs);
   } finally {
     await store.close();
   }
@@ -154,6 +232,19 @@ export async function forgetSignedOut(options: {
   });
 }
 
+// Nobody is signed in: a database of an account that is not on the list of signed-out ones came with
+// a backup restored to this phone. One with changes the server lacks is left for a sign-in.
+export async function removeOrphans(options: {
+  session: Session;
+  copies: AccountCopies;
+}): Promise<void> {
+  const { session, copies } = options;
+  if (session.state.get().status !== "signed-out") return;
+  for (const userId of await copies.list()) {
+    if (!(await unsentIn(copies, userId))) await copies.remove(userId);
+  }
+}
+
 // Signs out and removes the account's database and token from the phone. Refuses with
 // UnsentChangesError, everything left as it was, when changes would be lost, unless `discard`.
 export async function signOut(options: {
@@ -170,7 +261,10 @@ export async function signOut(options: {
   const user = session.user();
   if (!user) return;
   if (!options.discard) {
-    const unsent = open ? await hasUnsyncedChanges(open.store) : await unsentIn(copies, user.id);
+    await open?.pause();
+    const unsent = open
+      ? await hasUnsyncedChanges(open.store, open.store.yjs)
+      : await unsentIn(copies, user.id);
     if (unsent) throw new UnsentChangesError();
   }
   await options.leave();

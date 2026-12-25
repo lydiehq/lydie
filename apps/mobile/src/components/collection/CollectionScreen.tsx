@@ -1,10 +1,14 @@
-import type { DatabaseDefinition, DatabaseView, ViewType } from "@lydie/contract";
+import type { DatabaseDefinition, DatabaseView, GroupKey, ViewType } from "@lydie/contract";
 import * as Haptics from "expo-haptics";
 import { Stack } from "expo-router";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
-import { Alert, Platform, ScrollView } from "react-native";
+import { Platform, ScrollView } from "react-native";
 
+import { alertFailure } from "@/components/alert-failure";
+import { CollectionBoard } from "@/components/collection/CollectionBoard";
+import { CollectionCalendar } from "@/components/collection/CollectionCalendar";
+import { CollectionChart } from "@/components/collection/CollectionChart";
 import { CollectionList } from "@/components/collection/CollectionList";
 import { useOpenPage } from "@/components/use-open-page";
 import { createRow } from "@/core/collection";
@@ -32,68 +36,99 @@ export function CollectionScreen({ definition, head, readOnly = false, onScrolle
   const core = useCore();
   const { open } = useOpenPage();
   const { view, isLoading, choose } = useOpenView(definition);
+  const [search, setSearch] = useState("");
 
   // A second tap while the first row is being made would make two.
   const creating = useRef(false);
-  const newRow = (inView: DatabaseView) => {
+  const newRow = (inView: DatabaseView, group?: GroupKey) => {
     if (creating.current) return;
     creating.current = true;
     void Haptics.selectionAsync();
-    const { id, created } = createRow(core, definition, { viewId: inView.id });
+    const { id, created } = createRow(core, definition, {
+      viewId: inView.id,
+      ...(group === undefined ? {} : { group }),
+    });
     created
-      .then(
-        () => open(id, { isNew: true }),
-        (error: unknown) =>
-          Alert.alert(
-            "Could not make a page",
-            error instanceof Error ? error.message : String(error),
-          ),
-      )
+      .then(() => open(id, { isNew: true }), alertFailure("Could not make a page"))
       .finally(() => {
         creating.current = false;
       });
   };
 
   useEffect(() => {
-    if (view) collectionProbeHooks()?.screen({ view, choose, newRow: () => newRow(view) });
+    if (view)
+      collectionProbeHooks()?.screen({
+        view,
+        choose,
+        newRow: (group) => newRow(view, group),
+        search: (text) => setSearch(text),
+      });
   });
 
   if (isLoading) return null;
+  if (!view) return <ScrollView contentInsetAdjustmentBehavior="automatic">{head}</ScrollView>;
+
+  const shown = {
+    definition,
+    view,
+    head,
+    search,
+    onAdd: readOnly ? undefined : (group: GroupKey) => newRow(view, group),
+  };
+  const grouped = definition.properties.some((p) => p.id === view.config.groupBy?.propertyId);
+  const newButton = readOnly ? null : (
+    <Stack.Toolbar.Button
+      icon={Platform.OS === "ios" ? "plus" : undefined}
+      accessibilityLabel="New page in this collection"
+      onPress={() => newRow(view)}
+    >
+      {Platform.OS === "ios" ? undefined : "New"}
+    </Stack.Toolbar.Button>
+  );
   return (
     <>
-      {view ? (
-        <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Menu
-            title="Views"
-            accessibilityLabel={`View: ${view.name}`}
-            icon={Platform.OS === "ios" ? VIEW_SYMBOLS[view.type] : undefined}
-          >
-            {definition.views.map((each) => (
-              <Stack.Toolbar.MenuAction
-                key={each.id}
-                icon={Platform.OS === "ios" ? VIEW_SYMBOLS[each.type] : undefined}
-                isOn={each.id === view.id}
-                onPress={() => choose(each.id)}
-              >
-                {each.name}
-              </Stack.Toolbar.MenuAction>
-            ))}
-          </Stack.Toolbar.Menu>
-          {readOnly ? null : (
-            <Stack.Toolbar.Button
-              icon={Platform.OS === "ios" ? "plus" : undefined}
-              accessibilityLabel="New page in this collection"
-              onPress={() => newRow(view)}
-            >
-              {Platform.OS === "ios" ? undefined : "New"}
-            </Stack.Toolbar.Button>
-          )}
+      <Stack.SearchBar
+        placeholder="Search"
+        hideWhenScrolling={false}
+        obscureBackground={false}
+        onChangeText={(event) => setSearch(event.nativeEvent.text.trim())}
+        onCancelButtonPress={() => setSearch("")}
+        onClose={() => setSearch("")}
+      />
+      {Platform.OS === "ios" ? (
+        <Stack.Toolbar placement="bottom">
+          <Stack.Toolbar.SearchBarSlot />
+          <Stack.Toolbar.Spacer />
+          {newButton}
         </Stack.Toolbar>
       ) : null}
-      {view ? (
-        <CollectionList definition={definition} view={view} head={head} onScrolled={onScrolled} />
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Menu
+          title="Views"
+          accessibilityLabel={`View: ${view.name}`}
+          icon={Platform.OS === "ios" ? VIEW_SYMBOLS[view.type] : undefined}
+        >
+          {definition.views.map((each) => (
+            <Stack.Toolbar.MenuAction
+              key={each.id}
+              icon={Platform.OS === "ios" ? VIEW_SYMBOLS[each.type] : undefined}
+              isOn={each.id === view.id}
+              onPress={() => choose(each.id)}
+            >
+              {each.name}
+            </Stack.Toolbar.MenuAction>
+          ))}
+        </Stack.Toolbar.Menu>
+        {Platform.OS === "ios" ? null : newButton}
+      </Stack.Toolbar>
+      {view.type === "board" && grouped ? (
+        <CollectionBoard key={view.id} {...shown} readOnly={readOnly} />
+      ) : view.type === "calendar" ? (
+        <CollectionCalendar key={view.id} {...shown} readOnly={readOnly} onScrolled={onScrolled} />
+      ) : view.type === "chart" ? (
+        <CollectionChart key={view.id} {...shown} onScrolled={onScrolled} />
       ) : (
-        <ScrollView contentInsetAdjustmentBehavior="automatic">{head}</ScrollView>
+        <CollectionList {...shown} onScrolled={onScrolled} />
       )}
     </>
   );

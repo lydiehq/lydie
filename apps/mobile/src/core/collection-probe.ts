@@ -1,8 +1,9 @@
 // Dev builds only: an end-to-end check of the collection screen inside the app, started from Home
 // when the bundle is built with EXPO_PUBLIC_COLLECTION_PROBE=1. Home loads this file behind that
-// check, so other bundles do not contain it. It makes a collection with three views, opens it and
-// follows what the screen draws. The result goes to Documents/collection-probe.json, with how long
+// check, so other bundles do not contain it. It makes a collection with a few views, opens it,
+// follows what the screens draw and edits through them. The result goes to Documents/collection-probe.json, with how long
 // a view of 5,000 rows takes when the setting is "long".
+import type { GroupKey, ViewRow } from "@lydie/contract";
 import { queries } from "@lydie/store";
 import { File, Paths } from "expo-file-system";
 import type { useRouter } from "expo-router";
@@ -13,6 +14,16 @@ import type { Core } from "./core-host";
 
 type Screen = Parameters<CollectionProbeHooks["screen"]>[0];
 type List = Parameters<CollectionProbeHooks["list"]>[0];
+type Head = Parameters<CollectionProbeHooks["head"]>[0];
+type Field = Parameters<CollectionProbeHooks["field"]>[0];
+type Board = Parameters<CollectionProbeHooks["board"]>[0];
+type Calendar = Parameters<CollectionProbeHooks["calendar"]>[0];
+type Chart = Parameters<CollectionProbeHooks["chart"]>[0];
+type Moving = Parameters<CollectionProbeHooks["moving"]>[0];
+type Sheet = Parameters<CollectionProbeHooks["sheet"]>[0];
+type Menu = Parameters<CollectionProbeHooks["menu"]>[0];
+type Trash = Parameters<CollectionProbeHooks["trash"]>[0];
+type MovingPage = Parameters<CollectionProbeHooks["movingPage"]>[0];
 
 export async function runCollectionProbe(
   core: Core,
@@ -24,6 +35,18 @@ export async function runCollectionProbe(
   const check = (name: string, ok: boolean, detail?: unknown) => steps.push({ name, ok, detail });
   let screen: Screen | null = null;
   let list: List | null = null;
+  const heads: Head[] = [];
+  const fields = new Map<string, Field>();
+  const sheets = new Map<string, Sheet>();
+  let board: Board | null = null;
+  const columns = new Map<GroupKey, readonly ViewRow[]>();
+  let calendar: Calendar | null = null;
+  let chart: Chart | null = null;
+  let moving: Moving | null = null;
+  const menus = new Map<string, Menu>();
+  let movingPage: MovingPage | null = null;
+  let undo: (() => void) | null = null;
+  let trash: Trash | null = null;
   (globalThis as { __collectionProbe?: CollectionProbeHooks }).__collectionProbe = {
     screen: (shown) => {
       screen = shown;
@@ -31,8 +54,45 @@ export async function runCollectionProbe(
     list: (shown) => {
       list = shown;
     },
+    head: (shown) => {
+      if (heads.at(-1)?.height !== shown.height || heads.at(-1)?.pageId !== shown.pageId)
+        heads.push(shown);
+      else heads[heads.length - 1] = shown;
+    },
+    field: (shown) => void fields.set(`${shown.pageId} ${shown.name}`, shown),
+    sheet: (shown) => void sheets.set(shown.name, shown),
+    board: (shown) => {
+      board = shown;
+    },
+    column: ({ key, rows }) => void columns.set(key, rows),
+    calendar: (shown) => {
+      calendar = shown;
+    },
+    chart: (shown) => {
+      chart = shown;
+    },
+    moving: (shown) => {
+      moving = shown;
+    },
+    menu: (shown) => void menus.set(shown.pageId, shown),
+    movingPage: (shown) => {
+      movingPage = shown;
+    },
+    undo: (shown) => {
+      undo = shown;
+    },
+    trash: (shown) => {
+      trash = shown;
+    },
   };
   const current = () => screen;
+  const currentBoard = () => board;
+  const currentCalendar = () => calendar;
+  const currentChart = () => chart;
+  const currentMoving = () => moving;
+  const currentMovingPage = () => movingPage;
+  const currentUndo = () => undo;
+  const currentTrash = () => trash;
   const lines = (viewId: string) =>
     list?.viewId === viewId && !list.isLoading ? list.lines : undefined;
   const shows = async (name: string, viewId: string, expected: string[]) => {
@@ -71,6 +131,8 @@ export async function runCollectionProbe(
       type: "formula",
       config: { expression: "Points * 2" },
     });
+    await ops.database.addProperty({ databaseId, name: "Note", type: "text" });
+    await ops.database.addProperty({ databaseId, name: "Paid", type: "checkbox" });
     await ops.database.writeRows({
       databaseId,
       rows: [
@@ -79,27 +141,42 @@ export async function runCollectionProbe(
         { title: "Buy", values: { Status: "Todo", Due: "2027-01-06", Points: 2 } },
       ],
     });
-    const board = await ops.database.createView({
+    const grouped = await ops.database.createView({
       databaseId,
-      name: "Board",
-      type: "board",
+      name: "By status",
+      type: "table",
       config: {
         groupBy: { propertyId: status.id },
         sorts: [{ propertyId: twice.id, direction: "desc" }],
       },
     });
-    const calendar = await ops.database.createView({
+    const cards = await ops.database.createView({
+      databaseId,
+      name: "Board",
+      type: "board",
+      config: { groupBy: { propertyId: status.id } },
+    });
+    const planned = await ops.database.createView({
       databaseId,
       name: "Calendar",
       type: "calendar",
       config: { layout: { calendarPropertyId: due.id } },
     });
+    const sums = await ops.database.createView({
+      databaseId,
+      name: "Points by status",
+      type: "chart",
+      config: {
+        groupBy: { propertyId: status.id },
+        layout: { chart: { kind: "bar", measure: "sum", measurePropertyId: points.id } },
+      },
+    });
 
     router.push({ pathname: "/d/[id]", params: { id: databaseId } });
     await shows("the first view opens with its rows", table.id, ["Paint", "Plan", "Buy"]);
 
-    current()?.choose(board.id);
-    await shows("a grouped view, sorted by a formula", board.id, [
+    current()?.choose(grouped.id);
+    await shows("a grouped view, sorted by a formula", grouped.id, [
       "# Todo",
       "Buy",
       "Paint",
@@ -108,12 +185,19 @@ export async function runCollectionProbe(
     ]);
     const kept = await waitFor(
       () => rememberedView(core.store, databaseId),
-      (viewId) => viewId === board.id,
+      (viewId) => viewId === grouped.id,
     );
-    check("the open view is remembered", kept === board.id, kept);
+    check("the open view is remembered", kept === grouped.id, kept);
 
-    current()?.choose(calendar.id);
-    await shows("a calendar as a list, by date", calendar.id, ["Plan", "Paint", "Buy"]);
+    current()?.choose(sums.id);
+    const drawn = await waitFor(currentChart, (shown) => shown?.chart?.kind === "bars");
+    const bars =
+      drawn?.chart?.kind === "bars" ? drawn.chart.marks.map((m) => `${m.label}: ${m.text}`) : null;
+    check(
+      "a chart sums its groups",
+      JSON.stringify(bars) === JSON.stringify(["Todo: 3", "Doing: 3", "Done: 0"]),
+      drawn?.chart,
+    );
 
     current()?.choose(table.id);
     await waitFor(
@@ -133,6 +217,228 @@ export async function runCollectionProbe(
     await pause(1_000);
     router.back();
     await shows("the new row is in the view", table.id, ["Paint", "Plan", "Buy", "Untitled"]);
+
+    const store = async (id: string) => (await core.store.getDoc(id))?.document.properties ?? {};
+    const titled = (title: string) => rows.find((row) => row.title === title)?.id ?? "";
+
+    current()?.search("pla");
+    await shows("a search narrows the list", table.id, ["Plan"]);
+    current()?.search("");
+    await shows("and ends", table.id, ["Paint", "Plan", "Buy", "Untitled"]);
+
+    const paint = titled("Paint");
+    router.push({ pathname: "/d/[id]", params: { id: paint } });
+    const head = await waitFor(
+      () => heads.findLast((shown) => shown.pageId === paint),
+      (shown) => shown?.lines.includes("Twice: 2") ?? false,
+    );
+    const expected = [
+      "Status: Todo",
+      "Due: Jan 5, 2027",
+      "Points: 1",
+      "Twice: 2",
+      "Note: ",
+      "Paid: ",
+    ];
+    check(
+      "a row's page has its properties above its text",
+      JSON.stringify(head?.lines) === JSON.stringify(expected),
+      head?.lines,
+    );
+    const heights = heads.filter((shown) => shown.pageId === paint).map((shown) => shown.height);
+    check("the head keeps its height while the values are read", heights.length === 1, heights);
+
+    const field = (name: string) =>
+      waitFor(
+        () => fields.get(`${paint} ${name}`),
+        (found) => found !== undefined,
+      );
+    (await field("Note"))?.type?.("Call first");
+    const noted = await waitFor(
+      () => store(paint),
+      (values) => values.Note === "Call first",
+    );
+    check("a text typed in place is written", noted.Note === "Call first", noted);
+    (await field("Paid"))?.toggle?.(true);
+    const paid = await waitFor(
+      () => store(paint),
+      (values) => values.Paid === true,
+    );
+    check("a switch is written", paid.Paid === true, paid);
+
+    head?.open("Status");
+    const sheet = await waitFor(
+      () => sheets.get("Status"),
+      (found) => found !== undefined,
+    );
+    check(
+      "the sheet offers the options",
+      JSON.stringify(sheet?.choices) === JSON.stringify(["Todo", "Doing", "Done"]),
+      sheet?.choices,
+    );
+    await pause(600);
+    sheet?.write("Doing");
+    const doing = await waitFor(
+      () => heads.findLast((shown) => shown.pageId === paint)?.lines[0],
+      (line) => line === "Status: Doing",
+    );
+    check("an option picked in the sheet shows in the head", doing === "Status: Doing", doing);
+    router.back();
+    await pause(600);
+    router.back();
+    await pause(600);
+
+    current()?.choose(grouped.id);
+    await waitFor(
+      () => current()?.view.id,
+      (viewId) => viewId === grouped.id,
+    );
+    const before = new Set(rows.map((row) => row.id));
+    current()?.newRow("Done");
+    const inGroup = await waitFor(
+      async () =>
+        (await core.store.query(queries.children(core.workspaceId, databaseId))).find(
+          (row) => !before.has(row.id),
+        ),
+      (row) => row?.properties.Status === "Done",
+    );
+    check("a row made in a group has its value", inGroup?.properties.Status === "Done", inGroup);
+    await pause(1_000);
+    router.back();
+    await pause(600);
+
+    current()?.choose(cards.id);
+    const doingCards = await waitFor(
+      () => columns.get("Doing")?.map((row) => row.title),
+      (titles) => titles?.length === 2,
+    );
+    check("a board's column has its rows", doingCards?.length === 2, doingCards);
+    const plan = columns.get("Doing")?.find((row) => row.title === "Plan");
+    if (plan) currentBoard()?.move(plan, "Doing");
+    const groups = await waitFor(currentMoving, (found) => (found?.groups.length ?? 0) > 0);
+    await pause(600);
+    groups?.pick("Todo");
+    const moved = await waitFor(
+      () => store(titled("Plan")),
+      (values) => values.Status === "Todo",
+    );
+    check("a card moves to another column", moved.Status === "Todo", moved);
+    const left = await waitFor(
+      () => columns.get("Doing")?.map((row) => row.title),
+      (titles) => titles?.length === 1,
+    );
+    check("and leaves the one it was in", left?.length === 1, left);
+
+    current()?.choose(planned.id);
+    await waitFor(currentCalendar, (shown) => shown?.viewId === planned.id);
+    // The month on screen follows the scroll, which has to be laid out first.
+    await pause(600);
+    currentCalendar()?.pick("2027-01-05");
+    const january = await waitFor(
+      currentCalendar,
+      (shown) => shown?.selected === "2027-01-05" && !shown.isLoading,
+    );
+    const expectedDays = { "2027-01-04": ["Plan"], "2027-01-05": ["Paint"], "2027-01-06": ["Buy"] };
+    check(
+      "a calendar has the month's pages on their days",
+      JSON.stringify(january?.days) === JSON.stringify(expectedDays),
+      january?.days,
+    );
+    january?.add();
+    const onDay = await waitFor(
+      async () =>
+        (await core.store.query(queries.children(core.workspaceId, databaseId))).find(
+          (row) => !before.has(row.id) && row.id !== inGroup?.id,
+        ),
+      (row) => row?.properties.Due === "2027-01-05",
+    );
+    check("a page made on a day has its date", onDay?.properties.Due === "2027-01-05", onDay);
+    await pause(1_000);
+    router.back();
+    await pause(600);
+    currentCalendar()?.step(1);
+    const february = await waitFor(
+      currentCalendar,
+      (shown) => shown?.selected === "2027-02-01" && !shown.isLoading,
+    );
+    check("the next month opens on its first day", february?.selected === "2027-02-01", february);
+
+    // The menu of a row in the tree, on Home.
+    router.back();
+    await pause(600);
+    const page = async (title: string) =>
+      (await ops.doc.create({ workspaceId: core.workspaceId, title })).id;
+    const trip = await page("Probe trip");
+    const target = await page("Probe target");
+    const doc = async (id: string) => (await core.store.getDoc(id))?.document;
+    const childrenOf = (id: string) => core.store.query(queries.children(core.workspaceId, id));
+    const menuOf = async (id: string) => {
+      const row = await waitFor(
+        () => menus.get(id),
+        (menu) => menu !== undefined,
+      );
+      row?.hold();
+      return waitFor(
+        () => menus.get(id),
+        (menu) => (menu?.actions.length ?? 0) > 0,
+      );
+    };
+    const menu = await menuOf(trip);
+    const offered = ["open", "new-inside", "rename", "favorite", "move", "trash"];
+    check(
+      "a held row offers its actions",
+      JSON.stringify(menu?.actions) === JSON.stringify(offered),
+      menu?.actions,
+    );
+
+    menu?.run("new-inside");
+    const nested = await waitFor(
+      () => childrenOf(trip),
+      (children) => children.length === 1,
+    );
+    check("a page is made inside", nested.length === 1, nested);
+    await pause(1_000);
+    router.back();
+    await pause(600);
+
+    // An empty page: one with something in it is asked about first, which only a finger answers.
+    const scrap = await page("Probe scrap");
+    (await menuOf(scrap))?.run("trash");
+    const trashed = await waitFor(
+      () => doc(scrap),
+      (found) => Boolean(found?.deletedAt),
+    );
+    check("a page goes to the trash", Boolean(trashed?.deletedAt));
+    (await waitFor(currentUndo, (found) => found !== null))?.();
+    const restored = await waitFor(
+      () => doc(scrap),
+      (found) => found?.deletedAt === null,
+    );
+    check("Undo brings it back", restored?.deletedAt === null);
+    await ops.doc.delete({ id: scrap });
+    router.push("/trash");
+    const bin = await waitFor(currentTrash, (found) => found?.ids.includes(scrap) ?? false);
+    check("the Trash screen lists it", bin?.ids.includes(scrap) ?? false);
+    bin?.restore(scrap);
+    const again = await waitFor(
+      () => doc(scrap),
+      (found) => found?.deletedAt === null,
+    );
+    check("and restores it", again?.deletedAt === null);
+    await pause(600);
+    router.back();
+    await pause(600);
+
+    (await menuOf(trip))?.run("move");
+    const picker = await waitFor(currentMovingPage, (found) => found?.pageId === trip);
+    await pause(600);
+    picker?.pick(target);
+    const placed = await waitFor(
+      () => doc(trip),
+      (found) => found?.parentId === target,
+    );
+    check("a page moves to where it was put", placed?.parentId === target, placed?.parentId);
+    await pause(600);
 
     if (mode === "long") {
       for (let start = 0; start < 5_000; start += 1_000) {

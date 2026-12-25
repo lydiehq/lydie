@@ -1,0 +1,314 @@
+// The relay between a hosted page's document in the app and the replica the native view edits.
+// Both hold the whole page; only Yjs and awareness updates cross, as base64, so neither side can
+// overwrite the other. Free of React Native.
+import { fromBase64, toBase64 } from "@lydie/store";
+import type { CollabUser } from "@lydie/sync";
+import {
+  applyAwarenessUpdate,
+  encodeAwarenessUpdate,
+  removeAwarenessStates,
+} from "y-protocols/awareness";
+import type { Awareness } from "y-protocols/awareness";
+import * as Y from "yjs";
+
+export type ReplicaConfig = {
+  // The page's whole state, a base64 Yjs update.
+  state: string;
+  user: CollabUser;
+  editable: boolean;
+};
+
+// What the engine says beside its own fields (`YjsOutput` in @lydie/plume-yjs/host).
+export type ReplicaAnswer = {
+  yjs: string[];
+  awareness: string[];
+  editable: boolean;
+  reason: string | null;
+  gap: boolean;
+};
+
+// The page inside the native view. Each call goes to the engine function of the same name, on the
+// thread the text view is on; calls are made one at a time.
+export type Replica = {
+  // `checkYjs`: whether the page can be edited there without losing any of it.
+  check(state: string): Promise<{ ok: true } | { ok: false; reason: string }>;
+  // `openYjs`. A replica that was closed can be opened again.
+  open(config: ReplicaConfig): Promise<ReplicaAnswer>;
+  applyUpdates(updates: string[]): Promise<ReplicaAnswer>;
+  applyAwareness(update: string): Promise<ReplicaAnswer>;
+  tick(): Promise<ReplicaAnswer>;
+  stateVector(): Promise<string>;
+  // What a document with this state vector lacks of the replica.
+  state(vector: string): Promise<string>;
+  close(): Promise<ReplicaAnswer>;
+};
+
+const FROM_REPLICA = Symbol("lydie.replica");
+// The others forget a client that is silent for 30 seconds.
+const TICK_MS = 10_000;
+// A native view on its way out may never answer; nothing waits longer for it than this.
+export const LEAVE_MS = 2_000;
+
+export type RelayOptions = {
+  ydoc: Y.Doc;
+  awareness: Awareness;
+  user: CollabUser;
+  replica: Replica;
+  editable: boolean;
+  // Something `state()` says has changed.
+  onChange(): void;
+};
+
+export type RelayState =
+  // The replica holds the page. `unsupported`: it is read-only for what it cannot show.
+  | { kind: "open"; unsupported: string | null }
+  | { kind: "opening" }
+  // The native side failed. What it handed over is in the app's document.
+  | { kind: "failed"; message: string }
+  | { kind: "closed" };
+
+export type Relay = {
+  state(): RelayState;
+  // An answer the native view got to something the person did, sent as an event.
+  received(answer: ReplicaAnswer): void;
+  // The native view cannot go on.
+  failed(message: string): void;
+  setEditable(editable: boolean): void;
+  // Says again who is here: the server forgot when the connection went.
+  announce(): void;
+  // Fetches whatever the app's document lacks of the replica, also when its event was lost.
+  flush(): Promise<void>;
+  close(): Promise<void>;
+};
+
+export function createRelay(options: RelayOptions): Relay {
+  const { ydoc, awareness, replica, user } = options;
+  let state: RelayState = { kind: "opening" };
+  let wanted = options.editable;
+  let opened = false;
+  // What `wanted` was when the replica was opened.
+  let openedFor = false;
+  // Whether this replica was opened to be edited. Nothing is taken from one that was not, whatever
+  // it sends.
+  let writable = false;
+
+  // What the next turns do. All of it goes through one loop, so calls never overlap and what
+  // piles up behind a slow one goes as one batch.
+  const updates: Uint8Array[] = [];
+  const presence = new Set<number>();
+  let reopen = true;
+  let difference = false;
+  let pull = false;
+  let tick = false;
+  let working: Promise<void> | null = null;
+  let flushed: (() => void)[] = [];
+
+  // The replica's own client, as the others see this person.
+  const mine = new Set<number>();
+  // A gap that the whole difference did not fill waits for the document to learn more.
+  let version = 0;
+  let filledAt = -1;
+
+  const set = (next: RelayState) => {
+    state = next;
+    options.onChange();
+  };
+  const isOver = () => state.kind === "failed" || state.kind === "closed";
+  const incomplete = () => ydoc.store.pendingStructs !== null || ydoc.store.pendingDs !== null;
+
+  const take = (bytes: Uint8Array) => {
+    const waited = incomplete();
+    Y.applyUpdate(ydoc, bytes, FROM_REPLICA);
+    // The server's updates that waited for this one came in with it, and the replica has not
+    // seen those.
+    if (waited) difference = true;
+  };
+
+  function took(answer: ReplicaAnswer) {
+    if (writable) {
+      for (const update of answer.yjs) take(fromBase64(update));
+      // One before it was lost.
+      if (answer.yjs.length > 0 && incomplete()) pull = true;
+    }
+    for (const update of answer.awareness) {
+      applyAwarenessUpdate(awareness, fromBase64(update), FROM_REPLICA);
+    }
+    if (answer.gap && filledAt !== version) difference = true;
+    if (!answer.editable) writable = false;
+    if (answer.reason !== null && state.kind === "open" && state.unsupported === null) {
+      set({ kind: "open", unsupported: answer.reason });
+    }
+  }
+
+  async function takeMissing() {
+    // A read-only replica has nothing of this person's, and what its engine may have made of the
+    // page while reading it must not reach the server.
+    if (!opened || !writable) return;
+    take(fromBase64(await replica.state(toBase64(Y.encodeStateVector(ydoc)))));
+  }
+
+  async function openReplica() {
+    if (opened) {
+      await takeMissing();
+      opened = false;
+      took(await replica.close());
+    }
+    // From here on the state has everything, and what comes later is queued after it.
+    updates.length = 0;
+    difference = false;
+    openedFor = wanted;
+    writable = false;
+    const page = toBase64(Y.encodeStateAsUpdate(ydoc));
+    const check = wanted ? await replica.check(page) : null;
+    const editable = check?.ok === true;
+    writable = editable;
+    const answer = await replica.open({ state: page, user, editable });
+    opened = true;
+    set({ kind: "open", unsupported: check?.ok === false ? check.reason : answer.reason });
+    took(answer);
+    for (const client of awareness.getStates().keys()) {
+      if (client !== awareness.clientID && !mine.has(client)) presence.add(client);
+    }
+  }
+
+  async function step(): Promise<boolean> {
+    if (reopen || wanted !== openedFor) {
+      reopen = false;
+      await openReplica();
+    } else if (difference) {
+      difference = false;
+      updates.length = 0;
+      const vector = fromBase64(await replica.stateVector());
+      filledAt = version;
+      took(await replica.applyUpdates([toBase64(Y.encodeStateAsUpdate(ydoc, vector))]));
+    } else if (updates.length > 0) {
+      took(await replica.applyUpdates(updates.splice(0).map(toBase64)));
+    } else if (pull || flushed.length > 0) {
+      pull = false;
+      const waiting = flushed;
+      flushed = [];
+      try {
+        await takeMissing();
+      } finally {
+        for (const done of waiting) done();
+      }
+    } else if (presence.size > 0) {
+      const clients = [...presence].filter((client) => awareness.meta.has(client));
+      presence.clear();
+      took(await replica.applyAwareness(toBase64(encodeAwarenessUpdate(awareness, clients))));
+    } else if (tick) {
+      tick = false;
+      took(await replica.tick());
+    } else return false;
+    return true;
+  }
+
+  function work() {
+    if (working || isOver()) return;
+    working = (async () => {
+      // Whatever arrives in the same turn goes together.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      while (!isOver() && (await step()));
+    })()
+      .catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)))
+      .finally(() => {
+        working = null;
+      });
+  }
+
+  function stop() {
+    ydoc.off("update", onUpdate);
+    awareness.off("update", onAwareness);
+    clearInterval(timer);
+    for (const done of flushed.splice(0)) done();
+    if (mine.size > 0) removeAwarenessStates(awareness, [...mine], FROM_REPLICA);
+  }
+
+  function fail(message: string) {
+    if (isOver()) return;
+    stop();
+    set({ kind: "failed", message });
+  }
+
+  function onUpdate(update: Uint8Array, origin: unknown) {
+    version++;
+    if (origin === FROM_REPLICA) return;
+    updates.push(update);
+    work();
+  }
+
+  function onAwareness(
+    { added, updated, removed }: { added: number[]; updated: number[]; removed: number[] },
+    origin: unknown,
+  ) {
+    if (origin === FROM_REPLICA) {
+      for (const client of [...added, ...updated]) mine.add(client);
+      return;
+    }
+    // Its own client too, when the connection forgot it: the replica answers that it is here.
+    for (const client of [...added, ...updated, ...removed]) {
+      if (client !== awareness.clientID) presence.add(client);
+    }
+    if (presence.size > 0) work();
+  }
+
+  ydoc.on("update", onUpdate);
+  awareness.on("update", onAwareness);
+  const timer = setInterval(() => {
+    tick = true;
+    work();
+  }, TICK_MS);
+  work();
+
+  return {
+    state: () => state,
+    received(answer) {
+      if (isOver()) return;
+      took(answer);
+      work();
+    },
+    failed: fail,
+    setEditable(next) {
+      if (wanted === next) return;
+      wanted = next;
+      work();
+    },
+    announce() {
+      if (isOver() || mine.size === 0) return;
+      removeAwarenessStates(awareness, [...mine], "lydie.announce");
+    },
+    flush() {
+      if (isOver()) return Promise.resolve();
+      return new Promise((resolve) => {
+        flushed.push(resolve);
+        work();
+      });
+    },
+    async close() {
+      await within(LEAVE_MS, this.flush());
+      if (isOver()) return;
+      stop();
+      state = { kind: "closed" };
+      if (!opened) return;
+      await within(
+        LEAVE_MS,
+        (working ?? Promise.resolve()).then(() => replica.close()),
+      ).then(
+        (answer) => {
+          if (answer && writable) {
+            for (const update of answer.yjs) take(fromBase64(update));
+          }
+        },
+        () => {},
+      );
+    },
+  };
+}
+
+export function within<T>(ms: number, run: Promise<T>): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), ms);
+  });
+  return Promise.race([run, late]).finally(() => clearTimeout(timer));
+}

@@ -289,7 +289,7 @@ describe.skipIf(!up)("a hosted workspace", () => {
     const third = await open(offline);
     try {
       phone.online = true;
-      third.hosted.sendNow();
+      third.hosted.resume();
       await until(
         async () => (await onServer(id))?.title === "Written on a train",
         "the offline page on the server",
@@ -311,8 +311,10 @@ describe.skipIf(!up)("a hosted workspace", () => {
     const { id, created } = createPage(core);
     await created;
     try {
-      await until(() => hosted.status.get().state === "auth-expired", "the expired session");
-      expect(hosted.status.get().pendingOperations).toBe(1);
+      await until(() => {
+        const { state, pendingOperations } = hosted.status.get();
+        return state === "auth-expired" && pendingOperations === 1;
+      }, "the expired session with the change waiting");
       await session.signIn(MAYA);
       await until(() => onServer(id), "the kept page on the server");
       expect(hosted.needsReopen.get()).toBe(false);

@@ -48,11 +48,30 @@ const darkOptions: OptionColors = {
   red: { fill: "#452020", text: "#fca5a5" },
 };
 
-export type Theme = { dark: boolean; colors: typeof light; options: OptionColors };
+// A chart's bars and lines: a chip's fill is too pale to read against the page.
+const marks: Record<Color, string> = {
+  default: "#a1a1a1",
+  gray: "#737373",
+  brown: "#b45309",
+  orange: "#f97316",
+  yellow: "#eab308",
+  green: "#22c55e",
+  blue: "#3b82f6",
+  purple: "#a855f7",
+  pink: "#ec4899",
+  red: "#ef4444",
+};
+
+export type Theme = {
+  dark: boolean;
+  colors: typeof light;
+  options: OptionColors;
+  marks: Record<Color, string>;
+};
 
 const themes = {
-  light: { dark: false, colors: light, options: lightOptions },
-  dark: { dark: true, colors: dark, options: darkOptions },
+  light: { dark: false, colors: light, options: lightOptions, marks },
+  dark: { dark: true, colors: dark, options: darkOptions, marks },
 };
 
 export function useTheme(): Theme {

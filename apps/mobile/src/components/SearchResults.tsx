@@ -2,6 +2,7 @@ import type { SearchHit } from "@lydie/contract";
 import { useEffect, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { PageMenu } from "@/components/PageMenu";
 import { searchPages } from "@/core/pages";
 import { useCore } from "@/core/react";
 import { useTheme } from "@/theme";
@@ -35,17 +36,18 @@ export function SearchResults({ text, onPrepare, onOpen }: Props) {
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
       renderItem={({ item }) => (
-        <Pressable
-          accessibilityRole="button"
-          onPressIn={() => onPrepare(item.id)}
-          onPress={() => onOpen(item.id)}
-          style={({ pressed }) => [styles.hit, pressed && { backgroundColor: colors.pressed }]}
-        >
-          <Text numberOfLines={1} style={[styles.title, { color: colors.text }]}>
-            {item.title}
-          </Text>
-          <Snippet text={item.snippet} />
-        </Pressable>
+        <PageMenu page={item}>
+          {(onHold) => (
+            <Hit
+              hit={item}
+              onPrepare={(id) => {
+                onHold();
+                onPrepare(id);
+              }}
+              onOpen={onOpen}
+            />
+          )}
+        </PageMenu>
       )}
       ItemSeparatorComponent={() => (
         <View style={[styles.separator, { backgroundColor: colors.border }]} />
@@ -56,6 +58,29 @@ export function SearchResults({ text, onPrepare, onOpen }: Props) {
         ) : null
       }
     />
+  );
+}
+
+type HitProps = { hit: SearchHit; onPrepare: (id: string) => void; onOpen: (id: string) => void };
+
+function Hit({ hit, onPrepare, onOpen }: HitProps) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPressIn={() => onPrepare(hit.id)}
+      onPress={() => onOpen(hit.id)}
+      style={({ pressed }) => [
+        styles.hit,
+        // A held row is lifted off the list and needs its own ground.
+        { backgroundColor: pressed ? colors.pressed : colors.surface },
+      ]}
+    >
+      <Text numberOfLines={1} style={[styles.title, { color: colors.text }]}>
+        {hit.title}
+      </Text>
+      <Snippet text={hit.snippet} />
+    </Pressable>
   );
 }
 

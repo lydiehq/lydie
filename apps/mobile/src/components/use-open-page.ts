@@ -11,10 +11,10 @@ export function useOpenPage() {
     live.get(queries.getDoc(id));
     live.definition(id);
   };
-  const open = (id: string, options: { isNew?: boolean } = {}) =>
-    router.push({
-      pathname: hosted ? "/cloud/[id]" : "/d/[id]",
-      params: { id, ...(options.isNew ? { new: "1" } : {}) },
-    });
-  return { prepare, open };
+  const hrefOf = (id: string, options: { isNew?: boolean } = {}) => ({
+    pathname: hosted ? ("/cloud/[id]" as const) : ("/d/[id]" as const),
+    params: { id, ...(options.isNew ? { new: "1" } : {}) },
+  });
+  const open = (id: string, options: { isNew?: boolean } = {}) => router.push(hrefOf(id, options));
+  return { prepare, open, hrefOf };
 }

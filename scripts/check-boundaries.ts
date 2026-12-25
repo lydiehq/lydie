@@ -81,6 +81,7 @@ export const ALLOWED_INTERNAL: Record<string, readonly string[]> = {
     "@lydie/platform",
     "@lydie/editor",
     "@lydie/plume",
+    "@lydie/plume-yjs",
   ],
 };
 

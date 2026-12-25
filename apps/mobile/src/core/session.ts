@@ -17,13 +17,13 @@ import type {
 } from "@lydie/sync";
 
 // The hosted API this build talks to. There is no default: without the setting there is no
-// account, and nothing leaves the phone.
+// account, and nothing leaves the phone. Without TLS only on a local network, for development.
 export function cloudUrl(setting: string | undefined): string | null {
   try {
     const url = new URL(setting?.trim() ?? "");
-    return url.protocol === "https:" || url.protocol === "http:"
-      ? url.toString().replace(/\/+$/, "")
-      : null;
+    const address = url.toString().replace(/\/+$/, "");
+    if (url.protocol === "https:") return address;
+    return url.protocol === "http:" && isLocalAddress(address) ? address : null;
   } catch {
     return null;
   }
@@ -91,7 +91,10 @@ export function asMobileApp(send: FetchLike, system: string): FetchLike {
     const headers = new Headers(init?.headers);
     headers.set("origin", APP_ORIGIN);
     headers.set("user-agent", `Lydie-Mobile (${system})`);
-    return send(input, { ...init, headers, credentials: "omit" });
+    // The API redirects no request that carries the token, and one that is sent on would take the
+    // token along.
+    const redirect = headers.has("authorization") ? { redirect: "error" as const } : {};
+    return send(input, { ...init, ...redirect, headers, credentials: "omit" });
   };
 }
 
@@ -110,7 +113,21 @@ export function createMobileSession(options: {
     fetch: asMobileApp(options.fetch, options.system),
     version: LYDIE_VERSION,
     client: `mobile/${options.version}`,
+    revokeLater: true,
   });
+}
+
+// The keychain outlives the app: installed again, it would find the account of the installation
+// before. `marker` is a file of this installation.
+export async function forgetEarlierInstall(options: {
+  baseUrl: string;
+  secrets: SecretStorage;
+  marker: { exists(): boolean; create(): void };
+}): Promise<void> {
+  const { baseUrl, secrets, marker } = options;
+  if (marker.exists()) return;
+  for (const key of [`lydie.session:${baseUrl}`, "lydie.scope"]) await secrets.delete(key);
+  marker.create();
 }
 
 // ASWebAuthenticationSession catches this scheme for the app that started it, registered or not, so

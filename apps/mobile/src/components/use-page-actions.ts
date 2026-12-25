@@ -1,0 +1,110 @@
+import * as Haptics from "expo-haptics";
+import { useRouter } from "expo-router";
+import { Alert } from "react-native";
+
+import { alertFailure } from "@/components/alert-failure";
+import { copyText } from "@/components/copy-text";
+import { useOpenPage } from "@/components/use-open-page";
+import {
+  duplicateRow,
+  newPageInside,
+  restorePage,
+  setFavorite,
+  trashPage,
+} from "@/core/page-actions";
+import type { PageActionId } from "@/core/page-actions";
+import { renamePage, UNTITLED } from "@/core/pages";
+import { useCore } from "@/core/react";
+import { asksBeforeTrash } from "@/core/trash";
+import { undoNotice } from "@/core/undo-notice";
+
+type Page = { id: string; title: string };
+
+// Carries out what was chosen in a page's menu.
+export function useRunPageAction() {
+  const core = useCore();
+  const router = useRouter();
+  const { open } = useOpenPage();
+
+  const rename = ({ id, title }: Page) => {
+    const save = (text?: string) => {
+      const next = text?.trim() ?? "";
+      if (next === title.trim()) return;
+      renamePage(core, id, next).catch(alertFailure("Could not rename the page"));
+    };
+    Alert.prompt(
+      "Rename",
+      undefined,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Save", isPreferred: true, onPress: save },
+      ],
+      "plain-text",
+      title === UNTITLED ? "" : title,
+    );
+  };
+
+  const trash = async (page: Page) => {
+    if (!(await asksBeforeTrash(core, page.id))) {
+      moveToTrash(page);
+      return;
+    }
+    Alert.alert(
+      `Move “${page.title.trim() || UNTITLED}” to the trash?`,
+      "You can restore it from the trash.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Move to trash", style: "destructive", onPress: () => moveToTrash(page) },
+      ],
+    );
+  };
+
+  const moveToTrash = ({ id }: Page) => {
+    trashPage(core, id).then(
+      () =>
+        undoNotice.show({
+          text: "Moved to trash",
+          owner: core,
+          undo: () => {
+            restorePage(core, id).catch(alertFailure("Could not restore the page"));
+          },
+        }),
+      alertFailure("Could not move the page to the trash"),
+    );
+  };
+
+  return (action: PageActionId, page: Page, now: { favorite: boolean; link: string | null }) => {
+    switch (action) {
+      case "open":
+        open(page.id);
+        return;
+      case "new-inside":
+        newPageInside(core, page.id).then(
+          (id) => open(id, { isNew: true }),
+          alertFailure("Could not make a page"),
+        );
+        return;
+      case "rename":
+        rename(page);
+        return;
+      case "duplicate":
+        duplicateRow(core, page.id).catch(alertFailure("Could not duplicate the page"));
+        return;
+      case "favorite":
+        setFavorite(core, page.id, !now.favorite).catch(
+          alertFailure("Could not change your favorites"),
+        );
+        return;
+      case "move":
+        router.push({ pathname: "/move-page", params: { page: page.id } });
+        return;
+      case "copy-link":
+        if (!now.link) return;
+        copyText(now.link);
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        return;
+      case "trash":
+        trash(page).catch(alertFailure("Could not move the page to the trash"));
+    }
+  };
+}

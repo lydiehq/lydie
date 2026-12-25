@@ -2,17 +2,26 @@ import { createScopePreference } from "@lydie/sync";
 import type { SecretStorage, Session, SessionUser } from "@lydie/sync";
 // The account on this phone: the keychain, the network and the system's browser session.
 import Constants from "expo-constants";
+import { File, Paths } from "expo-file-system";
 import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
 import { Platform } from "react-native";
 
-import { cloudUrl, createMobileSession, createSecrets, signInWithGoogle } from "./session";
+import {
+  cloudUrl,
+  createMobileSession,
+  createSecrets,
+  forgetEarlierInstall,
+  signInWithGoogle,
+} from "./session";
 
 export type Cloud = {
   session: Session;
   // Also what is not secret: which workspace opens, which accounts signed out.
   kv: SecretStorage;
   scopes: ReturnType<typeof createScopePreference>;
+  // Before the session is read: see `forgetEarlierInstall`.
+  settleInstall(): Promise<void>;
 };
 
 // The first launch after a restart can come before the phone is unlocked, and the token stays on
@@ -35,7 +44,18 @@ function createCloud(): Cloud | null {
     version: Constants.expoConfig?.version ?? "0.0.0",
     system: Platform.OS === "ios" ? (Platform.isPad ? "iPad" : "iPhone") : "Android",
   });
-  return { session, kv, scopes: createScopePreference(kv) };
+  const marker = new File(Paths.document, ".installed");
+  return {
+    session,
+    kv,
+    scopes: createScopePreference(kv),
+    settleInstall: () =>
+      forgetEarlierInstall({
+        baseUrl,
+        secrets: kv,
+        marker: { exists: () => marker.exists, create: () => marker.create() },
+      }),
+  };
 }
 
 // Null when the build has no EXPO_PUBLIC_LYDIE_API_URL: the app is then its local workspace only.

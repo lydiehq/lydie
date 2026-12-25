@@ -1,11 +1,12 @@
 import type { WindowScope, WorkspaceSummary } from "@lydie/sync";
 import { Stack, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Alert, ScrollView, Share, StyleSheet, View } from "react-native";
 
 import { ChoiceRow, FormButton, Note } from "@/components/FormControls";
 import { LOCAL, openWorkspace, signOutHere } from "@/core/core";
 import { syncLine, UnsentChangesError } from "@/core/hosted-workspace";
+import type { HostedWorkspace, KeptText } from "@/core/hosted-workspace";
 import { useAccount, useCore, useSyncStatus } from "@/core/react";
 import { cloud } from "@/core/session-native";
 import { useTheme } from "@/theme";
@@ -127,6 +128,7 @@ export default function AccountScreen() {
         {hosted && status && status.rejected > 0 ? (
           <Refused onDismiss={() => hosted.dismissRejected()} />
         ) : null}
+        {hosted ? <KeptTexts hosted={hosted} /> : null}
         {account.status === "signed-out" ? (
           <FormButton
             title="Sign in to Lydie Cloud"
@@ -151,6 +153,54 @@ export default function AccountScreen() {
   );
 }
 
+// Writing on pages that are gone from this phone and that nobody else has. The share sheet copies it
+// or puts it in another app.
+function KeptTexts({ hosted }: { hosted: HostedWorkspace }) {
+  const [kept, setKept] = useState<KeptText[]>([]);
+  useEffect(() => {
+    let stale = false;
+    const read = () =>
+      hosted.keptTexts().then(
+        (texts) => {
+          if (!stale) setKept(texts);
+        },
+        (error: unknown) => console.error("Reading kept texts", error),
+      );
+    void read();
+    const off = hosted.onKept(() => void read());
+    return () => {
+      stale = true;
+      off();
+    };
+  }, [hosted]);
+
+  const remove = ({ documentId }: KeptText) =>
+    Alert.alert("Delete this text?", "It is only on this phone.", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: () => {
+          hosted.discardText(documentId).then(
+            () => setKept((texts) => texts.filter((text) => text.documentId !== documentId)),
+            (error: unknown) => console.error("Deleting a kept text", error),
+          );
+        },
+      },
+    ]);
+
+  return kept.map((item) => (
+    <View key={item.documentId} style={styles.kept}>
+      <Note>From a page that is gone, not sent: “{item.text.slice(0, 120)}”</Note>
+      <FormButton
+        title="Copy or share the text"
+        onPress={() => void Share.share({ message: item.text })}
+      />
+      <FormButton title="Delete the text" onPress={() => remove(item)} />
+    </View>
+  ));
+}
+
 function Refused({ onDismiss }: { onDismiss: () => void }) {
   const { hosted } = useCore();
   const reasons = hosted?.rejected.get().map((change) => change.reason.message) ?? [];
@@ -167,4 +217,5 @@ function Refused({ onDismiss }: { onDismiss: () => void }) {
 const styles = StyleSheet.create({
   content: { paddingVertical: 8 },
   section: { padding: 20, gap: 12 },
+  kept: { gap: 8 },
 });

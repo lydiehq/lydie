@@ -7,6 +7,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 
 import { OpenFailed } from "@/components/OpenFailed";
+import { UndoBar } from "@/components/UndoBar";
 import { coreHost, LOCAL, openWorkspace } from "@/core/core";
 import { CoreContext } from "@/core/react";
 import { cloud } from "@/core/session-native";
@@ -15,6 +16,14 @@ import { useTheme } from "@/theme";
 // The splash screen stays until the home screen has its rows (`index.tsx`), so the first thing
 // that shows is the notes.
 void SplashScreen.preventAutoHideAsync();
+
+// What edits one thing of the page under it.
+const SHEET = {
+  presentation: "formSheet" as const,
+  sheetAllowedDetents: [0.6, 1],
+  sheetGrabberVisible: true,
+  sheetExpandsWhenScrolledToEdge: true,
+};
 
 export const unstable_settings = { initialRouteName: "index" };
 
@@ -68,11 +77,17 @@ export default function RootLayout() {
               <Stack.Protected guard={core.hosted !== null}>
                 <Stack.Screen name="cloud/[id]" />
               </Stack.Protected>
+              <Stack.Screen name="trash" />
+              <Stack.Screen name="property" options={SHEET} />
+              <Stack.Screen name="properties" options={{ ...SHEET, title: "Properties" }} />
+              <Stack.Screen name="move" options={{ ...SHEET, title: "Move to" }} />
+              <Stack.Screen name="move-page" options={{ ...SHEET, title: "Move to" }} />
               <Stack.Protected guard={cloud !== null}>
                 <Stack.Screen name="account" />
                 <Stack.Screen name="sign-in" />
               </Stack.Protected>
             </Stack>
+            <UndoBar />
           </ThemeProvider>
         </CoreContext>
       </KeyboardProvider>

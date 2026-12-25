@@ -5,8 +5,8 @@ Commands and setup: `README.md`. Licence: AGPL-3.0-only.
 
 ## May depend on
 
-`@lydie/contract`, `runtime`, `store`, `markdown`, `sync`, `sdk`, `platform`, `plume`; `@lydie/editor` only from
-`editor-web/` (it is DOM code). `client/scripts/check-boundaries.ts` is authoritative and runs in CI, but
+`@lydie/contract`, `runtime`, `store`, `markdown`, `sync`, `sdk`, `platform`, `plume`, `plume-yjs`; `@lydie/editor`
+only from `editor-web/` (it is DOM code) and tests (its schema). `client/scripts/check-boundaries.ts` is authoritative and runs in CI, but
 does not tell `editor-web/` from the rest: keep the editor out of `src/` yourself.
 
 ## Layout
@@ -20,13 +20,21 @@ src/core/core.ts          which workspace is open, and opening another (native s
 src/core/core-host.ts     the open workspace as one state, and the move between two
 src/core/session.ts       the account: keychain adapter, requests, Google; session-native.ts binds it
 src/core/hosted-workspace.ts  a hosted workspace over its synced database, sync's words, sign-out
+src/core/hosted-body.ts   a hosted page's text: status, and the native view attached to it
+src/core/hosted-replica.ts  the relay between the page's document and the replica in the native view
+src/core/hosted-engine.ts the engine for hosted pages: the web's schema (bundled for the native view)
+src/core/hosted-images.ts an image reference in a hosted page → a signed URL
 src/core/local-workspace.ts  the workspace over an opened store; free of React Native, tested in Bun
 src/core/page-tree.ts     the tree as flat rows, one live query per open level
 src/core/live-cache.ts    shared live queries that linger; a press starts the page's query
 src/core/pages.ts         what the screens do, each one contract operation
 src/core/collection*.ts   a collection's views: the open one, its rows by window, new rows, the list's
                           layout; the model is @lydie/contract/collection
-src/components/collection/  the collection screen
+                          (collection-row.ts: what one row's values say and what an edit makes of them;
+                          collection-calendar.ts, collection-chart.ts: the days and the figures drawn)
+src/components/collection/  the collection screen: list, board, calendar, chart (plain views, no SVG)
+src/components/property/  a page's properties: the rows above its text, and the sheets that edit them
+                          (routes property, properties, move)
 src/editor/               the editor's native side: WebView, toolbar, protocol
 editor-web/               the editor's page (Vite, one HTML file), the only web code
 modules/plume/            the native editor as an Expo module (iOS): a thin wrapper around PlumeKit
@@ -55,11 +63,17 @@ plugins/                  Expo config plugins
   never merged or sent: signing in adds `lydie-hosted-<user>.sqlite` beside it, with every workspace
   of the account, and "Notes on this phone" under Workspaces goes back. A move unmounts the screens,
   closes the one left, then opens the other.
-- **Hosted bodies are blocked.** The body is a shared Yjs document the phone does not read, so every
-  hosted page looks empty here, and an uploaded Markdown body would replace the real one. The hosted
-  runtime's handlers refuse body writes (`withoutBodies`), `saveBody` throws, no collab pool is made,
-  and `d/[id]` (the editor) is a guarded route: hosted pages open in `cloud/[id]`. Do not lift one of
-  these before the editor works on the page's Yjs document.
+- A hosted page's text is its shared Yjs document (`hosted-body.ts`, "The editor of hosted pages"
+  below). **No Markdown body is ever written from here**: the database has no hosted bodies, so to the
+  runtime every page looks empty, and an uploaded Markdown body would replace the real one. The
+  hosted runtime's handlers refuse body writes (`withoutBodies`), `saveBody` throws, and `d/[id]` (the
+  Markdown editor) is a guarded route: hosted pages open in `cloud/[id]`.
+- Text that never reached the server when its page went (access ended, deleted) stays in the
+  database and is offered under Workspaces to copy, share or delete (`keptTexts`). Until then
+  signing out counts it as unsent.
+- The keychain outlives the app, so a missing `Documents/.installed` means a new installation and
+  the account kept there is dropped. A hosted database without anyone signed in came with a
+  restored backup and goes, unless it has unsent changes.
 - New top-level pages in a hosted workspace are private (`teamspaceId: null`); left out, every member
   would see them.
 - Requests go without cookies and with `Origin: lydie://` (`asMobileApp`): the system would keep the
@@ -74,7 +88,7 @@ plugins/                  Expo config plugins
   person agrees to lose them.
 - Probe (dev builds): `EXPO_PUBLIC_CLOUD_PROBE=1` with a local `EXPO_PUBLIC_LYDIE_API_URL` runs
   `src/core/cloud-probe.ts` at Home: signs in as the demo user, syncs, renames both ways, checks that a
-  body is refused, signs out, and writes `Documents/cloud-probe.json` after each step. It signs out
+  Markdown body is refused, edits a page in the native editor, signs out, and writes `Documents/cloud-probe.json` after each step. It signs out
   any account on the app first, and refuses an address that is not this computer or a local network.
 - FTS5: op-sqlite reads its settings (`"op-sqlite"`) from this package's `package.json` on Android, but on
   iOS from the first `package.json` above `node_modules`. `plugins/with-sqlite-fts5.js` sets it for iOS.
@@ -144,8 +158,132 @@ plugins/                  Expo config plugins
   without it. The data container's path changes between installs: look it up after installing.
   Building for a phone: `RELEASE.md`.
 
+## Calendar and chart
+
+- A calendar reads one month (or week) at a time with the window's `range`, as the web does. The
+  pager's scroll decides which: buttons and picked days scroll it, nothing else sets it.
+- What a chart asks its view for (`chartQuery`) and whether the summaries answered (`chartSource`)
+  are the contract's, shared with the web. `createChartReader` reads every page only when they did
+  not (formulas, rollups, relation titles).
+- Charts are React Native views: a line is rotated strips, a donut 120 marks round a centre. Marks
+  take `marks` from `theme.ts`; `options` are chips, too pale on the page.
+
+## Properties
+
+- A page in a collection has its first six properties above its text (`headProperties`, pinned first by
+  the page's layout), the rest in the sheet `properties`. The head lies over the editor and does not
+  scroll it, so it must stay short; its height follows from the definition, not from the values.
+- Values are written with `database.setValues` only. Its checks and conversions are the contract's: the
+  phone reports what they refuse. A new option name adds the option, and the runtime keeps the other
+  side of a two-way relation.
+- Text, numbers and addresses are edited in place, a checkbox is a switch, the rest opens the sheet
+  `property`. A sheet's row (`isSheet`) has no text and shows its properties alone.
+- The phone does not change a property's settings: an end date or a time is offered only when the
+  property, or the value, already has one.
+
+## A page's menu
+
+- A long hold on a row that lists a page (the tree, search, a collection's list or board, subpages) opens the system's context menu
+  (`PageMenu`: Expo Router's `Link.Menu`, iOS only). What it offers is `pageActions` in
+  `src/core/page-actions.ts`, each one operation. Hosted, a person who may only view or comment gets
+  what changes nothing, also until their access has been read.
+- The row opens its page itself, as before; `Link` is there for the menu alone. It hands the row a
+  `style` that would break a pressed style, so its child is a component that ignores it.
+- The actions are native views and wait for live queries: a row has only "Open" until it is pressed.
+- No preview: it would render the whole page, editor included.
+- Duplicate is `database.duplicateRows`, so only for rows, and not for a hosted page: its text is not
+  in this database and the copy would lack it. A move checks access here first (`moveRefusal`); that
+  a page cannot go into its own subtree is `doc.move`'s rule.
+- A list that does not know what a page is leaves `kind` out, and the menu looks it up on the press. A
+  board adds its own action ("Change Status…") beside the page's "Move to…".
+- A page with text, with pages inside or that is a collection is asked about before it goes to the
+  trash (`asksBeforeTrash`), by the rule of @lydie/plugin-api's `confirmMoveToTrash`: change both.
+- "Moved to trash" shows with Undo for six seconds (`undo-notice.ts`, `UndoBar` over the stack).
+
+## Home's sections and the trash
+
+- `page-tree.ts` gives Home `items`: headings and rows. Favorites stand on top; hosted, the pages stand
+  in the teamspaces the person is in, Private and "Shared with you", named as on the web
+  (`spaceName`). The web shows one list while a workspace has only its default teamspace. The phone
+  always shows sections: its new pages are private, and one list would not say so.
+- A page made here in a teamspace has no space in its row until the server has it. `place` and the
+  upload queue (`unsentPlaces`) say where it is until then.
+- The trash (`trash.ts`) is not a live query: the screen reads it when it is shown, when the app comes
+  back and after each action. Hosted, restoring takes edit access and deleting for good full access.
+
+## The editor of hosted pages
+
+The app's JavaScript (Hermes) holds the page's Y.Doc, its storage and the connection. The native view's
+JavaScriptCore holds a replica (`createCollabHost`, `packages/plume-yjs/AGENTS.md`). `hosted-replica.ts`
+relays base64 Yjs and awareness updates between them. `components/HostedEditor.tsx` stands in for the
+view: replace its content, keep its props.
+
+**The script.** Two engines, since folder pages need Markdown's schema and hosted pages the web's:
+`globalThis.Plume = createHost(...)` as now, and `globalThis.PlumeHosted = createHostedEngine()` from
+`src/core/hosted-engine.ts`. A hosted view calls `PlumeHosted` for everything, `dispatch` too. Before the
+first `openYjs`, Swift sets `globalThis.crypto = { getRandomValues }`: fill the typed array's bytes in
+place from `SecRandomCopyBytes` and return the same array. The engine throws without it.
+
+**Calls** (AsyncFunctions of the view, on the main queue, where the text view and the engine are). The
+relay makes them one at a time and implements `Replica` with them:
+
+| Call             | Engine function              | Argument                                                      | Answer                                            |
+| ---------------- | ---------------------------- | ------------------------------------------------------------- | ------------------------------------------------- |
+| `checkYjs`       | `checkYjs(json)`             | `state: string` → `{"state": state}`                          | `{ ok: true }` or `{ ok: false, reason: string }` |
+| `openYjs`        | `openYjs(json)`              | `{ state, user: { name, color }, editable }`, add `mac: true` | `YjsAnswer`                                       |
+| `applyYjs`       | `applyUpdates(id, json)`     | `updates: string[]`                                           | `YjsAnswer`                                       |
+| `applyAwareness` | `applyAwareness(id, base64)` | `update: string`                                              | `YjsAnswer`                                       |
+| `tickYjs`        | `tick(id)`                   | none                                                          | `YjsAnswer`                                       |
+| `yjsStateVector` | `stateVector(id)`            | none                                                          | `string`                                          |
+| `yjsState`       | `state(id, vector)`          | `vector: string`                                              | `string`                                          |
+| `closeYjs`       | `close(id)`                  | none                                                          | `YjsAnswer`                                       |
+
+`YjsAnswer` is `{ yjs: string[], awareness: string[], editable: boolean, reason: string | null, gap: boolean }`:
+those five fields of the engine's answer. The rest of the answer is the view's own update: apply it to
+the text view before answering. `closeYjs` then `openYjs` on the same view happens when editing is
+allowed or withdrawn. After `closeYjs`, or on a view that has none open, reject.
+
+**Events.** `onYjs` with a `YjsAnswer`, for every engine call the view makes itself (`dispatch`,
+`setFocused`, commands), when `yjs` or `awareness` is not empty or `editable` or `reason` changed; send it
+at once, not after 0.4 s, and never for the calls above, which answer it. `onError` with
+`{ message }` when the engine cannot go on. A lost event is not lost text: `yjsState` fetches it.
+
+**The view** also calls `setFocused(id, true | false)` when the text (or a grid cell) begins and ends
+editing, takes no input while `editable` is false (the prop, or the last answer's), and does not use
+`changes`, `document` or `onDocument`. It has no save timer, and no `tick` timer: the relay calls it every
+ten seconds.
+
+**In `HostedEditor`:** once the native view is there, `const attached = body.attach(replica)`; pass `onYjs`
+to `attached.received` and `onError` to `attached.failed`; `attached.detach()` on unmount.
+`HostedPageBody` flushes as the slide starts and the core when the app leaves the foreground. The
+status is an error after `failed` until the person presses "Try again" (`body.retry()`). `cloud/[id]`
+is a ScrollView with the page's head above and its pages below, and the text view scrolls itself: as
+in `PageEditor`, the head has to lie over the text, so this screen's layout changes with the wiring.
+
+**Images.** `useCore().hosted!.resolveImage({ documentId, src, fresh? })` answers `{ kind: "url", url }`,
+`{ kind: "missing" }` or `{ kind: "later" }`. The view asks by an event (`onImage` with `{ src, fresh }`)
+and gets the answer by a call. The URL is signed: no headers, one hour. On an HTTP error ask once more
+with `fresh: true`. `ImageStore` must not remember a failure for good, nor key hosted images by a bare
+file name, which is another file on another page.
+
+**Account data.** `core.ts` calls two synchronous functions of the `Plume` module when it has them:
+`excludeFromBackup(paths: string[])` sets `URLResourceValues.isExcludedFromBackup` on the files that
+exist (op-sqlite keeps databases in `Library/`, which is backed up); `clearNetworkCaches()` runs
+`URLCache.shared.removeAllCachedResponses()` and empties `ImageStore`. Until then hosted notes are in
+device backups, and images stay cached after a sign-out. Android needs backup rules in its manifest.
+
+**Probe.** `EXPO_PUBLIC_CLOUD_PROBE=1` opens a page of its own once `HostedEditor` calls
+`probeHooks()?.attach(documentId, view)` as `PlumeEditorView` does. It checks that the text shows, typing
+reaches the server, a change through the API appears with the keyboard still up, both sides' changes
+arrive after the background, and typing right before leaving is kept. At "background" in
+`Documents/cloud-probe-moment.txt` a script may send the app away and bring it back within 20 s; else
+the probe only makes the calls, and says `wasAway: false`.
+
+**What a kill loses:** what the view had not sent as `onYjs` yet, and, offline, up to half a second that
+was not yet written to the database.
+
 ## Not done yet
 
-The text of hosted pages (step by step: read it, then edit it live), a hosted tree by section (private
-and teamspace pages are one list), creating an account, attachments and images, a collection's board, calendar and chart (each shows as a list), a row's properties on its page, moving
-and deleting pages, Lydie's own page icons (`doodle:`).
+The text of hosted pages (step by step: read it, then edit it live), creating an account, attachments and images, editing files and making or changing
+views and properties, moving a page to another section, a page's place among its siblings,
+menus on Android, Lydie's own page icons (`doodle:`).

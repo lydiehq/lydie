@@ -2,14 +2,17 @@ import { queries } from "@lydie/store";
 import * as Haptics from "expo-haptics";
 import { Stack, useRouter } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
+import { SymbolView } from "expo-symbols";
 import { useEffect, useRef, useState } from "react";
 import { FlatList, Platform, Pressable, StyleSheet, Text } from "react-native";
 
+import { alertFailure } from "@/components/alert-failure";
 import { PageRow } from "@/components/PageRow";
 import { SearchResults } from "@/components/SearchResults";
+import { EmptySection, SectionHeader } from "@/components/SectionHeader";
 import { useOpenPage } from "@/components/use-open-page";
 import { syncLine } from "@/core/hosted-workspace";
-import { createPage } from "@/core/pages";
+import { newPageInSection } from "@/core/page-actions";
 import { useCore, useLive, usePageTree, useSyncStatus } from "@/core/react";
 import { cloud } from "@/core/session-native";
 import { useTheme } from "@/theme";
@@ -18,7 +21,7 @@ export default function HomeScreen() {
   const core = useCore();
   const router = useRouter();
   const { colors } = useTheme();
-  const { rows, isLoading, error } = usePageTree();
+  const { items, rows, isLoading, error } = usePageTree();
   const { prepare, open } = useOpenPage();
   const status = useSyncStatus();
   const workspace = useLive(queries.workspace(core.workspaceId)).data[0];
@@ -28,7 +31,7 @@ export default function HomeScreen() {
   const probed = useRef(false);
   useEffect(() => {
     const probe = process.env.EXPO_PUBLIC_PLUME_PROBE;
-    if ((probe !== "1" && probe !== "long") || probed.current) return;
+    if ((probe !== "1" && probe !== "long") || core.hosted || probed.current) return;
     probed.current = true;
     const { runProbe } = require("@/editor/plume-probe") as typeof import("@/editor/plume-probe");
     void runProbe(core, router, probe === "long" ? "speed" : "full");
@@ -37,8 +40,8 @@ export default function HomeScreen() {
   useEffect(() => {
     if (process.env.EXPO_PUBLIC_CLOUD_PROBE !== "1") return;
     const { runCloudProbe } = require("@/core/cloud-probe") as typeof import("@/core/cloud-probe");
-    void runCloudProbe();
-  }, []);
+    void runCloudProbe(router);
+  }, [router]);
 
   useEffect(() => {
     const probe = process.env.EXPO_PUBLIC_COLLECTION_PROBE;
@@ -51,16 +54,13 @@ export default function HomeScreen() {
 
   // A second tap while the first page is being made would make two.
   const creating = useRef(false);
-  const newPage = () => {
+  // Private unless a section's own "+" says where.
+  const newPage = (teamspaceId: string | null = null) => {
     if (creating.current) return;
     creating.current = true;
     void Haptics.selectionAsync();
-    const { id, created } = createPage(core);
-    created
-      .then(
-        () => open(id, { isNew: true }),
-        (failure: unknown) => console.error("Creating a page failed", failure),
-      )
+    newPageInSection(core, teamspaceId)
+      .then((id) => open(id, { isNew: true }), alertFailure("Could not make a page"))
       .finally(() => {
         creating.current = false;
       });
@@ -69,7 +69,7 @@ export default function HomeScreen() {
     <Stack.Toolbar.Button
       icon={Platform.OS === "ios" ? "square.and.pencil" : undefined}
       accessibilityLabel="New page"
-      onPress={newPage}
+      onPress={() => newPage()}
     >
       {Platform.OS === "ios" ? undefined : "New"}
     </Stack.Toolbar.Button>
@@ -115,8 +115,9 @@ export default function HomeScreen() {
         <SearchResults text={search} onPrepare={prepare} onOpen={open} />
       ) : (
         <FlatList
-          data={rows}
-          keyExtractor={(row) => row.id}
+          // Sections of a workspace that is still on its way would all say they are empty.
+          data={rows.length === 0 && status?.awaitingFirstSync ? [] : items}
+          keyExtractor={(item) => item.key}
           contentInsetAdjustmentBehavior="automatic"
           onLayout={() => {
             if (!isLoading) SplashScreen.hide();
@@ -124,17 +125,28 @@ export default function HomeScreen() {
           onContentSizeChange={() => {
             if (!isLoading) SplashScreen.hide();
           }}
-          renderItem={({ item }) => (
-            <PageRow
-              page={item.page}
-              depth={item.depth}
-              collection={item.collection}
-              expanded={item.expandable ? item.expanded : undefined}
-              onToggle={core.tree.toggle}
-              onPrepare={prepare}
-              onOpen={open}
-            />
-          )}
+          renderItem={({ item }) =>
+            item.kind === "section" ? (
+              <SectionHeader
+                section={item.section}
+                onToggle={core.tree.toggleSection}
+                onAdd={newPage}
+              />
+            ) : item.kind === "empty" ? (
+              <EmptySection />
+            ) : (
+              <PageRow
+                page={item.row.page}
+                depth={item.row.depth}
+                collection={item.row.collection}
+                expanded={item.row.expandable ? item.row.expanded : undefined}
+                onToggle={core.tree.toggle}
+                onPrepare={prepare}
+                onOpen={open}
+                menu={item.row.kind}
+              />
+            )
+          }
           // Always there in a hosted workspace, so the list does not jump as the words change.
           ListHeaderComponent={
             status ? (
@@ -142,6 +154,25 @@ export default function HomeScreen() {
                 <Text style={[styles.status, { color: colors.tertiary }]}>{syncLine(status)}</Text>
               </Pressable>
             ) : null
+          }
+          ListFooterComponent={
+            isLoading ? null : (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => router.push("/trash")}
+                style={({ pressed }) => [
+                  styles.trash,
+                  pressed && { backgroundColor: colors.pressed },
+                ]}
+              >
+                <SymbolView
+                  name={{ ios: "trash", android: "delete" }}
+                  size={18}
+                  tintColor={colors.secondary}
+                />
+                <Text style={[styles.trashText, { color: colors.secondary }]}>Trash</Text>
+              </Pressable>
+            )
           }
           ListEmptyComponent={
             isLoading ? null : (
@@ -161,6 +192,15 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
+  trash: {
+    minHeight: 46,
+    marginTop: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 13,
+    paddingHorizontal: 23,
+  },
+  trashText: { fontSize: 17 },
   status: { fontSize: 13, paddingHorizontal: 20, paddingBottom: 8 },
   empty: { fontSize: 15, textAlign: "center", marginTop: 48, paddingHorizontal: 20 },
 });

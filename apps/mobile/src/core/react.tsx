@@ -1,8 +1,9 @@
 import type { LiveState, StoreQuery } from "@lydie/store";
 import type { Observable, SessionState, SyncStatus } from "@lydie/sync";
-import { createContext, use, useSyncExternalStore } from "react";
+import { createContext, use, useLayoutEffect, useSyncExternalStore } from "react";
 
 import type { Core } from "./core-host";
+import type { LiveEntry } from "./live-cache";
 import type { TreeState } from "./page-tree";
 import { cloud } from "./session-native";
 
@@ -14,13 +15,24 @@ export function useCore(): Core {
   return core;
 }
 
-export function useLive<T>(query: StoreQuery<T>): LiveState<T> {
-  const entry = useCore().live.get(query);
+const NOTHING: LiveState<never> = { data: [], isLoading: true, error: undefined };
+const nothing: LiveEntry<never> = { getSnapshot: () => NOTHING, subscribe: () => () => {} };
+
+// Null: nothing to ask yet.
+export function useLive<T>(query: StoreQuery<T> | null): LiveState<T> {
+  const { live } = useCore();
+  const entry: LiveEntry<T> = query ? live.get(query) : nothing;
   return useSyncExternalStore(entry.subscribe, entry.getSnapshot);
 }
 
 export function usePageTree(): TreeState {
-  const { tree } = useCore();
+  const { tree, hosted } = useCore();
+  const account = useAccount();
+  const me = hosted && account.status !== "signed-out" ? account.user.id : null;
+  // Before the first paint, so the pages do not show as one list first.
+  useLayoutEffect(() => {
+    if (me) tree.signedInAs(me);
+  }, [tree, me]);
   return useSyncExternalStore(tree.subscribe, tree.getSnapshot);
 }
 

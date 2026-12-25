@@ -1,15 +1,63 @@
-// What the collection screen tells the dev-only probe (collection-probe.ts), which is the only
+// What the collection screens tell the dev-only probe (collection-probe.ts), which is the only
 // thing that sets `globalThis.__collectionProbe`. Without it these hooks do nothing.
-import type { DatabaseView } from "@lydie/contract";
+import type { DatabaseView, GroupKey, PropertyValue, ViewRow } from "@lydie/contract";
+
+import type { Chart } from "./collection-chart";
 
 export type CollectionProbeHooks = {
   screen(screen: {
     view: DatabaseView;
     choose: (viewId: string) => void;
-    newRow: () => void;
+    newRow: (group?: GroupKey) => void;
+    search: (text: string) => void;
   }): void;
   // The list as it is drawn: a group as "# key", a row by its title, null for one not read yet.
   list(list: { viewId: string; isLoading: boolean; lines: (string | null)[] }): void;
+  board(board: { viewId: string; move: (row: ViewRow, from: GroupKey) => void }): void;
+  // A column that is read: the one on screen and those beside it.
+  column(column: { key: GroupKey; rows: readonly ViewRow[] }): void;
+  // The days on screen that have pages, and the day listed under them.
+  calendar(calendar: {
+    viewId: string;
+    isLoading: boolean;
+    days: Record<string, string[]>;
+    selected: string;
+    pick: (day: string) => void;
+    step: (by: number) => void;
+    add: () => void;
+  }): void;
+  chart(chart: { viewId: string; chart: Chart | null }): void;
+  // The sheet a card is moved with.
+  moving(sheet: { groups: GroupKey[]; pick: (group: GroupKey) => void }): void;
+  // A row's menu. `hold` is the press that fills it; `run` chooses an action by its id.
+  menu(menu: {
+    pageId: string;
+    actions: string[];
+    hold: () => void;
+    run: (action: string) => void;
+  }): void;
+  // The sheet a page is moved with.
+  movingPage(sheet: { pageId: string; pick: (parentId: string | null) => void }): void;
+  trash(trash: { ids: string[]; restore: (id: string) => void }): void;
+  // "Moved to trash", while it shows.
+  undo(undo: () => void): void;
+  // The properties above a page's text, each as "Name: value".
+  head(head: {
+    pageId: string;
+    height: number;
+    lines: string[];
+    more: number;
+    open: (name: string) => void;
+  }): void;
+  // A property edited in place; `type` types and leaves the field, `toggle` presses the switch.
+  field(field: {
+    pageId: string;
+    name: string;
+    type?: (text: string) => void;
+    toggle?: (on: boolean) => void;
+  }): void;
+  // The sheet that edits one property.
+  sheet(sheet: { name: string; write: (value: PropertyValue) => void; choices: string[] }): void;
 };
 
 export function collectionProbeHooks(): CollectionProbeHooks | undefined {

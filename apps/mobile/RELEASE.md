@@ -129,3 +129,13 @@ Before an App Store release (TestFlight's internal testing is not reviewed):
   5.1.1). The phone cannot create accounts with a password, but a first Google sign-in makes one.
 - **`EXPO_PUBLIC_LYDIE_API_URL` in a profile.** No profile sets it, so EAS builds have only the notes on
   the phone. Never set `EXPO_PUBLIC_CLOUD_PROBE` in one.
+
+Before other people use hosted workspaces in the app:
+
+- **A sign-in that only this app can finish.** The one-time token in `lydie://auth/callback` needs nothing
+  but itself to become a session. The nonce protects the app from someone else's token, not the token
+  from another app that claims the scheme. The server's side of a fix is a PKCE-style challenge
+  given at the start and proven at the exchange, and an https callback (Associated Domains).
+- **Hosted notes out of device backups**: `excludeFromBackup` in the native module (`AGENTS.md`).
+- **A minimum version for the phone** on the server, so a build whose editor schema is too old can be
+  refused.

@@ -1,0 +1,248 @@
+import { afterEach, expect, test } from "bun:test";
+
+import { getLydieSchema } from "@lydie/editor/schema";
+import { uuid } from "@lydie/runtime";
+import { toBase64 } from "@lydie/store";
+import type { Schema } from "prosemirror-model";
+import { Awareness } from "y-protocols/awareness";
+import * as Y from "yjs";
+
+import { assembleCore } from "./core-host";
+import { hostedSchema } from "./hosted-engine";
+import { createRelay } from "./hosted-replica";
+import type { ReplicaAnswer } from "./hosted-replica";
+import { createPhone, NativeView, until, WebEditor } from "./hosted-test-utils";
+import type { Phone } from "./hosted-test-utils";
+import { plainText } from "./hosted-text";
+import { createPage } from "./pages";
+
+// What decides whether content fits: a type's place, its content, its marks and its attributes.
+const defaults = (attrs: Record<string, { default?: unknown }> | undefined) =>
+  Object.fromEntries(
+    Object.entries(attrs ?? {}).map(([name, spec]) => [name, spec.default ?? null]),
+  );
+const shape = (schema: Schema) => ({
+  nodes: Object.fromEntries(
+    Object.entries(schema.nodes).map(([name, { spec }]) => [
+      name,
+      [
+        spec.group ?? "",
+        spec.content ?? "",
+        spec.marks ?? null,
+        !!spec.inline,
+        defaults(spec.attrs),
+      ],
+    ]),
+  ),
+  marks: Object.fromEntries(
+    Object.entries(schema.marks).map(([name, { spec }]) => [name, defaults(spec.attrs)]),
+  ),
+});
+
+const cleanups: (() => unknown)[] = [];
+const phones: Phone[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  for (const phone of phones.splice(0)) await phone.dispose();
+});
+
+// What a replica that typed into the first paragraph would say.
+function answerTyping(ydoc: Y.Doc, text: string): ReplicaAnswer {
+  const copy = new Y.Doc();
+  Y.applyUpdate(copy, Y.encodeStateAsUpdate(ydoc));
+  const before = Y.encodeStateVector(copy);
+  const first = copy.getXmlFragment("default").get(0) as Y.XmlElement;
+  (first.get(0) as Y.XmlText).insert(0, text);
+  const yjs = [toBase64(Y.encodeStateAsUpdate(copy, before))];
+  return { yjs, awareness: [], editable: true, reason: null, gap: false };
+}
+
+// The app's document with these paragraphs, someone on the web in it, and a native view on it.
+async function relayed(...paragraphs: string[]) {
+  const ydoc = new Y.Doc();
+  const elements = paragraphs.map((text) => {
+    const element = new Y.XmlElement("paragraph");
+    element.insert(0, [new Y.XmlText(text)]);
+    return element;
+  });
+  ydoc.getXmlFragment("default").insert(0, elements);
+  const awareness = new Awareness(ydoc);
+  awareness.setLocalState(null);
+  const web = new WebEditor(ydoc);
+  const view = new NativeView();
+  const relay = createRelay({
+    ydoc,
+    awareness,
+    user: { name: "Maya", color: "#0090ff" },
+    replica: view,
+    editable: true,
+    onChange: () => {},
+  });
+  view.attached = { ...relay, detach: () => relay.close() };
+  cleanups.push(async () => {
+    await relay.close();
+    web.destroy();
+    awareness.destroy();
+  });
+  await until(() => relay.state().kind === "open", "the replica");
+  return { web, view, relay, ydoc };
+}
+
+test("the native editor's schema is the web editor's, so no page of the web's is read-only for it", () => {
+  expect(shape(hostedSchema)).toEqual(shape(getLydieSchema() as unknown as Schema));
+});
+
+test("a burst from the server behind a slow view goes in order, in few calls that never overlap", async () => {
+  const { web, view, relay } = await relayed("one");
+  view.latencyMs = 20;
+  view.calls.length = 0;
+  let line = "one";
+  for (const char of " two three four") {
+    web.type(line, char);
+    line += char;
+    // Each its own turn, as messages from a socket are.
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  await relay.flush();
+  await until(() => view.texts[0] === "one two three four", "the server's text in the view");
+  expect(view.overlapped).toBe(false);
+  expect(view.calls.filter((call) => call === "applyUpdates").length).toBeLessThan(6);
+});
+
+test("what was typed while events were lost is fetched by a flush, and by the next edit that arrives", async () => {
+  const { web, view, relay } = await relayed("one");
+  view.type("one", "!");
+  view.delivers = false;
+  view.type("one!", " lost");
+  expect(web.texts).toEqual(["one!"]);
+  await relay.flush();
+  expect(web.texts).toEqual(["one! lost"]);
+
+  view.type("one! lost", " again");
+  view.delivers = true;
+  view.type("one! lost again", ".");
+  await until(() => web.texts[0] === "one! lost again.", "the lost edit");
+});
+
+test("a view that missed an update gets the difference", async () => {
+  const { web, view } = await relayed("one");
+  const { applyUpdates } = view;
+  let missed = 0;
+  view.applyUpdates = async (updates) => {
+    if (missed++ > 0) return applyUpdates(updates);
+    const nothing = { yjs: [], awareness: [], editable: true, reason: null, gap: false };
+    return nothing satisfies ReplicaAnswer;
+  };
+  web.type("one", " two");
+  await until(() => missed === 1, "the update that is lost");
+  web.type("one two", " three");
+  await until(() => view.texts[0] === "one two three", "both updates in the view");
+});
+
+test("a page that becomes read-only while someone types keeps what was typed and takes no more", async () => {
+  const { web, view, relay, ydoc } = await relayed("one");
+  view.delivers = false;
+  view.type("one", " typed");
+  relay.setEditable(false);
+  await until(() => view.calls.includes("close") && view.texts[0] === "one typed", "a new replica");
+  await relay.flush();
+  expect(web.texts).toEqual(["one typed"]);
+  // Whatever a replica opened to be read sends, the page does not take it.
+  view.attached!.received(answerTyping(ydoc, "forged"));
+  await relay.flush();
+  expect(web.texts).toEqual(["one typed"]);
+});
+
+test("a page the engine would change by reading it opens read-only, and gives nothing back", async () => {
+  const { web, ydoc } = await relayed("one");
+  const strict = new NativeView();
+  strict.check = async () => ({ ok: false, reason: "reading the page changed it" });
+  const second = createRelay({
+    ydoc,
+    awareness: new Awareness(ydoc),
+    user: { name: "Maya", color: "#0090ff" },
+    replica: strict,
+    editable: true,
+    onChange: () => {},
+  });
+  await until(() => second.state().kind === "open", "the second replica");
+  expect(second.state()).toEqual({ kind: "open", unsupported: "reading the page changed it" });
+  second.received(answerTyping(ydoc, "changed"));
+  await second.close();
+  expect(web.texts).toEqual(["one"]);
+});
+
+test("leaving the foreground does not wait for a view that never answers", async () => {
+  const { phone, id, session, workspaceId } = await pageMadeOffline();
+  const hosted = await phone.openWorkspace(session, workspaceId);
+  const body = hosted.openBody(id);
+  await until(() => body.status.get().kind === "ready", "the page");
+  const view = new NativeView().bind(body);
+  await until(() => view.view, "the view");
+  view.state = () => new Promise(() => {});
+  view.type("", "handed over");
+  const started = performance.now();
+  await hosted.pause();
+  expect(performance.now() - started).toBeLessThan(4_000);
+  expect(plainText(await hosted.store.yjs.load(id))).toBe("handed over");
+});
+
+test("a view that fails leaves the page's text in the app, and another can be attached", async () => {
+  const { phone, id, session, workspaceId } = await pageMadeOffline();
+  const hosted = await phone.openWorkspace(session, workspaceId);
+  const body = hosted.openBody(id);
+  await until(() => body.status.get().kind === "ready", "the page");
+  const view = new NativeView().bind(body);
+  await until(() => view.view, "the view");
+  view.type("", "kept");
+  view.attached!.failed("The engine stopped");
+  const stopped = { kind: "error", message: "The engine stopped" } as const;
+  expect(body.status.get()).toEqual(stopped);
+  await view.attached!.detach();
+  expect(body.status.get()).toEqual(stopped);
+  body.retry();
+  const next = new NativeView().bind(body);
+  await until(() => next.view, "the second view");
+  expect(next.texts).toEqual(["kept"]);
+  await hosted.close();
+});
+
+test("text typed offline on a page made offline is there after the app was killed", async () => {
+  const { phone, id, session, workspaceId } = await pageMadeOffline();
+  const first = await phone.openWorkspace(session, workspaceId);
+  const body = first.openBody(id);
+  await until(() => body.status.get().kind === "ready", "the page");
+  const view = new NativeView().bind(body);
+  await until(() => view.view, "the view");
+  view.type("", "Stored");
+  // What the app does as it leaves the foreground. Nothing is closed after it.
+  await first.pause();
+
+  const restarted = phone.kill();
+  phones.push(restarted);
+  const second = await restarted.openWorkspace(session, workspaceId);
+  const again = second.openBody(id);
+  await until(() => again.status.get().kind === "ready", "the page again");
+  const shown = new NativeView().bind(again);
+  await until(() => shown.view, "the view again");
+  expect(shown.texts).toEqual(["Stored"]);
+});
+
+async function pageMadeOffline() {
+  // Nothing listens there.
+  const nowhere = "http://127.0.0.1:9";
+  const phone = createPhone(nowhere);
+  phone.online = false;
+  phones.push(phone);
+  const user = { id: "u1", email: "maya@example.com", name: "Maya" };
+  await phone.kv.set(`lydie.session:${nowhere}`, JSON.stringify({ token: "token", user }));
+  const session = phone.launch();
+  await session.load();
+  const workspaceId = uuid();
+  const hosted = await phone.openWorkspace(session, workspaceId);
+  const core = await assembleCore(hosted, hosted);
+  const { id, created } = createPage(core);
+  await created;
+  await core.close();
+  return { phone, id, session, workspaceId };
+}

@@ -23,6 +23,22 @@ export type Core = {
 };
 
 const EXPANDED_LAYOUT = "mobile-tree";
+const SECTIONS_LAYOUT = "mobile-sections";
+
+const strings = (saved: unknown): string[] =>
+  Array.isArray(saved) ? saved.filter((value) => typeof value === "string") : [];
+
+// The teamspaces of pages made here that the server does not have yet: only what will be sent says
+// where they go.
+async function unsentPlaces(store: Store): Promise<Map<string, string>> {
+  const places = new Map<string, string>();
+  for (const { operation, input } of await store.oplog.list()) {
+    if (operation !== "doc.create") continue;
+    const { id, teamspaceId } = input as { id?: string; teamspaceId?: string | null };
+    if (id && teamspaceId) places.set(id, teamspaceId);
+  }
+  return places;
+}
 
 export async function assembleCore(
   workspace: Pick<Core, "store" | "runtime" | "workspaceId">,
@@ -31,10 +47,18 @@ export async function assembleCore(
   const { store, runtime, workspaceId } = workspace;
   // One hosted database has every workspace of the account.
   const layout = hosted ? `${EXPANDED_LAYOUT}:${workspaceId}` : EXPANDED_LAYOUT;
-  const expanded = await store.layouts.load(layout);
+  const sections = `${SECTIONS_LAYOUT}:${workspaceId}`;
+  const [expanded, collapsed, placed] = await Promise.all([
+    store.layouts.load(layout),
+    store.layouts.load(sections),
+    hosted ? unsentPlaces(store) : undefined,
+  ]);
   const tree = createPageTree(store, workspaceId, {
-    expanded: Array.isArray(expanded) ? expanded.filter((id) => typeof id === "string") : [],
+    expanded: strings(expanded),
     onExpandedChange: (ids) => void store.layouts.save(layout, ids).catch(() => {}),
+    collapsed: strings(collapsed),
+    onCollapsedChange: (keys) => void store.layouts.save(sections, keys).catch(() => {}),
+    placed,
   });
   const live = createLiveCache(store);
   return {

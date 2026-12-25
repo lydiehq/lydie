@@ -5,8 +5,12 @@
 // but a local one. The result goes to Documents/cloud-probe.json.
 import type { Document } from "@lydie/contract";
 import { queries } from "@lydie/store";
-import type { SessionState } from "@lydie/sync";
+import type { ApiClient, SessionState } from "@lydie/sync";
 import { File, Paths } from "expo-file-system";
+import type { useRouter } from "expo-router";
+import { AppState } from "react-native";
+
+import type { ProbeHooks, ProbeView } from "@/editor/plume-probe-hooks";
 
 import { coreHost, LOCAL, openWorkspace, signOutHere } from "./core";
 import type { Core } from "./core";
@@ -18,7 +22,7 @@ const DEMO = { email: "maya@example.com", password: "password1234", workspace: "
 
 let started = false;
 
-export async function runCloudProbe(): Promise<void> {
+export async function runCloudProbe(router: ReturnType<typeof useRouter>): Promise<void> {
   // Home is made again each time the workspace changes.
   if (started) return;
   started = true;
@@ -116,7 +120,7 @@ export async function runCloudProbe(): Promise<void> {
     );
     const after = await onServer(page.id);
     check(
-      "a body is refused on the phone and unchanged on the server",
+      "a Markdown body is refused on the phone and unchanged on the server",
       refused !== null && after.body?.markdown === before.body?.markdown,
       refused,
     );
@@ -135,6 +139,8 @@ export async function runCloudProbe(): Promise<void> {
     );
     check("a new page is private", owner === session.user()?.id, owner);
     await session.api.request("DELETE", `/v1/documents/${id}`);
+
+    await probeEditor(core, router, session.api, check);
 
     await openWorkspace(LOCAL);
     check("the notes on this phone open again", opened().hosted === null);
@@ -159,6 +165,141 @@ export async function runCloudProbe(): Promise<void> {
     check("the probe ran to the end", false, error instanceof Error ? error.message : error);
     write({ finished: true, passed: false, steps });
   }
+}
+
+// The native editor on a hosted page, through the hooks it gives the Plume probe too. The page is
+// one of the probe's own.
+async function probeEditor(
+  core: Core,
+  router: ReturnType<typeof useRouter>,
+  api: ApiClient,
+  check: (name: string, ok: boolean, detail?: unknown) => void,
+) {
+  const { id } = await api.post<{ id: string }>("/v1/documents", {
+    workspaceId: core.workspaceId,
+    parentId: null,
+    teamspaceId: null,
+    title: "Cloud probe",
+    markdown: "First\n\nSecond\n",
+  });
+  let attached: ProbeView | null = null;
+  const errors: string[] = [];
+  const hooks: Partial<ProbeHooks> = {
+    attach: (documentId, view) => {
+      if (documentId === id) attached = view;
+    },
+    error: (message) => void errors.push(message),
+  };
+  const none = () => {};
+  (globalThis as { __plumeProbe?: Partial<ProbeHooks> }).__plumeProbe = {
+    ...{ format: none, document: none, flushed: none, timing: none, linked: none },
+    ...{ typeahead: none, rows: none },
+    ...hooks,
+  };
+  const markdown = () =>
+    api
+      .get<{ body: { markdown: string } | null }>(`/v1/documents/${id}?includeBody=true`)
+      .then(({ body }) => body?.markdown ?? "");
+  // The API's own way of writing: it goes through the shared document, as an agent's edit does.
+  const edit = (oldStr: string, newStr: string) =>
+    api.request("PATCH", `/v1/documents/${id}/body`, {
+      body: { edits: [{ type: "replace", oldStr, newStr }] },
+    });
+  const settles = (condition: () => Promise<boolean>, ms = 20_000) =>
+    until(condition, ms, () => "").then(
+      () => true,
+      () => false,
+    );
+  try {
+    await until(
+      async () => (await titleHere(core, id)) !== undefined,
+      15_000,
+      () => "the probe's page did not sync down",
+    );
+    router.push({ pathname: "/cloud/[id]", params: { id } });
+    const isThere = await settles(async () => attached !== null);
+    check("the native editor opens a hosted page", isThere, errors);
+    if (!attached) return;
+    const view: ProbeView = attached;
+    const texts = async () => (await view.probe([])).texts.filter(Boolean);
+    check("it shows the page's text", (await texts()).join("|") === "First|Second", await texts());
+
+    const typed = await view.probe([
+      { op: "focus" },
+      { op: "caret", text: "First", at: "end" },
+      { op: "press", text: " from the phone" },
+    ]);
+    const arrived = await settles(async () =>
+      (await markdown()).startsWith("First from the phone\n"),
+    );
+    check("what is typed reaches the server", arrived && typed.failures.length === 0, {
+      markdown: await markdown(),
+      failures: typed.failures,
+    });
+
+    await edit("Second", "Second from the API");
+    const shown = await settles(async () => (await texts()).includes("Second from the API"));
+    const after = await view.probe([]);
+    check("a change through the API appears, and the keyboard stays up", shown && after.focused, {
+      texts: after.texts,
+      focused: after.focused,
+      mismatch: after.mismatch,
+    });
+
+    // A script that watches this file can send the app away and bring it back; without one the
+    // same calls are made here, which leaves out what the system does to the socket.
+    const returned = waitForReturn(20_000);
+    moment("background");
+    const wasAway = await returned;
+    if (!wasAway) {
+      await core.hosted!.pause();
+      core.hosted!.resume();
+    }
+    await edit("Second from the API", "Second after the background");
+    const back = await settles(async () => (await texts()).includes("Second after the background"));
+    await view.probe([
+      { op: "caret", text: "First from the phone", at: "end" },
+      { op: "press", text: ", again" },
+    ]);
+    const sent = await settles(async () =>
+      (await markdown()).startsWith("First from the phone, again\n"),
+    );
+    check("after the background both sides' changes arrive", back && sent, { wasAway, back, sent });
+
+    await view.probe([
+      { op: "caret", text: "Second after the background", at: "end" },
+      { op: "press", text: "!" },
+    ]);
+    router.back();
+    const left = await settles(async () => (await markdown()).includes("after the background!"));
+    check("leaving the page right after typing loses nothing", left, await markdown());
+    check("the native editor reported no errors", errors.length === 0, errors);
+  } finally {
+    delete (globalThis as { __plumeProbe?: unknown }).__plumeProbe;
+    await api.request("DELETE", `/v1/documents/${id}`).catch(() => {});
+  }
+}
+
+function waitForReturn(ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    let away = false;
+    const done = (returned: boolean) => {
+      clearTimeout(timer);
+      subscription.remove();
+      resolve(returned);
+    };
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "background") away = true;
+      else if (state === "active" && away) done(true);
+    });
+    const timer = setTimeout(() => done(false), ms);
+  });
+}
+
+function moment(name: string) {
+  const file = new File(Paths.document, "cloud-probe-moment.txt");
+  if (file.exists) file.delete();
+  file.write(name);
 }
 
 function opened(): Core {

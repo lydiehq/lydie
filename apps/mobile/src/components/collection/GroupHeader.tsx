@@ -11,7 +11,9 @@ type Props = {
   collapsed: boolean;
   property: DatabaseProperty | undefined;
   height: number;
-  onToggle: (key: GroupKey) => void;
+  onToggle?: (key: GroupKey) => void;
+  // Left out where a page cannot be put in the group.
+  onAdd?: (key: GroupKey) => void;
 };
 
 export const GroupHeader = memo(function GroupHeader({
@@ -20,51 +22,68 @@ export const GroupHeader = memo(function GroupHeader({
   property,
   height,
   onToggle,
+  onAdd,
 }: Props) {
   const { colors, options } = useTheme();
   const label = groupLabel(group.key, property);
   const option = property && group.key !== null ? optionFor(property, group.key) : null;
   const chip = option ? options[option.color] : null;
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${label}, ${group.count}`}
-      accessibilityState={{ expanded: !collapsed }}
-      onPress={() => onToggle(group.key)}
-      style={[styles.header, { height }]}
-    >
-      <Text
-        numberOfLines={1}
-        style={[
-          styles.label,
-          chip
-            ? [styles.chip, { backgroundColor: chip.fill, color: chip.text }]
-            : { color: colors.text },
-        ]}
+    <View style={[styles.header, { height }]}>
+      <Pressable
+        accessibilityRole={onToggle ? "button" : "header"}
+        accessibilityLabel={`${label}, ${group.count}`}
+        accessibilityState={onToggle ? { expanded: !collapsed } : undefined}
+        disabled={!onToggle}
+        onPress={() => onToggle?.(group.key)}
+        style={styles.name}
       >
-        {label}
-      </Text>
-      <Text style={[styles.count, { color: colors.tertiary }]}>{group.count}</Text>
-      <View style={{ transform: [{ rotate: collapsed ? "0deg" : "90deg" }] }}>
-        <SymbolView
-          name={{ ios: "chevron.right", android: "chevron_right" }}
-          size={12}
-          weight="semibold"
-          tintColor={colors.tertiary}
-        />
-      </View>
-    </Pressable>
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.label,
+            chip
+              ? [styles.chip, { backgroundColor: chip.fill, color: chip.text }]
+              : { color: colors.text },
+          ]}
+        >
+          {label}
+        </Text>
+        <Text style={[styles.count, { color: colors.tertiary }]}>{group.count}</Text>
+        {onToggle ? (
+          <View style={{ transform: [{ rotate: collapsed ? "0deg" : "90deg" }] }}>
+            <SymbolView
+              name={{ ios: "chevron.right", android: "chevron_right" }}
+              size={12}
+              weight="semibold"
+              tintColor={colors.tertiary}
+            />
+          </View>
+        ) : null}
+      </Pressable>
+      {onAdd ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`New page in ${label}`}
+          hitSlop={8}
+          onPress={() => onAdd(group.key)}
+          style={styles.add}
+        >
+          <SymbolView
+            name={{ ios: "plus", android: "add" }}
+            size={16}
+            tintColor={colors.secondary}
+          />
+        </Pressable>
+      ) : null}
+    </View>
   );
 });
 
 const styles = StyleSheet.create({
-  header: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    gap: 8,
-    paddingHorizontal: 20,
-    paddingBottom: 6,
-  },
+  header: { flexDirection: "row", alignItems: "stretch", paddingLeft: 20 },
+  name: { flex: 1, flexDirection: "row", alignItems: "flex-end", gap: 8, paddingBottom: 6 },
+  add: { width: 52, alignItems: "center", justifyContent: "flex-end", paddingBottom: 8 },
   label: { fontSize: 15, lineHeight: 20, fontWeight: "600", flexShrink: 1 },
   chip: { paddingHorizontal: 8, borderRadius: 5, overflow: "hidden" },
   count: { fontSize: 15, lineHeight: 20 },
