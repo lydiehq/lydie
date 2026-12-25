@@ -25,6 +25,9 @@ export {
 } from "./lydie/turn-into";
 export type { TurnIntoType } from "./lydie/turn-into";
 export type { FoldForm } from "./lydie/toggles";
+export { blocksBetween } from "./block-selection";
+export type { SiblingBlocks } from "./block-selection";
+export { isImageTarget } from "./lydie/images";
 export type { SelectedBlocks } from "./lydie/keys";
 export {
   firesOnReturn,

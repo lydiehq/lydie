@@ -2,7 +2,7 @@
 // `preciseTime`. This file imports yjs itself, so the globals come first here too.
 import "../src/globals";
 
-import { schema } from "@lydie/markdown";
+import { hostedSchema as schema } from "@lydie/markdown/hosted-schema";
 import { createHost, lydiePreset } from "@lydie/plume";
 import { htmlClipboard } from "@lydie/plume/html";
 import type { Node as PMNode, Schema } from "prosemirror-model";

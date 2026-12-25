@@ -25,6 +25,9 @@ micromark/mdast-util-* (parsing), `prosemirror-model`, `yaml`.
 
 ```ts
 schema: Schema                                   // nodes/marks: SPEC.md "Schema contract"
+hostedSchema: Schema                             // only from `@lydie/markdown/hosted-schema`: a hosted page's document, which is
+                                                 // the web editor's schema, for surfaces without TipTap. packages/editor's
+                                                 // schema.test.ts fails when the two differ in anything
 parse(source): ParseResult                       // { source, doc, properties, frontmatter, body: Span, eol, fallbacks };
                                                  // shared with later parses of the same text: never mutate it
 serialize(doc, properties?, { eol? }): string    // canonical Markdown for a new file

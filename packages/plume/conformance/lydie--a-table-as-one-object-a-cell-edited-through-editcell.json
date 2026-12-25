@@ -117,10 +117,10 @@
               "props": {
                 "rows": [
                   ["A", "B"],
-                  ["newtext", "d"]
+                  ["new\ntext", "d"]
                 ]
               },
-              "fallback": { "kind": "text", "text": "A | B\nnewtext | d", "style": "mono" }
+              "fallback": { "kind": "text", "text": "A | B\nnew text | d", "style": "mono" }
             },
             "label": "Table"
           },

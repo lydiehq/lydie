@@ -37,11 +37,13 @@ what moved, what did not and why, and where the two still disagree.
 The preset is made with `lydiePreset(schema, { fold: "editor", mac, blocks })`: folds are written
 `open`/`closed`, and `blocks` hands it the web's own selections of whole blocks
 (`BlockSelection`, and a table with all its cells selected), so Mod-d, Mod-Shift-Arrow and Tab
-act on them and keep them.
+act on them and keep them. `blocks.siblings` hands it `BlockSelection` again for the keys that
+grow, move, enter and remove selected blocks (Shift-Arrow, Arrow, Enter, Backspace, Delete;
+`PlumeSelectedBlockKeys`): not a selected table, whose arrows and Backspace are the table's.
 
 How it is wired: TipTap runs keymaps by priority and, at equal priority, by place in the
 extension list. Each family of keys has a router that hands the key to the preset at the place
-the TipTap bindings it replaced had. Menus, block selection's other keys, column bars and a
+the TipTap bindings it replaced had. Menus, column bars and a
 selected table still get their keys first. The preset's own plugin sits last and handles typed
 text and paste.
 
@@ -53,8 +55,8 @@ the command `respond`).
 
 ## What still runs through TipTap, and why
 
-- Node views, the `/`, `[[` and `+` menus, the drag handle, block selection's drawing, the
-  marquee and its Shift-Arrow/Arrow/Enter/Backspace keys, column and table resizing, the drop
+- Node views, the `/`, `[[` and `+` menus, the drag handle, block selection's drawing, its
+  Shift-click and the marquee, column and table resizing, the drop
   line, collaboration and carets: they need the DOM or TipTap's React parts.
 - HTML paste: ProseMirror's parser with TipTap's parse rules, and `paste-into-line.ts`.
 - The arrow keys for math, the caret below a container and from a selected inline node: they
@@ -85,10 +87,3 @@ Not covered by a test:
 - Tests that press a key through TipTap's `keyboardShortcut` command miss what the key asks of
   the host: the command keeps only document steps. `extensions.test.ts` "calls the host's link
   editor on Mod-k" presses a real keydown for that reason.
-
-## What is left
-
-What `@lydie/plume` would need for the rest to move:
-
-- Block selection's keys (Shift-Arrow, Arrow, Enter, Backspace on `BlockSelection`) through
-  `SelectedBlocks`, so `block-selection.ts` keeps only the drawing.

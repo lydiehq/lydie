@@ -1,0 +1,282 @@
+{
+  "name": "folds as open and closed: a callout unfolded by its row, a toggle folded",
+  "schema": "hosted",
+  "preset": { "fold": "editor" },
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "callout",
+        "attrs": { "kind": "note", "title": "Closed", "fold": "closed" },
+        "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "hidden" }] }]
+      },
+      {
+        "type": "callout",
+        "attrs": { "kind": "toggle", "title": null, "fold": "open" },
+        "content": [
+          { "type": "paragraph", "content": [{ "type": "text", "text": "line" }] },
+          { "type": "paragraph", "content": [{ "type": "text", "text": "inside" }] }
+        ]
+      },
+      { "type": "paragraph", "content": [{ "type": "text", "text": "after" }] }
+    ]
+  },
+  "start": {
+    "blocks": [
+      {
+        "key": "k2",
+        "type": "fold",
+        "attrs": {},
+        "containers": [
+          {
+            "key": "k1",
+            "type": "callout",
+            "attrs": { "kind": "note", "title": "Closed", "fold": "closed" },
+            "style": { "fill": "info", "title": "Closed" }
+          }
+        ],
+        "lead": 0,
+        "kind": "atom",
+        "text": "￼",
+        "runs": [],
+        "atoms": [],
+        "code": false,
+        "view": { "kind": "button", "label": "1 hidden block", "event": "unfold" },
+        "label": "1 hidden block"
+      },
+      {
+        "key": "k4",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [
+          {
+            "key": "k3",
+            "type": "callout",
+            "attrs": { "kind": "toggle", "title": null, "fold": "open" },
+            "style": { "fill": "neutral" }
+          }
+        ],
+        "lead": 0,
+        "kind": "text",
+        "text": "line",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k5",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [
+          {
+            "key": "k3",
+            "type": "callout",
+            "attrs": { "kind": "toggle", "title": null, "fold": "open" },
+            "style": { "fill": "neutral" }
+          }
+        ],
+        "lead": 1,
+        "kind": "text",
+        "text": "inside",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k6",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "after",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k2", "offset": 0 },
+      "head": { "block": "k2", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "intent",
+      "intent": { "type": "event", "key": "k2", "name": "unfold" },
+      "expect": {
+        "blocks": [
+          {
+            "key": "k7",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              {
+                "key": "k1",
+                "type": "callout",
+                "attrs": { "kind": "note", "title": "Closed", "fold": "open" },
+                "style": { "fill": "info", "title": "Closed" }
+              }
+            ],
+            "lead": 0,
+            "kind": "text",
+            "text": "hidden",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k4",
+          "k5",
+          "k6"
+        ],
+        "selection": {
+          "anchor": { "block": "k7", "offset": 0 },
+          "head": { "block": "k7", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "event", "key": "k3", "name": "toggle" },
+      "expect": {
+        "blocks": [
+          "k7",
+          {
+            "key": "k4",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              {
+                "key": "k3",
+                "type": "callout",
+                "attrs": { "kind": "toggle", "title": null, "fold": "closed" },
+                "style": { "fill": "neutral" }
+              }
+            ],
+            "lead": 0,
+            "kind": "text",
+            "text": "line",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          {
+            "key": "k8",
+            "type": "fold",
+            "attrs": {},
+            "containers": [
+              {
+                "key": "k3",
+                "type": "callout",
+                "attrs": { "kind": "toggle", "title": null, "fold": "closed" },
+                "style": { "fill": "neutral" }
+              }
+            ],
+            "lead": 1,
+            "kind": "atom",
+            "text": "￼",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "view": { "kind": "button", "label": "1 hidden block", "event": "unfold" },
+            "label": "1 hidden block"
+          },
+          "k6"
+        ],
+        "selection": {
+          "anchor": { "block": "k7", "offset": 0 },
+          "head": { "block": "k7", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k4", "offset": 4 },
+        "head": { "block": "k4", "offset": 4 }
+      },
+      "expect": {
+        "blocks": ["k7", "k4", "k8", "k6"],
+        "selection": {
+          "anchor": { "block": "k4", "offset": 4 },
+          "head": { "block": "k4", "offset": 4 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "key", "key": "Mod-Enter" },
+      "expect": {
+        "blocks": [
+          "k7",
+          {
+            "key": "k4",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              {
+                "key": "k3",
+                "type": "callout",
+                "attrs": { "kind": "toggle", "title": null, "fold": "open" },
+                "style": { "fill": "neutral" }
+              }
+            ],
+            "lead": 0,
+            "kind": "text",
+            "text": "line",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          {
+            "key": "k9",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              {
+                "key": "k3",
+                "type": "callout",
+                "attrs": { "kind": "toggle", "title": null, "fold": "open" },
+                "style": { "fill": "neutral" }
+              }
+            ],
+            "lead": 1,
+            "kind": "text",
+            "text": "inside",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k6"
+        ],
+        "selection": {
+          "anchor": { "block": "k4", "offset": 4 },
+          "head": { "block": "k4", "offset": 4 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    }
+  ]
+}

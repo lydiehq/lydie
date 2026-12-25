@@ -3,12 +3,21 @@
 // holds after it. `bun run conformance` writes the result to `conformance/`; `README.md` there
 // says how an adapter replays it.
 import { parse, schema as lydieSchema } from "@lydie/markdown";
+import { hostedSchema } from "@lydie/markdown/hosted-schema";
 import type { Node as PMNode, Schema } from "prosemirror-model";
 import type { Step as PMStep } from "prosemirror-transform";
 
 import { htmlClipboard } from "../src/html/index";
 import { lydiePreset, Session, standardPreset, standardSchema } from "../src/index";
-import type { Block, DecorationSpec, Intent, Point, Preset, Update } from "../src/index";
+import type {
+  Block,
+  DecorationSpec,
+  Intent,
+  Point,
+  Preset,
+  SelectionRange,
+  Update,
+} from "../src/index";
 import { ReferenceView } from "./view";
 
 // A block by its index in the view (negative from the end) and an offset in it (negative from
@@ -19,6 +28,8 @@ export type AuthoredStep =
   // Each code point typed at the selection, natively.
   | { type: string }
   | { compose: string }
+  // Text the view replaces by itself (an autocorrection), leaving its caret at `caret`.
+  | { replace: [At, At]; text: string; caret: At }
   // Return, Shift-Return, Backspace and Delete as the intents a view sends for them.
   | { key: string }
   | { command: string; args?: unknown }
@@ -30,11 +41,16 @@ export type AuthoredStep =
   | { remote: (doc: PMNode) => PMStep[] }
   | { decorate: string; decorations: DecorationSpec[] | ((doc: PMNode) => DecorationSpec[]) };
 
+// "lydie" is a folder's page (Markdown's schema), "hosted" a hosted workspace's (the web
+// editor's).
+export type SchemaName = "standard" | "lydie" | "hosted";
+
 export type AuthoredScript = {
   name: string;
-  schema: "standard" | "lydie";
+  schema: SchemaName;
   tables?: "grid";
-  doc: string;
+  // Markdown, or the document's blocks as JSON where Markdown has no such content.
+  doc: string | object[];
   steps: AuthoredStep[];
   // Why plume-web, running the preset inside prosemirror-view, does not agree yet.
   differs?: string;
@@ -43,6 +59,7 @@ export type AuthoredScript = {
 export type ConformanceStep =
   | { do: "type"; text: string }
   | { do: "compose"; text: string }
+  | { do: "replace"; from: Point; to: Point; text: string; selection: SelectionRange }
   | { do: "intent"; intent: Record<string, unknown> }
   | { do: "remote"; steps: unknown[] }
   | { do: "decorate"; group: string; decorations: DecorationSpec[] };
@@ -60,26 +77,30 @@ export type Expected = {
 
 export type ConformanceScript = {
   name: string;
-  schema: "standard" | "lydie";
-  preset: { tables?: "grid" };
+  schema: SchemaName;
+  preset: { tables?: "grid"; fold?: "editor" };
   differs?: string;
   doc: unknown;
   start: Omit<Expected, "handled" | "requests" | "ruled">;
   steps: (ConformanceStep & { expect: Expected })[];
 };
 
-export function schemaFor(name: "standard" | "lydie"): Schema {
-  return name === "lydie" ? lydieSchema : standardSchema;
-}
+const SCHEMAS: Record<SchemaName, Schema> = {
+  standard: standardSchema,
+  lydie: lydieSchema,
+  hosted: hostedSchema,
+};
+
+export const schemaFor = (name: SchemaName): Schema => SCHEMAS[name];
 
 // The session a harness opens for a script: the schema's preset with the script's options, HTML
 // pasted through `@lydie/plume/html`, Mac keys.
 export function sessionFor(script: Pick<ConformanceScript, "schema" | "preset">, doc: unknown) {
   const schema = schemaFor(script.schema);
   const preset: Preset =
-    script.schema === "lydie"
-      ? lydiePreset(schema, { mac: true, ...script.preset })
-      : standardPreset(schema, { mac: true, ...script.preset });
+    script.schema === "standard"
+      ? standardPreset(schema, { mac: true, ...script.preset })
+      : lydiePreset(schema, { mac: true, ...script.preset });
   return new Session({ ...preset, ...htmlClipboard(schema), schema, doc, mac: true });
 }
 
@@ -159,8 +180,16 @@ function resolve(view: ReferenceView, [index, offset]: At): Point {
 
 export function record(script: AuthoredScript): ConformanceScript {
   const schema = schemaFor(script.schema);
-  const doc = schema.nodeFromJSON(parse(script.doc).doc.toJSON());
-  const preset = script.tables ? { tables: script.tables } : {};
+  const doc = schema.nodeFromJSON(
+    typeof script.doc === "string"
+      ? parse(script.doc).doc.toJSON()
+      : { type: "doc", content: script.doc },
+  );
+  doc.check();
+  const preset: ConformanceScript["preset"] = {
+    ...(script.tables ? { tables: script.tables } : {}),
+    ...(script.schema === "hosted" ? { fold: "editor" } : {}),
+  };
   const session = sessionFor({ schema: script.schema, preset }, doc);
   const view = new ReferenceView(session);
   const ids = new Ordinals();
@@ -214,7 +243,21 @@ export function record(script: AuthoredScript): ConformanceScript {
         updates.push(view.type(text, from, to, composing));
       } else send({ type: "edit", from: anchor, to: head, text, applied: false, composing });
     };
-    if ("type" in authored) {
+    if ("replace" in authored) {
+      const from = resolve(view, authored.replace[0]);
+      const to = resolve(view, authored.replace[1]);
+      // Not `resolve`: the caret is in the text as the view has it afterwards.
+      const caret = { block: view.blocks.at(authored.caret[0])!.key, offset: authored.caret[1] };
+      const selection = { anchor: caret, head: caret };
+      step = {
+        do: "replace",
+        from: ids.point(from),
+        to: ids.point(to),
+        text: authored.text,
+        selection: { anchor: ids.point(caret), head: ids.point(caret) },
+      };
+      updates.push(view.type(authored.text, from, to, false, selection));
+    } else if ("type" in authored) {
       step = { do: "type", text: authored.type };
       for (const char of codePoints(authored.type)) edit(char, false);
     } else if ("compose" in authored) {

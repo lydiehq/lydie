@@ -82,6 +82,8 @@ type Context = { schema: Schema; marks: readonly Mark[]; pre: boolean };
 // Builds the inline content of one textblock, collapsing whitespace as a browser lays it out.
 class Line {
   nodes: PMNode[] = [];
+  // What ended before the line's current run: runs of inline content and the blocks between.
+  private before: (PMNode | PMNode[])[] = [];
   private space = true;
 
   constructor(private schema: Schema) {}
@@ -99,8 +101,22 @@ class Line {
     this.space = breaks;
   }
 
+  // A block in the middle of a line (an image, where images are blocks): the line goes on after
+  // it as another of the same kind, as ProseMirror's parser splits it.
+  block(node: PMNode) {
+    this.before = [...this.pieces(), node];
+    this.nodes = [];
+    this.space = true;
+  }
+
+  // The line in order: inline content for a textblock each, and blocks as they are.
+  pieces(open = false): (PMNode | PMNode[])[] {
+    const content = this.empty ? [] : this.finish(open);
+    return content.length ? [...this.before, content] : this.before;
+  }
+
   // A line of nothing but spaces and breaks is no line (Apple Notes' `<div><br></div>`).
-  get empty() {
+  private get empty() {
     return this.nodes.every(
       (node) => (node.isText && !node.text!.trim()) || node.type.name === "hardBreak",
     );
@@ -108,7 +124,7 @@ class Line {
 
   // `open`: the line ends the slice, which goes on into the line it is pasted into, so a space
   // at its end stays (as ProseMirror's parser keeps it at an open end).
-  finish(open = false): PMNode[] {
+  private finish(open: boolean): PMNode[] {
     const nodes = this.nodes;
     while (nodes.length && nodes[nodes.length - 1]!.type.name === "hardBreak") nodes.pop();
     const last = nodes[nodes.length - 1];
@@ -270,21 +286,15 @@ class Reader {
     const out: PMNode[] = [];
     let line = new Line(this.schema);
     const flush = (last = false) => {
-      if (!line.empty) {
-        const paragraph = this.node("paragraph");
-        const content = line.finish(last && open);
-        if (paragraph && content.length) out.push(paragraph.create(null, content));
+      const paragraph = this.node("paragraph");
+      for (const piece of line.pieces(last && open)) {
+        if (!Array.isArray(piece)) out.push(piece);
+        else if (paragraph) out.push(paragraph.create(null, piece));
       }
       line = new Line(this.schema);
     };
     for (const node of nodes) {
       if (typeof node === "string" || !hasBlock(node)) {
-        if (typeof node !== "string" && node.tag === "img" && !this.node("image")?.isInline) {
-          flush();
-          const image = this.image(node);
-          if (image) out.push(image);
-          continue;
-        }
         this.inline(node, context, line);
         continue;
       }
@@ -313,6 +323,7 @@ class Reader {
       const image = this.image(node);
       if (image?.isInline)
         line.atom(image.mark(context.marks.filter((mark) => image.type.allowsMarkType(mark.type))));
+      else if (image) line.block(image);
       else if (node.attrs.alt) line.text(node.attrs.alt, context.marks, false);
       return;
     }
@@ -338,8 +349,11 @@ class Reader {
     if (!type) return [];
     const line = new Line(this.schema);
     for (const child of element.children) this.inline(child, context, line);
-    if (line.empty) return [];
-    return [type.create(name === type.name ? attrs : null, line.finish())];
+    return line
+      .pieces()
+      .map((piece) =>
+        Array.isArray(piece) ? type.create(name === type.name ? attrs : null, piece) : piece,
+      );
   }
 
   private block(element: HTMLElement, context: Context, parent: HTMLElement | null): PMNode[] {

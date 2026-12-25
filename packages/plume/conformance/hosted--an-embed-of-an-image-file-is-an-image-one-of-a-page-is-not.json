@@ -1,0 +1,255 @@
+{
+  "name": "an embed of an image file is an image, one of a page is not",
+  "schema": "hosted",
+  "preset": { "fold": "editor" },
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "embed",
+        "attrs": {
+          "target": "photos/Cat 1.PNG",
+          "heading": null,
+          "blockId": null,
+          "alias": "A cat|300"
+        }
+      },
+      {
+        "type": "embed",
+        "attrs": { "target": "Plans", "heading": null, "blockId": null, "alias": null }
+      },
+      {
+        "type": "embed",
+        "attrs": { "target": "pic.webp", "heading": null, "blockId": null, "alias": "right|200" }
+      },
+      { "type": "paragraph", "content": [{ "type": "text", "text": "after" }] }
+    ]
+  },
+  "start": {
+    "blocks": [
+      {
+        "key": "k1",
+        "type": "embed",
+        "attrs": {
+          "target": "photos/Cat 1.PNG",
+          "heading": null,
+          "blockId": null,
+          "alias": "A cat|300"
+        },
+        "containers": [],
+        "lead": 0,
+        "kind": "atom",
+        "text": "￼",
+        "runs": [],
+        "atoms": [],
+        "code": false,
+        "view": { "kind": "image", "src": "photos/Cat 1.PNG", "alt": "A cat" },
+        "label": "A cat"
+      },
+      {
+        "key": "k2",
+        "type": "embed",
+        "attrs": { "target": "Plans", "heading": null, "blockId": null, "alias": null },
+        "containers": [],
+        "lead": 0,
+        "kind": "atom",
+        "text": "￼",
+        "runs": [],
+        "atoms": [],
+        "code": false,
+        "view": {
+          "kind": "component",
+          "name": "embed",
+          "props": { "target": "Plans", "heading": null, "blockId": null, "alias": null },
+          "fallback": { "kind": "pill", "text": "Plans", "tone": "link" }
+        },
+        "label": "Embedded Plans"
+      },
+      {
+        "key": "k3",
+        "type": "embed",
+        "attrs": { "target": "pic.webp", "heading": null, "blockId": null, "alias": "right|200" },
+        "containers": [],
+        "lead": 0,
+        "kind": "atom",
+        "text": "￼",
+        "runs": [],
+        "atoms": [],
+        "code": false,
+        "view": { "kind": "image", "src": "pic.webp" },
+        "label": "pic.webp"
+      },
+      {
+        "key": "k4",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "after",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k1", "offset": 0 },
+      "head": { "block": "k1", "offset": 1 }
+    },
+    "format": {
+      "marks": [],
+      "block": {
+        "type": "embed",
+        "attrs": {
+          "target": "photos/Cat 1.PNG",
+          "heading": null,
+          "blockId": null,
+          "alias": "A cat|300"
+        }
+      }
+    },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k1", "offset": 0 },
+        "head": { "block": "k1", "offset": 1 }
+      },
+      "expect": {
+        "blocks": ["k1", "k2", "k3", "k4"],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 0 },
+          "head": { "block": "k1", "offset": 1 }
+        },
+        "format": {
+          "marks": [],
+          "block": {
+            "type": "embed",
+            "attrs": {
+              "target": "photos/Cat 1.PNG",
+              "heading": null,
+              "blockId": null,
+              "alias": "A cat|300"
+            }
+          }
+        },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "delete", "direction": "backward", "unit": "character" },
+      "expect": {
+        "blocks": ["k2", "k3", "k4"],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 0 },
+          "head": { "block": "k2", "offset": 1 }
+        },
+        "format": {
+          "marks": [],
+          "block": {
+            "type": "embed",
+            "attrs": { "target": "Plans", "heading": null, "blockId": null, "alias": null }
+          }
+        },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k4", "offset": 5 },
+        "head": { "block": "k4", "offset": 5 }
+      },
+      "expect": {
+        "blocks": ["k2", "k3", "k4"],
+        "selection": {
+          "anchor": { "block": "k4", "offset": 5 },
+          "head": { "block": "k4", "offset": 5 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "split" },
+      "expect": {
+        "blocks": [
+          "k2",
+          "k3",
+          "k4",
+          {
+            "key": "k5",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k5", "offset": 0 },
+          "head": { "block": "k5", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "type",
+      "text": "![[dog.jpg]]",
+      "expect": {
+        "blocks": [
+          "k2",
+          "k3",
+          "k4",
+          {
+            "key": "k6",
+            "type": "embed",
+            "attrs": { "target": "dog.jpg", "heading": null, "blockId": null, "alias": null },
+            "containers": [],
+            "lead": 0,
+            "kind": "atom",
+            "text": "￼",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "view": { "kind": "image", "src": "dog.jpg" },
+            "label": "dog.jpg"
+          },
+          "k5"
+        ],
+        "selection": {
+          "anchor": { "block": "k5", "offset": 0 },
+          "head": { "block": "k5", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": "embed"
+      }
+    }
+  ]
+}

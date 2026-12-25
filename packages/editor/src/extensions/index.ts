@@ -29,6 +29,7 @@ import {
   PlumeNotionKeys,
   PlumePageKey,
   PlumeRuleKeys,
+  PlumeSelectedBlockKeys,
   PlumeSimpleKeys,
   PlumeTableTab,
   toPlume,
@@ -193,6 +194,7 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
     PasteIntoLine,
     EscapeSelectsBlock,
     BlockSelect,
+    PlumeSelectedBlockKeys,
     DragFeedback,
     TableResize,
     SlashCommands.configure({

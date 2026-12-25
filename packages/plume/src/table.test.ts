@@ -88,5 +88,5 @@ test("a cell that holds blocks gets one paragraph of the text, line breaks kept"
     "hardBreak",
     "text",
   ]);
-  expect(rows(view)).toEqual([["onetwo", "b"]]);
+  expect(rows(view)).toEqual([["one\ntwo", "b"]]);
 });

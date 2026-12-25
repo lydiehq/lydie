@@ -17,8 +17,10 @@ written again in the same change. Do not edit them by hand.
 {
   "name": "a bullet list from '- ', Return to the next item, Return twice to leave it",
   "schema": "lydie", // "lydie": @lydie/markdown's schema and lydiePreset;
+  // "hosted": @lydie/markdown/hosted-schema's and lydiePreset;
   // "standard": standardSchema and standardPreset
-  "preset": {}, // the preset's options besides { mac: true }: { "tables": "grid" }
+  // the preset's options besides { mac: true }: "tables": "grid", and "fold": "editor" (hosted)
+  "preset": {},
   "doc": { "type": "doc", "content": [] }, // the document the session opens with
   "start": { "blocks": [], "selection": {}, "format": {}, "composing": null },
   "steps": [{ "do": "type", "text": "- one", "expect": {/* see below */} }],
@@ -57,6 +59,13 @@ it, apply what the engine answers to the native view, then compare.
   otherwise it sends `edit` with `applied: false`, `from` the selection's anchor and `to` its head.
 - `{ "do": "compose", "text": "# " }`: the same, each `edit` with `composing: true`, then
   `{ type: "compositionEnd" }`.
+- `{ "do": "replace", "from": p, "to": p, "text": "I'", "selection": { "anchor": p, "head": p } }`:
+  the platform replaces text by itself (an autocorrection). The view's own text changes between
+  the two points, its selection is then `selection` (offsets in the new text), and it sends
+  `{ type: "edit", from, to, text, applied: true, selection }`. A harness makes the native view do
+  just that and lets the adapter report it; an adapter that reads the change as another range
+  with the same result (the whole word) passes as well. The native selection must be `selection`
+  after the answer too.
 - `{ "do": "intent", "intent": { … } }`: send the intent as it is, with its ordinals turned into
   keys (`from`, `to`, `anchor`, `head`: points; an `event`'s `key`). The intents are the ones a
   view sends for that action: Return `split`, Shift-Return `lineBreak`, Backspace and Delete

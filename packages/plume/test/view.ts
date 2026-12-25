@@ -57,7 +57,14 @@ export class ReferenceView {
   }
 
   // Typing, autocorrect, deleting inside a line: the view changes its own text first.
-  type(text: string, from?: Point, to?: Point, composing = false): Update {
+  // `selection` is where its caret is then, when that is not the end of the text.
+  type(
+    text: string,
+    from?: Point,
+    to?: Point,
+    composing = false,
+    selection?: SelectionRange,
+  ): Update {
     const start = from ?? this.selection!.head;
     const end = to ?? start;
     const index = this.index(start.block);
@@ -77,6 +84,7 @@ export class ReferenceView {
       text,
       applied: true,
       composing,
+      ...(selection ? { selection } : {}),
     });
     this.carried = deleted;
     return update;

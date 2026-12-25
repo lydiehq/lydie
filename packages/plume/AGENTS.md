@@ -72,7 +72,8 @@ DOM), never TipTap. `@lydie/markdown` in tests and the demo only (Lydie's schema
   commands, input rules, plugins, paste. Options: `mac`; `tables: "object"` (default: a table is
   one object, cells change through `editCell`) or `"grid"` (cells are containers;
   `gridTables(preset)` does it to any preset, `CellSelection` is its selection); for a host that
-  runs the preset in its own editor, `fold: "editor"` and `blocks` (`SelectedBlocks`).
+  runs the preset in its own editor, `fold: "editor"` and `blocks` (`SelectedBlocks`; its
+  `siblings` is the web's block selection, which the preset's block keys then act on).
 - A `Preset`/`SessionConfig` may have `paste(state, clip)`, `parseHTML(html)` and
   `toHTML(slice)`. `@lydie/plume/html` (a separate entry, so a host with a DOM does not load it)
   has `htmlClipboard(schema)`, `readHTML`, `writeHTML`: clipboard HTML without a DOM, by node and

@@ -3,9 +3,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { parse, schema as lydieSchema } from "@lydie/markdown";
+import { hostedSchema } from "@lydie/markdown/hosted-schema";
 import { lydiePreset, standardPreset, standardSchema } from "@lydie/plume";
 import type { Preset } from "@lydie/plume";
-import { Schema } from "prosemirror-model";
+import type { Schema } from "prosemirror-model";
 import { EditorState, Plugin, TextSelection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 
@@ -19,13 +20,13 @@ import { plainViews } from "./views";
 // every adapter replays. Each runs through a Plume Session and through prosemirror-view with the
 // same preset; after every step both hold the same document, selection and toolbar state. A
 // script with a step prosemirror-view has no part in (the phone's cell sheet, blocks picked by
-// their handles, HTML, which the browser parses here) is left to the adapters. `differs` says
+// their handles, an autocorrection, HTML, which the browser parses here) is left to the adapters. `differs` says
 // why the two may not agree yet; such a script must still differ.
 type Json = Record<string, unknown>;
 type Recorded = {
   name: string;
-  schema: "standard" | "lydie";
-  preset: { tables?: "grid" };
+  schema: "standard" | "lydie" | "hosted";
+  preset: { tables?: "grid"; fold?: "editor" };
   differs?: string;
   doc: Json;
   start: { blocks: (Json | string)[] };
@@ -108,15 +109,6 @@ function stepsOf(script: Recorded): Step[] | null {
   return steps;
 }
 
-// The web editor's schema, whose cells hold any blocks (TipTap's), beside Markdown's one
-// paragraph.
-const blockCells = new Schema({
-  nodes: lydieSchema.spec.nodes
-    .update("tableCell", { ...lydieSchema.spec.nodes.get("tableCell"), content: "block+" })
-    .update("tableHeader", { ...lydieSchema.spec.nodes.get("tableHeader"), content: "block+" }),
-  marks: lydieSchema.spec.marks,
-});
-
 // The schemas each recording runs on: its own, and for grid tables also the web editor's.
 function schemasOf(script: Recorded): { name: string; schema: Schema; preset: Preset }[] {
   const options = { mac: true, ...script.preset };
@@ -125,14 +117,18 @@ function schemasOf(script: Recorded): { name: string; schema: Schema; preset: Pr
       { name: "standard", schema: standardSchema, preset: standardPreset(standardSchema, options) },
     ];
   }
+  if (script.schema === "hosted") {
+    const preset = lydiePreset(hostedSchema, options);
+    return [{ name: "hosted", schema: hostedSchema, preset }];
+  }
   const runs: { name: string; schema: Schema; preset: Preset }[] = [
     { name: "lydie", schema: lydieSchema, preset: lydiePreset(lydieSchema, options) },
   ];
   if (script.preset.tables === "grid") {
     runs.push({
       name: "lydie, blocks in a cell",
-      schema: blockCells,
-      preset: lydiePreset(blockCells, options),
+      schema: hostedSchema,
+      preset: lydiePreset(hostedSchema, { ...options, fold: "editor" }),
     });
   }
   return runs;
@@ -173,10 +169,14 @@ for (const script of RECORDED) {
 }
 
 // Which recordings only adapters replay, so a change in that list is seen.
-test("the recordings left to the adapters are the ones with a cell sheet, handles or HTML", () => {
-  expect(LEFT_TO_ADAPTERS.sort()).toEqual([
+test("the recordings left to the adapters: a cell sheet, handles, HTML, the platform's own edits", () => {
+  expect([...new Set(LEFT_TO_ADAPTERS)].sort()).toEqual([
     "HTML pasted: a Google Docs line into a paragraph, a list after it",
+    "HTML pasted: an image inside a paragraph splits it",
     "a table as one object, a cell edited through editCell",
+    "a table as one object: a cell of two paragraphs edited, one with an image refused",
+    "a word corrected after the caret leaves the caret before it",
+    "an autocorrection in the middle of a word leaves the caret where the view put it",
     "blocks selected by their handles, and typing over them",
   ]);
 });

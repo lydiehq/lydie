@@ -1,5 +1,5 @@
 import type { Node as PMNode, ResolvedPos } from "prosemirror-model";
-import { Selection, TextSelection } from "prosemirror-state";
+import { NodeSelection, Selection, TextSelection } from "prosemirror-state";
 import type { Command, EditorState } from "prosemirror-state";
 import type { Mappable } from "prosemirror-transform";
 
@@ -57,7 +57,7 @@ export class BlockSelection extends Selection {
   // both are in one, the container when they are in different ones. A list item's first line
   // stands for the item, as its handle does.
   static around(doc: PMNode, a: number, b: number): BlockSelection | null {
-    let range = blocksBetween(doc, Math.min(a, b), Math.max(a, b));
+    let range = blocksBetween(doc, a, b);
     for (;;) {
       if (!range || doc.nodeAt(range.from)!.nodeSize !== range.to - range.from) break;
       const $block = doc.resolve(range.from);
@@ -84,9 +84,10 @@ function liftable($pos: ResolvedPos, depth: number) {
   return Boolean(self && LISTS.has(self.type.name) && !LISTS.has(parent.type.name));
 }
 
-function blocksBetween(doc: PMNode, a: number, b: number): Range | null {
-  const $from = doc.resolve(a);
-  const $to = doc.resolve(b);
+// The sibling blocks that cover the document from `a` to `b`.
+export function blocksBetween(doc: PMNode, a: number, b: number): Range | null {
+  const $from = doc.resolve(Math.min(a, b));
+  const $to = doc.resolve(Math.max(a, b));
   const range = $from.blockRange($to);
   if (!range) return null;
   let { depth } = range;
@@ -138,85 +139,110 @@ export const selectBlock: Command = (state, dispatch) => {
   return true;
 };
 
-// Shift-ArrowUp/Down (the web's `extendBlocks`): the head moves one block on, growing the
-// selection or, on the anchor's other side, shrinking it. Past the first or last block of a list
-// or another container, the container itself becomes the selected block and the head moves on
-// from there.
-export const extendBlocks =
-  (direction: "up" | "down"): Command =>
-  (state, dispatch) => {
-    const blocks = isBlocks(state);
-    if (!blocks) return false;
-    const { doc } = state;
-    const down = direction === "down";
-    let anchor = blockAt(doc, blocks.anchorBlock);
-    let head = blockAt(doc, blocks.headBlock);
-    for (;;) {
-      const $edge = doc.resolve(down ? head.to : head.from);
-      const next = down ? $edge.nodeAfter : $edge.nodeBefore;
-      if (next) {
-        const shrinking = down ? head.from < anchor.from : head.to > anchor.to;
-        const selection = shrinking
-          ? down
-            ? selectRange(doc, { from: head.to, to: anchor.to }, true)
-            : selectRange(doc, { from: anchor.from, to: head.from }, false)
-          : down
-            ? selectRange(doc, { from: anchor.from, to: head.to + next.nodeSize }, false)
-            : selectRange(doc, { from: head.from - next.nodeSize, to: anchor.to }, true);
-        dispatch?.(state.tr.setSelection(selection));
-        return true;
-      }
-      const outer = lifted(doc, head);
-      if (!outer) return true;
-      anchor = head = outer;
-    }
-  };
-
-// ArrowUp/Down with blocks selected (the web's `moveBlocks`): the block beside the head alone,
-// out of containers at their edges.
-export const moveBlockSelection =
-  (direction: "up" | "down"): Command =>
-  (state, dispatch) => {
-    const blocks = isBlocks(state);
-    if (!blocks) return false;
-    const { doc } = state;
-    const down = direction === "down";
-    let head = blockAt(doc, blocks.headBlock);
-    for (;;) {
-      const $edge = doc.resolve(down ? head.to : head.from);
-      const next = down ? $edge.nodeAfter : $edge.nodeBefore;
-      if (next) {
-        const range = down
-          ? { from: head.to, to: head.to + next.nodeSize }
-          : { from: head.from - next.nodeSize, to: head.from };
-        dispatch?.(state.tr.setSelection(selectRange(doc, range, false)));
-        return true;
-      }
-      const outer = lifted(doc, head);
-      if (!outer) {
-        dispatch?.(state.tr.setSelection(selectRange(doc, head, false)));
-        return true;
-      }
-      head = outer;
-    }
-  };
-
-// Return with blocks selected: the caret at the end of the anchor block.
-export const enterBlocks: Command = (state, dispatch) => {
-  const blocks = isBlocks(state);
-  if (!blocks) return false;
-  const end = blocks.anchorBlock + state.doc.nodeAt(blocks.anchorBlock)!.nodeSize;
-  const caret = Selection.findFrom(state.doc.resolve(end), -1, true);
-  if (caret) dispatch?.(state.tr.setSelection(caret));
-  return true;
+// A selection of sibling blocks the arrows grow and move: Plume's own, or a host's
+// (`SelectedBlocks.siblings`).
+export type SiblingBlocks = {
+  // The positions before the anchor block and before the head block; null for other selections.
+  ends(state: EditorState): { anchor: number; head: number } | null;
+  // The blocks from `from` to `to`, the anchor at the end when `backward`.
+  select(doc: PMNode, from: number, to: number, backward: boolean): Selection;
 };
 
-// Backspace and Delete with blocks selected: the blocks go (a container left empty with them).
-export const deleteBlocks: Command = (state, dispatch) => {
-  if (!isBlocks(state)) return false;
-  dispatch?.(state.tr.deleteSelection());
-  return true;
+const ownSiblings: SiblingBlocks = {
+  ends: (state) => {
+    const blocks = isBlocks(state);
+    return blocks && { anchor: blocks.anchorBlock, head: blocks.headBlock };
+  },
+  select: (doc, from, to, backward) => selectRange(doc, { from, to }, backward),
 };
+
+// The keys on selected blocks.
+export function blockKeys(blocks: SiblingBlocks = ownSiblings) {
+  // Shift-ArrowUp/Down: the head moves one block on, growing the selection or, on the anchor's
+  // other side, shrinking it. Past the first or last block of a list or another container, the
+  // container itself becomes the selected block and the head moves on from there.
+  const extend =
+    (direction: "up" | "down"): Command =>
+    (state, dispatch) => {
+      const { doc, selection } = state;
+      let ends = blocks.ends(state);
+      if (!ends && selection instanceof NodeSelection) {
+        // A block selected as a node (the web's Escape) starts a selection of blocks; an image or
+        // another object does not.
+        const { node, from } = selection;
+        if (node.isBlock && !node.isAtom) ends = { anchor: from, head: from };
+      }
+      if (!ends) return false;
+      const down = direction === "down";
+      let anchor = blockAt(doc, ends.anchor);
+      let head = blockAt(doc, ends.head);
+      for (;;) {
+        const $edge = doc.resolve(down ? head.to : head.from);
+        const next = down ? $edge.nodeAfter : $edge.nodeBefore;
+        if (next) {
+          const shrinking = down ? head.from < anchor.from : head.to > anchor.to;
+          const range = shrinking
+            ? down
+              ? { from: head.to, to: anchor.to }
+              : { from: anchor.from, to: head.from }
+            : down
+              ? { from: anchor.from, to: head.to + next.nodeSize }
+              : { from: head.from - next.nodeSize, to: anchor.to };
+          const made = blocks.select(doc, range.from, range.to, shrinking === down);
+          dispatch?.(state.tr.setSelection(made).scrollIntoView());
+          return true;
+        }
+        const outer = lifted(doc, head);
+        if (!outer) return true;
+        anchor = head = outer;
+      }
+    };
+
+  // ArrowUp/Down: the block beside the head alone, out of containers at their edges.
+  const move =
+    (direction: "up" | "down"): Command =>
+    (state, dispatch) => {
+      const ends = blocks.ends(state);
+      if (!ends) return false;
+      const { doc } = state;
+      const down = direction === "down";
+      let head = blockAt(doc, ends.head);
+      for (;;) {
+        const $edge = doc.resolve(down ? head.to : head.from);
+        const next = down ? $edge.nodeAfter : $edge.nodeBefore;
+        const outer = next ? null : lifted(doc, head);
+        if (outer) {
+          head = outer;
+          continue;
+        }
+        const from = !next ? head.from : down ? head.to : head.from - next.nodeSize;
+        const to = from + (next ?? doc.nodeAt(from)!).nodeSize;
+        dispatch?.(state.tr.setSelection(blocks.select(doc, from, to, false)).scrollIntoView());
+        return true;
+      }
+    };
+
+  // Return: the caret at the end of the anchor block's text. Never a new line in place of the
+  // blocks.
+  const enter: Command = (state, dispatch) => {
+    const ends = blocks.ends(state);
+    if (!ends) return false;
+    const { from, to } = blockAt(state.doc, ends.anchor);
+    const caret = Selection.findFrom(state.doc.resolve(to), -1, true);
+    if (caret && caret.from > from) dispatch?.(state.tr.setSelection(caret).scrollIntoView());
+    return true;
+  };
+
+  // Backspace and Delete: the blocks go, and a list all of whose items went.
+  const remove: Command = (state, dispatch) => {
+    if (!blocks.ends(state)) return false;
+    const { from, to } = state.selection;
+    dispatch?.(state.tr.deleteRange(from, to).scrollIntoView());
+    return true;
+  };
+
+  return { extend, move, enter, remove };
+}
 
 // Typing with blocks selected replaces them with a line of the text.
 export function typeOverBlocks(state: EditorState, text: string) {

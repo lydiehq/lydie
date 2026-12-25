@@ -61,6 +61,22 @@ const blocks = (target: Editor) => (target.getJSON() as JSONContent).content ?? 
 // Plume's preset as it reaches this editor: each case is a key, rule or paste that must get past
 // TipTap's own handlers. The rules themselves are tested in @lydie/plume.
 describe("the preset inside TipTap", () => {
+  it("leaves a link behind on Return, whose mark this schema makes inclusive", () => {
+    const link = { type: "link", attrs: { href: "https://a.co" } };
+    const target = createEditor(doc(p({ type: "text", text: "li", marks: [link] })));
+    press(target, "Enter");
+    type(target, "y");
+    expect(blocks(target)[1]).toEqual(p(text("y")));
+  });
+
+  it("goes on typing after an image made from Markdown, not over it", () => {
+    const target = createEditor();
+    type(target, "![Pic](https://a.co/i.png)");
+    type(target, "next");
+    expect(blocks(target).map((block) => block.type)).toContain("image");
+    expect(target.state.doc.textContent).toBe("next");
+  });
+
   it("takes only the rule back on Mod-z right after it, leaving what was typed", () => {
     const target = createEditor();
     type(target, "# ");

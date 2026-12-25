@@ -7,6 +7,7 @@ import { findWrapping } from "prosemirror-transform";
 
 import { markRule, textblockTypeRule, wrappingRule } from "../input-rules";
 import type { InputRule } from "../input-rules";
+import { caretAfterBlock } from "../preset";
 import { newFold } from "./toggles";
 import type { FoldForm } from "./toggles";
 
@@ -217,7 +218,9 @@ export function lydieInputRules(schema: Schema, form?: FoldForm): InputRule[] {
       handler(state, match, _start, end) {
         const [, whole, alt, src, title] = match;
         const attrs = { src, alt, title: title ?? null };
-        return state.tr.replaceWith(end - whole!.length, end, image.create(attrs));
+        const tr = state.tr.replaceWith(end - whole!.length, end, image.create(attrs));
+        // TipTap leaves an image that is a block selected, and the next letter replaces it.
+        return image.isInline ? tr : caretAfterBlock(tr);
       },
     });
   }

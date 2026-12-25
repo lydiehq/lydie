@@ -3,10 +3,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { parse, schema } from "@lydie/markdown";
+import { hostedSchema } from "@lydie/markdown/hosted-schema";
 import { lydiePreset } from "@lydie/plume";
 import type { Update } from "@lydie/plume";
 import { prosemirrorToYXmlFragment } from "@tiptap/y-tiptap";
-import { Schema } from "prosemirror-model";
 import type { Node as PMNode } from "prosemirror-model";
 import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
@@ -435,20 +435,7 @@ describe("content the schema has no place for", () => {
   });
 });
 
-// The web editor's schema where it differs from Markdown's: an image is a block, and a cell holds
-// any blocks. An engine for hosted pages needs this shape, or every page with an image is
-// read-only.
-const { nodes } = schema.spec;
-const cell = (name: string) => ({ ...nodes.get(name), content: "block+" });
-const webSchema = new Schema({
-  nodes: nodes
-    .update("image", { ...nodes.get("image"), group: "block", inline: false })
-    .update("tableCell", cell("tableCell"))
-    .update("tableHeader", cell("tableHeader")),
-  marks: schema.spec.marks,
-});
-
-test("a page as the web editor writes it is edited with the web's schema, and only read with Markdown's", () => {
+test("a page as the web editor writes it is edited with the hosted schema, and only read with Markdown's", () => {
   const app = markdown("before\n\n| A |\n| --- |\n| c |\n");
   const fragment = app.getXmlFragment("default");
   fragment.insert(1, [element("image", { src: "https://a.co/i.png" })]);
@@ -457,8 +444,8 @@ test("a page as the web editor writes it is edited with the web's schema, and on
   last.insert(1, [element("paragraph", {}, new Y.XmlText("second"))]);
   expect(open(app).opened.editable).toBe(false);
 
-  const using = lydiePreset(webSchema, { mac: true, tables: "grid", fold: "editor" });
-  const engine = new Embedder(createCollabHost({ schema: webSchema, preset: using }), app);
+  const using = lydiePreset(hostedSchema, { mac: true, tables: "grid", fold: "editor" });
+  const engine = new Embedder(createCollabHost({ schema: hostedSchema, preset: using }), app);
   expect(engine.opened.reason).toBeNull();
   caretIn(engine, "second", 6);
   engine.view.type("!");

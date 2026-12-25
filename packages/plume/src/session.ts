@@ -515,7 +515,7 @@ export class Session {
       }
     }
     const ruled = text && !intent.composing ? this.inputRules() : false;
-    this.plain = !ruled && !intent.selection && !this.stale.size;
+    this.plain = inside && !ruled && !intent.selection && !this.stale.size;
     return true;
   }
 

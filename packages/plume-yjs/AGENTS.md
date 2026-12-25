@@ -72,9 +72,23 @@ mac?, editable?, focused? (false) }` → `{ id, ...snapshot, ...output }`.
   awareness update that says this person left.
 - `changes(id)` is null for these pages: the server makes their Markdown.
 
-The schema must be the web editor's shape: Markdown's schema with `image` as a block and
-`block+` in table cells (`webSchema` in `src/host.test.ts`), and the preset `fold: "editor"`.
-With Markdown's own, a page with an image opens read-only.
+A hosted page's document has the web editor's schema, a folder page's Markdown's; with the wrong
+one, a page with an image opens read-only. An app with both kinds makes a host for each:
+
+```ts
+import { schema } from "@lydie/markdown";
+import { hostedSchema } from "@lydie/markdown/hosted-schema";
+
+const own = (schema: Schema, options: LydiePresetOptions) => ({
+  schema,
+  preset: {
+    ...lydiePreset(schema, { tables: "grid", mac: true, ...options }),
+    ...htmlClipboard(schema),
+  },
+});
+const folder = createHost(own(schema, {})); // `open`; folds are "+" and "-"
+const hosted = createCollabHost(own(hostedSchema, { fold: "editor" })); // `openYjs`
+```
 
 ### Required globals
 

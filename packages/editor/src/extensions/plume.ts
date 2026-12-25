@@ -9,7 +9,7 @@ import type { EditorState } from "@tiptap/pm/state";
 import { CellSelection } from "@tiptap/pm/tables";
 import type { EditorView } from "@tiptap/pm/view";
 
-import { BlockSelection } from "./block-selection";
+import { blockNode, BlockSelection } from "./block-selection";
 import { wholeTable } from "./table-tools";
 import type { WikiLinkAttrs } from "./wiki-link";
 import { linkContent } from "./wiki-link-suggestion";
@@ -34,6 +34,13 @@ const editorBlocks: SelectedBlocks = {
   },
   // Escape selects the block as a node, which typing goes into the end of (EscapeSelectsBlock).
   selectOne: (doc, pos) => NodeSelection.create(doc, pos),
+  siblings: {
+    ends: ({ selection }) =>
+      selection instanceof BlockSelection
+        ? { anchor: selection.anchorBlock.from, head: selection.headBlock.from }
+        : null,
+    select: (doc, from, to, backward) => BlockSelection.create(doc, from, to, backward),
+  },
 };
 
 const lastCell = (table: ProseMirrorNode) => table.lastChild!.lastChild!;
@@ -304,6 +311,36 @@ export const PlumeTableTab = Extension.create({
             if (keyNames(event, mac)[0] !== "Tab" || !wholeTable(view.state.selection))
               return false;
             return plumeHandles(view, event);
+          },
+        },
+      }),
+    ];
+  },
+});
+
+const ON_BLOCKS = new Set(["ArrowUp", "ArrowDown", "Enter", "Backspace", "Delete"]);
+const EXTENDS_BLOCKS = new Set(["Shift-ArrowUp", "Shift-ArrowDown"]);
+
+// Selected blocks' keys, above the menus' and every list, table and Notion binding of the same
+// keys: those act on text.
+export const PlumeSelectedBlockKeys = Extension.create({
+  name: "plumeSelectedBlockKeys",
+  priority: 120,
+
+  addProseMirrorPlugins() {
+    const mac = isMacOS();
+    return [
+      new Plugin({
+        key: new PluginKey("plumeSelectedBlockKeys"),
+        props: {
+          handleKeyDown(view, event) {
+            const name = keyNames(event, mac)[0] ?? "";
+            const { selection } = view.state;
+            const blocks = selection instanceof BlockSelection;
+            const takes =
+              (blocks && ON_BLOCKS.has(name)) ||
+              ((blocks || blockNode(selection)) && EXTENDS_BLOCKS.has(name));
+            return takes && plumeHandles(view, event);
           },
         },
       }),

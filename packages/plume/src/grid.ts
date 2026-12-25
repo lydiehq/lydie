@@ -371,7 +371,7 @@ function rowAtEnd(state: EditorState, $cell: ResolvedPos): Transaction | null {
   return state.tr.insert(end, last.type.create(null, cells));
 }
 
-function everyChild(node: PMNode, test: (child: PMNode) => boolean) {
+export function everyChild(node: PMNode, test: (child: PMNode) => boolean) {
   let all = true;
   node.forEach((child) => (all &&= test(child)));
   return all;

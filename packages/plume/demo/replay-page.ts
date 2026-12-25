@@ -103,6 +103,18 @@ export function installReplay(editor: HTMLElement) {
       if (step.do === "intent") {
         view!.send(toKeys(step.intent) as Parameters<DomView["send"]>[0]);
         view!.reveal();
+      } else if (step.do === "replace") {
+        const { from, to, text, selection } = toKeys(step) as typeof step;
+        const start = view!.domAt(from)!;
+        const end = view!.domAt(to)!;
+        (start.node as Text).replaceData(start.offset, end.offset - start.offset, text);
+        const caret = view!.domAt(selection.head)!;
+        document.getSelection()!.collapse(caret.node, caret.offset);
+        const event = { inputType: "insertReplacementText", bubbles: true };
+        editor.dispatchEvent(new InputEvent("input", event));
+        const now = document.getSelection()!;
+        const left = view!.pointAt(now.focusNode, now.focusOffset);
+        if (left?.offset !== selection.head.offset) throw new Error("the caret moved");
       } else if (step.do === "remote") {
         const tr = session!.state.tr;
         for (const json of step.steps) tr.step(Step.fromJSON(session!.state.schema, json));

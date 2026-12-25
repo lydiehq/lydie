@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./columns": "./src/columns.ts",
+    "./hosted-schema": "./src/hosted-schema.ts",
     "./image-size": "./src/image-size.ts",
     "./table-widths": "./src/table-widths.ts"
   },

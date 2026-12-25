@@ -95,6 +95,13 @@ text's marks. Across blocks, or with blocks or cells selected, the view sends `e
 Update's `ruled` names it: the next Backspace (`delete` backward) takes the rule back and leaves
 what was typed.
 
+After an edit the view applied itself, its own selection is the truth. The engine takes the caret
+to be at the end of the inserted text; where it is not (an autocorrection "im" → "I'm" that
+narrows to "i" → "I'" with the caret after the "m", a word corrected away from the caret), the
+`edit` must say where it is in `selection`, or the engine's caret and the next typed letter land
+mid-word. In turn the adapter moves its caret from the answer only when the engine changed
+text (`patches` or `reset`): with none, the native selection stays as it is.
+
 **Keys an adapter sends.** Native caret movement stays the default; these go to the engine as
 `key` intents, and when the answer is `handled: false` the view moves natively:
 
@@ -118,6 +125,11 @@ what was typed.
 sends `select` with `blocks: true`); with `cells: true`, the cells of a grid in the rectangle
 from the anchor's cell to the head's (anchor at the start of its cell, head at the end of its). A text selection from outside a grid table into one of its cells comes back widened
 over the whole table.
+
+**Images.** An image, and an embed of an image file (`![[cat.png]]`; `isImageTarget`), has the
+view `{ kind: "image", src, alt? }`. `src` is as the page has it, so the adapter finds the file a
+name stands for. `alt` leaves out a width or alignment written after it (`A cat|right|300`),
+which are still in the block's `attrs` (`alt`, an embed's `alias`).
 
 **Folds.** A folded container shows its first `shownWhenFolded` children and then one atom block
 of type `"fold"`, a button whose tap is the `event` intent `"unfold"`. A foldable container's

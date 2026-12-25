@@ -21,32 +21,30 @@ import { Fragment } from "prosemirror-model";
 import type { Attrs, MarkType, Node as PMNode, NodeType, Schema } from "prosemirror-model";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
 import { NodeSelection, Selection, TextSelection } from "prosemirror-state";
-import type { Command, EditorState } from "prosemirror-state";
+import type { Command, EditorState, Transaction } from "prosemirror-state";
 
-import {
-  deleteBlocks,
-  enterBlocks,
-  extendBlocks,
-  moveBlockSelection,
-  selectBlock,
-} from "./block-selection";
+import { blockKeys, selectBlock } from "./block-selection";
 import { orAfterClearing } from "./clear-nodes";
 import type { BlockDefinition } from "./define";
-import { gridTables } from "./grid";
+import { everyChild, gridTables } from "./grid";
 import { markRule, textblockTypeRule, wrappingRule } from "./input-rules";
 import type { InputRule } from "./input-rules";
 import type { CommandFactory, Preset } from "./session";
 
 const never: Command = () => false;
 
+const onBlocks = blockKeys();
+
 // TipTap's keepMarks on Return: the new line types with the marks the caret had, but a link's
-// (its `keepOnSplit: false`; links are the marks that are not inclusive).
+// (its `keepOnSplit: false`), which the web's schema makes inclusive and Markdown's does not.
 function keepingMarks(command: Command): Command {
   return (state, dispatch, view) => {
     const { storedMarks, selection } = state;
     const marks = storedMarks ?? (selection.$to.parentOffset ? selection.$from.marks() : null);
     if (!marks || !dispatch) return command(state, dispatch, view);
-    const kept = marks.filter((mark) => mark.type.spec.inclusive !== false);
+    const kept = marks.filter(
+      (mark) => mark.type.name !== "link" && mark.type.spec.inclusive !== false,
+    );
     return command(state, (tr) => dispatch(tr.ensureMarks(kept)), view);
   };
 }
@@ -123,7 +121,7 @@ export function standardPreset(schema: Schema, options: PresetOptions = {}): Pre
         const rows: string[][] = [];
         node.forEach((row) => {
           const cells: string[] = [];
-          row.forEach((cell) => cells.push(cell.textContent));
+          row.forEach((cell) => cells.push(cellText(cell)));
           rows.push(cells);
         });
         return {
@@ -132,14 +130,17 @@ export function standardPreset(schema: Schema, options: PresetOptions = {}): Pre
           props: { rows },
           fallback: {
             kind: "text",
-            text: rows.map((row) => row.join(" | ")).join("\n"),
+            text: rows
+              .map((row) => row.map((text) => text.replaceAll("\n", " ")).join(" | "))
+              .join("\n"),
             style: "mono",
           },
         };
       },
       label: () => "Table",
       // A cell edited on its own (the phone's cell sheet): its content becomes `text`, plain, in
-      // one transaction. The table stays an object, so this is how its cells change.
+      // one transaction. The table stays an object, so this is how its cells change. Refused for
+      // a cell that holds more than paragraphs (an image, a list): text would replace them.
       on: { editCell: ({ node, pos, payload }) => editCell(node, pos, payload) },
     },
   };
@@ -226,20 +227,7 @@ export function standardPreset(schema: Schema, options: PresetOptions = {}): Pre
       selection instanceof NodeSelection
         ? state.tr.insert(selection.$to.pos, rule)
         : state.tr.replaceSelectionWith(rule);
-    // Right after what went in, as TipTap's insertContent leaves the selection.
-    let end = tr.doc.content.size;
-    tr.steps[tr.steps.length - 1]!.getMap().forEach((_from, _to, _newFrom, newTo) => (end = newTo));
-    const { $to } = Selection.near(tr.doc.resolve(end), -1);
-    const after = $to.nodeAfter;
-    if (after?.isTextblock) tr.setSelection(TextSelection.create(tr.doc, $to.pos + 1));
-    else if (after?.isBlock) tr.setSelection(NodeSelection.create(tr.doc, $to.pos));
-    else if (after) tr.setSelection(TextSelection.create(tr.doc, $to.pos));
-    else {
-      const end = $to.end();
-      const line = $to.parent.type.contentMatch.defaultType?.create();
-      if (line) tr.insert(end, line).setSelection(TextSelection.create(tr.doc, end + 1));
-    }
-    dispatch(tr);
+    dispatch(caretAfterBlock(tr));
     return true;
   };
 
@@ -338,12 +326,12 @@ export function standardPreset(schema: Schema, options: PresetOptions = {}): Pre
 
   const keymap: Record<string, Command> = {
     Escape: selectBlock,
-    "Shift-ArrowUp": extendBlocks("up"),
-    "Shift-ArrowDown": extendBlocks("down"),
-    ArrowUp: moveBlockSelection("up"),
-    ArrowDown: moveBlockSelection("down"),
+    "Shift-ArrowUp": onBlocks.extend("up"),
+    "Shift-ArrowDown": onBlocks.extend("down"),
+    ArrowUp: onBlocks.move("up"),
+    ArrowDown: onBlocks.move("down"),
     Enter: first(
-      enterBlocks,
+      onBlocks.enter,
       newlineInCode,
       n.listItem && keepingMarks(splitListItem(n.listItem)),
       n.taskItem && keepingMarks(splitListItem(n.taskItem, { checked: false })),
@@ -353,8 +341,14 @@ export function standardPreset(schema: Schema, options: PresetOptions = {}): Pre
     ),
     // TipTap's hard break leaves a code block first.
     "Shift-Enter": first(exitCode, lineBreak),
-    Backspace: first(deleteBlocks, deleteSelection, joinBackward, selectNodeBackward),
-    Delete: first(deleteBlocks, deleteSelection, deleteCurrentNode, joinForward, selectNodeForward),
+    Backspace: first(onBlocks.remove, deleteSelection, joinBackward, selectNodeBackward),
+    Delete: first(
+      onBlocks.remove,
+      deleteSelection,
+      deleteCurrentNode,
+      joinForward,
+      selectNodeForward,
+    ),
     Tab: sink,
     "Shift-Tab": raise,
     "Mod-b": mark("bold"),
@@ -465,6 +459,21 @@ function inOneTextblock(state: EditorState) {
   );
 }
 
+// The caret after the block the last step put in, in the block that follows or in a new line.
+export function caretAfterBlock(tr: Transaction): Transaction {
+  // Right after what went in, as TipTap's insertContent leaves the selection.
+  let end = tr.doc.content.size;
+  tr.steps[tr.steps.length - 1]!.getMap().forEach((_from, _to, _newFrom, newTo) => (end = newTo));
+  const { $to } = Selection.near(tr.doc.resolve(end), -1);
+  const after = $to.nodeAfter;
+  if ($to.parent.isTextblock) return tr.setSelection(TextSelection.create(tr.doc, $to.pos));
+  if (after?.isTextblock) return tr.setSelection(TextSelection.create(tr.doc, $to.pos + 1));
+  if (after) return tr.setSelection(NodeSelection.create(tr.doc, $to.pos));
+  const line = $to.parent.type.contentMatch.defaultType?.create();
+  if (!line) return tr;
+  return tr.insert($to.pos, line).setSelection(TextSelection.create(tr.doc, $to.pos + 1));
+}
+
 // prosemirror-commands' `markApplies`, as `toggleMark` calls it.
 function markApplies(state: EditorState, type: MarkType): boolean | null {
   const { selection } = state;
@@ -491,9 +500,16 @@ function blockTypeApplies(state: EditorState, type: NodeType, attrs?: Attrs): bo
   return $from.node($from.depth - 1).canReplaceWith(index, index + 1, type);
 }
 
+// A cell's text as `editCell` takes it back: a line for each paragraph and line break.
+function cellText(cell: PMNode): string {
+  return cell.textBetween(0, cell.content.size, "\n", (leaf) =>
+    leaf.type.name === "hardBreak" ? "\n" : "",
+  );
+}
+
 // The cell at `row` and `column` of the table at `pos`, holding `text` as its content allows:
-// inline content directly, or one textblock (a paragraph) holding it. Line breaks become hard
-// breaks where the schema has them.
+// inline content or one paragraph, with hard breaks between lines, or a paragraph a line where
+// the cell had several.
 function editCell(table: PMNode, pos: number, payload: unknown): Command {
   return (state, dispatch) => {
     const { row, column, text } = (payload ?? {}) as {
@@ -511,21 +527,22 @@ function editCell(table: PMNode, pos: number, payload: unknown): Command {
     at += 1;
     for (let index = 0; index < (column as number); index++) at += line.child(index).nodeSize;
     const { schema } = state;
+    const lines = text.replace(/\r\n?/g, "\n").split("\n");
     const inline: PMNode[] = [];
-    text
-      .replace(/\r\n?/g, "\n")
-      .split("\n")
-      .forEach((part, index) => {
-        if (index > 0) inline.push(schema.nodes.hardBreak?.create() ?? schema.text(" "));
-        if (part) inline.push(schema.text(part));
-      });
+    lines.forEach((part, index) => {
+      if (index > 0) inline.push(schema.nodes.hardBreak?.create() ?? schema.text(" "));
+      if (part) inline.push(schema.text(part));
+    });
     let content: Fragment;
     if (cell.type.inlineContent) {
       content = Fragment.from(inline);
     } else {
       const block = cell.type.contentMatch.defaultType;
-      if (!block?.isTextblock) return false;
-      content = Fragment.from(block.create(null, inline));
+      if (!block?.isTextblock || !everyChild(cell, (child) => child.type === block)) return false;
+      content =
+        cell.childCount > 1
+          ? Fragment.from(lines.map((line) => block.create(null, line ? schema.text(line) : null)))
+          : Fragment.from(block.create(null, inline));
     }
     if (!cell.type.validContent(content)) return false;
     dispatch?.(state.tr.replaceWith(at + 1, at + cell.nodeSize - 1, content));

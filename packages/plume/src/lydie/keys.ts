@@ -15,6 +15,7 @@ import { NodeSelection, Selection, TextSelection } from "prosemirror-state";
 import type { Command, EditorState, Transaction } from "prosemirror-state";
 import { joinPoint, liftTarget, Mapping } from "prosemirror-transform";
 
+import type { SiblingBlocks } from "../block-selection";
 import { stateAfter } from "../hypothetical";
 import { request } from "../requests";
 import { hiddenIn } from "./plugins";
@@ -368,6 +369,9 @@ export type SelectedBlocks = {
   // What Escape makes of the top-level block at `pos`, when the host's Escape is not a block
   // selection (the web selects the node).
   selectOne?(doc: PMNode, pos: number): Selection;
+  // The host's selection of sibling blocks, which Shift-Arrow, the arrows, Return, Backspace and
+  // Delete act on. Not a lone table selected by its cells, whose keys are the table's.
+  siblings?: SiblingBlocks;
 };
 
 // Tab and Shift-Tab on selected blocks: list items nest or lift, and the blocks stay selected;

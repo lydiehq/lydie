@@ -4,15 +4,10 @@ import { liftListItem } from "prosemirror-schema-list";
 import { TextSelection } from "prosemirror-state";
 import type { Command, EditorState } from "prosemirror-state";
 
-import {
-  blockSelection,
-  deleteBlocks,
-  enterBlocks,
-  moveBlockSelection,
-  selectBlock,
-} from "./block-selection";
+import { blockKeys, blockSelection, selectBlock } from "./block-selection";
 import { gridTables } from "./grid";
 import { lineBelow, unusedLineBelow } from "./lydie/caret-below";
+import { imageText, isImageTarget } from "./lydie/images";
 import {
   activateBlock,
   arrowPastFolds,
@@ -62,6 +57,7 @@ import type { TurnIntoType } from "./lydie/turn-into";
 import { standardPreset } from "./preset";
 import type { PresetOptions } from "./preset";
 import type { CommandFactory, Preset } from "./session";
+import type { ViewNode } from "./types";
 
 const FILLS = { note: "info", tip: "success", warning: "warning", danger: "danger" } as const;
 
@@ -69,6 +65,13 @@ const FILLS = { note: "info", tip: "success", warning: "warning", danger: "dange
 const MAX_COLUMNS = 5;
 
 const never: Command = () => false;
+
+// `src` as the page has it: the adapter finds the file an embed names.
+const imageView = (src: string, alt: string): ViewNode => ({
+  kind: "image",
+  src,
+  ...(alt ? { alt } : {}),
+});
 
 const first = (...commands: (Command | false | null | undefined)[]) =>
   chainCommands(...commands.filter((entry): entry is Command => !!entry));
@@ -108,6 +111,7 @@ export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): P
   const { fold: form } = options;
   // A host's block selection first, then Plume's own.
   const blocks = options.blocks ? eitherBlocks(options.blocks, blockSelection) : blockSelection;
+  const onBlocks = blockKeys(options.blocks?.siblings);
   const preset = standardPreset(schema, { ...options, tables: "object" });
   const n = schema.nodes;
   const standardKeys = preset.keymap ?? {};
@@ -284,9 +288,9 @@ export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): P
 
   const keymap: Record<string, Command> = {
     ...standardKeys,
-    Enter: first(enterBlocks, command(toggleEnter), codeBlockExit, standardKeys.Enter),
+    Enter: first(onBlocks.enter, command(toggleEnter), codeBlockExit, standardKeys.Enter),
     Backspace: first(
-      deleteBlocks,
+      onBlocks.remove,
       command(toggleBackspace),
       command(backspaceAfterCallout),
       codeBlockBackspace,
@@ -296,7 +300,7 @@ export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): P
       standardKeys.Backspace,
     ),
     Delete: first(
-      deleteBlocks,
+      onBlocks.remove,
       command(deleteAtCalloutEdge),
       hoistBranchingList(schema),
       listDelete(schema),
@@ -305,12 +309,14 @@ export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): P
     Tab: first(tabOnBlocks(blocks, false), toggleIndent, indent),
     "Shift-Tab": first(tabOnBlocks(blocks, true), toggleOutdent, outdent, liftItems),
     ArrowDown: first(
-      moveBlockSelection("down"),
+      onBlocks.move("down"),
       lineBelow(true),
       codeBlockArrowDown,
       arrowPastFolds(1, false),
     ),
-    ArrowUp: first(moveBlockSelection("up"), codeBlockArrowUp, arrowPastFolds(-1, false)),
+    ArrowUp: first(onBlocks.move("up"), codeBlockArrowUp, arrowPastFolds(-1, false)),
+    "Shift-ArrowDown": onBlocks.extend("down"),
+    "Shift-ArrowUp": onBlocks.extend("up"),
     ArrowRight: first(lineBelow(false), arrowPastFolds(1, true)),
     ArrowLeft: arrowPastFolds(-1, true),
     "Mod-Enter": activateBlock,
@@ -388,13 +394,26 @@ export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): P
         },
         embed: {
           tier: "atom",
-          view: (node) => ({
-            kind: "component",
-            name: "embed",
-            props: node.attrs,
-            fallback: { kind: "pill", text: String(node.attrs.target), tone: "link" },
-          }),
-          label: (node) => `Embedded ${String(node.attrs.target)}`,
+          view: (node) => {
+            const target = String(node.attrs.target);
+            if (isImageTarget(target)) return imageView(target, imageText(node.attrs.alias, 0));
+            return {
+              kind: "component",
+              name: "embed",
+              props: node.attrs,
+              fallback: { kind: "pill", text: target, tone: "link" },
+            };
+          },
+          label: (node) => {
+            const target = String(node.attrs.target);
+            if (!isImageTarget(target)) return `Embedded ${target}`;
+            return imageText(node.attrs.alias, 0) || target;
+          },
+        },
+        image: {
+          tier: "atom",
+          view: (node) => imageView(String(node.attrs.src ?? ""), imageText(node.attrs.alt, 1)),
+          label: (node) => imageText(node.attrs.alt, 1) || "Image",
         },
         footnoteReference: {
           tier: "atom",

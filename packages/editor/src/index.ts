@@ -38,7 +38,8 @@ export {
   moveBlocks,
 } from "./extensions/columns";
 export type { BlockRange, ColumnAttrs, SideTarget } from "./extensions/columns";
-export { blocksBetween, BlockSelect, BlockSelection } from "./extensions/block-selection";
+export { blocksBetween } from "@lydie/plume";
+export { BlockSelect, BlockSelection } from "./extensions/block-selection";
 export { lowlight } from "./extensions/code-highlight";
 export { CodeBlock, Image, Link, OrderedList } from "./extensions/core-overrides";
 export { isDiagramLanguage, mountDiagram } from "./diagram";

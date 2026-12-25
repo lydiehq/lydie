@@ -113,7 +113,9 @@ export class DomView {
     const start = performance.now();
     const update = this.session.dispatch({ ...intent, rev: this.rev } as Intent);
     const ms = performance.now() - start;
-    this.apply(update, intent.type === "select" && !update.patches.length);
+    // Where the engine changed nothing the view shows, the browser's selection is the truth.
+    const own = intent.type === "select" || (intent.type === "edit" && intent.applied);
+    this.apply(update, own && !update.patches.length && !update.reset);
     this.onExchange({ intent, update, ms });
     return update;
   }
@@ -265,7 +267,7 @@ export class DomView {
     return this.elements.get(key)?.querySelector<HTMLElement>(":scope > .text") ?? null;
   }
 
-  private pointAt(node: Node | null, offset: number): Point | null {
+  pointAt(node: Node | null, offset: number): Point | null {
     if (!node || !this.root.contains(node)) return null;
     if (node === this.root) {
       const after = this.blocks[offset];
@@ -380,7 +382,7 @@ export class DomView {
     }
   }
 
-  private domAt(point: Point): { node: Node; offset: number } | null {
+  domAt(point: Point): { node: Node; offset: number } | null {
     const block = this.blocks[this.index(point.block)]!;
     if (block.kind === "atom") {
       return { node: this.root, offset: this.index(block.key) + (point.offset > 0 ? 1 : 0) };
@@ -485,6 +487,7 @@ export class DomView {
       carried && samePoint(carried.at, at) && from === to && inserted ? carried.marks : undefined;
     this.blocks[index] = editNatively(held, from, to, inserted, marks);
     const deleted = !inserted && to > from ? { at, marks: marksAt(held, from) } : null;
+    const atEnd = caret.offset === from + inserted.length;
     this.send({
       type: "edit",
       from: at,
@@ -492,6 +495,7 @@ export class DomView {
       text: inserted,
       applied: true,
       composing: (event as InputEvent).isComposing || this.composing,
+      ...(atEnd ? {} : { selection: { anchor: caret, head: caret } }),
     });
     this.carried = deleted;
     if (!this.composing) this.tidy(held.key);

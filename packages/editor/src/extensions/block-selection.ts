@@ -1,10 +1,10 @@
+import { blocksBetween } from "@lydie/plume";
 import { Extension } from "@tiptap/core";
-import type { Node as ProseMirrorNode, ResolvedPos } from "@tiptap/pm/model";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, Selection } from "@tiptap/pm/state";
 import type { EditorState } from "@tiptap/pm/state";
 import type { Mappable } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import type { EditorView } from "@tiptap/pm/view";
 
 import { marquee } from "./marquee";
 
@@ -92,102 +92,15 @@ try {
   // Registered already: the module was evaluated twice (hot reload).
 }
 
-type Range = { from: number; to: number };
-
 // A selected block that reads as selected blocks do: not a selected image or embed, which has
 // its ring.
-const blockNode = (selection: Selection): selection is NodeSelection =>
+export const blockNode = (selection: Selection): selection is NodeSelection =>
   selection instanceof NodeSelection && selection.node.isBlock && !selection.node.isAtom;
-
-const LISTS = new Set(["bulletList", "orderedList", "taskList"]);
-
-// Rows, cells and columns are not blocks of their own: a range among them stands for the block
-// they are in. So does a nested list alone, which is its item's.
-function liftable($pos: ResolvedPos, depth: number) {
-  if (depth === 0) return false;
-  const parent = $pos.node(depth);
-  if (parent.type.spec.tableRole || parent.type.name === "columnList") return true;
-  const self = depth < $pos.depth ? $pos.node(depth + 1) : null;
-  return Boolean(self && LISTS.has(self.type.name) && !LISTS.has(parent.type.name));
-}
-
-// The sibling blocks that cover the document from `a` to `b`.
-export function blocksBetween(doc: ProseMirrorNode, a: number, b: number): Range | null {
-  const $from = doc.resolve(Math.min(a, b));
-  const $to = doc.resolve(Math.max(a, b));
-  const range = $from.blockRange($to);
-  if (!range) return null;
-  let { depth } = range;
-  while (liftable($from, depth)) depth -= 1;
-  if (depth === range.depth) return { from: range.start, to: range.end };
-  return { from: $from.before(depth + 1), to: $to.after(depth + 1) };
-}
-
-// One level out: the block that holds the range.
-function lifted(doc: ProseMirrorNode, range: Range): Range | null {
-  const $from = doc.resolve(range.from);
-  if ($from.depth === 0) return null;
-  return blocksBetween(doc, $from.before(), $from.after());
-}
-
-// Shift with an arrow key: the head moves one block on, growing the selection or, on the
-// anchor's other side, shrinking it. Past the first or last block of a list or another
-// container, the container itself becomes the selected block and the head moves on from there.
-export function extendBlocks(state: EditorState, direction: -1 | 1): Selection | null {
-  const { selection, doc } = state;
-  let anchor: Range;
-  let head: Range;
-  if (selection instanceof BlockSelection) {
-    anchor = selection.anchorBlock;
-    head = selection.headBlock;
-  } else if (blockNode(selection)) {
-    anchor = head = { from: selection.from, to: selection.to };
-  } else {
-    return null;
-  }
-  for (;;) {
-    const $edge = doc.resolve(direction > 0 ? head.to : head.from);
-    const next = direction > 0 ? $edge.nodeAfter : $edge.nodeBefore;
-    if (next) {
-      const shrinking = direction > 0 ? head.from < anchor.from : head.to > anchor.to;
-      if (shrinking) {
-        return direction > 0
-          ? BlockSelection.create(doc, head.to, anchor.to, true)
-          : BlockSelection.create(doc, anchor.from, head.from);
-      }
-      return direction > 0
-        ? BlockSelection.create(doc, anchor.from, head.to + next.nodeSize)
-        : BlockSelection.create(doc, head.from - next.nodeSize, anchor.to, true);
-    }
-    const outer = lifted(doc, head);
-    if (!outer) return selection;
-    anchor = head = outer;
-  }
-}
-
-// An arrow key alone: the block next to the head, by itself.
-function moveBlocks(state: EditorState, direction: -1 | 1): Selection | null {
-  const { selection, doc } = state;
-  if (!(selection instanceof BlockSelection)) return null;
-  let head = selection.headBlock;
-  for (;;) {
-    const $edge = doc.resolve(direction > 0 ? head.to : head.from);
-    const next = direction > 0 ? $edge.nodeAfter : $edge.nodeBefore;
-    if (next) {
-      return direction > 0
-        ? BlockSelection.create(doc, head.to, head.to + next.nodeSize)
-        : BlockSelection.create(doc, head.from - next.nodeSize, head.from);
-    }
-    const outer = lifted(doc, head);
-    if (!outer) return BlockSelection.create(doc, head.from, head.to);
-    head = outer;
-  }
-}
 
 // A click with Shift while blocks are selected: the selection reaches to the clicked block.
 function extendTo(state: EditorState, pos: number): Selection | null {
   const { selection, doc } = state;
-  let anchor: Range;
+  let anchor: { from: number; to: number };
   if (selection instanceof BlockSelection) anchor = selection.anchorBlock;
   else if (blockNode(selection)) anchor = { from: selection.from, to: selection.to };
   else return null;
@@ -214,48 +127,10 @@ function decorate(state: EditorState) {
 
 const blockSelectKey = new PluginKey<DecorationSet>("blockSelect");
 
-const select = (view: EditorView, selection: Selection | null) => {
-  if (!selection) return false;
-  if (!selection.eq(view.state.selection)) {
-    view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
-  }
-  return true;
-};
-
 export const BlockSelect = Extension.create({
   name: "blockSelect",
-  // Above the list, table and Notion bindings of the same keys: they act on text.
+  // Its keys are the preset's (PlumeSelectedBlockKeys).
   priority: 120,
-
-  addKeyboardShortcuts() {
-    const { editor } = this;
-    const remove = () => {
-      const { selection, tr } = editor.state;
-      if (!(selection instanceof BlockSelection)) return false;
-      if (!editor.isEditable) return true;
-      // deleteRange takes along a list all of whose items go, and keeps the document valid.
-      editor.view.dispatch(tr.deleteRange(selection.from, selection.to).scrollIntoView());
-      return true;
-    };
-    return {
-      "Shift-ArrowDown": () => select(editor.view, extendBlocks(editor.state, 1)),
-      "Shift-ArrowUp": () => select(editor.view, extendBlocks(editor.state, -1)),
-      ArrowDown: () => select(editor.view, moveBlocks(editor.state, 1)),
-      ArrowUp: () => select(editor.view, moveBlocks(editor.state, -1)),
-      // Into the first block's text, as in Notion. Never a new line in place of the blocks.
-      Enter: () => {
-        const { selection, doc } = editor.state;
-        if (!(selection instanceof BlockSelection)) return false;
-        const { from, to } = selection.anchorBlock;
-        const caret = Selection.findFrom(doc.resolve(to - 1), -1, true);
-        if (caret && caret.from > from) select(editor.view, caret);
-        return true;
-      },
-      Backspace: remove,
-      Delete: remove,
-      // Tab and Shift-Tab, Mod-d and Mod-Shift-Arrow on the blocks are Plume's preset's (plume.ts).
-    };
-  },
 
   addProseMirrorPlugins() {
     return [

@@ -296,6 +296,38 @@ const BASE: Base[] = [
     steps: [{ type: "# " }, { key: "Mod-z" }, { type: "x" }, { key: "Mod-z" }],
   },
   {
+    name: "an autocorrection in the middle of a word leaves the caret where the view put it",
+    doc: "so im\n",
+    steps: [
+      { select: [0, -1] },
+      {
+        replace: [
+          [0, 3],
+          [0, 4],
+        ],
+        text: "I'",
+        caret: [0, 6],
+      },
+      { type: " " },
+    ],
+  },
+  {
+    name: "a word corrected after the caret leaves the caret before it",
+    doc: "a teh cat\n",
+    steps: [
+      { select: [0, 1] },
+      {
+        replace: [
+          [0, 3],
+          [0, 5],
+        ],
+        text: "he",
+        caret: [0, 1],
+      },
+      { type: "n" },
+    ],
+  },
+  {
     name: "an input rule waits for a composition to end",
     doc: "\n",
     steps: [{ compose: "# " }, { type: "x" }],
@@ -541,6 +573,20 @@ const LYDIE: Base[] = [
   },
 ];
 
+const EMBEDS: Base[] = [
+  {
+    name: "an embed of an image file is an image, one of a page is not",
+    doc: "![[photos/Cat 1.PNG|A cat|300]]\n\n![[Plans]]\n\n![[pic.webp|right|200]]\n\nafter\n",
+    steps: [
+      { select: [0, 0], to: [0, 1] },
+      { key: "Backspace" },
+      { select: [-1, -1] },
+      { key: "Enter" },
+      { type: "![[dog.jpg]]" },
+    ],
+  },
+];
+
 const GRID: Base[] = [
   {
     name: "a selection over a table's edge goes past the tables right after it, to the text beyond",
@@ -569,10 +615,155 @@ const GRID: Base[] = [
   },
 ];
 
+const text = (value: string) => ({ type: "text", text: value });
+const p = (value = "") => ({ type: "paragraph", content: value ? [text(value)] : [] });
+const image = {
+  type: "image",
+  attrs: { src: "https://a.co/i.png", alt: "Pic|300", title: null },
+};
+const cell = (...content: object[]) => ({ type: "tableCell", content });
+const table = (...rows: object[][]) => ({
+  type: "table",
+  content: rows.map((content) => ({ type: "tableRow", content })),
+});
+const callout = (attrs: object, ...content: object[]) => ({ type: "callout", attrs, content });
+
+// What a hosted page holds that a Markdown file's document does not: an image as a block, any
+// blocks in a cell, folds as "open" and "closed".
+const HOSTED: Base[] = [
+  {
+    name: "an image block: selected and removed, brought back, Backspace after it",
+    doc: [p("one"), image, p("two")],
+    steps: [
+      { select: [1, 0], to: [1, 1] },
+      { key: "Backspace" },
+      { type: "!" },
+      { key: "Mod-z" },
+      { key: "Mod-z" },
+      { select: [2, 0] },
+      { key: "Backspace" },
+    ],
+  },
+  {
+    name: "an image block: Return on it makes a line below, typing over it replaces it",
+    doc: [p("one"), image, p("two")],
+    steps: [
+      { select: [1, 0], to: [1, 1] },
+      { key: "Enter" },
+      { type: "x" },
+      { key: "Mod-z" },
+      { key: "Mod-z" },
+      { select: [1, 0], to: [1, 1] },
+      { type: "y" },
+    ],
+  },
+  {
+    name: "an image typed as Markdown becomes a block, and typing goes on after it",
+    doc: [p("see"), p("last")],
+    steps: [
+      { select: [0, -1] },
+      { type: " ![Pic](https://a.co/i.png)" },
+      { type: "next" },
+      { select: [-1, 0] },
+      { key: "Enter" },
+      { select: [-2, 0] },
+      { type: "![Pic](https://a.co/i.png)" },
+      { type: "alone" },
+    ],
+  },
+  {
+    name: "HTML pasted: an image inside a paragraph splits it",
+    doc: [p("ab")],
+    steps: [
+      { select: [0, 1] },
+      { html: '<p>x <img src="https://a.co/i.png" alt="Pic"> y</p>', text: "x y" },
+    ],
+  },
+  {
+    name: "folds as open and closed: a callout unfolded by its row, a toggle folded",
+    doc: [
+      callout({ kind: "note", title: "Closed", fold: "closed" }, p("hidden")),
+      callout({ kind: "toggle", title: null, fold: "open" }, p("line"), p("inside")),
+      p("after"),
+    ],
+    steps: [
+      { event: "unfold", at: 0 },
+      { event: "toggle", at: 1, container: 0 },
+      { select: [1, -1] },
+      { key: "Mod-Enter" },
+    ],
+  },
+  {
+    name: "Return after a link leaves the link behind",
+    doc: [
+      {
+        type: "paragraph",
+        content: [
+          {
+            ...text("li"),
+            marks: [{ type: "link", attrs: { href: "https://a.co", title: null } }],
+          },
+        ],
+      },
+    ],
+    steps: [{ select: [0, -1] }, { key: "Enter" }, { type: "y" }],
+  },
+  {
+    name: "a table as one object: a cell of two paragraphs edited, one with an image refused",
+    doc: [table([cell(p("one"), p("two")), cell(p("x"), image)]), p("after")],
+    steps: [
+      { event: "editCell", at: 0, payload: { row: 0, column: 0, text: "one\nthree" } },
+      { event: "editCell", at: 0, payload: { row: 0, column: 1, text: "gone" } },
+    ],
+  },
+];
+
+const HOSTED_GRID: Base[] = [
+  {
+    name: "a cell of two paragraphs: Return splits, Backspace joins, the arrows leave from its edges",
+    doc: [
+      table([cell(p("one"), p("two")), cell(p("b"))], [cell(p("c")), cell(p("d"))]),
+      p("after"),
+    ],
+    steps: [
+      { select: [0, -1] },
+      { key: "Enter" },
+      { type: "new" },
+      { select: [2, 0] },
+      { key: "Backspace" },
+      { select: [0, 1] },
+      { key: "ArrowDown" },
+      { select: [1, 1] },
+      { key: "ArrowDown" },
+      { key: "Tab" },
+    ],
+  },
+  {
+    name: "an image and a list in cells: the image removed, a list typed, cells cleared",
+    doc: [table([cell(p("one"), image), cell(p())]), p("after")],
+    steps: [
+      { select: [1, 0], to: [1, 1] },
+      { key: "Backspace" },
+      { select: [1, 0] },
+      { type: "- item" },
+      { key: "Enter" },
+      { type: "more" },
+      { select: [0, 0], to: [1, 1] },
+      { key: "Backspace" },
+    ],
+  },
+];
+
 export const SCRIPTS: AuthoredScript[] = [
+  ...[...HOSTED, ...EMBEDS].map((script): AuthoredScript => ({ ...script, schema: "hosted" })),
+  ...HOSTED_GRID.map((script): AuthoredScript => ({
+    ...script,
+    schema: "hosted",
+    tables: "grid",
+  })),
   ...BASE.map((script): AuthoredScript => ({ ...script, schema: "standard" })),
   ...BASE.map((script): AuthoredScript => ({ ...script, schema: "lydie" })),
-  ...LYDIE.map((script): AuthoredScript => ({ ...script, schema: "lydie" })),
+  ...[...LYDIE, ...EMBEDS].map((script): AuthoredScript => ({ ...script, schema: "lydie" })),
   ...[...TABLES, ...GRID].map((script): AuthoredScript => ({
     ...script,
     schema: "lydie",
