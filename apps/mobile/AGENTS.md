@@ -16,11 +16,17 @@ index.ts                  entry: polyfills, then the database starts opening, th
 src/app/                  routes: index (Home: tree and search), d/[id] (a page; the contract's docPath)
 src/components/           native views
 src/core/polyfills.ts     what Hermes and Expo lack of what the core uses
-src/core/core.ts          opens the workspace on this device (native store, runtime, tree, live cache)
+src/core/core.ts          which workspace is open, and opening another (native stores, account, tree)
+src/core/core-host.ts     the open workspace as one state, and the move between two
+src/core/session.ts       the account: keychain adapter, requests, Google; session-native.ts binds it
+src/core/hosted-workspace.ts  a hosted workspace over its synced database, sync's words, sign-out
 src/core/local-workspace.ts  the workspace over an opened store; free of React Native, tested in Bun
 src/core/page-tree.ts     the tree as flat rows, one live query per open level
 src/core/live-cache.ts    shared live queries that linger; a press starts the page's query
 src/core/pages.ts         what the screens do, each one contract operation
+src/core/collection*.ts   a collection's views: the open one, its rows by window, new rows, the list's
+                          layout; the model is @lydie/contract/collection
+src/components/collection/  the collection screen
 src/editor/               the editor's native side: WebView, toolbar, protocol
 editor-web/               the editor's page (Vite, one HTML file), the only web code
 modules/plume/            the native editor as an Expo module (iOS): a thin wrapper around PlumeKit
@@ -43,6 +49,33 @@ plugins/                  Expo config plugins
 
 - Workspace: one database, `lydie-local.db`. The workspace id and whether the Getting started page was
   made are in its `meta`, so they can never be apart from the notes.
+- Hosted workspaces need `EXPO_PUBLIC_LYDIE_API_URL` in the bundle. There is no default: without it
+  `cloud` is null, nothing about accounts shows and the app is its local workspace.
+- One workspace is open at a time (`coreHost`), chosen at launch from the last choice. The local one is
+  never merged or sent: signing in adds `lydie-hosted-<user>.sqlite` beside it, with every workspace
+  of the account, and "Notes on this phone" under Workspaces goes back. A move unmounts the screens,
+  closes the one left, then opens the other.
+- **Hosted bodies are blocked.** The body is a shared Yjs document the phone does not read, so every
+  hosted page looks empty here, and an uploaded Markdown body would replace the real one. The hosted
+  runtime's handlers refuse body writes (`withoutBodies`), `saveBody` throws, no collab pool is made,
+  and `d/[id]` (the editor) is a guarded route: hosted pages open in `cloud/[id]`. Do not lift one of
+  these before the editor works on the page's Yjs document.
+- New top-level pages in a hosted workspace are private (`teamspaceId: null`); left out, every member
+  would see them.
+- Requests go without cookies and with `Origin: lydie://` (`asMobileApp`): the system would keep the
+  sign-in's cookie, and a request with a cookie and no Origin is refused.
+- SecureStore takes neither the session's key (it has an address) nor, on some systems, more than
+  2 KB: `createSecrets` encodes keys and leaves out a drawn profile picture.
+- Google signs in through the system's browser session with `lydie://auth/callback`, also in the
+  development build: iOS hands that scheme to the session that asked, registered or not. On Android
+  the return is an ordinary link, so there only a build with the `lydie` scheme gets it. The nonce
+  lives in the one call that waits; a return that arrives as a link is dropped (`+native-intent.ts`).
+- Signing out removes the account's database and token. With unsent changes it refuses until the
+  person agrees to lose them.
+- Probe (dev builds): `EXPO_PUBLIC_CLOUD_PROBE=1` with a local `EXPO_PUBLIC_LYDIE_API_URL` runs
+  `src/core/cloud-probe.ts` at Home: signs in as the demo user, syncs, renames both ways, checks that a
+  body is refused, signs out, and writes `Documents/cloud-probe.json` after each step. It signs out
+  any account on the app first, and refuses an address that is not this computer or a local network.
 - FTS5: op-sqlite reads its settings (`"op-sqlite"`) from this package's `package.json` on Android, but on
   iOS from the first `package.json` above `node_modules`. `plugins/with-sqlite-fts5.js` sets it for iOS.
 - Metro finds the install's `node_modules` by walking up (it can be above this repository) and watches
@@ -113,5 +146,6 @@ plugins/                  Expo config plugins
 
 ## Not done yet
 
-Accounts and sync, attachments and images, collections' views (a collection lists its pages), moving
+The text of hosted pages (step by step: read it, then edit it live), a hosted tree by section (private
+and teamspace pages are one list), creating an account, attachments and images, a collection's board, calendar and chart (each shows as a list), a row's properties on its page, moving
 and deleting pages, Lydie's own page icons (`doodle:`).

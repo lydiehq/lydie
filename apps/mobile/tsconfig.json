@@ -10,5 +10,5 @@
     }
   },
   "include": ["index.ts", "src", "env.d.ts", ".expo/types/**/*.ts"],
-  "exclude": ["src/**/*.test.ts"]
+  "exclude": ["src/**/*.test.ts", "src/**/*.live.ts", "src/**/*-test-utils.ts"]
 }

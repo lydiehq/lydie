@@ -1,0 +1,113 @@
+// The workspace the screens are on, and moving to another: the notes on this phone or a hosted
+// workspace, never two at once. Free of React Native.
+import type { Operations } from "@lydie/contract";
+import type { Runtime } from "@lydie/runtime";
+import type { Store } from "@lydie/store";
+import type { WindowScope } from "@lydie/sync";
+
+import type { HostedWorkspace } from "./hosted-workspace";
+import { createLiveCache } from "./live-cache";
+import type { LiveCache } from "./live-cache";
+import { createPageTree } from "./page-tree";
+import type { PageTree } from "./page-tree";
+
+export type Core = {
+  store: Store;
+  runtime: Runtime<Operations>;
+  workspaceId: string;
+  live: LiveCache;
+  tree: PageTree;
+  // Null for the notes on this phone.
+  hosted: HostedWorkspace | null;
+  close(): Promise<void>;
+};
+
+const EXPANDED_LAYOUT = "mobile-tree";
+
+export async function assembleCore(
+  workspace: Pick<Core, "store" | "runtime" | "workspaceId">,
+  hosted: HostedWorkspace | null,
+): Promise<Core> {
+  const { store, runtime, workspaceId } = workspace;
+  // One hosted database has every workspace of the account.
+  const layout = hosted ? `${EXPANDED_LAYOUT}:${workspaceId}` : EXPANDED_LAYOUT;
+  const expanded = await store.layouts.load(layout);
+  const tree = createPageTree(store, workspaceId, {
+    expanded: Array.isArray(expanded) ? expanded.filter((id) => typeof id === "string") : [],
+    onExpandedChange: (ids) => void store.layouts.save(layout, ids).catch(() => {}),
+  });
+  const live = createLiveCache(store);
+  return {
+    store,
+    runtime,
+    workspaceId,
+    live,
+    tree,
+    hosted,
+    async close() {
+      live.close();
+      tree.close();
+      await (hosted ?? store).close();
+    },
+  };
+}
+
+export type CoreState =
+  | { kind: "opening" }
+  | { kind: "open"; core: Core }
+  | { kind: "failed"; hosted: boolean; error: unknown };
+
+export type CoreHost = {
+  getSnapshot(): CoreState;
+  subscribe(listener: () => void): () => void;
+  // Leaves the workspace that is open and opens another; the last one asked for wins. Resolves
+  // when nothing is moving any more.
+  open(scope: WindowScope): Promise<void>;
+};
+
+export function createCoreHost(openCore: (scope: WindowScope) => Promise<Core>): CoreHost {
+  let state: CoreState = { kind: "opening" };
+  const listeners = new Set<() => void>();
+  let latest = 0;
+  let queue = Promise.resolve();
+  const set = (next: CoreState) => {
+    state = next;
+    for (const listener of [...listeners]) listener();
+  };
+
+  async function move(scope: WindowScope, request: number) {
+    if (request !== latest) return;
+    const leaving = state.kind === "open" ? state.core : null;
+    set({ kind: "opening" });
+    if (leaving) {
+      // The screens go first: a title being typed is saved as its screen leaves.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await leaving.close().catch((error: unknown) => console.warn("Closing a workspace", error));
+    }
+    if (request !== latest) return;
+    try {
+      const core = await openCore(scope);
+      if (request === latest) set({ kind: "open", core });
+      else await core.close();
+    } catch (error) {
+      if (request === latest) set({ kind: "failed", hosted: scope.kind === "hosted", error });
+    }
+  }
+
+  return {
+    getSnapshot: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    async open(scope) {
+      const request = ++latest;
+      queue = queue.then(() => move(scope, request));
+      let waited;
+      do {
+        waited = queue;
+        await waited;
+      } while (waited !== queue);
+    },
+  };
+}

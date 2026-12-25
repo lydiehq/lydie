@@ -119,3 +119,13 @@ points at, goes with it; `bun.lock` at the root makes EAS install with Bun (unch
   `"ios": { "image": "..." }` once known.
 - **`EXPO_PUBLIC_PLUME` in a profile**, if the native editor should be in TestFlight builds.
 - **On the phone:** Developer Mode and trusting the Mac (unchecked).
+
+Before an App Store release (TestFlight's internal testing is not reviewed):
+
+- **Sign in with Apple.** App Review asks an app that offers a third-party sign-in such as Google for
+  an equivalent private one (guideline 4.8). Neither the app nor the hosted API has it: Google is
+  the only provider.
+- **Deleting an account in the app**, which App Review asks of an app that can create one (guideline
+  5.1.1). The phone cannot create accounts with a password, but a first Google sign-in makes one.
+- **`EXPO_PUBLIC_LYDIE_API_URL` in a profile.** No profile sets it, so EAS builds have only the notes on
+  the phone. Never set `EXPO_PUBLIC_CLOUD_PROBE` in one.

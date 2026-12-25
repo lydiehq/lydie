@@ -1,3 +1,4 @@
+import type { Color } from "@lydie/contract";
 import { useColorScheme } from "react-native";
 
 // The same paper and ink as the other Lydie apps.
@@ -19,9 +20,40 @@ const dark: typeof light = {
   border: "rgba(240, 240, 240, 0.08)",
 };
 
-export type Theme = { dark: boolean; colors: typeof light };
+export type OptionColors = Record<Color, { fill: string; text: string }>;
 
-const themes = { light: { dark: false, colors: light }, dark: { dark: true, colors: dark } };
+const lightOptions: OptionColors = {
+  default: { fill: "#f0f0ee", text: "#333333" },
+  gray: { fill: "#e4e4e2", text: "#333333" },
+  brown: { fill: "#f3e6d8", text: "#6b3f1d" },
+  orange: { fill: "#ffe8d2", text: "#8a3a0c" },
+  yellow: { fill: "#fdf1bf", text: "#6f4e07" },
+  green: { fill: "#dcf5e3", text: "#14532d" },
+  blue: { fill: "#dceafd", text: "#1e3a8a" },
+  purple: { fill: "#f0e5fd", text: "#581c87" },
+  pink: { fill: "#fce4f0", text: "#831843" },
+  red: { fill: "#fde2e1", text: "#7f1d1d" },
+};
+
+const darkOptions: OptionColors = {
+  default: { fill: "#2a2a2a", text: "#d9d9d9" },
+  gray: { fill: "#3a3a3a", text: "#d9d9d9" },
+  brown: { fill: "#3d2e22", text: "#e3c4a5" },
+  orange: { fill: "#452a17", text: "#fdba74" },
+  yellow: { fill: "#403510", text: "#fcd34d" },
+  green: { fill: "#17382a", text: "#86efac" },
+  blue: { fill: "#1b3050", text: "#93c5fd" },
+  purple: { fill: "#36254d", text: "#d8b4fe" },
+  pink: { fill: "#43203a", text: "#f9a8d4" },
+  red: { fill: "#452020", text: "#fca5a5" },
+};
+
+export type Theme = { dark: boolean; colors: typeof light; options: OptionColors };
+
+const themes = {
+  light: { dark: false, colors: light, options: lightOptions },
+  dark: { dark: true, colors: dark, options: darkOptions },
+};
 
 export function useTheme(): Theme {
   return useColorScheme() === "dark" ? themes.dark : themes.light;

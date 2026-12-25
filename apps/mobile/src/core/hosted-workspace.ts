@@ -1,0 +1,181 @@
+// A hosted workspace on this phone: the signed-in person's synced database beside the local one,
+// which it never touches. Free of React Native, so the tests run it on the Node driver.
+import { LYDIE_VERSION, LydieError } from "@lydie/contract";
+import type { Operations, SearchHit } from "@lydie/contract";
+import { coreHandlers, createRuntime } from "@lydie/runtime";
+import type { Handlers, Runtime } from "@lydie/runtime";
+import type { Store } from "@lydie/store";
+import {
+  createHostedBackendParts,
+  createSignedOutUsers,
+  forgetSignedOutUsers,
+  hasUnsyncedChanges,
+} from "@lydie/sync";
+import type { KeyValueStorage, Observable, RejectedChange, Session, SyncStatus } from "@lydie/sync";
+
+import { handledOperations } from "./local-workspace";
+
+export type HostedWorkspace = {
+  store: Store;
+  runtime: Runtime<Operations>;
+  workspaceId: string;
+  status: Observable<SyncStatus>;
+  // Changes the server refused, until dismissed.
+  rejected: Observable<readonly RejectedChange[]>;
+  dismissRejected(): void;
+  // Someone else signed in under it: sync has stopped and it must be closed.
+  needsReopen: Observable<boolean>;
+  // Pages by their text on the server: this phone has only the titles.
+  search(query: string, limit: number): Promise<SearchHit[]>;
+  // Connects; the screens read the database meanwhile.
+  start(): Promise<void>;
+  // Sends what waits without sitting out the retry delay.
+  sendNow(): void;
+  close(): Promise<void>;
+};
+
+export type OpenSyncedStore = (options: { dbFilename: string; mode: "synced" }) => Promise<Store>;
+
+export function bodiesBlocked(): LydieError {
+  return new LydieError("forbidden", "Hosted pages cannot be edited on the phone yet");
+}
+
+// A hosted body is a shared document this phone does not read yet, so to it every page looks
+// empty. An uploaded Markdown body would replace what is there. Composite operations reach bodies
+// through these handlers too.
+const withoutBodies: Handlers<Operations> = {
+  "doc.updateBody": () => Promise.reject(bodiesBlocked()),
+  "doc.restoreVersion": () => Promise.reject(bodiesBlocked()),
+  "doc.create": (ctx, input) =>
+    input.markdown === undefined
+      ? coreHandlers["doc.create"]!(ctx, input)
+      : Promise.reject(bodiesBlocked()),
+};
+
+export async function openHostedWorkspace(options: {
+  // Loaded: signed in, or expired (what is on the phone still opens).
+  session: Session;
+  workspaceId: string;
+  openStore: OpenSyncedStore;
+}): Promise<HostedWorkspace> {
+  const { session, workspaceId } = options;
+  // No Yjs storage: without it there is no connection for bodies at all.
+  const parts = await createHostedBackendParts({
+    scope: { kind: "hosted", workspaceId },
+    baseUrl: session.baseUrl,
+    version: LYDIE_VERSION,
+    session,
+    // Used only without a `session`.
+    secrets: { get: async () => null, set: async () => {}, delete: async () => {} },
+    openStore: options.openStore,
+    createRuntime: ({ store, actor, versions }) =>
+      createRuntime<Operations>({
+        ...store.ports,
+        registry: handledOperations(),
+        handlers: withoutBodies,
+        versions,
+        actor,
+      }),
+  });
+  return {
+    store: parts.store,
+    runtime: parts.runtime,
+    workspaceId,
+    status: parts.status,
+    rejected: parts.sync.rejected,
+    dismissRejected: () => parts.sync.dismissRejected(),
+    needsReopen: parts.needsReopen,
+    search: (query, limit) => parts.search({ workspaceId, query, limit }),
+    start: () => parts.start(),
+    sendNow: () => void parts.sync.flush().catch(() => {}),
+    close: () => parts.close(),
+  };
+}
+
+const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
+
+// The one line Home shows under a hosted workspace's name.
+export function syncLine(status: SyncStatus): string {
+  if (status.rejected > 0) return `${plural(status.rejected, "change")} could not be saved`;
+  switch (status.state) {
+    case "signed-out":
+    case "auth-expired":
+      return "Sign in again to sync";
+    case "offline":
+      return status.pendingOperations > 0
+        ? `Offline, ${plural(status.pendingOperations, "change")} waiting`
+        : "Offline";
+    case "error":
+      return status.outdated ? "Update Lydie to sync" : "Could not sync";
+    case "connecting":
+    case "syncing":
+      return "Syncing";
+    case "synced":
+      return "Synced";
+  }
+}
+
+// The databases of accounts on this phone.
+export type AccountCopies = {
+  exists(userId: string): Promise<boolean>;
+  open(userId: string): Promise<Store>;
+  remove(userId: string): Promise<void>;
+};
+
+export class UnsentChangesError extends Error {
+  override readonly name = "UnsentChangesError";
+  constructor() {
+    super("Some changes have not reached Lydie Cloud");
+  }
+}
+
+async function unsentIn(copies: AccountCopies, userId: string): Promise<boolean> {
+  if (!(await copies.exists(userId))) return false;
+  const store = await copies.open(userId);
+  try {
+    return await hasUnsyncedChanges(store);
+  } finally {
+    await store.close();
+  }
+}
+
+// Removes what signed-out accounts left here, also after a sign-out that was cut short.
+export async function forgetSignedOut(options: {
+  session: Session;
+  kv: KeyValueStorage;
+  copies: AccountCopies;
+}): Promise<void> {
+  const state = options.session.state.get();
+  await forgetSignedOutUsers({
+    kv: options.kv,
+    currentUserId: state.status === "signed-out" ? null : state.user.id,
+    unsynced: (userId) => unsentIn(options.copies, userId),
+    remove: (userId) => options.copies.remove(userId),
+  });
+}
+
+// Signs out and removes the account's database and token from the phone. Refuses with
+// UnsentChangesError, everything left as it was, when changes would be lost, unless `discard`.
+export async function signOut(options: {
+  session: Session;
+  kv: KeyValueStorage;
+  copies: AccountCopies;
+  // The open hosted workspace, if one is.
+  open: HostedWorkspace | null;
+  // Closes it and shows the notes on this phone.
+  leave(): Promise<void>;
+  discard?: boolean;
+}): Promise<void> {
+  const { session, kv, copies, open } = options;
+  const user = session.user();
+  if (!user) return;
+  if (!options.discard) {
+    const unsent = open ? await hasUnsyncedChanges(open.store) : await unsentIn(copies, user.id);
+    if (unsent) throw new UnsentChangesError();
+  }
+  await options.leave();
+  // `deleted`: the copy goes even with changes the server does not have, which was agreed to.
+  await createSignedOutUsers(kv).add(user.id, { deleted: options.discard === true });
+  await session.signOut();
+  await forgetSignedOut({ session, kv, copies });
+}

@@ -6,11 +6,15 @@ import { useCore } from "@/core/react";
 // `prepare` on press-in starts reading the page, so it has its content when it slides in.
 export function useOpenPage() {
   const router = useRouter();
-  const { live } = useCore();
+  const { live, hosted } = useCore();
   const prepare = (id: string) => {
     live.get(queries.getDoc(id));
-    live.get(queries.database(id));
+    live.definition(id);
   };
-  const open = (id: string) => router.push({ pathname: "/d/[id]", params: { id } });
+  const open = (id: string, options: { isNew?: boolean } = {}) =>
+    router.push({
+      pathname: hosted ? "/cloud/[id]" : "/d/[id]",
+      params: { id, ...(options.isNew ? { new: "1" } : {}) },
+    });
   return { prepare, open };
 }

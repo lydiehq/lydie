@@ -1,11 +1,13 @@
 import { ScrollView, StyleSheet, Text } from "react-native";
 
+import { FormButton } from "@/components/FormControls";
 import { useTheme } from "@/theme";
 
-type Props = { error: unknown };
+// `onLocal`: a hosted workspace failed, and the notes on this phone can still open.
+type Props = { error: unknown; onLocal?: () => void };
 
 // Nothing was deleted or reset: the notes are still in the database.
-export function OpenFailed({ error }: Props) {
+export function OpenFailed({ error, onLocal }: Props) {
   const { colors } = useTheme();
   return (
     <ScrollView
@@ -17,6 +19,7 @@ export function OpenFailed({ error }: Props) {
       <Text selectable style={[styles.text, { color: colors.secondary }]}>
         They are still on this device. {error instanceof Error ? error.message : String(error)}
       </Text>
+      {onLocal ? <FormButton title="Open the notes on this phone" onPress={onLocal} /> : null}
     </ScrollView>
   );
 }

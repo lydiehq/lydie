@@ -1,0 +1,278 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import type { DatabaseDefinition, DatabaseProperty, ViewConfigInput } from "@lydie/contract";
+import type { Runtime } from "@lydie/runtime";
+import { queryDefinition } from "@lydie/store";
+import type { Store } from "@lydie/store";
+import { openNodeStore } from "@lydie/store/node";
+
+import {
+  createCollectionList,
+  createRow,
+  listParams,
+  listProperties,
+  moveRow,
+  openView,
+  rememberedView,
+  rememberView,
+  rowValues,
+  setValues,
+} from "./collection";
+import type { CollectionList } from "./collection";
+import { createLiveCache } from "./live-cache";
+import type { LiveCache } from "./live-cache";
+import { openLocalWorkspace } from "./local-workspace";
+
+let dir: string;
+let store: Store;
+let runtime: Runtime;
+let live: LiveCache;
+let tasks: DatabaseDefinition;
+let status: DatabaseProperty;
+let points: DatabaseProperty;
+
+const definition = async () => (await queryDefinition(store, tasks.database.id))[0]!;
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), "lydie-mobile-"));
+  store = await openNodeStore({ path: join(dir, "workspace.sqlite") });
+  const workspace = await openLocalWorkspace(store);
+  runtime = workspace.runtime as unknown as Runtime;
+  live = createLiveCache(store);
+  const { ops } = runtime;
+  const { workspaceId } = workspace;
+  tasks = await ops.database.create({ workspaceId, title: "Tasks" });
+  const databaseId = tasks.database.id;
+  status = await ops.database.addProperty({
+    databaseId,
+    name: "Status",
+    type: "select",
+    config: {
+      options: [
+        { name: "Todo", color: "red" },
+        { name: "Doing", color: "blue" },
+        { name: "Done", color: "green" },
+      ],
+    },
+  });
+  points = await ops.database.addProperty({ databaseId, name: "Points", type: "number" });
+});
+
+afterEach(async () => {
+  live.close();
+  await store.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const add = (title: string, option: string, value: number) =>
+  runtime.ops.database.createRow({
+    databaseId: tasks.database.id,
+    title,
+    values: { [status.id]: option, [points.id]: value },
+  });
+
+const addView = (config: Partial<ViewConfigInput>) =>
+  runtime.ops.database.createView({
+    databaseId: tasks.database.id,
+    name: "Mine",
+    type: "table",
+    config: config as ViewConfigInput,
+  });
+
+// The list as someone reads it: a group as "# name", a row by its title, "…" until it is read.
+const lines = (list: CollectionList) => {
+  const { items, rowAt } = list.getSnapshot();
+  return items.map((item) =>
+    item.kind === "group" ? `# ${item.group.key}` : (rowAt(item.position)?.title ?? "…"),
+  );
+};
+
+async function until(check: () => boolean | Promise<boolean>): Promise<void> {
+  const deadline = Date.now() + 5000;
+  while (!(await check())) {
+    if (Date.now() > deadline) throw new Error("Timed out");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+test("a collection turned back into a page is one no longer", async () => {
+  const entry = live.definition(tasks.database.id);
+  const off = entry.subscribe(() => {});
+  await until(() => entry.getSnapshot().data.length === 1);
+  await runtime.ops.database.delete({ id: tasks.database.id });
+  await until(() => entry.getSnapshot().data.length === 0);
+  off();
+});
+
+test("a view's filter, sort and groups, without the templates, following changes", async () => {
+  await add("Paint", "Todo", 1);
+  const plan = await add("Plan", "Doing", 5);
+  await add("Buy", "Todo", 3);
+  await add("Idea", "Todo", 0);
+  const template = await add("Template", "Todo", 9);
+  await runtime.ops.database.update({ id: tasks.database.id, templateIds: [template.id] });
+  const view = await addView({
+    filter: { type: "condition", propertyId: points.id, op: "gt", value: 0 },
+    sorts: [{ propertyId: points.id, direction: "desc" }],
+    groupBy: { propertyId: status.id },
+  });
+  const list = createCollectionList(live, listParams(view, "local"));
+  const off = list.subscribe(() => {});
+  await until(() => !list.getSnapshot().isLoading);
+  // No page is done, and an empty group is only noise in a list.
+  expect(lines(list)).toEqual(["# Todo", "Buy", "Paint", "# Doing", "Plan"]);
+
+  await setValues({ runtime }, tasks.database.id, [plan.id], { [status.id]: "Done" });
+  await until(() => lines(list).includes("# Done"));
+  expect(lines(list)).toEqual(["# Todo", "Buy", "Paint", "# Done", "Plan"]);
+
+  await moveRow({ runtime }, { rowId: plan.id, viewId: view.id, group: "Todo" });
+  await until(() => !lines(list).includes("# Done"));
+  expect(lines(list)).toEqual(["# Todo", "Plan", "Buy", "Paint"]);
+
+  list.toggle("Todo");
+  expect(lines(list)).toEqual(["# Todo"]);
+  off();
+});
+
+test("clearing a value takes it off the row", async () => {
+  const row = await add("Paint", "Todo", 1);
+  await setValues({ runtime }, tasks.database.id, [row.id], {
+    [status.id]: null,
+    [points.id]: 2,
+  });
+  expect((await store.getDoc(row.id))?.document.properties).toEqual({ Points: 2 });
+});
+
+test("a long view is read around what is on screen", async () => {
+  await runtime.ops.database.writeRows({
+    databaseId: tasks.database.id,
+    rows: Array.from({ length: 900 }, (_, i) => ({ title: `Row ${i}`, values: { Points: i } })),
+  });
+  const view = await addView({ sorts: [{ propertyId: points.id, direction: "asc" }] });
+  const list = createCollectionList(live, listParams(view, "local"));
+  const off = list.subscribe(() => {});
+  await until(() => !list.getSnapshot().isLoading);
+  expect(list.getSnapshot().items).toHaveLength(900);
+  expect(lines(list)[0]).toBe("Row 0");
+  expect(lines(list)[700]).toBe("…");
+
+  list.show(700, 712);
+  await until(() => lines(list)[700] === "Row 700");
+  expect(lines(list)[711]).toBe("Row 711");
+  expect(lines(list)[0]).toBe("…");
+  off();
+});
+
+test("a view sorted by a formula", async () => {
+  await add("Small", "Todo", 1);
+  await add("Large", "Todo", 5);
+  await add("Middle", "Todo", 3);
+  const left = await runtime.ops.database.addProperty({
+    databaseId: tasks.database.id,
+    name: "Left",
+    type: "formula",
+    config: { expression: "10 - Points" },
+  });
+  const view = await addView({ sorts: [{ propertyId: left.id, direction: "asc" }] });
+  const list = createCollectionList(live, listParams(view, "local"));
+  const off = list.subscribe(() => {});
+  await until(() => !list.getSnapshot().isLoading);
+  expect(lines(list)).toEqual(["Large", "Middle", "Small"]);
+  expect(list.getSnapshot().rowAt(0)?.computed[left.id]).toBe(5);
+  off();
+});
+
+test("a new row lands in the view it was made in, from the default template", async () => {
+  const template = await add("Template", "Done", 8);
+  await runtime.ops.doc.updateBody({ id: template.id, markdown: "Steps\n" });
+  await runtime.ops.database.update({
+    id: tasks.database.id,
+    templateIds: [template.id],
+    defaultTemplateId: template.id,
+  });
+  const view = await addView({
+    filter: { type: "condition", propertyId: status.id, op: "eq", value: "Doing" },
+  });
+  const list = createCollectionList(live, listParams(view, "local"));
+  const off = list.subscribe(() => {});
+  await until(() => !list.getSnapshot().isLoading);
+
+  const { id, created } = createRow({ store, runtime }, await definition(), { viewId: view.id });
+  await created;
+  await until(() => lines(list).length === 1);
+  const made = await store.getDoc(id);
+  expect(made?.document.properties).toEqual({ Status: "Doing", Points: 8 });
+  expect(made?.body?.markdown).toBe("Steps\n");
+
+  // A template in the trash is a default no more.
+  await runtime.ops.doc.delete({ id: template.id });
+  const plain = createRow({ store, runtime }, await definition(), { viewId: view.id });
+  await plain.created;
+  expect((await store.getDoc(plain.id))?.document.properties).toEqual({ Status: "Doing" });
+  off();
+});
+
+test("the view last open is remembered, until it is deleted", async () => {
+  const id = tasks.database.id;
+  const second = await addView({});
+  expect(openView(await definition(), await rememberedView(store, id))?.name).toBe("Table");
+  await rememberView(store, id, second.id);
+  expect(openView(await definition(), await rememberedView(store, id))?.name).toBe("Mine");
+  await runtime.ops.database.deleteView({ id: second.id });
+  expect(openView(await definition(), await rememberedView(store, id))?.name).toBe("Table");
+});
+
+test("a row's second line says its values, but not the group's again", async () => {
+  const databaseId = tasks.database.id;
+  const add = runtime.ops.database.addProperty;
+  const done = await add({ databaseId, name: "Paid", type: "checkbox" });
+  const owner = await add({ databaseId, name: "Owner", type: "person" });
+  const parent = await add({
+    databaseId,
+    name: "Parent",
+    type: "relation",
+    config: { relation: { databaseId } },
+  });
+  const share = await add({
+    databaseId,
+    name: "Share",
+    type: "number",
+    config: { numberFormat: "percent" },
+  });
+  const house = await runtime.ops.database.createRow({ databaseId, title: "House" });
+  const row = await runtime.ops.database.createRow({
+    databaseId,
+    title: "Paint",
+    values: {
+      [status.id]: "Todo",
+      [done.id]: true,
+      [owner.id]: ["u1", "gone"],
+      [parent.id]: [house.id],
+      [share.id]: 0.25,
+    },
+  });
+  const found = (await store.queryView({ databaseId })).rows.find((r) => r.id === row.id)!;
+  const texts = async (config: Partial<ViewConfigInput>) =>
+    rowValues(
+      listProperties(await definition(), await addView(config)),
+      found,
+      new Map([["u1", "Ada"]]),
+    ).map((value) => [value.text, value.color]);
+
+  const rest = [
+    ["✓ Paid", undefined],
+    ["Ada", undefined],
+    ["House", undefined],
+    ["25%", undefined],
+  ];
+  expect(await texts({})).toEqual([["Todo", "red"], ...rest]);
+  expect(await texts({ groupBy: { propertyId: status.id } })).toEqual(rest);
+  expect(await texts({ columns: [{ propertyId: owner.id, visible: false }] })).not.toContainEqual([
+    "Ada",
+    undefined,
+  ]);
+});
