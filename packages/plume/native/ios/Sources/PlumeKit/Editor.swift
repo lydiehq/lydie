@@ -58,6 +58,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         view.inputAccessoryView = textView.inputAccessoryView
         view.isEditable = textView.isEditable
         view.smartInsertDeleteType = .no
+        Self.withoutInlinePredictions(view)
         cellEditorView = view
         return view
     }
@@ -118,6 +119,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         textView.textContainerInset = UIEdgeInsets(top: 16, left: 16, bottom: 40, right: 16)
         // The engine deletes what is selected and nothing else, as the web does.
         textView.smartInsertDeleteType = .no
+        Self.withoutInlinePredictions(textView)
         textView.alwaysBounceVertical = true
         textView.keyboardDismissMode = .interactive
         textView.onBackspaceAtStart = { [weak self] in
@@ -404,6 +406,12 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     private func next(_ index: Int) -> Block? {
         index + 1 < blocks.count ? blocks[index + 1] : nil
+    }
+
+    // The grey rest of a predicted word is written into the text storage before anyone takes it, as an
+    // edit like any other: the engine would have it, and a save would write it.
+    private static func withoutInlinePredictions(_ view: UITextView) {
+        if #available(iOS 17.0, *) { view.inlinePredictionType = .no }
     }
 
     // What the page's text holds for a grid cell's text: as many placeholders as it has UTF-16
@@ -954,8 +962,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
                 _ = engine.dispatch([
                     "type": "edit", "from": from.json, "to": to.json, "text": change.text, "applied": true,
                 ])
-                resyncs += 1
-                show(engine.snapshot())
+                startOver()
                 return
             }
             let typedAt = change.oldLength == 0 ? carried.flatMap { $0.block == block.key && $0.offset == inside ? $0.marks : nil } : nil
@@ -964,11 +971,17 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             invalidateStarts(from: index + 1)
             composing = marked
             edits += 1
-            let update = engine.dispatch([
+            var intent: [String: Any] = [
                 "type": "edit", "from": from.json,
                 "to": Point(block: block.key, offset: inside + change.oldLength).json,
                 "text": change.text, "applied": true, "composing": marked,
-            ])
+            ]
+            // The native selection is where the whole batch left it, so only its last change can say.
+            if number == changes.count - 1 {
+                intent["selection"] = nativeSelection(
+                    textView.selectedRange, unless: change.location + (change.text as NSString).length)
+            }
+            let update = engine.dispatch(intent)
             carried =
                 change.text.isEmpty && change.oldLength > 0 ? (block.key, inside, marksAt(block, inside)) : nil
             if update.patches.isEmpty && update.reset == nil {
@@ -978,13 +991,42 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             }
             let moved = update.patches.contains { $0.text != nil || $0.type == "splice" }
             if moved && number < changes.count - 1 {
-                resyncs += 1
-                show(engine.snapshot())
+                startOver()
                 return
             }
-            apply(update, setSelection: !marked)
+            apply(update, setSelection: !marked && movesSelection(update))
         }
-        if !marked { compositionEnded() }
+        if !marked {
+            compositionEnded()
+            // A batch whose last report was no change told the engine nothing of the selection.
+            if textView.isFirstResponder, lastUpdate?.ruled == nil { syncSelection() }
+        }
+    }
+
+    // The view shows what the engine holds, its selection included.
+    private func startOver() {
+        resyncs += 1
+        show(engine.snapshot())
+        guard let selection, !selection.cells, let anchor = offset(selection.anchor), let head = offset(selection.head) else { return }
+        applying = true
+        textView.selectedRange = NSRange(location: min(anchor, head), length: abs(anchor - head))
+        applying = false
+    }
+
+    // An edit's `selection`: where the text view has it after changing its own text, when that is
+    // not the end of what was inserted, where the engine puts it by itself. Autocorrection changes
+    // "im" to "I'm" and leaves the caret after the word; what differs, and is sent, ends before "m".
+    private func nativeSelection(_ range: NSRange, unless end: Int, in cell: String? = nil) -> [String: Any]? {
+        guard range.location != NSNotFound, range.length > 0 || range.location != end else { return nil }
+        let at = { (offset: Int) in cell.map { Point(block: $0, offset: offset) } ?? self.point(offset) }
+        return ["anchor": at(range.location).json, "head": at(NSMaxRange(range)).json]
+    }
+
+    // After an edit the view made itself its selection is the truth. The engine's is taken only when
+    // the engine changed text too: an input rule fired, or something was added or replaced.
+    private func movesSelection(_ update: Update) -> Bool {
+        update.ruled != nil || update.reset != nil
+            || update.patches.contains { $0.text != nil || $0.whole == true || $0.type == "splice" }
     }
 
     // The text storage reports a wider range than what changed when it fixes attributes
@@ -1030,6 +1072,9 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     private func compositionEnded() {
         guard composing else { return }
+        // Committing can move the caret without changing text: the engine hears of it before its
+        // input rules run at the caret.
+        syncSelection()
         composing = false
         send(["type": "compositionEnd"])
         applying = true
@@ -1180,16 +1225,18 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         view.shown = blocks[index]
         composing = marked
         edits += 1
-        let update = engine.dispatch([
+        var intent: [String: Any] = [
             "type": "edit", "from": Point(block: block.key, offset: from).json,
             "to": Point(block: block.key, offset: to).json, "text": text, "applied": true, "composing": marked,
-        ])
+        ]
+        intent["selection"] = nativeSelection(view.selectedRange, unless: from + (text as NSString).length, in: block.key)
+        let update = engine.dispatch(intent)
         carried = text.isEmpty && to > from ? (block.key, from, marksAt(block, from)) : nil
         if update.patches.isEmpty && update.reset == nil {
             quietEdits += 1
             onDocumentChange?()
         }
-        apply(update, setSelection: !marked)
+        apply(update, setSelection: !marked && movesSelection(update))
         decorations.invalidate()
         reveal(view)
         if !marked { compositionEnded() }

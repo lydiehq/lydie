@@ -19,23 +19,21 @@ not through the system's own UI. Run it again after changing the simulator with 
 - Japanese in a cell and in a paragraph: marked text and its commit through `UITextInput`, as the
   input method calls it ("a Japanese composition in a cell ends in the cell once", and the
   paragraph step). The candidate bar and the keyboard itself need a person.
-- Autocorrection's replacement in a paragraph and in a cell, as `replace(_:withText:)` delivers it.
-  Whether iOS offers the correction, and the predictions bar, need a person.
+- Autocorrection, smart quotes and dashes, the double-space period and a word taken from the
+  predictions bar, typed on the simulator's real keyboard into a paragraph and a cell
+  (`./uitest.sh`). Other languages, swipe typing and what the phone has learned need a person.
 - What VoiceOver is given: heading, checkbox, bullet and object labels, each cell's text. How it
   reads them, and in what order, needs VoiceOver.
 - Table borders in the current appearance, text following Dynamic Type, and the self-test as a
-  whole at extra-extra-large (all pass) and in dark mode with increased contrast. At the largest
-  accessibility size, the grid, typing and device steps pass; older steps that check overlays
-  without scrolling to them do not (a test fix, not yet done).
+  whole at extra-extra-large, and at the largest accessibility size in dark mode with increased
+  contrast.
 - Undo through the text view's undo manager, which shake and the three-finger gestures call.
 - Hardware shortcuts as the adapter names them (`hardwareKey`); a real key press cannot be made
   (`UIKey` has no public initializer).
 
-Needs a person, because a headless simulator has no way to do it: the keyboard's own UI
-(predictions, autocorrect bubbles, the globe key), dictation, selection handles and the loupe,
-the edit menu, shake and three-finger gestures, VoiceOver's reading, taps (no touch can be
-synthesized without private API), network images, scrolling feel, rotation (`simctl` cannot
-rotate) and Split View.
+Needs a person: dictation, shake and three-finger gestures, VoiceOver's reading, scrolling feel,
+what a phone's keyboard has learned, and Split View. `uitest.sh` can tap, drag and rotate, so
+selection handles, the edit menu, taps on links and rotation could become tests there; none is yet.
 
 ## Tables
 
@@ -49,6 +47,8 @@ rotate) and Split View.
       a letter → the tinted cells are emptied and the letter is in the last one.
 - [ ] Drag a selection handle from the paragraph above a table down into a cell → the whole table
       is tinted; Copy and paste into Notes gives every cell's text.
+- [ ] Put the caret at the start of the line right after a table and look at the predictions bar → no
+      words from the table's cells.
 - [ ] Type in a cell of a table wider than the screen, past its right edge → the table scrolls
       sideways to keep the caret in view.
 - [ ] Japanese keyboard (Kana or Romaji) in a cell: type にほん and pick 日本 → 日本 in the cell, once.
@@ -98,7 +98,8 @@ rotate) and Split View.
 - [ ] Swipe through a page with a heading, a task and a link → "Heading" is read with its text,
       the task's box as "checked" or "not checked, button", the link as "link".
 - [ ] Double-tap the task's box with VoiceOver on → it toggles and is read again with its new state.
-- [ ] Swipe onto a table → each cell's text is read in reading order.
+- [ ] Swipe onto a table → each cell's text is read in reading order, once, and nothing is read for the
+      hidden placeholders under it.
 
 ## The device
 

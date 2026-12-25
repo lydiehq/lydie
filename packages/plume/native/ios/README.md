@@ -25,6 +25,13 @@ them, the text each block shows, the selection (and the text view's range), the 
 A recording the adapter cannot honour yet goes in `Conformance.expectedToDiffer` with the reason;
 one listed there that passes fails the run. `HAND-TEST.md` is what only a person can check.
 
+`SIMULATOR=<udid> ./uitest.sh [-only <test method>]`, after `build.sh`, types on the simulator's real
+software keyboard, headlessly: `UITests/KeyboardTests.swift` is an XCUITest bundle built with
+`swiftc` into a copy of Xcode's `XCTRunner.app` and run from a hand-written `.xctestrun`, so there is
+no Xcode project. Each test taps the same keys into a plain `UITextView`, the page and a table's cell
+(`-keyboard plain|page|cell`) and wants the same text and caret; it prints every edit UIKit made on
+the plain one. About five minutes. It needs an English keyboard first in the simulator's list.
+
 The Lydie engine is the phone app's own bundle entry (`apps/mobile/modules/plume/engine.ts`),
 built with `--define PLUME_TABLES=...`: `grid` (the default) or `object`. The long page is on that
 engine too, with a grid table every 200 blocks.
@@ -83,6 +90,19 @@ mode and text size: `xcrun simctl ui <udid> appearance dark`, `... content_size 
   (`caretHidden`), not a comparison with the colour.
 - **Overlays exist only near the screen.** A test that checks one scrolls its block into view
   first, a few rounds (TextKit's estimates move as it lays out), and assumes no text size.
+- **After an edit the view made, its selection is the truth.** Autocorrection replaces "im" with
+  "I'm" and leaves the caret after the word; narrowed, that is "I'" for "i", and the engine puts the
+  caret after what was inserted, before the "m". The edit carries the text view's selection when it
+  is not the end of the insert (`nativeSelection`), and the engine's answer moves the caret only when
+  the engine changed text too (`movesSelection`). UIKit has set the selection by `textViewDidChange`,
+  not yet when the storage reports the edit. In a batch only the last change can carry it.
+- **What the keyboard sends** (iOS 27, seen by `UITests`): autocorrection is one storage edit over
+  the word, then `insertText(" ")` in the same turn, each with its own `textViewDidChange`. A quote is
+  inserted curly at once. The second hyphen deletes the first, then inserts "—". The second space
+  replaces the first with ".", then inserts " ".
+- **Inline predictions are off.** The grey rest of a word is written into the text storage before
+  anyone takes it, so the engine had it and a save would have written it. The bar above the keyboard
+  still offers words. A web view has them off unless its app asks for them.
 - **Smart delete is off.** UIKit removes a space beside a deleted selection; the engine and the
   web do not, so `smartInsertDeleteType` is `.no` on both text views.
 - **Setting the selection is expensive.** Programmatic `selectedRange` costs 8–10 ms in the

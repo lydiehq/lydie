@@ -511,6 +511,7 @@ final class SelfTest {
             gridSteps()
             deviceSteps()
         }
+        autocorrectSteps()
 
         // Images load when their view is first laid out: show the end of the page too.
         view.scrollRangeToVisible(NSRange(location: view.textStorage.length - 1, length: 0))
@@ -661,6 +662,137 @@ final class SelfTest {
         editor.caret(block: 0, offset: 0)
         for _ in 0..<2 { view.layoutIfNeeded() }
         check("leaving the selection clears the table's tint", grid.tintedCells == 0, "tinted \(grid.tintedCells)")
+    }
+
+    // The keyboard changes text it did not just type: autocorrection, predictions, an input method's
+    // conversions. Each is made with the UITextInput calls the keyboard makes, on the page (or a cell)
+    // and on a plain UITextView with the same text, which says where UIKit leaves the caret.
+    private func autocorrectSteps() {
+        typealias Edit = (_ view: UITextView, _ start: Int) -> Void
+        func span(_ view: UITextView, _ from: Int, _ length: Int) -> UITextRange {
+            let start = view.position(from: view.beginningOfDocument, offset: from)!
+            return view.textRange(from: start, to: view.position(from: start, offset: length)!)!
+        }
+        func compare(_ name: String, in view: UITextView, block key: String, base: Int, _ edit: Edit) {
+            let index = editor.blockIndex(key)!
+            let control = UITextView(usingTextLayoutManager: true)
+            control.smartInsertDeleteType = .no
+            control.font = editor.styles.body
+            controller.view.addSubview(control)
+            defer { control.removeFromSuperview() }
+            control.text = editor.blocks[index].text
+            control.selectedRange = NSRange(location: view.selectedRange.location - base, length: 0)
+            edit(control, 0)
+            edit(view, base)
+            editor.flush()
+            let at = NSRange(location: view.selectedRange.location - base, length: view.selectedRange.length)
+            // What UIKit says after its own work (a selection change delivered late) is read too.
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            let later = NSRange(location: view.selectedRange.location - base, length: view.selectedRange.length)
+            let block = editor.blockIndex(key).map { editor.blocks[$0].text } ?? ""
+            let wanted = SelectionRange(
+                anchor: Point(block: key, offset: control.selectedRange.location),
+                head: Point(block: key, offset: NSMaxRange(control.selectedRange)))
+            let engine = editor.engine.snapshot().selection
+            check("\(name): the caret is where UIKit leaves it, for the view and the engine",
+                block == control.text && at == control.selectedRange && later == at && engine == wanted && editor.selection == wanted
+                    && !editor.isComposing,
+                "text \(block.debugDescription) UIKit \(control.text.debugDescription) \(control.selectedRange) view \(at) later \(later) "
+                    + "engine \(engine.map { "\($0.anchor.offset)-\($0.head.offset)" } ?? "none")")
+        }
+        // A new line holding `text`, the caret after its first `caret` characters.
+        func line(_ text: String, caret: Int) -> String {
+            let last = editor.blocks.lastIndex { $0.kind == "text" && $0.containers.isEmpty }!
+            editor.caretAtEnd(of: last)
+            editor.press("\n" + text)
+            let key = editor.selection!.head.block
+            editor.caret(block: editor.blockIndex(key)!, offset: caret)
+            return key
+        }
+        let view = editor.textView
+        func page(_ name: String, _ text: String, caret: Int, prepare: ((Int) -> Void)? = nil, _ edit: Edit) {
+            let key = line(text, caret: caret)
+            prepare?(editor.blockIndex(key)!)
+            compare(name, in: view, block: key, base: editor.start(editor.blockIndex(key)!), edit)
+        }
+
+        page("autocorrection to a longer word", "helo", caret: 4) { view, at in view.replace(span(view, at, 4), withText: "hello") }
+        page("autocorrection to a shorter word", "helllo", caret: 6) { view, at in view.replace(span(view, at, 6), withText: "hello") }
+        page("autocorrection, then the space that asked for it", "helo", caret: 4) { view, at in
+            view.replace(span(view, at, 4), withText: "hello")
+            view.insertText(" ")
+        }
+        page("a prediction that completes a word", "hel", caret: 3) { view, at in
+            view.selectedTextRange = span(view, at, 3)
+            view.insertText("hello ")
+        }
+        page("a prediction put in with replace", "hel", caret: 3) { view, at in view.replace(span(view, at, 3), withText: "hello ") }
+        page("autocorrection in the middle of a line", "say helo to them", caret: 8) { view, at in
+            view.replace(span(view, at + 4, 4), withText: "hello")
+        }
+        page("autocorrection behind the caret", "helo and", caret: 8) { view, at in view.replace(span(view, at, 4), withText: "hello") }
+        page("autocorrection in bold text", "say helo to them", caret: 8, prepare: { [self] index in
+            editor.caret(block: index, offset: 0, length: 16)
+            editor.command("bold")
+            editor.caret(block: index, offset: 8)
+        }) { view, at in view.replace(span(view, at + 4, 4), withText: "hello") }
+        for (typed, corrected) in [("im", "I'm"), ("Im", "I\u{2019}m"), ("dont", "don't")] {
+            page("\(typed) corrected to \(corrected)", "so \(typed)", caret: 3 + typed.count) { view, at in
+                view.replace(span(view, at + 3, typed.count), withText: corrected)
+            }
+            page("\(typed) corrected to \(corrected), then its space", "so \(typed)", caret: 3 + typed.count) { view, at in
+                view.replace(span(view, at + 3, typed.count), withText: corrected)
+                view.insertText(" ")
+            }
+        }
+        page("a straight apostrophe made curly", "I'", caret: 2) { view, at in view.replace(span(view, at + 1, 1), withText: "\u{2019}") }
+        page("two hyphens made a dash", "so --", caret: 5) { view, at in view.replace(span(view, at + 3, 2), withText: "\u{2014}") }
+        page("two spaces made a period, after a correction", "so dont", caret: 7) { view, at in
+            view.replace(span(view, at + 3, 4), withText: "don't")
+            view.insertText(" ")
+            view.replace(span(view, at + 8, 1), withText: ". ")
+        }
+        page("two changes before one flush", "helo", caret: 4) { view, at in
+            view.textStorage.replaceCharacters(in: NSRange(location: at, length: 4), with: "hello")
+            view.textStorage.replaceCharacters(in: NSRange(location: at + 5, length: 0), with: " ")
+            view.selectedRange = NSRange(location: at + 6, length: 0)
+        }
+        page("a conversion that changes the middle of the marked text", "", caret: 0) { view, _ in
+            view.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0))
+            view.setMarkedText("かんな", selectedRange: NSRange(location: 3, length: 0))
+            view.unmarkText()
+        }
+
+        // A list item right after its rule fired.
+        let item = line("", caret: 0)
+        editor.press("- helo")
+        let inList = editor.blocks[editor.blockIndex(editor.selection!.head.block)!].containers.contains { $0.type == "listItem" }
+        check("the rule made the line a list item", inList, "from \(item)")
+        let itemKey = editor.selection!.head.block
+        compare("autocorrection in a list item its rule just made", in: view, block: itemKey, base: editor.start(editor.blockIndex(itemKey)!)) {
+            view, at in view.replace(span(view, at, 4), withText: "hello")
+        }
+
+        guard let cellIndex = editor.blocks.lastIndex(where: { $0.gridCell != nil }) else { return }
+        let key = editor.blocks[cellIndex].key
+        func cell(_ name: String, _ text: String, _ edit: Edit) {
+            editor.enterCell(key)
+            guard let view = editor.activeCellView() else { return check(name, false, "no cell editor") }
+            view.selectedRange = NSRange(location: 0, length: view.textStorage.length)
+            editor.pressInCell(text)
+            compare(name, in: view, block: key, base: 0, edit)
+        }
+        cell("autocorrection in a table cell", "say helo") { view, at in view.replace(span(view, at + 4, 4), withText: "hello") }
+        cell("a prediction in a table cell", "hel") { view, at in
+            view.selectedTextRange = span(view, at, 3)
+            view.insertText("hello ")
+        }
+        cell("a conversion in a table cell", "x") { view, _ in
+            view.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0))
+            view.setMarkedText("かんな", selectedRange: NSRange(location: 3, length: 0))
+            view.unmarkText()
+        }
+        editor.caret(block: 0, offset: 0)
     }
 
     // What HAND-TEST.md asks of a person, as far as a headless simulator reaches: an input method's
