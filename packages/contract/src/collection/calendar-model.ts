@@ -1,6 +1,6 @@
 // Dates for the calendar: month and week grids (weeks start on Monday), day arithmetic on ISO
 // dates, and moving or resizing a row's date (keeping any time of day).
-import { parseDateValue } from "@lydie/plugin-api/databases";
+import { parseDateValue } from "./values.ts";
 
 export type CalendarMode = "month" | "week";
 

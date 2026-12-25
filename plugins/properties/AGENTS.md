@@ -104,7 +104,8 @@ and formulas are not suggested (their settings point at other properties).
 
 - `PropertiesPanel.tsx`: the slot, the four situations, `PropertyRow`, property menus.
 - `MoveToCollection.tsx`: "Move to a collection…", `notifyFailure`, `TYPES_KEY`.
-- `Layouts.tsx`: page layouts: `layoutOfPage`, `placeProperties`, `LayoutButton`, `LayoutEditor`.
+- `Layouts.tsx`: page layouts: `LayoutButton`, `LayoutEditor` (`layoutOfPage`, `placeProperties`: the
+  contract's collection model, shared with the phone).
 - `PropertyForm.tsx`: name + type + catalogue suggestions.
 - `ui.tsx`: the tree-row classes, `IconBox`, `TypeGrid`, menu parts.
 - `collection.ts` (pure): stray keys, `canAdopt`, `adoptedProperty`, catalogue helpers.

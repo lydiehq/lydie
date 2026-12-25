@@ -1,6 +1,8 @@
 // `@lydie/contract/collection`: showing and editing a database's views, free of the DOM and React,
 // so every app shares one implementation.
+export * from "./calendar-model.ts";
 export * from "./implied.ts";
+export * from "./page-layout.ts";
 export * from "./parse.ts";
 export * from "./search.ts";
 export * from "./templates-model.ts";

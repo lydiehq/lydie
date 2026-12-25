@@ -3,7 +3,7 @@
 // implementation for the properties panel, table cells and cards), and the contract's pure helpers.
 export { useDatabase, useDatabaseView, useViewRows } from "./hooks.ts";
 export type { ViewRowsState } from "./hooks.ts";
-export { ButtonValue, buttonLabel } from "./ButtonValue.tsx";
+export { ButtonValue } from "./ButtonValue.tsx";
 export { EditorPopover } from "./EditorPopover.tsx";
 export { useMembers } from "./members.ts";
 export { OptionList } from "./OptionList.tsx";
@@ -16,7 +16,9 @@ export { OPTION_COLORS } from "./option-colors.ts";
 
 export {
   ADDABLE_TYPES,
+  addDays,
   allColumns,
+  buttonLabel,
   calendarColumns,
   copyName,
   dataWindow,
@@ -25,6 +27,7 @@ export {
   formatDate,
   formatNumber,
   formatSummary,
+  gridDays,
   groupedValues,
   groupLabel,
   groupMoveValues,
@@ -35,6 +38,10 @@ export {
   isListType,
   isUrlLike,
   joinDate,
+  layoutOfPage,
+  layoutProperty,
+  monthLabel,
+  moveDate,
   movedColumns,
   newMenuItems,
   numberConfig,
@@ -46,9 +53,13 @@ export {
   parseNumberInput,
   PENDING_SHAPE,
   placeholderItems,
+  placementOf,
+  placeProperties,
   relatedRows,
   rowValue,
   shapeOf,
+  shiftAnchor,
+  span,
   summariesFor,
   summarize,
   SUMMARY_LABELS,
@@ -66,10 +77,12 @@ export {
   withTemplate,
 } from "@lydie/contract/collection";
 export type {
+  CalendarMode,
   Column,
   DateParts,
   GroupMove,
   NewMenuItem,
+  Placement,
   PropertyLike,
   TableItem,
   TemplateRef,

@@ -161,6 +161,8 @@ main entry point, which servers load.
 //   pageRowViewParams(definition, { id }) (a page's own row, for its computed values)
 // implied.ts: impliedValues, groupedValues, groupMoveValues (@lydie/runtime's createRow and moveRow
 //   use them too)
+// page-layout.ts: layoutOfPage, placeProperties (pinned, shown, hidden); calendar-model.ts: month
+//   and week grids, day arithmetic
 // search.ts: withSearch; templates-model.ts: effectiveDefault and the "New" menu's items
 ```
 

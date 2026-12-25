@@ -282,3 +282,7 @@ export function todayIso(): string {
 export function isUrlLike(text: string): boolean {
   return /^https?:\/\//i.test(text);
 }
+
+export function buttonLabel(property: Pick<PropertyLike, "name" | "config">): string {
+  return property.config.button?.label?.trim() || property.name;
+}
