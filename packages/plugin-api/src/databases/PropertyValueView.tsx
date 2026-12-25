@@ -2,6 +2,15 @@
 // per visible cell.
 import { docPath } from "@lydie/contract";
 import type { RelatedRow } from "@lydie/contract";
+import type { PropertyLike } from "@lydie/contract/collection";
+import {
+  formatDate,
+  isEmptyValue,
+  isUrlLike,
+  optionFor,
+  parseDateValue,
+  valueText,
+} from "@lydie/contract/collection";
 import { Avatar, Button, CheckboxMark, CloseRegular, FileFilled, focusRingClass } from "@lydie/ui";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
@@ -10,16 +19,7 @@ import { ContributionBoundary } from "../contribution-boundary.tsx";
 import { PageLink } from "../page-link.tsx";
 import { useContributions } from "../react.tsx";
 import { useMembers } from "./members.ts";
-import type { PropertyLike } from "./values.ts";
-import {
-  formatDate,
-  isEmptyValue,
-  isUrlLike,
-  OPTION_COLORS,
-  optionFor,
-  parseDateValue,
-  valueText,
-} from "./values.ts";
+import { OPTION_COLORS } from "./option-colors.ts";
 
 export function OptionPill({
   name,

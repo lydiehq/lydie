@@ -5,7 +5,14 @@
 // drag by their headers, which writes the view's manual group order.
 import { docPath, PageLink, useApp } from "@lydie/plugin-api";
 import type { OpenMode } from "@lydie/plugin-api";
-import { groupable, OPTION_COLORS, optionFor, useDatabaseView } from "@lydie/plugin-api/databases";
+import {
+  groupable,
+  groupLabel,
+  OPTION_COLORS,
+  optionFor,
+  useDatabaseView,
+  visibleColumns,
+} from "@lydie/plugin-api/databases";
 import type { DatabaseProperty, GroupKey, ViewRow } from "@lydie/plugin-api/databases";
 import {
   AddRegular,
@@ -46,7 +53,6 @@ import {
   BoardSkeleton,
   CardSkeleton,
 } from "../skeleton.tsx";
-import { groupLabel, visibleColumns } from "../view-model.ts";
 import { cardLayout, cardRange, firstAbove, spacers } from "./board-layout.ts";
 
 const CARD_MIME = "application/x-lydie-db-card";

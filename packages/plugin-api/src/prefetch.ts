@@ -1,12 +1,12 @@
-import { collaborationLoaded, loadCollaboration } from "@lydie/editor";
 // Opening a page before it is asked for: a row under the pointer starts the live queries its page
 // reads, so they hold their results when the view mounts and the page paints whole in one frame.
 // Nothing is kept here: a query that loses its last subscriber keeps running for the backend's
 // linger (10 s), which is the window a press has to follow in.
+import { pageRowViewParams } from "@lydie/contract/collection";
+import { collaborationLoaded, loadCollaboration } from "@lydie/editor";
 import { useEffect, useRef } from "react";
 
 import type { Backend, LiveParams, LiveQueryName } from "./backend.ts";
-import { pageRowViewParams } from "./databases/hooks.ts";
 import type { CollabApi } from "./hosted.ts";
 import { settled } from "./live-settled.ts";
 import { useApp, useBackend } from "./react.tsx";
@@ -33,7 +33,7 @@ function all(parts: Waiting[]): Waiting {
 
 // The collection a page is a row of, then the view the properties panel reads the page's computed
 // values from (relation titles, rollups, formulas).
-function collection(backend: Backend, id: string, doc: { title: string }): Waiting {
+function collection(backend: Backend, id: string, doc: { id: string }): Waiting {
   const definition = warm(backend, "database.get", { id });
   const next = (): Waiting => {
     const found = definition.getSnapshot().data[0];

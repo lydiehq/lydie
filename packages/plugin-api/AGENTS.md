@@ -419,7 +419,7 @@ useDatabaseView(DatabaseViewParams | null) → ViewWindowState { rows, offset, t
 useViewRows(DatabaseViewParams | null) → ViewRowsState { rows, total, groups, isLoading, error }
   // every row of the view, live, in windows of 1,000 (an edit to any row arrives): the fallback
   // for summaries and chart measures a backend did not compute (formulas, rollups, older backends)
-pageRowViewParams(definition, { title }) → DatabaseViewParams | null   // the view a page's own row
+pageRowViewParams(definition, { id }) → DatabaseViewParams   // the view a page's own row
   // (computed values: relation titles, rollups, formulas) is read from: the properties panel's,
   // and what prefetchDoc starts
 useMembers() → Map<userId, WorkspaceMemberRow>

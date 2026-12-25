@@ -353,6 +353,8 @@ export type ViewQuery = {
   templateIds?: readonly string[];
   config: ViewConfig;
   window: ViewWindow;
+  // Only this row: `viewQueryOf` has dropped the filters. Never set by `database.query`.
+  rowId?: string;
   me: string | null;
   now: string;
   today: string;

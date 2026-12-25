@@ -8,13 +8,14 @@ import type {
   ViewType,
 } from "@lydie/contract";
 import { uuidFloor } from "@lydie/contract";
+import type { ViewParams } from "@lydie/contract/collection";
 import type { Db, Search, VersionStore } from "@lydie/runtime";
 import type { CommonPowerSyncDatabase } from "@powersync/common";
 
 import { createChanges } from "./changes.ts";
 import { coalescedRerun, DEFAULT_COALESCE_MS } from "./coalesce.ts";
 import { createViews } from "./live-view.ts";
-import type { LiveView, ViewParams } from "./live-view.ts";
+import type { LiveView } from "./live-view.ts";
 import { migrate } from "./migrations.ts";
 import { createDbPort, createSearchPort } from "./ports.ts";
 import { queries } from "./queries.ts";

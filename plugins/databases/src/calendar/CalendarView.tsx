@@ -3,6 +3,7 @@
 // move it, drag its edges to change a range, click a day to create a row on it.
 import { docPath, PageLink, useApp, useBackend, useOps, useTab } from "@lydie/plugin-api";
 import {
+  calendarColumns,
   isEmptyValue,
   PropertyValueView,
   relatedRows,
@@ -10,7 +11,7 @@ import {
   todayIso,
   useDatabaseView,
 } from "@lydie/plugin-api/databases";
-import type { DatabaseProperty, ViewRow } from "@lydie/plugin-api/databases";
+import type { Column, DatabaseProperty, ViewRow } from "@lydie/plugin-api/databases";
 import {
   AddRegular,
   Button,
@@ -29,8 +30,6 @@ import { useDragState } from "../drag-state.ts";
 import { notifyError } from "../notify.ts";
 import { usePageScroll } from "../page-scroll.tsx";
 import { rowMenuHandlers, useRowMenu } from "../row-menu.tsx";
-import { calendarColumns } from "../view-model.ts";
-import type { Column } from "../view-model.ts";
 import { addDays, gridDays, monthLabel, moveDate, shiftAnchor, span } from "./calendar-model.ts";
 import type { CalendarMode } from "./calendar-model.ts";
 

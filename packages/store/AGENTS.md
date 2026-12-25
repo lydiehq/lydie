@@ -99,10 +99,13 @@ queries.listTree(ws, { rootId?, includeDeleted?, expanded? }) | children(ws, par
   : StoreQuery<T> { name, sql, parameters, map, key, tables?, guard?: Guard, content?(row) }
   // guard { sql, parameters, tables }: see "Live queries: guards"; content: what a row holds for
   // keeping identity (default its JSON; getDoc uses the body version, not the Markdown)
-ViewParams = { databaseId, viewId?, view?: { type?, config? }, window?: ViewWindow, me?, today? }
+ViewParams = { databaseId, viewId?, view?: { type?, config? }, window?: ViewWindow, rowId?, me?, today? }
+  // rowId: only that row, past the filters and also a template. Types from @lydie/contract/collection
 ViewItem = { kind: "row", key, row: ViewRow } | { kind: "group", key, group: ViewGroup }
          | { kind: "meta", key: "meta", total, offset, viewType }   // rows in order, groups, meta
 compileView(ViewQuery), runViewQuery(read, ViewQuery), createViews(db), rowKey(row), localToday(),
+liveDefinition(store, id): LiveQuery<DatabaseDefinition>, queryDefinition(store, id)  // 0/1 row: a
+  // database's settings, live properties and views; none once it is turned back into a page
 createYjsStore(db), toBase64, fromBase64, createVersionStore(db)
 toFtsQuery(text), toMentionQuery(phrases), DERIVED_TABLES
 // Live queries keep unchanged rows as the same objects (wrap row components in memo).

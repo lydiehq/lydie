@@ -1,17 +1,13 @@
-// Reading, formatting and parsing property values for display and editing. Pure functions shared
-// by the properties panel and the database views.
-import { convertValue, formatsNumbers, formatUniqueId, isStoredType } from "@lydie/contract";
+// Reading, formatting and parsing property values for display and editing.
+import { convertValue, formatsNumbers, formatUniqueId, isStoredType } from "../database/index.ts";
 import type {
-  Color,
   PropertyConfig,
   PropertyType,
-  PropertyValue,
   RelatedRow,
   SelectOption,
   ViewRow,
-} from "@lydie/contract";
-
-import { parseNumberText } from "../grid/parse.ts";
+} from "../database/index.ts";
+import { parseNumberText } from "./parse.ts";
 
 // What the editors need of a property: a database property, or one inferred from a page's values.
 export type PropertyLike = {
@@ -111,19 +107,6 @@ export const PAGE_TYPES: readonly PropertyType[] = [
   "email",
   "phone",
 ];
-
-export const OPTION_COLORS: Record<Color, string> = {
-  default: "bg-gray-100 text-gray-800",
-  gray: "bg-gray-200 text-gray-800",
-  brown: "bg-amber-100 text-amber-900",
-  orange: "bg-orange-100 text-orange-900",
-  yellow: "bg-yellow-100 text-yellow-900",
-  green: "bg-green-100 text-green-900",
-  blue: "bg-blue-100 text-blue-900",
-  purple: "bg-purple-100 text-purple-900",
-  pink: "bg-pink-100 text-pink-900",
-  red: "bg-red-100 text-red-900",
-};
 
 export const isListType = (type: PropertyType) =>
   type === "multiSelect" || type === "person" || type === "files" || type === "relation";

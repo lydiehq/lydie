@@ -1,16 +1,21 @@
 // Per-column summaries in a footer that sticks to the bottom while the body is taller than the
 // viewport. Values are over every page of the view, live: computed by the backend, or from every
 // row for the columns it leaves out (formulas, rollups, an older backend).
-import { useDatabaseView, useViewRows } from "@lydie/plugin-api/databases";
-import type { ViewRow } from "@lydie/plugin-api/databases";
+import {
+  formatSummary,
+  summariesFor,
+  summarize,
+  SUMMARY_LABELS,
+  useDatabaseView,
+  useViewRows,
+} from "@lydie/plugin-api/databases";
+import type { Column, SummaryName, ViewRow } from "@lydie/plugin-api/databases";
 import { useStoreSelector } from "@lydie/plugin-api/grid";
 import type { GridStore } from "@lydie/plugin-api/grid";
 import { DownRegular } from "@lydie/plugin-api/ui";
 
 import { useViewContext } from "../context.tsx";
 import { MenuButtonItem, PopoverButton } from "../ui.tsx";
-import { formatSummary, summariesFor, summarize, SUMMARY_LABELS } from "../view-model.ts";
-import type { Column, SummaryName } from "../view-model.ts";
 import { HEADER } from "./Header.tsx";
 import { LEADING } from "./TableRow.tsx";
 

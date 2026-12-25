@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import type { DatabaseProperty, FilterNode } from "@lydie/plugin-api/databases";
-
+import type { DatabaseProperty, FilterNode } from "../database/index.ts";
 import { groupedValues, groupMoveValues, impliedValues } from "./implied.ts";
 
 const T = "2026-11-13T00:00:00.000Z";

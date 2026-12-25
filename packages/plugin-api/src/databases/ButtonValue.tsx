@@ -1,3 +1,4 @@
+import type { PropertyLike } from "@lydie/contract/collection";
 // A button property on one page (table cell, card, list, the page's properties): pressing it runs
 // the button's actions on that page with `database.pressButton`, one undo step. PropertyValueView
 // is display only and knows no row, so this is its own component.
@@ -6,7 +7,6 @@ import { useState } from "react";
 import type { SyntheticEvent } from "react";
 
 import { useApp } from "../react.tsx";
-import type { PropertyLike } from "./values.ts";
 
 type Props = {
   property: PropertyLike;

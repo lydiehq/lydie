@@ -115,8 +115,8 @@ belowBase(base, pathname)
   previous rows or new rows), so unchanged rows keep identity in the renderer, and delivers once per
   animation frame; a query's first result and an optimistic patch are delivered at once (`emit(state, { now: true })`), so it
   paints in the task of the input that made it (LYD-319).
-- **Databases** (`src/backend/databases.ts`): `database.get` combines the store's three definition
-  queries into one row; `database.view` wraps `store.liveView` and patches `database.setValues`
+- **Databases** (`src/backend/databases.ts`): `database.get` is the store's
+  `liveDefinition`; `database.view` wraps `store.liveView` and patches `database.setValues`
   (and row renames) into the window before the write commits; one-shot `query` runs `queryView`.
   View windows linger 1 s: every live window re-runs on each change, and a scrolled table leaves many.
 - **Optimistic paint**: `doc.rename` and `doc.move` patch the cached results of the live queries

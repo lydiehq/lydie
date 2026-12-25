@@ -162,7 +162,7 @@ Licence: AGPL-3.0-only.
   `ctx.createRow` applies the default everywhere the UI adds a page (toolbar, table, board, list,
   calendar; what the group, filter or day implies wins over the template's values); pass
   `templateId: null` for an empty page. `ctx.rowInput` (paste) and API/MCP calls apply none.
-  `templates-model.ts` is pure and tested, `templates.ts` the operations, each one undo step. A
+  The model is `@lydie/contract/collection`'s `templates-model.ts`, `templates.ts` the operations, each one undo step. A
   template is made with `doc.create`, so it takes no unique id. Deleting the default clears it; the
   page stays in `templateIds`, so restoring it from the trash brings back a template.
   A template's page shows `TemplateBanner.tsx` (documents slot `top`, before page-decor's cover):
@@ -228,7 +228,7 @@ Obsidian and read by the file bridge) set nothing off.
   `database.updateView` (one undo step) then clears the overlay; without edit access (hosted
   view/comment) it reads "Only you see this".
 - New pages and group moves follow the effective view: with a personal filter or grouping,
-  `ctx.createRow` computes the implied values itself (`implied.ts`, mirroring the runtime) instead
+  `ctx.createRow` computes the implied values itself (`impliedValues`, which the runtime uses too) instead
   of passing `viewId`, and `ctx.moveRow` sets the effective group's value with `database.setValues`
   in one transaction. Use `ctx.moveRow` rather than `database.moveRow` directly.
 
@@ -251,6 +251,9 @@ Obsidian and read by the file bridge) set nothing off.
 
 ## Layout of the code
 
+- What the phone app shares (columns, table items, group labels, summaries, implied values, the
+  search filter, the templates model, value formatting) is in `@lydie/contract/collection` and
+  comes through `@lydie/plugin-api/databases`. Its tests are there.
 - `DatabaseScreen.tsx`: view tabs, toolbar, chips, the active view; per-tab view choice
   (`useTabState`), the overlay (`useViewOverlay`), the `F` key.
 - `context.tsx`: `ViewContext` (definition, effective view, params with overlay and search,
@@ -453,7 +456,7 @@ chip, invisible hit areas) and takes the shared recipes (`buttonStyles`, `Checkb
 ## Tests
 
 `bun test` (DOM preload from `@lydie/ui`'s `test/setup.ts`, see `bunfig.toml`): the row menu, automation
-sentences and editor model, embed targets and unique titles (`embed-target`), filter model, chips model, overlays, implied values, slash items, starters, templates and the "New" menu, cell values (paste parsing, fill), calendar arithmetic,
-columns/items/summaries/windowing, CSV import/export (`table-import`, `table-export`, `table-plan`). End to end:
+sentences and editor model, embed targets and unique titles (`embed-target`), filter model, chips model, overlays, slash items, starters, cell values (paste parsing, fill), calendar arithmetic,
+CSV import/export (`table-import`, `table-export`, `table-plan`). End to end:
 `apps/web/e2e/databases.e2e.ts` and `databases-perf.e2e.ts` (`bun run test:e2e:databases` in
 `apps/web`).

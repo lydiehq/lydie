@@ -4,11 +4,15 @@
 // Changes to the view are personal until saved (`ViewContext.updateView`); the search is per tab
 // and never saved.
 import {
+  allColumns,
   COLORS,
   groupable,
+  groupLabel,
+  movedColumns,
   sortable,
   TypeIcon,
   useDatabaseView,
+  withColumn,
 } from "@lydie/plugin-api/databases";
 import type {
   ChartKind,
@@ -51,7 +55,6 @@ import { FILTER_MENU, useFilterUi } from "./filter-ui.tsx";
 import { groupEntries, moveGroup, showGroup, withOrder } from "./group-order.ts";
 import { NewButton } from "./NewButton.tsx";
 import { PopoverButton } from "./ui.tsx";
-import { allColumns, groupLabel, movedColumns, withColumn } from "./view-model.ts";
 import { FilterMenu } from "./ViewChips.tsx";
 
 // Select keys cannot be empty; this one stands for "no property".

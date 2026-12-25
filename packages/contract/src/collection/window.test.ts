@@ -1,17 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
-import type { ViewRow } from "@lydie/contract";
-
-import type { DatabaseViewItem, LiveHandle, LiveState } from "../backend.ts";
-import { createWindowCache } from "./hooks.ts";
+import type { ViewRow } from "../database/index.ts";
+import { createWindowCache } from "./window.ts";
+import type { ViewItemsState } from "./window.ts";
 
 const row = (id: string) => ({ id }) as unknown as ViewRow;
 
-function handle(key: string, state: LiveState<DatabaseViewItem>): LiveHandle<DatabaseViewItem> {
-  return { key, getSnapshot: () => state, subscribe: () => () => {} };
+function handle(key: string, state: ViewItemsState) {
+  return { key, getSnapshot: () => state };
 }
 
-const loaded = (...ids: string[]): LiveState<DatabaseViewItem> => ({
+const loaded = (...ids: string[]): ViewItemsState => ({
   data: [
     ...ids.map((id) => ({ kind: "row" as const, key: id, row: row(id) })),
     { kind: "meta", key: "meta", total: ids.length, offset: 0, viewType: "table" },
@@ -19,7 +18,7 @@ const loaded = (...ids: string[]): LiveState<DatabaseViewItem> => ({
   isLoading: false,
   error: undefined,
 });
-const loading: LiveState<DatabaseViewItem> = { data: [], isLoading: true, error: undefined };
+const loading: ViewItemsState = { data: [], isLoading: true, error: undefined };
 
 describe("createWindowCache", () => {
   test("keeps the last result while another window of the same database loads", () => {

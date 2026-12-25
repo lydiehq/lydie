@@ -1,12 +1,6 @@
 // Derived view state: columns in order, the table's flattened items (group headers, rows, "new"
 // rows), group labels and column summaries. Pure functions.
-import {
-  formatNumber,
-  numberConfig,
-  rowValue,
-  summaryValue,
-  valueText,
-} from "@lydie/plugin-api/databases";
+import { summaryValue } from "../database/index.ts";
 import type {
   DatabaseDefinition,
   DatabaseProperty,
@@ -17,8 +11,8 @@ import type {
   ViewColumn,
   ViewGroup,
   ViewRow,
-} from "@lydie/plugin-api/databases";
-
+} from "../database/index.ts";
+import { formatNumber, numberConfig, rowValue, valueText } from "./values.ts";
 import { windowFor } from "./virtual.ts";
 
 export const DEFAULT_WIDTH = 180;
@@ -104,8 +98,6 @@ export function movedColumns(
   rest.splice(at === -1 ? rest.length : at, 0, moving);
   return rest;
 }
-
-// ---- Table items
 
 export type TableItem =
   | { kind: "group"; group: ViewGroup; collapsed: boolean }
@@ -209,10 +201,6 @@ export function groupLabel(key: GroupKey, property: DatabaseProperty | undefined
   if (property?.type === "checkbox") return key === "true" ? "Checked" : "Unchecked";
   return key;
 }
-
-// ---- Summaries
-
-export type { SummaryName } from "@lydie/plugin-api/databases";
 
 export const SUMMARY_LABELS: Record<SummaryName, string> = {
   Count: "Count all",

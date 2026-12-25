@@ -4,13 +4,20 @@
 import { docPath, PageLink } from "@lydie/plugin-api";
 import {
   ButtonValue,
+  dataWindow,
+  groupLabel,
   isEmptyValue,
+  PENDING_SHAPE,
+  placeholderItems,
   PropertyValueView,
   relatedRows,
   rowValue,
+  shapeOf,
+  tableItems,
   useDatabaseView,
+  visibleColumns,
 } from "@lydie/plugin-api/databases";
-import type { ViewLayout, ViewRow } from "@lydie/plugin-api/databases";
+import type { Column, ViewLayout, ViewRow, ViewShape } from "@lydie/plugin-api/databases";
 import { AddRegular, Button, EmptyState, Skeleton } from "@lydie/plugin-api/ui";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 
@@ -23,16 +30,6 @@ import { FRESH_ROW, useFreshRow, useFreshStyle } from "./fresh-row.ts";
 import { scrolledBehind, scrollerOf, usePageScroll } from "./page-scroll.tsx";
 import { rowMenuHandlers, useRowMenu } from "./row-menu.tsx";
 import { barWidth, PLACEHOLDERS } from "./skeleton.tsx";
-import {
-  dataWindow,
-  groupLabel,
-  PENDING_SHAPE,
-  placeholderItems,
-  shapeOf,
-  tableItems,
-  visibleColumns,
-} from "./view-model.ts";
-import type { Column, ViewShape } from "./view-model.ts";
 import { prefixSums, visibleColumns as visibleSpan, visibleRange } from "./virtual.ts";
 
 const BASE_ROW = 36;

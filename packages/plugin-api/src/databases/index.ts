@@ -1,8 +1,8 @@
 // `@lydie/plugin-api/databases`: what plugins need to show and edit database views and typed
 // properties: hooks over the database live queries, the shared value views and editors (one
 // implementation for the properties panel, table cells and cards), and the contract's pure helpers.
-export { pageRowViewParams, useDatabase, useDatabaseView, useViewRows } from "./hooks.ts";
-export type { ViewRowsState, ViewWindowState } from "./hooks.ts";
+export { useDatabase, useDatabaseView, useViewRows } from "./hooks.ts";
+export type { ViewRowsState } from "./hooks.ts";
 export { ButtonValue, buttonLabel } from "./ButtonValue.tsx";
 export { EditorPopover } from "./EditorPopover.tsx";
 export { useMembers } from "./members.ts";
@@ -12,7 +12,70 @@ export type { EditorCloseReason, PropertyEditorProps } from "./PropertyEditor.ts
 export { fileLabel, OptionPill, PropertyValueView, RelationChips } from "./PropertyValueView.tsx";
 export { TYPE_ICONS, TypeIcon } from "./TypeIcon.tsx";
 export { VIEW_ICONS, VIEW_LABELS } from "./ViewIcon.tsx";
-export * from "./values.ts";
+export { OPTION_COLORS } from "./option-colors.ts";
+
+export {
+  ADDABLE_TYPES,
+  allColumns,
+  calendarColumns,
+  copyName,
+  dataWindow,
+  DEFAULT_WIDTH,
+  effectiveDefault,
+  formatDate,
+  formatNumber,
+  formatSummary,
+  groupedValues,
+  groupLabel,
+  groupMoveValues,
+  groupValue,
+  impliedValues,
+  isEditableType,
+  isEmptyValue,
+  isListType,
+  isUrlLike,
+  joinDate,
+  movedColumns,
+  newMenuItems,
+  numberConfig,
+  optionFor,
+  optionsOf,
+  PAGE_TYPES,
+  pageRowViewParams,
+  parseDateValue,
+  parseNumberInput,
+  PENDING_SHAPE,
+  placeholderItems,
+  relatedRows,
+  rowValue,
+  shapeOf,
+  summariesFor,
+  summarize,
+  SUMMARY_LABELS,
+  tableItems,
+  templateName,
+  TITLE_WIDTH,
+  titleProperty,
+  todayIso,
+  TYPE_GLYPHS,
+  TYPE_LABELS,
+  valueText,
+  visibleColumns,
+  withColumn,
+  withSearch,
+  withTemplate,
+} from "@lydie/contract/collection";
+export type {
+  Column,
+  DateParts,
+  GroupMove,
+  NewMenuItem,
+  PropertyLike,
+  TableItem,
+  TemplateRef,
+  ViewShape,
+  ViewWindowState,
+} from "@lydie/contract/collection";
 
 export {
   CHART_KINDS,

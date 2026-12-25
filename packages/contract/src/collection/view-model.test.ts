@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import type { DatabaseDefinition, DatabaseProperty, ViewRow } from "@lydie/plugin-api/databases";
-
+import type { DatabaseDefinition, DatabaseProperty, ViewRow } from "../database/index.ts";
 import {
   allColumns,
   calendarColumns,

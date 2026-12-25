@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  columnsInView as visibleColumns,
+  prefixSums,
+  visibleRange,
+  windowFor,
+} from "@lydie/contract/collection";
+
+import {
   cellBox,
   createGeometry,
   hitTest,
@@ -12,7 +19,6 @@ import {
   spacerBefore,
   withColumnWidth,
 } from "./geometry.ts";
-import { prefixSums, visibleColumns, visibleRange, windowFor } from "./virtual.ts";
 
 // Title (frozen, 200) and four 100 px columns; 40 px gutter, 48 px trailing; 30 px rows; 1,000
 // items of which item 0 is a group header.

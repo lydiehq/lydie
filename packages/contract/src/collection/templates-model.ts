@@ -1,6 +1,5 @@
 // A collection's page templates as the UI shows them: which one is the default, what the "New"
-// button's menu lists, and the next `templateIds` after a change. Pure; the operations are in
-// `templates.ts`.
+// button's menu lists, and the next `templateIds` after a change.
 
 export type TemplateRef = { id: string; title: string };
 

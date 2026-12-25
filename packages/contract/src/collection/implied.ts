@@ -1,14 +1,8 @@
-// What a new page or a group move must set when the view shown is not the saved one (a personal
-// filter or grouping): the same rules `database.createRow` and `database.moveRow` apply to a
-// saved view (`@lydie/runtime`, handlers/database.ts), computed here for the effective view.
-import { isStoredType } from "@lydie/plugin-api/databases";
-import type {
-  DatabaseProperty,
-  FilterNode,
-  GroupBy,
-  GroupKey,
-  PropertyValue,
-} from "@lydie/plugin-api/databases";
+// What a new page or a group move must set to show up in a view. `database.createRow` and
+// `database.moveRow` use it for the saved view; an app, for a view with personal changes on top.
+import { isStoredType } from "../database/index.ts";
+import type { DatabaseProperty, FilterNode, GroupBy, GroupKey } from "../database/index.ts";
+import type { PropertyValue } from "../entities.ts";
 
 const LISTED = new Set(["multiSelect", "person", "relation"]);
 
