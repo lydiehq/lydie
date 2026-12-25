@@ -35,5 +35,12 @@
         "EXPO_PUBLIC_LYDIE_WEB_URL": "https://app.lydie.co"
       }
     }
+  },
+  "submit": {
+    "production": {
+      "ios": {
+        "ascAppId": "6852058097"
+      }
+    }
   }
 }
