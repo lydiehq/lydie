@@ -60,6 +60,23 @@ describe("status model", () => {
     );
   });
 
+  test("a connection PowerSync could not make is offline unless the core answers", () => {
+    const failed = { ...storeStatus, sync: "error" as const, error: "Failed to fetch" };
+    expect(deriveStatus({ ...facts, store: failed, reach: "unreachable" })).toMatchObject({
+      state: "offline",
+      awaitingFirstSync: false,
+    });
+    expect(deriveStatus({ ...facts, store: failed, reach: "reachable" })).toMatchObject({
+      state: "error",
+      error: "Failed to fetch",
+    });
+    // Not asked yet: no failure is shown for the moment the answer takes.
+    expect(deriveStatus({ ...facts, store: failed })).toMatchObject({
+      state: "connecting",
+      error: null,
+    });
+  });
+
   test("a stuck connect is an error, unless sync runs anyway", () => {
     const offline = { ...storeStatus, sync: "offline" as const };
     expect(deriveStatus({ ...facts, store: offline, stalled: true })).toMatchObject({
@@ -199,7 +216,49 @@ function stuckConnect(store: Store): Store {
   return { ...store, db };
 }
 
+// A store whose PowerSync status the test sets.
+function withStatus(store: Store) {
+  const status = createObservable(store.status.get());
+  return { store: { ...store, status }, status };
+}
+
 describe("hosted sync engine", () => {
+  test("PowerSync failing to connect reads as offline while the core cannot be reached", async () => {
+    const opened = await openTestStore();
+    const { store, status } = withStatus(opened.store);
+    const core = createFakeCore();
+    let down = true;
+    core.hook = () => (down ? "network" : undefined);
+    const session = createObservable<SessionState>({
+      status: "signed-in",
+      user: { id: "user-1", email: "", name: "", image: null },
+      token: "token-1",
+    });
+    const sync = createHostedSync({
+      store,
+      api: createApiClient({
+        baseUrl: "http://core.test",
+        token: () => "token-1",
+        fetch: core.fetch,
+      }),
+      session,
+      backoff: { baseMs: 5, maxMs: 20, jitter: false },
+      powersync: false,
+    });
+    stops.push(() => sync.stop());
+    await sync.start();
+    status.set({ ...status.get(), sync: "error", error: "Failed to fetch" });
+    await waitFor(() => sync.status.get().state === "offline", { what: "offline" });
+
+    // The core answers and PowerSync still fails: that is a sync problem.
+    down = false;
+    await waitFor(() => sync.status.get().state === "error", { what: "sync problem" });
+    expect(sync.status.get().error).toBe("Failed to fetch");
+
+    status.set({ ...status.get(), sync: "synced", error: null });
+    expect(sync.status.get().state).toBe("synced");
+  });
+
   test("uploads while PowerSync's connect is stuck, and says sync is not starting", async () => {
     const { store } = await openTestStore();
     const core = createFakeCore();

@@ -100,6 +100,10 @@ createHostedSync({ store, api, session, outdated?, blob?, put?, backoff?, powers
   // wait for the network): the status is "error" with STALLED_MESSAGE and `stalled: true`
   // unless PowerSync syncs anyway, so the window shows what it has instead of "offline" and
   // skeletons for good, and the web app can offer to reload its tabs.
+  // PowerSync reports a connection it could not make as an error, offline or not. While it
+  // does, the engine asks the core's `/health` (10 s at most, again with backoff and on
+  // flush()): no answer is "offline", any answer is "error" with PowerSync's message, and
+  // until the first answer the state is "connecting".
   // { connector, attachments, status: Observable<SyncStatus>, rejected, warnings, dismissRejected(ids?),
   //   start(), stop(), flush() }
   // stop() ends a run: nothing it started connects, uploads or reports after it; start() while
