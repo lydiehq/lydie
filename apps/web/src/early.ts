@@ -116,7 +116,7 @@ function namesHosted(): boolean {
 
 export function startEarly(options: { benchmark: boolean }): void {
   if (early || getInjectedPlatform()?.services) return;
-  preloadDatabaseFiles();
+  preloadBrowserFiles();
   // Before the database opens, which another tab may be blocking: "Reload Lydie tabs" reaches
   // this one too.
   listenForReloadAll();
@@ -172,19 +172,23 @@ export function takeEarly(options: { benchmark: boolean }): Early {
   return early ?? { lock: Promise.resolve(), store: null, started: Promise.resolve() };
 }
 
-// The in-page database's chunks, its worker, SQLite build and WASM, listed by the build in
-// index.html (`lydie-preloads`, see vite-startup.ts): fetched now, they arrive while the app's code
-// downloads. A data block, not static <link>s, so the desktop app (same index.html) skips them.
-function preloadDatabaseFiles(): void {
+// The in-page database's chunks, its worker, SQLite build and WASM, the lazy chunks of a page's
+// first screen and, for a hosted window, the sync engine and the editor's Yjs binding, listed by
+// the build in index.html (`lydie-preloads`, see vite-startup.ts): fetched now, they arrive while
+// the app's code downloads. A data block, not static <link>s, so the desktop app (same
+// index.html) skips them.
+function preloadBrowserFiles(): void {
   const block = document.getElementById("lydie-preloads");
   if (!block?.textContent) return;
-  let files: { href: string; rel: "modulepreload" | "preload" }[];
+  let files: { href: string; rel: "modulepreload" | "preload"; hosted?: true }[];
   try {
     files = JSON.parse(block.textContent) as typeof files;
   } catch {
     return;
   }
+  const hosted = namesHosted();
   for (const file of files) {
+    if (file.hosted && !hosted) continue;
     const link = document.createElement("link");
     link.rel = file.rel;
     // The worker fetches them itself: a plain fetch puts them in the HTTP cache it reads. Low
