@@ -1,35 +1,11 @@
 // `bun run upstream`: what changed in the libraries Plume is pinned to. Lists each with a newer
 // release, its tests that changed since the pinned version (what a port to another language runs
-// again) and what the releases say. Asks the npm registry and the libraries' repositories, so it is
+// again) and what the releases say. `bun run upstream:try` runs our tests on them. Asks the npm registry and the libraries' repositories, so it is
 // for a person or a weekly job, never a test. Exits 1 when something is behind.
-import { join } from "node:path";
+import { ask, pinned, registryOf } from "./releases";
 
-const PACKAGES = ["plume", "plume-web", "plume-yjs"];
-const OURS = /^(?:prosemirror-|yjs$|lib0$|y-protocols$|@tiptap\/y-tiptap$)/;
-
-type Fields = Record<string, Record<string, string> | undefined>;
-type Registry = {
-  "dist-tags": { latest: string };
-  repository?: { url?: string };
-  time: Record<string, string>;
-};
 type Commit = { commit: { message: string }; files?: { filename: string }[] };
 type Compared = { commits?: Commit[]; files?: { filename: string }[] };
-
-const pinned = new Map<string, string>();
-for (const name of PACKAGES) {
-  const file = Bun.file(join(import.meta.dir, `../../${name}/package.json`));
-  const manifest = (await file.json()) as Fields;
-  for (const field of ["dependencies", "devDependencies"]) {
-    for (const [dependency, version] of Object.entries(manifest[field] ?? {}))
-      if (OURS.test(dependency)) pinned.set(dependency, version);
-  }
-}
-
-async function ask<T>(url: string): Promise<T | null> {
-  const response = await fetch(url, { headers: { accept: "application/json" } });
-  return response.ok ? ((await response.json()) as T) : null;
-}
 
 // Its test files that differ between two releases, from the repository the registry names; null when
 // that has no answer (another tag scheme, a repository of many packages).
@@ -58,13 +34,8 @@ async function changedTests(url: string, name: string, from: string, to: string)
 }
 
 let behind = 0;
-for (const [name, version] of [...pinned].sort(([a], [b]) => (a < b ? -1 : 1))) {
-  const registry = await ask<Registry>(`https://registry.npmjs.org/${name}`);
-  if (!registry) {
-    console.log(`${name} ${version}: the registry did not answer`);
-    behind++;
-    continue;
-  }
+for (const [name, version] of await pinned()) {
+  const registry = await registryOf(name);
   const { latest } = registry["dist-tags"];
   if (latest === version) {
     console.log(`${name} ${version}: the latest`);

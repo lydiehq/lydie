@@ -1,0 +1,18 @@
+{
+  "about": "What a newer release of a library changes for us, as `bun run upstream:try` finds it: accepted, with the reason, or to be fixed before the pin moves. When a pin moves, its entries go.",
+  "accepted": [],
+  "toFix": [
+    {
+      "library": "prosemirror-commands",
+      "version": "1.7.3",
+      "difference": "plume-rs: cases: repeat answers otherwise",
+      "reason": "carry \"Make textblockAt not enter isolating nodes\" over to plume-commands when the pin moves, and see that it is all of it"
+    },
+    {
+      "library": "prosemirror-commands",
+      "version": "1.7.3",
+      "difference": "plume-rs: plume-cases: intent answers otherwise",
+      "reason": "carry \"Make textblockAt not enter isolating nodes\" over to plume-commands when the pin moves, and see that it is all of it"
+    }
+  ]
+}

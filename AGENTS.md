@@ -94,13 +94,19 @@ version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
 - `desktop-e2e`: `apps/desktop` `test:e2e` against the built Electron app on macOS, Linux (under
   `xvfb-run`, with AppArmor's user-namespace restriction lifted for Chromium's sandbox) and
   Windows. macOS runs on pull requests only: GitHub often has no macOS runner for a while, and a
-  push to `main` would be marked failed for want of one. Suites that cannot run on an OS skip themselves there with `describe.skipIf` and a
-  comment (`swipe.e2e.ts`: macOS only).
+  push to `main` would be marked failed for want of one. Suites that cannot run on an OS skip themselves there with `describe.skipIf` and an
+  entry in `scripts/checks/ledger.ts` (`swipe.e2e.ts`: macOS only).
+
+`.github/workflows/engines.yml` runs beside it, for the phone app and its engines: `rust` (the port with its
+library built and required), `planted-bugs` (the slow gate), `recordings-browser` (Chromium and WebKit),
+`conformance` (the core on both stores, the screens, `scripts/`), `phone`, `corpus`, and `swift` (macOS, pull
+requests only, not a required check). `nightly.yml` fuzzes for an hour with a new seed, mutates the Rust ports
+and tries the libraries' newer releases. A failure's log has its seed and its artifact the smallest case.
 
 ## Tests
 
 - Bun's test runner: import from `bun:test` (`mock`, `spyOn` instead of `vi.*`). Unit tests are
-  co-located as `*.test.ts(x)`. Packages without tests use `"test": "bun test --pass-with-no-tests"`.
+  co-located as `*.test.ts(x)`. A package without tests has no `test` script.
 - DOM tests: the package's `bunfig.toml` sets `[test] preload = ["./test/setup.ts"]`, which calls
   `GlobalRegistrator.register()` from `@happy-dom/global-registrator`. Rendering to a string
   (`react-dom/server`) needs no DOM.
@@ -164,6 +170,20 @@ Windows most of all.
   removed in `afterEach`.
 - A test that failed on CI and passed on a rerun is a bug: fix it or delete it, the same day.
   Never add `retry`.
+
+## Checks
+
+- **Silence is not success.** A test never skips, returns early or exits 0 because something is missing:
+  it fails and says what to install. What cannot run on a machine is in `scripts/checks/ledger.ts` with its reason;
+  `checks.test.ts` fails on a skip, or a suite no workflow runs, that is not there. A runner that finds no
+  cases fails, and there are never fewer recordings than `floors.json` says.
+- **A recording is a specification.** A changed expectation is reviewed apart from the code that needs it,
+  and its commit says why the old one was wrong.
+- Never record everything again to make code pass. Look at which recordings differ first, and account for each.
+- What is generated is recorded twice, and must be the same both times. The record scripts check it.
+- A check counts once it has been seen to fail, on a planted bug or a mutant.
+- A flaky test is fixed or deleted. One switched off meanwhile is in `QUARANTINE` with a date, and the build
+  fails from that day on.
 
 ## State
 

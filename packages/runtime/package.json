@@ -16,6 +16,8 @@
   },
   "scripts": {
     "test": "bun test ./src ./conformance",
+    "test:conformance": "bun test ./conformance",
+    "test:gate": "bun conformance/fuzz/gate.ts",
     "conformance": "bun conformance/record.ts",
     "typecheck": "bun check"
   },

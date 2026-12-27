@@ -19,6 +19,7 @@
   },
   "scripts": {
     "test": "bun test ./src",
+    "test:demo": "bun demo/replay.ts",
     "bench": "bun scripts/bench.ts",
     "bundle": "bun scripts/bundle.ts",
     "demo": "bun ./demo/index.html --port 4320",
@@ -26,7 +27,8 @@
     "definitions": "bun scripts/definitions.ts",
     "conformance": "bun scripts/conformance.ts",
     "coverage": "bun scripts/coverage.ts",
-    "upstream": "bun scripts/upstream.ts"
+    "upstream": "bun scripts/upstream.ts",
+    "upstream:try": "bun scripts/try-upstream.ts"
   },
   "dependencies": {
     "prosemirror-commands": "1.7.2",

@@ -1,0 +1,239 @@
+# What takes too long for a pull request: random work with new seeds, bugs made one at a time, and the
+# libraries' newer releases. Nothing is opened or sent when it fails: the run is red, and its artifacts
+# have the smallest case of each failure, with the seed in its name and in the log.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "17 1 * * *"
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: How long each fuzzer runs
+        default: "60"
+      seed:
+        description: A seed to play again (empty for a new one)
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  BUN_VERSION: "1.5.0"
+  MINUTES: ${{ inputs.minutes || '60' }}
+  # A new one each night. Every log prints it.
+  SEED: ${{ inputs.seed || github.run_id }}
+
+jobs:
+  fuzz-rust:
+    name: Fuzz the Rust engine (${{ matrix.what }})
+    strategy:
+      fail-fast: false
+      matrix:
+        what: ["fuzz", "fuzz:plume"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - run: bun install --frozen-lockfile
+
+      # The version is in packages/plume-rs/rust-toolchain.toml.
+      - name: Install Rust
+        working-directory: packages/plume-rs
+        run: rustup toolchain install
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            packages/plume-rs/target
+          key: rust-${{ runner.os }}-${{ hashFiles('packages/plume-rs/Cargo.lock', 'packages/plume-rs/rust-toolchain.toml') }}
+
+      - name: Seed
+        run: echo "SEED=$(( SEED % 1000000000 ))" >> "$GITHUB_ENV"
+
+      - name: Build the library
+        working-directory: packages/plume-rs
+        run: cargo build --release
+      - name: Fuzz
+        working-directory: packages/plume-rs
+        run: bun run ${{ matrix.what }} --seed "$SEED" --minutes "$MINUTES" --workers 4
+
+      - name: Keep what differed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-cases-${{ strategy.job-index }}
+          path: |
+            packages/plume-rs/cases/*-[0-9]*.json
+            packages/plume-rs/plume-cases/*-[0-9]*.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+  fuzz-core:
+    name: Fuzz the core (${{ matrix.check }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both stores must agree; what is undone and done again must be as it was.
+        check: [stores, undo]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # As in `checks`: nothing on this machine is kept.
+      - name: Skip fsync
+        run: |
+          sudo apt-get install -y --no-install-recommends eatmydata > /dev/null 2>&1 ||
+            { sudo apt-get update -q && sudo apt-get install -y --no-install-recommends eatmydata; }
+          echo "LD_PRELOAD=$(dpkg -L libeatmydata1 | grep -m1 'libeatmydata.so$')" >> "$GITHUB_ENV"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - run: bun install --frozen-lockfile
+
+      - name: Seed
+        run: echo "SEED=$(( SEED % 1000000000 ))" >> "$GITHUB_ENV"
+
+      - name: Fuzz
+        working-directory: packages/store
+        run: bun run fuzz --check ${{ matrix.check }} --seed "$SEED" --minutes "$MINUTES" --workers 4 --save
+
+      - name: Keep what differed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: core-recordings-${{ matrix.check }}
+          path: packages/runtime/conformance/recordings/found/*-[0-9]*.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+  mutants-rust:
+    name: Mutants (Rust, ${{ matrix.shard }} of 8)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - run: bun install --frozen-lockfile
+
+      # The version is in packages/plume-rs/rust-toolchain.toml.
+      - name: Install Rust
+        working-directory: packages/plume-rs
+        run: rustup toolchain install
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            packages/plume-rs/target
+          key: rust-${{ runner.os }}-${{ hashFiles('packages/plume-rs/Cargo.lock', 'packages/plume-rs/rust-toolchain.toml') }}
+
+      - name: Install cargo-mutants
+        run: cargo install cargo-mutants --version 27.1.0 --locked
+      - name: Make bugs, run the tests
+        working-directory: packages/plume-rs
+        run: bun run mutants --shard ${{ matrix.shard }}/8 --jobs 2
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutants-rust-${{ matrix.shard }}
+          path: packages/plume-rs/mutants.out/*.txt
+          if-no-files-found: ignore
+          retention-days: 30
+
+  upstream:
+    name: ProseMirror's and Yjs's newer releases
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - run: bun install --frozen-lockfile
+
+      # The version is in packages/plume-rs/rust-toolchain.toml.
+      - name: Install Rust
+        working-directory: packages/plume-rs
+        run: rustup toolchain install
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            packages/plume-rs/target
+          key: rust-${{ runner.os }}-${{ hashFiles('packages/plume-rs/Cargo.lock', 'packages/plume-rs/rust-toolchain.toml') }}
+
+      - name: Build the library
+        working-directory: packages/plume-rs
+        run: cargo build --release
+      # Fails on a difference that is in neither list of packages/plume/upstream/ledger.json.
+      - name: Try each
+        working-directory: packages/plume
+        run: bun run upstream:try --out upstream-report.json
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: upstream
+          path: packages/plume/upstream-report.json
+          if-no-files-found: ignore
+          retention-days: 30

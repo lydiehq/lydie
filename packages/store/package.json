@@ -14,6 +14,8 @@
   },
   "scripts": {
     "test": "bun test --timeout 30000 ./src",
+    "test:conformance": "bun test --timeout 30000 ./src/conformance.test.ts",
+    "fuzz": "bun test/fuzz.ts",
     "typecheck": "bun check",
     "bench": "bun test ../../scripts/bench/store.bench.ts --timeout 600000"
   },

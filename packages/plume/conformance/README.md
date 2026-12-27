@@ -11,6 +11,10 @@ writes one file per script. `src/conformance.test.ts` records them again and fai
 differs, so a change to the engine that changes what a view gets is seen, and the files are
 written again in the same change. Do not edit them by hand.
 
+A recording is a specification. `bun run conformance --differing` names those that would change: account
+for each before writing them. A changed expectation is reviewed apart from the code that needs it, and says why the old
+one was wrong. Never record everything again to make code pass.
+
 ## A file
 
 ```jsonc

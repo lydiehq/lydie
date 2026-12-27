@@ -13,6 +13,7 @@
   },
   "scripts": {
     "test": "bun test ./src",
+    "test:demo": "PORT=4336 bun demo/replay.ts",
     "demo": "bun ./demo/index.html --port 4322",
     "typecheck": "bun check && bun check -p demo/tsconfig.json",
     "definitions": "bun scripts/definitions.ts",

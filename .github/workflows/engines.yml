@@ -1,0 +1,336 @@
+# The checks behind the phone app and its engines: Plume in Rust and in browsers, the core's and the
+# screens' recordings, the phone app itself. ci.yml has the rest. What a job needs it installs; without
+# it the tests fail, they never skip (AGENTS.md, "Checks").
+name: Engines
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engines-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  BUN_VERSION: "1.5.0"
+
+jobs:
+  # Plume's engine in Rust against the JavaScript one, on a library built here: without it the
+  # tests fail, they do not skip.
+  rust:
+    name: Rust engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - run: bun install --frozen-lockfile
+
+      # The version is in packages/plume-rs/rust-toolchain.toml.
+      - name: Install Rust
+        working-directory: packages/plume-rs
+        run: rustup toolchain install
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            packages/plume-rs/target
+          key: rust-${{ runner.os }}-${{ hashFiles('packages/plume-rs/Cargo.lock', 'packages/plume-rs/rust-toolchain.toml') }}
+
+      - name: Upstream's tests, kept cases and recordings
+        working-directory: packages/plume-rs
+        run: bun run test:cargo
+      - name: Clippy
+        working-directory: packages/plume-rs
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Build the library
+        working-directory: packages/plume-rs
+        run: cargo build --release
+      - name: Against JavaScript
+        working-directory: packages/plume-rs
+        run: bun run test:native
+      # The same seeds every time, and one that is new: `--seed` with the number it prints plays it
+      # again.
+      - name: Fuzz
+        working-directory: packages/plume-rs
+        run: |
+          for seed in 1 2 3 "$(( GITHUB_RUN_ID % 1000000000 ))"; do
+            bun run fuzz --seed "$seed" --cases 4000 --workers 2 --minutes 2
+            bun run fuzz:plume --seed "$seed" --cases 400 --workers 2 --minutes 2
+          done
+
+      - name: Keep what differed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-cases
+          path: |
+            packages/plume-rs/cases/*-[0-9]*.json
+            packages/plume-rs/plume-cases/*-[0-9]*.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+  planted-bugs:
+    name: Planted bugs are found
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - run: bun install --frozen-lockfile
+
+      - name: In ProseMirror and Plume
+        working-directory: packages/plume-rs
+        run: bun run test:gate
+      - name: In the core
+        working-directory: packages/runtime
+        run: bun run test:gate
+
+  recordings-browser:
+    name: Recordings in a browser (${{ matrix.browser }})
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BROWSER: ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - run: bun install --frozen-lockfile
+
+      - name: Install the browser
+        run: bunx playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Plume
+        working-directory: packages/plume-web
+        run: bun run test:e2e
+      - name: Lydie's blocks
+        if: ${{ !cancelled() }}
+        working-directory: packages/plume-lydie
+        run: bun run test:e2e
+      # The demo's view, an adapter like a phone's; only Chromium has an input method to drive.
+      - name: The demo's adapter
+        if: ${{ !cancelled() && matrix.browser == 'chromium' }}
+        run: |
+          (cd packages/plume && bun run test:demo)
+          (cd packages/plume-lydie && bun run test:demo)
+
+  conformance:
+    name: Recordings of the core and the screens
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # As in ci.yml: nothing on this machine is kept.
+      - name: Skip fsync
+        run: |
+          sudo apt-get install -y --no-install-recommends eatmydata > /dev/null 2>&1 ||
+            { sudo apt-get update -q && sudo apt-get install -y --no-install-recommends eatmydata; }
+          echo "LD_PRELOAD=$(dpkg -L libeatmydata1 | grep -m1 'libeatmydata.so$')" >> "$GITHUB_ENV"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - run: bun install --frozen-lockfile
+
+      - name: The core in memory
+        working-directory: packages/runtime
+        run: bun run test:conformance
+      - name: The core on SQLite
+        if: ${{ !cancelled() }}
+        working-directory: packages/store
+        run: bun run test:conformance
+      # On a pull request `checks` runs the packages a change reaches, and never these: the screens'
+      # recordings, and that nothing is skipped or lost (scripts/checks).
+      - name: The screens and the checks
+        if: ${{ !cancelled() }}
+        run: bun run screens --check && bun test --timeout 30000 ./scripts
+      - name: Fuzz both stores
+        if: ${{ !cancelled() }}
+        working-directory: packages/store
+        run: |
+          for seed in 1 "$(( GITHUB_RUN_ID % 1000000000 ))"; do
+            bun run fuzz --seed "$seed" --minutes 1 --workers 2
+          done
+
+  phone:
+    name: Phone app
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # As in ci.yml: nothing on this machine is kept.
+      - name: Skip fsync
+        run: |
+          sudo apt-get install -y --no-install-recommends eatmydata > /dev/null 2>&1 ||
+            { sudo apt-get update -q && sudo apt-get install -y --no-install-recommends eatmydata; }
+          echo "LD_PRELOAD=$(dpkg -L libeatmydata1 | grep -m1 'libeatmydata.so$')" >> "$GITHUB_ENV"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - run: bun install --frozen-lockfile
+
+      - name: Install the browser
+        run: bunx playwright install --with-deps chromium webkit
+
+      - name: Type check
+        working-directory: apps/mobile
+        run: bun run typecheck
+      - name: Tests
+        if: ${{ !cancelled() }}
+        working-directory: apps/mobile
+        run: bun run test
+      - name: The editor's page
+        if: ${{ !cancelled() }}
+        working-directory: apps/mobile
+        run: bun run test:e2e:editor
+      - name: Notes and comments on the web
+        if: ${{ !cancelled() }}
+        working-directory: apps/web
+        run: bun run test:e2e:threads
+      - name: Plume's bundles
+        if: ${{ !cancelled() }}
+        working-directory: apps/mobile
+        run: bun run build:plume
+
+  corpus:
+    name: Obsidian's help vault
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # As in ci.yml: nothing on this machine is kept.
+      - name: Skip fsync
+        run: |
+          sudo apt-get install -y --no-install-recommends eatmydata > /dev/null 2>&1 ||
+            { sudo apt-get update -q && sudo apt-get install -y --no-install-recommends eatmydata; }
+          echo "LD_PRELOAD=$(dpkg -L libeatmydata1 | grep -m1 'libeatmydata.so$')" >> "$GITHUB_ENV"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - run: bun install --frozen-lockfile
+
+      - id: vault
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/markdown/.cache/obsidian-help
+          key: obsidian-help-${{ hashFiles('packages/markdown/scripts/fetch-corpus.ts') }}
+      - name: Download it
+        if: steps.vault.outputs.cache-hit != 'true'
+        working-directory: packages/markdown
+        run: bun run fetch-corpus --vault
+      - name: Markdown
+        working-directory: packages/markdown
+        run: bun run test:corpus
+      - name: As a folder
+        if: ${{ !cancelled() }}
+        working-directory: packages/bridge-fs
+        run: bun run test:corpus
+
+  # Pull requests only, like the desktop suite's macOS in ci.yml, and not a required check: a runner may not be
+  # had for a while.
+  swift:
+    name: Swift types and JavaScriptCore (macOS)
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - run: bun install --frozen-lockfile
+
+      - name: The screens' Swift reads every recording
+        run: bun run screens:swift
+      - name: The hosted engine in a bare JavaScriptCore
+        if: ${{ !cancelled() }}
+        working-directory: packages/plume-yjs
+        run: bun run smoke:jsc
