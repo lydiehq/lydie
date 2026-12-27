@@ -119,7 +119,9 @@ const digits = [
   lineIntoPage,
 ];
 
-const standardKey = (name: string) => standard.keys.find(({ key }) => key === name)!.do;
+// What the standard key does after the step for selected blocks, which comes first here too.
+const standardKey = (name: string) =>
+  standard.keys.find(({ key }) => key === name)!.do.filter((each) => each.do !== "deleteBlocks");
 
 const bindings: Record<string, Parameters<typeof chain>[0]> = {
   Enter: ["toggleEnter", "codeBlockExit", ...standardKey("Enter")],
@@ -184,13 +186,13 @@ const allKeys: Definition["keys"] = [
 ];
 
 const group = (index: number, more = {}) => ({ group: index, ...more });
-const link = {
-  target: { data: "target", or: "", always: true as const },
-  heading: { data: "heading" },
-  blockId: { data: "block-id" },
-  alias: { data: "alias" },
-};
-const label = { label: { data: "label", or: "" } };
+const link = [
+  { attribute: "target", data: "target", or: "", always: true as const },
+  { attribute: "heading", data: "heading" },
+  { attribute: "blockId", data: "block-id" },
+  { attribute: "alias", data: "alias" },
+];
+const label = [{ attribute: "label", data: "label", or: "" }];
 const source = { kind: "text", text: { attr: "source" }, style: "mono" } as const;
 
 const rules: Definition["rules"] = [
@@ -302,11 +304,11 @@ const blocks = (fold: FoldForm): Definition["blocks"] => ({
     html: {
       tag: "div",
       type: "callout",
-      attributes: {
-        kind: { data: "kind", or: "note" },
-        title: { data: "title" },
-        fold: { data: "fold", as: "fold" },
-      },
+      attributes: [
+        { attribute: "kind", data: "kind", or: "note" },
+        { attribute: "title", data: "title" },
+        { attribute: "fold", data: "fold", as: "fold" },
+      ],
       content: "data-callout-content",
       caption: {
         data: "data-callout-title",
@@ -321,7 +323,7 @@ const blocks = (fold: FoldForm): Definition["blocks"] => ({
     html: {
       tag: "div",
       type: "column",
-      attributes: { width: { data: "width", as: "number" } },
+      attributes: [{ attribute: "width", data: "width", as: "number" }],
     },
   },
   wikiLink: {
@@ -366,7 +368,10 @@ const blocks = (fold: FoldForm): Definition["blocks"] => ({
     html: {
       tag: "div",
       type: "directive",
-      attributes: { name: { data: "name", or: "" }, attrs: { data: "attrs", as: "json", or: {} } },
+      attributes: [
+        { attribute: "name", data: "name", or: "" },
+        { attribute: "attrs", data: "attrs", as: "json", or: {} },
+      ],
       content: "data-directive-content",
     },
   },
@@ -419,10 +424,14 @@ export function lydieBehaviour({
   const grid = withGrid(definition);
   // ArrowDown from a table's last row, the table ending its container, stops in a new line there
   // before the grid's ArrowDown leaves the table.
+  const below = (chain: Definition["keys"][number]["do"]) => [
+    step("lineBelow"),
+    ...chain.filter((each) => each.do !== "lineBelow"),
+  ];
   return {
     ...grid,
     keys: grid.keys.map((each) =>
-      each.key === "ArrowDown" ? { ...each, do: [step("lineBelow"), ...each.do] } : each,
+      each.key === "ArrowDown" ? { ...each, do: below(each.do) } : each,
     ),
   };
 }

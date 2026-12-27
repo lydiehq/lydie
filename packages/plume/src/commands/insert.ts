@@ -6,6 +6,7 @@ import { NodeSelection, TextSelection } from "prosemirror-state";
 import type { Command, EditorState } from "prosemirror-state";
 
 import { orAfterClearing } from "../clear-nodes";
+import { takesBlock } from "../grid";
 import type { Names } from "../names";
 import {
   blockTypeApplies,
@@ -114,6 +115,7 @@ export const lineBreak =
 export const insertNode =
   (node: PMNode): Command =>
   (state, dispatch) => {
+    if (!takesBlock(state.selection.$from, node.type)) return false;
     dispatch?.(state.tr.replaceSelectionWith(node));
     return true;
   };
@@ -134,8 +136,9 @@ export function insertReference(type: NodeType, whole: boolean, args: unknown): 
 export const insertBlock =
   (type: NodeType): Command =>
   (state, dispatch) => {
-    if (!dispatch) return true;
     const { selection } = state;
+    if (!takesBlock(selection.$from, type)) return false;
+    if (!dispatch) return true;
     const tr =
       selection instanceof NodeSelection
         ? state.tr.insert(selection.$to.pos, type.create())
@@ -158,7 +161,7 @@ export function insertTable(names: Names, args: unknown): Command {
     const row = names.type(schema, "tableRow");
     const cell = names.type(schema, "tableCell");
     const head = names.type(schema, "tableHeader");
-    if (!table || !row || !cell) return false;
+    if (!table || !row || !cell || !takesBlock(state.selection.$from, table)) return false;
     if (!dispatch) return true;
     const line = (type: NodeType) =>
       row.createChecked(

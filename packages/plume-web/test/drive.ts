@@ -34,8 +34,21 @@ export function sessionDriver(schema: Schema, doc: PMNode, preset: Preset): Driv
       else if ("compose" in step) {
         for (const char of codePoints(step.compose)) edit(char, true);
         send({ type: "compositionEnd" });
+      } else if ("wait" in step) {
+        // The harness's clock goes on between steps.
+      } else if ("composed" in step) {
+        for (const text of step.composed) {
+          const range = view.last?.composing;
+          if (!range) edit(text, true);
+          else {
+            const { block, from, to } = range;
+            format = view.type(text, { block, offset: from }, { block, offset: to }, true).format;
+          }
+        }
+        send({ type: "compositionEnd" });
       } else if ("key" in step) {
-        const { key } = step;
+        const { key, times = 1 } = step;
+        for (let time = 1; time < times; time++) send({ type: "key", key });
         if (key === "Enter") send({ type: "split" });
         else if (key === "Shift-Enter") send({ type: "lineBreak" });
         else if (key === "Backspace" || key === "Delete")
@@ -57,7 +70,7 @@ export function sessionDriver(schema: Schema, doc: PMNode, preset: Preset): Driv
       } else if ("remote" in step) {
         const tr = session.state.tr;
         for (const json of step.remote) tr.step(PMStep.fromJSON(schema, json));
-        session.transact(tr);
+        ({ format } = session.transact(tr));
       } else send({ type: "paste", text: step.paste });
       expectInStep(session, view);
     },

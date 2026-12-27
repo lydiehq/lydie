@@ -3,30 +3,36 @@
   "name": "lydie-hosted",
   "schema": {
     "topNode": "doc",
-    "nodes": {
-      "paragraph": {
+    "nodes": [
+      {
+        "name": "paragraph",
         "group": "block",
         "content": "inline*"
       },
-      "blockquote": {
+      {
+        "name": "blockquote",
         "group": "block",
         "content": "block+",
         "defining": true
       },
-      "bulletList": {
+      {
+        "name": "bulletList",
         "group": "block list",
         "content": "listItem+"
       },
-      "doc": {
+      {
+        "name": "doc",
         "content": "block+"
       },
-      "hardBreak": {
+      {
+        "name": "hardBreak",
         "group": "inline",
         "inline": true,
         "selectable": false,
         "linebreakReplacement": true
       },
-      "heading": {
+      {
+        "name": "heading",
         "group": "block",
         "content": "inline*",
         "attrs": {
@@ -36,17 +42,21 @@
         },
         "defining": true
       },
-      "horizontalRule": {
+      {
+        "name": "horizontalRule",
         "group": "block"
       },
-      "listItem": {
+      {
+        "name": "listItem",
         "content": "paragraph block*",
         "defining": true
       },
-      "text": {
+      {
+        "name": "text",
         "group": "inline"
       },
-      "orderedList": {
+      {
+        "name": "orderedList",
         "group": "block list",
         "content": "listItem+",
         "attrs": {
@@ -55,11 +65,13 @@
           }
         }
       },
-      "taskList": {
+      {
+        "name": "taskList",
         "group": "block list",
         "content": "taskItem+"
       },
-      "taskItem": {
+      {
+        "name": "taskItem",
         "content": "paragraph block*",
         "attrs": {
           "checked": {
@@ -68,13 +80,15 @@
         },
         "defining": true
       },
-      "table": {
+      {
+        "name": "table",
         "group": "block",
         "content": "tableRow+",
         "isolating": true,
         "tableRole": "table"
       },
-      "tableCell": {
+      {
+        "name": "tableCell",
         "content": "block+",
         "isolating": true,
         "attrs": {
@@ -93,7 +107,8 @@
         },
         "tableRole": "cell"
       },
-      "tableHeader": {
+      {
+        "name": "tableHeader",
         "content": "block+",
         "isolating": true,
         "attrs": {
@@ -112,11 +127,13 @@
         },
         "tableRole": "header_cell"
       },
-      "tableRow": {
+      {
+        "name": "tableRow",
         "content": "(tableCell | tableHeader)*",
         "tableRole": "row"
       },
-      "image": {
+      {
+        "name": "image",
         "group": "block",
         "draggable": true,
         "attrs": {
@@ -131,7 +148,8 @@
           }
         }
       },
-      "codeBlock": {
+      {
+        "name": "codeBlock",
         "group": "block",
         "content": "text*",
         "marks": "",
@@ -143,7 +161,8 @@
           }
         }
       },
-      "callout": {
+      {
+        "name": "callout",
         "group": "block",
         "content": "block+",
         "defining": true,
@@ -159,7 +178,8 @@
           }
         }
       },
-      "wikiLink": {
+      {
+        "name": "wikiLink",
         "group": "inline",
         "inline": true,
         "atom": true,
@@ -179,7 +199,8 @@
           }
         }
       },
-      "embed": {
+      {
+        "name": "embed",
         "group": "block",
         "atom": true,
         "selectable": true,
@@ -199,21 +220,24 @@
         },
         "draggable": true
       },
-      "mathInline": {
+      {
+        "name": "mathInline",
         "group": "inline",
         "inline": true,
         "content": "text*",
         "marks": "",
         "code": true
       },
-      "mathBlock": {
+      {
+        "name": "mathBlock",
         "group": "block",
         "content": "text*",
         "marks": "",
         "code": true,
         "defining": true
       },
-      "footnoteReference": {
+      {
+        "name": "footnoteReference",
         "group": "inline",
         "inline": true,
         "atom": true,
@@ -224,7 +248,8 @@
           }
         }
       },
-      "footnoteDefinition": {
+      {
+        "name": "footnoteDefinition",
         "group": "block",
         "content": "block+",
         "attrs": {
@@ -235,7 +260,8 @@
         "defining": true,
         "isolating": true
       },
-      "directive": {
+      {
+        "name": "directive",
         "group": "block",
         "content": "block+",
         "defining": true,
@@ -248,12 +274,14 @@
           }
         }
       },
-      "columnList": {
+      {
+        "name": "columnList",
         "group": "block",
         "content": "column+",
         "isolating": true
       },
-      "column": {
+      {
+        "name": "column",
         "content": "block+",
         "isolating": true,
         "attrs": {
@@ -262,7 +290,8 @@
           }
         }
       },
-      "rawBlock": {
+      {
+        "name": "rawBlock",
         "group": "block",
         "atom": true,
         "selectable": true,
@@ -273,7 +302,8 @@
         },
         "draggable": true
       },
-      "rawInline": {
+      {
+        "name": "rawInline",
         "group": "inline",
         "inline": true,
         "atom": true,
@@ -284,9 +314,10 @@
           }
         }
       }
-    },
-    "marks": {
-      "link": {
+    ],
+    "marks": [
+      {
+        "name": "link",
         "attrs": {
           "href": {
             "default": null
@@ -297,14 +328,23 @@
         },
         "inclusive": true
       },
-      "bold": {},
-      "italic": {},
-      "strike": {},
-      "code": {
+      {
+        "name": "bold"
+      },
+      {
+        "name": "italic"
+      },
+      {
+        "name": "strike"
+      },
+      {
+        "name": "code",
         "code": true
       },
-      "highlight": {}
-    }
+      {
+        "name": "highlight"
+      }
+    ]
   },
   "roles": {
     "paragraph": "paragraph",
@@ -477,19 +517,22 @@
       "html": {
         "tag": "div",
         "type": "callout",
-        "attributes": {
-          "kind": {
+        "attributes": [
+          {
+            "attribute": "kind",
             "data": "kind",
             "or": "note"
           },
-          "title": {
+          {
+            "attribute": "title",
             "data": "title"
           },
-          "fold": {
+          {
+            "attribute": "fold",
             "data": "fold",
             "as": "fold"
           }
-        },
+        ],
         "content": "data-callout-content",
         "caption": {
           "data": "data-callout-title",
@@ -520,12 +563,13 @@
       "html": {
         "tag": "div",
         "type": "column",
-        "attributes": {
-          "width": {
+        "attributes": [
+          {
+            "attribute": "width",
             "data": "width",
             "as": "number"
           }
-        }
+        ]
       }
     },
     "wikiLink": {
@@ -548,22 +592,26 @@
       "html": {
         "tag": "a",
         "type": "wiki-link",
-        "attributes": {
-          "target": {
+        "attributes": [
+          {
+            "attribute": "target",
             "data": "target",
             "or": "",
             "always": true
           },
-          "heading": {
+          {
+            "attribute": "heading",
             "data": "heading"
           },
-          "blockId": {
+          {
+            "attribute": "blockId",
             "data": "block-id"
           },
-          "alias": {
+          {
+            "attribute": "alias",
             "data": "alias"
           }
-        },
+        ],
         "text": {
           "builtin": "referenceLabel"
         }
@@ -580,22 +628,26 @@
       "html": {
         "tag": "div",
         "type": "embed",
-        "attributes": {
-          "target": {
+        "attributes": [
+          {
+            "attribute": "target",
             "data": "target",
             "or": "",
             "always": true
           },
-          "heading": {
+          {
+            "attribute": "heading",
             "data": "heading"
           },
-          "blockId": {
+          {
+            "attribute": "blockId",
             "data": "block-id"
           },
-          "alias": {
+          {
+            "attribute": "alias",
             "data": "alias"
           }
-        },
+        ],
         "text": {
           "join": [
             "![[",
@@ -627,12 +679,13 @@
       "html": {
         "tag": "sup",
         "type": "footnote-reference",
-        "attributes": {
-          "label": {
+        "attributes": [
+          {
+            "attribute": "label",
             "data": "label",
             "or": ""
           }
-        },
+        ],
         "text": {
           "attr": "label"
         }
@@ -643,12 +696,13 @@
       "html": {
         "tag": "div",
         "type": "footnote-definition",
-        "attributes": {
-          "label": {
+        "attributes": [
+          {
+            "attribute": "label",
             "data": "label",
             "or": ""
           }
-        },
+        ],
         "content": ""
       }
     },
@@ -657,17 +711,19 @@
       "html": {
         "tag": "div",
         "type": "directive",
-        "attributes": {
-          "name": {
+        "attributes": [
+          {
+            "attribute": "name",
             "data": "name",
             "or": ""
           },
-          "attrs": {
+          {
+            "attribute": "attrs",
             "data": "attrs",
             "as": "json",
             "or": {}
           }
-        },
+        ],
         "content": "data-directive-content"
       }
     },
@@ -1598,9 +1654,6 @@
           "do": "clearFirstBlock"
         },
         {
-          "do": "deleteBlocks"
-        },
-        {
           "do": "deleteSelection"
         },
         {
@@ -1628,9 +1681,6 @@
         },
         {
           "do": "listDelete"
-        },
-        {
-          "do": "deleteBlocks"
         },
         {
           "do": "deleteSelection"
@@ -1701,9 +1751,6 @@
         {
           "do": "moveBlockSelection",
           "direction": "down"
-        },
-        {
-          "do": "lineBelow"
         },
         {
           "do": "codeBlockArrowDown"

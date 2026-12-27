@@ -94,6 +94,21 @@ export function cellAround($pos: ResolvedPos): ResolvedPos | null {
   return null;
 }
 
+// Whether a block of the type may go in at `$pos`: in a cell, only where the cell or something in it
+// takes one. ProseMirror would split the table around it to make room.
+export function takesBlock($pos: ResolvedPos, type: NodeType): boolean {
+  const $cell = type.isInline ? null : cellAround($pos);
+  if (!$cell) return true;
+  for (let depth = $pos.depth; depth > $cell.depth; depth--) {
+    if ($pos.node(depth).contentMatchAt($pos.index(depth)).matchType(type)) return true;
+  }
+  return false;
+}
+
+// Whether children of `parent` may be replaced so; anything but a cell makes room.
+export const cellAllows = (parent: PMNode, from: number, to: number, content: Fragment) =>
+  !isCell(parent) || parent.canReplace(from, to, content);
+
 // The cell beside `$cell` (resolved before a cell) along an axis, or null at the table's edge.
 function nextCell($cell: ResolvedPos, axis: "horiz" | "vert", dir: -1 | 1): ResolvedPos | null {
   const table = $cell.node(-1);

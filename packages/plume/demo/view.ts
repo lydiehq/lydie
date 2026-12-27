@@ -31,6 +31,10 @@ export class DomView {
   private elements = new Map<string, HTMLElement>();
   private rev = 0;
   private composing = false;
+  // The block the browser is composing in.
+  private composingIn: string | null = null;
+  // The composed text is selected for the browser to go on over it: no selection of the person's.
+  private resuming = false;
   private applying = false;
   // Blocks whose patch waited for a composition to end.
   private deferred = new Set<string>();
@@ -127,6 +131,13 @@ export class DomView {
   private apply(update: Update, keepSelection = false) {
     this.rev = update.rev;
     this.selection = update.selection;
+    // Someone else moved the composed text into another block: the browser's composition ends with
+    // the text it was in, and the next one goes on over the same text there.
+    const moved =
+      this.composing && update.composing && update.composing.block !== this.composingIn
+        ? update.composing
+        : null;
+    if (moved && this.composingIn) this.composing = false;
     if (update.reset) {
       this.blocks = [...update.reset];
       this.elements.clear();
@@ -147,12 +158,32 @@ export class DomView {
       }
       const { block } = patch;
       this.blocks[this.index(block.key)] = block;
-      // A composition must not have its text node replaced under it.
-      if (this.composing && !patch.text && !patch.whole) this.deferred.add(block.key);
+      // A composition must not have its text node replaced under it: what someone else changed
+      // beside it goes into the text that is there, and the rest waits for its end.
+      if (this.composing && !patch.whole && this.patchText(block.key, patch.text))
+        this.deferred.add(block.key);
       else this.render(block);
     }
     this.tint();
     if (!keepSelection && !this.composing) this.showSelection();
+    if (moved && this.composingIn) {
+      const from = this.domAt({ block: moved.block, offset: moved.from })!;
+      const to = this.domAt({ block: moved.block, offset: moved.to })!;
+      document.getSelection()!.setBaseAndExtent(from.node, from.offset, to.node, to.offset);
+      this.composingIn = null;
+      this.resuming = true;
+    }
+  }
+
+  // The change made in the block's own text nodes, where one of them holds all of it.
+  private patchText(key: string, change?: { from: number; to: number; insert: string }): boolean {
+    if (!change) return true;
+    const { from, to, insert } = change;
+    const place = nodeAt(this.textOf(key)!, from);
+    const { node, offset } = place;
+    if (!(node instanceof Text) || offset + to - from > node.data.length) return false;
+    node.replaceData(offset, to - from, insert);
+    return true;
   }
 
   private index(key: string): number {
@@ -487,6 +518,7 @@ export class DomView {
       carried && samePoint(carried.at, at) && from === to && inserted ? carried.marks : undefined;
     this.blocks[index] = editNatively(held, from, to, inserted, marks);
     const deleted = !inserted && to > from ? { at, marks: marksAt(held, from) } : null;
+    if (this.composing) this.composingIn = held.key;
     const atEnd = caret.offset === from + inserted.length;
     this.send({
       type: "edit",
@@ -516,6 +548,8 @@ export class DomView {
 
   private compositionStart = () => {
     this.composing = true;
+    this.composingIn = null;
+    this.resuming = false;
   };
 
   private compositionEnd = () => {
@@ -594,6 +628,7 @@ export class DomView {
 
   private keyDown = (event: KeyboardEvent) => {
     if (event.isComposing) return;
+    this.resuming = false;
     const modified = event.metaKey || event.ctrlKey || event.altKey;
     let key = event.key;
     if (/^Key[A-Z]$/.test(event.code)) key = event.code.slice(3).toLowerCase();
@@ -641,10 +676,12 @@ export class DomView {
 
   private mouseDown = () => {
     this.pointing = true;
+    this.resuming = false;
   };
 
   private selectionChange = () => {
-    if (this.applying || this.composing || document.activeElement !== this.root) return;
+    if (this.applying || this.resuming || this.composing || document.activeElement !== this.root)
+      return;
     if (this.wholeSelected && !this.pointing) return;
     this.pointing = false;
     const read = this.readSelection();

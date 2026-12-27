@@ -1,0 +1,456 @@
+{
+  "name": "a directive, columns and a table by command",
+  "schema": "lydie",
+  "preset": {},
+  "doc": {
+    "type": "doc",
+    "content": [
+      { "type": "paragraph", "content": [{ "type": "text", "text": "one" }] },
+      { "type": "paragraph", "content": [{ "type": "text", "text": "two" }] }
+    ]
+  },
+  "start": {
+    "blocks": [
+      {
+        "key": "k1",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "one",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k2",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "two",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k1", "offset": 0 },
+      "head": { "block": "k1", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "intent",
+      "intent": { "type": "command", "name": "directive", "args": "tip" },
+      "expect": {
+        "blocks": [
+          {
+            "key": "k4",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              {
+                "key": "k3",
+                "type": "directive",
+                "attrs": { "name": "tip", "attrs": {} },
+                "style": {}
+              }
+            ],
+            "lead": 0,
+            "kind": "text",
+            "text": "one",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k2"
+        ],
+        "selection": {
+          "anchor": { "block": "k4", "offset": 0 },
+          "head": { "block": "k4", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k2", "offset": 0 },
+        "head": { "block": "k2", "offset": 0 }
+      },
+      "expect": {
+        "blocks": ["k4", "k2"],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 0 },
+          "head": { "block": "k2", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "command", "name": "insertColumns", "args": 9 },
+      "expect": {
+        "blocks": [
+          "k4",
+          "k2",
+          {
+            "key": "k7",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k5", "type": "columnList", "attrs": {}, "style": {} },
+              {
+                "key": "k6",
+                "type": "column",
+                "attrs": { "width": null },
+                "style": { "column": { "index": 0, "width": null } }
+              }
+            ],
+            "lead": 0,
+            "kind": "text",
+            "text": "",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          {
+            "key": "k9",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k5", "type": "columnList", "attrs": {}, "style": {} },
+              {
+                "key": "k8",
+                "type": "column",
+                "attrs": { "width": null },
+                "style": { "column": { "index": 1, "width": null } }
+              }
+            ],
+            "lead": 1,
+            "kind": "text",
+            "text": "",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          {
+            "key": "k11",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k5", "type": "columnList", "attrs": {}, "style": {} },
+              {
+                "key": "k10",
+                "type": "column",
+                "attrs": { "width": null },
+                "style": { "column": { "index": 2, "width": null } }
+              }
+            ],
+            "lead": 1,
+            "kind": "text",
+            "text": "",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          {
+            "key": "k13",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k5", "type": "columnList", "attrs": {}, "style": {} },
+              {
+                "key": "k12",
+                "type": "column",
+                "attrs": { "width": null },
+                "style": { "column": { "index": 3, "width": null } }
+              }
+            ],
+            "lead": 1,
+            "kind": "text",
+            "text": "",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          {
+            "key": "k15",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k5", "type": "columnList", "attrs": {}, "style": {} },
+              {
+                "key": "k14",
+                "type": "column",
+                "attrs": { "width": null },
+                "style": { "column": { "index": 4, "width": null } }
+              }
+            ],
+            "lead": 1,
+            "kind": "text",
+            "text": "",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          {
+            "key": "k16",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k7", "offset": 0 },
+          "head": { "block": "k7", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "type",
+      "text": "in",
+      "expect": {
+        "blocks": [
+          "k4",
+          "k2",
+          {
+            "key": "k7",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k5", "type": "columnList", "attrs": {}, "style": {} },
+              {
+                "key": "k6",
+                "type": "column",
+                "attrs": { "width": null },
+                "style": { "column": { "index": 0, "width": null } }
+              }
+            ],
+            "lead": 0,
+            "kind": "text",
+            "text": "in",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k9",
+          "k11",
+          "k13",
+          "k15",
+          "k16"
+        ],
+        "selection": {
+          "anchor": { "block": "k7", "offset": 2 },
+          "head": { "block": "k7", "offset": 2 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k16", "offset": 0 },
+        "head": { "block": "k16", "offset": 0 }
+      },
+      "expect": {
+        "blocks": ["k4", "k2", "k7", "k9", "k11", "k13", "k15", "k16"],
+        "selection": {
+          "anchor": { "block": "k16", "offset": 0 },
+          "head": { "block": "k16", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "command", "name": "insertColumns", "args": { "count": 2 } },
+      "expect": {
+        "blocks": [
+          "k4",
+          "k2",
+          "k7",
+          "k9",
+          "k11",
+          "k13",
+          "k15",
+          {
+            "key": "k19",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k17", "type": "columnList", "attrs": {}, "style": {} },
+              {
+                "key": "k18",
+                "type": "column",
+                "attrs": { "width": null },
+                "style": { "column": { "index": 0, "width": null } }
+              }
+            ],
+            "lead": 0,
+            "kind": "text",
+            "text": "",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          {
+            "key": "k21",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              { "key": "k17", "type": "columnList", "attrs": {}, "style": {} },
+              {
+                "key": "k20",
+                "type": "column",
+                "attrs": { "width": null },
+                "style": { "column": { "index": 1, "width": null } }
+              }
+            ],
+            "lead": 1,
+            "kind": "text",
+            "text": "",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k16"
+        ],
+        "selection": {
+          "anchor": { "block": "k19", "offset": 0 },
+          "head": { "block": "k19", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k2", "offset": 0 },
+        "head": { "block": "k2", "offset": 0 }
+      },
+      "expect": {
+        "blocks": ["k4", "k2", "k7", "k9", "k11", "k13", "k15", "k19", "k21", "k16"],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 0 },
+          "head": { "block": "k2", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "command",
+        "name": "insertTable",
+        "args": { "rows": 2, "columns": 2, "header": false }
+      },
+      "expect": {
+        "blocks": [
+          "k4",
+          {
+            "key": "k22",
+            "type": "table",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "atom",
+            "text": "￼",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "view": {
+              "kind": "component",
+              "name": "table",
+              "props": {
+                "rows": [
+                  ["", ""],
+                  ["", ""]
+                ]
+              },
+              "fallback": { "kind": "text", "text": " | \n | ", "style": "mono" }
+            },
+            "label": "Table"
+          },
+          "k2",
+          "k7",
+          "k9",
+          "k11",
+          "k13",
+          "k15",
+          "k19",
+          "k21",
+          "k16"
+        ],
+        "selection": {
+          "anchor": { "block": "k22", "offset": 0 },
+          "head": { "block": "k22", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "command", "name": "insertTable" },
+      "expect": {
+        "blocks": ["k4", "k22", "k2", "k7", "k9", "k11", "k13", "k15", "k19", "k21", "k16"],
+        "selection": {
+          "anchor": { "block": "k22", "offset": 0 },
+          "head": { "block": "k22", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": false,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    }
+  ]
+}

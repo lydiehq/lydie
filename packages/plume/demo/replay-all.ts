@@ -47,21 +47,24 @@ export async function replayAll(root: string, only = "") {
       if (start.length) failure = `start: ${start[0]}`;
       for (const [index, step] of script.steps.entries()) {
         if (failure) break;
-        if (step.do === "type" || step.do === "compose") {
+        if (step.do === "wait") await Bun.sleep(step.ms);
+        else if (step.do === "type" || step.do === "compose") {
           await page.evaluate(() => (window as any).replay.begin());
           if (step.do === "type") {
             for (const char of step.text) await page.keyboard.insertText(char);
           } else {
-            let typed = "";
-            for (const char of step.text) {
-              typed += char;
+            // A text a letter at a time, or what an input method shows one after the other.
+            const chars = "text" in step ? [...step.text] : [];
+            const texts =
+              "texts" in step ? step.texts : chars.map((_, at) => chars.slice(0, at + 1).join(""));
+            for (const text of texts) {
               await cdp.send("Input.imeSetComposition", {
-                text: typed,
-                selectionStart: typed.length,
-                selectionEnd: typed.length,
+                text,
+                selectionStart: text.length,
+                selectionEnd: text.length,
               });
             }
-            await cdp.send("Input.insertText", { text: typed });
+            if (!("open" in step)) await cdp.send("Input.insertText", { text: texts.at(-1)! });
           }
           // The adapter answers a composition's end a microtask later.
           await page.evaluate(() => new Promise((done) => setTimeout(done, 0)));

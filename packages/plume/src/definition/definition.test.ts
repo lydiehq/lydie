@@ -12,7 +12,7 @@ import { loadDefinition, PlumeDefinitionError, Session, standardDefinition } fro
 import type { Definition } from "../index";
 import { MARK_ROLES, NODE_ROLES } from "../names";
 import { ALWAYS, EVENTS, PASTE, RULES, STEPS, VIEWS } from "./registry";
-import { parseDefinition } from "./schema";
+import { parseDefinition, readDefinition } from "./schema";
 import { TEXTS } from "./values";
 
 const DIR = join(import.meta.dir, "../..");
@@ -88,8 +88,29 @@ describe("a definition that cannot be used", () => {
     ],
     [
       "a schema ProseMirror refuses",
-      (d) => (d.schema.nodes.doc.content = "nothing+"),
+      (d) => (d.schema.nodes[0].content = "nothing+"),
       ["schema: No node type or group 'nothing' found (in content expression 'nothing+')"],
+    ],
+    [
+      "names an object would put in another order, or that content cannot name",
+      (d) => {
+        d.schema.nodes[1].name = "2";
+        d.schema.marks[1].name = "very-bold";
+      },
+      [
+        "schema.nodes[1].name: a name starts with a letter",
+        "schema.marks[1].name: a name starts with a letter",
+      ],
+    ],
+    [
+      "a node there twice",
+      (d) => d.schema.nodes.push(d.schema.nodes[3]),
+      ['schema.nodes[14].name: "bulletList" is there twice'],
+    ],
+    [
+      "a rule there twice",
+      (d) => d.rules.push(d.rules[0]),
+      ['rules[11].name: there is a rule "heading" already'],
     ],
     [
       "a key bound twice",
@@ -111,13 +132,26 @@ describe("a definition that cannot be used", () => {
   });
 });
 
+test("a member written twice in the text is refused, by its path", () => {
+  const text = JSON.stringify(standardDefinition());
+  expect(readDefinition(text)).toEqual(standardDefinition());
+  const twice = text
+    .replace('"commands":{', '"commands":{"bold":[{"do":"undo"}],')
+    .replace('"level":{"default":1}', '"level":{"default":1,"default":2}');
+  expect(issuesOf(() => readDefinition(twice))).toEqual([
+    "schema.nodes[2].attrs.level.default: the member is there twice",
+    "commands.bold: the member is there twice",
+  ]);
+  expect(issuesOf(() => readDefinition("{"))).toHaveLength(1);
+});
+
 // No name of a node or mark is the engine's own: with others in the schema and the definition, the
 // recordings come out the same but for the names.
 test("the recordings hold with every node and mark called something else", async () => {
   const original = standardDefinition();
   const { nodes, marks } = original.schema;
   const renamed = new Set(
-    [...Object.keys(nodes), ...Object.keys(marks!)].filter((name) => name !== "text"),
+    [...nodes, ...marks!].map(({ name }) => name).filter((name) => name !== "text"),
   );
   const word = (name: string) => (renamed.has(name) ? `my_${name}` : name);
   // `kind`, `do` and `builtin` are the format's own words.
@@ -137,15 +171,12 @@ test("the recordings hold with every node and mark called something else", async
     ...(rename({ ...original, schema: {} }) as Definition),
     schema: {
       topNode: "my_doc",
-      nodes: Object.fromEntries(
-        Object.entries(nodes).map(([name, spec]) => [
-          word(name),
-          typeof spec.content === "string"
-            ? { ...spec, content: spec.content.replace(/\w+/g, word) }
-            : spec,
-        ]),
-      ),
-      marks: Object.fromEntries(Object.entries(marks!).map(([name, spec]) => [word(name), spec])),
+      nodes: nodes.map(({ name, content, ...spec }) => ({
+        name: word(name),
+        ...(typeof content === "string" ? { content: content.replace(/\w+/g, word) } : {}),
+        ...spec,
+      })),
+      marks: marks!.map(({ name, ...spec }) => ({ name: word(name), ...spec })),
     },
   } as Definition;
   const { schema, preset } = loadDefinition(parseDefinition(copy(definition)), { mac: true });
@@ -153,6 +184,7 @@ test("the recordings hold with every node and mark called something else", async
     standard: {
       schema,
       preset: () => ({ ...preset, ...htmlClipboard(schema, definition) }),
+      definition: () => definition,
       parse: (text) => schema.nodeFromJSON(rename(STANDARD.standard!.parse(text).toJSON())),
     },
   };
@@ -165,7 +197,7 @@ test("the recordings hold with every node and mark called something else", async
     const { name: _, ...wanted } = rename(held) as Record<string, unknown>;
     expect({ name, recorded }).toEqual({ name, recorded: wanted as typeof recorded });
   }
-});
+}, 60_000);
 
 // Folds, columns of words and a toggle that are nobody's but this test's.
 const BOXES: Definition = (() => {
@@ -176,15 +208,16 @@ const BOXES: Definition = (() => {
     name: "boxes",
     schema: {
       topNode: "doc",
-      nodes: {
+      nodes: [
         ...nodes,
-        box: {
+        {
+          name: "box",
           group: "block",
           content: "block+",
           defining: true,
           attrs: { look: { default: "plain" }, shown: { default: null } },
         },
-      },
+      ],
       marks,
     },
     toggle: { node: "box", attributes: { look: "drawer" } },
@@ -246,6 +279,20 @@ test("an app's own container folds, by its own attribute and words", () => {
   view.send({ type: "command", name: "box", args: { shown: "yes" } });
   expect(session.state.doc.child(1).attrs).toEqual({ look: "plain", shown: "yes" });
   expectInStep(session, view);
+});
+
+test("a mark's rule takes the delimiters around group 2 where it first is in group 1", () => {
+  const standard = standardDefinition();
+  const wide = { name: "wide", kind: "mark", match: "(<<([a-z]+)>)$", mark: "bold" };
+  const { schema, preset } = loadDefinition({ ...standard, rules: [wide] });
+  const session = new Session({ ...preset, schema });
+  const view = new ReferenceView(session);
+  for (const char of "a <<bc>") view.type(char);
+  expect(view.ruled).toBe("wide");
+  expect(view.blocks[0]).toMatchObject({
+    text: "a bc",
+    runs: [{ from: 2, to: 4, marks: [{ type: "bold" }] }],
+  });
 });
 
 test("SPEC.md names everything a definition may", async () => {

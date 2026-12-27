@@ -39,7 +39,12 @@ export function stepsOf(script: Recorded): Step[] | null {
     }
     const step = ((): Step | null => {
       if (recorded.do === "type") return { type: recorded.text as string };
+      // One that goes on over the next steps is an adapter's: prosemirror-view reads it from the DOM.
+      if (recorded.do === "compose" && recorded.open) return null;
+      if (recorded.do === "compose" && recorded.texts)
+        return { composed: recorded.texts as string[] };
       if (recorded.do === "compose") return { compose: recorded.text as string };
+      if (recorded.do === "wait") return { wait: recorded.ms as number };
       if (recorded.do === "remote") return { remote: recorded.steps as unknown[] };
       if (recorded.do !== "intent") return null;
       const intent = recorded.intent as Json;
@@ -53,7 +58,7 @@ export function stepsOf(script: Recorded): Step[] | null {
             ? { key: intent.direction === "backward" ? "Backspace" : "Delete" }
             : null;
         case "key":
-          return { key: intent.key as string };
+          return { key: intent.key as string, times: (recorded.times as number | undefined) ?? 1 };
         case "command":
           return intent.block ? null : { command: intent.name as string, args: intent.args };
         case "select":

@@ -13,3 +13,5 @@ export type { Base } from "./conformance-scripts";
 export { writeRecordings } from "./write-recordings";
 export { expectRecordings } from "./recordings";
 export { writeDocuments } from "./write-documents";
+export { coverageOf, coverageReport, expectCoverage } from "./coverage";
+export type { Gaps } from "./coverage";

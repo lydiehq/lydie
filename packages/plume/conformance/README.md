@@ -60,6 +60,14 @@ it, apply what the engine answers to the native view, then compare.
   otherwise it sends `edit` with `applied: false`, `from` the selection's anchor and `to` its head.
 - `{ "do": "compose", "text": "# " }`: the same, each `edit` with `composing: true`, then
   `{ type: "compositionEnd" }`.
+- `{ "do": "compose", "texts": ["k", "か", "感"] }`: an input method. Each text is shown in place of
+  the one before (the marked text), the first at the selection; each change is an `edit` with
+  `composing: true`. The last is what it commits, then `compositionEnd`. An empty last text is a
+  composition given up. With `"open": true` it is not committed: the composition goes on through the
+  steps that follow, a `remote` among them, and the next `compose` replaces the same marked text,
+  wherever that is by then (`composing` in the update before).
+- `{ "do": "wait", "ms": 700 }`: the person does nothing for that long, so that undo starts a new step
+  (it groups within 500 ms). A harness sleeps, or moves its clock.
 - `{ "do": "replace", "from": p, "to": p, "text": "I'", "selection": { "anchor": p, "head": p } }`:
   the platform replaces text by itself (an autocorrection). The view's own text changes between
   the two points, its selection is then `selection` (offsets in the new text), and it sends
@@ -72,7 +80,8 @@ it, apply what the engine answers to the native view, then compare.
   view sends for that action: Return `split`, Shift-Return `lineBreak`, Backspace and Delete
   `delete` with `unit: "character"`, a key the adapter hands over `key`, a tap on a block,
   marker or button `event`, a pasteboard `paste` (`text`, and `html` when the pasteboard had
-  some), a selection made by touch or arrows `select` (`blocks: true` from a block's handle).
+  some), a selection made by touch or arrows `select` (`blocks: true` from a block's handle). With
+  `times`, so many times in a row, compared after the last.
 - `{ "do": "remote", "steps": [ … ] }`: a collaborator's change, as ProseMirror steps in JSON.
   Apply it through the adapter's path for changes from elsewhere: on a host, `transact(id,
 JSON.stringify(steps))`; on a Session, `session.transact(tr)` with the steps.
@@ -83,6 +92,12 @@ decorations)` (on a host, `decorate(id, group, json)`). A decoration has ProseMi
   `session.find(find)` (on a host, `find(id, json)`).
 
 Every step's `rev` is the view's current revision.
+
+**Someone else's change during a composition** must not end it. In the composing block, an adapter
+changes only the text beside the marked text, and draws what else changed when the composition ends.
+When the marked text moves to another block (`composing.block` in the update is not the one it was
+in: a wrapped block is a new one), the native composition ends without a `compositionEnd` intent and
+the next goes on over the same text there.
 
 ## What to compare after a step
 
@@ -107,3 +122,9 @@ Every step's `rev` is the view's current revision.
 - `find`: only while a find is open: `query`, `count`, `current`, and `at`, a selection in ordinals.
 
 A step with several updates (typing a word, a remote change) is compared after the last one.
+
+## What they cover
+
+`COVERAGE.md` lists every built-in, command, key, step of a chain, rule, event and kind of block of the
+definition with the recordings in which it applied (`bun run coverage`). A test fails when something new
+is in none; `test/gaps.ts` has the few that no recording can reach, each with its reason.

@@ -1,7 +1,14 @@
 import { closeHistory, history } from "prosemirror-history";
 import { Fragment, Mark, Slice } from "prosemirror-model";
 import type { Node as PMNode, Schema } from "prosemirror-model";
-import { EditorState, NodeSelection, Plugin, Selection, TextSelection } from "prosemirror-state";
+import {
+  AllSelection,
+  EditorState,
+  NodeSelection,
+  Plugin,
+  Selection,
+  TextSelection,
+} from "prosemirror-state";
 import type { Command, Transaction } from "prosemirror-state";
 import { canSplit, ReplaceStep, StepMap } from "prosemirror-transform";
 import type { Mappable } from "prosemirror-transform";
@@ -109,6 +116,8 @@ export class Session {
   private edited = new Map<string, Block>();
   private stale = new Set<string>();
   private composing: { from: number; to: number } | null = null;
+  // Numbers the compositions, for the history: one is one step to undo, however long it takes.
+  private composition = 0;
   // The input rule that made the last transaction, and where the caret was before it.
   private ruled: AppliedRule | null = null;
   private lost = false;
@@ -637,6 +646,12 @@ export class Session {
       if (tr) this.apply(tr);
       return tr !== null;
     }
+    // The whole page: what comes in its place starts anew, as after Backspace on it.
+    if (this.state.selection instanceof AllSelection && !intent.applied) {
+      const { tr } = this.state;
+      this.apply(intent.text ? tr.insertText(intent.text) : tr.deleteSelection());
+      return true;
+    }
     if (this.state.selection instanceof CellSelection) {
       const tr = this.state.tr;
       if (intent.text) tr.replaceSelectionWith(this.config.schema.text(intent.text));
@@ -737,6 +752,10 @@ export class Session {
     if (!tr.docChanged) return true;
     tr.setSelection(Selection.near(tr.doc.resolve(end), -1));
     if (deleted) tr.ensureMarks(deleted);
+    if (intent.composing) {
+      if (!this.composing) this.composition++;
+      tr.setMeta("composition", this.composition);
+    }
     this.apply(tr);
     this.composing = intent.composing && inside ? { from: end - text.length, to: end } : null;
 

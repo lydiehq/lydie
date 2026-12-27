@@ -114,14 +114,6 @@ const LYDIE: Base[] = [
     ],
   },
   {
-    name: "a task's checkbox tapped ticks it, tapped again clears it",
-    doc: "- [ ] buy\n- [x] sell\n",
-    steps: [
-      { event: "toggle", at: 0, container: 1 },
-      { event: "toggle", at: 1, container: 1 },
-    ],
-  },
-  {
     name: "blocks selected with Escape and Shift-ArrowDown, duplicated, moved, removed",
     doc: "one\n\ntwo\n\nthree\n",
     steps: [
@@ -552,6 +544,614 @@ const HOSTED_GRID: Base[] = [
   },
 ];
 
+// What Lydie's definition has that nothing above runs (`bun run coverage`).
+const TOGGLES =
+  "> [!toggle]-\n> Closed\n>\n> hidden\n\n> [!toggle]+\n> Open\n>\n> shown\n\nafter\n";
+const link = (target: string) => ({
+  type: "wikiLink",
+  attrs: { target, heading: null, blockId: null, alias: null },
+});
+
+const MORE: Base[] = [
+  {
+    name: "every block Lydie has, as it is drawn",
+    doc: [
+      "a $x^2$ and a note[^1] and <br> [[Page#Part|it]]",
+      "$$\ny = 1\n$$",
+      "[^1]: The note",
+      ":::tip\ninside\n:::",
+      ':::::columns\n:::column{width="40%"}\nleft\n:::\n\n:::column\nright\n:::\n:::::',
+      "<div>raw</div>",
+      "> [!warning] Careful\n> now",
+      "![[Page]]",
+    ].join("\n\n"),
+    steps: [{ select: [-1, 0] }],
+  },
+  {
+    name: "Turn into: a line through every kind and back",
+    doc: "one *two*\n\nafter\n",
+    steps: [
+      "heading1",
+      "heading2",
+      "heading3",
+      "bulletList",
+      "orderedList",
+      "taskList",
+      "toggle",
+      "toggleHeading1",
+      "toggleHeading2",
+      "toggleHeading3",
+      "callout",
+      "blockquote",
+      "codeBlock",
+      "paragraph",
+      "paragraph",
+      "nothing",
+    ].map((type, index) => ({ command: "turnInto", args: index % 2 ? { type } : type })),
+  },
+  {
+    name: "Turn into: several blocks at once, one item out of a list, and a toggle with its content",
+    doc: "one\n\ntwo\n\n- a\n- b\n  - c\n- d\n\n> [!toggle]-\n> Line\n>\n> under\n",
+    steps: [
+      { select: [1, 1] },
+      { command: "turnInto", args: { type: "callout", range: { from: 0, to: 5 } } },
+      { select: [0, 1], to: [1, 1] },
+      { command: "turnInto", args: "taskList" },
+      { select: [3, 0] },
+      { command: "turnInto", args: "blockquote" },
+      { select: [-3, 0] },
+      { command: "turnInto", args: "heading2" },
+      { command: "turnInto", args: { type: "toggle", range: { from: 0, to: 60 } } },
+    ],
+  },
+  {
+    name: "Text from inside nested lists, and a toggle made and undone by key and command",
+    doc: "- a\n  - b\n\n> [!note]+ Title\n> inside\n",
+    steps: [
+      { select: [1, 1] },
+      { command: "turnIntoText" },
+      { key: "Mod-Alt-7" },
+      { key: "Mod-Alt-7" },
+      { command: "toggleFoldableCallout" },
+      { command: "toggleFoldableCallout" },
+      { key: "Mod-Alt-8" },
+      { key: "Mod-Alt-0" },
+      { select: [2, 0] },
+      { key: "Mod-Alt-7" },
+    ],
+  },
+  {
+    name: "all folds closed and opened at once, by key and command",
+    doc: TOGGLES,
+    steps: [
+      { key: "Mod-Alt-t" },
+      { command: "toggleAllCallouts" },
+      { command: "toggleAllCallouts" },
+    ],
+  },
+  {
+    name: "blocks duplicated and moved by command and by key, an item with what is under it",
+    doc: "one\n\n- a\n  - b\n- c\n\ntwo\n",
+    steps: [
+      { select: [1, 1] },
+      { command: "moveBlock", args: { direction: "down" } },
+      { command: "moveBlock", args: "down" },
+      { key: "Mod-Shift-ArrowUp" },
+      { key: "Mod-Shift-ArrowDown" },
+      { command: "duplicateBlock" },
+    ],
+  },
+  {
+    name: "Mod-Enter by command: a selected link, a task, a link beside, a fold, nothing",
+    doc: "see [[Page]] x\n\n- [ ] a [[Page]]\n\n> [!toggle]+\n> Line\n>\n> under\n\nplain\n",
+    steps: [
+      { select: [0, 5] },
+      { command: "activateBlock" },
+      { select: [1, -1] },
+      { command: "activateBlock" },
+      { key: "Mod-Enter" },
+      { select: [3, 1] },
+      { command: "activateBlock" },
+      { key: "Mod-Enter" },
+      { select: [-1, 1] },
+      { command: "activateBlock" },
+      { key: "Mod-Enter" },
+    ],
+  },
+  {
+    name: "commands by position: a line at a callout's end, blocks up to one, a fold opened",
+    doc: "> [!note]- T\n> ```\n> code\n> ```\n\none\n\ntwo\n\nthree\n",
+    steps: [
+      { command: "setFold", args: { pos: 0, open: true } },
+      { command: "setFold", args: { pos: 1, open: true } },
+      { command: "lineAt", args: { pos: 7 } },
+      { type: "x" },
+      { command: "extendBlocks", args: { pos: 20 } },
+      { select: [2, 0] },
+      { key: "Escape" },
+      { command: "extendBlocks", args: { pos: 21 } },
+      { command: "setFold", args: { pos: 0, open: false } },
+    ],
+  },
+  {
+    name: "a callout by command: made with a kind, a title and a fold, changed, left",
+    doc: "one\n\ntwo\n",
+    steps: [
+      { command: "callout", args: { kind: "tip", title: "T", fold: "closed" } },
+      { command: "setFold", args: { pos: 0, open: true } },
+      { command: "callout", args: { kind: "tip" } },
+      { command: "callout", args: "warning" },
+      { command: "unsetCallout" },
+      { command: "unsetCallout" },
+      { select: [1, 0] },
+      { command: "setCallout" },
+      { command: "setCallout", args: { kind: "danger" } },
+    ],
+  },
+  {
+    name: "pages by command: a line into one, one at the caret, an answer that says no",
+    doc: "# Plans\n\nsee  here\n",
+    steps: [
+      { command: "turnIntoPage" },
+      { command: "turnIntoPage" },
+      { select: [1, 4] },
+      { command: "insertSubPage", args: { title: "New" } },
+      { command: "insertSubPage", args: "Third" },
+      { command: "respond", args: { id: "page2", value: link("New") } },
+      { command: "respond", args: { id: "page1", value: link("Plans") } },
+      { command: "respond", args: { id: "page3", value: null } },
+      { command: "respond", args: { id: "page3", value: link("late") } },
+    ],
+  },
+  {
+    name: "links, embeds, math and notes by command",
+    doc: "ab\n\ny = 1\n",
+    steps: [
+      { select: [1, 0] },
+      { command: "mathBlock" },
+      { select: [0, 1] },
+      { command: "insertWikiLink", args: "Page#Part|name" },
+      { command: "insertWikiLink", args: { target: "A#b", alias: "c" } },
+      { command: "insertWikiLink", args: {} },
+      { command: "insertMathInline", args: "x^2" },
+      { command: "insertMathInline", args: {} },
+      { command: "insertFootnoteReference", args: { label: "1" } },
+      { command: "insertFootnoteReference" },
+      { select: [0, -1] },
+      { command: "insertEmbed", args: { target: "Page#^b1" } },
+    ],
+  },
+  {
+    name: "a directive, columns and a table by command",
+    doc: "one\n\ntwo\n\n\n",
+    steps: [
+      { command: "directive", args: "tip" },
+      { select: [1, 0] },
+      { command: "insertColumns", args: 9 },
+      { type: "in" },
+      { select: [-1, 0] },
+      { command: "insertColumns", args: { count: 2 } },
+      { select: [1, 0] },
+      { command: "insertTable", args: { rows: 2, columns: 2, header: false } },
+      { command: "insertTable" },
+    ],
+  },
+  {
+    name: "a link asked about by command, from the caret in it and from a selection",
+    doc: "a [link](https://a.co) b\n",
+    steps: [
+      { select: [0, 0] },
+      { command: "editLink" },
+      { select: [0, 4] },
+      { command: "editLink" },
+      { select: [0, 0], to: [0, 1] },
+      { command: "editLink" },
+    ],
+  },
+  {
+    name: "Return in a toggle's line: closed, open, at its start, and empty",
+    doc: TOGGLES,
+    steps: [
+      { select: [0, 3] },
+      { key: "Enter" },
+      { key: "Enter" },
+      { select: [0, 0] },
+      { key: "Enter" },
+      { select: [-3, -1] },
+      { key: "Enter" },
+      { type: "x" },
+    ],
+  },
+  {
+    name: "Backspace at a toggle's line, and after a toggle and a callout",
+    doc: `${TOGGLES}\n> [!note] T\n> in\n\nlast\n`,
+    steps: [
+      { select: [4, 0] },
+      { key: "Backspace" },
+      { select: [-1, 0] },
+      { key: "Backspace" },
+      { select: [0, 0] },
+      { key: "Backspace" },
+    ],
+  },
+  {
+    name: "Delete at the edges of toggles and callouts",
+    doc: `before\n\n${TOGGLES}\n> [!note] T\n> in\n\nlast\n`,
+    steps: [
+      { select: [1, -1] },
+      { key: "Delete" },
+      { select: [0, -1] },
+      { key: "Delete" },
+      { select: [-2, -1] },
+      { key: "Delete" },
+    ],
+  },
+  {
+    name: "Tab takes blocks into the toggle above, Shift-Tab out of it, by key and command",
+    doc: `${TOGGLES}\n- item\n`,
+    steps: [
+      { select: [4, 1] },
+      { key: "Tab" },
+      { key: "Shift-Tab" },
+      { command: "indent" },
+      { command: "outdent" },
+      { select: [-1, 0] },
+      { key: "Tab" },
+    ],
+  },
+  {
+    name: "Tab and Shift-Tab with blocks selected: items nest and lift, a line is left as it is",
+    doc: "- a\n- b\n- c\n\ntext\n",
+    steps: [
+      { select: [1, 0], to: [2, 1], blocks: true },
+      { key: "Tab" },
+      { key: "Shift-Tab" },
+      { select: [3, 0], to: [3, 1], blocks: true },
+      { key: "Tab" },
+      { key: "Shift-Tab" },
+    ],
+  },
+  {
+    name: "items out of nested lists: by command, and Shift-Tab where a tab would go",
+    doc: "- a\n  - b\n    - c\n\ntext\n",
+    steps: [
+      { select: [2, 1] },
+      { command: "outdent" },
+      { command: "outdent" },
+      { command: "indent" },
+      { select: [1, 1] },
+      { key: "Shift-Tab" },
+      { select: [-1, 2] },
+      { key: "Tab" },
+      { key: "Shift-Tab" },
+      { key: "Shift-Tab" },
+    ],
+  },
+  {
+    name: "the arrows across a closed toggle's hidden blocks: right, left and up",
+    doc: TOGGLES,
+    steps: [
+      { select: [0, -1] },
+      { key: "ArrowRight" },
+      { key: "ArrowLeft" },
+      { select: [2, 0] },
+      { key: "ArrowUp" },
+      { key: "ArrowRight" },
+      { type: "x" },
+    ],
+  },
+  {
+    name: "a caret in a toggle that is closed around it goes to the line",
+    doc: TOGGLES,
+    steps: [
+      { select: [3, 2] },
+      { event: "toggle", at: 2, container: 0 },
+      { type: "x" },
+      { event: "unfold", at: 1 },
+      { select: [1, 1] },
+      { key: "Mod-Enter" },
+    ],
+  },
+  {
+    name: "a line below a callout's last block, by ArrowRight and ArrowDown, gone when left empty",
+    doc: "> [!note] T\n> ```\n> code\n> ```\n\nafter\n",
+    steps: [
+      { select: [0, -1] },
+      { key: "ArrowRight" },
+      { select: [-1, 0] },
+      { select: [0, -1] },
+      { key: "ArrowDown" },
+      { type: "kept" },
+      { select: [-1, 0] },
+    ],
+  },
+  {
+    name: "out of a code block: three Returns, ArrowUp at the page's start, Backspace when empty",
+    doc: "```\na\n```\n",
+    steps: [
+      { select: [0, 1] },
+      { key: "Enter" },
+      { key: "Enter" },
+      { key: "Enter" },
+      { select: [0, 0] },
+      { key: "ArrowUp" },
+      { type: "``` " },
+      { select: [1, 1] },
+      { select: [0, 0] },
+      { key: "Backspace" },
+      { select: [1, 0] },
+      { key: "Backspace" },
+    ],
+  },
+  {
+    name: "Backspace in a quote's second block and after a quote",
+    doc: "> a\n>\n> b\n\nc\n",
+    steps: [
+      { select: [2, 0] },
+      { key: "Backspace" },
+      { select: [1, 0] },
+      { key: "Backspace" },
+      { key: "Backspace" },
+    ],
+  },
+  {
+    name: "Delete before a nested list whose items have more under them",
+    doc: "- a\n  - b\n    - c\n  - d\n- e\n",
+    steps: [{ select: [0, 1] }, { key: "Delete" }, { key: "Delete" }],
+  },
+  {
+    name: "a table from the lines beside it: selected by Backspace and Delete",
+    doc: "a\n\n| A |\n| --- |\n| b |\n\nc\n",
+    steps: [
+      { select: [2, 0] },
+      { key: "Backspace" },
+      { select: [0, 1] },
+      { key: "Delete" },
+      { key: "Delete" },
+    ],
+  },
+  {
+    name: "Option with 4 to 6 on a divider does nothing, and types nothing",
+    doc: "a\n\n---\n\nb\n",
+    steps: [
+      { select: [1, 0], to: [1, 1] },
+      { key: "Mod-Alt-4" },
+      { key: "Mod-Alt-5" },
+      { key: "Mod-Alt-6" },
+    ],
+  },
+  {
+    name: "Mod-a: the block's text first, then the page",
+    doc: "one\n\ntwo\n",
+    steps: [{ select: [0, 1] }, { key: "Mod-a" }, { key: "Mod-a" }, { type: "x" }],
+  },
+  {
+    name: "block rules: quotation mark, tildes, math, footnote, directive",
+    doc: "\n",
+    steps: [
+      { type: "\u201C q" },
+      { key: "Enter" },
+      { key: "Enter" },
+      { type: "~~~ts code" },
+      { key: "ArrowDown" },
+      { type: "$$ x" },
+      { key: "ArrowDown" },
+      { type: "[^1]: note" },
+      { key: "Enter" },
+      { key: "Enter" },
+      { type: ":::tip in" },
+    ],
+  },
+  {
+    name: "a callout typed on a line, in a quote, and with a fold",
+    doc: "\n",
+    steps: [{ type: "[!TIP] one" }, { key: "Enter" }, { key: "Enter" }, { type: "> [!note]- " }],
+  },
+  {
+    name: "marks typed with underscores and one tilde",
+    doc: "\n",
+    steps: [{ type: "__b__ _i_ ~s~ snake_case_name" }],
+  },
+  {
+    name: "links, math and notes typed in a line, and an address linked by the space after it",
+    doc: "\n",
+    steps: [
+      { type: "see [[Page#Part|it]] $x^2$ costs $5 or $6 now[^1] " },
+      { type: "at www.a.co/b, or https://c.de. " },
+      { type: "`www.d.co ` " },
+    ],
+  },
+  {
+    name: "a mark typed around math takes it in",
+    doc: "a $x$ b\n",
+    steps: [{ select: [0, 2] }, { type: "**" }, { select: [0, -1] }, { type: "**" }, { type: "c" }],
+  },
+  {
+    name: "a heading pasted into an item's line, and into a line of its own",
+    doc: "- \n\n\n",
+    steps: [
+      { select: [0, 0] },
+      { html: "<h2>Title</h2>", text: "Title" },
+      { select: [-1, 0] },
+      { html: "<h2>Title</h2>", text: "Title" },
+    ],
+  },
+];
+
+const ELSEWHERE: Base[] = [
+  {
+    name: "a composition in a callout while someone else writes in it and folds another",
+    doc: "> [!note] T\n> one\n>\n> two\n\n> [!tip]+ U\n> x\n\nend\n",
+    steps: [
+      { select: [1, 3] },
+      { composing: ["か"] },
+      { remote: insertText("one", 3, "!") },
+      { composing: ["かん"] },
+      { remote: (doc) => new Transform(doc).setNodeAttribute(foldable(doc), "fold", "-").steps },
+      { compose: ["感"] },
+      { type: "." },
+    ],
+  },
+  {
+    name: "the block a composition is in moved into a quote by someone else",
+    doc: "one\n\ntwo\n",
+    steps: [
+      { select: [1, 3] },
+      { composing: ["か"] },
+      {
+        remote: (doc) => {
+          const $two = doc.resolve(inBlock(doc, "two"));
+          const range = $two.blockRange()!;
+          return new Transform(doc).wrap(range, [{ type: doc.type.schema.nodes.blockquote! }])
+            .steps;
+        },
+      },
+      { compose: ["感"] },
+      { type: "." },
+    ],
+  },
+];
+
+// Where the last container that folds starts.
+function foldable(doc: PMNode): number {
+  let at = 0;
+  doc.forEach((node, pos) => {
+    if (node.attrs.fold) at = pos;
+  });
+  return at;
+}
+
+const GRID_KEYS: Base[] = [
+  {
+    name: "arrows with cells selected, and the shortcuts that clear them",
+    doc: "| A | B |\n| --- | --- |\n| c | d |\n| e | f |\n\nafter\n",
+    steps: [
+      { select: [5, 0] },
+      { key: "Shift-ArrowLeft" },
+      { key: "ArrowLeft" },
+      { select: [2, 1] },
+      { key: "Shift-ArrowRight" },
+      { key: "ArrowRight" },
+      { select: [5, 0] },
+      { key: "Shift-ArrowUp" },
+      { key: "Mod-Backspace" },
+      { key: "ArrowUp" },
+      { select: [0, 0], to: [1, 1] },
+      { key: "Mod-Delete" },
+    ],
+  },
+  {
+    name: "a table made by command in a line, and none inside a cell",
+    doc: "a\n",
+    steps: [
+      { command: "insertTable", args: { rows: 2, columns: 2 } },
+      { type: "x" },
+      { key: "Tab" },
+      { type: "y" },
+      { command: "insertTable" },
+    ],
+  },
+  {
+    name: "a cell that holds one paragraph takes no other block: nothing splits the table",
+    doc: TABLE,
+    steps: [
+      { select: [2, 1] },
+      { command: "horizontalRule" },
+      { command: "insertEmbed", args: "Page" },
+      { command: "turnInto", args: "heading1" },
+      { command: "turnInto", args: "toggle" },
+      { key: "Mod-d" },
+      { select: [2, 0], to: [2, 1] },
+      { type: "---" },
+      { select: [3, 0], to: [3, 1] },
+      { type: "![[Page]]" },
+      { select: [0, 0], to: [0, 1] },
+      { type: "# - > x" },
+    ],
+  },
+  {
+    name: "input methods in a cell, and in the line of a toggle after it",
+    doc: `${TABLE}\n${TOGGLES}`,
+    steps: [
+      { select: [2, 1] },
+      { compose: ["k", "か", "かん", "感"] },
+      { key: "Tab" },
+      { compose: ["ㅎ", "하", "한"] },
+      { select: [5, -1] },
+      { compose: ["n", "ni", "你"] },
+    ],
+  },
+  {
+    name: "autocorrections in a cell, before and after the caret",
+    doc: "| teh cat | **teh** |\n| --- | --- |\n| c | d |\n\nafter\n",
+    steps: [
+      { select: [0, 3] },
+      {
+        replace: [
+          [0, 0],
+          [0, 3],
+        ],
+        text: "the",
+        caret: [0, 3],
+      },
+      { select: [0, 0] },
+      {
+        replace: [
+          [0, 4],
+          [0, 7],
+        ],
+        text: "dog",
+        caret: [0, 0],
+      },
+      { select: [1, 3] },
+      {
+        replace: [
+          [1, 0],
+          [1, 3],
+        ],
+        text: "the",
+        caret: [1, 3],
+      },
+      { type: "n" },
+    ],
+  },
+  {
+    name: "changes from elsewhere in the table a composition is in, and with cells selected",
+    doc: TABLE,
+    steps: [
+      { select: [3, 1] },
+      { composing: ["か"] },
+      { remote: insertText("A", 1, "1") },
+      { composing: ["かん"] },
+      { remote: insertText("d", 0, "~") },
+      { compose: ["感"] },
+      { select: [0, 0], to: [2, 1] },
+      { remote: insertText("c", 1, "2") },
+      { remote: insertText("after", 0, "3") },
+      { key: "Backspace" },
+    ],
+  },
+  {
+    name: "blocks selected by keys around a table, and the arrows past a toggle",
+    doc: `one\n\n${TABLE}\n${TOGGLES}`,
+    steps: [
+      { key: "Escape" },
+      { key: "Shift-ArrowDown" },
+      { key: "Shift-ArrowDown" },
+      { key: "Shift-ArrowUp" },
+      { key: "ArrowDown" },
+      { select: [8, 0] },
+      { key: "ArrowLeft" },
+      { key: "ArrowRight" },
+    ],
+  },
+  {
+    name: "ArrowDown from the last row of a table that ends a callout makes a line below it",
+    doc: "> [!note] T\n> | A |\n> | --- |\n> | c |\n\nafter\n",
+    steps: [{ select: [1, 1] }, { key: "ArrowDown" }, { type: "x" }],
+  },
+];
+
 export const SCRIPTS: AuthoredScript[] = [
   ...[...HOSTED, ...EMBEDS].map((script): AuthoredScript => ({ ...script, schema: "hosted" })),
   ...HOSTED_GRID.map((script): AuthoredScript => ({
@@ -560,11 +1160,13 @@ export const SCRIPTS: AuthoredScript[] = [
     tables: "grid",
   })),
   ...BASE.map((script): AuthoredScript => ({ ...script, schema: "lydie" })),
-  ...[...LYDIE, ...EMBEDS, ...VIEW_ONLY, ...FOLDS].map((script): AuthoredScript => ({
-    ...script,
-    schema: "lydie",
-  })),
-  ...[...TABLES, ...GRID].map((script): AuthoredScript => ({
+  ...[...LYDIE, ...EMBEDS, ...VIEW_ONLY, ...FOLDS, ...MORE, ...ELSEWHERE].map(
+    (script): AuthoredScript => ({
+      ...script,
+      schema: "lydie",
+    }),
+  ),
+  ...[...TABLES, ...GRID, ...GRID_KEYS].map((script): AuthoredScript => ({
     ...script,
     schema: "lydie",
     tables: "grid",

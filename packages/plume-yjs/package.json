@@ -20,14 +20,14 @@
   },
   "dependencies": {
     "@lydie/plume": "workspace:*",
-    "lib0": "^0.2.100",
+    "lib0": "0.2.120",
     "prosemirror-model": "1.25.13",
     "prosemirror-state": "1.4.4",
     "prosemirror-transform": "1.12.8",
-    "yjs": "catalog:"
+    "yjs": "13.6.33"
   },
   "devDependencies": {
-    "@tiptap/y-tiptap": "^3.3.2",
+    "@tiptap/y-tiptap": "3.3.2",
     "@types/bun": "catalog:",
     "typescript": "catalog:",
     "y-protocols": "1.0.7"

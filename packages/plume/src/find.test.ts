@@ -1,22 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { parse } from "../test/markdown";
 import { open, preset } from "../test/open";
 import { testSchema as schema } from "../test/schema";
 import { ReferenceView } from "../test/view";
 import { Session } from "./index";
-import type { BlockDefinition, SessionConfig } from "./index";
 
-const FOLDED =
-  "a cat\n\n> [!note]- Closed\n> hidden cat\n>\n> > [!tip]- Inner\n> > deep cat\n\nCat **c**at\n";
-
-function reader(markdown: string, config: Partial<SessionConfig> = {}) {
-  const doc = parse(markdown).doc;
-  const session = new Session({ ...preset, schema, doc, mac: true, ...config });
-  return { session, view: new ReferenceView(session) };
-}
-
-const texts = (view: ReferenceView) => view.blocks.map((block) => block.text);
 const inStep = (session: Session, view: ReferenceView) =>
   expect(view.blocks).toEqual([...session.blocks]);
 // The marked text of each match on screen, the current one in brackets.

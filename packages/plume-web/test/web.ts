@@ -18,7 +18,10 @@ export type At = [block: number, offset: number];
 export type Step =
   | { type: string }
   | { compose: string }
-  | { key: string }
+  // What an input method shows, each text in place of the one before; the last is committed.
+  | { composed: string[] }
+  | { wait: number }
+  | { key: string; times?: number }
   | { command: string; args?: unknown }
   | { select: At; to?: At }
   | { paste: string }
@@ -178,6 +181,16 @@ export function webDriver(
     }
   };
 
+  const press = (key: string) => {
+    const event = new KeyboardEvent("keydown", {
+      ...macKeyEvent(key),
+      bubbles: true,
+      cancelable: true,
+    });
+    view.dom.dispatchEvent(event);
+    if (!event.defaultPrevented) browserDefault(view, key);
+  };
+
   return {
     view,
     async run(step) {
@@ -189,17 +202,29 @@ export function webDriver(
         view.dom.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
         await waitFor(() => !waitingForComposition(view));
       } else if ("key" in step) {
-        const event = new KeyboardEvent("keydown", {
-          ...macKeyEvent(step.key),
-          bubbles: true,
-          cancelable: true,
-        });
-        view.dom.dispatchEvent(event);
-        if (!event.defaultPrevented) browserDefault(view, step.key);
+        for (let time = 0; time < (step.times ?? 1); time++) press(step.key);
+      } else if ("wait" in step) {
+        // The harness's clock goes on between steps.
+      } else if ("composed" in step) {
+        view.dom.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+        const { from, to } = view.state.selection;
+        let end = to;
+        for (const text of step.composed) {
+          // As readDOMChange has it: the changed text, with the marks of what it replaces.
+          const { state } = view;
+          const tr = text ? state.tr.insertText(text, from, end) : state.tr.delete(from, end);
+          if (!text)
+            tr.ensureMarks(state.doc.resolve(from).marksAcross(state.doc.resolve(end)) ?? []);
+          view.dispatch(tr.setMeta("composition", 1));
+          end = from + text.length;
+        }
+        view.dom.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+        await waitFor(() => !waitingForComposition(view));
       } else if ("command" in step) editor.command(step.command, step.args);
       else if ("select" in step) {
         const selection = selectionAt(view.state, preset, step.select, step.to ?? step.select);
-        view.dispatch(view.state.tr.setSelection(selection));
+        if (!selection.eq(view.state.selection))
+          view.dispatch(view.state.tr.setSelection(selection));
       } else if ("event" in step) {
         tap(view, preset, step);
       } else if ("remote" in step) {

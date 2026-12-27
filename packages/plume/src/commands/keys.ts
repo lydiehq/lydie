@@ -14,7 +14,7 @@ import { NodeSelection, Selection, TextSelection } from "prosemirror-state";
 import type { Command, EditorState, Transaction } from "prosemirror-state";
 import { joinPoint, liftTarget, Mapping } from "prosemirror-transform";
 
-import { isTable } from "../grid";
+import { cellAllows, isTable } from "../grid";
 import { stateAfter } from "../hypothetical";
 import type { Names, NodeRole } from "../names";
 import { request } from "../requests";
@@ -510,8 +510,11 @@ export function duplicateBlock(names: Names, blocks?: SelectedBlocks): Command {
   return (state, dispatch) => {
     const range = blockRangeOf(names, state, blocks);
     if (!range) return false;
+    const $end = state.doc.resolve(range.to);
+    const { content } = state.doc.slice(range.from, range.to);
+    if (!cellAllows($end.parent, $end.index(), $end.index(), content)) return false;
     if (dispatch) {
-      const tr = state.tr.insert(range.to, state.doc.slice(range.from, range.to).content);
+      const tr = state.tr.insert(range.to, content);
       dispatch(tr.setSelection(reselect(state, tr.doc, range, range.to - range.from, blocks)));
     }
     return true;

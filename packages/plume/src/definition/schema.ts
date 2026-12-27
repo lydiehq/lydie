@@ -17,6 +17,12 @@ export type { Definition } from "./format";
 
 const json = z.json();
 const name = z.string().min(1);
+// A node, mark or attribute. Content expressions have no other names, and a JavaScript object
+// moves names such as "2" ahead of the rest.
+export const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const own = z.string().regex(NAME, {
+  error: "a name starts with a letter or _ and has only letters, digits and _ after it",
+});
 const oneOf = (table: object) => z.enum(Object.keys(table) as [string, ...string[]]);
 
 const text: z.ZodType<TextValue> = z.lazy(() =>
@@ -156,9 +162,9 @@ const html = z
     tag: name,
     type: name,
     attributes: z
-      .record(
-        z.string(),
+      .array(
         z.strictObject({
+          attribute: own,
           data: name,
           as: z.enum(["json", "number", "fold"]).optional(),
           or: json.optional(),
@@ -190,13 +196,47 @@ const block = z.discriminatedUnion("tier", [
   z.strictObject({ tier: z.literal("atom"), view, label: text, on, html }),
 ]);
 
+const attrs = z
+  .record(own, z.strictObject({ default: json.optional(), validate: z.string().optional() }))
+  .optional();
+const flag = z.boolean().optional();
+const words = z.string().optional();
+const nodeSpec = z.strictObject({
+  name: own,
+  content: words,
+  marks: words,
+  group: words,
+  inline: flag,
+  atom: flag,
+  attrs,
+  selectable: flag,
+  draggable: flag,
+  code: flag,
+  whitespace: z.enum(["pre", "normal"]).optional(),
+  definingAsContext: flag,
+  definingForContent: flag,
+  defining: flag,
+  isolating: flag,
+  linebreakReplacement: flag,
+  tableRole: z.enum(["table", "row", "cell", "header_cell"]).optional(),
+});
+const markSpec = z.strictObject({
+  name: own,
+  attrs,
+  inclusive: flag,
+  excludes: words,
+  group: words,
+  spanning: flag,
+  code: flag,
+});
+
 export const definitionSchema = z.strictObject({
   plume: z.literal(VERSION),
   name,
   schema: z.strictObject({
-    topNode: name.optional(),
-    nodes: z.record(z.string(), z.record(z.string(), json)),
-    marks: z.record(z.string(), z.record(z.string(), json)).optional(),
+    topNode: own.optional(),
+    nodes: z.array(nodeSpec),
+    marks: z.array(markSpec).optional(),
   }),
   roles: z.partialRecord(z.enum([...NODE_ROLES, ...MARK_ROLES]), name),
   toggle: z
@@ -241,6 +281,50 @@ export function parseDefinition(document: unknown): Definition {
   return definition;
 }
 
-export function loadDocument(document: unknown, options?: LoadOptions): Loaded {
-  return loadDefinition(parseDefinition(document), options);
+// The same from the document's text, which also shows a member written twice: `JSON.parse` keeps
+// the last one in silence.
+export function readDefinition(text: string): Definition {
+  let document: unknown;
+  try {
+    document = JSON.parse(text);
+  } catch (error) {
+    throw new PlumeDefinitionError([{ path: "", message: (error as Error).message }]);
+  }
+  const twice = repeatedMembers(text);
+  if (twice.length)
+    throw new PlumeDefinitionError(
+      twice.map((path) => ({ path: pathOf(path), message: "the member is there twice" })),
+    );
+  return parseDefinition(document);
+}
+
+export function loadDocument(text: string, options?: LoadOptions): Loaded {
+  return loadDefinition(readDefinition(text), options);
+}
+
+// The paths of members an object of a valid JSON text has more than once.
+function repeatedMembers(text: string): PropertyKey[][] {
+  const found: PropertyKey[][] = [];
+  type Level = { seen: Set<string> | null; at: PropertyKey };
+  const levels: Level[] = [];
+  const tokens = /"(?:[^"\\]|\\.)*"|[{}[\],:]/g;
+  for (let match = tokens.exec(text); match; match = tokens.exec(text)) {
+    const token = match[0];
+    const level = levels[levels.length - 1];
+    if (token === "{") levels.push({ seen: new Set(), at: "" });
+    else if (token === "[") levels.push({ seen: null, at: 0 });
+    else if (token === "}" || token === "]") levels.pop();
+    else if (token === "," && level?.seen === null) level.at = (level.at as number) + 1;
+    else if (
+      token.startsWith('"') &&
+      level?.seen &&
+      /^\s*:/.test(text.slice(tokens.lastIndex, tokens.lastIndex + 80))
+    ) {
+      const name = JSON.parse(token) as string;
+      level.at = name;
+      if (level.seen.has(name)) found.push(levels.map(({ at }) => at));
+      level.seen.add(name);
+    }
+  }
+  return found;
 }

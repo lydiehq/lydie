@@ -8,6 +8,7 @@ import type { Command, EditorState, Transaction } from "prosemirror-state";
 import { canJoin } from "prosemirror-transform";
 
 import { orAfterClearing } from "../clear-nodes";
+import { takesBlock } from "../grid";
 import type { Names } from "../names";
 import { caretAfterBlock } from "./basics";
 
@@ -150,7 +151,7 @@ export function insertAtLine(type: NodeType): Command {
       let depth = $from.depth;
       while (depth >= 0 && !$from.node(depth).contentMatchAt($from.index(depth)).matchType(type))
         depth--;
-      if (depth < 0) return false;
+      if (depth < 0 || !takesBlock($from, type)) return false;
     }
     if (!dispatch) return true;
     let from = selection instanceof NodeSelection ? selection.to : selection.from;

@@ -2,11 +2,10 @@ import { describe, expect, test } from "bun:test";
 
 import type { Node as PMNode, Slice } from "prosemirror-model";
 
-import { parse } from "../../test/markdown";
 import { expectInStep, open, preset } from "../../test/open";
 import { testSchema as schema } from "../../test/schema";
 import { standardPreset, standardSchema } from "../index";
-import { htmlClipboard, readHTML, writeHTML } from "./index";
+import { htmlClipboard, readHTML } from "./index";
 
 // One line per block, indented by depth; marks wrap their text as <mark>…</mark>.
 function outline(slice: Slice): string[] {
@@ -353,38 +352,3 @@ describe("tables", () => {
     ).toEqual(["      paragraph A", "      paragraph B", "      paragraph c", "      paragraph d"]);
   });
 });
-
-const OWN = `> [!tip]- Tip title
-> hidden
-
-> [!toggle]+
-> line
->
-> inside
-
-See [[Note#Part|the note]], $x^2$[^1] and <kbd>k</kbd>
-
-![[Plans#^b1]]
-
-$$
-a < b
-$$
-
-[^1]: The *note*
-
-:::aside{a="b"}
-Inside
-:::
-
-::::columns
-:::column{width="40%"}
-One
-:::
-
-:::column
-Two
-:::
-::::
-
-<div>raw</div>
-`;

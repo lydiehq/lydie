@@ -58,6 +58,8 @@ Lydie's, tests included (`bun run check:boundaries`, rule e): tests write docume
   that renames every node replays the recordings to hold this. Code without a definition at hand
   (selections, clipboard) asks `namesOf(schema)`.
 - Where a built-in and TipTap differ, it does what TipTap did, unless a recording says otherwise.
+- No step or rule splits a table: one that puts a block at the selection asks `takesBlock` (`src/grid.ts`)
+  first.
 - What a session emits is deterministic (keys, request ids): recordings are compared across
   engines.
 - New behaviour goes through the reference view and `expectInStep`; a change to what a view
@@ -84,7 +86,8 @@ Lydie's, tests included (`bun run check:boundaries`, rule e): tests write docume
   `standardDefinition()`, and `standardPreset(schema, { mac?, tables? })`: `tables: "object"` (default: a
   table is one object, cells change through `editCell`) or `"grid"` (`withGrid` in `./build` does it to any
   definition). `blocks` (`SelectedBlocks`) is a host's own selection of whole blocks.
-- `./definition` has `parseDefinition`, `loadDocument` and `definitionSchema` (Zod); `./build` the helpers to write
+- `./definition` has `parseDefinition`, `readDefinition` (from text, which shows a member written twice),
+  `loadDocument` and `definitionSchema` (Zod); `./build` the helpers to write
   definitions in TypeScript; `./commands` the parts of built-ins a host's own views call.
 - A `Preset`/`SessionConfig` may have `paste(state, clip)`, `parseHTML(html)` and
   `toHTML(slice)`. `@lydie/plume/html` (a separate entry, so a host with a DOM does not load it)
@@ -107,8 +110,11 @@ Lydie's, tests included (`bun run check:boundaries`, rule e): tests write docume
   `test/samples.ts`, with a grid table and `changes()` checked as it goes.
 - `src/conformance.test.ts` fails when `conformance/*.json` no longer matches the engine
   (`bun run conformance`), `src/definition/definition.test.ts` when `definitions/` does not match the builders
-  (`bun run definitions`). An app records its own scripts with the same runner: a `Suite` for `record` and
+  (`bun run definitions`). The first also fails when a built-in, command, key, rule or block of the definition
+  is in no recording (`bun run coverage`, `test/gaps.ts`). An app records its own scripts with the same runner: a `Suite` for `record` and
   `writeRecordings`.
   `bun demo/replay.ts` replays the recordings through the demo's adapter in headless Chromium.
+- The ProseMirror and Yjs libraries are pinned to exact versions, which the recordings and engines in other
+  languages hold to. `bun run upstream` lists what is newer and which upstream tests changed; run it weekly.
 - `bun run demo` (port 4320): a browser stand-in for a native view, no prosemirror-view.
 - The bench and the bundle shell out (`jsc`, `Bun.build`) and are never run by the tests.

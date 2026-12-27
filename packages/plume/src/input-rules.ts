@@ -5,6 +5,7 @@ import { canJoin, findWrapping, StepMap } from "prosemirror-transform";
 
 import { caretAfterBlock } from "./commands/basics";
 import { parseReference } from "./commands/references";
+import { takesBlock } from "./grid";
 import { stateAfter } from "./hypothetical";
 import { namesOf } from "./names";
 import type { Names } from "./names";
@@ -32,6 +33,21 @@ const attrsOf = (attrs: AttrsOf | undefined, match: RegExpExecArray) =>
 // Collaboration extension and Plume's Yjs binding start a new undo step for it.
 export const INPUT_RULE = "inputRule";
 
+const LOOK_BACK = 500;
+
+// The block's last text before `end`, U+FFFC for each position an inline node takes: a place in it
+// is as far from the caret as the position it stands for.
+function textBefore(block: PMNode, end: number): string {
+  let text = "";
+  block.nodesBetween(Math.max(0, end - LOOK_BACK), end, (node, pos) => {
+    text += node.isText
+      ? node.text!.slice(Math.max(0, end - LOOK_BACK - pos), end - pos)
+      : "\uFFFC".repeat(node.nodeSize);
+    return false;
+  });
+  return text.slice(-LOOK_BACK);
+}
+
 export function runInputRules(state: EditorState, rules: readonly InputRule[]): Transaction | null {
   const { selection } = state;
   if (!selection.empty) return null;
@@ -40,14 +56,9 @@ export function runInputRules(state: EditorState, rules: readonly InputRule[]): 
   // Markdown typed in inline code stays text, as TipTap's rules left it. Its code mark says
   // `code: true`; a schema whose does not has the role.
   const { code } = namesOf(state.schema).roles;
-  const around = $cursor.nodeBefore ?? $cursor.nodeAfter;
-  if (around?.marks.some((mark) => mark.type.spec.code || mark.type.name === code)) return null;
-  const before = $cursor.parent.textBetween(
-    Math.max(0, $cursor.parentOffset - 500),
-    $cursor.parentOffset,
-    undefined,
-    "\uFFFC",
-  );
+  const typed = $cursor.nodeBefore;
+  if (typed?.marks.some((mark) => mark.type.spec.code || mark.type.name === code)) return null;
+  const before = textBefore($cursor.parent, $cursor.parentOffset);
   for (const rule of rules) {
     const match = rule.match.exec(before);
     if (!match) continue;
@@ -180,6 +191,7 @@ export function replaceRule(
     match,
     handler(state, found, _start, end) {
       const from = end - (found[range ?? 0] ?? "").length;
+      if (!takesBlock(state.doc.resolve(from), type)) return null;
       const attrs =
         reference === undefined
           ? (attributes?.(found) ?? null)
@@ -205,6 +217,7 @@ export function replaceBlockRule(
     handler(state, found, start, end) {
       const $start = state.doc.resolve(start);
       if (start !== $start.start() || end !== $start.end()) return null;
+      if (!takesBlock($start, type)) return null;
       const before = $start.before();
       const node = type.create(parseReference((found[reference] ?? "").trim()));
       const tr = state.tr.replaceWith(before, $start.after(), node);
@@ -221,7 +234,9 @@ export function ruleBlock(match: RegExp, type: NodeType): InputRule {
   return {
     match,
     handler: (state, _found, start, end) =>
-      state.tr.insert(start - 1, type.create()).delete(start + 1, end + 1),
+      takesBlock(state.doc.resolve(start), type)
+        ? state.tr.insert(start - 1, type.create()).delete(start + 1, end + 1)
+        : null,
   };
 }
 

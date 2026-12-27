@@ -3,6 +3,7 @@
 export { namesIn } from "../definition/load";
 export type { Names } from "../names";
 export { closedEnds } from "./caret-below";
+export { insertReferences } from "./files";
 export { imageText, isImageTarget } from "./images";
 export { headingAsLine } from "./paste";
 export { parseReference, referenceLabel, referenceSource } from "./references";

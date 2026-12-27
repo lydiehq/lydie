@@ -14,7 +14,8 @@ preset takes the schema, so `src/` does not import it.
   built-in in `@lydie/plume` (a new version of the format), never a function here.
 - Rules, blocks and keys here are Lydie's; a fix to how one works is Plume's. Where the preset and the web
   editor differ, the preset does what the web did.
-- After a change: `bun run definitions`, `bun run conformance`, and review what changed in both.
+- After a change: `bun run definitions`, `bun run conformance`, `bun run coverage`, and review what changed. What
+  is new in the definition needs a recording, or a reason in `test/gaps.ts`.
 - The hosted schema is `@lydie/markdown/hosted-schema`'s, held to the web editor's by a test in
   `packages/editor`. Folds are "+" and "-" on Markdown's schema and "open" and "closed" there (`fold:
 "editor"`); both are read in either.

@@ -8,10 +8,11 @@ import type { Step as PMStep } from "prosemirror-transform";
 import { htmlClipboard } from "../src/html/index";
 import { loadDefinition, Session, standardDefinition, standardSchema } from "../src/index";
 import type {
+  Behaviour,
   Block,
   DecorationInput,
   FindRequest,
-  Intent,
+  LoadOptions,
   Point,
   Preset,
   SelectionRange,
@@ -28,10 +29,16 @@ export type AuthoredStep =
   // Each code point typed at the selection, natively.
   | { type: string }
   | { compose: string }
+  // What an input method shows, one text after the other in place of the one before: the last is
+  // what it commits, unless the composition goes on in a later `composing` or `compose` step.
+  | { compose: string[] }
+  | { composing: string[] }
+  // The person does nothing for so many milliseconds.
+  | { wait: number }
   // Text the view replaces by itself (an autocorrection), leaving its caret at `caret`.
   | { replace: [At, At]; text: string; caret: At }
   // Return, Shift-Return, Backspace and Delete as the intents a view sends for them.
-  | { key: string }
+  | { key: string; times?: number }
   | { command: string; args?: unknown }
   | { select: At; to?: At; blocks?: true }
   | { paste: string }
@@ -54,7 +61,10 @@ export type Suite = Record<
   string,
   {
     schema: Schema;
-    preset: (choice: PresetChoice) => Preset;
+    // `trace`: `LoadOptions.trace`.
+    preset: (choice: PresetChoice, trace?: LoadOptions["trace"]) => Preset;
+    // What `preset` loads, for reporting what recordings cover of it.
+    definition: (choice: PresetChoice) => Behaviour;
     parse: (text: string) => PMNode;
     // What every one of its recordings asks of the preset.
     choice?: PresetChoice;
@@ -79,8 +89,10 @@ export type AuthoredScript = {
 export type ConformanceStep =
   | { do: "type"; text: string }
   | { do: "compose"; text: string }
+  | { do: "compose"; texts: string[]; open?: true }
+  | { do: "wait"; ms: number }
   | { do: "replace"; from: Point; to: Point; text: string; selection: SelectionRange }
-  | { do: "intent"; intent: Record<string, unknown> }
+  | { do: "intent"; intent: Record<string, unknown>; times?: number }
   | { do: "remote"; steps: unknown[] }
   | { do: "decorate"; group: string; decorations: DecorationInput[] }
   | { do: "decorate"; group: "find"; find: FindRequest };
@@ -113,12 +125,13 @@ export type ConformanceScript = {
 export const STANDARD: Suite = {
   standard: {
     schema: standardSchema,
-    preset: ({ tables }) => {
+    preset: ({ tables }, trace) => {
       const document = JSON.stringify(standardDefinition(standardSchema, tables));
       const definition = JSON.parse(document) as ReturnType<typeof standardDefinition>;
-      const { preset } = loadDefinition(definition, { schema: standardSchema, mac: true });
+      const { preset } = loadDefinition(definition, { schema: standardSchema, mac: true, trace });
       return { ...preset, ...htmlClipboard(standardSchema, definition) };
     },
+    definition: ({ tables }) => standardDefinition(standardSchema, tables),
     parse: (text) => parse(text, standardSchema).doc,
   },
 };
@@ -217,7 +230,22 @@ function resolve(view: ReferenceView, [index, offset]: At): Point {
   return { block: block.key, offset: offset < 0 ? block.text.length + 1 + offset : offset };
 }
 
+// The clock while recording: only `wait` steps move it, so undo's steps are the same on a slow
+// machine.
+let clock = 0;
+
 export function record(suite: Suite, script: AuthoredScript): ConformanceScript {
+  const { now } = Date;
+  clock = Date.UTC(2026, 0, 1);
+  Date.now = () => clock;
+  try {
+    return recordNow(suite, script);
+  } finally {
+    Date.now = now;
+  }
+}
+
+function recordNow(suite: Suite, script: AuthoredScript): ConformanceScript {
   const { schema, parse: read, choice } = suited(suite, script.schema);
   const doc = schema.nodeFromJSON(
     typeof script.doc === "string"
@@ -301,10 +329,25 @@ export function record(suite: Suite, script: AuthoredScript): ConformanceScript 
     } else if ("type" in authored) {
       step = { do: "type", text: authored.type };
       for (const char of codePoints(authored.type)) edit(char, false);
-    } else if ("compose" in authored) {
+    } else if ("compose" in authored && typeof authored.compose === "string") {
       step = { do: "compose", text: authored.compose };
       for (const char of codePoints(authored.compose)) edit(char, true);
       send({ type: "compositionEnd" });
+    } else if ("compose" in authored || "composing" in authored) {
+      const open = "composing" in authored;
+      const texts = open ? authored.composing : (authored.compose as string[]);
+      step = { do: "compose", texts, ...(open ? { open } : {}) };
+      for (const text of texts) {
+        const range = view.last?.composing;
+        if (range) {
+          const { block, from, to } = range;
+          updates.push(view.type(text, { block, offset: from }, { block, offset: to }, true));
+        } else edit(text, true);
+      }
+      if (!open) send({ type: "compositionEnd" });
+    } else if ("wait" in authored) {
+      step = { do: "wait", ms: authored.wait };
+      clock += authored.wait;
     } else if ("remote" in authored) {
       const steps = authored.remote(session.state.doc);
       const tr = session.state.tr;
@@ -331,8 +374,9 @@ export function record(suite: Suite, script: AuthoredScript): ConformanceScript 
       };
     } else {
       const intent = intentOf(authored, view);
-      send(intent);
-      step = { do: "intent", intent: ids.intent(intent) };
+      const times = ("key" in authored && authored.times) || 1;
+      step = { do: "intent", intent: ids.intent(intent), ...(times > 1 ? { times } : {}) };
+      for (let time = 0; time < times; time++) send(intent);
     }
     stop();
     ids.learn(view.blocks);

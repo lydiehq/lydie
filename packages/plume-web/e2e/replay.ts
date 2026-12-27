@@ -82,10 +82,15 @@ export function replayInBrowser(options: {
     } else if ("compose" in step) {
       const chars = [...step.compose];
       await compose(chars.map((_, index) => chars.slice(0, index + 1).join("")));
+    } else if ("wait" in step) {
+      // The page's clock goes on between steps.
+    } else if ("composed" in step) {
+      await compose(step.composed);
     } else if ("key" in step) {
       const parts = step.key.split(/-(?!$)/);
       const names: Record<string, string> = { Mod: "Meta", Ctrl: "Control" };
-      await page.keyboard.press(parts.map((part) => names[part] ?? part).join("+"));
+      for (let time = 0; time < (step.times ?? 1); time++)
+        await page.keyboard.press(parts.map((part) => names[part] ?? part).join("+"));
     } else {
       await page.evaluate((value) => replay.run(value), step);
     }

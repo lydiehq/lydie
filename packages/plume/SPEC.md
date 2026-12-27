@@ -1,15 +1,20 @@
 # Plume definitions, version 1
 
 A definition is one JSON document that says what an app's blocks are and how they are edited. An
-engine reads it and needs no code from the app. This file is the contract; `src/definition/format.ts`
-has the same as TypeScript types, `definitions/schema.json` as a JSON Schema, `definitions/standard.json`
-is a whole one, and the recordings in `conformance/` say what an engine must do with it.
+engine reads it and needs no code from the app. This file is the contract: `src/definition/format.ts`
+has the same as TypeScript types, `definitions/schema.json` as a JSON Schema, and
+`definitions/standard.json` is a whole one.
+
+What a built-in does is described here to implement from. The recordings in `conformance/` are its
+tests, and `conformance/COVERAGE.md` names the ones that run each built-in. Where this text and a
+recording differ, the recording holds; where neither says, the JavaScript engine in `src/` is the
+reference implementation. Version 1 may still change until Plume's public launch, and not after.
 
 ```jsonc
 {
   "plume": 1, // the version of this format; an engine refuses another
   "name": "notes",
-  "schema": { "topNode": "doc", "nodes": {}, "marks": {} },
+  "schema": { "topNode": "doc", "nodes": [{ "name": "doc", "content": "block+" }], "marks": [] },
   "roles": { "paragraph": "paragraph", "quote": "blockquote", "bold": "strong" },
   "toggle": { "node": "callout", "attributes": { "kind": "toggle" } }, // optional
   "blocks": { "callout": { "tier": "container" } },
@@ -30,15 +35,17 @@ is a whole one, and the recordings in `conformance/` say what an engine must do 
 - The document is plain JSON. There are no functions, expressions, conditions or plugins, and no way
   to add a built-in: the tables below are closed, and a new entry is a new version. What only the app
   can do goes through `requests` and the command `respond`; code colouring comes in as decorations.
-- **Order counts** in `schema.nodes` and `schema.marks` (content is filled in and marks are sorted by
-  it), in every chain of steps, in `rules`, `paste`, `always`, a style's `marker` and a fold's
-  `values`. A reader must keep the order of an object's members in `schema.nodes`, `schema.marks` and an
-  `html`'s `attributes`. It does not count anywhere else.
+- **Order.** What has an order is a list, and the order of a list always counts: `schema.nodes` and
+  `schema.marks` (content is filled in and marks are sorted by it), `rules`, `keys`, every chain of
+  steps, `track`, `always`, `paste`, `decorations`, a style's `marker`, a fold's `values`, a text's
+  `join`, an `html`'s `attributes`. The members of an object never have one, wherever it is:
+  `roles`, `blocks`, `commands`, `on`, `attrs`, `attributes`, `map`. A reader may keep them in any
+  order.
+- **Names.** A node, a mark or an attribute is named `[A-Za-z_][A-Za-z0-9_]*`. A name is there once in
+  its list or object: a member written twice in the JSON text is an error, which a reader that parses
+  text must notice (`readDefinition`), and so are two nodes, marks or rules of one name.
 - **Text** is UTF-16. Lengths and offsets count code units.
-- **Patterns** (`match`) are ECMAScript regular expressions without flags, so without `u`: `.` and
-  `[^x]` match one code unit, `\w` is `[A-Za-z0-9_]`, `\d` is `[0-9]`, and `\s` is ECMAScript's white
-  space and line ends (with U+00A0, U+FEFF and the Unicode space separators). Case counts.
-  Lookahead and lookbehind may be used. A pattern ends in `$`, the caret.
+- An empty text and null are "empty" below.
 - An unknown member anywhere is an error. So is a name (of a node, a mark, an attribute, a command
   in `track`) that is not there. An engine reports every problem with its path, such as
   `commands.bold[0].mark: the schema has no mark "strong"`.
@@ -48,16 +55,18 @@ is a whole one, and the recordings in `conformance/` say what an engine must do 
 
 ## `schema`
 
-ProseMirror's node and mark specs, by name: `content`, `marks`, `group`, `inline`, `atom`, `attrs`
-(`default`, and `validate` as a type name), `selectable`, `draggable`, `code`, `whitespace`,
-`defining`, `definingAsContext`, `definingForContent`, `isolating`, `linebreakReplacement`,
-`tableRole`; for marks `attrs`, `inclusive`, `excludes`, `group`, `spanning`, `code`. Content expressions
-are ProseMirror's.
+ProseMirror's node and mark specs (prosemirror-model 1.25), each with its `name`. For nodes:
+`content`, `marks`, `group`, `inline`, `atom`, `attrs` (`default`, and `validate` as type names
+joined by `|`), `selectable`, `draggable`, `code`, `whitespace`, `defining`, `definingAsContext`,
+`definingForContent`, `isolating`, `linebreakReplacement`, `tableRole`; for marks `attrs`,
+`inclusive`, `excludes`, `group`, `spanning`, `code`. Content expressions, and everything the model
+and its transforms do with these, are ProseMirror's. `topNode` is `doc` when it is left out.
 
 ## `roles`
 
-The built-ins know nodes and marks by what they are for. A role gives the schema's name for it; a
-built-in whose role is not filled does nothing. Some read or write attributes, by these names:
+The built-ins know nodes and marks by what they are for. A role gives the schema's name for it. A
+built-in whose role is not filled declines; `insertTable` and `insertColumns`, which could then never
+apply, are errors in a definition without their roles. Some read or write attributes, by these names:
 
 | Role                                                                         | Attributes                                         |
 | ---------------------------------------------------------------------------- | -------------------------------------------------- |
@@ -137,179 +146,399 @@ any the app's own views send.
 | `unfold`          |             | opens                                                                                                                         |
 | `editCell`        |             | on a table: the payload `{ row, column, text }` replaces that cell's text; refused for a cell that holds more than paragraphs |
 
-**HTML** (`html`) is the element a node is on the clipboard: `tag`, `type` (its `data-type`, by which it is read
-back), `attributes` (by the node's attribute: `data`, the name after `data-`; `as`: `json`, `number` (above 0), or
-`fold`, written as `open` and `closed`; `or`, for one that is missing; `always`, to write an empty one),
-`content` (the blocks are in a `<div>` of their own with this attribute, or `""` for none), `caption` (`{ data,
-text }`, shown by other apps before the content, not for a toggle), `text` (what other apps show; the
-node's own text without it) and `textAttribute` (the attribute the element's text, or its `data-source`, is
-read into). A node with a role StarterKit has is written as HTML has it and needs none.
+**HTML** (`html`) is the element a node is on the clipboard, so that a block copied in one app with this
+definition is the same block in another. A node with a role StarterKit has is written as HTML has it
+and needs none.
+
+- `tag` and `type`, written as `data-type`, by which the node is read back.
+- `attributes`, a list: `attribute` of the node is written as `data-` and `data`. `as`: `json`; `number`
+  (read back only above 0, else null); `fold`, `open` or `closed` whatever the node's words. An empty one
+  is not written unless `always`. Read back, a missing or empty one is `or`, else null.
+- `content`: the blocks are in a `<div>` of their own with this attribute, or `""` for a `<div>` without
+  one; left out, they are in the element itself.
+- `caption` (`{ data, text }`): a `<div>` with the attribute `data` before the content, for other apps, not
+  for a toggle.
+- `text`: what is in the element of a node without blocks; left out, the node's own text.
+- `textAttribute`: the attribute that `data-source`, or else the element's text, is read into.
+
+How HTML from **other** apps is read is not part of a definition, and an engine may read it its own way,
+with the platform's parser if it has one. Plume's reader and writer are `src/html` and
+`src/html/html.test.ts`; the recordings that paste HTML (their names start with "HTML pasted" or say
+"pasted into") hold for what they contain.
 
 ## `commands` and `keys`
 
-A command is a chain of steps, tried in order until one applies; each is a built-in by name (`do`) with its
-parameters. A command is asked whether it can run, and run, by the same chain. A key has `key`, a chain, and
-optionally `only`: `apple` or `other`, the keyboards it is bound on. Names are `Mod-Alt-Ctrl-Shift-`, then the
-key (`a`, `Enter`, `ArrowUp`, `Space`); `Mod` is Cmd on Apple's and Ctrl elsewhere. A key may be bound once on each.
+A command is a chain of steps by its name. The steps are tried in order and the first that **applies**
+ends the chain; a step that **declines** has changed nothing. A command is asked whether it can run by
+the same chain without changing anything. When every step declines, so does the command: an adapter
+then lets the platform handle the key. A step is a built-in by name (`do`) with its parameters.
+
+A key has `key`, a chain, and optionally `only`: `apple` or `other`, the keyboards it is bound on.
+Names are any of `Mod-`, `Alt-`, `Ctrl-`, `Shift-` in any order, then the key as in
+`KeyboardEvent.key` (`a`, `Enter`, `ArrowUp`), letters in lower case, `Space` for a space. `Mod` is Cmd on
+Apple's keyboards and Ctrl elsewhere. A key may be bound once on each.
 
 **Parameters** are names of nodes, marks and attributes, words, numbers, and **values**: any JSON, or
 an argument of the command, `{ "arg": name, … }`:
 
-- `alone: true`: the argument may be the command's whole argument instead of a member of it.
-- `type`: `string`, `number`, `integer` (a fraction is cut off; both take a decimal number in a text),
-  or `fold` (any of the node's words for open and closed, written in the first pair; null stays). One of
-  another type counts as missing. Without a type it is taken as it is.
+- `alone: true`: when the command's argument is no object, it is this value itself.
+- `type`: `string`, `number`, `integer` (a fraction is cut off; both take a decimal number written as
+  text), or `fold` (any of the node's words for open and closed, written in the first pair; null
+  stays). A value of another type counts as missing. Without a type it is taken as it is.
 - `min`, `max`: a number is brought into them.
 - `or`: used when it is missing; without it the attribute is left out and has its default.
-- `required: true`: the step does not apply when it is missing; `"filled"`: nor when it is empty.
+- `required: true`: the step declines when it is missing; `"filled"`: also when it is empty.
 
 An object that has a member `arg` (in a rule `group`) or `value` and is meant as it is, is written
-`{ "value": … }`. `attributes` is an object of values by attribute.
+`{ "value": … }`. `attributes` is an object of values by attribute. A built-in that "reads" members
+takes them from the command's argument itself; positions there are ProseMirror's, for hosts that run
+the engine in an editor of their own.
 
-"Block" below is a textblock, "the caret" an empty selection. A step that does not apply changes nothing.
+### Words used below
+
+- **Block**: a textblock. **Caret**: a text selection with both ends in one place. "At the start" and "at
+  the end" are of the caret's block. **Around**: an ancestor, the innermost first.
+- **Line**: a node with the role `paragraph` or `heading`. **List**: `bulletList`, `orderedList` or
+  `taskList`. **Item**: `listItem` or `taskItem`.
+- **Folds**: a container whose `fold` attribute is not null. **Toggle**: one that `fold.line` names, whether it
+  folds or not. **Closed**: the attribute is a word for closed.
+- `prosemirror-commands` and `prosemirror-schema-list` functions are named as such; the versions are the ones
+  in `package.json`.
+- **Clearing**, `clearNodes` (`src/clear-nodes.ts`, TipTap's): every block in the selection becomes its parent's
+  default block where that takes its content, and is lifted out of what is around it, again until nothing
+  changes. "Where it applies, else after clearing": the command is tried; if it declines, clearing is done and
+  the command tried on the result; what clearing changed stays even if the command declines again.
+- **In a cell**: an ancestor is a table cell. No step or rule splits a table to make room: one that would put a
+  block, or blocks, where the cell does not take them declines.
 
 ### Any schema
 
-| Step                                                                                                                                                              | Parameters                            |                                                                                                       |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `take`                                                                                                                                                            |                                       | applies and does nothing: the key goes no further                                                     |
-| `undo`, `redo`                                                                                                                                                    |                                       |                                                                                                       |
-| `selectAll`                                                                                                                                                       |                                       |                                                                                                       |
-| `selectBlockText`                                                                                                                                                 |                                       | the text of the caret's block, unless it is selected or empty                                         |
-| `selectBlock`                                                                                                                                                     |                                       | the top-level block around the selection as a whole                                                   |
-| `extendBlocks`                                                                                                                                                    | `direction`: `up`, `down`             | with blocks selected, moves the end of the selection by one                                           |
-| `extendBlocksTo`                                                                                                                                                  | reads `pos`                           | with blocks selected, up to the one at a position                                                     |
-| `moveBlockSelection`                                                                                                                                              | `direction`                           | with blocks selected, the block beside them alone                                                     |
-| `enterBlocks`                                                                                                                                                     |                                       | with blocks selected, the caret at the end of the first                                               |
-| `deleteBlocks`                                                                                                                                                    |                                       | with blocks selected, removes them                                                                    |
-| `deleteSelection`, `joinBackward`, `joinForward`, `selectNodeBackward`, `selectNodeForward`, `newlineInCode`, `exitCode`, `createParagraphNear`, `liftEmptyBlock` |                                       | as in `prosemirror-commands`                                                                          |
-| `deleteEmptyBlock`                                                                                                                                                |                                       | the caret's empty block                                                                               |
-| `splitBlock`                                                                                                                                                      |                                       | as there; the new block types with the marks the caret had, but a link's                              |
-| `lineBreak`                                                                                                                                                       |                                       | role `lineBreak`; not in code                                                                         |
-| `toggleMark`                                                                                                                                                      | `mark`                                | a selection partly marked gets it all over                                                            |
-| `setLink`                                                                                                                                                         | `mark`, `href`                        | on the selection; without an address the link is removed                                              |
-| `editLink`                                                                                                                                                        | `mark`                                | asks the host (`editLink`, `{ href }`) about the selection or the link at the caret, which it selects |
-| `setBlock`                                                                                                                                                        | `node`, `attributes`?                 | as `setBlockType`                                                                                     |
-| `setBlockClearing`                                                                                                                                                | `node`, `attributes`?                 | keeps the block's own attributes, and lifts it out of what cannot hold the node                       |
-| `toggleBlock`                                                                                                                                                     | `node`, `attributes`?                 | `setBlock`, or a paragraph when the first block selected is one already                               |
-| `switchBlock`                                                                                                                                                     | `node`, `attributes`?                 | `setBlockClearing`, or a paragraph when such blocks cover the selection                               |
-| `toggleList`                                                                                                                                                      | `list`, `item`                        | wraps in the list; another list around becomes it, the same is left                                   |
-| `switchList`                                                                                                                                                      | `list`, `item`                        | the same, nested lists converted too and joined with neighbours of the kind                           |
-| `toggleWrap`, `switchWrap`                                                                                                                                        | `node`                                | wraps, or lifts out when the caret is in one (`toggle`) or they cover the selection (`switch`)        |
-| `toggleWrapWith`                                                                                                                                                  | `node`, `attributes`?                 | wraps, or lifts out of one with the attributes given                                                  |
-| `wrapIn`                                                                                                                                                          | `node`, `attributes`?                 |                                                                                                       |
-| `liftFrom`                                                                                                                                                        | `node`                                | lifts out, when the selection is in one                                                               |
-| `insertNode`                                                                                                                                                      | `node`, `attributes`?, `text`?        | in place of the selection                                                                             |
-| `insertBlock`                                                                                                                                                     | `node`                                | the caret goes into the block after it, made when there is none                                       |
-| `insertBlockAtLine`                                                                                                                                               | `node`                                | the same; at the start of a line above it, in place of an empty one                                   |
-| `toggleAttribute`                                                                                                                                                 | `node`, `attribute`                   | on the nearest such node around the caret                                                             |
-| `openNode`                                                                                                                                                        | `node`, `where`: `selected`, `beside` | asks the host to follow it (`openLink`)                                                               |
-| `duplicateBlock`                                                                                                                                                  |                                       | the selected blocks, or the caret's, once more below                                                  |
-| `moveBlock`                                                                                                                                                       | `direction` (a value)                 | past the block beside; applies at an edge too                                                         |
+- **`take`** always applies and does nothing. It ends a chain so that a key goes no further.
+- **`undo`**, **`redo`**: see "Undo". Decline when there is nothing to.
+- **`selectAll`**: the whole document (ProseMirror's `AllSelection`). Always applies.
+- **`selectBlockText`**: declines for a selected node, a selection over two blocks, an empty block, and when
+  exactly the block's text is selected. Else selects the text of the block.
+- **`selectBlock`**: declines when blocks are selected. Else selects as blocks the top-level blocks from the
+  selection's start to its end.
+- **`extendBlocks`** (`direction`: `up`, `down`): needs selected blocks, or a selected block node that is no
+  atom. The head moves one sibling on, past the anchor too, so the selection grows or shrinks. When the
+  head's container has no sibling there, the container becomes both anchor and head, and the head moves on
+  from it. What `liftable` in `src/block-selection.ts` names (a table's parts, a column list, a list by
+  itself) is not stopped at. With nowhere to go it applies and changes nothing.
+- **`extendBlocksTo`** (reads `pos`): needs the same. Selects the sibling blocks that cover the anchor block
+  and the position, the anchor staying where it is. Declines without a position.
+- **`moveBlockSelection`** (`direction`): needs selected blocks. Selects only the block beside the head, or
+  beside the container the head is the last (first) of; at the document's edge the head block itself.
+- **`enterBlocks`**: needs selected blocks. The caret goes to the end of the last text in the anchor block. It
+  applies without a change when there is none.
+- **`deleteBlocks`**: needs selected blocks. Deletes them with `deleteRange`, so a container left empty goes too.
+- **`deleteSelection`**, **`joinBackward`**, **`joinForward`**, **`selectNodeBackward`**, **`selectNodeForward`**,
+  **`newlineInCode`**, **`exitCode`**, **`createParagraphNear`**, **`liftEmptyBlock`**: `prosemirror-commands`', without
+  a view.
+- **`deleteEmptyBlock`**: deletes the anchor's block when it is empty, else declines.
+- **`splitBlock`**: `prosemirror-commands`'. The marks for text typed next are then the stored marks, or
+  without any those at the caret when it was not at the block's start; without the mark that has the role
+  `link`, and without marks that are not `inclusive`.
+- **`lineBreak`**: declines in a block with `code`. The role `lineBreak`'s node replaces the selection.
+- **`toggleMark`** (`mark`): `prosemirror-commands`' with `removeWhenPresent: false` and `includeWhitespace: true`:
+  the mark is removed only where all of the selection has it. At a caret it changes the stored marks.
+- **`setLink`** (`mark`, `href`): declines at a caret. Takes the mark off the selection, then puts it on with
+  `href` when that is a text that is not empty. Without one it declines where there was no such mark.
+- **`editLink`** (`mark`): with a selection, asks the host `editLink` with `{ href }`, the first link's address in
+  it or null. At a caret in the mark, selects all neighbouring text with that very mark and asks with its
+  address. Else declines.
+- **`setBlock`** (`node`, `attributes`?): `setBlockType` with exactly these attributes.
+- **`setBlockClearing`** (`node`, `attributes`?): `setBlockType` where it applies, else after clearing. The
+  attributes are the block's own (when the selection is in one block) with the given ones over them.
+- **`toggleBlock`** (`node`, `attributes`?): `setBlock` of the role `paragraph` when the selection's first block is
+  the node with these attributes, else `setBlock`.
+- **`switchBlock`** (`node`, `attributes`?): when such nodes cover the selection (at a caret: one is around it),
+  `setBlockClearing` to the paragraph; else `setBlockClearing`.
+- **`toggleList`** (`list`, `item`): the innermost list around decides. None: `wrapInList(list)` where it applies,
+  else after clearing. The same list: `liftListItem(item)`. Another: it is replaced by `list` with an `item`
+  for each of its children, of the same content; positions in it stay.
+- **`switchList`** (`list`, `item`): when the innermost list around is more than one level above the selected
+  blocks' parent, or there is none, `wrapInList` as in `toggleList`. The same list: `liftListItem(item)`.
+  Another: its items become `item`s and the lists nested in them `list`s; an item whose blocks one `item`
+  does not hold together becomes several, and it declines when a block fits in none. A list made or changed
+  joins a list of its type directly before it and after it.
+- **`toggleWrap`** (`node`): `lift` when one is around the selection's start, else `wrapIn`.
+- **`switchWrap`** (`node`): `lift` when such nodes cover the selection, else `wrapIn`.
+- **`toggleWrapWith`** (`node`, `attributes`?): `lift` when a node around both ends has all the attributes given (the
+  ones left out do not count), else `wrapIn` with them.
+- **`wrapIn`** (`node`, `attributes`?): `prosemirror-commands`'.
+- **`liftFrom`** (`node`): `lift` when one is around both ends, else declines.
+- **`insertNode`** (`node`, `attributes`?, `text`?): the node, with `text` as its text when that is not empty,
+  replaces the selection as `replaceSelectionWith` does.
+- **`insertBlock`** (`node`): goes in after a selected node, else replaces the selection. Then the **caret after
+  it**: where `Selection.near` finds text looking back from its end, there; else in the block that follows;
+  else that node is selected; else a new default block is made after it for the caret.
+- **`insertBlockAtLine`** (`node`): declines where no ancestor takes the node at the selection. After a selected
+  node; in place of an empty block without `code`; before a block when the selection is at its start; else
+  in place of the selection. The caret after it, as in `insertBlock`.
+- **`toggleAttribute`** (`node`, `attribute`): the innermost such node around the selection gets the attribute's
+  opposite (false, null and empty become true). Declines without one.
+- **`openNode`** (`node`, `where`): asks the host `openLink` with the node's type and attributes. `selected`: the
+  selected node; `beside`: at a caret, the node after it, else the one before.
+- **`duplicateBlock`**: the **blocks acted on** once more after themselves, the selection moved into the copy as it
+  was. They are the selected blocks; a selected block node; else the siblings the selection covers, or the
+  whole item when they start with an item's first block.
+- **`moveBlock`** (`direction`, a value: `down`, else up): the blocks acted on change places with the sibling beside
+  them, the selection with them. Without one it applies and changes nothing. Declines without blocks.
 
 ### Lists
 
-| Step                            | Parameters            |                                                                                |
-| ------------------------------- | --------------------- | ------------------------------------------------------------------------------ |
-| `splitItem`                     | `item`, `attributes`? | as `splitListItem`, marks kept as in `splitBlock`                              |
-| `sinkItem`, `liftItem`          | `item`                | as `sinkListItem` and `liftListItem`                                           |
-| `listBackspace`                 |                       | at an item's start lifts it; after a list joins its last line                  |
-| `listDelete`                    |                       | at an item's end joins the next item's line                                    |
-| `hoistBranchingList`            |                       | Delete before a nested list whose items have blocks of their own moves them up |
-| `indent`, `outdent`             |                       | at an item's start sinks or lifts it; else types a tab, or removes one         |
-| `indentBlocks`, `outdentBlocks` |                       | the same on selected blocks, which stay selected                               |
+- **`splitItem`** (`item`, `attributes`?): `splitListItem(item, attributes)`, the marks kept as in `splitBlock`.
+- **`sinkItem`**, **`liftItem`** (`item`): `sinkListItem` and `liftListItem`.
+- **`listBackspace`**: at a caret, for `listItem` (with bullet and numbered lists), then `taskItem` (with task
+  lists). When no such item is around and the position two before the caret is directly in one of its lists,
+  the caret's block goes and its text joins the end of the list's last item. In the item, only at the start
+  of its first block, `liftListItem`.
+- **`listDelete`**: at a caret at the end of an item, for `listItem`, then `taskItem`. With the next item deeper, that
+  item leaves its list and its blocks become this item's, after its line (a second Delete joins the text); higher,
+  `joinTextblockForward`; at the same depth, the two items are joined, and their lines with them. Declines without a
+  next item.
+- **`hoistBranchingList`**: at a caret at the end of a block whose next sibling, in the same item, is a list of that
+  item's kind with an item of more than one child: that list's items move up to follow this item.
+- **`indent`**: on a selected inline node a tab goes in after it; on a selected item it sinks, staying selected; on
+  another selected block it only applies. Else, with an item around (`taskItem` before `listItem`) and the
+  selection at its block's start, `sinkListItem` where it applies. Declines in a table. Else a tab replaces
+  the selection.
+- **`outdent`**: on a selected item it lifts; on another selected node it declines. Else as in `indent` with
+  `liftListItem`; then, not in a table, it deletes a tab directly before the selection's start, or declines.
+- **`indentBlocks`**, **`outdentBlocks`**: need selected blocks. A single selected table: `indentBlocks` puts the caret
+  in its first cell. Else the item that holds the first selected text sinks or lifts with the others, and the
+  same blocks stay selected. They apply when nothing can move too, so a tab never replaces blocks.
 
 ### Code, quotes and lines below
 
-| Step                                     | Parameters  |                                                                                                                                                                                                    |
-| ---------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `codeBlockExit`                          |             | Return after two empty lines at the end of a code block leaves it                                                                                                                                  |
-| `codeBlockBackspace`                     |             | an empty one, or the document's first, becomes a paragraph                                                                                                                                         |
-| `codeBlockArrowUp`, `codeBlockArrowDown` |             | out of one at the document's start, or at its own end                                                                                                                                              |
-| `quoteBackspace`                         |             | a later block leaves the quote; one after a quote joins it                                                                                                                                         |
-| `clearFirstBlock`                        |             | an empty first block becomes a paragraph                                                                                                                                                           |
-| `lineBelow`                              | `atEnd`?    | a line at the end of a container whose last block has none after it (code, an object, a table, a closed fold); with `atEnd` only from the block's end. It is no undo step and goes when left empty |
-| `lineAt`                                 | reads `pos` | the same at a position                                                                                                                                                                             |
+- **`codeBlockExit`**: at a caret at the end of a `codeBlock` whose text ends in two line ends: these go, then
+  `exitCode`.
+- **`codeBlockBackspace`**: at a caret in a `codeBlock` that is empty, or at the document's first position of text:
+  the block is lifted one level where it can be and becomes a paragraph.
+- **`codeBlockArrowDown`**: at a caret at the end of any block with `code`: the selection goes to what follows the
+  block (`Selection.near`), or `exitCode` when nothing does.
+- **`codeBlockArrowUp`**: at a caret at the start of a `codeBlock` that is the document's first block: a paragraph
+  is put before it, with the caret.
+- **`quoteBackspace`**: at a caret at the start of a block that is not the first of its parent. In a `quote`: `lift`.
+  After a `quote` whose last child is a block: the text joins that block's end.
+- **`clearFirstBlock`**: at a caret in an empty block that is no paragraph, at the start of the document or of an
+  isolating node it is alone in: as `codeBlockBackspace`.
+- **`lineBelow`** (`atEnd`?): from the selected block, or a caret in a block (with `atEnd` only at its end), going
+  outwards while each is its parent's last child: the first parent, not closed, that takes a paragraph at its
+  end and whose last child **ends in no line** gets one there, with the caret. A block ends in no line when it is a
+  block with `code`, an atom, a table, a `columnList`, or closed. A table's row counts as the last (without
+  `atEnd`), and so does a closed container's first child. The paragraph is no step to undo and goes when the
+  caret leaves it empty (`unusedLineBelow`).
+- **`lineAt`** (reads `pos`): such a paragraph at that position. Declines without one.
 
 ### Folds and toggles
 
-| Step                                     | Parameters                                 |                                                                                                |
-| ---------------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| `toggleEnter`                            |                                            | Return in a toggle's line: closed, another toggle; empty, a paragraph; at the start, one above |
-| `toggleBackspace`                        |                                            | at the line's start: no toggle any more, its blocks stay                                       |
-| `backspaceAfterFold`, `deleteAtFoldEdge` |                                            | join lines across the edge of a container that folds, never two containers                     |
-| `indentIntoToggle`, `outdentFromToggle`  |                                            | blocks after a toggle into it, or out of it                                                    |
-| `arrowPastFolds`                         | `direction`: `up`, `down`, `left`, `right` | past what a closed toggle hides                                                                |
-| `setFold`                                | reads `pos`, `open`                        |                                                                                                |
-| `toggleFold`                             |                                            | the nearest container around the caret that folds                                              |
-| `toggleAllFolds`                         |                                            | closes all, or opens all when all are closed                                                   |
-| `toggleToggle`                           |                                            | makes the block a toggle, or undoes the one around it                                          |
+- **`toggleEnter`**: at a caret in a toggle's first child, a block without `code`. Empty, and the toggle's only child:
+  the toggle becomes a paragraph. At the start of a line that is not empty: an empty **sibling** goes before the
+  toggle and the caret stays. Closed: the text after the caret moves to a new sibling after the toggle, with the
+  caret at its start. Open, elsewhere in the line: declines. A sibling is a closed toggle with a paragraph, or
+  only the paragraph when the line is a heading.
+- **`toggleBackspace`**: at a caret at the start of a toggle's first child: the toggle's children take its place.
+- **`backspaceAfterFold`**: at a caret at the start of a block that follows a container that may fold (its type has a
+  `fold`). First in a container that may fold or a `quote`: the block is lifted out of it. Else, when the block
+  and the **last line shown** before it are lines and the one takes the other's content, they join; otherwise an
+  empty block goes, and that line's end, or the container, is selected. The last line shown is a closed toggle's
+  line, a closed container itself, or the last block in it.
+- **`deleteAtFoldEdge`**: at a caret at the end of a block. What follows is looked for outwards, past what a closed
+  toggle hides. Declines when nothing hidden was passed and the block before that place is in no container that
+  may fold, unless a toggle follows and the block is not empty. A toggle that follows: its children take its place. A
+  block: joined when both are lines, or taken when it is empty. A container that may fold, or a quote: its first
+  block is lifted out. Anything else is selected. With nothing after what a closed toggle hides it only applies.
+- **`indentIntoToggle`**: the selected sibling blocks (a caret in a line stands for its line; the first line of an
+  item, a quote or a toggle for the whole) right after a toggle move to its end, and it opens. The first items of a
+  list go into a toggle before the list, in a list of their kind. Declines in a table, in code, for columns.
+- **`outdentFromToggle`**: such blocks directly in a toggle, but its first child, move to after the toggle.
+- **`arrowPastFolds`** (`direction`): at a caret (`left`, `right`: only at the block's start or end). When the next text
+  that way is hidden by a closed toggle: down and right go to the next text after the toggle, or only apply when
+  there is none; up and left to the end of the toggle's line. Else declines.
+- **`setFold`** (reads `pos`, `open`): opens the container at the position when `open` is true, else closes it; one that
+  did not fold does from then on. Declines when its type has no `fold`.
+- **`toggleFold`**: the innermost container around that folds opens or closes.
+- **`toggleAllFolds`**: closes every container that folds, or opens all when all are closed. Declines without one.
+- **`toggleToggle`**: the innermost container around that folds decides. A toggle: its children take its place.
+  Another: `lift`. None: `turnInto` `toggle`.
 
 ### Turning blocks into others
 
-`turnInto` (`type`, a value; reads `range`, `{ from, to }`) makes the selected sibling blocks one of
-`paragraph`, `heading1` to `heading3`, `bulletList`, `orderedList`, `taskList`, `toggle`, `codeBlock`,
-`blockquote`, `callout`, `toggleHeading1` to `toggleHeading3`: each block's line becomes the new one's, what hangs
-under it comes along. `turnIntoText` lifts the block out of every list and makes it a paragraph.
+- **`turnInto`** (`type`, a value; reads `range`, `{ from, to }`). The **targets** are the children of one parent in
+  `range`, else a selected block node, else the siblings selected; a caret in the first child of an item, a quote
+  or a toggle stands for the whole of it. Each target must be a paragraph, heading or code block, or an item,
+  quote or container that may fold or is a callout whose first child is one; it declines otherwise, when all are
+  of the type already, and when the schema lacks a role the type needs. Each target is taken as its **line** and
+  the **rest** (what follows the line in it).
+  - `paragraph`, `heading1` to `heading3`, `codeBlock`: the line as that block, the rest after it.
+  - `bulletList`, `orderedList`, `taskList`: one list with an item for each target, the line as a paragraph and the
+    rest in it. A task stays checked.
+  - `blockquote`, `callout`: one container with all the lines as paragraphs and the rests.
+  - `toggle`, `toggleHeading1` to `toggleHeading3`: a toggle for each, its line a paragraph or heading. A toggle keeps
+    its fold; a new one is open when it has a rest, else closed.
+
+  A code block's text becomes text with line breaks and back, without marks. Items turned leave their list: what
+  was before and after them stays a list each, a numbered one going on from its number. A list made joins one of its
+  type beside it. The caret goes to the end of the first line.
+
+- **`turnIntoText`**: `liftListItem`, for `taskItem` else `listItem`, once for each ancestor or until it declines;
+  then `setBlockType` to the paragraph. Applies when anything changed.
 
 ### References, pages and columns
 
-| Step              | Parameters                                                      |                                                                                             |
-| ----------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `insertReference` | `node`, `whole`?; reads `target`, `heading`, `blockId`, `alias` | from attributes, or a text, read as a reference; with `whole` a `target` alone is read too  |
-| `lineIntoPage`    | `request`                                                       | asks the host for a page (`request`, `{ title }`, with an id); the answer replaces the line |
-| `insertPage`      | `request`, `title` (a value)                                    | the same, for a page linked at the caret                                                    |
-| `respond`         | reads `id`, `value`                                             | the host's answer: a node as ProseMirror JSON, or null                                      |
-| `insertColumns`   | `count` (a value), `max`                                        | two to `max` columns after the top-level block, or in place of an empty one                 |
+- **`insertReference`** (`node`, `whole`?; reads `target`, `heading`, `blockId`, `alias`): the node in place of the
+  selection. An argument that is a text is read as a reference; an object gives the attributes, and with `whole` one
+  with only a `target` is read as text too. Declines without a text for `target`.
+- **`lineIntoPage`** (`request`): declines unless the selection's start is in a line. Asks the host for `request` with
+  `{ title }`, the line's trimmed text, and an id (`page1`, `page2`, … in the order a session asks). Asked for the
+  same line again while waiting, it only applies.
+- **`insertPage`** (`request`, `title`): the same, for a page linked at the selection's start.
+- **`respond`** (reads `id`, `value`): declines without a request of that id waiting. `value` null: forgotten. Else a
+  node as ProseMirror JSON: after `insertPage` it goes in where the request was made, followed by a space, and a
+  caret still there goes behind the space; after `lineIntoPage` it replaces what is left of the text the line had,
+  and the line becomes a paragraph. The place follows every change meanwhile; one whose place was deleted is
+  forgotten.
+- **`insertColumns`** (`count`, `max`): a `columnList` of `count` columns (rounded, 2 to `max`, 2 when it is no number),
+  each an empty paragraph, after the selection's top-level block, or in place of it when it is an empty
+  paragraph. The caret goes into the first.
 
 ### Tables
 
-| Step                       | Parameters                                                                       |                                                                                              |
-| -------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `insertTable`              | reads `rows`, `columns` (or `cols`), 3 each; `header` (or `withHeaderRow`), true |                                                                                              |
-| `nextCell`, `previousCell` |                                                                                  | selects the cell's text; `nextCell` adds a row after the last                                |
-| `lineBreakInCell`          |                                                                                  | in a cell that holds one paragraph                                                           |
-| `deleteCells`              |                                                                                  | with cells selected, empties them, or removes the table when all are                         |
-| `arrowInTable`             | `direction`                                                                      | `up`, `down`: the cell above or below, or out of the table; with cells selected, beside them |
-| `selectCells`              | `direction`                                                                      | from a cell's edge, or growing the selection                                                 |
+Selected cells are a rectangle from an anchor cell to a head cell. A cell's row and column are its first.
 
-Positions (`pos`, `range`) are ProseMirror's, for hosts that run the engine in an editor of their own.
+- **`insertTable`** (reads `rows` and `columns` or `cols`, whole numbers above 0, else 3; `header` or `withHeaderRow`, false for
+  none): a table of empty cells, the first row `tableHeader` where the role is filled, in place of the selection,
+  with the caret in the first cell.
+- **`nextCell`**, **`previousCell`**: select the content of the next or previous cell in reading order. After the last,
+  `nextCell` adds a row (each cell of the type above it, but `tableCell` below a header row) and puts the caret in its
+  first cell; before the first, `previousCell` declines. Both decline outside a table.
+- **`lineBreakInCell`**: in one block of a cell, without `code`, that cannot be split there: the role `lineBreak`'s node
+  replaces the selection.
+- **`deleteCells`**: needs selected cells. All of the table's: the table goes. Else each is left with its smallest
+  content.
+- **`arrowInTable`** (`direction`): with cells selected, the selection nearest the head cell's start, looking that way.
+  Else only `up` and `down`, at a caret in the first or last block of a cell: into the cell above or below, or to the
+  nearest selection outside the table. Declines otherwise.
+- **`selectCells`** (`direction`): with cells selected, the head moves one cell that way. At a caret at the edge of a
+  cell that way (its first or last block; `left` and `right`: also that block's start or end), the cell and its
+  neighbour are selected. Declines at the table's edge.
 
 ## `rules`
 
-A rule runs after text was typed, on the text of the block before the caret, at most its last 500 code
-units, with U+FFFC for an inline node without text. It does not run in code (a block with `code`, a mark with `code` or
-the role `code`), with a selection, or while an input method composes. The first rule whose pattern matches and that
-applies is the only one. It is an undo step of its own, and Backspace right after it takes it back. Return
-runs the rules on a line end typed at the caret first; one that takes it in replaces Return.
+A rule turns typed text into something else.
+
+**When.** After text was put in by typing or an autocorrection, after a composition ended, and for Return
+(below); never while an input method composes. The selection is a caret in a block without `code`. A rule does
+not run when the **character before the caret** has a mark with `code` or the role `code`; a code mark on the
+character after the caret does not matter.
+
+**What it matches.** The pattern is matched against the block's text before the caret, its last 500 code units, in
+which an inline node is as many U+FFFC as it takes positions (1 for a leaf, its content's size and 2 for one with
+content). So a place in that text is as many positions before the caret as there are code units after it. The
+match is the leftmost one, as `RegExp.exec` finds it, and ends at the caret.
+
+**The pattern** (`match`) is an ECMAScript regular expression (ECMA-262's `Pattern`), used with **no flags**: not `u` or `v`, so `.`, `[^x]` and quantifiers work on code units, and a
+character outside the BMP is two; not `i`, so case counts; not `m`, so `^` and `$` are the text's start and end;
+not `s`, so `.` does not match a line end; not `g` or `y`. `\w` is `[A-Za-z0-9_]`, `\d` is `[0-9]`, `\s` is ECMAScript's
+white space and line ends (with U+00A0, U+FEFF and Unicode's space separators), `\b` goes by `\w`. It ends in `$`.
+Lookahead **and lookbehind** are allowed and used (Lydie's definition has `(?<!!)`, `(?<!\s)` and `(?<=.)`), so an
+engine whose regular expressions have none, or that match bytes or code points, needs an ECMAScript one.
+
+**Which one.** The rules are tried in order. One applies when its pattern matches and its kind does not decline; no
+later one is tried.
+
+**Undo.** A rule's change is an undo step of its own. Until the next change or selection, Backspace takes it back
+instead of deleting: the text typed is there again, and what `always` added after it is gone. The update names the
+rule (`ruled`).
+
+**Return.** Before a key's chain, Return is tried as a line end (U+000A) typed at the caret: when a rule then matches
+and removes that line end, that is what Return does.
 
 `attributes` are values by attribute, or taken from the match: `{ "group": n }` is the text of a group, or
 `or` (null without it) when it is missing or empty; `as`: `length`, `integer`, `lowercase`, or `fold` (`+` open, else
-closed, in the node's words); `is`: true when the group is exactly this text.
+closed, in the first pair of the node's words); `is`: true when the group is exactly this text, else false.
 
-| Kind           | Parameters                                               |                                                                                                                                                            |
-| -------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `textblock`    | `node`, `attributes`?                                    | removes the match; the block becomes the node                                                                                                              |
-| `wrap`         | `node`, `attributes`?, `continues`?                      | removes the match and wraps the block, joined to the same node before it; with `continues`, a numbering attribute, only when the number goes on from there |
-| `mark`         | `mark`                                                   | group 1 is the text with its delimiters and ends the match, group 2 the text: the delimiters go                                                            |
-| `replace`      | `node`, `attributes`? or `reference`?, `range`?, `text`? | the group `range` (or all) becomes the node, with the group `text` as its text, or its attributes read from the group `reference`                          |
-| `replaceBlock` | `node`, `reference`                                      | a block that is only the match becomes the node; the caret goes on after it                                                                                |
-| `rule`         | `node`                                                   | puts the node before the block and removes the match                                                                                                       |
-| `convert`      | `node`, `from`, `attributes`?                            | removes the match; the nearest `from` around becomes the node, else the block is wrapped                                                                   |
-| `link`         | `mark`, `not`?                                           | group 1, an address, is linked (`https://` before `www.`), unless it holds the mark or `not`                                                               |
+- **`textblock`** (`node`, `attributes`?): declines where the block's parent does not take the node. The match goes and
+  the block becomes the node.
+- **`wrap`** (`node`, `attributes`?, `continues`?): the match goes and the block is wrapped in the node, with what
+  `findWrapping` adds around or inside; declines where it finds nothing. When the same node comes directly before
+  and the two can be joined, they are; with `continues`, a numbering attribute, only when the number of children
+  before plus that node's own number is the number given.
+- **`mark`** (`mark`): group 1 is the text with its delimiters and must end the match; group 2 is the text. The opening
+  delimiter is what is in group 1 before the **first place** group 2's text is found in it, the closing one what is
+  after. Both go and the text gets the mark, over the marks it has. The mark is not on what is typed next. Declines
+  where the block does not allow the mark, or a group is empty.
+- **`replace`** (`node`, `attributes`? or `reference`?, `range`?, `text`?): the last part of the match, as long as the group
+  `range` (or all of it), becomes the node: with its attributes, or those read from the group `reference` as a
+  reference, and with the group `text` as its text. After a block, the caret goes as in `insertBlock`.
+- **`replaceBlock`** (`node`, `reference`): declines unless the match is all of the block. The node, read from the trimmed
+  group, takes the block's place; at the end of the document a paragraph follows it. The caret goes to the nearest
+  place after it.
+- **`rule`** (`node`): the node goes in before the block, which keeps what is after the match.
+- **`convert`** (`node`, `from`, `attributes`?): the match goes. The innermost `from` around the block becomes the node;
+  without one the block is wrapped in it, or the rule declines.
+- **`link`** (`mark`, `not`?): the text of group 1, where it first is in the match, gets the mark with it as `href`,
+  `https://` before one that starts with `www.`. Declines where some of it has the mark or the mark `not`, or the
+  block does not allow it.
+
+A rule that would put a block in a table's cell that does not take it declines.
 
 ## `track`, `always`, `paste`, `decorations`
 
 `track` names the commands whose availability every update reports. Such a command must not depend on where in
 its block the caret is.
 
-`always` keeps true after every change: `trailingParagraph` (the document ends in the schema's default block),
-`caretOutOfFolds` (the caret does not stay in what a closed toggle hides), `pendingPages` (needed by
-`lineIntoPage`, `insertPage` and `respond`), `unusedLineBelow` (needed by `lineBelow` and `lineAt`).
+`always` keeps something true after every change, in this order, again until nothing changes:
 
-`paste` is tried in order before the default: `cells` (into a table's cells), `headingIntoLine` (a heading pasted
-into the line of an item, quote or toggle is its text), `linkOverSelection` (an address links what is selected).
+- **`trailingParagraph`**: after a change, a document whose last child is not the top node's default block gets an
+  empty one at its end.
+- **`caretOutOfFolds`**: after a change or a new selection of the person's, a caret in a block that a closed toggle
+  hides goes to the end of the toggle's line. Not after a change that is no undo step.
+- **`pendingPages`**: keeps the places `respond` needs. Without it `lineIntoPage` and `insertPage` ask in vain.
+- **`unusedLineBelow`**: the paragraph `lineBelow` or `lineAt` made goes when the selection leaves it and it is
+  empty, unless it is its container's only child. Without it such paragraphs stay.
+
+`paste` is tried in order before the default, which puts content in as `replaceSelection` does and plain text as a
+paragraph for each line, with the caret's marks:
+
+- **`cells`**: in a table. Pasted cells go in from the caret's cell on, the table growing for them; into selected cells
+  they are repeated or cut to fill them, and other content goes into each. Several lines go into a cell that holds
+  one paragraph with line breaks between them.
+- **`headingIntoLine`**: a single heading pasted into a paragraph that is the first child of an item, a quote or a
+  toggle goes in as its text.
+- **`linkOverSelection`**: with text selected, a pasted address (a scheme and `://`, `www.`, or a bare domain, nothing
+  else around it) puts the mark with the role `link` on the selection, `https://` before one without a scheme.
 
 `decorations` lists the groups the page may have. `find` and `placeholder` are the engine's; the host sets the
 others by name. `syntax` may name the `node` whose text is coloured and the attribute with its `language`. A
 highlighter is the app's: it sends the tokens as decorations of that group.
+
+## The editor around the definition
+
+The same in every engine, and nothing a definition can change.
+
+**Undo** is `prosemirror-history`'s, with its defaults as constants: at least 100 steps are kept (the oldest go
+when there are more than 120, down to 100), and a change belongs to the step before it when it comes within 500
+milliseconds and touches what that step changed. A composition is one step however long it takes, and a rule is
+one of its own. A change of the selection alone ends no step; the selection before a step comes back with it. A change
+the host puts in (`transact`) is a step like any other unless its transaction says `addToHistory: false`. With
+collaboration, undo is the Yjs binding's.
+
+**Typed text** has the stored marks, else the marks at its place (`ResolvedPos.marks`), or those of the text it
+replaces (`marksAcross`), in each case only the ones the block allows. Text typed right after a deletion has the
+marks of what was deleted. Typed over selected blocks it takes their place in a new default block; over the whole
+page, the page's; over selected cells it goes into the head cell and empties the others.
+
+**Selections as JSON** (ProseMirror's `Selection.toJSON`; for steps, undo and the Yjs binding, not the view's
+protocol). Besides ProseMirror's `text`, `node` and `all`:
+
+- `{ "type": "plumeBlocks", "anchor", "head" }`: whole sibling blocks. The positions directly before the anchor block
+  and the head block; the head is before the anchor when the selection was made upwards. It covers from the start of
+  the first to the end of the last. Mapped, it stays on the blocks still there, or becomes the selection nearest its
+  start when none are.
+- `{ "type": "plumeCells", "anchor", "head" }`: the cells of the rectangle between two cells of one table, by the
+  positions directly before the anchor cell and the head cell. Its ranges are the contents of the cells, the head's
+  first, then the others in reading order. Mapped to where either is no cell of the same table, it becomes a text
+  selection between the two.

@@ -10,6 +10,30 @@ import { DomView, readText } from "./view";
 
 type Recorded = ConformanceScript;
 
+type Place = { node: Node; offset: number };
+
+// The browser's own replacement: the text goes in with the first letter it replaces, whatever
+// elements the rest is in.
+function replaceText(start: Place, end: Place, text: string) {
+  const range = new Range();
+  range.setStart(start.node, start.offset);
+  range.setEnd(end.node, end.offset);
+  const texts = document.createTreeWalker(editorOf(start.node), NodeFilter.SHOW_TEXT);
+  let first = true;
+  const edits: (() => void)[] = [];
+  for (let node = texts.nextNode() as Text | null; node; node = texts.nextNode() as Text | null) {
+    const from = node === start.node ? start.offset : 0;
+    const to = node === end.node ? end.offset : node.data.length;
+    if (!range.intersectsNode(node) || from >= to) continue;
+    const held = node;
+    const inserted = first ? text : "";
+    first = false;
+    edits.push(() => held.replaceData(from, to - from, inserted));
+  }
+  for (const edit of edits) edit();
+}
+const editorOf = (node: Node) => node.parentElement!.closest("#editor")!;
+
 export function installReplay(suite: Suite) {
   const editor = document.querySelector<HTMLElement>("#editor")!;
   let view: DomView | null = null;
@@ -107,13 +131,12 @@ export function installReplay(suite: Suite) {
     step(step: Recorded["steps"][number]) {
       requests = [];
       if (step.do === "intent") {
-        view!.send(toKeys(step.intent) as Parameters<DomView["send"]>[0]);
+        for (let time = 0; time < (step.times ?? 1); time++)
+          view!.send(toKeys(step.intent) as Parameters<DomView["send"]>[0]);
         view!.reveal();
       } else if (step.do === "replace") {
         const { from, to, text, selection } = toKeys(step) as typeof step;
-        const start = view!.domAt(from)!;
-        const end = view!.domAt(to)!;
-        (start.node as Text).replaceData(start.offset, end.offset - start.offset, text);
+        replaceText(view!.domAt(from)!, view!.domAt(to)!, text);
         const caret = view!.domAt(selection.head)!;
         document.getSelection()!.collapse(caret.node, caret.offset);
         const event = { inputType: "insertReplacementText", bubbles: true };

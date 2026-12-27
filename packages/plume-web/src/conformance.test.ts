@@ -16,8 +16,15 @@ import { plumePlugins } from "./plugins";
 import { plainViews } from "./views";
 
 replaySuite(join(import.meta.dir, "../../plume/conformance"), runIn(STANDARD), [
+  "a slow composition is one step to undo",
   "a word corrected after the caret leaves the caret before it",
+  "a word corrected after the caret, in an item, with the caret staying in its word",
   "an autocorrection in the middle of a word leaves the caret where the view put it",
+  "autocorrections keep the marks of the word they replace",
+  "autocorrections: a word before the caret, in an item, a heading and a quote",
+  "changes from elsewhere during a composition: another block, before it, after it",
+  "punctuation a keyboard rewrites: an ellipsis, a full stop for two spaces, quotes",
+  "text beside a composition removed by someone else",
 ]);
 
 afterEach(() => document.body.replaceChildren());

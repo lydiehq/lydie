@@ -107,7 +107,7 @@ import {
   wrappingRule,
 } from "../input-rules";
 import type { InputRule } from "../input-rules";
-import type { Names } from "../names";
+import type { Names, NodeRole } from "../names";
 import type { ViewNode } from "../types";
 import type { Attributes } from "./values";
 import { referenced } from "./values";
@@ -159,6 +159,8 @@ export type StepEntry = {
   // What it reads of the command's arguments by itself, for the ones that are a protocol with the
   // host.
   reads?: readonly string[];
+  // Roles without which it could never apply: a definition that has the step fills them.
+  needs?: readonly NodeRole[];
   make: (context: Context, params: never, args: unknown) => Command;
 };
 
@@ -166,8 +168,14 @@ function step<const P extends Params>(
   params: P,
   make: (context: Context, params: Given<P>, args: unknown) => Command,
   reads?: readonly string[],
+  needs?: readonly NodeRole[],
 ): StepEntry {
-  return { params, make: make as StepEntry["make"], ...(reads ? { reads } : {}) };
+  return {
+    params,
+    make: make as StepEntry["make"],
+    ...(reads ? { reads } : {}),
+    ...(needs ? { needs } : {}),
+  };
 }
 
 const plain = (run: Command) => step({}, () => run);
@@ -281,15 +289,17 @@ export const STEPS = {
   ),
   insertBlock: step({ node: "node" }, (_, { node }) => insertBlock(node)),
   insertBlockAtLine: step({ node: "node" }, (_, { node }) => insertAtLine(node)),
-  insertTable: step({}, ({ names }, _, args) => insertTable(names, args), [
-    "rows",
-    "columns",
-    "cols",
-    "header",
-    "withHeaderRow",
-  ]),
-  insertColumns: step({ count: "value", max: "integer" }, ({ names }, { count, max }) =>
-    insertColumns(names, count, max),
+  insertTable: step(
+    {},
+    ({ names }, _, args) => insertTable(names, args),
+    ["rows", "columns", "cols", "header", "withHeaderRow"],
+    ["table", "tableRow", "tableCell"],
+  ),
+  insertColumns: step(
+    { count: "value", max: "integer" },
+    ({ names }, { count, max }) => insertColumns(names, count, max),
+    undefined,
+    ["columnList", "column", "paragraph"],
   ),
   insertReference: step(
     { node: "node", "whole?": "boolean" },

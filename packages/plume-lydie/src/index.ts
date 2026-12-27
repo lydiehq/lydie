@@ -1,5 +1,5 @@
 import { loadDefinition } from "@lydie/plume";
-import type { Preset, SelectedBlocks } from "@lydie/plume";
+import type { LoadOptions, Preset, SelectedBlocks } from "@lydie/plume";
 import * as parts from "@lydie/plume/commands";
 import type { Reference, TurnIntoType } from "@lydie/plume/commands";
 import { htmlClipboard } from "@lydie/plume/html";
@@ -18,12 +18,13 @@ export type LydiePresetOptions = LydieDefinitionOptions & {
   // A host's own selection of whole blocks besides Plume's (the web's selected table), so
   // Mod-d, Mod-Shift-Arrow and Tab act on its blocks and keep it.
   blocks?: SelectedBlocks;
+  trace?: LoadOptions["trace"];
 };
 
 // Lydie's definition on a schema that is already there; what the schema lacks is left out.
 export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): Preset {
-  const { mac, blocks, ...rest } = options;
-  return loadDefinition(lydieBehaviour(rest), { schema, mac, blocks }).preset;
+  const { mac, blocks, trace, ...rest } = options;
+  return loadDefinition(lydieBehaviour(rest), { schema, mac, blocks, trace }).preset;
 }
 
 const formOf = (schema: Schema): FoldForm =>

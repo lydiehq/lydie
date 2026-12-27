@@ -67,7 +67,7 @@ export function readOwn(element: HTMLElement, schema: Schema, names: Names): Own
       : element;
   const text = element.attrs["data-source"] ?? textIn(element);
   const attrs: Attributes = {};
-  for (const [attribute, { data, as, or }] of Object.entries(html.attributes ?? {})) {
+  for (const { attribute, data, as, or } of html.attributes ?? []) {
     const held = element.attrs[`data-${data}`];
     attrs[attribute] = (held ? read(as, held, names, name) : null) ?? or ?? null;
   }
@@ -88,7 +88,7 @@ export type Tag = {
 
 function written(html: HtmlSpec, node: PMNode, names: Names): Record<string, string> {
   const attrs: Record<string, string> = { "data-type": html.type };
-  for (const [attribute, { data, as, always }] of Object.entries(html.attributes ?? {})) {
+  for (const { attribute, data, as, always } of html.attributes ?? []) {
     let value = node.attrs[attribute] as Json | undefined;
     if (as === "json") value = JSON.stringify(value ?? {});
     else if (as === "fold")

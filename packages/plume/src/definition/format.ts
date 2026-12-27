@@ -4,12 +4,13 @@ import type { Fold, Roles, ToggleSpec } from "../names";
 
 export const VERSION = 1;
 
-// ProseMirror's schema specs without their functions. The order of the members of `nodes` and
-// `marks` counts: it is the order content is filled in and marks are sorted.
+// ProseMirror's schema specs without their functions, each with its name. Lists, since their order
+// counts (content is filled in and marks are sorted by it) and a JSON object has none.
+export type Spec = { name: string; [member: string]: unknown };
 export type SchemaJSON = {
   topNode?: string;
-  nodes: Record<string, Record<string, unknown>>;
-  marks?: Record<string, Record<string, unknown>>;
+  nodes: Spec[];
+  marks?: Spec[];
 };
 
 export type Json = string | number | boolean | null | Json[] | { [name: string]: Json };
@@ -60,12 +61,15 @@ export type HtmlSpec = {
   tag: string;
   // `data-type`, by which it is read back.
   type: string;
-  // By attribute of the node. `as`: "fold" writes "open" and "closed" whatever the node's words.
-  // An empty one is not written unless `always`; `or` stands for a missing one when read.
-  attributes?: Record<
-    string,
-    { data: string; as?: "json" | "number" | "fold"; or?: Json; always?: true }
-  >;
+  // In the order they are written. `as`: "fold" writes "open" and "closed" whatever the node's
+  // words. An empty one is not written unless `always`; `or` stands for a missing one when read.
+  attributes?: {
+    attribute: string;
+    data: string;
+    as?: "json" | "number" | "fold";
+    or?: Json;
+    always?: true;
+  }[];
   // The blocks are in a <div> of their own with this attribute ("" for none); absent, directly in it.
   content?: string;
   // What other apps show before the content, unless it is a toggle.

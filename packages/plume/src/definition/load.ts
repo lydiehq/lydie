@@ -1,7 +1,7 @@
 // A definition as what a Session takes: the document's data bound to a schema and the registry.
 import { chainCommands } from "prosemirror-commands";
 import { Schema } from "prosemirror-model";
-import type { Node as PMNode } from "prosemirror-model";
+import type { Node as PMNode, SchemaSpec } from "prosemirror-model";
 import type { Command } from "prosemirror-state";
 
 import { blockSelection } from "../block-selection";
@@ -21,6 +21,8 @@ import type {
   Given,
   Matched,
   Rule,
+  SchemaJSON,
+  Spec,
   Step,
   Style,
   TextValue,
@@ -39,6 +41,9 @@ export type LoadOptions = {
   mac?: boolean;
   // A host's own selection of whole blocks besides Plume's, which block commands act on and keep.
   blocks?: SelectedBlocks;
+  // Told of each part of the definition that was run, by its path (`keys[3].do[0]`), and whether it
+  // applied. For reporting what recordings cover.
+  trace?: (path: string, applied: boolean) => void;
 };
 
 // A definition without its schema, for a schema that is already there.
@@ -232,6 +237,12 @@ class Loader {
       }),
     );
     if (!fixed) return null;
+    const unfilled = entry.needs?.find((role) => !names.type(this.schema, role));
+    if (unfilled) {
+      if (!this.options.schema) this.issue(path, `${given.do} needs the role ${show(unfilled)}`);
+      return null;
+    }
+    const { trace } = this.options;
     for (const [key, kind] of Object.entries(entry.params)) {
       const name = key.replace(/\?$/, "");
       if ((kind === "attributes" || kind === "value") && fixed[name])
@@ -246,7 +257,13 @@ class Loader {
         // ProseMirror tells no attributes from an empty set of them.
         else params[name] = Object.keys(values).length ? values : undefined;
       }
-      return entry.make(context, params as never, args);
+      const command = entry.make(context, params as never, args);
+      if (!trace) return command;
+      return (state, dispatch, view) => {
+        const applied = command(state, dispatch, view);
+        if (dispatch) trace(path, applied);
+        return applied;
+      };
     };
   }
 
@@ -282,7 +299,18 @@ class Loader {
           );
       }),
     );
-    return params && { ...entry.make(match, params as never, context), name: given.name };
+    if (!params) return null;
+    const made = { ...entry.make(match, params as never, context), name: given.name };
+    const { trace } = this.options;
+    if (!trace) return made;
+    return {
+      ...made,
+      handler: (...found) => {
+        const tr = made.handler(...found);
+        trace(path, tr !== null);
+        return tr;
+      },
+    };
   }
 
   private text(value: TextValue, node: string, path: string) {
@@ -405,7 +433,15 @@ class Loader {
         const params = this.params(given, entry.params, at, ["do"], () => null);
         if (typeof params.attribute === "string")
           this.attribute(name, params.attribute, `${at}.attribute`);
-        events[event] = entry.make(names, params as never);
+        const handle = entry.make(names, params as never);
+        const { trace } = this.options;
+        events[event] = !trace
+          ? handle
+          : (context) => (state, dispatch) => {
+              const applied = handle(context)(state, dispatch);
+              trace(at, applied);
+              return applied;
+            };
       }
       if (block.html) this.html(block.html, name, `${path}.html`);
       const on = block.on ? { on: events } : {};
@@ -449,8 +485,11 @@ class Loader {
   }
 
   private html(html: NonNullable<Block["html"]>, node: string, path: string) {
-    for (const name of Object.keys(html.attributes ?? {}))
-      this.attribute(node, name, `${path}.attributes.${name}`);
+    html.attributes?.forEach(({ attribute }, index, all) => {
+      this.attribute(node, attribute, `${path}.attributes[${index}].attribute`);
+      if (all.findIndex((each) => each.attribute === attribute) < index)
+        this.issue(`${path}.attributes[${index}].attribute`, `${attribute} is there twice`);
+    });
     if (html.textAttribute !== undefined)
       this.attribute(node, html.textAttribute, `${path}.textAttribute`);
     if (html.text !== undefined) this.text(html.text, node, `${path}.text`);
@@ -500,6 +539,10 @@ class Loader {
       if (!only || (only === "apple") === (options.mac === true)) keymap[key] = command;
     });
 
+    definition.rules.forEach(({ name }, index, all) => {
+      if (all.findIndex((each) => each.name === name) < index)
+        this.issue(`rules[${index}].name`, `there is a rule ${show(name)} already`);
+    });
     const inputRules = definition.rules
       .map((given, index) => this.rule(given, `rules[${index}]`))
       .filter((each) => each !== null);
@@ -509,13 +552,24 @@ class Loader {
 
     const plugins = definition.always
       .map((name, index) => {
-        if (has(ALWAYS, name)) return ALWAYS[name]!(context);
+        if (has(ALWAYS, name)) {
+          const plugin = ALWAYS[name]!(context);
+          const append = plugin?.spec.appendTransaction;
+          if (!options.trace || !plugin || !append) return plugin;
+          plugin.spec.appendTransaction = function (...given) {
+            const tr = append.apply(this, given);
+            if (tr) options.trace!(`always[${index}]`, true);
+            return tr;
+          };
+          return plugin;
+        }
         this.issue(`always[${index}]`, `there is no built-in ${show(name)}`);
         return null;
       })
       .filter((plugin) => plugin !== null);
+    const { trace } = options;
     const pastes = definition.paste.flatMap((name, index) => {
-      if (has(PASTE, name)) return [PASTE[name]!];
+      if (has(PASTE, name)) return [{ run: PASTE[name]!, path: `paste[${index}]` }];
       this.issue(`paste[${index}]`, `there is no built-in ${show(name)}`);
       return [];
     });
@@ -548,8 +602,9 @@ class Loader {
       ...(pastes.length
         ? {
             paste: (state, clip) => {
-              for (const paste of pastes) {
-                const tr = paste(state, clip, names);
+              for (const { run, path } of pastes) {
+                const tr = run(state, clip, names);
+                trace?.(path, tr !== null);
                 if (tr) return tr;
               }
               return null;
@@ -573,8 +628,10 @@ export function loadDefinition(
   }
   let { schema } = options;
   if (!schema) {
+    const twice = repeated(definition.schema);
+    if (twice.length) throw new PlumeDefinitionError(twice);
     try {
-      schema = new Schema(definition.schema as ConstructorParameters<typeof Schema>[0]);
+      schema = schemaFrom(definition.schema!);
     } catch (error) {
       throw new PlumeDefinitionError([{ path: "schema", message: (error as Error).message }]);
     }
@@ -621,11 +678,34 @@ export function fitDefinition(definition: Behaviour, schema: Schema): Definition
 }
 
 // The schema as data: its specs without their functions (`toDOM`, `parseDOM`).
-export function schemaJSON(schema: Schema): Definition["schema"] {
-  const nodes: Definition["schema"]["nodes"] = {};
-  const marks: NonNullable<Definition["schema"]["marks"]> = {};
-  schema.spec.nodes.forEach((name, spec) => (nodes[name] = spec));
-  schema.spec.marks.forEach((name, spec) => (marks[name] = spec));
+export function schemaJSON(schema: Schema): SchemaJSON {
+  const nodes: Spec[] = [];
+  const marks: Spec[] = [];
+  schema.spec.nodes.forEach((name, spec) => void nodes.push({ name, ...spec }));
+  schema.spec.marks.forEach((name, spec) => void marks.push({ name, ...spec }));
   const topNode = schema.topNodeType.name;
-  return JSON.parse(JSON.stringify({ topNode, nodes, marks })) as Definition["schema"];
+  return JSON.parse(JSON.stringify({ topNode, nodes, marks })) as SchemaJSON;
+}
+
+// Names are checked to be none that an object would move (`NAME`), so an object keeps the order.
+const byName = (specs: readonly Spec[] = []) =>
+  Object.fromEntries(specs.map(({ name, ...spec }) => [name, spec]));
+
+export const schemaFrom = ({ topNode, nodes, marks }: SchemaJSON): Schema =>
+  new Schema({ topNode, nodes: byName(nodes), marks: byName(marks) } as SchemaSpec);
+
+function repeated(schema: SchemaJSON | undefined): Issue[] {
+  const issues: Issue[] = [];
+  const seen = new Set<string>();
+  for (const part of ["nodes", "marks"] as const) {
+    schema?.[part]?.forEach(({ name }, index) => {
+      if (seen.has(name))
+        issues.push({
+          path: `schema.${part}[${index}].name`,
+          message: `${show(name)} is there twice`,
+        });
+      seen.add(name);
+    });
+  }
+  return issues;
 }

@@ -4,7 +4,7 @@ import { Slice } from "prosemirror-model";
 
 import { parse } from "../test/markdown";
 import { preset } from "../test/open";
-import { OBJECT, TextModel } from "./index";
+import { TextModel } from "./index";
 
 test("a nested list becomes blocks with containers, markers, runs and objects", () => {
   const doc = parse("1. first\n\n   second\n2. *x* ![](a.png)\n").doc;

@@ -124,7 +124,8 @@ function nodeView(
 ): NodeView {
   const name = node.type.name;
   const definition = preset.definitions.blocks[name];
-  if (node.isLeaf || node.type.spec.atom) {
+  // An object in the line whose content is no text of the line (math) is drawn whole too.
+  if (node.isLeaf || node.type.spec.atom || (node.isInline && definition?.tier === "atom")) {
     if (name === "hardBreak") return { dom: document.createElement("br") };
     if (name === "horizontalRule") return { dom: element("hr", node) };
     if (name === "image") {

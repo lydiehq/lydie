@@ -5,6 +5,7 @@ import type { Node as PMNode, Schema } from "prosemirror-model";
 import { NodeSelection, TextSelection } from "prosemirror-state";
 import type { EditorState, Transaction } from "prosemirror-state";
 
+import { cellAllows } from "../grid";
 import type { Names, NodeRole } from "../names";
 
 export const TURN_INTO_TYPES = [
@@ -264,6 +265,8 @@ export function turnInto(
   const parent = $from.parent;
 
   const blocks = rebuild(names, schema, targets, type);
+  const index = $from.index();
+  if (!cellAllows(parent, index, index + targets.length, Fragment.from(blocks))) return false;
   let start = range.from;
   if (names.isList(parent)) {
     // Items leave their list: what is before them stays a list, so does what is after.

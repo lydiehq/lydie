@@ -74,7 +74,7 @@ const definition = parseDefinition({
   name: "notes",
   schema: {
     ...standard.schema,
-    nodes: { ...standard.schema.nodes, note: { group: "block", content: "block+" } },
+    nodes: [...standard.schema.nodes, { name: "note", group: "block", content: "block+" }],
   },
   blocks: { ...standard.blocks, note: { tier: "container", style: { fill: "info" } } },
   rules: [...standard.rules, { name: "note", kind: "wrap", match: "^!!\\s$", node: "note" }],
@@ -253,6 +253,8 @@ From `packages/plume`:
   view, the engine and a model built fresh from the document agree.
 - `bun run bundle`: `dist/plume.js` for native hosts.
 - `bun run definitions`: writes `definitions/`, the standard definition and the JSON Schema.
+- `bun run coverage`: what the recordings cover of the definition (`conformance/COVERAGE.md`).
+- `bun run upstream`: what is newer than the pinned ProseMirror and Yjs libraries (asks the network).
 - `bun run conformance`: records the conformance scripts into `conformance/*.json`, which every
   adapter replays (`conformance/README.md`); `bun demo/replay.ts` replays them through the demo.
 

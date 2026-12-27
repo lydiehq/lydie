@@ -3,15 +3,18 @@
   "name": "standard",
   "schema": {
     "topNode": "doc",
-    "nodes": {
-      "doc": {
+    "nodes": [
+      {
+        "name": "doc",
         "content": "block+"
       },
-      "paragraph": {
+      {
+        "name": "paragraph",
         "group": "block",
         "content": "inline*"
       },
-      "heading": {
+      {
+        "name": "heading",
         "group": "block",
         "content": "inline*",
         "defining": true,
@@ -21,11 +24,13 @@
           }
         }
       },
-      "bulletList": {
+      {
+        "name": "bulletList",
         "group": "block",
         "content": "listItem+"
       },
-      "orderedList": {
+      {
+        "name": "orderedList",
         "group": "block",
         "content": "listItem+",
         "attrs": {
@@ -34,15 +39,18 @@
           }
         }
       },
-      "listItem": {
+      {
+        "name": "listItem",
         "content": "paragraph block*",
         "defining": true
       },
-      "taskList": {
+      {
+        "name": "taskList",
         "group": "block",
         "content": "taskItem+"
       },
-      "taskItem": {
+      {
+        "name": "taskItem",
         "content": "paragraph block*",
         "defining": true,
         "attrs": {
@@ -51,12 +59,14 @@
           }
         }
       },
-      "blockquote": {
+      {
+        "name": "blockquote",
         "group": "block",
         "content": "block+",
         "defining": true
       },
-      "codeBlock": {
+      {
+        "name": "codeBlock",
         "group": "block",
         "content": "text*",
         "marks": "",
@@ -68,10 +78,12 @@
           }
         }
       },
-      "horizontalRule": {
+      {
+        "name": "horizontalRule",
         "group": "block"
       },
-      "image": {
+      {
+        "name": "image",
         "group": "block",
         "atom": true,
         "attrs": {
@@ -86,17 +98,20 @@
           }
         }
       },
-      "text": {
+      {
+        "name": "text",
         "group": "inline"
       },
-      "hardBreak": {
+      {
+        "name": "hardBreak",
         "group": "inline",
         "inline": true,
         "selectable": false
       }
-    },
-    "marks": {
-      "link": {
+    ],
+    "marks": [
+      {
+        "name": "link",
         "attrs": {
           "href": {
             "default": ""
@@ -107,12 +122,22 @@
         },
         "inclusive": false
       },
-      "bold": {},
-      "italic": {},
-      "strike": {},
-      "highlight": {},
-      "code": {}
-    }
+      {
+        "name": "bold"
+      },
+      {
+        "name": "italic"
+      },
+      {
+        "name": "strike"
+      },
+      {
+        "name": "highlight"
+      },
+      {
+        "name": "code"
+      }
+    ]
   },
   "roles": {
     "paragraph": "paragraph",
@@ -410,11 +435,6 @@
             "type": "string"
           }
         }
-      }
-    ],
-    "insertTable": [
-      {
-        "do": "insertTable"
       }
     ],
     "insertImage": [

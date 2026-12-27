@@ -1,6 +1,10 @@
 // The conformance scripts: what a person does in an editor, step by step. `conformance.ts`
 // records them; every adapter replays the recording.
 
+import type { Node as PMNode } from "prosemirror-model";
+import { Transform } from "prosemirror-transform";
+import type { Step } from "prosemirror-transform";
+
 import type { AuthoredScript } from "./conformance";
 
 export type Base = Omit<AuthoredScript, "schema">;
@@ -330,6 +334,492 @@ export const BASE: Base[] = [
     steps: [{ compose: "# " }, { type: "x" }],
   },
 ];
+
+// What the definition has that nothing above runs (`bun run coverage`).
+BASE.push(
+  {
+    name: "marks and a link by command, on a selection and with only a caret",
+    doc: "one two three\n",
+    steps: [
+      { command: "link", args: { href: "https://a.co" } },
+      { select: [0, 4], to: [0, 7] },
+      { command: "bold" },
+      { command: "strike" },
+      { command: "link", args: { href: "https://a.co" } },
+      { command: "link", args: { href: "https://b.co" } },
+      { command: "link", args: {} },
+      { command: "link", args: {} },
+      { command: "code" },
+      { command: "code" },
+    ],
+  },
+  {
+    name: "headings and code by command: toggled, set, and a level out of range",
+    doc: "one\n\n- item\n",
+    steps: [
+      { command: "heading", args: { level: 3 } },
+      { command: "heading", args: { level: 3 } },
+      { command: "setHeading", args: { level: 12 } },
+      { command: "setHeading", args: { level: "2" } },
+      { command: "setParagraph" },
+      { command: "codeBlock" },
+      { command: "paragraph" },
+      { command: "setCodeBlock", args: { language: "ts" } },
+      { command: "codeBlock" },
+      { select: [1, 2] },
+      { command: "setHeading", args: { level: 1 } },
+    ],
+  },
+  {
+    name: "a quote and list levels by command, and out again",
+    doc: "- one\n- two\n\ntext\n",
+    steps: [
+      { select: [1, 0] },
+      { command: "indent" },
+      { command: "indent" },
+      { command: "outdent" },
+      { select: [2, 1] },
+      { command: "blockquote" },
+      { command: "blockquote" },
+      { command: "outdent" },
+    ],
+  },
+  {
+    name: "tasks nested and lifted, by command and by Shift-Tab",
+    doc: "- [ ] a\n- [x] b\n- [ ] c\n",
+    steps: [
+      { select: [1, 0] },
+      { command: "indent" },
+      { command: "outdent" },
+      { command: "indent" },
+      { select: [1, 1] },
+      { key: "Shift-Tab" },
+      { key: "Shift-Tab" },
+    ],
+  },
+  {
+    name: "an image by command, and none without an address",
+    doc: "ab\n",
+    steps: [
+      { select: [0, 1] },
+      { command: "insertImage", args: { alt: "nothing" } },
+      { command: "insertImage", args: { src: "" } },
+      { command: "insertImage", args: { src: "cat.png", alt: "A cat", title: "Tom" } },
+      { type: "x" },
+    ],
+  },
+  {
+    name: "the whole page selected by command, and typed over",
+    doc: "# Title\n\n- one\n- two\n",
+    steps: [{ command: "selectAll" }, { type: "new" }],
+  },
+  {
+    name: "Option with 3 to 6",
+    doc: "line\n",
+    steps: [
+      { select: [0, 2] },
+      { key: "Mod-Alt-3" },
+      { key: "Mod-Alt-4" },
+      { key: "Mod-Alt-5" },
+      { key: "Mod-Alt-6" },
+      { key: "Mod-Alt-6" },
+      { type: "x" },
+    ],
+  },
+  {
+    name: "blocks selected by keys: grown, shrunk, moved along, left with Return, removed",
+    doc: "one\n\n- a\n- b\n\ntwo\n\nthree\n",
+    steps: [
+      { key: "Escape" },
+      { key: "Escape" },
+      { key: "Shift-ArrowDown" },
+      { key: "Shift-ArrowDown" },
+      { key: "Shift-ArrowUp" },
+      { key: "ArrowDown" },
+      { key: "ArrowUp" },
+      { key: "ArrowUp" },
+      { key: "Enter" },
+      { type: "!" },
+      { key: "Escape" },
+      { key: "Backspace" },
+      { key: "Escape" },
+      { key: "Shift-ArrowUp" },
+      { key: "Delete" },
+    ],
+  },
+  {
+    name: "a divider: Return on it makes a line, Backspace after it and Delete before it remove it",
+    doc: "a\n\n---\n\nb\n\n---\n\nc\n",
+    steps: [
+      { select: [1, 0], to: [1, 1] },
+      { key: "Enter" },
+      { type: "new" },
+      { select: [3, 0] },
+      { key: "Backspace" },
+      { select: [3, 1] },
+      { key: "Delete" },
+    ],
+  },
+  {
+    name: "Backspace and Delete with text selected, in one block and across two",
+    doc: "one two\n\nthree\n\nfour\n",
+    steps: [
+      { select: [0, 3], to: [0, 7] },
+      { key: "Backspace" },
+      { select: [0, 1], to: [1, 2] },
+      { key: "Delete" },
+      { type: "x" },
+    ],
+  },
+  {
+    name: "a task's checkbox tapped ticks it, tapped again clears it",
+    doc: "- [ ] buy\n- [x] sell\n",
+    steps: [
+      { event: "toggle", at: 0, container: 1 },
+      { event: "toggle", at: 1, container: 1 },
+    ],
+  },
+  // What the engine does that no definition says (SPEC.md, "The editor around the definition").
+  {
+    name: "code before the caret stops a rule, code after it does not",
+    doc: "`code`\n",
+    steps: [
+      { select: [0, -1] },
+      { type: "**a**" },
+      { select: [0, 0] },
+      { type: "**b**" },
+      { select: [0, 0] },
+      { command: "code" },
+      { type: "**c**" },
+    ],
+  },
+  {
+    name: "a mark's rule over text with marks of its own keeps them",
+    doc: "*a* b\n",
+    steps: [{ select: [0, 0] }, { type: "**" }, { select: [0, -1] }, { type: "**" }, { type: "c" }],
+  },
+  {
+    name: "undo by pauses: what is typed within half a second is one step",
+    doc: "\n",
+    steps: [
+      { type: "one two" },
+      { wait: 700 },
+      { type: " three" },
+      { wait: 700 },
+      { select: [0, 0] },
+      { type: "zero " },
+      { key: "Mod-z" },
+      { key: "Mod-z" },
+      { key: "Mod-z" },
+      { key: "Mod-z" },
+      { key: "Mod-Shift-z" },
+    ],
+  },
+  {
+    name: "undo remembers a hundred steps and a few more",
+    doc: "\n",
+    steps: [
+      { type: "**a** ".repeat(130) },
+      { wait: 700 },
+      { key: "Mod-z", times: 200 },
+      { key: "Mod-Shift-z", times: 200 },
+    ],
+  },
+);
+
+// Insert `text` before `offset` of the block that starts with `start`, as someone else would.
+const insert =
+  (start: string, offset: number, text: string) =>
+  (doc: PMNode): Step[] =>
+    new Transform(doc).insert(startOf(doc, start) + offset, doc.type.schema.text(text)).steps;
+const remove =
+  (start: string, from: number, to: number) =>
+  (doc: PMNode): Step[] => {
+    const at = startOf(doc, start);
+    return new Transform(doc).delete(at + from, at + to).steps;
+  };
+// The position just inside the textblock whose text starts with `start`.
+function startOf(doc: PMNode, start: string): number {
+  let at = -1;
+  doc.descendants((node, pos) => {
+    if (at < 0 && node.isTextblock && node.textContent.startsWith(start)) at = pos + 1;
+    return at < 0;
+  });
+  if (at < 0) throw new Error(`no block starting "${start}"`);
+  return at;
+}
+const paragraphAt =
+  (index: number, text: string) =>
+  (doc: PMNode): Step[] => {
+    const { schema } = doc.type;
+    let at = 0;
+    for (let before = 0; before < index; before++) at += doc.child(before).nodeSize;
+    const type = schema.topNodeType.contentMatch.defaultType!;
+    return new Transform(doc).insert(at, type.create(null, schema.text(text))).steps;
+  };
+
+// Input methods. Each text is what one shows in place of the one before.
+BASE.push(
+  {
+    name: "Japanese: kana, converted twice, committed inside a sentence",
+    doc: "before after\n",
+    steps: [
+      { select: [0, 7] },
+      { compose: ["k", "か", "かn", "かん", "かんj", "かんじ", "感じ", "漢字"] },
+      { type: "x" },
+    ],
+  },
+  {
+    name: "Japanese: a clause of three parts, its first part converted again, in a list item",
+    doc: "- one\n- \n",
+    steps: [
+      { select: [1, 0] },
+      { compose: ["きょうはあめ", "今日は雨", "京は雨", "今日は雨", "今日は飴"] },
+      { compose: ["d", "で", "でs", "です"] },
+      { key: "Enter" },
+    ],
+  },
+  {
+    name: "a slow composition is one step to undo",
+    doc: "a\n",
+    steps: [
+      { select: [0, 1] },
+      { type: "b" },
+      { wait: 700 },
+      { composing: ["k", "か"] },
+      { wait: 700 },
+      { composing: ["かんじ"] },
+      { wait: 700 },
+      { compose: ["漢字"] },
+      { wait: 700 },
+      { type: "c" },
+      { key: "Mod-z" },
+      { key: "Mod-z" },
+      { key: "Mod-z" },
+      { key: "Mod-Shift-z" },
+      { key: "Mod-Shift-z" },
+    ],
+  },
+  {
+    name: "Korean: syllables built from their letters, one after the other, in a heading",
+    doc: "# x\n",
+    steps: [
+      { select: [0, 0] },
+      { compose: ["ㅎ", "하", "한"] },
+      { compose: ["ㄱ", "그", "글"] },
+      { type: " " },
+      { compose: ["ㅎ", "하", "ㅎ", ""] },
+      { type: "!" },
+    ],
+  },
+  {
+    name: "Chinese: pinyin over a selected word, a candidate picked, and one given up",
+    doc: "say **hello** now\n",
+    steps: [
+      { select: [0, 4], to: [0, 9] },
+      { compose: ["n", "ni", "ni h", "ni ha", "ni hao", "你好"] },
+      { compose: ["s", "sh", "shi", ""] },
+      { type: "." },
+    ],
+  },
+  {
+    name: "dead keys: accents in plain and bold text and at its edge",
+    doc: "caf **caf** x\n",
+    steps: [
+      { select: [0, 3] },
+      { compose: ["´", "é"] },
+      { select: [0, 8] },
+      { compose: ["´", "é"] },
+      { select: [0, 0] },
+      { compose: ["¨", "ü"] },
+    ],
+  },
+  {
+    name: "a composition whose text a rule takes, and one in code that none does",
+    doc: "a\n\n`x`\n",
+    steps: [
+      { select: [0, 1] },
+      { type: " **" },
+      { compose: ["か", "字"] },
+      { type: "**" },
+      { select: [1, -1] },
+      { compose: ["*", "**か**"] },
+    ],
+  },
+  {
+    name: "changes from elsewhere during a composition: another block, before it, after it",
+    doc: "other\n\nmine here\n\nlast\n",
+    steps: [
+      { select: [1, 5] },
+      { composing: ["k", "か"] },
+      { remote: insert("other", 0, "An") },
+      { composing: ["かん"] },
+      { remote: insert("mine", 0, "All ") },
+      { composing: ["かんじ"] },
+      { remote: insert("All mine", 16, "!") },
+      { remote: paragraphAt(0, "new first") },
+      { compose: ["漢字"] },
+      { type: "x" },
+    ],
+  },
+  {
+    name: "text beside a composition removed by someone else",
+    doc: "one two three\n",
+    steps: [
+      { select: [0, 8] },
+      { composing: ["か"] },
+      { remote: remove("one", 0, 4) },
+      { composing: ["かん"] },
+      { remote: remove("two", 6, 9) },
+      { compose: ["感"] },
+    ],
+  },
+  {
+    name: "changes from elsewhere inside and around selected text, then typing over it",
+    doc: "one two three\n\nfour\n",
+    steps: [
+      { select: [0, 4], to: [0, 7] },
+      { remote: insert("one", 0, ">") },
+      { remote: insert(">one", 6, "--") },
+      { remote: insert(">one", 5, "(") },
+      { remote: remove(">one", 6, 8) },
+      { remote: insert("four", 4, "th") },
+      { type: "X" },
+    ],
+  },
+  {
+    name: "changes from elsewhere between the ends of a selection over blocks",
+    doc: "one\n\ntwo\n\nthree\n",
+    steps: [
+      { select: [0, 1], to: [2, 2] },
+      { remote: paragraphAt(1, "between") },
+      { remote: remove("one", 0, 2) },
+      { remote: insert("three", 0, "~") },
+      { key: "Backspace" },
+    ],
+  },
+  {
+    name: "blocks selected while someone else types in them, and adds one",
+    doc: "one\n\ntwo\n\nthree\n",
+    steps: [
+      { key: "Escape" },
+      { key: "Shift-ArrowDown" },
+      { remote: insert("two", 3, "!") },
+      { remote: paragraphAt(1, "between") },
+      { remote: paragraphAt(0, "first") },
+      { key: "Backspace" },
+    ],
+  },
+  {
+    name: "autocorrections: a word before the caret, in an item, a heading and a quote",
+    doc: "- teh cat\n\n# teh dog\n\n> say teh\n",
+    steps: [
+      { select: [0, 3] },
+      {
+        replace: [
+          [0, 0],
+          [0, 3],
+        ],
+        text: "the",
+        caret: [0, 3],
+      },
+      { select: [1, -1] },
+      {
+        replace: [
+          [1, 0],
+          [1, 3],
+        ],
+        text: "The",
+        caret: [1, 7],
+      },
+      { select: [2, -1] },
+      {
+        replace: [
+          [2, 4],
+          [2, 7],
+        ],
+        text: "the",
+        caret: [2, 7],
+      },
+      { type: " x" },
+    ],
+  },
+  {
+    name: "autocorrections keep the marks of the word they replace",
+    doc: "a **teh** b *hte*r\n",
+    steps: [
+      { select: [0, 5] },
+      {
+        replace: [
+          [0, 2],
+          [0, 5],
+        ],
+        text: "the",
+        caret: [0, 5],
+      },
+      { select: [0, -1] },
+      {
+        replace: [
+          [0, 8],
+          [0, 12],
+        ],
+        text: "other",
+        caret: [0, 13],
+      },
+      { type: "s" },
+    ],
+  },
+  {
+    name: "punctuation a keyboard rewrites: an ellipsis, a full stop for two spaces, quotes",
+    doc: "\n",
+    steps: [
+      { type: "so.." },
+      {
+        replace: [
+          [0, 2],
+          [0, 4],
+        ],
+        text: "\u2026",
+        caret: [0, 3],
+      },
+      { type: "  " },
+      {
+        replace: [
+          [0, 3],
+          [0, 5],
+        ],
+        text: ". ",
+        caret: [0, 5],
+      },
+      { type: '"' },
+      {
+        replace: [
+          [0, 5],
+          [0, 6],
+        ],
+        text: "\u201C",
+        caret: [0, 6],
+      },
+      { type: "x" },
+    ],
+  },
+  {
+    name: "a word corrected after the caret, in an item, with the caret staying in its word",
+    doc: "- one teh two\n",
+    steps: [
+      { select: [0, 2] },
+      {
+        replace: [
+          [0, 4],
+          [0, 7],
+        ],
+        text: "then",
+        caret: [0, 2],
+      },
+      { type: "x" },
+    ],
+  },
+);
 
 // Backspace right after each kind of rule, then Backspace again: the first takes the rule back.
 BASE.push(

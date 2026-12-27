@@ -13,7 +13,7 @@ export type { DecorationSpec } from "./decorations";
 export { editNatively } from "./patch";
 export { highlightCode, standardPreset } from "./preset";
 export { standardBehaviour, standardDefinition } from "./standard";
-export { fitDefinition, loadDefinition, schemaJSON } from "./definition/load";
+export { fitDefinition, loadDefinition, schemaFrom, schemaJSON } from "./definition/load";
 export type { Behaviour, Loaded, LoadOptions } from "./definition/load";
 export { PlumeDefinitionError } from "./definition/errors";
 export type { Issue } from "./definition/errors";

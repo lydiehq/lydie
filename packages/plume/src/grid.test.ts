@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
+import { Selection } from "prosemirror-state";
+
 import { expectInStep, open } from "../test/open";
 import { testSchema as schema } from "../test/schema";
-import { standardPreset } from "./index";
+import { BlockSelection, standardPreset } from "./index";
 
 const grid = standardPreset(schema, { mac: true, tables: "grid" });
 
@@ -231,4 +233,29 @@ test("with no text beyond the tables, before the document's start, the blocks ar
   expect(view.selection?.blocks).toBe(true);
   expect(session.state.selection.from).toBe(0);
   expectInStep(session, view);
+});
+
+test("selected blocks and cells are read back from their JSON", () => {
+  const { session, view, index } = table();
+  const { state } = session;
+  const blocks = BlockSelection.create(state.doc, 0, state.doc.content.size, true);
+  const second = state.doc.firstChild!.nodeSize;
+  expect(blocks.toJSON()).toEqual({ type: "plumeBlocks", anchor: second, head: 0 });
+  const point = (text: string, offset: number) => ({
+    block: view.blocks[index(text)]!.key,
+    offset,
+  });
+  view.send({ type: "select", anchor: point("d", 1), head: point("A", 0) });
+  const cells = session.state.selection;
+  // The positions before the cells: 2 is inside the table and its first row.
+  expect(cells.toJSON()).toEqual({ type: "plumeCells", anchor: 19, head: 2 });
+  for (const selection of [blocks, cells]) {
+    const read = Selection.fromJSON(state.doc, selection.toJSON() as never);
+    expect(read.eq(selection)).toBe(true);
+    expect([read.from, read.to, read.ranges.length]).toEqual([
+      selection.from,
+      selection.to,
+      selection.ranges.length,
+    ]);
+  }
 });

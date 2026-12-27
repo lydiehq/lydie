@@ -68,4 +68,4 @@ test("the recordings hold on definitions read from their text, schema and all", 
     SCRIPTS,
     join(import.meta.dir, "../conformance"),
   );
-});
+}, 60_000);

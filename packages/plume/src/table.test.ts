@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 
 import { Schema } from "prosemirror-model";
 
-import { parse } from "../test/markdown";
 import { expectInStep, open } from "../test/open";
 import { ReferenceView } from "../test/view";
 import { standardPreset } from "./preset";
