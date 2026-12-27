@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./collection": "./src/collection/index.ts",
     "./files": "./src/files.ts",
+    "./screens": "./src/screens/index.ts",
     "./templates": "./src/template-bundles.ts"
   },
   "scripts": {

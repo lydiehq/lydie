@@ -34,8 +34,11 @@ authoritative and runs in CI.
   secret, apiKey, also as a suffix) that is neither declared nor allow-listed with a reason.
   Also exported: `inputKeys(schema)`, `undeclaredSecrets(op)`.
 - The projections (OpenAPI, MCP tools, CLI commands) are built from the registry at runtime; none
-  is committed. `generated/` holds the templates (`client/scripts/templates.ts`); regenerate, do
-  not hand-edit.
+  is committed. `generated/` holds the templates (`client/scripts/templates.ts`) and the screens'
+  types and recordings (`client/scripts/screens`); regenerate, do not hand-edit.
+- `src/screens/` (`@lydie/contract/screens`) is what screens show and do on every platform: State,
+  Action and Effect as schemas, and a driver over ports. No React, SQL or platform code. Read its
+  README.md before changing one; `bun run screens` writes the generated files again.
 - Tests: `bun test` (`bun --filter=@lydie/contract run test`).
 
 ## Public API (`src/index.ts`)

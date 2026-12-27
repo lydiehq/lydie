@@ -1,0 +1,861 @@
+{
+ "name": "read-only",
+ "about": "someone who may only read: nothing is written, and a cell opens its page",
+ "screen": "collection",
+ "open": "00000000-0000-7000-8000-000000000010",
+ "context": {
+  "me": "u1",
+  "today": "2027-01-05",
+  "names": {
+   "u1": "Ada"
+  },
+  "canEdit": false,
+  "hosted": false
+ },
+ "seed": [
+  {
+   "operation": "database.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000010",
+    "title": "Tasks",
+    "titlePropertyId": "00000000-0000-7000-8000-000000000020",
+    "viewId": "00000000-0000-7000-8000-000000000030",
+    "viewType": "table"
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000021",
+    "name": "Status",
+    "type": "status",
+    "config": {
+     "options": [
+      {
+       "name": "Todo",
+       "color": "red",
+       "group": "todo"
+      },
+      {
+       "name": "Doing",
+       "color": "blue",
+       "group": "inProgress"
+      },
+      {
+       "name": "Done",
+       "color": "green",
+       "group": "complete"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000022",
+    "name": "Due",
+    "type": "date",
+    "config": {
+     "range": true
+    }
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000023",
+    "name": "Points",
+    "type": "number",
+    "config": {}
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000025",
+    "name": "Paid",
+    "type": "checkbox",
+    "config": {}
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000040",
+    "title": "Paint",
+    "values": {
+     "00000000-0000-7000-8000-000000000021": "Todo",
+     "00000000-0000-7000-8000-000000000022": "2027-01-05",
+     "00000000-0000-7000-8000-000000000023": 1,
+     "00000000-0000-7000-8000-000000000025": true
+    }
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000041",
+    "title": "Plan",
+    "values": {
+     "00000000-0000-7000-8000-000000000021": "Doing",
+     "00000000-0000-7000-8000-000000000022": "2027-01-04",
+     "00000000-0000-7000-8000-000000000023": 3
+    }
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000042",
+    "title": "Buy",
+    "values": {
+     "00000000-0000-7000-8000-000000000021": "Todo",
+     "00000000-0000-7000-8000-000000000022": "2027-01-06/2027-01-08",
+     "00000000-0000-7000-8000-000000000023": 2
+    }
+   }
+  },
+  {
+   "operation": "database.createView",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000033",
+    "name": "Board",
+    "type": "board",
+    "config": {
+     "groupBy": {
+      "propertyId": "00000000-0000-7000-8000-000000000021"
+     }
+    }
+   }
+  },
+  {
+   "operation": "database.createView",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000031",
+    "name": "Checklist",
+    "type": "list",
+    "config": {}
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "message": null,
+   "record": false,
+   "views": [
+    {
+     "id": "00000000-0000-7000-8000-000000000030",
+     "name": "Table",
+     "type": "table"
+    },
+    {
+     "id": "00000000-0000-7000-8000-000000000033",
+     "name": "Board",
+     "type": "board"
+    },
+    {
+     "id": "00000000-0000-7000-8000-000000000031",
+     "name": "Checklist",
+     "type": "list"
+    }
+   ],
+   "view": "00000000-0000-7000-8000-000000000030",
+   "edited": false,
+   "canSave": false,
+   "narrowing": [],
+   "search": "",
+   "canAdd": false,
+   "templates": [],
+   "body": {
+    "kind": "table",
+    "phase": "ready",
+    "message": null,
+    "grouped": false,
+    "total": 3,
+    "sections": [],
+    "canAddToSection": false,
+    "canAdd": false,
+    "titleName": "Name",
+    "titleWidth": 280,
+    "columns": [
+     {
+      "id": "00000000-0000-7000-8000-000000000021",
+      "name": "Status",
+      "type": "status",
+      "width": null,
+      "sorted": null,
+      "press": "open",
+      "button": null,
+      "enabled": false
+     },
+     {
+      "id": "00000000-0000-7000-8000-000000000022",
+      "name": "Due",
+      "type": "date",
+      "width": null,
+      "sorted": null,
+      "press": "open",
+      "button": null,
+      "enabled": false
+     },
+     {
+      "id": "00000000-0000-7000-8000-000000000023",
+      "name": "Points",
+      "type": "number",
+      "width": null,
+      "sorted": null,
+      "press": "open",
+      "button": null,
+      "enabled": false
+     },
+     {
+      "id": "00000000-0000-7000-8000-000000000025",
+      "name": "Paid",
+      "type": "checkbox",
+      "width": null,
+      "sorted": null,
+      "press": "open",
+      "button": null,
+      "enabled": false
+     }
+    ],
+    "rows": [
+     {
+      "id": "00000000-0000-7000-8000-000000000040",
+      "title": "Paint",
+      "icon": null,
+      "position": 0,
+      "cells": [
+       {
+        "id": "00000000-0000-7000-8000-000000000021",
+        "values": [
+         {
+          "key": "00000000-0000-7000-8000-000000000021:Todo",
+          "text": "Todo",
+          "color": "red",
+          "page": false
+         }
+        ],
+        "checked": false,
+        "busy": false
+       },
+       {
+        "id": "00000000-0000-7000-8000-000000000022",
+        "values": [
+         {
+          "key": "00000000-0000-7000-8000-000000000022",
+          "text": "Jan 5, 2027",
+          "color": null,
+          "page": false
+         }
+        ],
+        "checked": false,
+        "busy": false
+       },
+       {
+        "id": "00000000-0000-7000-8000-000000000023",
+        "values": [
+         {
+          "key": "00000000-0000-7000-8000-000000000023",
+          "text": "1",
+          "color": null,
+          "page": false
+         }
+        ],
+        "checked": false,
+        "busy": false
+       },
+       {
+        "id": "00000000-0000-7000-8000-000000000025",
+        "values": [],
+        "checked": true,
+        "busy": false
+       }
+      ]
+     },
+     {
+      "id": "00000000-0000-7000-8000-000000000041",
+      "title": "Plan",
+      "icon": null,
+      "position": 1,
+      "cells": [
+       {
+        "id": "00000000-0000-7000-8000-000000000021",
+        "values": [
+         {
+          "key": "00000000-0000-7000-8000-000000000021:Doing",
+          "text": "Doing",
+          "color": "blue",
+          "page": false
+         }
+        ],
+        "checked": false,
+        "busy": false
+       },
+       {
+        "id": "00000000-0000-7000-8000-000000000022",
+        "values": [
+         {
+          "key": "00000000-0000-7000-8000-000000000022",
+          "text": "Jan 4, 2027",
+          "color": null,
+          "page": false
+         }
+        ],
+        "checked": false,
+        "busy": false
+       },
+       {
+        "id": "00000000-0000-7000-8000-000000000023",
+        "values": [
+         {
+          "key": "00000000-0000-7000-8000-000000000023",
+          "text": "3",
+          "color": null,
+          "page": false
+         }
+        ],
+        "checked": false,
+        "busy": false
+       },
+       {
+        "id": "00000000-0000-7000-8000-000000000025",
+        "values": [],
+        "checked": false,
+        "busy": false
+       }
+      ]
+     },
+     {
+      "id": "00000000-0000-7000-8000-000000000042",
+      "title": "Buy",
+      "icon": null,
+      "position": 2,
+      "cells": [
+       {
+        "id": "00000000-0000-7000-8000-000000000021",
+        "values": [
+         {
+          "key": "00000000-0000-7000-8000-000000000021:Todo",
+          "text": "Todo",
+          "color": "red",
+          "page": false
+         }
+        ],
+        "checked": false,
+        "busy": false
+       },
+       {
+        "id": "00000000-0000-7000-8000-000000000022",
+        "values": [
+         {
+          "key": "00000000-0000-7000-8000-000000000022",
+          "text": "Jan 6, 2027 → Jan 8, 2027",
+          "color": null,
+          "page": false
+         }
+        ],
+        "checked": false,
+        "busy": false
+       },
+       {
+        "id": "00000000-0000-7000-8000-000000000023",
+        "values": [
+         {
+          "key": "00000000-0000-7000-8000-000000000023",
+          "text": "2",
+          "color": null,
+          "page": false
+         }
+        ],
+        "checked": false,
+        "busy": false
+       },
+       {
+        "id": "00000000-0000-7000-8000-000000000025",
+        "values": [],
+        "checked": false,
+        "busy": false
+       }
+      ]
+     }
+    ]
+   },
+   "phase": "ready"
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "pressCell",
+    "page": "00000000-0000-7000-8000-000000000041",
+    "property": "00000000-0000-7000-8000-000000000025"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "openPage",
+      "page": "00000000-0000-7000-8000-000000000041",
+      "isNew": false
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "newPage",
+    "section": null,
+    "template": null
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "setSorts",
+    "sorts": [
+     {
+      "propertyId": "00000000-0000-7000-8000-000000000023",
+      "direction": "desc"
+     }
+    ]
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "edited"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "narrowing"
+      ],
+      "value": [
+       "Points, descending"
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "columns",
+       "00000000-0000-7000-8000-000000000023",
+       "sorted"
+      ],
+      "value": "desc"
+     },
+     {
+      "op": "list",
+      "path": [
+       "body",
+       "rows"
+      ],
+      "ids": [
+       "00000000-0000-7000-8000-000000000041",
+       "00000000-0000-7000-8000-000000000042",
+       "00000000-0000-7000-8000-000000000040"
+      ],
+      "added": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "rows",
+       "00000000-0000-7000-8000-000000000041",
+       "position"
+      ],
+      "value": 0
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "rows",
+       "00000000-0000-7000-8000-000000000042",
+       "position"
+      ],
+      "value": 1
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "rows",
+       "00000000-0000-7000-8000-000000000040",
+       "position"
+      ],
+      "value": 2
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "saveView"
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "openView",
+    "view": "00000000-0000-7000-8000-000000000033"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "view"
+      ],
+      "value": "00000000-0000-7000-8000-000000000033"
+     },
+     {
+      "op": "set",
+      "path": [
+       "edited"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "narrowing"
+      ],
+      "value": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "body"
+      ],
+      "value": {
+       "kind": "board",
+       "phase": "ready",
+       "message": null,
+       "canMove": false,
+       "ordered": true,
+       "groupName": "Status",
+       "lineCount": 3,
+       "cover": null,
+       "columns": [
+        {
+         "id": "\"Todo\"",
+         "label": "Todo",
+         "color": "red",
+         "tinted": false,
+         "count": 2,
+         "phase": "ready",
+         "cards": [
+          {
+           "id": "00000000-0000-7000-8000-000000000040",
+           "title": "Paint",
+           "icon": null,
+           "lines": [
+            {
+             "id": "00000000-0000-7000-8000-000000000022",
+             "values": [
+              {
+               "key": "00000000-0000-7000-8000-000000000022",
+               "text": "Jan 5, 2027",
+               "color": null,
+               "page": false
+              }
+             ]
+            },
+            {
+             "id": "00000000-0000-7000-8000-000000000023",
+             "values": [
+              {
+               "key": "00000000-0000-7000-8000-000000000023",
+               "text": "1",
+               "color": null,
+               "page": false
+              }
+             ]
+            },
+            {
+             "id": "00000000-0000-7000-8000-000000000025",
+             "values": [
+              {
+               "key": "00000000-0000-7000-8000-000000000025",
+               "text": "✓ Paid",
+               "color": null,
+               "page": false
+              }
+             ]
+            }
+           ],
+           "image": null
+          },
+          {
+           "id": "00000000-0000-7000-8000-000000000042",
+           "title": "Buy",
+           "icon": null,
+           "lines": [
+            {
+             "id": "00000000-0000-7000-8000-000000000022",
+             "values": [
+              {
+               "key": "00000000-0000-7000-8000-000000000022",
+               "text": "Jan 6, 2027 → Jan 8, 2027",
+               "color": null,
+               "page": false
+              }
+             ]
+            },
+            {
+             "id": "00000000-0000-7000-8000-000000000023",
+             "values": [
+              {
+               "key": "00000000-0000-7000-8000-000000000023",
+               "text": "2",
+               "color": null,
+               "page": false
+              }
+             ]
+            }
+           ],
+           "image": null
+          }
+         ],
+         "more": 0
+        },
+        {
+         "id": "\"Doing\"",
+         "label": "Doing",
+         "color": "blue",
+         "tinted": false,
+         "count": 1,
+         "phase": "ready",
+         "cards": [
+          {
+           "id": "00000000-0000-7000-8000-000000000041",
+           "title": "Plan",
+           "icon": null,
+           "lines": [
+            {
+             "id": "00000000-0000-7000-8000-000000000022",
+             "values": [
+              {
+               "key": "00000000-0000-7000-8000-000000000022",
+               "text": "Jan 4, 2027",
+               "color": null,
+               "page": false
+              }
+             ]
+            },
+            {
+             "id": "00000000-0000-7000-8000-000000000023",
+             "values": [
+              {
+               "key": "00000000-0000-7000-8000-000000000023",
+               "text": "3",
+               "color": null,
+               "page": false
+              }
+             ]
+            }
+           ],
+           "image": null
+          }
+         ],
+         "more": 0
+        },
+        {
+         "id": "\"Done\"",
+         "label": "Done",
+         "color": "green",
+         "tinted": false,
+         "count": 0,
+         "phase": "unread",
+         "cards": [],
+         "more": 0
+        }
+       ]
+      }
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "dropCard",
+    "card": "00000000-0000-7000-8000-000000000040",
+    "from": "\"Todo\"",
+    "to": "\"Doing\"",
+    "index": 0
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "chooseColumn",
+    "card": "00000000-0000-7000-8000-000000000040",
+    "from": "\"Todo\""
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "openView",
+    "view": "00000000-0000-7000-8000-000000000031"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "view"
+      ],
+      "value": "00000000-0000-7000-8000-000000000031"
+     },
+     {
+      "op": "set",
+      "path": [
+       "body"
+      ],
+      "value": {
+       "kind": "list",
+       "phase": "ready",
+       "message": null,
+       "grouped": false,
+       "total": 3,
+       "sections": [],
+       "canAddToSection": false,
+       "canAdd": false,
+       "check": {
+        "id": "00000000-0000-7000-8000-000000000025",
+        "name": "Paid"
+       },
+       "hasValues": true,
+       "rows": [
+        {
+         "id": "00000000-0000-7000-8000-000000000040",
+         "title": "Paint",
+         "icon": null,
+         "values": [
+          {
+           "key": "00000000-0000-7000-8000-000000000021:Todo",
+           "text": "Todo",
+           "color": "red",
+           "page": false
+          },
+          {
+           "key": "00000000-0000-7000-8000-000000000022",
+           "text": "Jan 5, 2027",
+           "color": null,
+           "page": false
+          },
+          {
+           "key": "00000000-0000-7000-8000-000000000023",
+           "text": "1",
+           "color": null,
+           "page": false
+          }
+         ],
+         "position": 0,
+         "checked": true
+        },
+        {
+         "id": "00000000-0000-7000-8000-000000000041",
+         "title": "Plan",
+         "icon": null,
+         "values": [
+          {
+           "key": "00000000-0000-7000-8000-000000000021:Doing",
+           "text": "Doing",
+           "color": "blue",
+           "page": false
+          },
+          {
+           "key": "00000000-0000-7000-8000-000000000022",
+           "text": "Jan 4, 2027",
+           "color": null,
+           "page": false
+          },
+          {
+           "key": "00000000-0000-7000-8000-000000000023",
+           "text": "3",
+           "color": null,
+           "page": false
+          }
+         ],
+         "position": 1,
+         "checked": false
+        },
+        {
+         "id": "00000000-0000-7000-8000-000000000042",
+         "title": "Buy",
+         "icon": null,
+         "values": [
+          {
+           "key": "00000000-0000-7000-8000-000000000021:Todo",
+           "text": "Todo",
+           "color": "red",
+           "page": false
+          },
+          {
+           "key": "00000000-0000-7000-8000-000000000022",
+           "text": "Jan 6, 2027 → Jan 8, 2027",
+           "color": null,
+           "page": false
+          },
+          {
+           "key": "00000000-0000-7000-8000-000000000023",
+           "text": "2",
+           "color": null,
+           "page": false
+          }
+         ],
+         "position": 2,
+         "checked": false
+        }
+       ]
+      }
+     }
+    ],
+    "effects": []
+   }
+  }
+ ]
+}
