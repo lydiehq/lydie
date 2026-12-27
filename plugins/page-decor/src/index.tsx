@@ -21,7 +21,13 @@ import {
   useOps,
   useQuerySelect,
 } from "@lydie/plugin-api";
-import type { AppApi, CommandChoice, CommandChoices, DocumentSlotProps } from "@lydie/plugin-api";
+import type {
+  AppApi,
+  CommandChoice,
+  CommandChoices,
+  DocumentRef,
+  DocumentSlotProps,
+} from "@lydie/plugin-api";
 import {
   AriaDialog,
   Button,
@@ -147,6 +153,46 @@ function IconPopover({
         suggestedIcons={SUGGESTED_ICONS}
       />
     </DecorPopover>
+  );
+}
+
+function writeIcon(ops: ReturnType<typeof useOps>, docId: string, value: string | null) {
+  void ops.doc.setProperties(
+    value ? { id: docId, set: { [PAGE_ICON_KEY]: value } } : { id: docId, unset: [PAGE_ICON_KEY] },
+    { label: value ? "Set page icon" : "Remove page icon" },
+  );
+}
+
+// The picker beside a document's menu in a list.
+function IconMenu({ doc, close }: { doc: DocumentRef; close(): void }) {
+  const ops = useOps();
+  const properties = useQuerySelect(
+    "doc.get",
+    { id: doc.id },
+    (s) => s.data[0]?.document.properties ?? null,
+  );
+  // The picker opens on the tab and colour of the icon it is given first.
+  if (!properties) return null;
+  const icon = pageIconOf(properties);
+  return (
+    <IconPicker
+      value={icon}
+      onPick={(value) => {
+        writeIcon(ops, doc.id, value);
+        close();
+      }}
+      onRecolor={(value) => writeIcon(ops, doc.id, value)}
+      onRemove={
+        icon
+          ? () => {
+              writeIcon(ops, doc.id, null);
+              close();
+            }
+          : undefined
+      }
+      suggested={SUGGESTED}
+      suggestedIcons={SUGGESTED_ICONS}
+    />
   );
 }
 
@@ -430,12 +476,7 @@ function PageDecor({ docId }: DocumentSlotProps) {
   };
   const setIcon = (value: string | null, keepOpen = false) => {
     if (!keepOpen) setPicking(false);
-    void ops.doc.setProperties(
-      value
-        ? { id: docId, set: { [PAGE_ICON_KEY]: value } }
-        : { id: docId, unset: [PAGE_ICON_KEY] },
-      { label: value ? "Set page icon" : "Remove page icon" },
-    );
+    writeIcon(ops, docId, value);
   };
   // The buttons sit in the room the page already has above the title, or above the icon when
   // there is one (the icon is close to the title), so a page is no taller for them.
@@ -735,6 +776,14 @@ export const pageDecorPlugin = definePlugin({
         run: ({ app, args }) => setFromPalette(app, picker, args),
       });
     }
+    // The palette lists it once, as the command above (same id).
+    ctx.documentMenu.register({
+      id: "page-decor.setIcon",
+      label: "Icon",
+      icon: <EmojiRegular />,
+      submenu: IconMenu,
+      run: (doc, app) => openPicker(app, doc.id, "icon"),
+    });
     ctx.commands.register({
       id: "page-decor.removeIcon",
       title: "Remove page icon",

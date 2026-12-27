@@ -30,11 +30,14 @@ export function documentMenuItems(
   contributions: readonly Contribution[],
 ): ContextMenuItem[] {
   const items = (list: readonly Contribution[]): ContextMenuItem[] =>
-    list.map((m) => ({
+    list.map(({ submenu, ...m }) => ({
       id: actionId(m),
       label: documentMenuLabel(m, doc),
       ...(m.icon ? { icon: m.icon } : {}),
       ...(m.danger ? { danger: true } : {}),
+      ...(submenu
+        ? { submenu: (close: () => void) => createElement(submenu, { doc, close }) }
+        : {}),
     }));
   const shown = contributions
     .filter((m) => !m.when || m.when(doc))

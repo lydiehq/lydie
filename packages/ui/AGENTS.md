@@ -72,7 +72,7 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   { message, detail?, confirmLabel?, cancelLabel?, destructive? (red button, warning tile) };
   keeps the last request rendered while it animates out; a click outside, Escape or Cancel
   cancels; the dialog takes focus and Enter confirms, so no button shows a focus ring until Tab;
-  what `app.confirm` shows), ContextMenu (a menu at a point; items take an `icon` as MenuItem does), Dialog,
+  what `app.confirm` shows), ContextMenu (a menu at a point; items take an `icon` as MenuItem does, and a `submenu(close)`: content the item opens in a popover beside the menu instead of acting, React Aria's subdialog), Dialog,
   Disclosure(+Header, Panel), Field parts (Label, Description, FieldError, FieldGroup,
   Input, TextArea; every field, Select's field variant and SearchField included, has one
   input look, `fieldSurfaceClass`: `surface-depth`'s hairline border and soft

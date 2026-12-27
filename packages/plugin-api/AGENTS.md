@@ -138,6 +138,8 @@ StatusItemDef, SettingsPageDef, OverlayDef { id, component({ close, props }), ur
 the web app's address bar, below the base: opening adds a history entry, Back closes it */ },
 DocumentMenuItemDef { id, label /* or (doc) => label, read when a menu opens: documentMenuLabel(def, doc) */,
   run(doc, app), icon?, group?, order?, when?, danger?,
+  submenu?: Component({ doc, close }) /* opened beside the menu of a document in a list instead of running (a picker); such
+  an item is left out of the page's ••• menu, and the palette calls `run` */,
   many?: { label(docs), run(docs, app) } /* the same for a selection of several, offered when `when` holds for each; without it the
   item is for one document only */ }
 //   (the page's ••• menu shows the icon and puts each group between separators; group "new" also
