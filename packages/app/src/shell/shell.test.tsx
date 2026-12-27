@@ -1170,7 +1170,9 @@ describe("shell", () => {
         ctx.views.register({
           path: "/slow/:id",
           component: () => null,
-          preload: () => new Promise<void>((resolve) => (ready = resolve)),
+          // "/slow/here" has its data already.
+          preload: (path) =>
+            path === "/slow/here" ? undefined : new Promise<void>((resolve) => (ready = resolve)),
         });
       },
     });
@@ -1183,6 +1185,17 @@ describe("shell", () => {
     await settle(120);
     expect(shown).toBe(false);
     ready();
+    await waitFor(() => shown);
+
+    // A chunk a mounted component still loads holds it too.
+    host.app.open("/slow/here");
+    let loaded = () => {};
+    host.app.loading(new Promise<void>((resolve) => (loaded = resolve)));
+    shown = false;
+    void host.firstScreen(5000).then(() => (shown = true));
+    await settle(120);
+    expect(shown).toBe(false);
+    loaded();
     await waitFor(() => shown);
 
     host.app.open("/slow/b");

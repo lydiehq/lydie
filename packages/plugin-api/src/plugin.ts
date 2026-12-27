@@ -524,6 +524,10 @@ export type AppApi = {
     show(panelId: string): void;
   };
   notify(options: ToastOptions): void;
+  // Something a mounted component still loads that is not a live query (a chunk of its code,
+  // `lazyComponent`): a window that is starting is shown once it has settled, within the first
+  // screen's limit. Later it does nothing.
+  loading(pending: Promise<unknown>): void;
   // Tells the shell which colour scheme the window uses, so native menus and dialogs match it
   // (desktop). The page itself follows the `.dark` class on <html>.
   setColorScheme(scheme: "light" | "dark" | "system"): void;

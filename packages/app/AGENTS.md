@@ -127,9 +127,11 @@ belowBase(base, pathname)
   what it reads: a navigation still held has landed, the focused page's `ViewDef.preload` has
   resolved, and no running live query is without its first result (`Backend.pendingReads`) for two
   frames in a row, since a result paints a frame after it arrives and what it paints reads more.
+  What a mounted component loads besides queries counts when it says so (`AppApi.loading`, which
+  `lazyComponent` calls: the properties panel, a collection's views).
   Whoever mounts `LydieApp` keeps it transparent until then (the web shell, over its boot frame),
-  so a reload shows the sidebar, the tabs and the page at once instead of part by part. Lazy
-  chunks and the network are not waited for. Test: "the first screen waits…" in `shell.test.tsx`.
+  so a reload shows the sidebar, the tabs and the page at once instead of part by part. The
+  network is not waited for. Test: "the first screen waits…" in `shell.test.tsx`.
 - **Held navigation** (`whenReady` in `host/host.ts`, after TanStack Router's loaders and pending
   threshold): `open` (replace, tab) calls the target view's `ViewDef.preload`. When it
   returns a promise, the layout changes once it resolves or after `holdMs` (150), so the page on
