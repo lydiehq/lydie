@@ -37,6 +37,13 @@ export const chromeStore: Store = {
   remove: (key) => chrome.storage.local.remove(key),
 };
 
+// Until the browser closes, and across restarts of the service worker.
+export const sessionStore: Store = {
+  get: async (key) => (await chrome.storage.session.get(key))[key],
+  set: (key, value) => chrome.storage.session.set({ [key]: value }),
+  remove: (key) => chrome.storage.session.remove(key),
+};
+
 export type Deps = { store: Store; fetcher: Fetch; now: () => number };
 
 export const defaultDeps = (): Deps => ({
@@ -75,39 +82,85 @@ export function connectionLabel(connection: Connection): string {
   return connection.workspace.name || new URL(connection.apiUrl).host;
 }
 
-export async function loadConnections(store: Store = chromeStore): Promise<Connection[]> {
-  const list = ((await store.get(CONNECTIONS)) as Connection[] | undefined) ?? [];
-  const legacy = (await store.get(LEGACY)) as ClipperConnection | undefined;
-  if (!legacy) return list;
-  const migrated = validConnection(legacy) ? fromKey(legacy) : null;
-  const next = migrated && !list.some((c) => c.id === migrated.id) ? [...list, migrated] : list;
-  await store.set(CONNECTIONS, next);
-  await store.remove(LEGACY);
+const held = new Map<string, Promise<unknown>>();
+
+// One at a time per name, across the popup, the settings page and the background where the
+// browser has Web Locks; within this page otherwise (tests).
+function exclusive<T>(name: string, run: () => Promise<T>): Promise<T> {
+  const locks = (globalThis.navigator as Navigator | undefined)?.locks;
+  if (locks) return locks.request(name, run);
+  const previous = held.get(name) ?? Promise.resolve();
+  const next = previous.then(run, run);
+  held.set(
+    name,
+    next.catch(() => undefined),
+  );
   return next;
 }
 
-export async function saveConnection(
-  connection: Connection,
-  store: Store = chromeStore,
-): Promise<void> {
-  const list = await loadConnections(store);
-  const at = list.findIndex((c) => c.id === connection.id);
-  const next = at === -1 ? [...list, connection] : list.with(at, connection);
-  await store.set(CONNECTIONS, next);
-  await store.set(LAST, connection.id);
+// Every connection is in one stored array, so each change to it holds this lock.
+const LIST_LOCK = "lydie-clipper-connections";
+// Held over the network while a connection's tokens change hands. Taken before LIST_LOCK, never
+// inside it, so a slow server holds up only its own connection.
+const tokenLock = (id: string) => `lydie-clipper-token:${id}`;
+
+function updateConnections(
+  store: Store,
+  change: (list: Connection[]) => Connection[],
+): Promise<{ before: Connection[]; after: Connection[] }> {
+  return exclusive(LIST_LOCK, async () => {
+    const list = ((await store.get(CONNECTIONS)) as Connection[] | undefined) ?? [];
+    const legacy = (await store.get(LEGACY)) as ClipperConnection | undefined;
+    const migrated = legacy && validConnection(legacy) ? fromKey(legacy) : null;
+    const before = migrated && !list.some((c) => c.id === migrated.id) ? [...list, migrated] : list;
+    const after = change(before);
+    await store.set(CONNECTIONS, after);
+    if (legacy) await store.remove(LEGACY);
+    return { before, after };
+  });
 }
 
-// Disconnects: the connection is forgotten, and an OAuth one is ended on the server too.
+export async function loadConnections(store: Store = chromeStore): Promise<Connection[]> {
+  if (await store.get(LEGACY)) return (await updateConnections(store, (list) => list)).after;
+  return ((await store.get(CONNECTIONS)) as Connection[] | undefined) ?? [];
+}
+
+async function endGrant(auth: Auth | undefined, fetcher: Fetch): Promise<void> {
+  if (auth?.kind !== "oauth" || !auth.revocationEndpoint) return;
+  await revoke(auth.revocationEndpoint, auth, fetcher);
+}
+
+// Adds a connection, or replaces the one to the same workspace and ends that one on the server.
+export async function saveConnection(
+  connection: Connection,
+  deps: Deps = defaultDeps(),
+): Promise<void> {
+  const replaced = await exclusive(tokenLock(connection.id), async () => {
+    const { before } = await updateConnections(deps.store, (list) =>
+      list.some((c) => c.id === connection.id)
+        ? list.map((c) => (c.id === connection.id ? connection : c))
+        : [...list, connection],
+    );
+    await deps.store.set(LAST, connection.id);
+    return before.find((c) => c.id === connection.id);
+  });
+  await endGrant(replaced?.auth, deps.fetcher);
+}
+
+// Disconnects: the connection is forgotten, and an OAuth one is ended on the server too. Without
+// connections left to it, another server stops being the one to sign in to.
 export async function removeConnection(id: string, deps: Deps = defaultDeps()): Promise<void> {
-  const list = await loadConnections(deps.store);
-  const gone = list.find((c) => c.id === id);
-  await deps.store.set(
-    CONNECTIONS,
-    list.filter((c) => c.id !== id),
-  );
-  if (gone?.auth.kind === "oauth" && gone.auth.revocationEndpoint) {
-    await revoke(gone.auth.revocationEndpoint, gone.auth, deps.fetcher);
-  }
+  const gone = await exclusive(tokenLock(id), async () => {
+    const { before, after } = await updateConnections(deps.store, (list) =>
+      list.filter((c) => c.id !== id),
+    );
+    const old = before.find((c) => c.id === id);
+    if (old && !after.some((c) => c.apiUrl === old.apiUrl)) {
+      if ((await serverSetting(deps.store)) === old.apiUrl) await deps.store.remove(SERVER);
+    }
+    return old;
+  });
+  await endGrant(gone?.auth, deps.fetcher);
 }
 
 // The one the popup offers first: the last one saved to, else the first.
@@ -154,66 +207,84 @@ export async function registeredClient(
   return client?.redirectUri === redirectUri ? client.clientId : null;
 }
 
-export async function rememberClient(
+function updateClients(store: Store, change: (clients: Clients) => Clients): Promise<void> {
+  return exclusive("lydie-clipper-clients", async () => {
+    await store.set(CLIENTS, change(((await store.get(CLIENTS)) as Clients | undefined) ?? {}));
+  });
+}
+
+export function rememberClient(
   apiUrl: string,
   client: { clientId: string; redirectUri: string },
   store: Store = chromeStore,
 ): Promise<void> {
-  const clients = ((await store.get(CLIENTS)) as Clients | undefined) ?? {};
-  await store.set(CLIENTS, { ...clients, [normaliseApiUrl(apiUrl)]: client });
+  return updateClients(store, (clients) => ({ ...clients, [normaliseApiUrl(apiUrl)]: client }));
 }
 
-const held = new Map<string, Promise<unknown>>();
-
-// One at a time per name, across the popup, the settings page and the background where the
-// browser has Web Locks; within this page otherwise (tests).
-function exclusive<T>(name: string, run: () => Promise<T>): Promise<T> {
-  const locks = (globalThis.navigator as Navigator | undefined)?.locks;
-  if (locks) return locks.request(name, run);
-  const previous = held.get(name) ?? Promise.resolve();
-  const next = previous.then(run, run);
-  held.set(
-    name,
-    next.catch(() => undefined),
-  );
-  return next;
+export function forgetClient(apiUrl: string, store: Store = chromeStore): Promise<void> {
+  return updateClients(store, ({ [normaliseApiUrl(apiUrl)]: _forgotten, ...rest }) => rest);
 }
 
 // A token that works now. OAuth access tokens last an hour; the refresh token rotates on every
 // use, and the server ends the whole connection when an old one comes back, so a refresh holds a
-// lock and reads the stored tokens inside it (another page may have just refreshed).
+// lock and reads the stored tokens inside it. Only the service worker may call this: a page that
+// closes between the server's answer and storing it loses the connection.
+// `refused`: a token the server answered 401 to, which is refreshed unless that has been done.
 export function accessToken(
   id: string,
   deps: Deps = defaultDeps(),
-  options: { force?: boolean } = {},
+  options: { refused?: string } = {},
 ): Promise<string> {
-  return exclusive(`lydie-clipper-token:${id}`, async () => {
+  return exclusive(tokenLock(id), async () => {
     const connection = (await loadConnections(deps.store)).find((c) => c.id === id);
     if (!connection) throw new ConnectError("revoked", "This workspace was disconnected.");
     const auth = connection.auth;
     if (auth.kind === "key") return auth.token;
-    if (!options.force && auth.expiresAt - deps.now() > REFRESH_MARGIN_MS) return auth.accessToken;
-    const fresh = await refreshTokens(auth.tokenEndpoint, auth, deps.fetcher, deps.now());
-    const workspace = { ...connection.workspace, ...fresh.workspace };
-    const list = await loadConnections(deps.store);
-    const at = list.findIndex((c) => c.id === id);
-    if (at !== -1) {
-      await deps.store.set(
-        CONNECTIONS,
-        list.with(at, {
-          ...connection,
-          workspace,
-          auth: {
-            ...auth,
-            accessToken: fresh.accessToken,
-            refreshToken: fresh.refreshToken,
-            expiresAt: fresh.expiresAt,
-          },
-        }),
-      );
+    if (auth.accessToken !== options.refused && auth.expiresAt - deps.now() > REFRESH_MARGIN_MS) {
+      return auth.accessToken;
     }
+    const fresh = await refreshTokens(auth.tokenEndpoint, auth, deps.fetcher, deps.now());
+    await updateConnections(deps.store, (list) =>
+      list.map((c) =>
+        c.id === id
+          ? {
+              ...c,
+              workspace: { ...c.workspace, ...fresh.workspace },
+              auth: {
+                ...auth,
+                accessToken: fresh.accessToken,
+                refreshToken: fresh.refreshToken,
+                expiresAt: fresh.expiresAt,
+              },
+            }
+          : c,
+      ),
+    );
     return fresh.accessToken;
   });
+}
+
+// For the requests that copy images, which otherwise take a 401 to mean the workspace takes no
+// files: a refused token is refreshed and the request to the connection's API sent once more.
+export function refreshingFetch(connection: Connection, deps: Deps = defaultDeps()): Fetch {
+  const api = `${connection.apiUrl}/`;
+  let current: string | null = null;
+  return async (input, init) => {
+    const sent = new Headers(init?.headers).get("Authorization")?.replace(/^Bearer /, "");
+    if (!sent || connection.auth.kind !== "oauth" || !input.startsWith(api)) {
+      return deps.fetcher(input, init);
+    }
+    const send = (token: string) => {
+      const headers = new Headers(init?.headers);
+      headers.set("Authorization", `Bearer ${token}`);
+      return deps.fetcher(input, { ...init, headers: Object.fromEntries(headers) });
+    };
+    const used = current ?? sent;
+    const response = await send(used);
+    if (response.status !== 401) return response;
+    current = await accessToken(connection.id, deps, { refused: used });
+    return send(current);
+  };
 }
 
 // Saves a clip to a connection's inbox. `prepare` runs first with the target the clip goes to
@@ -225,18 +296,18 @@ export async function saveClip(
   deps: Deps = defaultDeps(),
   options: { prepare?: (target: CaptureTarget, clip: Clip) => Promise<Clip> } = {},
 ): Promise<CaptureOutput> {
-  const target = async (force: boolean): Promise<CaptureTarget> => ({
+  const target = async (refused?: string): Promise<CaptureTarget> => ({
     apiUrl: connection.apiUrl,
     workspaceId: connection.workspace.id,
-    token: await accessToken(connection.id, deps, { force }),
+    token: await accessToken(connection.id, deps, refused ? { refused } : {}),
     auth: connection.auth.kind,
   });
-  const first = await target(false);
+  const first = await target();
   const ready = options.prepare ? await options.prepare(first, clip) : clip;
   const result = await capture(first, ready, deps.fetcher).catch(async (error) => {
     if (!(error instanceof CaptureError) || error.status !== 401) throw error;
     if (connection.auth.kind !== "oauth") throw error;
-    return capture(await target(true), ready, deps.fetcher);
+    return capture(await target(first.token), ready, deps.fetcher);
   });
   await rememberLast(connection.id, deps.store);
   return result;

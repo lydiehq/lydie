@@ -4,7 +4,9 @@ The web clipper: a browser extension (Chrome MV3) that saves the page you're rea
 of a cloud workspace or of a folder on this computer (through the desktop app), or copies it as
 Markdown to paste anywhere. LYD-300; the plan is the "Lydie
 Clipper" page in the Lydie workspace. This is the first version (the plan's "Extension MVP"):
-article, selection, bookmark, recipe, video and post.
+article, selection, bookmark, recipe, video and post. It is in alpha, for the Lydie team: the
+manifest's name says "(alpha)", the popup and the settings page show an Alpha badge
+(`ui/AlphaBadge.tsx`).
 
 Licence: AGPL-3.0-only.
 
@@ -23,8 +25,22 @@ is authoritative.
   "Add a workspace…" (connecting another). A cloud workspace always saves through its API, a folder
   through the app. The popup waits for the app's answer only when it decides what to show (no
   cloud workspace, or a folder was the last choice). With nowhere to save, the same preview has
-  Copy as Markdown as its action, and "Sign in to Lydie" and "Use with the Lydie app" under it
-  ("Get the Lydie app" once the browser says it isn't installed).
+  Copy as Markdown as its action, and "Sign in to Lydie" and "Use with the Lydie app" under it ("Get
+  the Lydie app" once the browser says it isn't installed). `folderNote` has a line for each reason
+  the folders are missing.
+- **What runs where.** A popup is destroyed when it loses focus, so whatever must finish runs in the
+  service worker (`background.ts`): signing in, every token refresh and the whole save. The worker
+  is kept alive meanwhile, and only takes messages from the extension's own pages
+  (`auth/sender.ts`). `ui/save-job.ts` runs a save and writes how far it is to
+  `chrome.storage.session`, one record per tab (`save:<tab id>`, with the address it was for);
+  `ui/use-save.ts` starts one and follows it, so a popup opened again on that page shows it saving,
+  saved with its link, or what went wrong (once). A save cut off with the worker is reported, never
+  sent again: `inbox.capture` isn't idempotent. A save that fails with no popup open puts "!" on
+  the toolbar button. A video saved before its transcript arrived is handed over with the page, and
+  the worker asks the tab for the transcript itself. The worker has no DOM: HTML is converted in the
+  popup, and `@lydie/markdown` has to be bundled with the `worker` export condition.
+- **First run.** On install the worker opens the settings page (`options.html?welcome`), whose main
+  action is "Connect to Lydie", with a line on pinning the button.
 - **Connecting to Lydie Cloud** (LYD-542; plan: "Clipper: connecting to Lydie Cloud, folders and
   the browser" in the Lydie workspace). "Sign in to Lydie" (the settings' "Connect to Lydie") uses
   OAuth 2.1 (PKCE, a public client) against the core's authorization server, the one MCP clients
@@ -35,32 +51,42 @@ is authoritative.
   token response names the workspace (`workspace: { id, name, url }`), which an `inbox:write`
   token couldn't look up. `auth/connect.ts` runs it with the browser's sign-in window
   (`chrome.identity.launchWebAuthFlow`, redirect `https://<extension id>.chromiumapp.org/`), in
-  the service worker (`background.ts`, asked by `auth/messages.ts`), because a popup closes when
-  the sign-in window takes focus; the worker then reopens the popup. Connecting another workspace
-  sends `prompt=consent`, or the server's remembered consent would answer with the first one.
-  `connections.ts` keeps the workspaces in `chrome.storage.local` (never synced: tokens). Access
-  tokens last an hour; the refresh token rotates on every use and the server ends the whole
-  connection when a used one comes back, so `accessToken` refreshes under a Web Lock and reads the
-  stored tokens inside it. `saveClip` refreshes and retries once on a 401. Disconnecting revokes
-  the refresh token (ends the grant). Lydie Cloud's API is in `host_permissions`, so connecting
-  asks the browser for nothing; another server (the settings' "Other ways to connect":
-  development, self-hosting) asks for its origin (`optional_host_permissions`) on the click. A
-  clipper key (Settings → Agents & API, `decodeClipperKey` in `@lydie/contract`) still works there,
-  and the first version's stored key becomes a connection ("Cloud workspace": a key doesn't say
-  the workspace's name).
+  the service worker (`background.ts`, asked by `auth/messages.ts`), because a popup closes when the
+  sign-in window takes focus; the worker then reopens the popup, or puts a badge on the button when
+  the browser won't (`auth/connect-result.ts`). A failure is kept in session storage until the
+  popup, or the settings page if it started there, has shown it, in the server's own words when it
+  gave any; closing the window says nothing. A sign-in page that doesn't load may mean the server no
+  longer knows our client id, so that is registered again and tried once more. Connecting another
+  workspace sends `prompt=consent`, or the server's remembered consent would answer with the first
+  one. `connections.ts` keeps the workspaces in `chrome.storage.local` (never synced: tokens).
+  Access tokens last an hour; the refresh token rotates on every use and the server ends the whole
+  connection when a used one comes back, so `accessToken` (the worker only) refreshes under a Web
+  Lock per connection and reads the stored tokens inside it. All connections share one stored array,
+  so every change to it goes through `updateConnections`, under a lock of its own. `saveClip`
+  refreshes and retries once on a 401, and `refreshingFetch` does so for the image requests; a 5xx
+  or 429 is "try again", not a sign-out. Disconnecting revokes the refresh token (ends the grant),
+  and so does connecting the same workspace again, for the grant it replaces. Lydie Cloud's API is
+  in `host_permissions`, so connecting asks the browser for nothing; another server (the settings'
+  "Other ways to connect": development, self-hosting) asks for its origin
+  (`optional_host_permissions`) on the click (https, or http on this computer:
+  `ui/server-address.ts`). It becomes the server the popup signs in to once connecting worked, until
+  its last workspace is disconnected; the settings' main button is always Lydie Cloud. A clipper key
+  (Settings → Agents & API, `decodeClipperKey` in `@lydie/contract`) still works there, and the
+  first version's stored key becomes a connection ("Cloud workspace": a key doesn't say the
+  workspace's name).
 - **Folders on this computer** (`src/native/client.ts`, LYD-538). With the desktop app installed,
   its folders are places to save too, with no key or pairing: the app registers a native messaging
   host (`co.lydie.clipper`, its relay) with the browsers, and the popup speaks `@lydie/contract`'s
   clipper-native.ts protocol over `chrome.runtime.connectNative` (`NativeClient`: one port per
-  popup, ids, time limits). `nativeMessaging` is an optional permission (no warning at install),
-  asked for from a click: "Use with the Lydie app", "Folders on this Mac…" in the picker, or the
-  settings. The app lists the folders it has open or opened recently. When Lydie is not running,
-  the relay answers with the folders it listed last, and saving to one asks the relay to start
-  Lydie in the background (never just opening the popup). Locked (app lock), too old or too new:
-  a line under the picker says so. After saving, "Open in Lydie" brings the folder's window
-  forward. The settings page shows the same status (the folders, not installed, locked, the
-  permission's button) and "Stop using the Lydie app" gives the permission back. Safari has no
-  native messaging: not covered.
+  context, ids, time limits; the worker saves, the popup lists). `nativeMessaging` is an optional
+  permission (no warning at install), asked for from a click: "Use with the Lydie app", "Folders on
+  this Mac…" in the picker, or the settings. The app lists the folders it has open or opened
+  recently. When Lydie is not running, the relay answers with the folders it listed last, and saving
+  to one asks the relay to start Lydie in the background (never just opening the popup). Locked (app
+  lock), too old or too new: a line under the picker says so. After saving, "Open in Lydie" brings
+  the folder's window forward. The settings page shows the same status (the folders, not installed,
+  locked, the permission's button) and "Stop using the Lydie app" gives the permission back. Safari
+  has no native messaging: not covered.
 - **Reading the page.** The popup injects `dist/page.js` (`src/page/entry.ts`, a classic IIFE
   script) into the active tab (`activeTab` + `scripting`), then calls `__lydieClip()` in the same
   isolated world. `extractPage` runs Defuddle, with `useAsync: false` so nothing is fetched, on a
@@ -83,8 +109,9 @@ is authoritative.
   stay code (with its language), list items and table rows keep their list or table.
 
   Each step can fail on its own without losing the clip; if Defuddle fails, the page's metadata
-  makes a bookmark, and if the page can't be read at all, the tab's title and address do (the
-  popup says so).
+  makes a bookmark, and if the page can't be read at all, or not within five seconds, the tab's
+  title and address do (the popup says so). If building the clip throws, `ui/ClipBoundary.tsx`
+  offers the link or a bookmark instead.
 
   Pages that require Trusted Types (YouTube) enforce them in the isolated world too, so
   `page/entry.ts` makes a passthrough `default` policy there first; it applies to that world only,
@@ -151,17 +178,16 @@ is authoritative.
   would pass the capture limit (`CAPTURE_MARKDOWN_MAX`) stops with a note saying where.
 - **Copying images** (`src/images.ts`, pure; `src/ui/image-fetch.ts` does the fetching). On save,
   the remote `![](…)` images in the Markdown (not in code, not a link's text; at most 20, 15 MB
-  each) are fetched, four at a time, within 15 s overall and 10 s each. The popup fetches first
-  (a CORS request from the extension's origin); a host that refuses is asked from the tab,
-  through `executeScript` (activeTab), returning base64. Each is hashed (SHA-256) and handed to
-  the destination's store (`copyImagesTo`): a cloud workspace's offers it to `inbox.prepareUpload`
-  and PUTs it when `upload` is not null; a folder's sends it to the app as one `upload` message
-  (base64, up to 15 MB, after Lydie is started), which stores it in the folder's vault. Then the
-  capture carries them as `attachments` and the Markdown says `![[<filename>]]`
-  (`<handle>-<id>-1.jpg` for a post, else the address's file name; the extension follows the
-  bytes). An image that fails stays linked; a destination that takes no files (401/403/404/405
-  from `prepareUpload`: an older server, a key without the scope; an app that answers
-  "unsupported") skips copying.
+  each) are fetched, four at a time, within 15 s overall and 10 s each. The worker fetches first (a
+  CORS request from the extension's origin); a host that refuses is asked from the tab, through
+  `executeScript` (activeTab), returning base64. Each is hashed (SHA-256) and handed to the
+  destination's store (`copyImagesTo`): a cloud workspace's offers it to `inbox.prepareUpload` and
+  PUTs it when `upload` is not null; a folder's sends it to the app as one `upload` message (base64,
+  up to 15 MB, after Lydie is started), which stores it in the folder's vault. Then the capture
+  carries them as `attachments` and the Markdown says `![[<filename>]]` (`<handle>-<id>-1.jpg` for a
+  post, else the address's file name; the extension follows the bytes). An image that fails stays
+  linked; a destination that takes no files (401/403/404/405 from `prepareUpload`: an older server,
+  a key without the scope; an app that answers "unsupported") skips copying.
 - **Saving.** To a cloud workspace, `POST {api}/v1/workspaces/{id}/inbox` (`inbox.capture`) with a
   title, `url`, `type`, `properties` and `attachments`, sending `Lydie-Version`; to a folder, the
   same input without the workspace in a `capture` message. The runtime makes the inbox a
@@ -185,9 +211,9 @@ is authoritative.
   (copies, with nowhere to save). On YouTube it shows "Reading the transcript…" while the
   transcript is fetched; saving before then waits for it. Once saved it says where, alike for
   both kinds ("Saved to Inbox in Studio", "Saved to Inbox in Notes"), with "Open in Lydie": the
-  page in the web app when the workspace's address is known, the folder's window for a folder. A
-  refused connection offers "Connect again". The shortcut that opens the popup is Alt+Shift+L
-  (`_execute_action`).
+  page in the web app when the workspace's address is known, the folder's window for a folder. "Clip
+  again" there goes back to the form. A refused connection names the workspace and offers "Connect
+  again". The shortcut that opens the popup is Alt+Shift+L (`_execute_action`).
 
 - **Icons.** `public/icons/`, drawn by `scripts/icons.ts` (`bun scripts/icons.ts`, committed). The
   toolbar button is the bare mark, black or white. An extension's icon cannot follow the colour
@@ -201,7 +227,8 @@ is authoritative.
 bun run build      # dist/: load it at chrome://extensions → "Load unpacked"
 bun run dev        # the same, rebuilding on change (reload the extension to pick it up)
 bun test           # unit tests (happy-dom; test/setup.ts)
-bun run test:e2e   # builds, then the e2e suite in Chromium (Playwright, LYDIE_E2E=1 turns happy-dom off)
+  bun run test:e2e   # builds, then the e2e suite in Chromium (Playwright, LYDIE_E2E=1 turns
+  happy-dom off)
 ```
 
 The e2e suite runs the bundled reader on served pages and opens the popup and settings pages as

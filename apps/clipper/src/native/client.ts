@@ -23,6 +23,7 @@ import type {
 } from "@lydie/contract";
 
 import type { Clip } from "../clip/build.ts";
+import { captureTitle } from "../connection.ts";
 import { UploadsRefused } from "../images.ts";
 import type { ImageStore } from "../images.ts";
 
@@ -366,7 +367,7 @@ function statusOf(error: unknown): NativeStatus {
 // so the inbox gets a row.
 export function nativeCapture(clip: Clip): NativeCapture {
   return {
-    title: clip.title.trim().slice(0, 255) || clip.url,
+    title: captureTitle(clip),
     markdown: clip.markdown.trim() ? clip.markdown : clip.url,
     url: clip.url,
     type: clip.type,
@@ -412,7 +413,8 @@ export async function requestNativePermission(): Promise<boolean> {
 }
 
 let shared: NativeClient | null = null;
-// The popup's one connection; the browser closes it (and the relay) with the popup.
+// This context's one connection (the popup, the settings page and the worker each have their own);
+// the browser closes it, and the relay, with the context.
 export function nativeClient(): NativeClient {
   shared ??= new NativeClient();
   return shared;

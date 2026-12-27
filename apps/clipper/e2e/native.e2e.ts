@@ -124,7 +124,11 @@ beforeEach(async () => {
   setMode("running");
   const page = await context.newPage();
   await page.goto(`chrome-extension://${extensionId}/options.html`);
-  await page.evaluate(() => chrome.storage.local.clear());
+  await page.evaluate(async () => {
+    await chrome.storage.local.clear();
+    // The last test's save of the same tab.
+    await chrome.storage.session.clear();
+  });
   await page.close();
 });
 

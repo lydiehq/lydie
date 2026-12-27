@@ -5,6 +5,7 @@ import {
   CloudRegular,
   ComputerRegular,
   FolderOpenRegular,
+  Link,
   Select,
   SelectItem,
 } from "@lydie/ui";
@@ -13,6 +14,8 @@ import type { Destination } from "../destinations.ts";
 import { destinationText, ON_THIS_COMPUTER } from "../destinations.ts";
 import type { NativeStatus } from "../native/client.ts";
 import type { Destinations } from "./use-destinations.ts";
+
+export const DOWNLOAD = "https://lydie.co/download";
 
 const ALLOW = "allow-folders";
 const ADD = "add-workspace";
@@ -26,9 +29,12 @@ export function folderNote(
 ): string | null {
   switch (native?.kind) {
     case "ready":
+      if (native.folders.length === 0) return "Open a folder in Lydie and it shows up here.";
       return !native.running && selected?.kind === "folder"
         ? "Lydie isn’t open. It starts in the background to save this."
         : null;
+    case "no-app":
+      return `Lydie wasn’t found ${ON_THIS_COMPUTER}. If you have it, open it once.`;
     case "locked":
       return "Lydie is locked. Unlock it to save to its folders.";
     case "outdated":
@@ -59,7 +65,7 @@ export function SaveTo({ destinations, onError }: Props) {
         onSelectionChange={(key) => {
           // Both are a click, which the browser's permission prompt and sign-in window need.
           if (key === ALLOW) void destinations.allowFolders();
-          else if (key === ADD) void destinations.connect(true).then(onError);
+          else if (key === ADD) void destinations.connect({ another: true }).then(onError);
           else if (key !== null) destinations.select(String(key));
         }}
       >
@@ -91,7 +97,19 @@ export function SaveTo({ destinations, onError }: Props) {
           <span className="text-gray-600">Add a workspace…</span>
         </SelectItem>
       </Select>
-      {note && <p className="text-xs text-gray-500">{note}</p>}
+      {note && (
+        <p className="text-xs text-gray-500">
+          {note}
+          {native?.kind === "no-app" && (
+            <>
+              {" "}
+              <Link href={DOWNLOAD} target="_blank" variant="secondary">
+                Get the Lydie app
+              </Link>
+            </>
+          )}
+        </p>
+      )}
     </div>
   );
 }

@@ -6,7 +6,7 @@ export type ConnectMessage = {
   // The server's API; the settings' server (Lydie Cloud unless changed) when left out.
   apiUrl?: string;
   chooseWorkspace?: boolean;
-  // Open the popup again once connected (the popup closed when the sign-in window opened).
+  // Open the popup again afterwards (it closed when the sign-in window opened).
   reopenPopup?: boolean;
 };
 

@@ -30,6 +30,15 @@ describe("capture", () => {
     });
   });
 
+  it("a page without a title is named by its address, cut to what a title may hold", () => {
+    const url = `https://example.com/${"a".repeat(400)}`;
+    const input = inboxCapture.input.parse(
+      captureInput(connection.workspaceId, { ...clip, title: " ", url }),
+    );
+    expect(input.title).toBe(url.slice(0, 255));
+    expect(input.url).toBe(url);
+  });
+
   it("posts to the workspace's inbox with the token", async () => {
     const calls: { url: string; init: RequestInit }[] = [];
     const fetcher = (async (url: string, init: RequestInit) => {

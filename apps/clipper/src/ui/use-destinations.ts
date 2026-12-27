@@ -18,10 +18,11 @@ export type Destinations = {
   native: NativeStatus | null;
   // Asks the browser to let the clipper talk to Lydie (call it from a click), then asks Lydie.
   allowFolders(): Promise<void>;
-  // Lydie's sign-in window; the popup closes when it opens, and opens again once connected.
+  // Lydie's sign-in window; the popup closes when it opens, and opens again afterwards.
   // `another`: let the person pick a workspace instead of the one they consented to before.
+  // `apiUrl`: the server to sign in to, when not the settings' one.
   // Resolves with what went wrong, if anything did.
-  connect(another?: boolean): Promise<string | null>;
+  connect(options?: { another?: boolean; apiUrl?: string }): Promise<string | null>;
   show(folderId: string): Promise<void>;
 };
 
@@ -34,10 +35,21 @@ export function useDestinations(): Destinations {
   const askNative = () => nativeStatus().then(setNative);
 
   useEffect(() => {
-    void loadConnections().then(setConnections);
-    void lastDestination().then(setRemembered);
+    const look = () => {
+      void loadConnections().then(setConnections);
+      return lastDestination().then(setRemembered);
+    };
+    void look();
     void askNative();
-    return () => nativeClient().close();
+    // Picking writes the last destination too, so what is stored is also the newest choice.
+    const onChanged = (_changes: unknown, area: string) => {
+      if (area === "local") void look().then(() => setChoice(null));
+    };
+    chrome.storage.onChanged.addListener(onChanged);
+    return () => {
+      chrome.storage.onChanged.removeListener(onChanged);
+      nativeClient().close();
+    };
   }, []);
 
   const folders = native?.kind === "ready" ? native.folders : [];
@@ -65,11 +77,19 @@ export function useDestinations(): Destinations {
       if (!chrome.runtime.connectNative) location.reload();
       else await askNative();
     },
-    connect: (another = false) =>
-      requestConnect({ reopenPopup: true, chooseWorkspace: another }).then(
+    connect: ({ another = false, apiUrl } = {}) =>
+      requestConnect({
+        reopenPopup: true,
+        chooseWorkspace: another,
+        ...(apiUrl ? { apiUrl } : {}),
+      }).then(
         (reply) => (reply.ok || reply.reason === "cancelled" ? null : reply.message),
         (error: unknown) => (error instanceof Error ? error.message : String(error)),
       ),
-    show: (folderId) => nativeClient().show(folderId),
+    show(folderId) {
+      // A connection made before the save may still think Lydie isn't running.
+      nativeClient().close();
+      return nativeClient().show(folderId);
+    },
   };
 }

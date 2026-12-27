@@ -43,6 +43,26 @@ async function json(response: Response): Promise<Record<string, unknown>> {
   return ((await response.json().catch(() => null)) ?? {}) as Record<string, unknown>;
 }
 
+// The server's own words, when it has some: OAuth's `error_description`, or the API's
+// `{ error: { message } }`.
+function serverMessage(body: Record<string, unknown>): string | null {
+  if (typeof body.error_description === "string" && body.error_description.trim()) {
+    return body.error_description.trim();
+  }
+  const error = body.error as { message?: unknown } | string | null | undefined;
+  if (error && typeof error === "object" && typeof error.message === "string") {
+    return error.message.trim() || null;
+  }
+  return null;
+}
+
+// Too busy or broken: nothing it says then is about the person's sign-in.
+function checkHealthy(response: Response): void {
+  if (response.status === 429 || response.status >= 500) {
+    throw failed("Lydie had a problem. Try again in a moment.");
+  }
+}
+
 async function reach(run: () => Promise<Response>, apiUrl: string): Promise<Response> {
   try {
     return await run();
@@ -57,6 +77,7 @@ export async function discover(apiUrl: string, fetcher: Fetch): Promise<ServerMe
     () => fetcher(`${base}/.well-known/oauth-authorization-server`),
     base,
   );
+  checkHealthy(response);
   const meta = await json(response);
   if (
     !response.ok ||
@@ -91,9 +112,10 @@ export async function register(
       }),
     meta.issuer,
   );
+  checkHealthy(response);
   const body = await json(response);
   if (!response.ok || typeof body.client_id !== "string") {
-    throw failed("This Lydie server doesn’t accept the clipper.");
+    throw failed(serverMessage(body) ?? "This Lydie server doesn’t accept the clipper.");
   }
   return body.client_id;
 }
@@ -148,8 +170,11 @@ export function readRedirect(redirected: string, expected: { state: string; issu
   const iss = params.get("iss");
   if (iss && iss !== expected.issuer) throw failed("The sign-in came from another server.");
   const error = params.get("error");
-  if (error === "access_denied") throw new ConnectError("denied", "The clipper wasn’t allowed.");
-  if (error) throw failed(params.get("error_description") || "The sign-in didn’t work.");
+  const description = params.get("error_description")?.trim();
+  if (error === "access_denied") {
+    throw new ConnectError("denied", description || "The clipper wasn’t allowed.");
+  }
+  if (error) throw failed(description || "The sign-in didn’t work.");
   const code = params.get("code");
   if (!code) throw failed("The sign-in didn’t work.");
   return code;
@@ -170,14 +195,13 @@ async function tokenRequest(
       }),
     tokenEndpoint,
   );
+  checkHealthy(response);
   const body = await json(response);
   if (!response.ok) {
-    if (body.error === "invalid_grant") {
+    if (params.grant_type === "refresh_token" && body.error === "invalid_grant") {
       throw new ConnectError("revoked", "Lydie signed the clipper out. Connect it again.");
     }
-    throw failed(
-      typeof body.error_description === "string" ? body.error_description : "Sign-in failed.",
-    );
+    throw failed(serverMessage(body) ?? "The sign-in didn’t work.");
   }
   const workspace = body.workspace as Partial<Workspace> | undefined;
   if (

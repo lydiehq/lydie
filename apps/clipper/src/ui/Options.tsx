@@ -12,6 +12,7 @@ import {
 } from "@lydie/ui";
 import { useEffect, useState } from "react";
 
+import { takeConnectFailure } from "../auth/connect-result.ts";
 import { requestConnect } from "../auth/messages.ts";
 import { normaliseApiUrl } from "../connection.ts";
 import type { Connection } from "../connections.ts";
@@ -24,12 +25,14 @@ import {
   removeConnection,
   saveConnection,
   serverSetting,
-  setServerSetting,
+  sessionStore,
 } from "../connections.ts";
 import { cloudDetail, ON_THIS_COMPUTER } from "../destinations.ts";
 import { nativeClient, nativeStatus, requestNativePermission } from "../native/client.ts";
 import type { NativeStatus } from "../native/client.ts";
-import { folderNote } from "./SaveTo.tsx";
+import { AlphaBadge } from "./AlphaBadge.tsx";
+import { DOWNLOAD, folderNote } from "./SaveTo.tsx";
+import { serverProblem } from "./server-address.ts";
 
 type Message = { error: boolean; text: string };
 
@@ -47,13 +50,10 @@ async function release(apiUrl: string, remaining: readonly Connection[]): Promis
   await chrome.permissions.remove({ origins: [origin] }).catch(() => false);
 }
 
-function validServer(value: string): boolean {
-  try {
-    return /^https?:$/.test(new URL(normaliseApiUrl(value)).protocol);
-  } catch {
-    return false;
-  }
-}
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+// The page the extension opens once, on install (`background.ts`).
+const WELCOME = new URLSearchParams(globalThis.location?.search).has("welcome");
 
 export function Options() {
   const [connections, setConnections] = useState<Connection[] | undefined>(undefined);
@@ -63,16 +63,22 @@ export function Options() {
   const [message, setMessage] = useState<Message | null>(null);
 
   useEffect(() => {
-    const refresh = () => void loadConnections().then(setConnections);
+    const refresh = (_changes?: unknown, area = "local") => {
+      if (area === "local") void loadConnections().then(setConnections);
+    };
     refresh();
     void serverSetting().then(setServer);
+    void takeConnectFailure("settings", sessionStore).then((text) => {
+      if (text) setMessage({ error: true, text });
+    });
     chrome.storage.onChanged.addListener(refresh);
     return () => chrome.storage.onChanged.removeListener(refresh);
   }, []);
 
   const connect = (apiUrl: string) => {
-    if (!validServer(apiUrl)) {
-      setMessage({ error: true, text: "That isn’t a server address." });
+    const wrong = serverProblem(apiUrl);
+    if (wrong) {
+      setMessage({ error: true, text: wrong });
       return;
     }
     const value = normaliseApiUrl(apiUrl);
@@ -84,7 +90,6 @@ export function Options() {
           setMessage({ error: true, text: "The clipper needs permission to reach that server." });
           return;
         }
-        await setServerSetting(value);
         const reply = await requestConnect({
           apiUrl: value,
           chooseWorkspace: (connections?.length ?? 0) > 0,
@@ -94,10 +99,14 @@ export function Options() {
             error: false,
             text: `Connected to ${reply.workspace}. Clips go to its inbox.`,
           });
-        } else if (reply.reason !== "cancelled") {
-          setMessage({ error: true, text: reply.message });
+          return;
         }
+        await release(value, await loadConnections());
+        // The worker keeps a failure for a settings page that was closed meanwhile.
+        await takeConnectFailure("settings", sessionStore);
+        if (reply.reason !== "cancelled") setMessage({ error: true, text: reply.message });
       })
+      .catch((error: unknown) => setMessage({ error: true, text: errorText(error) }))
       .finally(() => setConnecting(false));
   };
 
@@ -107,34 +116,56 @@ export function Options() {
       setMessage({ error: true, text: "That is not a clipper key. Copy it again from Lydie." });
       return;
     }
-    void reach(decoded.apiUrl).then(async (granted) => {
-      if (!granted) {
-        setMessage({ error: true, text: "The clipper needs permission to reach Lydie to save." });
-        return;
-      }
-      await saveConnection(fromKey(decoded));
-      setKey("");
-      setMessage({ error: false, text: "Connected. Clips go to your inbox." });
-    });
+    const wrong = serverProblem(decoded.apiUrl);
+    if (wrong) {
+      setMessage({ error: true, text: wrong });
+      return;
+    }
+    void reach(decoded.apiUrl)
+      .then(async (granted) => {
+        if (!granted) {
+          setMessage({ error: true, text: "The clipper needs permission to reach Lydie to save." });
+          return;
+        }
+        await saveConnection(fromKey(decoded));
+        setKey("");
+        setMessage({ error: false, text: "Connected. Clips go to your inbox." });
+      })
+      .catch((error: unknown) => setMessage({ error: true, text: errorText(error) }));
   };
 
   const disconnect = (connection: Connection) =>
-    void removeConnection(connection.id).then(async () => {
-      const remaining = await loadConnections();
-      await release(connection.apiUrl, remaining);
-      setMessage(null);
-    });
+    void removeConnection(connection.id)
+      .then(async () => {
+        const remaining = await loadConnections();
+        await release(connection.apiUrl, remaining);
+        setServer(await serverSetting());
+        setMessage(null);
+      })
+      .catch((error: unknown) => setMessage({ error: true, text: errorText(error) }));
 
   const any = (connections?.length ?? 0) > 0;
 
   return (
     <main className="mx-auto flex max-w-lg flex-col gap-6 px-6 py-10">
       <header className="flex flex-col gap-1">
-        <h1 className="text-lg font-medium text-gray-900">Lydie Clipper</h1>
+        <div className="flex items-center gap-2">
+          <h1 className="text-lg font-medium text-gray-900">Lydie Clipper</h1>
+          <AlphaBadge />
+        </div>
         <p className="text-sm text-gray-600">
           Saves the page you’re reading, a selection, a recipe or a video to your Lydie inbox as
           Markdown.
         </p>
+        <p className="text-sm text-gray-600">
+          The clipper is in alpha and for the Lydie team for now.
+        </p>
+        {WELCOME && (
+          <p className="text-sm text-gray-600">
+            Connect to Lydie to choose where clips go. Pin the clipper from the browser’s extensions
+            menu to keep its button in the toolbar.
+          </p>
+        )}
       </header>
 
       {any && (
@@ -164,7 +195,7 @@ export function Options() {
           size="sm"
           variant={any ? "secondary" : "primary"}
           isPending={connecting}
-          onPress={() => connect(server)}
+          onPress={() => connect(DEFAULT_API)}
         >
           {any ? "Connect another workspace" : "Connect to Lydie"}
         </Button>
@@ -211,7 +242,7 @@ export function Options() {
                 size="sm"
                 variant="secondary"
                 className="self-start"
-                isDisabled={!validServer(server) || connecting}
+                isDisabled={!server.trim() || connecting}
               >
                 Connect to this server
               </Button>
@@ -290,14 +321,9 @@ function Folders() {
         </>
       ) : status.kind === "no-app" ? (
         <>
-          <p className="text-sm text-gray-600">Lydie isn’t installed {ON_THIS_COMPUTER}.</p>
+          <p className="text-sm text-gray-600">{folderNote(status, null)}</p>
           <div className="flex items-center gap-2">
-            <LinkButton
-              size="sm"
-              variant="secondary"
-              href="https://lydie.co/download"
-              target="_blank"
-            >
+            <LinkButton size="sm" variant="secondary" href={DOWNLOAD} target="_blank">
               Get the Lydie app
             </LinkButton>
             <Button size="sm" variant="ghost" onPress={look}>
@@ -323,7 +349,7 @@ function Folders() {
             </p>
           </>
         ) : (
-          <p className="text-sm text-gray-600">Open a folder in Lydie and it shows here.</p>
+          <p className="text-sm text-gray-600">{folderNote(status, null)}</p>
         )
       ) : (
         <p className="text-sm text-gray-600">{folderNote(status, null)}</p>

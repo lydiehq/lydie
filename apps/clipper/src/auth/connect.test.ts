@@ -5,11 +5,15 @@ import type { Fetch } from "../connection.ts";
 import type { Deps, Store } from "../connections.ts";
 import {
   accessToken,
+  connectionId,
   fromKey,
   loadConnections,
   preferredConnection,
+  refreshingFetch,
   removeConnection,
   saveClip,
+  serverSetting,
+  setServerSetting,
 } from "../connections.ts";
 import { connect } from "./connect.ts";
 import { authorizeUrl, ConnectError, readRedirect } from "./oauth.ts";
@@ -37,22 +41,28 @@ function memoryStore(
 // for workspace `ws1`, rotates refresh tokens and refuses a used one, as the real one does.
 function fakeServer() {
   let n = 0;
-  const live = new Set<string>();
+  let clients = 0;
+  // Refresh tokens that still work, and the grant each belongs to.
+  const live = new Map<string, number>();
   const accepted = new Set<string>();
   const challenges = new Map<string, string>();
   const calls: string[] = [];
+  const workspaces = new Map<number, string>();
   const workspace = { id: "ws1", name: "Studio", url: "https://app.example.test/w/studio" };
-  const issue = () => {
+  // What the token endpoint answers instead, when set.
+  const token: { answer: (() => Response) | null } = { answer: null };
+  const issue = (grant: number, workspaceId: string) => {
     n += 1;
     accepted.add(`at${n}`);
-    live.add(`rt${n}`);
+    live.set(`rt${n}`, grant);
+    workspaces.set(grant, workspaceId);
     return Response.json({
       access_token: `at${n}`,
       refresh_token: `rt${n}`,
       token_type: "Bearer",
       expires_in: 3600,
       scope: "inbox:write",
-      workspace,
+      workspace: { ...workspace, id: workspaceId },
     });
   };
   const fetcher: Fetch = async (input, init) => {
@@ -70,9 +80,10 @@ function fakeServer() {
     if (url.pathname === "/oauth/register") {
       const body = JSON.parse(init?.body as string) as { redirect_uris: string[] };
       expect(body.redirect_uris).toEqual([REDIRECT]);
-      return Response.json({ client_id: "lyd_client_1" }, { status: 201 });
+      return Response.json({ client_id: `lyd_client_${++clients}` }, { status: 201 });
     }
     if (url.pathname === "/oauth/token") {
+      if (token.answer) return token.answer();
       const p = new URLSearchParams(init?.body as string);
       if (p.get("grant_type") === "authorization_code") {
         const verifier = p.get("code_verifier")!;
@@ -80,14 +91,17 @@ function fakeServer() {
         if (challenges.get(p.get("code")!) !== digest) {
           return Response.json({ error: "invalid_grant" }, { status: 400 });
         }
-        return issue();
+        return issue(n + 1, workspace.id);
       }
-      const token = p.get("refresh_token")!;
-      if (!live.delete(token)) return Response.json({ error: "invalid_grant" }, { status: 400 });
-      return issue();
+      const used = p.get("refresh_token")!;
+      const grant = live.get(used);
+      if (grant === undefined) return Response.json({ error: "invalid_grant" }, { status: 400 });
+      live.delete(used);
+      return issue(grant, workspaces.get(grant)!);
     }
     if (url.pathname === "/oauth/revoke") {
-      live.clear();
+      const grant = live.get(new URLSearchParams(init?.body as string).get("token")!);
+      for (const [refresh, of] of live) if (of === grant) live.delete(refresh);
       return new Response(null, { status: 200 });
     }
     if (url.pathname === "/v1/workspaces/ws1/inbox") {
@@ -115,7 +129,7 @@ function fakeServer() {
       return back.toString();
     },
   };
-  return { fetcher, window, calls, accepted, workspace };
+  return { fetcher, window, calls, accepted, workspace, live, token };
 }
 
 const clip: Clip = {
@@ -157,10 +171,69 @@ describe("connect", () => {
 
   it("a closed window is a cancellation", async () => {
     const server = fakeServer();
-    const closed = { redirectUri: REDIRECT, open: () => Promise.reject(new Error("closed")) };
+    const closed = {
+      redirectUri: REDIRECT,
+      open: () => Promise.reject(new Error("The user did not approve access.")),
+    };
     const error = await connect({ apiUrl: API }, closed, deps(server)).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ConnectError);
     expect((error as ConnectError).reason).toBe("cancelled");
+  });
+
+  const notLoaded = () => Promise.reject(new Error("Authorization page could not be loaded."));
+
+  it("a sign-in page that doesn't load is a failure the person sees", async () => {
+    const server = fakeServer();
+    const window = { redirectUri: REDIRECT, open: notLoaded };
+    const error = await connect({ apiUrl: API }, window, deps(server)).catch((e: unknown) => e);
+    expect(error).toMatchObject({ reason: "failed" });
+    expect((error as Error).message).toContain("Couldn’t reach Lydie");
+  });
+
+  it("a client the server no longer knows is registered again, once", async () => {
+    const server = fakeServer();
+    const d = deps(server);
+    await connect({ apiUrl: API }, server.window, d);
+    const opened: (string | null)[] = [];
+    const window = (accepts: string | null) => ({
+      redirectUri: REDIRECT,
+      open(url: string) {
+        const client = new URL(url).searchParams.get("client_id");
+        opened.push(client);
+        return client === accepts ? server.window.open(url) : notLoaded();
+      },
+    });
+    const connection = await connect({ apiUrl: API }, window("lyd_client_2"), d);
+    expect(connection.auth).toMatchObject({ clientId: "lyd_client_2" });
+    expect(opened).toEqual(["lyd_client_1", "lyd_client_2"]);
+
+    opened.length = 0;
+    const error = await connect({ apiUrl: API }, window(null), d).catch((e: unknown) => e);
+    expect(error).toMatchObject({ reason: "failed" });
+    expect(opened).toEqual(["lyd_client_2", "lyd_client_3"]);
+  });
+
+  it("a workspace connected again: the connection it replaces is ended on the server", async () => {
+    const server = fakeServer();
+    const d = deps(server);
+    await connect({ apiUrl: API }, server.window, d);
+    await connect({ apiUrl: API }, server.window, d);
+    expect([...server.live.keys()]).toEqual(["rt2"]);
+    const [stored] = await loadConnections(d.store);
+    expect(stored?.auth).toMatchObject({ refreshToken: "rt2" });
+  });
+
+  it("a refused code is told in the server's words, not as signed out", async () => {
+    const server = fakeServer();
+    server.token.answer = () =>
+      Response.json(
+        { error: "invalid_grant", error_description: "This code has expired" },
+        { status: 400 },
+      );
+    const error = await connect({ apiUrl: API }, server.window, deps(server)).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toMatchObject({ reason: "failed", message: "This code has expired" });
   });
 });
 
@@ -185,6 +258,13 @@ describe("readRedirect", () => {
     expect(reason(back({ code: "c", state: "other" }))).toBe("failed");
     expect(reason(back({ code: "c", state: "s", iss: "https://evil.test" }))).toBe("failed");
     expect(reason(back({ error: "access_denied", state: "s" }))).toBe("denied");
+  });
+
+  it("keeps what the server has to say to the person", () => {
+    const error_description = "The clipper is in alpha.";
+    expect(() =>
+      readRedirect(back({ error: "access_denied", state: "s", error_description }), expected),
+    ).toThrow(error_description);
   });
 });
 
@@ -234,10 +314,54 @@ describe("tokens", () => {
     let clock = 1_000_000;
     const d = deps(server, memoryStore(), () => clock);
     const connection = await connect({ apiUrl: API }, server.window, d);
-    await server.fetcher(`${API}/oauth/revoke`, { method: "POST" });
+    await server.fetcher(`${API}/oauth/revoke`, { method: "POST", body: "token=rt1" });
     clock += 3600 * 1000;
     const error = await saveClip(connection, clip, d).catch((e: unknown) => e);
     expect((error as ConnectError).reason).toBe("revoked");
+  });
+
+  it("two workspaces refreshing at once both keep their new tokens", async () => {
+    const server = fakeServer();
+    let clock = 1_000_000;
+    const d = deps(server, memoryStore(), () => clock);
+    await connect({ apiUrl: API }, server.window, d);
+    server.workspace.id = "ws2";
+    await connect({ apiUrl: API }, server.window, d);
+    clock += 3600 * 1000;
+    await Promise.all(["ws1", "ws2"].map((id) => accessToken(connectionId(API, id), d)));
+    const stored = (await loadConnections(d.store)).map((c) =>
+      c.auth.kind === "oauth" ? c.auth.refreshToken : "",
+    );
+    expect(stored.toSorted()).toEqual([...server.live.keys()].toSorted());
+  });
+
+  it("a server in trouble is not a sign-out", async () => {
+    const server = fakeServer();
+    let clock = 1_000_000;
+    const d = deps(server, memoryStore(), () => clock);
+    const connection = await connect({ apiUrl: API }, server.window, d);
+    clock += 3600 * 1000;
+    server.token.answer = () => new Response("Bad gateway", { status: 502 });
+    const error = await saveClip(connection, clip, d).catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      reason: "failed",
+      message: "Lydie had a problem. Try again in a moment.",
+    });
+    server.token.answer = null;
+    expect((await saveClip(connection, clip, d)).documentId).toBe("doc1");
+  });
+
+  it("requests refused together refresh the token once and are sent again", async () => {
+    const server = fakeServer();
+    const d = deps(server);
+    const connection = await connect({ apiUrl: API }, server.window, d);
+    server.accepted.delete("at1");
+    const send = refreshingFetch(connection, d);
+    const inbox = `${API}/v1/workspaces/ws1/inbox`;
+    const init = { method: "POST", headers: { Authorization: "Bearer at1" } };
+    const answers = await Promise.all([send(inbox, init), send(inbox, init), send(inbox, init)]);
+    expect(answers.map((r) => r.status)).toEqual([200, 200, 200]);
+    expect([...server.live.keys()]).toEqual(["rt2"]);
   });
 
   it("disconnecting forgets the workspace and ends it on the server", async () => {
@@ -247,6 +371,19 @@ describe("tokens", () => {
     await removeConnection(id, d);
     expect(await loadConnections(d.store)).toEqual([]);
     expect(server.calls).toContain("POST /oauth/revoke");
+  });
+
+  it("another server is signed in to until its last workspace is disconnected", async () => {
+    const server = fakeServer();
+    const d = deps(server);
+    const first = await connect({ apiUrl: API }, server.window, d);
+    server.workspace.id = "ws2";
+    const second = await connect({ apiUrl: API }, server.window, d);
+    await setServerSetting(API, d.store);
+    await removeConnection(first.id, d);
+    expect(await serverSetting(d.store)).toBe(API);
+    await removeConnection(second.id, d);
+    expect(await serverSetting(d.store)).toBe("https://api.lydie.co");
   });
 });
 

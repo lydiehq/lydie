@@ -30,11 +30,17 @@ export function normaliseApiUrl(url: string): string {
   return url.trim().replace(/\/+$/, "").replace(/\/v1$/, "");
 }
 
+const TITLE_MAX = 255;
+
+export function captureTitle(clip: Clip): string {
+  return (clip.title.trim() || clip.url).slice(0, TITLE_MAX);
+}
+
 // The capture's input (`inbox.capture`): always a titled page, so the inbox gets a row.
 export function captureInput(workspaceId: string, clip: Clip): CaptureInput {
   return {
     workspaceId,
-    title: clip.title.trim().slice(0, 255) || clip.url,
+    title: captureTitle(clip),
     markdown: clip.markdown.trim() ? clip.markdown : clip.url,
     url: clip.url,
     type: clip.type,

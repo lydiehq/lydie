@@ -7,7 +7,7 @@ import { join } from "node:path";
 import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
-import { build } from "vite";
+import { build, defaultClientConditions } from "vite";
 
 const root = join(import.meta.dir, "..");
 const outDir = join(root, "dist");
@@ -44,6 +44,10 @@ for (const [entry, file, name] of [
     root,
     configFile: false,
     publicDir: false,
+    // A service worker has no document, which some packages' browser builds reach for.
+    ...(file === "background.js"
+      ? { resolve: { conditions: ["worker", ...defaultClientConditions] } }
+      : {}),
     build: {
       outDir,
       emptyOutDir: false,
